@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from _headed_native import scenario_deadline, start_headed_process, terminate_process_tree
 
@@ -66,7 +67,29 @@ INITIAL_ASSETS = {
     "review_details.js",
     "review_toolbar.js",
     "review_status.js",
+    "review_surface.js",
 }
+# The shared review parts (M2-A6a), including the menus the surface composes,
+# and the design-system classes they also use; any other class a part names,
+# other than as a `.selector` reference, is owned by that part.
+REVIEW_SURFACE_PARTS = (
+    "view_selector.js", "review_status.js", "review_toolbar.js", "review_details.js", "review_surface.js",
+    "row_menu.js", "filter_menu.js",
+)
+DESIGN_SYSTEM_CLASSES = frozenset({
+    "nami-button", "nami-button--clear", "nami-button--icon", "nami-button--primary", "nami-button--secondary",
+    "nami-card", "nami-input", "nami-segmented", "nami-segmented__item", "nami-shell__guidance",
+    "nami-progress", "nami-progress__bar", "nami-progress--indeterminate", "nami-menu", "nami-menu__item",
+})
+CLASS_TOKEN = re.compile(r"nami-[a-z0-9]+(?:(?:__|--|-)[a-z0-9]+)*")
+_NAMED_CLASS = re.compile(r"(?<!\.)" + CLASS_TOKEN.pattern)
+
+
+def shared_part_classes(sources: Mapping[str, str]) -> frozenset[str]:
+    """Classes the shared review parts own, from their sources by file name."""
+    return frozenset(
+        name for part in REVIEW_SURFACE_PARTS for name in _NAMED_CLASS.findall(sources[part])
+    ) - DESIGN_SYSTEM_CLASSES
 
 
 def _node_executable() -> Path | None:

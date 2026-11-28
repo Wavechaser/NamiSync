@@ -2,15 +2,11 @@ import { createTableController } from "./table_controller.js";
 import { pointerHighlightGesture, keyboardHighlightGesture } from "./row_highlight.js";
 import { createTableColumns } from "./table_columns.js";
 import { renderPlanRow, updatePlanRowExecution } from "./plan.js";
-import { createRowMenu } from "./row_menu.js";
 import { createIcon } from "./icons.js";
-import { createViewSelector } from "./view_selector.js";
-import { cellText, createReviewDetails } from "./review_details.js";
-import { createReviewToolbar } from "./review_toolbar.js";
 import {
-  createReviewStatus, isControlReply, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
+  cellText, createReviewSurface, isControlReply, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
   NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
-} from "./review_status.js";
+} from "./review_surface.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 import {
   executionHeadline,
@@ -274,26 +270,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     throw new TypeError("plan review callbacks are incomplete");
   }
 
-  const element = document.createElement("section");
-  element.className = "nami-plan-review";
-  const interruptNavigation = () => {
-    if (current !== null) callbacks.onNavigationInterrupt?.(current);
-  };
-  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu"]) {
-    element.addEventListener(name, interruptNavigation, { capture: true, passive: true });
-  }
-  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {
-    document.addEventListener(name, (event) => {
-      if (!element.contains(event.target)) interruptNavigation();
-    }, { capture: true, passive: true });
-  }
-  element.addEventListener("keydown", (event) => {
-    if (event.altKey || event.ctrlKey || event.metaKey
-        || !["ArrowUp", "ArrowDown"].includes(event.key)
-        || !event.target?.closest?.("[data-node-id]")) interruptNavigation();
-  }, true);
-  const header = document.createElement("div");
-  header.className = "nami-card nami-plan-review__plan";
   const paths = document.createElement("div");
   paths.className = "nami-plan-review__paths";
   const sourcePath = document.createElement("p");
@@ -323,10 +299,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   verifySetting.append(verifyIcon, verifyLabel);
   deletionSetting.append(deletionIcon, deletionLabel);
   settings.append(verifySetting, deletionSetting);
-  const taskFunction = createViewSelector((paneName) => {
-    if (currentTask !== null) callbacks.onPaneChange(currentTask, paneName);
-  });
-  header.append(taskFunction.element, paths, settings);
   const executionReview = document.createElement("div");
   executionReview.className = "nami-plan-review__execution";
   const executionAxes = document.createElement("p");
@@ -342,19 +314,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   executionTrash.tabIndex = 0;
   executionTrash.ariaLabel = "Trash location";
   executionReview.append(executionAxes);
-  const detailsToggle = button("Details", "nami-button nami-button--clear nami-plan-review__details-toggle");
-  detailsToggle.ariaExpanded = "false";
-  detailsToggle.dataset.action = "toggle-execution-details";
-
-  const tableCard = document.createElement("div");
-  tableCard.className = "nami-card nami-plan-review__table-card";
-  const reviewToolbar = createReviewToolbar({
-    filters: FILTERS.map((key) => [key, displayLabel(key)]), action: "plan", subject: "operation",
-    searchLabel: "Search this plan",
-    onSearch: (query) => viewChange({ searchQuery: query }),
-    onFilters: (selected) => viewChange({ filters: selected }),
-    onNavigateCurrent: (follow) => callbacks.onNavigateCurrent(current, follow),
-  });
 
   const list = document.createElement("div");
   list.className = "nami-file-list nami-table-scroll nami-table-scroll--single nami-plan-review__list";
@@ -428,35 +387,60 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   planAgain.ariaLabel = "Plan again";
   planAgain.title = "Plan again";
   planAgain.dataset.action = "plan-again";
-  const reviewStatus = createReviewStatus({
-    actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
-    trailing: [planAgain, execute], meta: [detailsToggle],
-    onControl: (action) => { if (current !== null) callbacks.onControl(current, action); },
-    onOutcome: (_mode, control) => {
-      if (current !== null) callbacks.onRetryOutcome?.(current);
-      else if (!control.disabled) callbacks.onCheckStart?.();
-    },
-  });
-  const summary = reviewStatus.element;
-  tableCard.append(reviewToolbar.element, list, reviewToolbar.goToCurrent);
-  const content = document.createElement("div");
-  content.className = "nami-plan-review__content";
-  const details = createReviewDetails();
-  const diagnostics = details.element;
   const planDiagnostics = document.createElement("p");
   planDiagnostics.className = "nami-plan-review__plan-diagnostics";
   const planBreakdown = document.createElement("p");
   planBreakdown.className = "nami-plan-review__plan-breakdown";
   const globalStatus = document.createElement("p");
   globalStatus.className = "nami-plan-review__global-status";
-  details.task.append(globalStatus, planDiagnostics, planBreakdown,
-    executionReview, executionIssues, executionTrash);
-  content.append(tableCard);
-  element.append(header, summary, content, diagnostics);
+  const surface = createReviewSurface({
+    pageClass: "nami-plan-review",
+    header: [paths, settings],
+    onTaskFunction: (paneName) => {
+      if (currentTask !== null) callbacks.onPaneChange(currentTask, paneName);
+    },
+    status: {
+      actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
+      trailing: [planAgain, execute],
+      onControl: (action) => { if (current !== null) callbacks.onControl(current, action); },
+      onOutcome: (_mode, control) => {
+        if (current !== null) callbacks.onRetryOutcome?.(current);
+        else if (!control.disabled) callbacks.onCheckStart?.();
+      },
+    },
+    detailsAction: "toggle-execution-details",
+    toolbar: {
+      filters: FILTERS.map((key) => [key, displayLabel(key)]), action: "plan", subject: "operation",
+      searchLabel: "Search this plan",
+      onSearch: (query) => viewChange({ searchQuery: query }),
+      onFilters: (selected) => viewChange({ filters: selected }),
+      onNavigateCurrent: (follow) => callbacks.onNavigateCurrent(current, follow),
+    },
+    contentClass: "nami-plan-review__content",
+    table: [list],
+    details: { task: [globalStatus, planDiagnostics, planBreakdown, executionReview, executionIssues, executionTrash] },
+  }, detailsState);
+  const { element, taskFunction, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
+  const diagnostics = details.element;
+  const interruptNavigation = () => {
+    if (current !== null) callbacks.onNavigationInterrupt?.(current);
+  };
+  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu"]) {
+    element.addEventListener(name, interruptNavigation, { capture: true, passive: true });
+  }
+  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {
+    document.addEventListener(name, (event) => {
+      if (!element.contains(event.target)) interruptNavigation();
+    }, { capture: true, passive: true });
+  }
+  element.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey
+        || !["ArrowUp", "ArrowDown"].includes(event.key)
+        || !event.target?.closest?.("[data-node-id]")) interruptNavigation();
+  }, true);
 
   let current = null;
   let currentTask = null;
-  const rowMenu = createRowMenu(element);
   let focusedPlanRow = null;
   let focusedPlanRequestId = null;
   let renderedRows = null;
@@ -532,17 +516,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   planAgain.addEventListener("click", () => {
     if (current !== null && !planAgain.hidden && !planAgain.disabled) callbacks.onPlanAgain(current);
   });
-  detailsToggle.addEventListener("click", () => {
-    detailsState.expanded = !detailsState.expanded;
-    detailsToggle.ariaExpanded = String(detailsState.expanded);
-    if (!detailsState.expanded && diagnostics.contains(document.activeElement)) detailsToggle.focus?.();
-    updateDiagnostics();
-  });
-
   function updateDiagnostics() {
-    detailsToggle.hidden = current === null;
-    detailsToggle.ariaExpanded = String(detailsState.expanded);
-    diagnostics.hidden = current === null || !detailsState.expanded;
+    surface.syncDetails(current !== null);
   }
 
   function openRowMenu(event, rowElement, review, row) {
@@ -576,7 +551,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
           collapseNodeId: row.node_id, collapsed: row.expanded,
         }) });
     }
-    reviewToolbar.closeFilters();
     rowMenu.open(event, rowElement, rowElement, actions, isCurrent);
   }
 
@@ -1051,7 +1025,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       resizeObserver.observe(list);
       resizeObserved = true;
     }
-    const focusInDetails = diagnostics.contains(document.activeElement);
+    const focusInDetails = surface.detailsHasFocus();
     if (current !== task.review) {
       table.reset();
       table.setScrollTop((task.review?.window.offset ?? 0) * ROW_HEIGHT);
@@ -1061,9 +1035,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const previousWindow = renderedRows?.window ?? null;
     current = task.review;
     rowMenu.reconcile();
-    if (focusInDetails && (current === null || !detailsState.expanded)) {
-      (current === null ? reviewStatus.title : detailsToggle).focus?.();
-    }
+    surface.restoreDetailsFocus(focusInDetails, current !== null);
     if (current === null) {
       reviewToolbar.render({ scope: task.taskId });
       disableActions();
@@ -1099,7 +1071,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       body.replaceChildren();
       renderedRows = null;
       list.ariaRowCount = "1";
-      tableCard.hidden = false;
       if (scopeCheckbox instanceof HTMLInputElement) {
         scopeCheckbox.disabled = true;
         scopeCheckbox.checked = false;
@@ -1141,7 +1112,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     if (review.window !== previousWindow) table.setWindow(review.window);
     element.dataset.pending = review.pending ?? "";
     list.ariaRowCount = String(review.window.total + 1);
-    tableCard.hidden = false;
     updateText(sourceValue, review.summary.source_path, true);
     updateText(targetValue, review.summary.target_path, true);
     sourcePath.title = review.summary.source_path;
@@ -1358,12 +1328,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   function dispose() {
-    rowMenu.dispose();
+    surface.dispose();
     currentTask = null;
-    reviewStatus.dispose();
     controlTaskId = null;
     controlSessionId = null;
-    reviewToolbar.dispose();
     columns.dispose();
     resizeObserver.disconnect();
     resizeObserved = false;

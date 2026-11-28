@@ -2165,18 +2165,18 @@ window.addEventListener("unhandledrejection", (event) => {
     const statusCard = root.querySelector(".nami-plan-review__summary");
     const statusEvidence = { single_line: statusCard.querySelectorAll(".nami-plan-review__status").length === 1 };
     const statusLayouts = [];
-    const setupReference = document.createElement("section");
-    setupReference.className = "nami-plan-review";
-    setupReference.style.display = "block";
-    setupReference.style.blockSize = "auto";
-    setupReference.append(planReviewPanel.element.querySelector(".nami-plan-review__plan").cloneNode(true));
-    app.append(setupReference);
+    // A second real Plan review, sized like Inventory, is the header reference.
+    const setupReference = createPlanReviewPanel({ ...planReviewCallbacks, onWindow() {} }, galleryDetailsState);
+    setupReference.element.style.gridColumn = "1 / -1";
+    setupReference.element.style.blockSize = "640px";
+    app.append(setupReference.element);
+    setupReference.render(planReviewTask);
     const setupHeights = [];
     for (const width of [1000, 640]) {
       root.style.inlineSize = `${width}px`;
-      setupReference.style.inlineSize = `${width}px`;
+      setupReference.element.style.inlineSize = `${width}px`;
       await settled();
-      setupHeights.push([root, setupReference].map((value) =>
+      setupHeights.push([root, setupReference.element].map((value) =>
         Number(value.querySelector(".nami-plan-review__plan").getBoundingClientRect().height.toFixed(3))));
       const itemFilter = root.querySelector('[data-action="filter-menu"]');
       const searchBounds = root.querySelector('.nami-plan-review__search').getBoundingClientRect();
@@ -2194,7 +2194,8 @@ window.addEventListener("unhandledrejection", (event) => {
         && statusCard.querySelectorAll('.nami-plan-review__status-meta > p').length === 2
         && statusCard.querySelector('[data-inventory-task-facts], [data-inventory-integrity-facts]') === null);
     }
-    setupReference.remove();
+    setupReference.dispose();
+    setupReference.element.remove();
     root.style.inlineSize = "1000px";
     await settled();
     const track = root.querySelector(".nami-plan-review__progress");
@@ -2765,25 +2766,39 @@ window.addEventListener("unhandledrejection", (event) => {
   optionStatePopup.append(hoveredThemeOption, pressedThemeOption);
   document.body.append(optionStatePopup);
 
-  const navigationPreview = planReviewPanel.element.querySelector(".nami-plan-review__floating-controls").cloneNode(false);
-  navigationPreview.hidden = false;
+  // Each pseudo-state specimen is a real composed review surface showing Go
+  // to current and Turn on autoscroll; the ordinary twin is the same button
+  // outside its floating surface.
+  const { createReviewSurface } = await import("/review_surface.js");
+  const navigationPreview = document.createElement("div");
   navigationPreview.setAttribute("aria-hidden", "true");
   navigationPreview.style.position = "fixed";
   navigationPreview.style.insetInlineEnd = "-10000px";
+  const navigationSurfaces = ["rest", "hover", "pressed"].map((state) => {
+    const surface = createReviewSurface({
+      pageClass: "nami-plan-review", onTaskFunction() {},
+      status: { actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
+        onControl() {}, onOutcome() {} },
+      detailsAction: "toggle-execution-details",
+      toolbar: { filters: [], action: "plan", subject: "operation", searchLabel: "Search this plan",
+        onSearch() {}, onFilters() {}, onNavigateCurrent() {} },
+      contentClass: "nami-plan-review__content",
+    }, galleryDetailsState);
+    surface.toolbar.render({ scope: `gallery-navigation-${state}`, owner: {}, query: "",
+      admits: { search: true, filters: true, navigation: true }, selected: [], counts: {}, matched: 0, total: 0,
+      follow: { hasTarget: true, eligible: true, enabled: false } });
+    navigationPreview.append(surface.element);
+    return [state, surface];
+  });
   const navigationStates = {};
   for (const action of ["go-current-operation", "enable-operation-follow"]) {
-    navigationStates[action] = ["rest", "hover", "pressed"].map((state) => {
-      const control = planReviewPanel.element.querySelector(`[data-action="${action}"]`).cloneNode(true);
+    navigationStates[action] = navigationSurfaces.map(([state, review]) => {
+      const control = review.element.querySelector(`[data-action="${action}"]`);
       control.id = `gallery-navigation-${action}-${state}`;
-      control.hidden = false;
-      control.disabled = false;
-      const surface = planReviewPanel.element.querySelector(`[data-action="${action}"]`).parentElement.cloneNode(false);
-      surface.hidden = false;
-      surface.append(control);
       const ordinary = control.cloneNode(true);
       ordinary.id = `gallery-navigation-${action}-${state}-ordinary`;
-      navigationPreview.append(surface, ordinary);
-      return { state, control, surface, ordinary };
+      navigationPreview.append(ordinary);
+      return { state, control, surface: control.parentElement, ordinary };
     });
   }
   document.body.append(navigationPreview);

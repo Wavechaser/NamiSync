@@ -1,17 +1,13 @@
 import { createTableColumns } from "./table_columns.js";
 import { taskControls, taskStatusDigest } from "./task_status.js";
-import { createRowMenu } from "./row_menu.js";
 import { createIcon } from "./icons.js";
 import { createTree } from "./tree.js";
 import { pointerHighlightGesture } from "./row_highlight.js";
 import { createIntegrityCell } from "./integrity.js";
-import { createViewSelector } from "./view_selector.js";
-import { cellText, createReviewDetails, detailText } from "./review_details.js";
-import { createReviewToolbar } from "./review_toolbar.js";
 import {
-  controlRequest, createReviewStatus, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
-  NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
-} from "./review_status.js";
+  cellText, controlRequest, createReviewSurface, detailText, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
+  loadingFacts, NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
+} from "./review_surface.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 
 const FACETS = Object.freeze([
@@ -58,46 +54,11 @@ function rollupText(rollup, includeFileCount = true) {
 
 export function createInventoryReviewPanel(callbacks, detailsState = { expanded: false }) {
   if (typeof callbacks?.taskFunctions !== "function") throw new TypeError("inventory review callbacks are incomplete");
-  const pane = element("section", "nami-inventory-review");
-  pane.ariaLabel = "Inventory review";
-  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu"]) {
-    pane.addEventListener(name, () => {
-      selectionFocus = null;
-      tree?.cancelNavigation();
-      if (current !== null) callbacks.onInterrupt?.(current);
-    }, { capture: true, passive: true });
-  }
-  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {
-    document.addEventListener(name, (event) => {
-      if (!pane.contains(event.target)) {
-        selectionFocus = null;
-        tree?.cancelNavigation();
-        if (current !== null) callbacks.onInterrupt?.(current);
-      }
-    }, { capture: true, passive: true });
-  }
-  pane.addEventListener("keydown", (event) => {
-    selectionFocus = null;
-    if (event.altKey || event.ctrlKey || event.metaKey
-        || !["ArrowUp", "ArrowDown"].includes(event.key)
-        || event.target !== rows) {
-      tree?.cancelNavigation();
-      if (current !== null) callbacks.onInterrupt?.(current);
-    }
-  }, true);
-  document.addEventListener("focusin", (event) => {
-    if (selectionFocus !== null && event.target !== selectionFocus.control) selectionFocus = null;
-  }, true);
-  const header = element("div", "nami-card nami-plan-review__plan nami-inventory-review__header");
-  const taskFunction = createViewSelector((paneName) => {
-    if (task !== null) callbacks.onPaneChange?.(task, paneName);
-  });
   const paths = element("div", "nami-plan-review__paths");
   const rootLine = element("p", "nami-plan-review__path nami-labeled-path");
   const rootPath = element("span", "nami-labeled-path__value");
   rootLine.append(element("span", "", "Root:"), rootPath);
   paths.append(rootLine);
-  header.append(taskFunction.element, paths);
   const refresh = button("", "inventory-refresh");
   refresh.classList.add("nami-button--icon");
   refresh.append(createIcon(document, "arrow-clockwise", "sm"));
@@ -113,32 +74,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   const copiedVerify = button("Verify copied", "verify-copied-files");
   copiedVerify.classList.add("nami-button--primary");
   verify.classList.add("nami-button--primary");
-  const detailsToggle = button("Details", "inventory-details");
-  detailsToggle.classList.add("nami-button--clear", "nami-plan-review__details-toggle");
-  detailsToggle.ariaExpanded = "false";
-  const reviewStatus = createReviewStatus({
-    actions: { pause: "inventory-pause", resume: "inventory-resume", cancel: "inventory-cancel",
-      check: "inventory-check-outcome", reload: "inventory-reload" },
-    leading: [refresh, baselineGroup, verify, copiedVerify], meta: [detailsToggle],
-    clusterClass: "nami-inventory-review__actions", filesystemStatus: true,
-    onControl: (action) => { if (current !== null) callbacks.onControl?.(current, action); },
-    onOutcome: (mode, control) => {
-      if (task === null) return;
-      if (mode === "reload") callbacks.onReload(task);
-      else if (control.disabled) return;
-      else if (task.form?.attempt?.kind === "inventory") callbacks.onCheckStart?.();
-      else callbacks.onCheckOutcome(task);
-    },
-  });
-  const summary = reviewStatus.element;
-
-  const table = element("div", "nami-card nami-plan-review__table-card nami-inventory-review__table");
-  const reviewToolbar = createReviewToolbar({
-    filters: FACETS, action: "inventory", subject: "item", searchLabel: "Search inventory",
-    onSearch: (query) => callbacks.onViewChange(current, { searchQuery: query }),
-    onFilters: (selected) => callbacks.onViewChange(current, { filters: [...selected] }),
-    onNavigateCurrent: (follow) => callbacks.onNavigateCurrent?.(current, follow),
-  });
 
   const list = element("div", "nami-file-list nami-table-scroll nami-table-scroll--single nami-inventory-review__list");
   const grid = element("div", "nami-file-list__grid nami-table-layout nami-inventory-review__grid");
@@ -198,26 +133,78 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   list.append(grid);
   const columns = createTableColumns(grid, [...columnHeader.children], columnNames, [2, 12, 8, 7, 5, 7, 14], 1, 6);
   const empty = element("p", "nami-shell__guidance", NO_MATCH_MESSAGE);
-  table.append(reviewToolbar.element, list, empty, reviewToolbar.goToCurrent);
 
-  const details = createReviewDetails({ paneClass: "nami-inventory-review__diagnostics",
-    itemClass: "nami-inventory-review__detail", statusClass: "nami-integrity-row__presence" });
   const detailActions = element("div", "nami-inventory-review__actions");
   const acknowledge = button("Acknowledge", "inventory-acknowledge");
   const restore = button("Restore", "inventory-restore");
   detailActions.append(acknowledge, restore);
   const scopeHint = element("p", "nami-shell__guidance");
-  details.item.append(detailActions, scopeHint);
-  const content = element("div", "nami-inventory-review__content");
-  content.append(table);
-  const diagnostics = details.element;
   const globalFacts = element("p", "nami-shell__guidance");
   globalFacts.dataset.inventoryTaskFacts = "";
   const globalScanFacts = element("p", "nami-shell__guidance");
   globalScanFacts.dataset.inventoryScanFacts = "";
-  details.task.append(globalScanFacts, globalFacts);
-  pane.append(header, summary, content, diagnostics);
-
+  const surface = createReviewSurface({
+    pageClass: "nami-inventory-review", label: "Inventory review",
+    headerClass: "nami-inventory-review__header", header: [paths],
+    onTaskFunction: (paneName) => {
+      if (task !== null) callbacks.onPaneChange?.(task, paneName);
+    },
+    status: {
+      actions: { pause: "inventory-pause", resume: "inventory-resume", cancel: "inventory-cancel",
+        check: "inventory-check-outcome", reload: "inventory-reload" },
+      leading: [refresh, baselineGroup, verify, copiedVerify],
+      clusterClass: "nami-inventory-review__actions", filesystemStatus: true,
+      onControl: (action) => { if (current !== null) callbacks.onControl?.(current, action); },
+      onOutcome: (mode, control) => {
+        if (task === null) return;
+        if (mode === "reload") callbacks.onReload(task);
+        else if (control.disabled) return;
+        else if (task.form?.attempt?.kind === "inventory") callbacks.onCheckStart?.();
+        else callbacks.onCheckOutcome(task);
+      },
+    },
+    detailsAction: "inventory-details",
+    toolbar: {
+      filters: FACETS, action: "inventory", subject: "item", searchLabel: "Search inventory",
+      onSearch: (query) => callbacks.onViewChange(current, { searchQuery: query }),
+      onFilters: (selected) => callbacks.onViewChange(current, { filters: [...selected] }),
+      onNavigateCurrent: (follow) => callbacks.onNavigateCurrent?.(current, follow),
+    },
+    contentClass: "nami-inventory-review__content", tableClass: "nami-inventory-review__table",
+    table: [list, empty],
+    details: { paneClass: "nami-inventory-review__diagnostics", itemClass: "nami-inventory-review__detail",
+      statusClass: "nami-integrity-row__presence",
+      task: [globalScanFacts, globalFacts], item: [detailActions, scopeHint] },
+  }, detailsState);
+  const { element: pane, taskFunction, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
+  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu"]) {
+    pane.addEventListener(name, () => {
+      selectionFocus = null;
+      tree?.cancelNavigation();
+      if (current !== null) callbacks.onInterrupt?.(current);
+    }, { capture: true, passive: true });
+  }
+  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {
+    document.addEventListener(name, (event) => {
+      if (!pane.contains(event.target)) {
+        selectionFocus = null;
+        tree?.cancelNavigation();
+        if (current !== null) callbacks.onInterrupt?.(current);
+      }
+    }, { capture: true, passive: true });
+  }
+  pane.addEventListener("keydown", (event) => {
+    selectionFocus = null;
+    if (event.altKey || event.ctrlKey || event.metaKey
+        || !["ArrowUp", "ArrowDown"].includes(event.key)
+        || event.target !== rows) {
+      tree?.cancelNavigation();
+      if (current !== null) callbacks.onInterrupt?.(current);
+    }
+  }, true);
+  document.addEventListener("focusin", (event) => {
+    if (selectionFocus !== null && event.target !== selectionFocus.control) selectionFocus = null;
+  }, true);
   let current = null;
   let task = null;
   let tree = null;
@@ -236,8 +223,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   const renderedPresence = new WeakMap();
   const selectionControls = new Map();
   let selectionFocus = null;
-  const rowMenu = createRowMenu(pane);
-  const baselineMenu = createRowMenu(pane, {trigger: baselineMenuTrigger, label: "Baseline actions"});
+  const baselineMenu = surface.createMenu({trigger: baselineMenuTrigger, label: "Baseline actions",
+    onTrigger: openBaselineMenu});
   function saveViewport() {
     if (current === null) return;
     current.scrollTop = list.scrollTop;
@@ -261,8 +248,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   }
   function currentIntegrity() { return matchingIntegrity(current?.window?.integrity); }
   function selectionBlocked() {
-    return blocked() || !task?.sessionReleased || task.sessionState === "active"
-      || current?.summary.request_id !== task?.requestId || task?.inventoryViewUnconfirmed;
+    return Boolean(blocked() || !task?.sessionReleased || task.sessionState === "active"
+      || current?.summary.request_id !== task?.requestId || task?.inventoryViewUnconfirmed);
   }
   function refreshTarget(row) {
     return {node_id:row.node_id, warning:row.warning === null ? null : true,
@@ -292,12 +279,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         : { sortColumn: column, sortDirection: same ? "descending" : "ascending" });
     });
   }
-  detailsToggle.addEventListener("click", () => {
-    detailsState.expanded = !detailsState.expanded;
-    detailsToggle.ariaExpanded = String(detailsState.expanded);
-    if (!detailsState.expanded && diagnostics.contains(document.activeElement)) detailsToggle.focus();
-    diagnostics.hidden = !detailsState.expanded;
-  });
   const resizeObserver = new window.ResizeObserver(() => {
     if (current !== null) { columns.freeze(); columns.refresh(); }
   });
@@ -318,15 +299,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && !baselineMenuTrigger.disabled && !blocked()
       && review.summary.request_id === publication && review.summary.view_revision === revision
       && review.actionRevision === actionRevision && owner.sessionId === sessionId;
-    rowMenu.close();
-    reviewToolbar.closeFilters();
     baselineMenu.open(event, baselineGroup, baselineMenuTrigger,
       [{id: "inventory-rebaseline", label: "Rebaseline", run: () => callbacks.onStart?.(review, "rebaseline", baselineMenuTrigger)}], isCurrent);
   }
-  baselineMenuTrigger.addEventListener("click", openBaselineMenu);
-  baselineMenuTrigger.addEventListener("keydown", (event) => {
-    if (["ArrowDown", "ArrowUp"].includes(event.key)) openBaselineMenu(event);
-  });
   for (const [control, mode] of [[baseline, "baseline"], [verify, "verify"]]) {
     control.addEventListener("click", () => {
       if (current !== null && !control.disabled) callbacks.onStart?.(current, mode, control);
@@ -511,9 +486,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           && !blocked() && owner.closeRecovery == null;
         const actionBlocked = !owner.sessionReleased || owner.sessionState === "active";
         const actions = [{ id: "row-details", label: "Show details", run: () => {
-          detailsState.expanded = true;
-          detailsToggle.ariaExpanded = "true";
-          diagnostics.hidden = false;
+          surface.showDetails();
           callbacks.onDetail(review, nodeId);
         } }];
         if (row.is_container && row.expanded !== null) {
@@ -535,8 +508,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
               run: () => callbacks.onVisibility(review, "restore", nodeId) });
           }
         }
-        reviewToolbar.closeFilters();
-        baselineMenu.close();
         rowMenu.open(event, rowElement, rows, actions, isCurrent);
       },
       toggle: (nodeId, expanded) => {
@@ -724,13 +695,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   function dispose() {
     selectionFocus = null;
     if (current !== null) callbacks.onInterrupt?.(current);
-    rowMenu.dispose();
-    baselineMenu.dispose();
-    reviewToolbar.dispose();
+    surface.dispose();
     columns.dispose();
     resizeObserver.disconnect();
-    diagnostics.hidden = true;
-    detailsToggle.ariaExpanded = String(detailsState.expanded);
     saveViewport();
     tree?.dispose();
     tree = null;
@@ -746,13 +713,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     rowOrdinaryOutcome = null;
     renderedProgress = null;
     selectionControls.clear();
-    reviewStatus.dispose();
     current = null;
     task = null;
   }
 
   function render(value) {
-    const focusInDetails = diagnostics.contains(document.activeElement);
+    const focusInDetails = surface.detailsHasFocus();
     const review = value.inventoryReview ?? null;
     if (task?.taskId !== value.taskId) dispose();
     if (current !== review) {
@@ -774,10 +740,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       activeRefreshTarget = review.activeRefreshTarget;
     }
     resizeObserver.observe(list);
-    if (focusInDetails && !detailsState.expanded) reviewStatus.title.focus();
-    detailsToggle.hidden = review === null;
-    detailsToggle.ariaExpanded = String(detailsState.expanded);
-    diagnostics.hidden = review === null || !detailsState.expanded;
+    surface.syncDetails(review !== null);
+    surface.restoreDetailsFocus(focusInDetails, review !== null);
     const available = review !== null;
     const syncTask = value.taskKind === "sync-plan" && value.executionStarted;
     const executionFact = value.originalExecutionFact;
@@ -786,7 +750,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && executionFact?.execution?.session_id === value.executionSessionId
       && executionFact.execution.has_successful_copied_files === false;
     taskFunction.render(callbacks.taskFunctions(value, "verify"));
-    content.hidden = false;
     const reloadAvailable = value.inventoryError ? value.inventoryReloadAvailable === true : review?.refreshAvailable === true;
     const actionBlocked = !available || blocked() || !value.sessionReleased || value.sessionState === "active";
     refresh.disabled = actionBlocked;

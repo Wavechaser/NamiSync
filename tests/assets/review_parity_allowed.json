@@ -2,12 +2,11 @@
   {
     "part": "select-all",
     "field": "disabled",
-    "scenario": ["view-pending","terminal"],
+    "scenario": ["terminal"],
     "plan": true,
     "inventory": false,
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan disables select-all while a view is pending and after execution; Inventory does not."
+    "kind": "allowed",
+    "reason": "Disable rule (M2-A6a): unavailable exactly while app.js refuses the request. changePlanSelection refuses once the selection leaves reviewing for execution; changeInventorySelection admits once the Verify session is released."
   },
   {
     "part": "table",

@@ -38,6 +38,7 @@ _ASSET_NAMES = (
     "review_details.js",
     "review_toolbar.js",
     "review_status.js",
+    "review_surface.js",
 )
 _MEDIA_FEATURES: dict[str, tuple[tuple[str, str], ...]] = {
     "light": (

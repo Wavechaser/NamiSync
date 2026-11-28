@@ -426,13 +426,28 @@ does, and focus stays on the selector when the page swaps. Plan Again is
 absent during execution or unsettled admission, with original-outcome recovery
 still available.
 
-Plan and Inventory build their review chrome from shared parts. The review
-parity probe (`tests/assets/review_parity_probe.mjs` with
-`review_parity_allowed.json`) renders both pages in paired states and compares
-each shared part's role, label, classes, text, hidden and disabled state and
-child order; every difference must be a recorded page option or a recorded
-departure. It does not witness timing, click behavior or missing-value text.
-It reads the view-pending message and the reload message from
+Plan and Inventory build their review chrome through one surface
+(`review_surface.js`): the task function selector and page header card, the
+status card with its Details toggle, the toolbar card around the page's table
+slot, and the Details pane, in that order. Header content, status actions,
+filters, search wording, the table slot and Details content are explicit
+options; the surface owns Details visibility and focus return, opens one menu
+at a time, and disposes every part when the page disposes. When Details that
+held focus is hidden, by the Details button or an update, focus goes to the
+Details button, or to the status title when no review remains. A static check
+(`test_frontend_static.py`) limits page imports to the surface, the page's cell
+module and the neutral `render.js`, `icons.js` and `task_status.js`. In page
+source it forbids roles, keydown listeners, `ResizeObserver` and classes owned
+by the shared parts, including the row and filter menus; it catches every
+access path, `\u`/`\x` escapes and same-quote string concatenation, not
+deliberate obfuscation. Its finite table/row exemptions belong to M2-A6b, and
+the check fails when an exempt site disappears. The review parity probe
+(`tests/assets/review_parity_probe.mjs` with `review_parity_allowed.json`)
+renders both pages in paired states and compares each shared part's role,
+label, classes, text, hidden and disabled state and child order; every
+difference must be a recorded page option or a recorded departure. It does not
+witness timing, click behavior or missing-value text. It reads the
+view-pending message and the reload message from
 `review_status.js`; its other scenario messages are fixture copies of `app.js`
 and `bridge.js` text.
 
@@ -925,7 +940,8 @@ issues/omissions and location-only trash. Highlighted item Details uses action/r
 first, then actual operation/recording, separate automatic/current evidence, full
 paths/digests and applicable metadata. Planned and execution detail loading/failure
 remain independent. Neutral fact labels use tertiary text; local display/time
-formatting never alters exact stored facts. Hiding Details restores focus if inside.
+formatting never alters exact stored facts. Hiding Details that held focus moves
+focus as [Shared review behavior](#shared-review-behavior) states.
 
 Plan and Inventory build Details from `review_details.js`: regions with the
 constant names "Task details" and "Item details". A missing detail value reads

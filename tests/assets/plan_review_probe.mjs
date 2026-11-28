@@ -251,15 +251,18 @@ const tableControllerUrl = moduleUrl(await readFile(join(dirname(process.argv[2]
 const highlightUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "row_highlight.js"), "utf8"));
 const viewSelectorUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "view_selector.js"), "utf8"))
   .replace("./render.js", renderUrl));
+const reviewSurfaceUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_surface.js"), "utf8"))
+  .replace("./view_selector.js", viewSelectorUrl)
+  .replace("./review_status.js", reviewStatusUrl)
+  .replace("./review_toolbar.js", reviewToolbarUrl)
+  .replace("./review_details.js", reviewDetailsUrl)
+  .replace("./row_menu.js", rowMenuUrl)
+  .replace("./render.js", renderUrl));
 const source = (await readFile(process.argv[2], "utf8"))
   .replace("./row_highlight.js", highlightUrl)
-  .replace("./view_selector.js", viewSelectorUrl)
-  .replace("./review_details.js", reviewDetailsUrl)
   .replace("./table_controller.js", tableControllerUrl)
   .replace("./table_columns.js", tableColumnsUrl)
-  .replace("./review_toolbar.js", reviewToolbarUrl)
-  .replace("./review_status.js", reviewStatusUrl)
-  .replace("./row_menu.js", rowMenuUrl)
+  .replace("./review_surface.js", reviewSurfaceUrl)
   .replace("./plan.js", planUrl)
   .replace("./icons.js", iconsUrl)
   .replace("./task_status.js", taskStatusUrl)
@@ -2728,7 +2731,9 @@ ownedContext(contextPopup, "contextmenu", {clientX: 0, clientY: 0});
 assertSameNode(document.activeElement, menuFocus);
 assert.deepEqual([contextPopup.style.getPropertyValue("left"), contextPopup.style.getPropertyValue("top")], menuPosition);
 assert.equal(contextCalls.length, beforeRetired);
+assert.equal(contextPopup.hidden, false);
 contextPanel.dispose();
+assert.equal(contextPopup.hidden, true, "dispose closes an open row menu");
 const { createRowMenu } = await import(rowMenuUrl);
 const emptyOwner = document.createElement("div");
 const emptyMenu = createRowMenu(emptyOwner);

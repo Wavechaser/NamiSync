@@ -151,15 +151,18 @@ const reviewToolbarUrl = moduleUrl((await readFile(join(assetRoot, "review_toolb
   .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
 const reviewStatusUrl = moduleUrl((await readFile(join(assetRoot, "review_status.js"), "utf8"))
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
-const source =(await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
+const reviewSurfaceUrl = moduleUrl((await readFile(join(assetRoot, "review_surface.js"), "utf8"))
   .replace("./view_selector.js", viewSelectorUrl)
+  .replace("./review_status.js", reviewStatusUrl)
+  .replace("./review_toolbar.js", reviewToolbarUrl)
   .replace("./review_details.js", reviewDetailsUrl)
+  .replace("./row_menu.js", rowMenuUrl)
+  .replace("./render.js", renderUrl));
+const source =(await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
+  .replace("./review_surface.js", reviewSurfaceUrl)
   .replace("./row_highlight.js", highlightUrl)
   .replace("./task_status.js", inventoryTaskStatusUrl)
   .replace("./table_columns.js", tableColumnsUrl)
-  .replace("./review_toolbar.js", reviewToolbarUrl)
-  .replace("./review_status.js", reviewStatusUrl)
-  .replace("./row_menu.js", rowMenuUrl)
   .replace("./integrity.js", integrityUrl)
   .replace("./render.js", renderUrl).replace("./tree.js", treeUrl).replace("./icons.js", iconsUrl);
 const { createInventoryReviewPanel: createPanel } = await import(moduleUrl(source));
@@ -1598,7 +1601,12 @@ assert.equal(menuPopup.hidden, true);
 ownedContext(missingInvoker, "contextmenu", {clientX: 200, clientY: 200});
 assert.equal(menuPopup.hidden, true);
 assert.equal(menuCalls.length, beforeMissingOwner);
+menuReview.window = {...menuReview.window, rows:menuRows};
+menuPane.render(menuTask);
+menuPointer(missingRow);
+assert.equal(menuPopup.hidden, false);
 menuPane.dispose();
+assert.equal(menuPopup.hidden, true, "dispose closes an open row menu");
 staleAcknowledge.click();
 assert.equal(menuCalls.length, menuBeforeStale);
 const folderCalls = [];

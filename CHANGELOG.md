@@ -56,7 +56,9 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   way. Plan's one outcome control is named for what it does next, and its
   status line points to that control only. While a view loads, the card states
   item counts and any inconsistent-progress note, not a repeat of its status
-  line.
+  line. Both pages now build this chrome through one review surface, and
+  Inventory, like Plan, returns focus from Details that an update hides to the
+  Details button, or to the status title when no review remains.
 
 #### Task lifecycle on the wire (2026-11-29)
 

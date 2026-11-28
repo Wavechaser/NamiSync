@@ -23,7 +23,9 @@ import pytest
 
 from _command_catalog import SORTED_COMMAND_NAMES
 import _component_gallery_child as component_gallery_child
-from _frontend_test_support import ICON_GLYPHS, ICON_MASK_FILES, _node_executable
+from _frontend_test_support import (
+    ASSET_ROOT, ICON_GLYPHS, ICON_MASK_FILES, REVIEW_SURFACE_PARTS, _node_executable, shared_part_classes,
+)
 from _headed_evidence import EvidencePaths, EvidenceReader, require_host_final
 from conftest import HeadedInstalledWheel
 from namisync.interfaces.web.commands import CommandPayloadError
@@ -64,6 +66,7 @@ _ASSET_NAMES = (
     "review_details.js",
     "review_toolbar.js",
     "review_status.js",
+    "review_surface.js",
 )
 _TEST_ONLY_MARKERS = (
     b"NAMISYNC_TEST_ONLY_COMPONENT_GALLERY_5CE45567A17F4D74",
@@ -2496,6 +2499,41 @@ def test_component_gallery_report_parser_is_exact_and_nested(
     boundary["root_border_style"] = "none"
     with pytest.raises(AssertionError, match="no painted control boundary"):
         _control_boundary_contrast(boundary)
+
+
+# Clones the gallery may make: specimens of single controls, never review chrome.
+_GALLERY_CLONE_SOURCES = {
+    "galleryMovePill": "move pill pseudo-state specimen",
+    "ordinaryThemeOption": "theme option pseudo-state specimen",
+    "pressedThemeOptionSource": "theme option pseudo-state specimen",
+    "control": "the ordinary twin of a real surface's navigation button, outside its floating surface",
+}
+
+
+def _gallery_chrome_copies(script: str, owned: frozenset[str]) -> list[str]:
+    """Shared review chrome the gallery builds or clones instead of rendering."""
+    copies = [name for name in sorted(owned) if re.search(rf"(?<![.\w-]){re.escape(name)}(?![\w-])", script)]
+    for match in re.finditer(r"([\w$\])]+)\s*\.\s*cloneNode\s*\(", script):
+        if match[1] not in _GALLERY_CLONE_SOURCES:
+            copies.append(f"clone of {match[1]}")
+    return copies
+
+
+def test_component_gallery_renders_the_real_review_surface() -> None:
+    script = _SCENARIO.read_text(encoding="utf-8")
+    root = Path(__file__).parents[3] / ASSET_ROOT
+    owned = shared_part_classes({part: (root / part).read_text(encoding="utf-8") for part in REVIEW_SURFACE_PARTS})
+
+    assert 'import("/review_surface.js")' in script
+    assert "createReviewSurface({" in script
+    assert _gallery_chrome_copies(script, owned) == []
+    for fallback in (
+        'planReviewPanel.element.querySelector(".nami-plan-review__plan").cloneNode(true)',
+        'reference.className = "nami-card nami-plan-review__plan";',
+        'preview.className = "nami-plan-review__floating-controls";',
+        "panel.element.cloneNode(true)",
+    ):
+        assert _gallery_chrome_copies(f"{script}\n{fallback}\n", owned) != [], fallback
 
 
 def test_component_gallery_script_uses_production_components_without_domain_authority() -> None:

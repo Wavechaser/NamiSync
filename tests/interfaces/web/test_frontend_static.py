@@ -29,7 +29,7 @@ from namisync.interfaces.web.commands import production_command_specs
 from namisync.workflows.views import ResultCategory
 
 from _frontend_test_support import (
-    ASSET_ROOT, _node_executable, run_node_probe,
+    ASSET_ROOT, CLASS_TOKEN, REVIEW_SURFACE_PARTS, _node_executable, run_node_probe, shared_part_classes,
 )
 
 
@@ -325,11 +325,11 @@ def test_modules_use_only_local_explicit_js_imports(
         "panels.js": ["./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
-        "inventory_review.js": ["./table_columns.js", "./task_status.js", "./row_menu.js", "./icons.js", "./tree.js", "./row_highlight.js", "./integrity.js", "./view_selector.js", "./review_details.js", "./review_toolbar.js", "./review_status.js", "./render.js"],
+        "inventory_review.js": ["./table_columns.js", "./task_status.js", "./icons.js", "./tree.js", "./row_highlight.js", "./integrity.js", "./review_surface.js", "./render.js"],
         "plan.js": ["./file_row.js", "./render.js", "./review_details.js"],
         "table_columns.js": [],
         "table_controller.js": [],
-        "plan_review.js": ["./table_controller.js", "./row_highlight.js", "./table_columns.js", "./plan.js", "./row_menu.js", "./icons.js", "./view_selector.js", "./review_details.js", "./review_toolbar.js", "./review_status.js", "./render.js", "./task_status.js"],
+        "plan_review.js": ["./table_controller.js", "./row_highlight.js", "./table_columns.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js"],
         "rail.js": ["./icons.js", "./render.js", "./task_status.js"],
         "task_status.js": ["./render.js"],
         "readiness.js": [],
@@ -343,6 +343,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "review_details.js": ["./render.js"],
         "review_toolbar.js": ["./filter_menu.js", "./icons.js"],
         "review_status.js": ["./icons.js", "./render.js"],
+        "review_surface.js": ["./view_selector.js", "./review_status.js", "./review_toolbar.js", "./review_details.js", "./row_menu.js", "./render.js"],
     }
     assert all(
         value.startswith("./") and value.endswith(".js")
@@ -350,6 +351,141 @@ def test_modules_use_only_local_explicit_js_imports(
         for value in values
     )
     assert all("innerHTML" not in text for text in assets.values())
+
+
+# M2-A6a: Plan and Inventory build their review chrome only through
+# review_surface.js. A page imports the surface, its own cell or row module and
+# the neutral helpers below; it assigns no role, observes no resize, listens
+# for no keydown and uses no class a shared part owns. The exemptions are the
+# table sites M2-A6b moves behind the surface; each must still exist exactly.
+_PAGE_CELL_MODULES = {"plan_review.js": "./plan.js", "inventory_review.js": "./integrity.js"}
+_PAGE_NEUTRAL_IMPORTS = {
+    "./render.js": "inert text rendering and value formatting; builds no chrome",
+    "./icons.js": "icon element factory for page-supplied buttons",
+    "./task_status.js": "read-only projections of task state into wording, progress and controls",
+}
+_A6B_TABLE = "M2-A6b's data table owns the table header, body, columns and row travel"
+_A6B_INTERRUPT = ("a listener duplicated on both pages that M2-A6b's keyboard substrate, which owns keyboard"
+                  " travel and preserves follow/reveal, should absorb")
+# (page, kind, exact site after normalization, count, owner, reason)
+_PAGE_CHROME_EXEMPTIONS = (
+    ("plan_review.js", "import", "./table_controller.js", 1, "M2-A6b", f"Plan's virtual list window; {_A6B_TABLE}."),
+    ("plan_review.js", "import", "./row_highlight.js", 1, "M2-A6b", f"Row highlight gestures; {_A6B_TABLE}."),
+    ("plan_review.js", "import", "./table_columns.js", 1, "M2-A6b", f"Column sizing; {_A6B_TABLE}."),
+    ("plan_review.js", "role", 'list.setAttribute("role", "table");', 1, "M2-A6b", f"Plan's table role; {_A6B_TABLE}."),
+    ("plan_review.js", "role", 'columnHeader.setAttribute("role", "row");', 1, "M2-A6b", f"Header row role; {_A6B_TABLE}."),
+    ("plan_review.js", "role", 'cell.setAttribute("role", "columnheader");', 1, "M2-A6b", f"Column header role; {_A6B_TABLE}."),
+    ("plan_review.js", "role", 'resizer.setAttribute("role", "separator");', 1, "M2-A6b", f"Column resizer role; {_A6B_TABLE}."),
+    ("plan_review.js", "role", 'body.setAttribute("role", "rowgroup");', 1, "M2-A6b", f"Body rowgroup role; {_A6B_TABLE}."),
+    ("plan_review.js", "role", 'availability.setAttribute("role", "img");', 1, "M2-A6b", f"Row cloud-availability glyph; {_A6B_TABLE}."),
+    ("plan_review.js", "keydown", 'for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {', 1, "M2-A6b", f"Outside-input navigation interrupt, {_A6B_INTERRUPT}."),
+    ("plan_review.js", "keydown", 'element.addEventListener("keydown", (event) => {', 2, "M2-A6b", f"Root arrow-travel interrupt, {_A6B_INTERRUPT}; and the row's ContextMenu/Shift+F10 keys; {_A6B_TABLE}."),
+    ("plan_review.js", "ResizeObserver", "const resizeObserver = new window.ResizeObserver(() => {", 1, "M2-A6b", f"Refits columns when the list resizes; {_A6B_TABLE}."),
+    ("inventory_review.js", "import", "./tree.js", 1, "M2-A6b", f"Inventory's tree window; {_A6B_TABLE}."),
+    ("inventory_review.js", "import", "./row_highlight.js", 1, "M2-A6b", f"Row highlight gestures; {_A6B_TABLE}."),
+    ("inventory_review.js", "import", "./table_columns.js", 1, "M2-A6b", f"Column sizing; {_A6B_TABLE}."),
+    ("inventory_review.js", "role", 'resizer.setAttribute("role", "separator");', 1, "M2-A6b", f"Column resizer role; {_A6B_TABLE}."),
+    ("inventory_review.js", "role", 'availability.setAttribute("role", "img");', 1, "M2-A6b", f"Row cloud-availability glyph; {_A6B_TABLE}."),
+    ("inventory_review.js", "keydown", 'for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {', 1, "M2-A6b", f"Outside-input navigation interrupt, {_A6B_INTERRUPT}."),
+    ("inventory_review.js", "keydown", 'pane.addEventListener("keydown", (event) => {', 1, "M2-A6b", f"Root arrow-travel interrupt, {_A6B_INTERRUPT}."),
+    ("inventory_review.js", "ResizeObserver", "const resizeObserver = new window.ResizeObserver(() => {", 1, "M2-A6b", f"Refits columns when the list resizes; {_A6B_TABLE}."),
+)
+_PAGE_FORBIDDEN = {
+    "role": re.compile(r"[\"'`]role[\"'`]|\.role\s*=|\brole\s*:|[{,]\s*role\s*[,}]"),
+    "keydown": re.compile(r"[\"'`]keydown[\"'`]|\bonkeydown\b"),
+    "ResizeObserver": re.compile(r"ResizeObserver"),
+}
+
+
+def _normalized_js(source: str) -> str:
+    """Decode escapes, join adjacent string pieces and collapse whitespace."""
+    source = re.sub(r"\\u\{([0-9a-fA-F]+)\}", lambda match: chr(int(match[1], 16)), source)
+    source = re.sub(r"\\u([0-9a-fA-F]{4})", lambda match: chr(int(match[1], 16)), source)
+    source = re.sub(r"\\x([0-9a-fA-F]{2})", lambda match: chr(int(match[1], 16)), source)
+    source = re.sub(r"([\"'`])\s*\+\s*\1", "", source)
+    return re.sub(r"\s+", " ", source)
+
+
+def _page_chrome_violations(page: str, source: str, owned_classes: frozenset[str]) -> list[str]:
+    text = _normalized_js(source)
+    exemptions = [entry for entry in _PAGE_CHROME_EXEMPTIONS if entry[0] == page]
+    violations = []
+    imports = [
+        first or second
+        for first, second in re.findall(r"\bfrom\s*[\"'`]([^\"'`]+)[\"'`]|\bimport\s*[\"'`]([^\"'`]+)[\"'`]", text)
+    ]
+    exempt_imports = {site for _, kind, site, *_ in exemptions if kind == "import"}
+    allowed = {"./review_surface.js", _PAGE_CELL_MODULES[page], *_PAGE_NEUTRAL_IMPORTS}
+    violations += [f"import {value}" for value in imports if value not in allowed | exempt_imports]
+    violations += [f"stale exemption: import {site}" for site in sorted(exempt_imports) if imports.count(site) != 1]
+    if re.search(r"\bimport\s*\(", text):
+        violations.append("dynamic import")
+    for _, kind, site, count, _, _ in exemptions:
+        if kind == "import":
+            continue
+        if text.count(site) != count:
+            violations.append(f"stale exemption: {kind} {site!r} found {text.count(site)}, expected {count}")
+        text = text.replace(site, " ")
+    for kind, pattern in _PAGE_FORBIDDEN.items():
+        violations += [f"{kind}: {text[max(0, match.start() - 40):match.end() + 40]!r}" for match in pattern.finditer(text)]
+    violations += [f"shared class {name}" for name in sorted(set(CLASS_TOKEN.findall(text)) & owned_classes)]
+    return violations
+
+
+def test_review_pages_build_chrome_only_through_the_surface(built_wheel: BuiltWheel) -> None:
+    assets = _wheel_assets(built_wheel)
+    assert all(owner == "M2-A6b" and reason for *_, owner, reason in _PAGE_CHROME_EXEMPTIONS)
+    owned = shared_part_classes(assets)
+    assert {"nami-plan-review__details-toggle", "nami-row-menu", "nami-filter-menu__popup"} <= owned
+    assert {page: _page_chrome_violations(page, assets[page], owned) for page in _PAGE_CELL_MODULES} == {
+        page: [] for page in _PAGE_CELL_MODULES
+    }
+
+
+@pytest.mark.parametrize("page", sorted(_PAGE_CELL_MODULES))
+@pytest.mark.parametrize("mutation", (
+    'import { createReviewStatus } from "./review_status.js";',
+    'import "./row_menu.js";',
+    'const late = import("./review_toolbar.js");',
+    'export { createViewSelector } from "./view_selector.js";',
+    'node.setAttribute("role", "button");',
+    "node.setAttribute('ro' + 'le', 'button');",
+    'node["role"] = "button";',
+    "Object.assign(node, { role: 'button' });",
+    "Object.assign(node, { role });",
+    "Object.assign(node, { id, role, hidden });",
+    'node.addEventListener("keydown", () => {});',
+    "node.addEventListener(`key\\x64own`, () => {});",
+    "node.onkeydown = () => {};",
+    "new ResizeObserver(() => {});",
+    "new window.ResizeObserver(() => {});",
+    "new globalThis.ResizeObserver(() => {});",
+    "const { ResizeObserver: Observer } = window;",
+    'new window["ResizeObserver"](() => {});',
+    "new window['Resize\\u004fbserver'](() => {});",
+    'node.className = "nami-plan-review__details-toggle";',
+    'node.classList.add("nami-plan-review__toolbar");',
+    'node.className = "nami-menu nami-row-menu";',
+    'node.classList.add("nami-filter-menu__popup");',
+), ids=lambda value: value[:48])
+def test_review_page_chrome_check_rejects_each_forbidden_kind(page: str, mutation: str) -> None:
+    root = PROJECT_ROOT / ASSET_ROOT
+    owned = shared_part_classes({part: (root / part).read_text(encoding="utf-8") for part in REVIEW_SURFACE_PARTS})
+    source = (root / page).read_text(encoding="utf-8")
+    assert _page_chrome_violations(page, source, owned) == []
+    assert _page_chrome_violations(page, f"{source}\n{mutation}\n", owned) != []
+
+
+@pytest.mark.parametrize("site", sorted({(page, site) for page, _, site, *_ in _PAGE_CHROME_EXEMPTIONS}), ids=str)
+def test_review_page_chrome_check_fails_when_an_exempt_site_disappears(site: tuple[str, str]) -> None:
+    page, value = site
+    root = PROJECT_ROOT / ASSET_ROOT
+    owned = shared_part_classes({part: (root / part).read_text(encoding="utf-8") for part in REVIEW_SURFACE_PARTS})
+    source = _normalized_js((root / page).read_text(encoding="utf-8"))
+    assert any(
+        violation.startswith("stale exemption")
+        for violation in _page_chrome_violations(page, source.replace(value, " ", 1), owned)
+    )
 
 
 def test_renderer_assets_stay_within_the_admitted_webview2_api_floor(
@@ -367,6 +503,10 @@ def test_renderer_assets_stay_within_the_admitted_webview2_api_floor(
     assert javascript.count(
         "new document.defaultView.ResizeObserver("
     ) == 1
+    # Every spelling counts: the table controller's observer plus the page
+    # sites exempted for M2-A6b.
+    exempt = sum(count for _, kind, _, count, *_ in _PAGE_CHROME_EXEMPTIONS if kind == "ResizeObserver")
+    assert _normalized_js(javascript).count("ResizeObserver") == 1 + exempt
 
 
 def test_br_g_32_packaged_assets_exclude_active_markup_and_code_sinks(
