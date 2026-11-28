@@ -232,8 +232,8 @@ Checkpoints:
     it runs again, unreported exclusions), DISPATCHER (the wedged-audit bound,
     a pending session starting before Pause all takes its lock, two latent
     defenses with no trigger) and DESKTOP_UI (Resume offered before an accepted
-    Stop settles, the notice's Paused count, the review pages' "in progress"
-    wording while pending). The stale `control_state` after a Gap and the
+    Stop settles, the notice's Paused count). The review pages' "in progress"
+    wording while pending moved to M2-A6a. The stale `control_state` after a Gap and the
     swallowed start belong to M2-A10; Resume all and `INTERRUPTED` to M2-C2; a
     refused resume returning to paused is [Unowned](#unowned).
 - **M2-A10 Task lifecycle on the wire** (accepted 2026-11-28, not started;
@@ -272,17 +272,174 @@ Checkpoints:
   - **Commit boundary:** one atomic commit for snapshot, validator, page and
     tests, then documentation and closeout.
   - **Non-goals:** the "in progress" wording on the review pages, a separate
-    rendering omission; the notice counting accepted pause requests as
-    "Paused"; Resume all and `INTERRUPTED` (M2-C2). Both wording gaps
-    are recorded in [DESKTOP_UI](DESKTOP_UI.md).
-- **M2-A6 Shared review surface** (proposed). Plan and Inventory render through
-  one review component on the windowed table substrate, settling the switcher
-  label drift. Includes the parity test against documented allowed differences,
-  the static check and the gallery. Must land before any new table. Closes on:
-  the parity test, and no page assembling shared parts directly.
-- **M2-A7 One table component** (proposed). Recent pairs and the batch table move
-  onto the same component, so one table family remains. Depends on A6. Closes on:
-  no native-table family left, with row-action behavior tested once in the component.
+    rendering omission now owned by M2-A6a; the notice counting accepted pause requests as
+    "Paused"; Resume all and `INTERRUPTED` (M2-C2). The notice's gap is
+    recorded in [DESKTOP_UI](DESKTOP_UI.md).
+- **M2-A6a Shared review chrome** (accepted 2026-11-28; split from M2-A6 by
+  user decision). Plan and Inventory build their chrome through one review
+  surface: the view switcher, the status card with its controls and progress,
+  the toolbar (search, filters, sort and go-to-current), the details fact list
+  and its states, and Task details. Pages supply header content, columns, a
+  cell renderer, facts, status content, actions, row-menu items and strings;
+  every remaining difference is an explicit option. Today the two pages copy
+  most of this line for line and have drifted in labels, empty and
+  missing-value text, Cancel and Pause behavior, search throttling and
+  disable rules.
+  - **User decisions (2026-11-28):** M2-A6 splits into this row and M2-A6b,
+    and M2-A10 is delivered before both.
+    - **Task function selector.** The switcher shows which of the task's
+      functions is active now: it is always shown atop, holds every function
+      (three today; Browse joins in Segment D), and a view model decides each
+      option as `{label, available, current, reason}`, the reason shown as a
+      tooltip on an unavailable option ("This task has no sync plan"). One
+      accessible name replaces "Task view" and "Task type", such as "Task
+      function" or "Mode"; the exact option set, labels and name are settled
+      in the selector's commit and recorded in DESKTOP_UI. A SelectorBar-styled
+      control in the title bar will replace it soon after (Custom title bar),
+      carrying this view model and the settled labels, so this row keeps the
+      switcher's visual rework to a minimum.
+    - **Setup's Sync/Integrity picker** chooses what a new task does; it is a
+      form choice, not a view selector, and does not move to the title bar.
+      It keeps its own control and arrow keys, and this row only stops it
+      sharing the switcher's markup and names.
+    - **Cancel arms first when meaningful work would be lost:** always for an
+      active execution, never for scans. The orchestrator's default
+      (2026-11-28, open to revision) is to arm for every session kind that
+      supports pause (execution, Baseline, Verify and Rebaseline), since there
+      a pause would keep the progress a cancel discards; plans and inventory
+      scans stop on one click.
+  - **Canonical choices** (orchestrator defaults, open to the user's
+    revision): one Pause/Resume toggle, as documented; a 150 ms search throttle
+    on both; the empty state inside the table body, "No items match this
+    view." under search or filters, with the page supplying its empty-plan
+    text; "—" for a missing cell value and "Unavailable" for a missing detail;
+    "Highlight an item to see its details."; one pending message, "Updating
+    view…"; both filter groups labelled.
+  - **Inherited from M2-A5** (user decision, 2026-11-28): Plan and Inventory
+    review guidance says "in progress" while the session is pending. One
+    guidance function in the status module words every lifecycle from
+    M2-A10's wire value for both pages; the gate includes the pending case.
+  - **Owners and population:** new `view_selector.js`, `review_details.js`,
+    `review_status.js`, `review_toolbar.js` and `review_surface.js` in
+    `interfaces/web/assets/`; `plan_review.js`, `inventory_review.js`,
+    `panels.js`, `setup.js` (its picker's markup and names only), `app.js`
+    (the selector's view model and pending messages) and
+    the review CSS. Tests: `plan_review_probe`, `inventory_review_probe`,
+    `inventory_app_probe`, `execution_review_probe`, `task_shell_probe`,
+    `setup_probe` and `setup_app_probe` in `tests/assets/`; the task shell,
+    inventory, execution review and setup headed children;
+    `test_plan_review_scale.py`; the component gallery and its headed tests;
+    `test_frontend_static.py` with `INITIAL_ASSETS`. Docs:
+    [DESKTOP_UI](DESKTOP_UI.md) (shared review behavior, live controls,
+    status card) and [TESTS](TESTS.md) if a probe department changes.
+  - **Preserved:** server-owned hierarchy, sort, selection, highlight and
+    windows of at most 256 rows; generation and stale-owner refusal before
+    adoption; actions only from server capabilities; inert text rendering
+    with no `innerHTML`; the CSP and asset allowlist; dispose before removal;
+    drafts, highlight and scroll kept across background updates; the shared
+    `detailsState` as the only cross-page state.
+  - **Gate:** a new `tests/assets/review_parity_probe.mjs` renders both real
+    panels in one fake document from one paired fixture (loading, idle, view
+    pending, running, paused, terminal, reload, no match, details empty and
+    ready) and compares each shared part's role, label, shared classes, text,
+    hidden and disabled state and child order. Every difference must match an
+    entry in `tests/assets/review_parity_allowed.json` (part, field, scenario,
+    both values, reason) and every entry must match a difference. It lands
+    first with today's differences tagged as drift and closes with none. A
+    static check limits page imports to the surface, the page's cell module
+    and neutral helpers, and forbids role assignment, `ResizeObserver`,
+    keydown listeners and shared-part classes in page files; the existing
+    single-`ResizeObserver` rule counts every spelling (it misses the pages'
+    `window.ResizeObserver` today). The gallery renders the real surface.
+    Frontend static checks, the affected web departments, and the headed
+    task, setup and gallery tests pass; each outcome and the checkpoint get
+    adversarial review.
+  - **Commit boundary:** the DESKTOP_UI rules with the parity probe; then one
+    commit each for the task function selector, details, toolbar, status (after
+    M2-A10) and the surface composition with the static check and gallery.
+    Each module move is a predeclared finite migration over the population
+    above.
+  - **Depends on** M2-A10 for the status module, which relocates the control
+    wording A10 changes.
+  - **Assumptions to break:** component markup keeps today's class names and
+    child order, so probe assertions move by path rather than meaning (a probe
+    needing more than about 15% semantic rewrites stops the outcome for
+    re-planning); one guidance function can word every lifecycle from A10's
+    wire value; `detailsState` stays the only state the pages share.
+  - **Non-goals:** unifying the app-side window readers, whose re-targeting
+    and cancel-restart differ by mechanism; row rendering (M2-A6b); treegrid
+    roles; renaming the `nami-plan-review__*` classes; moving old probes onto
+    a shared fake DOM; any wire field; the rail notice's Paused count, and
+    Resume offered before an accepted Stop settles, whose owner is the
+    snapshot.
+- **M2-A6b One windowed row substrate** (accepted 2026-11-28; split from
+  M2-A6). Plan's rows move onto the substrate Inventory
+  uses. `tree.js` becomes `data_table.js`, which owns the header row (columns,
+  sort buttons, resizers and select-all), the windowed body, the active row,
+  keyboard and the empty state; Plan's own row renderer is removed. Plan then
+  follows the documented tree model, one Tab stop with
+  `aria-activedescendant` and Home, End, Left, Right and Enter
+  ([DESKTOP_UI](DESKTOP_UI.md#review-viewport-focus-and-navigation)), which
+  also drops its `aria-selected` on table rows, valid only in grids. Zebra,
+  hover and grid tracks are defined once.
+  - **Owners and population:** `tree.js` (renamed), `table_controller.js`
+    (unchanged), `plan_review.js`, `inventory_review.js`, the review CSS.
+    Tests: `tree_probe`, both review probes, `execution_review_probe`,
+    `test_plan_review_scale.py`, `test_execution_ui_scale.py`,
+    `test_table_loading_performance.py`, the shell gate child and
+    `test_shell_headed.py`, the SH-G-7 static test, and the execution review
+    and inventory headed children. Docs: DESKTOP_UI geometry and viewport,
+    [PRESENTATION](PRESENTATION.md) where it names the renderers.
+  - **Preserved:** A6a's list, plus Plan's in-place execution cell updates at
+    tick rate and its follow, reveal and move-scroll behavior.
+  - **Gate:** both review probes and the component probe pass; every Plan
+    in-row control (checkbox, group disclosure, move pill) is reachable by
+    keyboard; the scale and table-loading tests pass with unchanged criteria;
+    the headed execution review and inventory tests pass; adversarial review.
+  - **Commit boundary:** the rename; the header row and empty state moved
+    into the component with Inventory; Plan's rows onto it; the CSS defined
+    once.
+  - **Depends on** M2-A6a; both rewrite `plan_review.js`, so they run in
+    series.
+  - **Assumptions to break:** the component's row reuse carries Plan's
+    in-place updates at tick rate with no measurable loss; one publication
+    path keeps Plan's follow and reveal timing; every Plan in-row control has
+    a keyboard path under `aria-activedescendant`.
+  - **Non-goals:** treegrid roles (recorded as [Unowned](#unowned)); the
+    app-side readers; any change to window bounds or server sort.
+- **M2-A7 One table component** (accepted 2026-11-28).
+  Recent pairs and the batch table move onto `data_table.js` as flat
+  instances, so no native table remains. A flat instance publishes its local
+  rows as one window (at most 256, so the substrate never asks for another),
+  uses `role="table"` with row and cell elements, sets its row height and line
+  count (24 px for review, 56 px two-line for Setup) and keeps fixed slots
+  with inert filler rows. Its row-action mode paints hover, press, focus and
+  disabled on the whole row from one rule set, while the row's own button
+  stays the accessible action. The native-table CSS goes, and so does the
+  28 px default: row height always comes from the instance.
+  - **Owners and population:** `setup.js` (both tables), `data_table.js`,
+    the Setup table rules in `app.css` and their tokens. Tests: the component
+    probe, `setup_probe`, `setup_app_probe`, `_setup_headed_child.py`
+    (pointer states against tokens, five slots, the 308 px batch viewport),
+    the SH-G-7 static test and the Setup column-variable check. Docs:
+    DESKTOP_UI recent pairs and geometry.
+  - **Preserved:** recent rows keyed by mapping and keeping focus across
+    renders; only both-Online pairs select; batch rows' frozen values,
+    receipts and remove rules; full-row hover and press, never cell-only;
+    inert empty slots.
+  - **Gate:** a static check finds no table element created in the assets;
+    row-action pointer states are tested once in the component probe and
+    once headed through Recent pairs; Setup headed geometry passes;
+    adversarial review.
+  - **Commit boundary:** the flat and row-action modes with component tests;
+    Recent pairs; the batch table; removal of the native-table CSS with the
+    static check.
+  - **Depends on** M2-A6b.
+  - **Assumptions to break:** a window covering every row never triggers a
+    read; one row-level rule set reproduces the token backgrounds the Setup
+    headed test checks.
+  - **Non-goals:** sorting the Setup tables (the component supports it);
+    D1–D4 tables; the volume overview.
 - **M2-A8 Physical-disk scheduling** (complete, closed 2026-11-27;
   `4e80056d` to `7da7af2e`, review fixes to `35bf01d2`). Sessions whose roots
   sit on one spinning disk run one at a time in the process; NVMe and other
@@ -484,7 +641,7 @@ Checkpoints:
   planner's comparison as a pure function, the ledger switch, and Send to Sync.
   Depends on D1.
 - **M2-D4 Shell actions** (proposed). Copy Path, Open in Explorer and Properties
-  for rows on every page. Depends on A6, not on D1–D3.
+  for rows on every page. Depends on A6b, not on D1–D3.
 
 ### Release
 
@@ -510,6 +667,13 @@ Deferred work that fits no row yet, under
   now settled from its checkpoint through the registration's
   `settle_failed` ([BUG-0327](BUGS.md#bug-0327)); that settlement path can
   be reused when a refused or failed resume returns to paused instead.
+- **Treegrid roles for review tables** (found at M2-A6's design,
+  2026-11-28). Plan and Inventory rows are hierarchical and carry cells and
+  selection, which ARIA models as `treegrid`; after M2-A6b both pages use
+  `tree` with `treeitem` rows, whose cells are not announced as a grid.
+  Narrator's behavior with `aria-activedescendant` in a treegrid under
+  WebView2 is unverified, so the change needs a headed screen-reader check
+  first.
 
 ### Ride-Alongs And Later
 
@@ -521,7 +685,7 @@ Ride-alongs never block M2. In priority order:
    copy batching, after A3 because grouped commits move when a writer's claim
    ends, with settlement rules that C2 must accept; Unbuffered source reads.
 2. The rest, unordered (user decision, 2026-11-21): Window (Custom title bar and
-   Native Fluent overlay scrollbars, after A2's framing spike and A6's label
+   Native Fluent overlay scrollbars, after A2's framing spike and A6a's label
    settlement); Recent locations, after B8's ownership decision; Verify-only
    batches; Drag-and-drop Setup, after A2's drop spike; Easier exclusions;
    Progress chart; Completion notification, as a user-enabled setting after
