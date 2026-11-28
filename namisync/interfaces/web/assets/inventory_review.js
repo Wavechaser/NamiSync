@@ -7,6 +7,7 @@ import { createTree } from "./tree.js";
 import { pointerHighlightGesture } from "./row_highlight.js";
 import { createIntegrityCell } from "./integrity.js";
 import { createViewSelector } from "./view_selector.js";
+import { cellText, createReviewDetails, detailText } from "./review_details.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 
 const FACETS = Object.freeze([
@@ -18,13 +19,11 @@ const FACETS = Object.freeze([
 const label = (value) => FACETS.find(([key]) => key === value)?.[1] ?? value;
 const integrityLabel = (value) => ({baselined: "Baselined", canceled: "Canceled",
   error: "Error"})[value] ?? label(value);
-const bytes = (value) => value === null ? "Unavailable" : formatByteCount(value);
+const byteCount = (value) => value === null ? null : formatByteCount(value);
+const localTime = (value) => value === null ? null : formatLocalDateTime(Number(BigInt(value) / 1000000n)) ?? null;
+const bytes = (value) => detailText(byteCount(value));
+const modifiedTime = (value) => detailText(localTime(value));
 const ROW_HEIGHT = 24;
-
-function modifiedTime(value) {
-  if (value === null) return "Unavailable";
-  return formatLocalDateTime(Number(BigInt(value) / 1000000n)) ?? "Unavailable";
-}
 
 function sameRow(first, second) {
   const keys = Object.keys(first);
@@ -251,34 +250,22 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   const empty = element("p", "nami-shell__guidance", "No items match this view.");
   table.append(toolbar, list, empty, floatingControls);
 
-  const detail = element("section", "nami-card nami-plan-review__detail nami-inventory-review__detail");
-  detail.tabIndex = 0;
-  detail.ariaLabel = "Inventory item details";
-  const detailTitle = element("h2", "", "Item details");
-  const detailHeader = element("div", "nami-plan-review__detail-header");
-  detailHeader.append(detailTitle);
-  const detailStatus = element("p", "nami-shell__guidance nami-plan-review__detail-status nami-integrity-row__presence");
-  detailStatus.setAttribute("role", "status");
+  const details = createReviewDetails({ paneClass: "nami-inventory-review__diagnostics",
+    itemClass: "nami-inventory-review__detail", statusClass: "nami-integrity-row__presence" });
   const detailActions = element("div", "nami-inventory-review__actions");
   const acknowledge = button("Acknowledge", "inventory-acknowledge");
   const restore = button("Restore", "inventory-restore");
   detailActions.append(acknowledge, restore);
   const scopeHint = element("p", "nami-shell__guidance");
-  const detailBody = element("dl", "nami-plan-review__detail-body");
-  detail.append(detailHeader, detailStatus, detailBody, detailActions, scopeHint);
+  details.item.append(detailActions, scopeHint);
   const content = element("div", "nami-inventory-review__content");
   content.append(table);
-  const diagnostics = element("div", "nami-plan-review__diagnostics nami-inventory-review__diagnostics");
-  diagnostics.hidden = true;
-  const globalDetails = element("section", "nami-card nami-plan-review__global-diagnostics");
-  globalDetails.tabIndex = 0;
-  globalDetails.ariaLabel = "Inventory task details";
+  const diagnostics = details.element;
   const globalFacts = element("p", "nami-shell__guidance");
   globalFacts.dataset.inventoryTaskFacts = "";
   const globalScanFacts = element("p", "nami-shell__guidance");
   globalScanFacts.dataset.inventoryScanFacts = "";
-  globalDetails.append(element("h2", "", "Task details"), globalScanFacts, globalFacts);
-  diagnostics.append(globalDetails, detail);
+  details.task.append(globalScanFacts, globalFacts);
   pane.append(header, summary, content, diagnostics);
 
   let current = null;
@@ -539,18 +526,19 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     rowElement.replaceChildren(selection, name);
     const state = element("div", "nami-file-row__cell nami-inventory-row__state nami-integrity-row__presence");
     renderPresence(state, row);
-    const checksum = element("div", "nami-file-row__cell nami-inventory-row__checksum nami-integrity-row__checksum", row.recorded_checksum?.slice(0, 8) ?? "—");
-    checksum.title = row.recorded_checksum === null ? "No stored baseline evidence" : `Stored baseline checksum: ${row.recorded_checksum}`;
-    const sizeText = row.warning !== null ? "" : row.is_container
-      ? bytes(row.rollup.size)
-      : bytes(row.size);
-    const size = element("div", "nami-file-row__cell nami-file-row__size nami-inventory-row__size", sizeText);
+    // A scan notice is not an item, so its item cells stay empty.
+    const itemCell = (value) => row.warning !== null ? "" : cellText(value);
+    const checksum = element("div", "nami-file-row__cell nami-inventory-row__checksum nami-integrity-row__checksum", itemCell(row.recorded_checksum?.slice(0, 8)));
+    checksum.title = row.warning !== null ? "" : row.recorded_checksum === null ? "No stored baseline evidence" : `Stored baseline checksum: ${row.recorded_checksum}`;
+    const sizeValue = row.is_container ? row.rollup.size : row.size;
+    const size = element("div", "nami-file-row__cell nami-file-row__size nami-inventory-row__size",
+      itemCell(byteCount(sizeValue)));
     size.title = row.warning !== null ? "" : row.is_container
-      ? `Complete folder files: ${sizeText}${row.rollup.size_overflow ? " (overflow)" : row.rollup.size_partial ? " (partial)" : ""}. Own object size: ${bytes(row.size)}.`
-      : `Own file size: ${sizeText}.`;
-    const modifiedText = modifiedTime(row.mtime_ns);
-    const modified = element("div", "nami-file-row__cell nami-plan-row__modified nami-inventory-row__modified", row.warning === null ? modifiedText : "");
-    modified.title = row.mtime_ns === null ? "" : `Own modified time: ${modifiedText}`;
+      ? `Complete folder files: ${bytes(sizeValue)}${row.rollup.size_overflow ? " (overflow)" : row.rollup.size_partial ? " (partial)" : ""}. Own object size: ${bytes(row.size)}.`
+      : `Own file size: ${bytes(sizeValue)}.`;
+    const modified = element("div", "nami-file-row__cell nami-plan-row__modified nami-inventory-row__modified",
+      itemCell(localTime(row.mtime_ns)));
+    modified.title = row.mtime_ns === null ? "" : `Own modified time: ${modifiedTime(row.mtime_ns)}`;
     const notesText = [row.warning?.detail, row.acknowledged ? "Acknowledged" : null,
       row.warning === null && row.is_container && row.rollup.size_overflow ? "Size overflow" : null,
       row.warning === null && row.is_container && row.rollup.size_partial ? "Partial size" : null]
@@ -736,76 +724,44 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         && latest.request_id === value.request_id && latest.revision > value.revision);
   }
 
-  let detailIndex = 0;
-  const detailText = new WeakMap();
-  function detailNode(tag, className = "") {
-    let node = detailBody.children[detailIndex];
-    if (node?.tagName !== tag.toUpperCase()) {
-      while (detailBody.children.length > detailIndex) detailBody.children[detailBody.children.length - 1].remove();
-      node = element(tag);
-      detailBody.append(node);
-    }
-    detailIndex += 1;
-    node.className = className;
-    node.ariaHidden = className === "nami-detail-divider" ? "true" : null;
-    return node;
-  }
-  function updateDetailText(node, value, filesystem = false) {
-    const previous = detailText.get(node);
-    if (previous?.value === value && previous.filesystem === filesystem) return;
-    detailText.set(node, {value, filesystem});
-    (filesystem ? renderFilesystemText : renderText)(node, value);
-  }
-  function appendDetail(key, value, { filesystem = false, fullWidth = filesystem, block = false } = {}) {
-    if (block && detailIndex > 0) updateDetailText(detailNode("dd", "nami-detail-divider"), "");
-    updateDetailText(detailNode("dt", fullWidth ? "nami-detail-full" : ""), key);
-    updateDetailText(detailNode("dd", fullWidth ? "nami-detail-full" : ""), value ?? "Unavailable", filesystem);
-  }
   function subjectDetails(prefix, subject, folder = false) {
-    if (!folder) appendDetail(`${prefix} size`, subject === null ? null : `${bytes(subject.size)} (${subject.size} bytes)`, { block: true });
-    appendDetail(`${prefix} modified`, subject === null ? null : modifiedTime(subject.mtime_ns), { block: folder });
-    appendDetail(`${prefix} identity`, subject?.file_identity === null || subject === null ? null
+    if (!folder) details.fact(`${prefix} size`, subject === null ? null : `${bytes(subject.size)} (${subject.size} bytes)`, { block: true });
+    details.fact(`${prefix} modified`, subject === null ? null : modifiedTime(subject.mtime_ns), { block: folder });
+    details.fact(`${prefix} identity`, subject?.file_identity === null || subject === null ? null
       : `${subject.file_identity.volume_serial}:${subject.file_identity.file_index}`);
   }
   function appendFolderScope(row) {
-    appendDetail("Folder scope", rollupText(row.rollup)
+    details.fact("Folder scope", rollupText(row.rollup)
       + (row.rollup.missing > 0 ? ` · ${row.rollup.missing} missing` : "")
       + (row.rollup.acknowledged > 0 ? ` · ${row.rollup.acknowledged} acknowledged` : ""), { block: true });
   }
   function renderDetails() {
-    detailIndex = 0;
-    try { paintDetails(); }
-    finally {
-      while (detailBody.children.length > detailIndex) detailBody.children[detailBody.children.length - 1].remove();
-    }
+    details.paint(paintDetails);
   }
   function paintDetails() {
-    delete detailStatus.dataset.integrity;
-    delete detailStatus.dataset.lifecycle;
-    delete detailStatus.dataset.integrityState;
     const selected = current?.detail ?? null;
     if (selected === null) {
-      renderText(detailTitle, "Item details");
-      renderText(detailStatus, "Select an item to see its details.");
+      details.placeholder();
       return;
     }
-    renderFilesystemText(detailTitle, selected.row.display);
-    renderText(detailStatus, selected.state === "loading" ? "Loading current evidence…"
+    details.setTitle(selected.row.display);
+    // An item's own integrity state replaces the empty status below.
+    details.setStatus(selected.state === "loading" ? "Loading current evidence…"
       : selected.state === "unavailable" ? "This item has no current ledger row. Select another item."
       : selected.state === "error" ? "Details unavailable. Select the item again to retry."
       : selected.row.warning !== null ? "Scan notice" : selected.row.row_id === null ? "Folder summary" : "");
     const row = selected.row;
     if (row.warning !== null) {
-      appendDetail("Notice", row.warning.code);
+      details.fact("Notice", row.warning.code);
       if (selected.state === "current") {
-        appendDetail("Path at scan time", formatFilesystemPath(current.summary.root_path, selected.response.snapshot.path), { filesystem: true });
-        appendDetail("Details", selected.response.snapshot.warning.detail);
+        details.fact("Path at scan time", formatFilesystemPath(current.summary.root_path, selected.response.snapshot.path), { filesystem: true });
+        details.fact("Details", selected.response.snapshot.warning.detail);
       }
       return;
     }
     if (row.row_id === null) {
       if (row.is_container && selected.state === "current") {
-        appendDetail("Path at scan time", formatFilesystemPath(current.summary.root_path, selected.response.snapshot.path), { filesystem: true });
+        details.fact("Path at scan time", formatFilesystemPath(current.summary.root_path, selected.response.snapshot.path), { filesystem: true });
       }
       if (row.is_container) appendFolderScope(row);
       return;
@@ -814,6 +770,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const value = selected.response.detail;
     const ordinary = matchingIntegrity(selected.response.integrity) ?? currentIntegrity();
     const ordinaryItem = ordinary?.items.find((item) => item.row_id === row.row_id) ?? null;
+    const detailStatus = details.statusSlot();
     renderPresence(detailStatus, { ...row, presence: value.row.presence,
       verification_state: value.row.verification_state, reappeared: value.row.reappeared_at !== null },
     !row.is_container && isCurrentIntegrity(ordinary)
@@ -822,31 +779,31 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (!row.is_container && value.row.presence === "present" && stateLabel !== null) {
       renderText(stateLabel, `Present · ${stateLabel.textContent}`);
     }
-    appendDetail("Path", formatFilesystemPath(current.summary.root_path, value.row.path), { filesystem: true });
+    details.fact("Path", formatFilesystemPath(current.summary.root_path, value.row.path), { filesystem: true });
     if (row.is_container) appendFolderScope(row);
     else {
-      appendDetail("Checksum", value.attestation?.content.digest ?? "No baseline evidence", { fullWidth: true, block: true });
-      if (value.attestation !== null) appendDetail("Observation time", formatLocalDateTime(value.attestation.content.observed_at));
+      details.fact("Checksum", value.attestation?.content.digest ?? "No baseline evidence", { fullWidth: true, block: true });
+      if (value.attestation !== null) details.fact("Observation time", formatLocalDateTime(value.attestation.content.observed_at));
       if (ordinaryItem !== null) {
         const outcome = runOutcome(ordinary.session_id, ordinary.outcome ?? null);
-        appendDetail(`${isCurrentIntegrity(ordinary) ? "" : "Previous "}${({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[ordinary.mode]} result${runEnded(ordinary.session_id, outcome) ? ` (run ${outcome})` : ""}`, integrityLabel(ordinaryItem.result));
-        if (ordinaryItem.reason !== null) appendDetail("Result reason", ordinaryItem.reason);
-        appendDetail("Recording", `${ordinaryItem.recording === "ok" ? "OK" : ordinaryItem.recording}${ordinaryItem.record_disposition === null ? "" : ` · ${ordinaryItem.record_disposition}`}`);
-        if (ordinaryItem.detail_omitted_count > 0) appendDetail("Omitted result details", String(ordinaryItem.detail_omitted_count));
+        details.fact(`${isCurrentIntegrity(ordinary) ? "" : "Previous "}${({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[ordinary.mode]} result${runEnded(ordinary.session_id, outcome) ? ` (run ${outcome})` : ""}`, integrityLabel(ordinaryItem.result));
+        if (ordinaryItem.reason !== null) details.fact("Result reason", ordinaryItem.reason);
+        details.fact("Recording", `${ordinaryItem.recording === "ok" ? "OK" : ordinaryItem.recording}${ordinaryItem.record_disposition === null ? "" : ` · ${ordinaryItem.record_disposition}`}`);
+        if (ordinaryItem.detail_omitted_count > 0) details.fact("Omitted result details", String(ordinaryItem.detail_omitted_count));
       }
       if (value.attestation !== null) subjectDetails("Attested", value.attestation.subject);
     }
     subjectDetails("Observed", value.observed, row.is_container);
-    appendDetail("Last observed", formatLocalDateTime(value.row.last_observed_at), { block: !row.is_container });
-    if (!row.is_container && value.row.last_verified_at !== null) appendDetail("Last verified", formatLocalDateTime(value.row.last_verified_at));
+    details.fact("Last observed", formatLocalDateTime(value.row.last_observed_at), { block: !row.is_container });
+    if (!row.is_container && value.row.last_verified_at !== null) details.fact("Last verified", formatLocalDateTime(value.row.last_verified_at));
     for (const [key, date] of [["Missing since", value.row.missing_since], ["Acknowledged", value.row.acknowledged_at],
       ["Reappeared", value.row.reappeared_at]]) {
-      if (date !== null) appendDetail(key, formatLocalDateTime(date));
+      if (date !== null) details.fact(key, formatLocalDateTime(date));
     }
-    if (value.row.unsupported_reason !== null) appendDetail("Unsupported reason", value.row.unsupported_reason);
+    if (value.row.unsupported_reason !== null) details.fact("Unsupported reason", value.row.unsupported_reason);
     if (!row.is_container) {
-      if (value.row.verification_invalidated_at !== null) appendDetail("Verification invalidated", formatLocalDateTime(value.row.verification_invalidated_at));
-      if (value.row.verification_invalidated_reason !== null) appendDetail("Invalidation reason", value.row.verification_invalidated_reason);
+      if (value.row.verification_invalidated_at !== null) details.fact("Verification invalidated", formatLocalDateTime(value.row.verification_invalidated_at));
+      if (value.row.verification_invalidated_reason !== null) details.fact("Invalidation reason", value.row.verification_invalidated_reason);
     }
   }
 

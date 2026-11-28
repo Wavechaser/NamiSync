@@ -63,6 +63,7 @@ INITIAL_ASSETS = {
     "tree.js",
     "row_highlight.js",
     "view_selector.js",
+    "review_details.js",
 }
 
 

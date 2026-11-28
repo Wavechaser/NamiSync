@@ -148,6 +148,7 @@ class ElementFake {
   }
 
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  removeAttribute(name) { this.attributes.delete(name); }
 
   querySelector(selector) {
     const className = selector.startsWith(".") ? selector.slice(1) : null;
@@ -232,8 +233,11 @@ const taskStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "
   .replace("./render.js", renderUrl));
 const fileRowUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "file_row.js"), "utf8"))
   .replace("./render.js", renderUrl));
+const reviewDetailsUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_details.js"), "utf8"))
+  .replace("./render.js", renderUrl));
 const planUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "plan.js"), "utf8"))
-  .replace("./file_row.js", fileRowUrl).replace("./render.js", renderUrl));
+  .replace("./file_row.js", fileRowUrl).replace("./render.js", renderUrl)
+  .replace("./review_details.js", reviewDetailsUrl));
 const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filter_menu.js"), "utf8"))
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const rowMenuUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "row_menu.js"), "utf8"))
@@ -246,6 +250,7 @@ const viewSelectorUrl = moduleUrl((await readFile(join(dirname(process.argv[2]),
 const source = (await readFile(process.argv[2], "utf8"))
   .replace("./row_highlight.js", highlightUrl)
   .replace("./view_selector.js", viewSelectorUrl)
+  .replace("./review_details.js", reviewDetailsUrl)
   .replace("./table_controller.js", tableControllerUrl)
   .replace("./table_columns.js", tableColumnsUrl)
   .replace("./filter_menu.js", filterUrl)
@@ -570,7 +575,8 @@ assert.ok(planDiagnostics.parentElement === panel.element && !statusCard.contain
 assert.ok(cardProgress.parentElement === statusCard, "progress remains in the central status card");
 planDisclosure.dispatch("click");
 assert.equal(planDiagnostics.hidden, false, "Plan exposes the shared Details area");
-assert.ok(findText(planItemPane, "Highlight an item"), "unfocused Plan has an item placeholder");
+assert.equal(findByClass(planItemPane, "nami-plan-review__detail-status").textContent,
+  "Highlight an item to see its details.", "unfocused Plan has an item placeholder");
 review.summary = { ...summary, highlight_focus_node_id: row.node_id, highlight_revision: 1 };
 panel.render(task);
 assert.ok(findText(planItemPane, "Planned action"), "focused Plan row reveals planned facts");
@@ -688,8 +694,11 @@ assert.ok(findText(renderedNotice, hostile), "notice context renders as inert te
 assert.ok(findText(renderedNotice, "Partial size: overflow"), "overflow note remains visible");
 assert.ok(findText(renderedNotice, "Risk: irreversible"));
 assert.ok(findText(renderedNotice, "Unsupported item"), "notices do not hide blockers");
-assert.equal(findByClass(renderedNotice, "nami-file-row__size").textContent, "",
-  "overflow rows do not render a clamped or zero size");
+assert.deepEqual(["nami-plan-row__checksum", "nami-file-row__size", "nami-plan-row__modified"]
+  .map((name) => findByClass(renderedNotice, name).textContent), ["", "", ""],
+  "a notice is not an item, so its item cells stay blank");
+assert.equal(findByClass(renderedRow, "nami-plan-row__checksum").textContent, "—",
+  "a planned row has no checksum before execution evidence");
 assertSameNode(
   findByClass(renderedRow, "nami-plan-review__spacer"),
   null,
@@ -1377,6 +1386,9 @@ assert.equal(findByClass(moveElement, "nami-plan-move-pill__count").textContent,
 assertSameNode(findByClass(moveElement, "nami-plan-move-pill__destination").parentElement, findByClass(moveElement, "nami-badge"));
 assert.equal(findByClass(moveElement, "nami-plan-move-pill__destination").textContent, "…\\nested");
 assert.equal(findByClass(moveElement, "nami-checkbox"), null);
+assert.deepEqual(["nami-plan-row__checksum", "nami-file-row__size", "nami-plan-row__modified"]
+  .map((name) => findByClass(moveElement, name).textContent), ["", "", ""],
+  "a move group label is not an item, so its item cells stay blank");
 movePill.dispatch("click");
 moveElement.dispatch("click", { target: movePill });
 assert.deepEqual(moveCalls.map(([name]) => name), ["onRevealMove"]);
@@ -1554,6 +1566,8 @@ assert.equal(executionDetailCard.tabIndex, 0, "operation detail remains keyboard
 assert.equal(executionDetailCard.ariaLabel, "Item details");
 assert.equal(globalDiagnostics.tabIndex, 0, "global card remains keyboard-scrollable");
 assert.equal(globalDiagnostics.ariaLabel, "Task details");
+assert.deepEqual([globalDiagnostics.tagName, executionDetailCard.tagName], ["SECTION", "SECTION"],
+  "Task and Item details are labelled regions");
 assert.ok(findText(executionPanel.element, "Execution needs review"));
 assert.ok(findText(executionPanel.element, "Filesystem: Failed"));
 assert.ok(findText(executionPanel.element, "Automatic verification: Mismatch"));
@@ -2342,16 +2356,28 @@ const timeReview = { ...review,
   summary: { ...summary, highlight_focus_node_id: row.node_id, highlight_revision: 1 },
 };
 const timeTask = { ...task, review: timeReview };
-for (const [mtime, expected] of [["0", "1970-01-01 00:00"],
+// A missing or unshowable time reads "—" in its cell; Details omits an absent
+// time and reads "Unavailable" for one it cannot show.
+for (const [mtime, expected, detail = expected] of [["0", "1970-01-01 00:00"],
   ["9223372019999999999", "2262-04-11 23:46"],
-  ["9223372036854775807", "2262-04-11 23:47"], [null, ""]]) {
+  ["9223372036854775807", "2262-04-11 23:47"], [null, "—", null],
+  ["99999999999999999999999", "—", "Unavailable"]]) {
   timeReview.window = { ...review.window, rows: [{ ...row, mtime_ns: mtime }] };
   timePanel.render(timeTask);
-  assert.equal(findByClass(timePanel.element, "nami-plan-row__modified").textContent, expected);
-  const timeDetails = findByClass(timePanel.element, "nami-plan-review__detail");
-  if (mtime === null) assert.ok(!findText(timeDetails, "Modified"));
-  else assert.ok(findText(timeDetails, expected));
+  const modifiedCell = findByClass(timePanel.element, "nami-plan-row__modified");
+  assert.equal(modifiedCell.textContent, expected);
+  assert.equal(modifiedCell.title ?? "", expected === "—" ? "" : expected, "only a real time has a tooltip");
+  const timeFacts = findByClass(timePanel.element, "nami-plan-review__detail-body").children;
+  const modifiedTerm = timeFacts.findIndex((value) => value.tagName === "DT" && value.textContent === "Modified");
+  assert.equal(modifiedTerm === -1 ? null : timeFacts[modifiedTerm + 1].textContent, detail);
 }
+// Only null or undefined is missing: a zero-byte item shows its size.
+timeReview.window = { ...review.window, rows: [{ ...row, size: 0 }] };
+timePanel.render(timeTask);
+const zeroFacts = findByClass(timePanel.element, "nami-plan-review__detail-body").children;
+assert.deepEqual([findByClass(timePanel.element, "nami-file-row__size").textContent,
+  zeroFacts[zeroFacts.findIndex((value) => value.tagName === "DT" && value.textContent === "Size") + 1]?.textContent],
+["0 B", "0 B"], "a zero size is a value, not a missing one");
 timePanel.dispose();
 const contextCalls = [];
 const contextPanel = createPlanReviewPanel({ ...Object.fromEntries(Object.keys(callbacks)

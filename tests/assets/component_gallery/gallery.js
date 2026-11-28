@@ -2419,7 +2419,7 @@ window.addEventListener("unhandledrejection", (event) => {
       selection.addRange(range);
       return selection.toString();
     };
-    const placeholderPresent = item.textContent.includes("Select an item to see its details.");
+    const placeholderPresent = item.textContent.includes("Highlight an item to see its details.");
     review.detail = {row:rows[0], state:"current", response:{detail:{...specimen.detail,
       row:{...specimen.detail.row, path:"LongCase\\" + "original-directory\\".repeat(12) + "evidence-0.txt"}}}};
     panel.render(inventoryTask);
@@ -2504,7 +2504,7 @@ window.addEventListener("unhandledrejection", (event) => {
       card_rectangles: [global, item].map(rectangle),
       rem_size: parseFloat(getComputedStyle(document.documentElement).fontSize),
       global_overflow: getComputedStyle(global).overflowY, item_overflow: getComputedStyle(item).overflowY,
-      placeholder: placeholderPresent && item.textContent.includes("Select an item to see its details."), text_selection: textSelection };
+      placeholder: placeholderPresent && item.textContent.includes("Highlight an item to see its details."), text_selection: textSelection };
     item.focus();
     toggle.click();
     detailEvidence.focus_restored = document.activeElement === toggle && diagnostics.hidden;

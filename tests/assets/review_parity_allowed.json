@@ -130,36 +130,6 @@
     "reason": "Plan adds the secondary button variant."
   },
   {
-    "part": "task-details",
-    "field": "role",
-    "scenario": "*",
-    "plan": null,
-    "inventory": "region",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Task details are a div on Plan and a labelled section on Inventory."
-  },
-  {
-    "part": "task-details",
-    "field": "label",
-    "scenario": "*",
-    "plan": "Task details",
-    "inventory": "Inventory task details",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Only Inventory qualifies the Task details label."
-  },
-  {
-    "part": "item-details",
-    "field": "label",
-    "scenario": "*",
-    "plan": "Item details",
-    "inventory": "Inventory item details",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Only Inventory qualifies the Item details label."
-  },
-  {
     "part": "status-title",
     "field": "text",
     "scenario": ["idle","view-pending","reload","no-match","details-empty","details-ready"],
@@ -458,16 +428,6 @@
     "kind": "drift",
     "owner": "M2-A6a",
     "reason": "Empty-state wording differs."
-  },
-  {
-    "part": "item-details.status",
-    "field": "text",
-    "scenario": ["details-empty"],
-    "plan": "Highlight an item to see its details.",
-    "inventory": "Select an item to see its details.",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Details placeholder wording differs."
   },
   {
     "part": "table",

@@ -1,5 +1,6 @@
 import { renderFileProgress, renderFileRow } from "./file_row.js";
 import { renderText } from "./render.js";
+import { cellText } from "./review_details.js";
 
 const STRING_FIELDS = Object.freeze([
   "selectionLabel",
@@ -156,7 +157,8 @@ export function renderPlanRow(element, rowView) {
   renderText(checksum, rowView.checksumText);
   const modified = createCell(ownerDocument, "nami-plan-row__modified", "secondary");
   renderText(modified, rowView.modifiedText);
-  modified.title = rowView.modifiedText;
+  // Only a real time gets a tooltip; the missing-cell marker does not.
+  if (rowView.modifiedText !== cellText(null)) modified.title = rowView.modifiedText;
 
   renderFileRow(element, rowView, {
     className: "nami-plan-row",

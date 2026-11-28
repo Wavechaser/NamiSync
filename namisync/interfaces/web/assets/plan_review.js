@@ -6,6 +6,7 @@ import { createFilterMenu } from "./filter_menu.js";
 import { createRowMenu } from "./row_menu.js";
 import { createIcon } from "./icons.js";
 import { createViewSelector } from "./view_selector.js";
+import { cellText, createReviewDetails } from "./review_details.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 import {
   executionHeadline,
@@ -53,8 +54,8 @@ const displayLabel = (value) => Object.prototype.hasOwnProperty.call(DISPLAY_LAB
 const reasonLabel = (value) => Object.prototype.hasOwnProperty.call(REASON_LABELS, value) ? REASON_LABELS[value] : value;
 
 function modifiedText(mtime) {
-  if (mtime === null) return "";
-  return formatLocalDateTime(Number(BigInt(mtime) / 1000000n)) ?? "";
+  if (mtime === null) return null;
+  return formatLocalDateTime(Number(BigInt(mtime) / 1000000n)) ?? null;
 }
 
 function formatRemainingTime(estimate) {
@@ -104,7 +105,7 @@ function operationLifecycle(operation) {
 }
 
 export function projectExecutionRow(execution) {
-  if (execution === null) return { lifecycle: null, intent: null, checksum: "", notes: [] };
+  if (execution === null) return { lifecycle: null, intent: null, checksum: null, notes: [] };
   const operation = execution.operation;
   const automatic = execution.automatic_verification;
   const evidence = execution.evidence;
@@ -128,7 +129,7 @@ export function projectExecutionRow(execution) {
     lifecycle,
     intent: operation === null ? null : isNoChange(operation) ? "No change"
       : lifecycle === "completed" ? "Completed" : executionLabel(operation.result),
-    checksum: evidence?.content?.digest?.slice(0, 8) ?? "",
+    checksum: evidence?.content?.digest?.slice(0, 8) ?? null,
     notes,
   };
 }
@@ -172,6 +173,8 @@ function rowView(row, busy, committed, progressPresentation = null, verification
   const risk = row.risk === "none" ? "" : `Risk: ${row.risk}`;
   const intent = row.presentation_kind ?? (row.row_kind === "notice" ? "notice" : "");
   const modified = modifiedText(row.mtime_ns);
+  // A notice or a move group label is not an item, so its item cells stay empty.
+  const itemCell = (value) => row.row_kind === "notice" || row.row_kind === "prior-group" ? "" : cellText(value);
   const activeProgress = projectActiveOperationProgress(progressPresentation, row.operation_id);
   const lifecycle = activeProgress?.lifecycleKey ?? execution.lifecycle;
   const view = {
@@ -183,23 +186,23 @@ function rowView(row, busy, committed, progressPresentation = null, verification
     folder: row.row_kind === "folder" || row.row_kind === "prior-folder",
     expanded: row.expanded ?? false,
     nameText: row.display,
-    sizeText: row.size === null ? "" : formatByteCount(row.size),
+    sizeText: itemCell(row.size === null ? null : formatByteCount(row.size)),
     intentText: execution.intent ?? displayLabel(intent),
     intentKey: lifecycle !== null ? "" : row.blocked_reason !== null
       ? "blocked"
       : row.row_kind === "notice" ? "" : intent,
     ...(lifecycle === null ? {} : { lifecycleKey: lifecycle }),
     ...(activeProgress ?? {}),
-    checksumText: execution.checksum,
-    modifiedText: modified,
+    checksumText: itemCell(execution.checksum),
+    modifiedText: itemCell(modified),
     notesText: notes === "" ? risk : risk === "" ? notes : `${risk} · ${notes}`,
   };
   if (verificationView) {
     const automatic = row.execution?.automatic_verification;
     const pending = row.execution?.operation?.result === "succeeded"
       && ["copy", "update", "move_update"].includes(row.operation_kind);
-    view.intentText = automatic != null ? executionLabel(automatic.result)
-      : activeProgress?.verification ? "" : pending ? "Pending" : "—";
+    view.intentText = cellText(automatic != null ? executionLabel(automatic.result)
+      : activeProgress?.verification ? "" : pending ? "Pending" : null);
     view.intentKey = "";
     delete view.lifecycleKey;
     delete view.progressPercent;
@@ -378,22 +381,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   enableFollowSurface.append(enableFollow);
   floatingControls.append(goCurrentSurface, enableFollowSurface);
 
-  const detailCard = document.createElement("section");
-  detailCard.className = "nami-card nami-plan-review__detail";
-  detailCard.tabIndex = 0;
-  detailCard.ariaLabel = "Item details";
-  const detailHeader = document.createElement("div");
-  detailHeader.className = "nami-plan-review__detail-header";
-  const detailTitle = document.createElement("h2");
-  renderText(detailTitle, "Item details");
-  detailHeader.append(detailTitle);
-  const detailStatus = document.createElement("p");
-  detailStatus.className = "nami-shell__guidance nami-plan-review__detail-status";
-  detailStatus.setAttribute("role", "status");
-  const detailBody = document.createElement("dl");
-  detailBody.className = "nami-plan-review__detail-body";
-  detailCard.append(detailHeader, detailStatus, detailBody);
-
   const toolbar = document.createElement("div");
   toolbar.className = "nami-plan-review__toolbar";
   const search = document.createElement("input");
@@ -528,24 +515,16 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   tableCard.append(toolbar, list, floatingControls);
   const content = document.createElement("div");
   content.className = "nami-plan-review__content";
-  const diagnostics = document.createElement("div");
-  diagnostics.className = "nami-plan-review__diagnostics";
-  diagnostics.hidden = true;
-  const globalDiagnostics = document.createElement("div");
-  globalDiagnostics.className = "nami-card nami-plan-review__global-diagnostics";
-  globalDiagnostics.tabIndex = 0;
-  globalDiagnostics.ariaLabel = "Task details";
-  const globalTitle = document.createElement("h2");
-  renderText(globalTitle, "Task details");
+  const details = createReviewDetails();
+  const diagnostics = details.element;
   const planDiagnostics = document.createElement("p");
   planDiagnostics.className = "nami-plan-review__plan-diagnostics";
   const planBreakdown = document.createElement("p");
   planBreakdown.className = "nami-plan-review__plan-breakdown";
   const globalStatus = document.createElement("p");
   globalStatus.className = "nami-plan-review__global-status";
-  globalDiagnostics.append(globalTitle, globalStatus, planDiagnostics, planBreakdown,
+  details.task.append(globalStatus, planDiagnostics, planBreakdown,
     executionReview, executionIssues, executionTrash);
-  diagnostics.append(globalDiagnostics, detailCard);
   summary.append(progress);
   content.append(tableCard);
   element.append(header, summary, content, diagnostics);
@@ -806,66 +785,33 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     return { ...presentation, advisory: gap === null ? "" : "Execution event history has gaps." };
   }
 
-  let detailIndex = 0;
-  function detailNode(tag, className = "") {
-    let node = detailBody.children[detailIndex];
-    if (node?.tagName !== tag.toUpperCase()) {
-      while (detailBody.children.length > detailIndex) detailBody.children[detailBody.children.length - 1].remove();
-      node = document.createElement(tag);
-      detailBody.append(node);
-    }
-    detailIndex += 1;
-    node.classList.toggle("nami-plan-row__intent", false);
-    node.className = className;
-    node.ariaHidden = className === "nami-detail-divider" ? "true" : null;
-    delete node.dataset.lifecycle;
-    delete node.dataset.intent;
-    return node;
-  }
-  function appendDetailFact(label, value, { filesystem = false, fullWidth = filesystem, block = false } = {}) {
-    if (block && detailIndex > 0) {
-      updateText(detailNode("dd", "nami-detail-divider"), "");
-    }
-    const term = detailNode("dt", fullWidth ? "nami-detail-full" : "");
-    const definition = detailNode("dd", fullWidth ? "nami-detail-full" : "");
-    updateText(term, label);
-    if (value !== null) updateText(definition, value, filesystem);
-    return definition;
-  }
-
   function renderDetail(detail, row) {
-    detailIndex = 0;
-    try { paintDetail(detail, row); }
-    finally {
-      while (detailBody.children.length > detailIndex) detailBody.children[detailBody.children.length - 1].remove();
-    }
+    details.paint(() => paintDetail(detail, row));
   }
   function paintDetail(detail, row) {
-    updateText(detailTitle, row?.display ?? "Item details", row !== null);
     if (row === null) {
-      updateText(detailStatus, "Highlight an item to see its details.");
-      detailStatus.hidden = false;
+      details.placeholder();
       updateDiagnostics();
       return;
     }
+    details.setTitle(row.display);
     if (currentTask?.workPane === "verify") {
       const automatic = row.execution?.automatic_verification;
-      appendDetailFact("Verification", automatic == null ? "Awaiting verification result" : executionLabel(automatic.result));
-      appendDetailFact("Target", current.summary.target_path, { filesystem: true });
+      details.fact("Verification", automatic == null ? "Awaiting verification result" : executionLabel(automatic.result));
+      details.fact("Target", current.summary.target_path, { filesystem: true });
       const selected = detail?.state === "current" ? detail.response.automatic_verification : null;
-      if (selected?.path != null) appendDetailFact("Verification path", formatFilesystemPath(current.summary.target_path, selected.path), { filesystem: true });
-      if (automatic?.reason != null) appendDetailFact("Reason", executionLabel(automatic.reason));
-      if (automatic != null) appendDetailFact("Verification recording", executionLabel(automatic.recording));
-      updateText(detailStatus, "Automatic post-copy verification uses the original execution's copied files.");
-      detailStatus.hidden = false;
+      if (selected?.path != null) details.fact("Verification path", formatFilesystemPath(current.summary.target_path, selected.path), { filesystem: true });
+      if (automatic?.reason != null) details.fact("Reason", executionLabel(automatic.reason));
+      if (automatic != null) details.fact("Verification recording", executionLabel(automatic.recording));
+      details.setStatus("Automatic post-copy verification uses the original execution's copied files.");
       updateDiagnostics();
       return;
     }
     const response = detail?.operationId === row.operation_id && detail.state === "current" ? detail.response : null;
     const operation = response?.operation ?? row.execution?.operation ?? null;
     const action = rowView({ ...row, execution: response ?? row.execution }, false, false, rowProgress(currentTask));
-    const actionFact = appendDetailFact(operation === null ? "Planned action" : "Operation", null);
-    actionFact.classList.add("nami-plan-row__intent");
+    const actionFact = details.factSlot(operation === null ? "Planned action" : "Operation",
+      { className: "nami-plan-row__intent" });
     if (action.lifecycleKey !== undefined) actionFact.dataset.lifecycle = action.lifecycleKey;
     else if (action.intentKey !== "") actionFact.dataset.intent = action.intentKey;
     let actionLabel = actionFact.children[0];
@@ -874,15 +820,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       actionLabel.className = "nami-file-state-label";
       actionFact.replaceChildren(actionLabel);
     }
-    renderedText.delete(actionFact);
     updateText(actionLabel, operation === null ? action.intentText
       : isNoChange(operation) ? "No change"
         : `${executionLabel(operation.result)} · ${displayLabel(operation.kind ?? row.operation_kind)}`);
-    if (row.reason !== null) appendDetailFact("Reason", reasonLabel(row.reason));
-    if (row.blocked_reason !== null) appendDetailFact("Blocked", reasonLabel(row.blocked_reason));
-    if (row.selection_exclusion_reason !== null) appendDetailFact("Excluded", reasonLabel(row.selection_exclusion_reason));
-    if (operation?.reason != null && !isNoChange(operation)) appendDetailFact("Result reason", executionLabel(operation.reason));
-    if (operation !== null) appendDetailFact("Operation recording", `${executionLabel(operation.recording)}${operation.recording_reason == null ? "" : ` · ${executionLabel(operation.recording_reason)}`}${operation.recording_detail == null ? "" : ` · ${operation.recording_detail}`}`);
+    if (row.reason !== null) details.fact("Reason", reasonLabel(row.reason));
+    if (row.blocked_reason !== null) details.fact("Blocked", reasonLabel(row.blocked_reason));
+    if (row.selection_exclusion_reason !== null) details.fact("Excluded", reasonLabel(row.selection_exclusion_reason));
+    if (operation?.reason != null && !isNoChange(operation)) details.fact("Result reason", executionLabel(operation.reason));
+    if (operation !== null) details.fact("Operation recording", `${executionLabel(operation.recording)}${operation.recording_reason == null ? "" : ` · ${executionLabel(operation.recording_reason)}`}${operation.recording_detail == null ? "" : ` · ${operation.recording_detail}`}`);
     const planned = current.planDetail;
     let plannedStatus = "Planned details are unavailable.";
     if (planned?.nodeId === row.node_id) {
@@ -891,43 +836,40 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       if (planned.state === "current") {
         const paths = planned.response.detail;
         const root = paths.path_origin === "source" ? current.summary.source_path : current.summary.target_path;
-        if (paths.source_path !== null) appendDetailFact("Source path", formatFilesystemPath(current.summary.source_path, paths.source_path), { filesystem: true, block: true });
-        if (paths.path !== null) appendDetailFact(paths.path_origin === "source" ? "Source path" : "Target path", formatFilesystemPath(root, paths.path), { filesystem: true, block: paths.source_path === null });
-        if (paths.prior_path !== null) appendDetailFact("Previous path", formatFilesystemPath(current.summary.target_path, paths.prior_path), { filesystem: true });
-        if (paths.move_destination_path !== null) appendDetailFact("Move destination", formatFilesystemPath(current.summary.target_path, paths.move_destination_path), { filesystem: true });
-        if (paths.notice !== null) appendDetailFact("Notice", paths.notice);
+        if (paths.source_path !== null) details.fact("Source path", formatFilesystemPath(current.summary.source_path, paths.source_path), { filesystem: true, block: true });
+        if (paths.path !== null) details.fact(paths.path_origin === "source" ? "Source path" : "Target path", formatFilesystemPath(root, paths.path), { filesystem: true, block: paths.source_path === null });
+        if (paths.prior_path !== null) details.fact("Previous path", formatFilesystemPath(current.summary.target_path, paths.prior_path), { filesystem: true });
+        if (paths.move_destination_path !== null) details.fact("Move destination", formatFilesystemPath(current.summary.target_path, paths.move_destination_path), { filesystem: true });
+        if (paths.notice !== null) details.fact("Notice", paths.notice);
       }
     }
     if (row.notice !== null && !(planned?.nodeId === row.node_id && planned.state === "current")) {
-      appendDetailFact("Notice", row.notice);
+      details.fact("Notice", row.notice);
     }
-    if (row.size !== null) appendDetailFact("Size", formatByteCount(row.size), { block: true });
-    if (row.mtime_ns !== null) appendDetailFact("Modified", modifiedText(row.mtime_ns), { block: row.size === null });
-    if (row.dependency_count > 0) appendDetailFact("Dependencies", String(row.dependency_count), { block: row.size === null && row.mtime_ns === null });
+    if (row.size !== null) details.fact("Size", formatByteCount(row.size), { block: true });
+    if (row.mtime_ns !== null) details.fact("Modified", modifiedText(row.mtime_ns), { block: row.size === null });
+    if (row.dependency_count > 0) details.fact("Dependencies", String(row.dependency_count), { block: row.size === null && row.mtime_ns === null });
     if (row.is_container) {
-      appendDetailFact("Operations", String(row.operation_count), { block: row.size === null && row.mtime_ns === null && row.dependency_count === 0 });
-      appendDetailFact("Selection", `${row.selected_operation_count} of ${row.selectable_operation_count} selected`);
+      details.fact("Operations", String(row.operation_count), { block: row.size === null && row.mtime_ns === null && row.dependency_count === 0 });
+      details.fact("Selection", `${row.selected_operation_count} of ${row.selectable_operation_count} selected`);
     } else if (row.selection === "selected" || row.selection === "unselected") {
-      appendDetailFact("Selection", row.selection === "selected" ? "Selected" : "Not selected", { block: row.size === null && row.mtime_ns === null && row.dependency_count === 0 });
+      details.fact("Selection", row.selection === "selected" ? "Selected" : "Not selected", { block: row.size === null && row.mtime_ns === null && row.dependency_count === 0 });
     }
-    if (row.risk !== "none") appendDetailFact("Risk", executionLabel(row.risk));
+    if (row.risk !== "none") details.fact("Risk", executionLabel(row.risk));
     if (row.operation_id === null || current.window.execution.session_id === null) {
-      updateText(detailStatus, plannedStatus);
-      detailStatus.hidden = plannedStatus === "";
+      details.setStatus(plannedStatus);
       updateDiagnostics();
       return;
     }
     if (detail === null || detail.operationId !== row.operation_id) {
-      updateText(detailStatus, [plannedStatus, "Operation detail is unavailable."].filter(Boolean).join(" "));
-      detailStatus.hidden = false;
+      details.setStatus([plannedStatus, "Operation detail is unavailable."].filter(Boolean).join(" "));
       updateDiagnostics();
       return;
     }
     const executionStatus = detail.state === "loading" ? "Loading operation detail…"
       : detail.state === "not-retained" ? "Detail will be available after terminal release."
         : detail.state === "error" ? detail.message : "";
-    updateText(detailStatus, [plannedStatus, executionStatus].filter(Boolean).join(" "));
-    detailStatus.hidden = plannedStatus === "" && executionStatus === "";
+    details.setStatus([plannedStatus, executionStatus].filter(Boolean).join(" "));
     if (detail.state !== "current") {
       updateDiagnostics();
       return;
@@ -937,24 +879,24 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         const text = Array.isArray(value) ? value.join(", ") : String(value);
         const filesystem = key.endsWith("_path") || key === "mutation_destination";
         const targetPath = ["backup_path", "mutation_destination", "prior_path", "published_path", "trash_path"].includes(key);
-        appendDetailFact(executionLabel(key), targetPath ? formatFilesystemPath(current.summary.target_path, text) : text, { filesystem });
+        details.fact(executionLabel(key), targetPath ? formatFilesystemPath(current.summary.target_path, text) : text, { filesystem });
       }
-      if (operation.detail_omitted_count > 0) appendDetailFact("Operation details omitted", String(operation.detail_omitted_count));
+      if (operation.detail_omitted_count > 0) details.fact("Operation details omitted", String(operation.detail_omitted_count));
     }
     const automatic = response.automatic_verification;
     if (automatic !== null) {
-      appendDetailFact("Auto verification", `${executionLabel(automatic.result)}${automatic.reason === null ? "" : ` · ${executionLabel(automatic.reason)}`}`);
-      appendDetailFact("Verification path", formatFilesystemPath(current.summary.target_path, automatic.path), { filesystem: true });
-      if (automatic.detail !== null) appendDetailFact("Verification detail", automatic.detail);
-      appendDetailFact("Verification recording", executionLabel(automatic.recording));
-      if (automatic.detail_omitted_count > 0) appendDetailFact("Verification details omitted", String(automatic.detail_omitted_count));
-    } else appendDetailFact("Auto verification", "Unknown");
+      details.fact("Auto verification", `${executionLabel(automatic.result)}${automatic.reason === null ? "" : ` · ${executionLabel(automatic.reason)}`}`);
+      details.fact("Verification path", formatFilesystemPath(current.summary.target_path, automatic.path), { filesystem: true });
+      if (automatic.detail !== null) details.fact("Verification detail", automatic.detail);
+      details.fact("Verification recording", executionLabel(automatic.recording));
+      if (automatic.detail_omitted_count > 0) details.fact("Verification details omitted", String(automatic.detail_omitted_count));
+    } else details.fact("Auto verification", "Unknown");
     const evidence = response.evidence;
-    appendDetailFact("Stored evidence", evidence === null ? "Unknown" : executionLabel(evidence.state));
+    details.fact("Stored evidence", evidence === null ? "Unknown" : executionLabel(evidence.state));
     if (evidence?.content !== null && evidence?.content !== undefined) {
-      appendDetailFact("Evidence digest", evidence.content.digest, { fullWidth: true });
-      appendDetailFact("Evidence size", formatByteCount(evidence.content.size));
-      appendDetailFact("Evidence provenance", executionLabel(evidence.content.provenance));
+      details.fact("Evidence digest", evidence.content.digest, { fullWidth: true });
+      details.fact("Evidence size", formatByteCount(evidence.content.size));
+      details.fact("Evidence provenance", executionLabel(evidence.content.provenance));
     }
     updateDiagnostics();
   }

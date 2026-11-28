@@ -617,7 +617,7 @@ real disappearance, including collapsing its parent, clears active/action target
 
 ### Plan columns, scope and operation labels
 
-Plan columns are Select, Name, Action, Checksum (empty), Size, Modified, Notes;
+Plan columns are Select, Name, Action, Checksum (—), Size, Modified, Notes;
 Checksum/Modified default widths match. Synthetic root is omitted. The header
 tri-state selects the complete matching selectable population, not just loaded/
 expanded rows; folders use server-defined descendants. Dependency/safety closure
@@ -874,7 +874,12 @@ paths/digests and applicable metadata. Planned and execution detail loading/fail
 remain independent. Neutral fact labels use tertiary text; local display/time
 formatting never alters exact stored facts. Hiding Details restores focus if inside.
 
-The expanded item pane always exists, prompting for a highlight when absent;
+Plan and Inventory build Details from `review_details.js`: regions with the
+constant names "Task details" and "Item details". A missing detail value reads
+"Unavailable" and a missing table cell "—"; notices and move group labels leave
+item cells blank.
+
+The item pane always exists, reading "Highlight an item to see its details.";
 click does not reopen a deliberately collapsed pane. Paths/digests use full-width
 rows, other metadata 1:1.5 label/value columns with thin neutral group dividers.
 Inventory file groups are presence, path, checksum/observation/result/recording,

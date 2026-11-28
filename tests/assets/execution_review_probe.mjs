@@ -22,9 +22,12 @@ const tableControllerUrl = moduleUrl(await readFile(join(dirname(process.argv[2]
 const highlightUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "row_highlight.js"), "utf8"));
 const viewSelectorUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "view_selector.js"), "utf8"))
   .replace("./render.js", renderUrl));
+const reviewDetailsUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_details.js"), "utf8"))
+  .replace("./render.js", renderUrl));
 const source = (await readFile(process.argv[2], "utf8"))
   .replace("./row_highlight.js", highlightUrl)
   .replace("./view_selector.js", viewSelectorUrl)
+  .replace("./review_details.js", reviewDetailsUrl)
   .replace("./table_controller.js", tableControllerUrl)
   .replace("./table_columns.js", tableColumnsUrl)
   .replace("./filter_menu.js", filterUrl)
@@ -349,12 +352,12 @@ for (const state of ["unrecorded", "superseded", "not-applicable"]) {
   const projected = projectExecutionRow({
     operation: operation(), automatic_verification: null, evidence: evidence(state),
   });
-  assert.equal(projected.checksum, "");
+  assert.equal(projected.checksum, null);
   assert.ok(projected.notes.includes(`Stored evidence: ${state === "not-applicable" ? "Not applicable" : state[0].toUpperCase() + state.slice(1)}`));
 }
 assert.deepEqual(projectExecutionRow({
   operation: null, automatic_verification: null, evidence: null,
-}), { lifecycle: null, intent: null, checksum: "", notes: [] }, "missing axes remain unknown");
+}), { lifecycle: null, intent: null, checksum: null, notes: [] }, "missing axes remain unknown");
 const capacityRow = projectExecutionRow({
   operation: operation({ result: "failed", reason: "disk-capacity" }),
   automatic_verification: null,
@@ -528,7 +531,8 @@ const rowAssets = dirname(process.argv[2]);
 const fileRowUrl = moduleUrl((await readFile(join(rowAssets, "file_row.js"), "utf8"))
   .replace("./render.js", renderUrl));
 const realPlanUrl = moduleUrl((await readFile(join(rowAssets, "plan.js"), "utf8"))
-  .replace("./file_row.js", fileRowUrl).replace("./render.js", renderUrl));
+  .replace("./file_row.js", fileRowUrl).replace("./render.js", renderUrl)
+  .replace("./review_details.js", reviewDetailsUrl));
 const { renderPlanRow, updatePlanRowExecution } = await import(realPlanUrl);
 const baseRenderedRow = {
   checked: true, mixed: false, selectionDisabled: true, depth: 0,

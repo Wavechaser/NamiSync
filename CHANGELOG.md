@@ -32,7 +32,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   named "Task function" and always offering Sync and Integrity. An option the
   task cannot open stays visible but disabled, with a tooltip saying why, such
   as "This task has no sync plan". Arrow keys skip such options, and focus
-  stays on the selector when the page changes.
+  stays on the selector when the page changes. Both pages also share one
+  Details pane, with "Task details" and "Item details" sections, the same
+  prompt when no item is highlighted, and missing values shown as
+  "Unavailable" in Details and "—" in table cells.
 
 #### Task lifecycle on the wire (2026-11-29)
 

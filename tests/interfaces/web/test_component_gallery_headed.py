@@ -61,6 +61,7 @@ _ASSET_NAMES = (
     "table_columns.js",
     "table_controller.js",
     "view_selector.js",
+    "review_details.js",
 )
 _TEST_ONLY_MARKERS = (
     b"NAMISYNC_TEST_ONLY_COMPONENT_GALLERY_5CE45567A17F4D74",
@@ -212,7 +213,7 @@ def _recent_ui_sample() -> dict[str, object]:
             "revealed_node": f'node-{"8" * 32}', "expanded": "true", "checkable": False,
             "prior_child_visible": True, "destination_highlighted": "true",
             "revealed_destination": f'node-{"9" * 32}', "prior_action": "Move",
-            "prior_metadata": "", "prior_selection_disabled": True,
+            "prior_metadata": "——", "prior_selection_disabled": True,
             "initial_collapsed": True, "path_in_badge": True,
             "badge_matches_action_radius": True, "path_clipped": True,
             "moved_annotation": "moved from another folder",

@@ -77,6 +77,9 @@ class ElementFake {
   setAttribute(key, value) { this.attributes.set(key, String(value)); }
   getAttribute(key) { return this.attributes.get(key) ?? null; }
   removeAttribute(key) { this.attributes.delete(key); }
+  // Reflects the title attribute as a browser does.
+  get title() { return this.attributes.get("title") ?? ""; }
+  set title(value) { this.attributes.set("title", String(value)); }
   focus() {
     document.activeElement = this; this.dispatch("focus");
     for (const callback of documentListeners.get("focusin") ?? []) callback({target:this});
@@ -143,8 +146,10 @@ const rowMenuUrl = moduleUrl((await readFile(join(assetRoot, "row_menu.js"), "ut
 const tableColumnsUrl = moduleUrl(await readFile(join(assetRoot, "table_columns.js"), "utf8"));
 const inventoryTaskStatusUrl = moduleUrl((await readFile(join(assetRoot, "task_status.js"), "utf8")).replace("./render.js", renderUrl));
 const viewSelectorUrl = moduleUrl((await readFile(join(assetRoot, "view_selector.js"), "utf8")).replace("./render.js", renderUrl));
+const reviewDetailsUrl = moduleUrl((await readFile(join(assetRoot, "review_details.js"), "utf8")).replace("./render.js", renderUrl));
 const source = (await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
   .replace("./view_selector.js", viewSelectorUrl)
+  .replace("./review_details.js", reviewDetailsUrl)
   .replace("./row_highlight.js", highlightUrl)
   .replace("./task_status.js", inventoryTaskStatusUrl)
   .replace("./table_columns.js", tableColumnsUrl)
@@ -502,7 +507,10 @@ const refreshRow = rowElements().find(value => value.dataset.nodeId === real.nod
 ownedContext(refreshRow, "contextmenu", {clientX:100, clientY:100});
 action("row-refresh").click();
 assert.deepEqual(refreshes.at(-1), [review, real.node_id, refreshRow]);
-const detail = find((value) => value.ariaLabel === "Inventory item details");
+const detail = find((value) => value.ariaLabel === "Item details");
+const taskDetails = find((value) => value.ariaLabel === "Task details");
+assert.deepEqual([taskDetails.tagName, detail.tagName], ["SECTION", "SECTION"],
+  "Task and Item details are labelled regions with Plan's names");
 const pathFact = () => {
   const body = detail.children.find((value) => value.tagName === "DL");
   const index = body.children.findIndex((value) => value.tagName === "DT" && ["Path", "Path at scan time"].includes(value.textContent));
@@ -584,7 +592,8 @@ pane.render(task);
 assert.match(text(detail), /Present · Mismatch/);
 assert.match(text(detail), /Invalidation reason hash-mismatch/);
 assert.match(text(detail), new RegExp(fixture.invalidated_detail.detail.attestation.content.digest));
-const notice = fixture.views.default.window.rows.find((row) => row.warning !== null);
+const itemDetail = review.detail;
+const notice =fixture.views.default.window.rows.find((row) => row.warning !== null);
 review.detail = { row: notice, state: "current", response: fixture.snapshots[notice.node_id] };
 pane.render(task);
 assert.equal(pathFact(), `${establishedRoot}\\${fixture.snapshots[notice.node_id].snapshot.path}`);
@@ -601,8 +610,16 @@ ownedContext(rowElements().find(value => value.dataset.nodeId === notice.node_id
 assert.equal(find(value => value.ariaLabel === "Item actions").children.some(value => value.dataset.action === "row-refresh"), false);
 assert.equal(action("inventory-acknowledge").hidden, true);
 assert.equal(action("inventory-restore").hidden, true);
+review.detail = itemDetail;
+pane.render(task);
+assert.notEqual(detail.children[1].getAttribute("title"), null, "an item's presence status has a tooltip");
 Object.assign(review, fixture.views.acknowledged, { detail: null });
 pane.render(task);
+assert.equal(detail.children[1].getAttribute("title"), null, "the placeholder drops the item's status tooltip");
+assert.deepEqual([detail.children[0].children[0].textContent, detail.children[1].textContent,
+  detail.children[1].hidden, detail.children[2].children.length],
+["Item details", "Highlight an item to see its details.", false, 0],
+"with no highlighted item Details shows the placeholder and no facts");
 assert.ok(rowElements().some((value) => text(value).includes("hidden")), "server ancestor context survives");
 assert.ok(rowElements().some((value) => text(value).includes("missing.txt")));
 assert.match(text(pane.element), /Acknowledged 1/);
@@ -681,7 +698,7 @@ assert.ok(!walk(work.element).some((value) => value.ariaLabel === "Inventory rev
 const nextTask = {...task, taskId:"new-inventory-task", inventoryReview:{...fixture.views.default, detail:null}};
 work.render(nextTask);
 assert.equal(workToggle().ariaExpanded, "true", "Settings and a new task preserve disclosure");
-assert.doesNotMatch(text(walk(work.element).find(value => value.ariaLabel === "Inventory item details")), /Checksum/,
+assert.doesNotMatch(text(walk(work.element).find(value => value.ariaLabel === "Item details")), /Checksum/,
   "sharing disclosure never reuses another task's item facts");
 workToggle().click();
 work.render(task);
@@ -1375,7 +1392,7 @@ folderReview.detail = {row:folderDomain, state:"current", response:{detail:{...f
   row:{...fixture.detail.detail.row, presence:"missing", missing_since:"2026-01-02T03:04:00+00:00"},
   observed:{...fixture.detail.detail.observed, kind:"directory"}}}};
 folderPane.render(folderTask);
-const folderDetails = walk(folderPane.element).find(value => value.ariaLabel === "Inventory item details");
+const folderDetails = walk(folderPane.element).find(value => value.ariaLabel === "Item details");
 assert.match(text(folderDetails), /Folder scope.*Observed modified.*Last observed/);
 assert.doesNotMatch(text(folderDetails), /verified|Verification|Checksum|Attested|Algorithm|Observed size/i);
 assert.equal(folderDetails.children.at(-1).hidden, false, "folder advisory accompanies eligible actions");
@@ -1423,6 +1440,21 @@ for (const [patch, expected] of [[{presence:"present", verification_state:"unver
   const state = presentationPane.element.querySelector(".nami-integrity-row__presence");
   assert.equal(state.querySelector(".nami-file-state-label").textContent, expected);
 }
+// A missing cell value reads "—"; the tooltip keeps the detail wording.
+presentationReview.window = {...presentationReview.window, rows:[{...real, node_id:"missing-values",
+  size:null, mtime_ns:null, recorded_checksum:null, visible_index:0}]};
+presentationPane.render(presentationTask);
+const missingValues = walk(presentationPane.element).find(value => value.getAttribute("role") === "treeitem");
+assert.deepEqual([".nami-inventory-row__checksum", ".nami-inventory-row__size", ".nami-inventory-row__modified"]
+  .map(selector => missingValues.querySelector(selector).textContent), ["—", "—", "—"]);
+assert.equal(missingValues.querySelector(".nami-inventory-row__size").title, "Own file size: Unavailable.");
+// A scan notice is not an item: its item cells stay blank even with values present.
+presentationReview.window = {...presentationReview.window, rows:[{...real, node_id:"notice-values",
+  warning:notice.warning, visible_index:0}]};
+presentationPane.render(presentationTask);
+const noticeValues = walk(presentationPane.element).find(value => value.getAttribute("role") === "treeitem");
+assert.deepEqual([".nami-inventory-row__checksum", ".nami-inventory-row__size", ".nami-inventory-row__modified"]
+  .map(selector => noticeValues.querySelector(selector).textContent), ["", "", ""]);
 presentationReview.window = {...presentationReview.window, rows:presentationRows};
 presentationPane.render(presentationTask);
 const scanTitleTask = {...presentationTask, taskKind:"inventory", sessionKind:"inventory",
@@ -1524,10 +1556,10 @@ for (const [mode, owner, result] of [["baseline", "Baseline", "baselined"],
 }
 presentationReview.window = {...presentationReview.window, integrity:overlay};
 presentationPane.render(presentationTask);
-assert.match(text(walk(presentationPane.element).find(value => value.ariaLabel === "Inventory item details")),
+assert.match(text(walk(presentationPane.element).find(value => value.ariaLabel === "Item details")),
   /Checksum No baseline evidence.*Verification result Verified/,
   "ordinary detail remains visible when ledger attestation is absent");
-const ordinaryDetailText = text(walk(presentationPane.element).find(value => value.ariaLabel === "Inventory item details"));
+const ordinaryDetailText = text(walk(presentationPane.element).find(value => value.ariaLabel === "Item details"));
 const retainedDetailBody = presentationPane.element.querySelector(".nami-plan-review__detail-body");
 const retainedDetailFacts = [...retainedDetailBody.children];
 let detailTextWrites = 0;
@@ -1545,7 +1577,7 @@ presentationReview.window = {...presentationReview.window,
   integrity:{...overlay, items:[{...overlayItem, record_disposition:"applied"}]}};
 presentationReview.detail.response = {...presentationReview.detail.response, integrity:presentationReview.window.integrity};
 presentationPane.render(presentationTask);
-assert.match(text(walk(presentationPane.element).find(value => value.ariaLabel === "Inventory item details")), /Recording OK · applied/);
+assert.match(text(walk(presentationPane.element).find(value => value.ariaLabel === "Item details")), /Recording OK · applied/);
 presentationReview.detail.response = {...presentationReview.detail.response, integrity:overlay};
 assert.doesNotMatch(ordinaryDetailText, /Record disposition/);
 presentationReview.window = {...presentationReview.window,
@@ -1621,7 +1653,7 @@ for (const [result, expected] of [["verified", "Verified"], ["baselined", "Basel
     "a newer scan publication supersedes the historical result in the primary row");
   assert.equal(state().dataset.integrity, "modified");
   assert.equal(Object.hasOwn(state().dataset, "integrityState"), false);
-  const detailText = text(walk(presentationPane.element).find(value => value.ariaLabel === "Inventory item details"));
+  const detailText = text(walk(presentationPane.element).find(value => value.ariaLabel === "Item details"));
   assert.match(detailText, /Present · Modified/);
   assert.ok(detailText.includes(`Previous Verification result ${expected}`), "historical outcome stays separate in item details");
   if (result === "error") assert.match(detailText, /Result reason read-error.*Recording degraded/);
@@ -1645,7 +1677,7 @@ for (const [result, expected] of [["mismatched", "Mismatch"], ["error", "Error"]
   assert.equal(header.querySelector(".nami-file-state-label").textContent, `Present · ${expected}`,
     "newer window results replace an older exact-detail result in the leading status");
   assert.equal(header.dataset.integrity, result);
-  assert.match(text(walk(presentationPane.element).find(value => value.ariaLabel === "Inventory item details")),
+  assert.match(text(walk(presentationPane.element).find(value => value.ariaLabel === "Item details")),
     /Previous Verification result Verified/);
 }
 presentationReview.detail = {row:{...changedRow, verification_state:"verified"}, state:"current", response:changedDetail};
@@ -1689,7 +1721,7 @@ presentationReview.detail = savedFreshnessDetail;
   const rowState = () => presentationPane.element.querySelector(".nami-integrity-row__presence");
   const rowLabel = () => rowState().querySelector(".nami-file-state-label").textContent;
   const detailHeader = () => presentationPane.element.querySelector(".nami-plan-review__detail-status");
-  const detailText = () => text(walk(presentationPane.element).find(value => value.ariaLabel === "Inventory item details"));
+  const detailText = () => text(walk(presentationPane.element).find(value => value.ariaLabel === "Item details"));
   const runTask = (ran, sessionState) => Object.assign(presentationTask, {sessionId:ran.session_id,
     requestId:ran.request_id, sessionKind:ran.mode, sessionState, sessionReleased:sessionState !== "active",
     snapshot:null, progressPresentation:null});
