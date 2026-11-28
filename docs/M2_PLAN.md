@@ -307,8 +307,9 @@ Checkpoints:
       that supports pause (execution, Baseline, Verify and Rebaseline) arms
       first, while plans and inventory scans stop on one click.
   - **Canonical choices** (orchestrator defaults, open to the user's
-    revision): one Pause/Resume toggle, as documented; a 150 ms search throttle
-    on both; the empty state inside the table body, "No items match this
+    revision): one Pause/Resume toggle, as documented; search typing
+    debounced and explicit submits throttled at 150 ms on both (today only
+    Plan throttles submits); the empty state inside the table body, "No items match this
     view." under search or filters, with the page supplying its empty-plan
     text; "—" for a missing cell value and "Unavailable" for a missing detail;
     "Highlight an item to see its details."; one pending message, "Updating
@@ -317,6 +318,9 @@ Checkpoints:
     review guidance says "in progress" while the session is pending. One
     guidance function in the status module words every lifecycle from
     M2-A10's wire value for both pages; the gate includes the pending case.
+    M2-A10's closing review found the same mechanism in Integrity control
+    replies on Inventory, which reuse execution wording ("Execution waiting.",
+    "Execution paused…"); the status module words them by session kind.
   - **Owners and population:** new `view_selector.js`, `review_details.js`,
     `review_status.js`, `review_toolbar.js` and `review_surface.js` in
     `interfaces/web/assets/`; `plan_review.js`, `inventory_review.js`,
@@ -338,12 +342,19 @@ Checkpoints:
     `detailsState` as the only cross-page state.
   - **Gate:** a new `tests/assets/review_parity_probe.mjs` renders both real
     panels in one fake document from one paired fixture (loading, idle, view
-    pending, running, paused, terminal, reload, no match, details empty and
-    ready) and compares each shared part's role, label, shared classes, text,
-    hidden and disabled state and child order. Every difference must match an
-    entry in `tests/assets/review_parity_allowed.json` (part, field, scenario,
-    both values, reason) and every entry must match a difference. It lands
-    first with today's differences tagged as drift and closes with none. A
+    pending, session pending, running, pausing, paused, terminal, recovery,
+    reload, no match, details empty and ready) and compares each shared part's
+    role, label, shared classes, text, hidden and disabled state and child
+    order; visible page controls inside a shared part count individually. Every
+    difference must match an entry in `tests/assets/review_parity_allowed.json`
+    (part, field, scenario, both values, reason) and every entry must match a
+    difference. It lands first with today's differences tagged as drift, each
+    naming its owner; this row closes with no M2-A6a drift, and the header,
+    body, empty-state and row-role drift closes in M2-A6b. The probe does not
+    witness timing, click behavior or missing-value text, which the toolbar,
+    status and details commits test in their own probes; its view-pending and
+    reload messages are copies of `app.js` text until the status commit moves
+    them into the status module, where the probe reads them. A
     static check limits page imports to the surface, the page's cell module
     and neutral helpers, and forbids role assignment, `ResizeObserver`,
     keydown listeners and shared-part classes in page files; the existing
@@ -352,9 +363,11 @@ Checkpoints:
     Frontend static checks, the affected web departments, and the headed
     task, setup and gallery tests pass; each outcome and the checkpoint get
     adversarial review.
-  - **Commit boundary:** the DESKTOP_UI rules with the parity probe; then one
-    commit each for the task function selector, details, toolbar, status (after
-    M2-A10) and the surface composition with the static check and gallery.
+  - **Commit boundary:** the parity probe, with a DESKTOP_UI note on what it
+    checks; then one commit each for the task function selector, details,
+    toolbar, status (after M2-A10) and the surface composition with the
+    static check and gallery, each recording the rules it delivers in their
+    owning DESKTOP_UI section.
     Each module move is a predeclared finite migration over the population
     above.
   - **Depends on** M2-A10 for the status module, which relocates the control
@@ -382,7 +395,8 @@ Checkpoints:
   hover and grid tracks are defined once.
   - **Owners and population:** `tree.js` (renamed), `table_controller.js`
     (unchanged), `plan_review.js`, `inventory_review.js`, the review CSS.
-    Tests: `tree_probe`, both review probes, `execution_review_probe`,
+    Tests: `tree_probe`, both review probes, the review parity probe and its
+    allowlist, `execution_review_probe`,
     `test_plan_review_scale.py`, `test_execution_ui_scale.py`,
     `test_table_loading_performance.py`, the shell gate child and
     `test_shell_headed.py`, the SH-G-7 static test, and the execution review
@@ -390,8 +404,8 @@ Checkpoints:
     [PRESENTATION](PRESENTATION.md) where it names the renderers.
   - **Preserved:** A6a's list, plus Plan's in-place execution cell updates at
     tick rate and its follow, reveal and move-scroll behavior.
-  - **Gate:** both review probes and the component probe pass; every Plan
-    in-row control (checkbox, group disclosure, move pill) is reachable by
+  - **Gate:** both review probes and the component probe pass; the review
+    parity probe lists no drift; every Plan in-row control (checkbox, group disclosure, move pill) is reachable by
     keyboard; the scale and table-loading tests pass with unchanged criteria;
     the headed execution review and inventory tests pass; adversarial review.
   - **Commit boundary:** the rename; the header row and empty state moved
