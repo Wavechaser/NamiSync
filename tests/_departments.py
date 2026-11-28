@@ -101,6 +101,7 @@ DEPARTMENTS: dict[str, tuple[str, ...]] = {
         "tests/interfaces/web/test_execution_ui_scale.py",
         "tests/interfaces/web/test_inventory_review.py",
         "tests/interfaces/web/test_inventory_frontend.py",
+        "tests/interfaces/web/test_review_parity.py",
         "tests/interfaces/web/test_browser_event_v5_consumers.py",
         "tests/interfaces/web/test_frontend_static.py",
         "tests/interfaces/web/test_headed_evidence.py",

@@ -414,6 +414,14 @@ during copying and enabled for linked Verify/original release; disabled appearan
 is preserved. Plan Again is absent during execution or unsettled admission, with
 original-outcome recovery still available.
 
+Plan and Inventory build their review chrome from shared parts. The review
+parity probe (`tests/assets/review_parity_probe.mjs` with
+`review_parity_allowed.json`) renders both pages in paired states and compares
+each shared part's role, label, classes, text, hidden and disabled state and
+child order; every difference must be a recorded page option or a recorded
+departure. It does not witness timing, click behavior or missing-value text,
+and its view-pending and reload messages are copies of app.js text.
+
 Automatic post-copy Verify opens once when observed, then respects manual return
 to Plan. Known wording gap: Plan and Inventory review guidance still says "in
 progress" while the task's session is pending. Before original release it uses bounded execution review/operation identity
