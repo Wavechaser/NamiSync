@@ -1280,7 +1280,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       lifecycleActive ? advice : "",
       isCapacityOnlyExecution(displayExecution) ? "Free target space, then restart task with Plan Again." : ""].filter(Boolean))].join(" ")
       || (task.executionStarted ? terminalState ? lifecycleGuidance(control.state, subject, false, true)
-        : settledExecute ? "Automatic verification is running. Open Verify for its live progress." : guidance
+        : settledExecute ? "Automatic verification is running. Select Integrity for its live progress." : guidance
           : "Review the selected changes before executing.");
     updateText(globalStatus, [factsText, actionMessage].filter(Boolean).join(" · "));
     const outcomeDisabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true;

@@ -2329,6 +2329,15 @@ liveTask.progressPresentation = { phase: "verify", activeItem: null, itemPercent
 liveTask.executionPresentation = liveTask.progressPresentation;
 livePanel.render(liveTask);
 assert.equal(liveFilterTrigger.ariaDisabled, "false", "returning to Plan restores its filter menu");
+{
+  const message = liveReview.message;
+  liveReview.message = null;
+  livePanel.render({ ...liveTask, linkedVerificationStarted: true });
+  assert.ok(findByClass(livePanel.element, "nami-plan-review__status").textContent
+    .includes("Select Integrity for its live progress."), "the Sync pane names the Integrity function");
+  liveReview.message = message;
+  livePanel.render(liveTask);
+}
 liveIntent = findByClass(liveElement, "nami-plan-row__intent");
 assert.equal(liveIntent.dataset.lifecycle, "completed", "retirement keeps copy outcome");
 assertSameNode(findByClass(liveIntent, "nami-plan-row__verification"), null);
