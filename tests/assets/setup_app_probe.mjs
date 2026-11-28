@@ -294,6 +294,9 @@ async function loadScenario({
   const taskStatusRender = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "render.js"), "utf8"));
   taskStatusSource = taskStatusSource.replace("./render.js", taskStatusRender);
   const taskStatusUrl = moduleUrl(taskStatusSource);
+  const reviewStatusUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "review_status.js"), "utf8"))
+    .replace("./icons.js", moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "icons.js"), "utf8")))
+    .replace("./render.js", taskStatusRender));
   let source = await readFile(process.argv[2], "utf8");
   source = source.replace(
     /import \{[\s\S]*?\} from "\.\/bridge\.js";/,
@@ -309,7 +312,8 @@ async function loadScenario({
     .replace("./panels.js", panelUrl)
     .replace("./rail.js", railUrl)
     .replace("./render.js", renderUrl)
-    .replace("./task_status.js", taskStatusUrl);
+    .replace("./task_status.js", taskStatusUrl)
+    .replace("./review_status.js", reviewStatusUrl);
   source += "\nObject.assign(globalThis.setupAppHarness, { refreshTasks, dispatchFormAttempt, adoptTask, tasks, startPlanAgain, startPairBatch });";
   await import(moduleUrl(`${source}\n// scenario ${scenarioId}`));
   await until(() => harness.model !== null, "initial Setup read");

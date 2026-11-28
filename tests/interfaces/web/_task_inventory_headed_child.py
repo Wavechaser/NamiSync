@@ -27,7 +27,7 @@ _READ_COMMANDS = frozenset({"get_inventory_anchor"})
 _FILE_BYTES = b"NamiSync native inventory fixture\r\n"
 _RANGE_STAGES = ("range-folder", "range-file-toggle", "range-file-checkbox", "range-file-recheck", "range-reset", "range-anchor", "range-toggle", "range-end", "range-checkbox", "range-clear")
 _INTEGRITY_STAGES = ("select-folder", "select-location-clear", "select-location", "baseline",
-                     "verify", "follow-go", "pause", "resume", "verify-cancel", "cancel",
+                     "verify", "follow-go", "pause", "resume", "verify-cancel", "cancel", "cancel-confirm",
                      "baseline-menu-open", "baseline-menu-close", "baseline-menu-reopen",
                      "rebaseline-cancel-open", "rebaseline-cancel", "rebaseline-menu-open", "rebaseline-open", "rebaseline-confirm")
 _CONFIRMATION_EXIT_FACT_KEYS = frozenset({
@@ -638,7 +638,7 @@ _PAGE = r"""
   };
   const rangeStages = ['range-folder', 'range-file-toggle', 'range-file-checkbox', 'range-file-recheck', 'range-reset', 'range-anchor', 'range-toggle', 'range-end', 'range-checkbox', 'range-clear'];
   const integrityStages = ['select-folder', 'select-location-clear', 'select-location', 'baseline',
-    'verify', 'follow-go', 'pause', 'resume', 'verify-cancel', 'cancel',
+    'verify', 'follow-go', 'pause', 'resume', 'verify-cancel', 'cancel', 'cancel-confirm',
     'baseline-menu-open', 'baseline-menu-close', 'baseline-menu-reopen',
     'rebaseline-cancel-open', 'rebaseline-cancel', 'rebaseline-menu-open', 'rebaseline-open', 'rebaseline-confirm'];
   const nativeClicks = Object.fromEntries(['refresh', 'filter-open', 'filter-present', 'filter-escape', 'filter-reopen', 'filter-all', 'details', 'acknowledge', 'restore', 'context-open', 'context-escape', 'context-keyboard', 'context-keyboard-escape', 'context-menu', 'context-acknowledge', 'context-restore', 'selected-hide-details', 'selected-activate', 'selected-arrow-first', 'selected-arrow-second', 'selected-context-menu', 'selected-refresh', ...rangeStages, ...integrityStages].map(name => [name, false]));
@@ -691,6 +691,7 @@ _PAGE = r"""
         : name === 'rebaseline-open' || name === 'rebaseline-cancel-open' ? '[data-action="inventory-rebaseline"]'
         : ['baseline-menu-open', 'baseline-menu-close', 'baseline-menu-reopen', 'rebaseline-menu-open'].includes(name) ? '[data-action="inventory-baseline-menu"]'
         : name === 'verify-cancel' ? '[data-action="inventory-verify"]'
+        : name === 'cancel-confirm' ? '[data-action="inventory-cancel"]'
         : name === 'follow-go' ? '[data-action="go-current-item"]'
         : name === 'filter-open' || name === 'filter-reopen' ? '[data-action="filter-menu"]'
         : name === 'filter-present' || name === 'filter-escape' ? '.nami-filter-menu__popup [data-filter="present"]'
@@ -1061,7 +1062,7 @@ _PAGE = r"""
     'Baseline incomplete', 'baselined');
   const baselineResult = baselinePresentation.text;
   await stage('verify');
-  await until(() => !review.querySelector('[data-action="inventory-pause"]').disabled, 'verify-active');
+  await until(() => review.querySelector('[data-action="inventory-pause"]')?.disabled === false, 'verify-active');
   const go = await until(() => {
     const value = review.querySelector('[data-action="go-current-item"]');
     return value && !value.hidden && !value.disabled ? value : null;
@@ -1089,14 +1090,18 @@ _PAGE = r"""
     && followCustody.query_preserved && followCustody.focus_preserved && followCustody.enable_hidden;
   if (!followClickCustody) throw new Error('native integrity Follow identity differs');
   await stage('pause');
-  await until(() => !review.querySelector('[data-action="inventory-resume"]').disabled, 'verify-paused');
+  // Pause and Resume share one toggle, which offers Resume once paused.
+  await until(() => review.querySelector('[data-action="inventory-resume"]')?.disabled === false, 'verify-paused');
   await stage('resume');
   const verifyPresentation = await released('verify-terminal',
     'Verification incomplete', 'verified');
   const verifyResult = verifyPresentation.text;
   await stage('verify-cancel');
   await until(() => !review.querySelector('[data-action="inventory-cancel"]').disabled, 'cancel-active');
+  // Verify can be paused instead, so its first Cancel only arms; the second confirms.
   await stage('cancel');
+  await until(() => review.querySelector('[data-action="inventory-cancel"]').ariaPressed === 'true', 'cancel-armed');
+  await stage('cancel-confirm');
   const canceledPresentation = await released('cancel-terminal',
     'Verification canceled', null);
   const canceledResult = canceledPresentation.text;

@@ -819,7 +819,7 @@ visibility effect until open publishes a whole replacement. Refresh may recover.
 Visibility and starts share the existing 48 retained entries, reserved before
 effects and pruned at exact task Close. No full per-row tuple crosses the wire.
 The desktop keeps each original Refresh or visibility recovery handle with its
-task across navigation and offers Check original outcome when delivery is
+task across navigation and offers Check outcome when delivery is
 uncertain, without resubmitting the mutation. A successful same-task Refresh
 hands observation to the fresh session before terminal release and view reload.
 The browser accepts result counts only from the observed original command,

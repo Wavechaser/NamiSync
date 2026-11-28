@@ -26,13 +26,16 @@ const reviewDetailsUrl = moduleUrl((await readFile(join(dirname(process.argv[2])
   .replace("./render.js", renderUrl));
 const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_toolbar.js"), "utf8"))
   .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
-const source = (await readFile(process.argv[2], "utf8"))
+const reviewStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
+  .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
+const source =(await readFile(process.argv[2], "utf8"))
   .replace("./row_highlight.js", highlightUrl)
   .replace("./view_selector.js", viewSelectorUrl)
   .replace("./review_details.js", reviewDetailsUrl)
   .replace("./table_controller.js", tableControllerUrl)
   .replace("./table_columns.js", tableColumnsUrl)
   .replace("./review_toolbar.js", reviewToolbarUrl)
+  .replace("./review_status.js", reviewStatusUrl)
   .replace("./row_menu.js", rowMenuUrl)
   .replace("./plan.js", planUrl)
   .replace("./icons.js", iconsUrl)

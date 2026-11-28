@@ -7,6 +7,10 @@ import { createIcon } from "./icons.js";
 import { createViewSelector } from "./view_selector.js";
 import { cellText, createReviewDetails } from "./review_details.js";
 import { createReviewToolbar } from "./review_toolbar.js";
+import {
+  createReviewStatus, isControlReply, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
+  NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
+} from "./review_status.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 import {
   executionHeadline,
@@ -323,24 +327,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     if (currentTask !== null) callbacks.onPaneChange(currentTask, paneName);
   });
   header.append(taskFunction.element, paths, settings);
-  const summary = document.createElement("div");
-  summary.className = "nami-card nami-plan-review__summary";
-  const statusTitle = document.createElement("p");
-  statusTitle.className = "nami-plan-review__status-title";
-  statusTitle.setAttribute("role", "status");
-  statusTitle.tabIndex = -1;
-  const facts = document.createElement("p");
-  facts.className = "nami-shell__guidance nami-plan-review__status-summary";
-  const statusActions = document.createElement("div");
-  statusActions.className = "nami-plan-review__actions";
-  const statusMeta = document.createElement("div");
-  statusMeta.className = "nami-plan-review__status-meta";
-  const progress = document.createElement("div");
-  progress.className = "nami-progress nami-plan-review__progress";
-  progress.ariaHidden = "true";
-  const progressBar = document.createElement("div");
-  progressBar.className = "nami-progress__bar";
-  progress.append(progressBar);
   const executionReview = document.createElement("div");
   executionReview.className = "nami-plan-review__execution";
   const executionAxes = document.createElement("p");
@@ -359,7 +345,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   const detailsToggle = button("Details", "nami-button nami-button--clear nami-plan-review__details-toggle");
   detailsToggle.ariaExpanded = "false";
   detailsToggle.dataset.action = "toggle-execution-details";
-  summary.append(statusActions, statusMeta);
 
   const tableCard = document.createElement("div");
   tableCard.className = "nami-card nami-plan-review__table-card";
@@ -443,36 +428,16 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   planAgain.ariaLabel = "Plan again";
   planAgain.title = "Plan again";
   planAgain.dataset.action = "plan-again";
-  const pause = button("", "nami-button nami-button--secondary nami-button--icon");
-  pause.dataset.action = "pause";
-  pause.dataset.control = "pause-resume";
-  const pauseIcon = createIcon(document, "pause", "sm");
-  const playIcon = createIcon(document, "play-filled", "sm");
-  playIcon.hidden = true;
-  pause.append(pauseIcon, playIcon);
-  const cancel = button("", "nami-button nami-button--secondary nami-button--icon");
-  cancel.dataset.action = "cancel";
-  const stopIcon = createIcon(document, "stop", "sm");
-  const filledStopIcon = createIcon(document, "stop-filled", "sm");
-  cancel.append(stopIcon, filledStopIcon);
-  const status = document.createElement("p");
-  status.className = "nami-shell__guidance nami-plan-review__status";
-  status.setAttribute("role", "status");
-  status.ariaLive = "polite";
-  const retryOutcome = button("Check outcome", "nami-button nami-button--secondary");
-  retryOutcome.dataset.action = "retry-outcome";
-  retryOutcome.hidden = true;
-  const controls = document.createElement("div");
-  controls.className = "nami-plan-review__control-group";
-  controls.append(pause, cancel);
-  const primary = document.createElement("div");
-  primary.className = "nami-plan-review__control-group";
-  primary.append(planAgain, execute, retryOutcome);
-  const actionButtons = document.createElement("div");
-  actionButtons.className = "nami-plan-review__action-buttons";
-  actionButtons.append(controls, primary);
-  statusActions.append(statusTitle, actionButtons);
-  statusMeta.append(facts, status, detailsToggle);
+  const reviewStatus = createReviewStatus({
+    actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
+    trailing: [planAgain, execute], meta: [detailsToggle],
+    onControl: (action) => { if (current !== null) callbacks.onControl(current, action); },
+    onOutcome: (_mode, control) => {
+      if (current !== null) callbacks.onRetryOutcome?.(current);
+      else if (!control.disabled) callbacks.onCheckStart?.();
+    },
+  });
+  const summary = reviewStatus.element;
   tableCard.append(reviewToolbar.element, list, reviewToolbar.goToCurrent);
   const content = document.createElement("div");
   content.className = "nami-plan-review__content";
@@ -486,7 +451,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   globalStatus.className = "nami-plan-review__global-status";
   details.task.append(globalStatus, planDiagnostics, planBreakdown,
     executionReview, executionIssues, executionTrash);
-  summary.append(progress);
   content.append(tableCard);
   element.append(header, summary, content, diagnostics);
 
@@ -502,31 +466,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   bottomSpacer.className = "nami-plan-review__spacer";
   let controlTaskId = null;
   let controlSessionId = null;
-  let cancelDeadline = null;
-  let cancelTimer = null;
-  function paintCancel() {
-    const armed = cancelDeadline !== null;
-    cancel.className = `nami-button nami-button--${armed ? "primary" : "secondary"} nami-button--icon`;
-    stopIcon.hidden = armed;
-    filledStopIcon.hidden = !armed;
-    cancel.ariaPressed = String(armed);
-    cancel.ariaLabel = armed ? "Confirm cancellation" : "Cancel execution";
-    cancel.title = armed ? "Click Cancel again within 5 seconds to stop execution." : "Cancel execution";
-  }
-  function disarmCancel() {
-    if (cancelTimer !== null) clearTimeout(cancelTimer);
-    cancelTimer = null;
-    cancelDeadline = null;
-    paintCancel();
-  }
-  paintCancel();
   function disableActions() {
     execute.disabled = true;
     planAgain.disabled = true;
-    pause.disabled = true;
-    cancel.disabled = true;
-    controls.hidden = true;
-    disarmCancel();
   }
   disableActions();
   const renderedText = new WeakMap();
@@ -589,25 +531,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   });
   planAgain.addEventListener("click", () => {
     if (current !== null && !planAgain.hidden && !planAgain.disabled) callbacks.onPlanAgain(current);
-  });
-  pause.addEventListener("click", () => {
-    if (current !== null && !pause.disabled) callbacks.onControl(current, pause.dataset.action);
-  });
-  cancel.addEventListener("click", () => {
-    if (current === null || cancel.disabled || controls.hidden) return;
-    if (cancelDeadline !== null && performance.now() < cancelDeadline) {
-      disarmCancel();
-      callbacks.onControl(current, "cancel");
-      return;
-    }
-    disarmCancel();
-    cancelDeadline = performance.now() + 5000;
-    cancelTimer = setTimeout(disarmCancel, 5000);
-    paintCancel();
-  });
-  retryOutcome.addEventListener("click", () => {
-    if (current !== null) callbacks.onRetryOutcome?.(current);
-    else if (!retryOutcome.disabled) callbacks.onCheckStart?.();
   });
   detailsToggle.addEventListener("click", () => {
     detailsState.expanded = !detailsState.expanded;
@@ -931,7 +854,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       const empty = document.createElement("p");
       empty.className = "nami-shell__guidance nami-plan-review__empty";
       renderText(empty, review.summary.filter_counts?.all === 0
-        ? "Plan is empty" : "No items match these filters.");
+        ? "Plan is empty" : NO_MATCH_MESSAGE);
       children.push(empty);
     }
     for (const row of review.window.rows) {
@@ -1121,7 +1044,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     if (scopeCheckbox instanceof HTMLInputElement) scopeCheckbox.hidden = linkedVerify;
     if (controlTaskId !== task.taskId || controlSessionId !== task.sessionId) {
       reviewToolbar.closeFilters();
-      disarmCancel();
       controlTaskId = task.taskId;
       controlSessionId = task.sessionId;
     }
@@ -1140,7 +1062,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     current = task.review;
     rowMenu.reconcile();
     if (focusInDetails && (current === null || !detailsState.expanded)) {
-      (current === null ? statusTitle : detailsToggle).focus?.();
+      (current === null ? reviewStatus.title : detailsToggle).focus?.();
     }
     if (current === null) {
       reviewToolbar.render({ scope: task.taskId });
@@ -1154,20 +1076,26 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       updateSetting(verifySetting, verifyIcon, verifyLabel, "arrow-sync", "", "muted");
       updateSetting(deletionSetting, deletionIcon, deletionLabel, "delete", "", "muted");
       const digest = taskStatusDigest(task);
-      updateText(facts, task.error ?? (task.form?.attempt?.recovery?.message
-        ? "Waiting for the original start outcome." : digest.detail));
       const recovery = task.form?.attempt?.recovery;
-      updateText(status, recovery?.message ?? (task.error ? "Check the task settings and try again."
-        : refused ? "Create a new task with a smaller folder pair."
-          : "Wait for the plan before reviewing changes."));
-      status.hidden = false;
-      retryOutcome.hidden = recovery?.canCheck !== true;
-      retryOutcome.disabled = recovery?.checking === true || task.form?.attempt?.running !== true;
-      updateText(retryOutcome, "Check outcome");
-      updateText(statusTitle, task.error ? "Plan unavailable" : digest.title);
-      summary.dataset.status = task.error ? "attention" : digest.state;
-      progress.classList.toggle?.("nami-progress--indeterminate", !task.error && digest.progress.indeterminate);
-      progress.style.setProperty("--nami-progress-value", `${digest.progress.value}%`);
+      const control = taskControls(task);
+      // An active session (planning, or execution before its review loads) is
+      // worded by its own kind; this render offers no page controls.
+      const lifecycle = task.error == null && !refused && !recovery?.message && task.sessionState === "active";
+      reviewStatus.render({
+        owner: `${task.taskId}\u0000${task.sessionId}`, sessionKind: task.sessionKind, controls: false, control,
+        check: recovery?.canCheck === true
+          ? { disabled: recovery.checking === true || task.form?.attempt?.running !== true } : null,
+        reload: null,
+        title: task.error ? "Plan unavailable" : digest.title,
+        facts: lifecycle ? loadingFacts(task, digest.progress)
+          : task.error ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
+        status: recovery?.message ?? (task.error ? "Check the task settings and try again."
+          : refused ? "Create a new task with a smaller folder pair."
+            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(task.sessionKind) ?? "Planning", false)
+              : "Wait for the plan before reviewing changes."),
+        tone: task.error ? "attention" : digest.state,
+        progress: { value: digest.progress.value, indeterminate: !task.error && digest.progress.indeterminate },
+      });
       body.replaceChildren();
       renderedRows = null;
       list.ariaRowCount = "1";
@@ -1269,18 +1197,16 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       executionIssues.textContent,
     ].filter(Boolean).join(" · ") : "";
     const control = taskControls(task);
-    const controlTitle = task.executionStarted && !terminalState && !settledExecute
-      ? (linkedVerify ? {paused: "Verification paused", pausing: "Pausing verification", canceling: "Canceling verification"}
-        : {held: "Execution paused, not started", paused: "Execution paused", pausing: "Pausing execution",
-          canceling: "Canceling execution"})[control.state]
-      : null;
+    const subject = linkedVerify ? "Verification" : "Execution";
+    // The page's live session words its lifecycle; settled results keep their headlines.
+    const lifecycleActive = task.executionStarted && executionState === "active" && !settledExecute;
     const executeTitle = executePhase == null ? "Execution phase finished"
       : ({completed: "Execution completed", failed: "Execution failed", canceled: "Execution canceled",
         incomplete: "Execution needs review"})[executePhase.status] ?? "Execution needs review";
-    updateText(statusTitle, settledExecute ? executeTitle : controlTitle ?? (linkedVerify
-      ? terminalState ? verifyTitle : "Verifying"
+    const statusTitle = settledExecute ? executeTitle : lifecycleActive ? lifecycleTitle(control.state, subject)
+      : linkedVerify ? terminalState ? verifyTitle : "Verifying"
       : terminalState && displayExecution.result === null
-      ? digest.title : executionPresentation.title ?? (task.executionStarted ? "Execution" : digest.title)));
+      ? digest.title : executionPresentation.title ?? (task.executionStarted ? "Execution" : digest.title);
     const executionProgress = displaySnapshot?.presentation ?? null;
     const progressFacts = task.executionStarted && displaySnapshot?.phase != null
       ? [
@@ -1299,26 +1225,19 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         : `${verifyPhase.items_done}${verifyPhase.items_total == null ? "" : ` of ${verifyPhase.items_total}`} verification items · ${executionLabel(verifyPhase.status)}`
       : terminalState ? terminalStatusLine(displayExecution, executionState)
       : executionPresentation.title === null ? planFacts
-        : progressFacts ?? digest.detail;
-    updateText(facts, snapshot?.progress_inconsistent === true
+        : progressFacts ?? (lifecycleActive ? planFacts : digest.detail);
+    const factsText = snapshot?.progress_inconsistent === true
       ? [statusFacts, "Some progress updates were inconsistent."].filter(Boolean).join(" · ")
-      : statusFacts);
-    summary.dataset.status = settledExecute ? executePhase == null ? "completed"
+      : statusFacts;
+    const tone = settledExecute ? executePhase == null ? "completed"
       : ({completed: "completed", canceled: "canceled"})[executePhase.status] ?? "error"
       : linkedVerify ? terminalState ? ({completed: linkedWarnings === "" ? "completed" : "attention", canceled: "canceled", incomplete: "attention"})[verifyOutcome] ?? "error"
         : control.state === "paused" ? "paused" : "verifying"
       : terminalState && displayExecution.result === null
       ? "error" : task.executionStarted && !terminalState && ["paused", "held"].includes(control.state)
         ? "paused" : executionPresentation.status ?? (task.executionStarted ? "executing" : digest.state);
-    const progressValue = executionProgress?.value ?? 0;
-    progress.hidden = settledExecute;
-    progress.dataset.lifecycle = executionState ?? "completed";
-    if (!settledExecute && executionProgress?.indeterminate) {
-      progress.classList.add("nami-progress--indeterminate");
-    } else {
-      progress.classList.remove?.("nami-progress--indeterminate");
-    }
-    progress.style.setProperty("--nami-progress-value", `${progressValue}%`);
+    const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
+      lifecycle: executionState ?? "completed", indeterminate: !settledExecute && executionProgress?.indeterminate === true };
     for (const [column, { cell, sortButton, up, down }] of sortHeaders) {
       const active = review.summary.sort_column === column;
       const direction = active ? review.summary.sort_direction : null;
@@ -1357,66 +1276,56 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     planAgain.ariaLabel = planAgainLabel;
     planAgain.title = planAgainLabel;
     planAgain.disabled = (review.pending !== null && !checkPlanAgain) || task.canPlanAgain !== true;
-    controls.hidden = !activeExecution;
-    // The server's capabilities decide which control is offered; the
-    // dispatcher still decides each request.
-    const paused = control.canResume;
-    pause.dataset.action = paused ? "resume" : "pause";
-    pause.ariaLabel = paused ? "Resume execution" : "Pause execution";
-    pause.title = pause.ariaLabel;
-    pause.className = `nami-button nami-button--${paused ? "primary" : "secondary"} nami-button--icon`;
-    pause.ariaPressed = String(paused);
-    pauseIcon.hidden = paused;
-    playIcon.hidden = !paused;
-    pause.disabled = review.pending !== null || controlUnavailable
-      || !(paused || control.canPause);
-    cancel.disabled = (review.pending !== null && !task.canCancelAfterFixedReviewOutcome)
-      || controlUnavailable
-      || !control.canStop;
-    if (controls.hidden || cancel.disabled
-        || (cancelDeadline !== null && performance.now() >= cancelDeadline)) disarmCancel();
     const controlAttempt = task.executionControlAttempt?.sessionId === task.sessionId
       ? task.executionControlAttempt : null;
     const independentCancel = controlAttempt?.independent ? controlAttempt : null;
+    const checkOutcome = review.recovery?.canCheck || controlAttempt?.recovery?.canCheck;
+    // One app.js handler (retryReviewOutcome) serves both controls, so Plan
+    // offers one, named by what that handler does first: a checkable control
+    // outcome, then a reload, then the review's own outcome.
+    const controlCheckFirst = controlAttempt?.recovery?.canCheck === true
+      && (!controlAttempt.independent || review.recovery?.state === "fixed-unknown");
+    const reloadOutcome = !controlCheckFirst && review.refreshAvailable === true;
+    // The status line names only that step: under Reload, a checkable outcome's
+    // Check guidance waits, and the message that directs to Reload shows.
+    const checkWaits = (recovery) => reloadOutcome && recovery?.canCheck === true;
     const primaryRecovery = review.pending === "execute" || task.executionAttempt?.state === "uncertain"
       ? task.executionAttempt?.recovery
       : review.pending === "plan-again" ? task.form?.attempt?.recovery : review.recovery;
-    const controlGuidance = control.state === "held"
-      ? "Execution was paused before it started. Resume when ready."
-      : control.state === "paused"
-      ? `${linkedVerify ? "Verification" : "Execution"} is paused. Resume when ready.`
-      : control.state === "pausing" ? "Pausing at the next safe checkpoint."
-        : control.state === "canceling" ? "Canceling at the next safe checkpoint."
-          : linkedVerify ? "Verifying successfully copied files. The Plan's tree and filters apply."
-            : "Execution is in progress.";
-    const controlMessages = [primaryRecovery?.message ?? review.message,
-      independentCancel?.recovery?.message ?? independentCancel?.message].map(message => {
-        if (!linkedVerify) return message;
-        const verificationMessage = ({"Execution waiting.": "Verification waiting.",
-          "Execution running.": "Verification running.", "Pausing execution…": "Pausing verification…",
-          "Execution paused. Resume available.": "Verification paused. Resume available.",
-          "Canceling execution…": "Canceling verification…", "Follow live execution status.": "Follow live verification status."})[message];
-        return verificationMessage === undefined ? message
-          : terminalState ? "Review verification results in Details." : verificationMessage;
-      });
+    const advice = lifecycleAdvice(control.state, subject, activeExecution);
+    const guidance = advice
+      || `${lifecycleGuidance(control.state, subject, activeExecution)}${linkedVerify ? " The Plan's tree and filters apply." : ""}`;
+    const controlMessages = [
+      primaryRecovery === review.recovery && checkWaits(review.recovery) ? review.message
+        : primaryRecovery?.message ?? review.message,
+      checkWaits(independentCancel?.recovery) ? independentCancel.message
+        : independentCancel?.recovery?.message ?? independentCancel?.message].map(message =>
+      !linkedVerify || typeof message !== "string" || !isControlReply(message) ? message
+        : terminalState ? "Review verification results in Details." : rewordControlReply(message, "Verification"));
     const actionMessage = [...new Set([...controlMessages,
       linkedWarnings,
       linkedVerify ? verifyPhase?.error : null,
       linkedVerify ? displayExecution.result?.error : null,
       executionPresentation.advisory,
-      controlTitle ? controlGuidance : "",
+      lifecycleActive ? advice : "",
       isCapacityOnlyExecution(displayExecution) ? "Free target space, then restart task with Plan Again." : ""].filter(Boolean))].join(" ")
-      || (task.executionStarted ? terminalState ? "Review item results in Details."
-        : settledExecute ? "Automatic verification is running. Open Verify for its live progress." : controlGuidance
+      || (task.executionStarted ? terminalState ? lifecycleGuidance(control.state, subject, false, true)
+        : settledExecute ? "Automatic verification is running. Open Verify for its live progress." : guidance
           : "Review the selected changes before executing.");
-    updateText(globalStatus, [facts.textContent, actionMessage].filter(Boolean).join(" · "));
-    updateText(status, actionMessage);
-    status.title = actionMessage;
-    status.hidden = false;
-    const checkOutcome = review.recovery?.canCheck || controlAttempt?.recovery?.canCheck;
-    retryOutcome.hidden = !checkOutcome && !review.refreshAvailable;
-    updateText(retryOutcome, checkOutcome ? "Check outcome" : "Refresh review");
-    retryOutcome.disabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true;
+    updateText(globalStatus, [factsText, actionMessage].filter(Boolean).join(" · "));
+    const outcomeDisabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true;
+    // The server's capabilities decide which control is offered; the
+    // dispatcher still decides each request.
+    reviewStatus.render({
+      owner: `${task.taskId}\u0000${task.sessionId}`, sessionKind: task.sessionKind, subject,
+      controls: activeExecution, control,
+      pauseBlocked: review.pending !== null || controlUnavailable,
+      cancelBlocked: (review.pending !== null && !task.canCancelAfterFixedReviewOutcome) || controlUnavailable,
+      check: checkOutcome && !reloadOutcome ? { disabled: outcomeDisabled } : null,
+      reload: reloadOutcome ? { disabled: outcomeDisabled } : null,
+      title: statusTitle, facts: factsText, status: actionMessage, tone, progress: progressBar,
+    });
+    reviewStatus.status.title = actionMessage;
     renderRows(review, task);
     if (Number.isSafeInteger(review.follow?.scrollOffset)) {
       table.setFollowScrollTop(review.follow.scrollOffset * ROW_HEIGHT);
@@ -1451,7 +1360,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   function dispose() {
     rowMenu.dispose();
     currentTask = null;
-    disarmCancel();
+    reviewStatus.dispose();
     controlTaskId = null;
     controlSessionId = null;
     reviewToolbar.dispose();

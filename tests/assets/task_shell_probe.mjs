@@ -790,6 +790,8 @@ appSource = appSource
   .replace("./about.js", moduleUrl("export const installAboutNotices = () => ({ element: document.createElement('dialog') });"))
   .replace("./execution_confirmation.js", executionConfirmationUrl)
   .replace("./task_status.js", taskStatusUrl)
+  .replace("./review_status.js", moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
+    .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl)))
   .replace("./rail.js", moduleUrl(railSource))
   .replace("./panels.js", moduleUrl(preparedPanelSource))
   .replace("./render.js", renderUrl);
@@ -2989,7 +2991,7 @@ await until(() => highlightReview.refreshAvailable === true);
 deferHighlight = false;
 assert.equal(highlightReview.recovery?.state === "fixed-unknown", false);
 assert.equal(highlightReview.pending, null);
-assert.match(highlightReview.message, /Refresh review/);
+assert.match(highlightReview.message, /Select Reload view/);
 const highlightClose = walk(app).find((element) =>
   element.ariaLabel === `Close ${highlightTask.label}`);
 assert.equal(highlightClose?.disabled, false, "presentation failure does not fence Close");
@@ -3031,7 +3033,7 @@ for (const failure of ["conflict", "view", "highlight", "unavailable"]) {
   assert.equal(revealRecoveryReview.moveScrollOffset, retainedRevealScroll, failure);
   assert.equal(readsFor(revealRecoveryReview).foregroundReaders, 0, failure);
   assert.equal(revealRecoveryReview.refreshAvailable, true, failure);
-  assert.match(revealRecoveryReview.message, /Refresh to read the current review/, failure);
+  assert.match(revealRecoveryReview.message, /Select Reload view to read the current review/, failure);
   assert.doesNotMatch(revealRecoveryReview.message, /Opening/, failure);
   await turns();
   assert.equal(planViewUpdates.length, updateBase + 1, "failed reveal does not resubmit");

@@ -205,10 +205,15 @@ const bridgeUrl = url(bridgeNames.map((name) => /^[A-Z]/.test(name)
 const renderUrl = url(await readFile(join(process.argv[2], "render.js"), "utf8"));
 const taskStatusUrl = url((await readFile(join(process.argv[2], "task_status.js"), "utf8")).replace("./render.js", renderUrl));
 const { taskStatusDigest } = await import(taskStatusUrl);
+const reviewStatusUrl = url((await readFile(join(process.argv[2], "review_status.js"), "utf8"))
+  .replace("./icons.js", url(await readFile(join(process.argv[2], "icons.js"), "utf8")))
+  .replace("./render.js", renderUrl));
+const reviewStatus = await import(reviewStatusUrl);
 const replacements = {
   "./bridge.js": bridgeUrl,
   "./render.js": renderUrl,
   "./task_status.js": taskStatusUrl,
+  "./review_status.js": reviewStatusUrl,
   "./readiness.js": url("export const installReadinessReceiver = () => ({ revision: () => 0 });"),
   "./appearance.js": url("export const installAppearanceReceiver = () => {};"),
   "./theme.js": url("export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });"),
@@ -542,6 +547,7 @@ delayedView = defer();
 const retainedView = delayedView;
 const firstQuery = app.changeInventoryView(review, { searchQuery: "one" });
 await tick();
+assert.equal(review.message, reviewStatus.VIEW_PENDING_MESSAGE, "a view change reads the status card's pending message");
 assert.equal(review.refreshAvailable, false, "ordinary pending view update needs no reload");
 retainedView.onDelayed();
 assert.equal(review.refreshAvailable, true, "a delayed read offers explicit recovery");
@@ -1082,6 +1088,8 @@ delayedIntegrityControl = defer();
 const heldIntegrityControl = delayedIntegrityControl;
 const pausedIntegrity = app.controlInventoryIntegrity(d1Review, "pause");
 const ordinaryControlAttempt = d1Task.inventoryAction;
+assert.equal(d1Review.message, reviewStatus.controlRequest("pause"),
+  "the page recognizes app.js's request message, which a lost outcome's recovery supersedes");
 assertSameNode(ordinaryControlAttempt.recovery, heldIntegrityControl.recovery,
   "ordinary control retains the supplied handle");
 assert.equal(ordinaryControlAttempt.message, "integrity-control-check-sentinel");

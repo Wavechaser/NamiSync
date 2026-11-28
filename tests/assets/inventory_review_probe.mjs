@@ -149,13 +149,16 @@ const viewSelectorUrl = moduleUrl((await readFile(join(assetRoot, "view_selector
 const reviewDetailsUrl = moduleUrl((await readFile(join(assetRoot, "review_details.js"), "utf8")).replace("./render.js", renderUrl));
 const reviewToolbarUrl = moduleUrl((await readFile(join(assetRoot, "review_toolbar.js"), "utf8"))
   .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
-const source = (await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
+const reviewStatusUrl = moduleUrl((await readFile(join(assetRoot, "review_status.js"), "utf8"))
+  .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
+const source =(await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
   .replace("./view_selector.js", viewSelectorUrl)
   .replace("./review_details.js", reviewDetailsUrl)
   .replace("./row_highlight.js", highlightUrl)
   .replace("./task_status.js", inventoryTaskStatusUrl)
   .replace("./table_columns.js", tableColumnsUrl)
   .replace("./review_toolbar.js", reviewToolbarUrl)
+  .replace("./review_status.js", reviewStatusUrl)
   .replace("./row_menu.js", rowMenuUrl)
   .replace("./integrity.js", integrityUrl)
   .replace("./render.js", renderUrl).replace("./tree.js", treeUrl).replace("./icons.js", iconsUrl);
@@ -335,52 +338,174 @@ setControl(task, "running");
 review.summary = originalSummary;
 review.window = originalWindow;
 pane.render(task);
-assert.equal(action("inventory-pause").hidden, false);
-for (const [name, label] of [["pause", "Pause"], ["resume", "Resume"], ["cancel", "Cancel"]]) {
-  assert.equal(action(`inventory-${name}`).textContent, "");
-  assert.equal(action(`inventory-${name}`).ariaLabel, label);
-  assert.equal(action(`inventory-${name}`).title, label);
+// The shared status card (review_status.js): one Pause/Resume toggle, and a
+// Cancel that arms first because Verify can be paused instead.
+const toggle = find((value) => value.dataset.control === "pause-resume");
+const cancelControl = find((value) => value.dataset.control === "cancel");
+const controlGroup = toggle.parentElement;
+assert.equal(controlGroup.hidden, false);
+assert.equal(toggle.dataset.action, "inventory-pause");
+for (const [control, label] of [[toggle, "Pause verification"], [cancelControl, "Cancel verification"]]) {
+  assert.equal(control.textContent, "");
+  assert.equal(control.ariaLabel, label);
+  assert.equal(control.title, label);
 }
-assert.equal(action("inventory-resume").hidden, true);
-action("inventory-pause").click();
+assert.equal(action("inventory-resume"), undefined, "Pause and Resume share one toggle");
+toggle.click();
 assert.deepEqual(controls.at(-1), [review, "pause"]);
 task.inventoryAction = {pending:false, accepted:true};
 pane.render(task);
-assert.equal(action("inventory-pause").disabled, true,
+assert.equal(toggle.disabled, true,
   "an accepted control remains visibly owned until live state changes");
-assert.equal(action("inventory-cancel").disabled, true);
+assert.equal(cancelControl.disabled, true);
 task.inventoryAction = null;
 setControl(task, "pausing");
 pane.render(task);
-assert.equal(action("inventory-pause").disabled, true);
-assert.equal(action("inventory-resume").hidden, true,
-  "pausing keeps both Pause and Resume unavailable until the checkpoint settles");
+assert.deepEqual([toggle.disabled, toggle.dataset.action], [true, "inventory-pause"],
+  "pausing keeps the toggle unavailable until the checkpoint settles");
 setControl(task, "paused");
 pane.render(task);
-assert.equal(action("inventory-resume").hidden, false);
-assert.equal(walk(action("inventory-resume")).find(value => value.classList.contains("nami-icon--play-filled")).ariaHidden, "true");
-action("inventory-resume").click();
+assert.deepEqual([controlGroup.hidden, toggle.dataset.action, toggle.ariaLabel], [false, "inventory-resume", "Resume verification"]);
+assert.equal(walk(toggle).find(value => value.classList.contains("nami-icon--play-filled")).ariaHidden, "true");
+toggle.click();
 assert.deepEqual(controls.at(-1), [review, "resume"]);
-action("inventory-cancel").click();
+const controlsBeforeCancel = controls.length;
+cancelControl.click();
+assert.equal(controls.length, controlsBeforeCancel, "Verify's first Cancel only arms");
+assert.deepEqual([cancelControl.ariaLabel, cancelControl.ariaPressed], ["Confirm cancellation", "true"]);
+cancelControl.click();
 assert.deepEqual(controls.at(-1), [review, "cancel"]);
 setControl(task, "held");
 pane.render(task);
-assert.equal(action("inventory-resume").hidden, false, "a held activity offers Resume");
-assert.equal(action("inventory-pause").hidden, true);
-assert.match(statusLine.textContent, /Activity was paused before it started\. Resume when ready\./);
+assert.deepEqual([controlGroup.hidden, toggle.dataset.action], [false, "inventory-resume"], "a held activity offers Resume");
+assert.match(statusLine.textContent, /Verification was paused before it started\. Resume when ready\./);
 task.sessionKind = "inventory";
 pane.render(task);
-assert.equal(action("inventory-resume").hidden, true, "a held scan has no page Resume");
-assert.match(statusLine.textContent, /Activity was paused before it started\. Use Resume all to start it\./,
+assert.equal(controlGroup.hidden, true, "a held scan has no page Resume");
+assert.match(statusLine.textContent, /Inventory scan was paused before it started\. Use Resume all to start it\./,
   "a held scan points to the rail's Resume all");
 task.sessionKind = "verify";
 setControl(task, "running");
 task.snapshot.can_pause = false;
 pane.render(task);
-assert.equal(action("inventory-pause").disabled, true, "Pause follows can_pause, not the running label");
+assert.equal(toggle.disabled, true, "Pause follows can_pause, not the running label");
 setControl(task, "canceling");
 pane.render(task);
-assert.equal(action("inventory-cancel").disabled, true, "Cancel follows can_stop");
+assert.equal(cancelControl.disabled, true, "Cancel follows can_stop");
+// Every wire lifecycle through the shared status card, worded for the session's
+// kind. Interrupted keeps the paused wording; a terminal lifecycle on a
+// still-active session (its record not yet landed) reads in progress with no
+// controls. A scan has no page controls, so its paused guidance names Resume all.
+// A complete scan leaves the guidance as the whole status line.
+review.summary = {...originalSummary, scan_complete: true};
+for (const [kind, lifecycle, headline, advisory, shown, toggleAction] of [
+  ["verify", "pending", "Verification waiting to start", "Verification is waiting to start. It starts automatically.", true, "inventory-pause"],
+  ["verify", "running", "Verification in progress", "Verification is in progress.", true, "inventory-pause"],
+  ["verify", "pausing", "Pausing verification", "Pausing at the next safe checkpoint.", true, "inventory-pause"],
+  ["verify", "paused", "Verification paused", "Verification is paused. Resume when ready.", true, "inventory-resume"],
+  ["verify", "held", "Verification paused, not started", "Verification was paused before it started. Resume when ready.", true, "inventory-resume"],
+  ["verify", "interrupted", "Verification paused", "Verification is paused. Resume when ready.", true, "inventory-resume"],
+  ["verify", "canceling", "Canceling verification", "Canceling at the next safe checkpoint.", true, "inventory-pause"],
+  ...["completed", "failed", "canceled", "refused"].map((state) =>
+    ["verify", state, "Verification in progress", "Verification is in progress.", false, "inventory-pause"]),
+  ["baseline", "running", "Baseline in progress", "Baseline is in progress.", true, "inventory-pause"],
+  ["rebaseline", "paused", "Rebaseline paused", "Rebaseline is paused. Resume when ready.", true, "inventory-resume"],
+  ["inventory", "pending", null, "Inventory scan is waiting to start. It starts automatically.", false, "inventory-pause"],
+  ["inventory", "paused", null, "Inventory scan is paused. Use Resume all to continue.", false, "inventory-resume"],
+]) {
+  task.sessionKind = kind;
+  setControl(task, lifecycle === "interrupted" ? "paused" : lifecycle);
+  if (lifecycle === "interrupted") task.snapshot.lifecycle_state = "interrupted";
+  if (["completed", "failed", "canceled", "refused"].includes(lifecycle)) {
+    Object.assign(task.snapshot, {session_progress: null, can_pause: false, can_resume: false, can_stop: false});
+  }
+  pane.render(task);
+  const title = find((value) => value.classList.contains("nami-plan-review__status-title")).textContent;
+  if (headline !== null) assert.equal(title, headline, `${kind} ${lifecycle}`);
+  assert.ok(statusLine.textContent.includes(advisory), `${kind} ${lifecycle}: ${statusLine.textContent}`);
+  assert.equal(controlGroup.hidden, !shown, `${kind} ${lifecycle} controls`);
+  assert.equal(toggle.dataset.action, toggleAction, `${kind} ${lifecycle} toggle`);
+}
+// app.js words every accepted control reply for execution; the page words it
+// for the integrity session instead.
+for (const [kind, reply, expected] of [
+  ["verify", "Execution paused. Resume available.", "Verification paused. Resume available."],
+  ["baseline", "Execution waiting.", "Baseline waiting."],
+  ["rebaseline", "Canceling execution…", "Canceling rebaseline…"],
+]) {
+  task.sessionKind = kind;
+  setControl(task, "paused");
+  task.inventoryAction = {pending: false, accepted: true, message: reply};
+  pane.render(task);
+  assert.ok(statusLine.textContent.includes(expected), `${kind}: ${statusLine.textContent}`);
+  assert.doesNotMatch(statusLine.textContent, /xecution/, `${kind} replies never name execution`);
+}
+// Cancel's arm belongs to one task session: replacing the session or leaving
+// the pane (panels.js reuses it and calls dispose) disarms it.
+task.sessionKind = "verify";
+task.inventoryAction = null;
+setControl(task, "running");
+pane.render(task);
+const armedCancel = () => cancelControl.ariaPressed === "true";
+cancelControl.click();
+assert.ok(armedCancel());
+const armedSession = task.sessionId;
+task.sessionId = "c".repeat(32);
+setControl(task, "running");
+pane.render(task);
+assert.ok(!armedCancel(), "a replaced session disarms Cancel");
+task.sessionId = armedSession;
+setControl(task, "running");
+pane.render(task);
+cancelControl.click();
+assert.ok(armedCancel());
+pane.dispose();
+pane.render(task);
+assert.ok(!armedCancel(), "leaving the pane disarms Cancel");
+const controlsAfterReturn = controls.length;
+cancelControl.click();
+assert.equal(controls.length, controlsAfterReturn, "the first Cancel after returning only arms");
+setControl(task, "pausing");
+pane.render(task);
+// A lost control outcome's recovery supersedes only that control's request
+// message; a view response lost meanwhile keeps its message and Reload view.
+const lostOutcome = { state: "unavailable", checking: false, canCheck: true,
+  message: "Outcome unavailable. Select Check outcome to observe the original request." };
+task.inventoryAction = { kind: "integrity-control", sessionId: task.sessionId, actionName: "pause",
+  pending: true, recovery: lostOutcome, message: lostOutcome.message };
+review.message = "Pause requested…";
+pane.render(task);
+const checkOutcome = find((value) => value.dataset.control === "check");
+const reloadView = find((value) => value.dataset.control === "reload");
+assert.ok(!statusLine.textContent.includes("Pause requested…") && statusLine.textContent.includes(lostOutcome.message),
+  `the recovery supersedes its own request: ${statusLine.textContent}`);
+assert.deepEqual([checkOutcome.hidden, reloadView.hidden], [false, true]);
+review.message = "View response unavailable. Select Reload view to retry.";
+review.refreshAvailable = true;
+pane.render(task);
+assert.ok(statusLine.textContent.includes(review.message) && statusLine.textContent.includes(lostOutcome.message),
+  `a lost view response keeps its message beside the recovery: ${statusLine.textContent}`);
+assert.deepEqual([checkOutcome.hidden, checkOutcome.textContent, reloadView.hidden, reloadView.textContent],
+  [false, "Check outcome", false, "Reload view"], "Check outcome and Reload view both show");
+reloadView.click();
+assert.equal(reloads.at(-1), task);
+checkOutcome.click();
+assert.equal(checks.at(-1), task);
+review.message = null;
+review.refreshAvailable = false;
+task.inventoryAction = null;
+// A finished integrity session points to its results once its record lands.
+setControl(task, "running");
+Object.assign(task.snapshot, {lifecycle_state: "completed", session_progress: null,
+  can_pause: false, can_resume: false, can_stop: false});
+task.sessionState = "completed";
+pane.render(task);
+assert.equal(statusLine.textContent, "Review item results in Details.");
+assert.equal(controlGroup.hidden, true);
+task.sessionState = "active";
+task.inventoryAction = null;
+review.summary = originalSummary;
+task.sessionKind = "verify";
 task.snapshot = null;
 task.sessionId = null;
 task.sessionKind = "inventory";
@@ -739,8 +864,10 @@ assert.equal(rowElements().length, 0);
 assert.equal(review.activeNodeId, null, "empty windows have no current action target");
 assert.match(text(pane.element), /No items match/);
 const reloadControl = action("inventory-reload");
-assert.equal(reloadControl.parentElement.parentElement.classList.contains("nami-plan-review__actions"), true);
-for (const message of ["Updating inventory view…", "Updating selected files…", "Current inventory view shown."]) {
+assert.equal(reloadControl.parentElement.parentElement.classList.contains("nami-plan-review__action-buttons"), true,
+  "reload is the shared cluster's outcome control");
+const { VIEW_PENDING_MESSAGE } = await import(reviewStatusUrl);
+for (const message of [VIEW_PENDING_MESSAGE, "Updating selected files…", "Current inventory view shown."]) {
   task.inventoryReview.message = message;
   pane.render(task);
   assert.equal(reloadControl.hidden, true, "ordinary feedback does not expose reload");
@@ -749,7 +876,7 @@ task.inventoryReview.refreshAvailable = true;
 pane.render(task);
 assert.equal(reloadControl.hidden, false);
 task.inventoryReview.refreshAvailable = false;
-task.inventoryError = "Inventory unavailable. Reload the inventory view to retry.";
+task.inventoryError = "Inventory unavailable. Select Reload view to retry.";
 task.inventoryReloadAvailable = true;
 task.requestId = "f".repeat(32); task.sessionState = "refused";
 pane.render(task); action("inventory-reload").click();
@@ -770,6 +897,19 @@ assert.match(statusLine.textContent, /Inventory unavailable/);
 action("inventory-check-outcome").click();
 assert.equal(checks.at(-1), task);
 assert.equal(action("inventory-refresh").disabled, true);
+// Before its view loads, an active session's facts show only item counts,
+// which the status line does not already state.
+const beforeLoading = Object.fromEntries(["inventoryError", "inventoryAction", "inventoryReview", "inventoryLoading",
+  "sessionKind", "sessionState", "snapshot", "executionControlState"].map((key) => [key, task[key]]));
+Object.assign(task, { inventoryError: null, inventoryAction: null, inventoryReview: null, inventoryLoading: true,
+  sessionKind: "verify", sessionState: "active" });
+setControl(task, "running");
+pane.render(task);
+assert.equal(statusSummary.hidden, true, "a loading view's facts repeat nothing from the status line");
+task.snapshot.presentation = { value: 0.3, determinate: true, indeterminate: false, items_done: 3, items_total: 10 };
+pane.render(task);
+assert.deepEqual([statusSummary.hidden, statusSummary.textContent], [false, "3 of 10 items."]);
+Object.assign(task, beforeLoading);
 pane.dispose();
 const setupUrl = moduleUrl("export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });");
 const planUrl = moduleUrl("export const createPlanReviewPanel = (callbacks, detailsState) => { globalThis.workDetailsState = detailsState; return { element: document.createElement('div'), render() {}, dispose() {} }; };");
@@ -915,6 +1055,7 @@ const viewportBridge = moduleUrl(bridgeNames.map((name) => /^[A-Z]/.test(name)
 const taskStatusUrl = moduleUrl((await readFile(join(assetRoot, "task_status.js"), "utf8")).replace("./render.js", renderUrl));
 for (const [key, value] of Object.entries({
   "./bridge.js": viewportBridge, "./render.js": renderUrl, "./task_status.js": taskStatusUrl,
+  "./review_status.js": reviewStatusUrl,
   "./panels.js": moduleUrl(panelSource),
   "./readiness.js": moduleUrl("export const installReadinessReceiver = () => ({ revision: () => 0 });"),
   "./appearance.js": moduleUrl("export const installAppearanceReceiver = () => {};"),
@@ -1590,7 +1731,7 @@ assert.match(presentationPane.element.querySelector('.nami-plan-review__status')
   /Integrity event history has gaps/);
 presentationPane.render({...presentationTask, executionControlState:"paused"});
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent,
-  /Activity is paused. Resume when ready/);
+  /Verification is paused\. Resume when ready\./);
 presentationPane.render(presentationTask);
 assert.doesNotMatch(presentationPane.element.querySelector('.nami-plan-review__status').textContent, /paused/);
 assert.equal(walk(presentationPane.element).find(value => Object.hasOwn(value.dataset, "integrityState")).dataset.integrityState,

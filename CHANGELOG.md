@@ -43,6 +43,20 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   autoscroll and search stay usable then. Typed search text now survives a
   background reload of the same task's review and is sent to it, and text
   typed before search became unavailable is sent once it is available again.
+  Both pages also share one status card: one Pause/Resume toggle, and a Cancel
+  that asks for a second click within five seconds for execution, Baseline,
+  Verify and Rebaseline, since those can be paused instead. Its wording now
+  follows the session's lifecycle on both pages, so a waiting session reads
+  "waiting to start" rather than "in progress", and Integrity control replies
+  name their activity ("Verification paused") instead of execution. Both
+  read "Updating view…" while a view changes and "No items match this view."
+  when search or filters match nothing, and point to "Review item results in
+  Details." once a run's record lands. The reload control is now "Reload
+  view" on both pages, and every message that sends you to it names it that
+  way. Plan's one outcome control is named for what it does next, and its
+  status line points to that control only. While a view loads, the card states
+  item counts and any inconsistent-progress note, not a repeat of its status
+  line.
 
 #### Task lifecycle on the wire (2026-11-29)
 

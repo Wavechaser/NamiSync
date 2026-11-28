@@ -1,155 +1,5 @@
 [
   {
-    "part": "control-cluster",
-    "field": "classes",
-    "scenario": "*",
-    "plan": "nami-plan-review__action-buttons",
-    "inventory": "",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Control cluster has no shared class on Inventory."
-  },
-  {
-    "part": "control.pause",
-    "field": "label",
-    "scenario": ["loading"],
-    "plan": null,
-    "inventory": "Pause",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan names the action's object (\"Pause execution\"); Inventory's \"Pause\" has none, and Plan's toggle is unlabelled before execution."
-  },
-  {
-    "part": "control.pause",
-    "field": "classes",
-    "scenario": ["loading","idle","view-pending","pending","running","pausing","recovery","terminal","reload","no-match","details-empty","details-ready"],
-    "plan": "nami-button nami-button--icon nami-button--secondary",
-    "inventory": "nami-button nami-button--icon",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan adds the secondary button variant."
-  },
-  {
-    "part": "control.resume",
-    "field": "present",
-    "scenario": ["loading","idle","view-pending","pending","running","pausing","recovery","terminal","reload","no-match","details-empty","details-ready"],
-    "plan": false,
-    "inventory": true,
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan uses one pause/resume toggle; Inventory has separate Pause and Resume buttons."
-  },
-  {
-    "part": "control.cancel",
-    "field": "label",
-    "scenario": "*",
-    "plan": "Cancel execution",
-    "inventory": "Cancel",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan names the action's object (\"Cancel execution\"); Inventory's \"Cancel\" has none."
-  },
-  {
-    "part": "control.cancel",
-    "field": "classes",
-    "scenario": "*",
-    "plan": "nami-button nami-button--icon nami-button--secondary",
-    "inventory": "nami-button nami-button--icon",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan adds the secondary button variant."
-  },
-  {
-    "part": "control.reload",
-    "field": "classes",
-    "scenario": "*",
-    "plan": "nami-button nami-button--secondary",
-    "inventory": "nami-button",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan adds the secondary button variant."
-  },
-  {
-    "part": "status-meta",
-    "field": "children",
-    "scenario": ["loading"],
-    "plan": "status-facts, status-line",
-    "inventory": "status-line",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Inventory hides the status facts while loading."
-  },
-  {
-    "part": "status-facts",
-    "field": "hidden",
-    "scenario": ["loading"],
-    "plan": false,
-    "inventory": true,
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Inventory hides the status facts while loading."
-  },
-  {
-    "part": "status-line",
-    "field": "state",
-    "scenario": "*",
-    "plan": "aria-live=polite",
-    "inventory": "",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan's status line is a polite live region; Inventory's is not."
-  },
-  {
-    "part": "status-line",
-    "field": "text",
-    "scenario": ["loading"],
-    "plan": "Wait for the plan before reviewing changes.",
-    "inventory": "Inventory activity is in progress.",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
-  },
-  {
-    "part": "status-title",
-    "field": "text",
-    "scenario": ["idle","view-pending","reload","no-match","details-empty","details-ready"],
-    "plan": "Plan ready",
-    "inventory": "Inventory scan completed",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle title wording differs beyond the domain noun."
-  },
-  {
-    "part": "control.pause",
-    "field": "label",
-    "scenario": ["idle","view-pending","pending","running","pausing","recovery","terminal","reload","no-match","details-empty","details-ready"],
-    "plan": "Pause execution",
-    "inventory": "Pause",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan names the action's object (\"Pause execution\"); Inventory's \"Pause\" has none, and Plan's toggle is unlabelled before execution."
-  },
-  {
-    "part": "status-line",
-    "field": "text",
-    "scenario": ["idle","no-match","details-empty","details-ready"],
-    "plan": "Review the selected changes before executing.",
-    "inventory": "Review items or select files for integrity checks.",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
-  },
-  {
-    "part": "status-line",
-    "field": "text",
-    "scenario": ["view-pending"],
-    "plan": "Updating view…",
-    "inventory": "Updating inventory view…",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
-  },
-  {
     "part": "select-all",
     "field": "disabled",
     "scenario": ["view-pending","terminal"],
@@ -158,216 +8,6 @@
     "kind": "drift",
     "owner": "M2-A6a",
     "reason": "Plan disables select-all while a view is pending and after execution; Inventory does not."
-  },
-  {
-    "part": "status-title",
-    "field": "text",
-    "scenario": ["pending"],
-    "plan": "Execution in progress",
-    "inventory": "Waiting to start",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle title wording differs beyond the domain noun."
-  },
-  {
-    "part": "control.pause",
-    "field": "state",
-    "scenario": ["pending","running","pausing","recovery"],
-    "plan": "aria-pressed=false",
-    "inventory": "",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan's pause toggle exposes aria-pressed; Inventory's button does not."
-  },
-  {
-    "part": "control.cancel",
-    "field": "state",
-    "scenario": ["pending","running","pausing","paused","recovery"],
-    "plan": "aria-pressed=false",
-    "inventory": "",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Cancel arms first whenever the session could be paused instead; Verify can be paused, so Inventory's Verify Cancel must arm like execution's."
-  },
-  {
-    "part": "status-facts",
-    "field": "text",
-    "scenario": ["pending"],
-    "plan": "Queued behind other work; it starts automatically.",
-    "inventory": "# items · # files · #.# KiB",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Pending lifecycle wording: Plan states the queue in its facts; Inventory shows counts."
-  },
-  {
-    "part": "status-line",
-    "field": "text",
-    "scenario": ["pending","running"],
-    "plan": "Execution is in progress.",
-    "inventory": "Inventory activity is in progress.",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
-  },
-  {
-    "part": "status-title",
-    "field": "text",
-    "scenario": ["running","recovery"],
-    "plan": "Execution in progress",
-    "inventory": "Verifying",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle title wording differs beyond the domain noun."
-  },
-  {
-    "part": "status-title",
-    "field": "text",
-    "scenario": ["pausing"],
-    "plan": "Pausing execution",
-    "inventory": "Verifying",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle title wording differs beyond the domain noun."
-  },
-  {
-    "part": "status-title",
-    "field": "text",
-    "scenario": ["paused"],
-    "plan": "Execution paused",
-    "inventory": "Paused",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle title wording differs beyond the domain noun."
-  },
-  {
-    "part": "control.pause",
-    "field": "present",
-    "scenario": ["paused"],
-    "plan": false,
-    "inventory": true,
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan uses one pause/resume toggle; Inventory has separate Pause and Resume buttons."
-  },
-  {
-    "part": "control.resume",
-    "field": "label",
-    "scenario": ["paused"],
-    "plan": "Resume execution",
-    "inventory": "Resume",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan names the action's object (\"Resume execution\"); Inventory's \"Resume\" has none."
-  },
-  {
-    "part": "control.resume",
-    "field": "classes",
-    "scenario": ["paused"],
-    "plan": "nami-button nami-button--icon nami-button--primary",
-    "inventory": "nami-button nami-button--icon",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan's resume uses the primary variant; Inventory's has none."
-  },
-  {
-    "part": "control.resume",
-    "field": "state",
-    "scenario": ["paused"],
-    "plan": "aria-pressed=true",
-    "inventory": "",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan's pause toggle exposes aria-pressed; Inventory's button does not."
-  },
-  {
-    "part": "status-line",
-    "field": "text",
-    "scenario": ["paused"],
-    "plan": "Execution is paused. Resume when ready.",
-    "inventory": "Activity is paused. Resume when ready.",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
-  },
-  {
-    "part": "status-card",
-    "field": "children",
-    "scenario": ["recovery"],
-    "plan": "status-header, status-meta, progress",
-    "inventory": "status-header, status-meta, page:button:Check original outcome, progress",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "A lost control outcome is checked from Plan's control cluster (\"Check outcome\") but from Inventory's separate recovery row (\"Check original outcome\")."
-  },
-  {
-    "part": "control-cluster",
-    "field": "children",
-    "scenario": ["recovery"],
-    "plan": "control.pause, control.cancel, control.reload",
-    "inventory": "page:button:Refresh inventory, control.pause, control.cancel",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "A lost control outcome is checked from Plan's control cluster (\"Check outcome\") but from Inventory's separate recovery row (\"Check original outcome\")."
-  },
-  {
-    "part": "control.reload",
-    "field": "hidden",
-    "scenario": ["recovery"],
-    "plan": false,
-    "inventory": true,
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "A lost control outcome is checked from Plan's control cluster (\"Check outcome\") but from Inventory's separate recovery row (\"Check original outcome\")."
-  },
-  {
-    "part": "status-line",
-    "field": "text",
-    "scenario": ["recovery"],
-    "plan": "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state.",
-    "inventory": "Pause requested… Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state.",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
-  },
-  {
-    "part": "status-line",
-    "field": "text",
-    "scenario": ["terminal"],
-    "plan": "Review item results in Details.",
-    "inventory": "Review items or select files for integrity checks.",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
-  },
-  {
-    "part": "control.reload",
-    "field": "text",
-    "scenario": ["reload"],
-    "plan": "Refresh review",
-    "inventory": "Reload inventory view",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Reload action wording differs beyond the domain noun."
-  },
-  {
-    "part": "status-line",
-    "field": "text",
-    "scenario": ["reload"],
-    "plan": "View response unavailable. Refresh to read the current review.",
-    "inventory": "View response unavailable. Reload the inventory view to retry.",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
-  },
-  {
-    "part": "empty-state",
-    "field": "text",
-    "scenario": ["no-match"],
-    "plan": "No items match these filters.",
-    "inventory": "No items match this view.",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Empty-state wording differs."
   },
   {
     "part": "table",
@@ -802,5 +442,140 @@
     "inventory": false,
     "kind": "allowed",
     "reason": "Disable rule (M2-A6a): unavailable exactly while app.js refuses the request. A Plan control request holds the review request slot, so Plan refuses here; an Inventory action does not. Inventory navigation stays usable as 6c39313e kept it."
+  },
+  {
+    "part": "status-line",
+    "field": "text",
+    "scenario": ["loading"],
+    "plan": "Planning is in progress.",
+    "inventory": "Inventory scan is in progress.",
+    "kind": "allowed",
+    "reason": "Same lifecycle guidance differing only by the activity's domain word."
+  },
+  {
+    "part": "status-title",
+    "field": "text",
+    "scenario": ["idle","view-pending","reload","no-match","details-empty","details-ready"],
+    "plan": "Plan ready",
+    "inventory": "Inventory scan completed",
+    "kind": "allowed",
+    "reason": "Page-supplied status content (M2-A6a row): with no session, the page states its own outcome and next step."
+  },
+  {
+    "part": "status-line",
+    "field": "text",
+    "scenario": ["idle","no-match","details-empty","details-ready"],
+    "plan": "Review the selected changes before executing.",
+    "inventory": "Review items or select files for integrity checks.",
+    "kind": "allowed",
+    "reason": "Page-supplied status content (M2-A6a row): with no session, the page states its own outcome and next step."
+  },
+  {
+    "part": "status-title",
+    "field": "text",
+    "scenario": ["pending"],
+    "plan": "Execution waiting to start",
+    "inventory": "Verification waiting to start",
+    "kind": "allowed",
+    "reason": "Same lifecycle title differing only by the activity's domain word."
+  },
+  {
+    "part": "control.pause",
+    "field": "label",
+    "scenario": ["pending","running","pausing","recovery"],
+    "plan": "Pause execution",
+    "inventory": "Pause verification",
+    "kind": "allowed",
+    "reason": "Same shared control label naming the page's own activity."
+  },
+  {
+    "part": "control.cancel",
+    "field": "label",
+    "scenario": ["pending","running","pausing","paused","recovery"],
+    "plan": "Cancel execution",
+    "inventory": "Cancel verification",
+    "kind": "allowed",
+    "reason": "Same shared control label naming the page's own activity."
+  },
+  {
+    "part": "status-facts",
+    "field": "text",
+    "scenario": ["pending"],
+    "plan": "# of # selected · # B required · # planning issues",
+    "inventory": "# items · # files · #.# KiB",
+    "kind": "allowed",
+    "reason": "Status facts are page-supplied facts."
+  },
+  {
+    "part": "status-line",
+    "field": "text",
+    "scenario": ["pending"],
+    "plan": "Execution is waiting to start. It starts automatically.",
+    "inventory": "Verification is waiting to start. It starts automatically.",
+    "kind": "allowed",
+    "reason": "Same lifecycle guidance differing only by the activity's domain word."
+  },
+  {
+    "part": "status-title",
+    "field": "text",
+    "scenario": ["running","recovery"],
+    "plan": "Execution in progress",
+    "inventory": "Verification in progress",
+    "kind": "allowed",
+    "reason": "Same lifecycle title differing only by the activity's domain word."
+  },
+  {
+    "part": "status-line",
+    "field": "text",
+    "scenario": ["running"],
+    "plan": "Execution is in progress.",
+    "inventory": "Verification is in progress.",
+    "kind": "allowed",
+    "reason": "Same lifecycle guidance differing only by the activity's domain word."
+  },
+  {
+    "part": "status-title",
+    "field": "text",
+    "scenario": ["pausing"],
+    "plan": "Pausing execution",
+    "inventory": "Pausing verification",
+    "kind": "allowed",
+    "reason": "Same lifecycle title differing only by the activity's domain word."
+  },
+  {
+    "part": "status-title",
+    "field": "text",
+    "scenario": ["paused"],
+    "plan": "Execution paused",
+    "inventory": "Verification paused",
+    "kind": "allowed",
+    "reason": "Same lifecycle title differing only by the activity's domain word."
+  },
+  {
+    "part": "control.resume",
+    "field": "label",
+    "scenario": ["paused"],
+    "plan": "Resume execution",
+    "inventory": "Resume verification",
+    "kind": "allowed",
+    "reason": "Same shared control label naming the page's own activity."
+  },
+  {
+    "part": "status-line",
+    "field": "text",
+    "scenario": ["paused"],
+    "plan": "Execution is paused. Resume when ready.",
+    "inventory": "Verification is paused. Resume when ready.",
+    "kind": "allowed",
+    "reason": "Same lifecycle guidance differing only by the activity's domain word."
+  },
+  {
+    "part": "control-cluster",
+    "field": "children",
+    "scenario": ["recovery"],
+    "plan": "control.pause, control.cancel, control.check",
+    "inventory": "page:button:Refresh inventory, control.pause, control.cancel, control.check",
+    "kind": "allowed",
+    "reason": "Pages supply their own actions beside the shared controls, which keep one order."
   }
 ]

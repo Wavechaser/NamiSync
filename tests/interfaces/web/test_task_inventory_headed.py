@@ -21,7 +21,7 @@ _CHILD = Path(__file__).with_name("_task_inventory_headed_child.py")
 _INTEGRITY_INPUT = {name: True for name in (
     "range-folder", "range-file-toggle", "range-file-checkbox", "range-file-recheck", "range-reset", "range-anchor", "range-toggle", "range-end", "range-checkbox", "range-clear",
     "select-folder", "select-location-clear", "select-location", "baseline", "verify", "follow-go", "pause", "resume",
-    "verify-cancel", "cancel", "baseline-menu-open", "baseline-menu-close", "baseline-menu-reopen", "rebaseline-cancel-open", "rebaseline-cancel", "rebaseline-menu-open", "rebaseline-open", "rebaseline-confirm",
+    "verify-cancel", "cancel", "cancel-confirm", "baseline-menu-open", "baseline-menu-close", "baseline-menu-reopen", "rebaseline-cancel-open", "rebaseline-cancel", "rebaseline-menu-open", "rebaseline-open", "rebaseline-confirm",
 )}
 
 

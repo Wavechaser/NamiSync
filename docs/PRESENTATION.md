@@ -725,7 +725,7 @@ nonempty executable selection. Review preflight refreshes change-operation facts
 NOOP file facts remain as of the scans. Execution freshly checks all selected
 operations, so later-detected NOOP drift can refuse execution before target
 effects. A strictly empty plan says **Plan is empty**;
-a nonempty plan with no search/filter matches says **No items match these filters**.
+a nonempty plan with no search/filter matches says **No items match this view.**
 Neither navigation nor these labels change execution eligibility or selection.
 
 Recall availability is a separate scan-time fact, independent of action reason,

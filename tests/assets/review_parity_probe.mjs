@@ -33,6 +33,7 @@ const document = installFakeDom();
 const modules = new Map();
 const { createPlanReviewPanel } = await importAsset(assetRoot, "plan_review.js", modules);
 const { createInventoryReviewPanel } = await importAsset(assetRoot, "inventory_review.js", modules);
+const { VIEW_PENDING_MESSAGE, viewUnavailableMessage } = await importAsset(assetRoot, "review_status.js", modules);
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 const allowed = JSON.parse(await readFile(allowedPath, "utf8"));
 
@@ -47,13 +48,15 @@ const PARTS = [
   part("status-header", ".nami-plan-review__summary > .nami-plan-review__actions", undefined,
     ["status-title", "control-cluster"]),
   part("status-title", ".nami-plan-review__status-title"),
-  part("control-cluster", ".nami-plan-review__action-buttons",
-    ".nami-plan-review__actions > .nami-inventory-review__actions",
-    ["control.pause", "control.resume", "control.cancel", "control.reload"]),
-  part("control.pause", "[data-control=pause-resume][data-action=pause]", "[data-action=inventory-pause]"),
-  part("control.resume", "[data-control=pause-resume][data-action=resume]", "[data-action=inventory-resume]"),
-  part("control.cancel", "[data-action=cancel]", "[data-action=inventory-cancel]"),
-  part("control.reload", "[data-action=retry-outcome]", "[data-action=inventory-reload]"),
+  part("control-cluster", ".nami-plan-review__action-buttons", undefined,
+    ["control.pause", "control.resume", "control.cancel", "control.check", "control.reload"]),
+  part("control.pause", "[data-control=pause-resume][data-action=pause]",
+    "[data-control=pause-resume][data-action=inventory-pause]"),
+  part("control.resume", "[data-control=pause-resume][data-action=resume]",
+    "[data-control=pause-resume][data-action=inventory-resume]"),
+  part("control.cancel", "[data-control=cancel]"),
+  part("control.check", "[data-control=check]"),
+  part("control.reload", "[data-control=reload]"),
   part("status-meta", ".nami-plan-review__status-meta", undefined, ["status-facts", "status-line", "details-toggle"]),
   part("status-facts", ".nami-plan-review__status-summary"),
   part("status-line", ".nami-plan-review__status"),
@@ -351,24 +354,37 @@ function inventoryDetails() {
   review.detail = { row, state: "current", response: clone(fixture.inventory.detail) };
   return inventoryTask({ inventoryReview: review });
 }
-// Pending and reload messages copied from app.js changePlanView and changeInventoryView.
-// The status commit replaces these copies with the shared module's real strings.
+// app.js changePlanView and changeInventoryView set the status module's view
+// messages; the reload message names the page's reload control, read from it.
+const reloadLabels = new Set();
+function withReloadMessage(create, callbacks, task, review) {
+  const panel = create(callbacks, { expanded: false });
+  panel.render(task);
+  const label = visibleText(select(panel.element, "[data-control=reload]")).replace(/\s+/g, " ").trim();
+  reloadLabels.add(label);
+  panel.dispose();
+  review.message = viewUnavailableMessage(label);
+  return task;
+}
 const SCENARIOS = [
   ["loading", () => planTask({ review: null, sessionState: "active", sessionReleased: false }),
     () => inventoryTask({ inventoryReview: null, sessionState: "active", sessionReleased: false })],
   ["idle", () => planTask(), () => inventoryTask()],
-  ["view-pending", () => planTask({ review: planReview(undefined, { pending: "view", message: "Updating view…" }) }),
-    () => inventoryTask({ inventoryReview: inventoryReview(undefined, { pending: "view", message: "Updating inventory view…" }) })],
+  ["view-pending", () => planTask({ review: planReview(undefined, { pending: "view", message: VIEW_PENDING_MESSAGE }) }),
+    () => inventoryTask({ inventoryReview: inventoryReview(undefined, { pending: "view", message: VIEW_PENDING_MESSAGE }) })],
   ...["pending", "running", "pausing", "paused"].map((lifecycle) => [lifecycle,
     () => planActivity(liveSnapshot(PLAN_SESSION, "execute", lifecycle), "active"),
     () => inventoryActivity(liveSnapshot(INVENTORY_SESSION, "verify", lifecycle), "active")]),
   ["recovery", planRecovery, inventoryRecovery],
   ["terminal", () => planActivity(terminalSnapshot(PLAN_SESSION, "execute"), "completed"),
     () => inventoryActivity(terminalSnapshot(INVENTORY_SESSION, "verify"), "completed")],
-  ["reload", () => planTask({ review: planReview(undefined, { refreshAvailable: true,
-    message: "View response unavailable. Refresh to read the current review." }) }),
-  () => inventoryTask({ inventoryReview: inventoryReview(undefined, { refreshAvailable: true,
-    message: "View response unavailable. Reload the inventory view to retry." }) })],
+  ["reload", () => {
+    const task = planTask({ review: planReview(undefined, { refreshAvailable: true }) });
+    return withReloadMessage(createPlanReviewPanel, PLAN_CALLBACKS, task, task.review);
+  }, () => {
+    const task = inventoryTask({ inventoryReview: inventoryReview(undefined, { refreshAvailable: true }) });
+    return withReloadMessage(createInventoryReviewPanel, INVENTORY_CALLBACKS, task, task.inventoryReview);
+  }],
   ["no-match", () => planTask({ review: planReview(fixture.plan.empty) }),
     () => inventoryTask({ inventoryReview: inventoryReview(inventoryViews.empty) })],
   ["details-empty", () => planTask(), () => inventoryTask(), true],
@@ -464,6 +480,14 @@ for (const difference of valid ? differences : []) {
 for (const [entry, scenarios] of valid ? used : []) {
   const missing = scenariosOf(entry).filter((name) => !scenarios.has(name));
   if (missing.length > 0) problems.push(`stale entry (no difference in ${missing.join(", ")}): ${JSON.stringify(entry)}`);
+}
+// app.js names the shared reload control in its view-unavailable messages and
+// in every other message that sends the user to it ("Select <label> to …").
+const appReloadLabels = [...new Set([...(await readFile(`${assetRoot}/app.js`, "utf8"))
+  .matchAll(/viewUnavailableMessage\("([^"]+)"\)|Select (?!Retry )([A-Z][a-z]*(?: [a-z]+)*) to /g)]
+  .map((match) => match[1] ?? match[2]))].sort();
+if (JSON.stringify(appReloadLabels) !== JSON.stringify([...reloadLabels].sort())) {
+  problems.push(`app.js reload labels ${JSON.stringify(appReloadLabels)} differ from the pages' ${JSON.stringify([...reloadLabels].sort())}`);
 }
 const drift = allowed.filter((entry) => entry.kind === "drift");
 const owners = OWNERS.map((owner) => `${owner}=${drift.filter((entry) => entry.owner === owner).length}`).join(" ");

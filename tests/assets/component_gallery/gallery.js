@@ -2592,7 +2592,7 @@ window.addEventListener("unhandledrejection", (event) => {
       first_widths: firstWidths, row_widths: rowWidths, grown_widths: grownWidths,
       header_positions: headerPositions, row_positions: rowPositions, selected_state: selectedState, item_progress: itemProgress,
       reload_actions_top: [root.querySelector('[data-action="inventory-reload"]'),
-        planReviewPanel.element.querySelector('[data-action="retry-outcome"]')]
+        planReviewPanel.element.querySelector('[data-action="plan-reload"]')]
         .map(control => control.closest('.nami-plan-review__actions') !== null),
       status_rectangles: statusRectangles, toolbar: toolbarEvidence, setup_heights: setupHeights, status: statusEvidence, scroll_owners: scrollOwners,
       manual_before: manualBefore, manual_after: manualAfter, details: detailEvidence,

@@ -60,6 +60,7 @@ import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { lifecycleControlState, planReviewRefusal, taskControls } from "./task_status.js";
+import { VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
 import { renderText } from "./render.js";
 
 const app = document.querySelector("#app");
@@ -1969,7 +1970,7 @@ async function changeInventorySelection(review, nodeId, selected, highlightedSco
     }
     else {
       review.refreshAvailable = true;
-      review.message = "Selection changed. Reload the inventory view to continue.";
+      review.message = "Selection changed. Select Reload view to continue.";
     }
   } catch (_error) {
     if (currentInventoryTask(review) === task && review.actionRevision === action) {
@@ -1979,11 +1980,11 @@ async function changeInventorySelection(review, nodeId, selected, highlightedSco
         if (replaced) task.inventoryViewUnconfirmed = task.inventoryInvalidationRevision !== invalidation;
         review.message = replaced
           ? "Selection response unavailable. Current authoritative selection shown."
-          : "Selection response unavailable. Reload the inventory view to continue.";
+          : "Selection response unavailable. Select Reload view to continue.";
         review.refreshAvailable = !replaced;
       } catch (_reloadError) {
         review.refreshAvailable = true;
-        review.message = "Selection response unavailable. Reload the inventory view to continue.";
+        review.message = "Selection response unavailable. Select Reload view to continue.";
       }
     }
   } finally {
@@ -2221,7 +2222,7 @@ async function runInventoryAction(review, kind, nodeId) {
       if (selectedTaskId === task.taskId && !settingsVisible && task.requestId === requestId) {
         await loadInventoryReview(task, true);
         if (stillOwned() && task.inventoryViewUnconfirmed) {
-          attempt.message += " Reload inventory view to confirm current visibility before another action.";
+          attempt.message += " Current visibility is not confirmed yet.";
         }
       }
     }
@@ -2237,7 +2238,7 @@ async function runInventoryAction(review, kind, nodeId) {
         ? "Inventory command capacity is full. Close a task before trying again."
         : kind === "refresh"
           ? "Inventory refresh was refused. Review this task and try again."
-          : "Visibility change was refused. Reload inventory view before trying again.");
+          : "Visibility change was refused. Review this task and try again.");
     }
   } finally {
     if (stillOwned()) renderTasks();
@@ -2399,7 +2400,7 @@ async function loadInventoryReview(task, force = false) {
         Math.floor(scrollTop / rowHeight), 1, viewport.nodeId);
       if (!stillCurrent()) return;
       if (anchor.disposition !== "current" || anchor.view_revision !== summary.view_revision) {
-        task.inventoryError = "Inventory changed. Reload the inventory view to continue.";
+        task.inventoryError = "Inventory changed. Select Reload view to continue.";
         task.inventoryReloadAvailable = true;
         return;
       }
@@ -2411,7 +2412,7 @@ async function loadInventoryReview(task, force = false) {
     const window = await readInventoryWindow(task.taskId, summary.view_revision, offset, 256);
     if (!stillCurrent()) return;
     if (window.disposition !== "current" || window.view_revision !== summary.view_revision) {
-      task.inventoryError = "Inventory changed. Reload the inventory view to continue.";
+      task.inventoryError = "Inventory changed. Select Reload view to continue.";
       task.inventoryReloadAvailable = true;
       return;
     }
@@ -2439,7 +2440,7 @@ async function loadInventoryReview(task, force = false) {
       task.inventoryReloadAvailable = !refusedScan;
       task.inventoryError = refusedScan
         ? "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then click Refresh."
-        : "Inventory unavailable. Reload the inventory view to retry.";
+        : "Inventory unavailable. Select Reload view to retry.";
     }
   } finally {
     if (tasks.get(task.taskId) === task && task.inventoryRevision === request) {
@@ -2488,7 +2489,7 @@ async function changeInventoryView(review, patch) {
   review.pending = "view";
   const invalidation = invalidateInventoryReview(task);
   review.inventoryForeground = {sessionId, navigation, invalidation};
-  review.message = "Updating inventory view…";
+  review.message = VIEW_PENDING_MESSAGE;
   renderTasks();
   const stillCurrent = () => currentInventoryTask(review) === task && review.actionRevision === action
     && task.sessionId === sessionId && review.summary.request_id === publication
@@ -2498,7 +2499,7 @@ async function changeInventoryView(review, patch) {
     const summary = await updateInventoryView(task.taskId, review.summary.view_revision, gesture, () => {
       if (stillCurrent()) {
         review.refreshAvailable = true;
-        review.message = "View response delayed. Reload the inventory view to read its current state.";
+        review.message = "View response delayed. Select Reload view to read its current state.";
         renderTasks();
       }
     });
@@ -2507,7 +2508,7 @@ async function changeInventoryView(review, patch) {
     if (!stillCurrent()) return;
     if (window.disposition !== "current" || window.view_revision !== summary.view_revision) {
       review.refreshAvailable = true;
-      review.message = "Inventory changed. Reload the inventory view to continue.";
+      review.message = "Inventory changed. Select Reload view to continue.";
       return;
     }
     review.summary = summary;
@@ -2519,7 +2520,7 @@ async function changeInventoryView(review, patch) {
   } catch (_error) {
     if (stillCurrent()) {
       review.refreshAvailable = true;
-      review.message = "View response unavailable. Reload the inventory view to retry.";
+      review.message = viewUnavailableMessage("Reload view");
     }
   } finally {
     if (tasks.get(task.taskId) === task && task.sessionId === sessionId
@@ -2602,13 +2603,13 @@ async function loadInventoryWindow(review, offset) {
       return window;
     }
     review.refreshAvailable = true;
-    review.message = "Inventory changed. Reload the inventory view to continue.";
+    review.message = "Inventory changed. Select Reload view to continue.";
     review.windowRecoveryMessage = review.message;
     renderTasks();
   } catch (_error) {
     if (current()) {
       review.refreshAvailable = true;
-      review.message = "Inventory rows unavailable. Reload the inventory view to retry.";
+      review.message = "Inventory rows unavailable. Select Reload view to retry.";
       review.windowRecoveryMessage = review.message;
       renderTasks();
     }
@@ -2666,7 +2667,7 @@ async function readInventoryDetail(review, nodeId) {
     if (response.disposition === "conflict") {
       retireInventoryDetail(review);
       review.refreshAvailable = true;
-      review.message = "Inventory changed. Reload the inventory view to read current details.";
+      review.message = "Inventory changed. Select Reload view to read current details.";
     } else {
       detail.state = response.disposition;
       detail.response = response;
@@ -2839,7 +2840,7 @@ async function readPlanDetail(review, row) {
       detail.response = response;
     } else {
       detail.state = "error";
-      detail.message = "Plan changed. Select Refresh review to read current details.";
+      detail.message = "Plan changed. Select Reload view to read current details.";
       review.refreshAvailable = true;
     }
   } catch (_error) {
@@ -3131,7 +3132,7 @@ async function revealPlanMoveDestination(review, nodeId) {
     const result = await revealPlanMove(task.taskId, review.summary.view_revision, nodeId, () => {
       if (stillCurrent()) {
         review.refreshAvailable = true;
-        review.message = "Destination response delayed. Refresh to read the current review.";
+        review.message = "Destination response delayed. Select Reload view to read the current review.";
         renderTasks();
       }
     });
@@ -3143,7 +3144,7 @@ async function revealPlanMoveDestination(review, nodeId) {
         || window.view_revision !== result.summary.view_revision
         || window.highlight_revision !== result.summary.highlight_revision) {
       review.refreshAvailable = true;
-      review.message = "Review changed before the destination could be shown. Refresh to read the current review.";
+      review.message = "Review changed before the destination could be shown. Select Reload view to read the current review.";
       return;
     }
     review.summary = result.summary;
@@ -3156,7 +3157,7 @@ async function revealPlanMoveDestination(review, nodeId) {
   } catch (_error) {
     if (stillCurrent()) {
       review.refreshAvailable = true;
-      review.message = "Destination response unavailable. Refresh to read the current review.";
+      review.message = "Destination response unavailable. Select Reload view to read the current review.";
     }
   } finally {
     if (retainedReviewTask(review) === task && review.actionRevision === action) {
@@ -3202,7 +3203,7 @@ async function changePlanView(review, patch, queued = false) {
     collapsed: patch.collapseNodeId === undefined ? null : patch.collapsed,
   };
   review.pending = "view";
-  review.message = "Updating view…";
+  review.message = VIEW_PENDING_MESSAGE;
   const releaseForeground = tableReadOwner(task).beginForeground();
   renderTasks();
   try {
@@ -3213,7 +3214,7 @@ async function changePlanView(review, patch, queued = false) {
       (_feedback) => {
         if (retainedReviewTask(review) === task && review.actionRevision === action) {
           review.refreshAvailable = true;
-          review.message = "View update is still pending. Refresh to read the current review.";
+          review.message = "View update is still pending. Select Reload view to read the current review.";
           renderTasks();
         }
       },
@@ -3242,7 +3243,7 @@ async function changePlanView(review, patch, queued = false) {
     if (retainedReviewTask(review) === task && review.actionRevision === action) {
       review.queuedSearchQuery = null;
       review.refreshAvailable = true;
-      review.message = "View response unavailable. Refresh to read the current review.";
+      review.message = viewUnavailableMessage("Reload view");
       void loadPlanReview(task, true);
     }
   } finally {
@@ -3289,7 +3290,7 @@ async function retryReviewOutcome(review) {
     await loadPlanReview(task, true);
     if (task.review === review) {
       review.refreshAvailable = true;
-      review.message = "Current review unavailable. Select Refresh review to try again.";
+      review.message = "Current review unavailable. Select Reload view to try again.";
       renderTasks();
     }
     return;
@@ -3490,9 +3491,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
         summary = await (inventory ? mutateInventoryHighlight : mutatePlanHighlight)(task.taskId, viewRevision, revision, command, endpoint, () => {
           if (latest()) {
             review.refreshAvailable = true;
-            review.message = inventory
-              ? "Highlight is still pending. Reload the inventory view to read the current highlight."
-              : "Highlight is still pending. Select Refresh review to read the current highlight.";
+            review.message = "Highlight is still pending. Select Reload view to read the current highlight.";
             renderTasks();
           }
         });
@@ -3535,9 +3534,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
     } catch (_error) {
       if (current()) {
         review.refreshAvailable = true;
-        review.message = inventory
-          ? "Highlight response unavailable. Reload the inventory view to read the current highlight."
-          : "Highlight response unavailable. Select Refresh review to read the current highlight.";
+        review.message = "Highlight response unavailable. Select Reload view to read the current highlight.";
         renderTasks();
       }
     } finally {

@@ -242,6 +242,8 @@ const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filt
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_toolbar.js"), "utf8"))
   .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
+const reviewStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
+  .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const rowMenuUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "row_menu.js"), "utf8"))
   .replace("./render.js", renderUrl));
 const tableColumnsUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_columns.js"), "utf8"));
@@ -256,6 +258,7 @@ const source = (await readFile(process.argv[2], "utf8"))
   .replace("./table_controller.js", tableControllerUrl)
   .replace("./table_columns.js", tableColumnsUrl)
   .replace("./review_toolbar.js", reviewToolbarUrl)
+  .replace("./review_status.js", reviewStatusUrl)
   .replace("./row_menu.js", rowMenuUrl)
   .replace("./plan.js", planUrl)
   .replace("./icons.js", iconsUrl)
@@ -1401,6 +1404,51 @@ assert.equal(controlCheck.disabled, true, "ordinary control Check is disabled wh
 task.executionControlAttempt.recovery.checking = false;
 panel.render(task);
 assert.equal(controlCheck.disabled, false, "ordinary control Check returns after observation");
+// Plan's one outcome control is named by what retryReviewOutcome does first:
+// a checkable control outcome, then a reload, then the review's own outcome.
+// The status line names only that visible step.
+const controlReload = findAction(panel.element, "plan-reload");
+const outcomeShown = () => [controlCheck.hidden, controlReload.hidden].join();
+const CHECK_MESSAGE = "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state.";
+const RELOAD_MESSAGE = "Plan changed. Select Reload view to read current details.";
+const namesOnly = (shown, hidden, label) => {
+  const text = findByClass(panel.element, "nami-plan-review__status").textContent;
+  assert.ok(text.includes(`Select ${shown}`) && !text.includes(`Select ${hidden}`), `${label}: ${text}`);
+};
+const [savedRecovery, savedRefresh, savedMessage] = [review.recovery, review.refreshAvailable, review.message];
+// app.js mirrors an ordinary control attempt's recovery into the review's.
+review.recovery = task.executionControlAttempt.recovery = fakeRecoveryHandle({ canCheck: true, message: CHECK_MESSAGE });
+review.refreshAvailable = true;
+review.message = RELOAD_MESSAGE;
+panel.render(task);
+assert.equal(outcomeShown(), "false,true", "a checkable control outcome comes before the reload");
+namesOnly("Check outcome", "Reload view", "a control outcome to check");
+Object.assign(task.executionControlAttempt, { independent: true, message: null });
+review.recovery = null;
+panel.render(task);
+assert.equal(outcomeShown(), "true,false", "an independent Cancel waits for a fixed review outcome");
+namesOnly("Reload view", "Check outcome", "an independent Cancel's Check waits behind the reload");
+review.recovery = fakeRecoveryHandle({ state: "fixed-unknown", canCheck: false,
+  message: "Original outcome cannot be confirmed. Close and reopen NamiSync to review current state." });
+panel.render(task);
+assert.equal(outcomeShown(), "false,true", "a fixed review outcome lets the independent Cancel check first");
+namesOnly("Check outcome", "Reload view", "an independent Cancel to check");
+// E3: a lost, checkable review outcome while the view awaits a reload.
+task.executionControlAttempt = null;
+review.pending = "outcome";
+review.recovery = fakeRecoveryHandle({ canCheck: true, message: CHECK_MESSAGE });
+panel.render(task);
+assert.equal(outcomeShown(), "true,false", "with a checkable recovery the reload still comes first");
+assert.equal(controlReload.textContent, "Reload view");
+namesOnly("Reload view", "Check outcome", "the review's Check waits behind the reload");
+review.refreshAvailable = false;
+review.message = null;
+panel.render(task);
+assert.equal(outcomeShown(), "false,true", "without a reload the review's own outcome is checked");
+assert.equal(controlCheck.textContent, "Check outcome");
+namesOnly("Check outcome", "Reload view", "after the reload the recovery shows with Check");
+[review.recovery, review.refreshAvailable, review.message] = [savedRecovery, savedRefresh, savedMessage];
+review.pending = "pause";
 task.executionControlAttempt = null;
 task.sessionId = null;
 review.pending = null;
@@ -1427,7 +1475,7 @@ panel.render(task);
 assert.ok(findText(panel.element, "Plan is empty"));
 task.review = { ...review, window: { ...review.window, total: 0, rows: [] } };
 panel.render(task);
-assert.ok(findText(panel.element, "No items match these filters."));
+assert.ok(findText(panel.element, "No items match this view."), "search and filters share Inventory's empty text");
 search.value = "stale";
 search.dispatch("input");
 task.review = null;
@@ -1785,9 +1833,9 @@ assert.ok(findText(detailBody, hostile), "hostile detail remains literal text");
 assert.equal(walk(detailBody).some((item) => item.tagName === "IMG"), false);
 const retainedPlanDetail = executionReviewState.planDetail;
 executionReviewState.planDetail = { nodeId: executionRow.node_id, state: "error",
-  message: "Plan changed. Select Refresh review to read current details." };
+  message: "Plan changed. Select Reload view to read current details." };
 executionPanel.render(executionTask);
-assert.ok(findText(executionDetailCard, "Plan changed. Select Refresh review to read current details."),
+assert.ok(findText(executionDetailCard, "Plan changed. Select Reload view to read current details."),
   "planned-detail failures remain visible alongside a current execution detail");
 assert.ok(findText(detailBody, "Operation recording"), "execution facts remain available during planned-detail failure");
 executionReviewState.planDetail = retainedPlanDetail;
@@ -2211,7 +2259,8 @@ assert.ok(findByDataset(livePanel.element, "nodeId", liveRow.node_id) === liveEl
 const linkedMessageBefore = liveReview.message;
 liveReview.message = "Execution running.";
 livePanel.render(liveTask);
-assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Verifying");
+assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Verification in progress",
+  "the shared lifecycle title names linked verification");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification running."), true);
 withControl(liveTask, "paused");
 liveReview.message = "Execution paused. Resume available.";
@@ -2363,14 +2412,63 @@ assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").
 findAction(livePanel.element, "pause").dispatch("click");
 assert.deepEqual(calls.at(-1), ["onControl", liveReview, "pause"],
   "real composed row leaves controls dispatchable");
-for (const [controlState, headline, advisory] of [
-  ["paused", "Execution paused", "Execution is paused. Resume when ready."],
-  ["pausing", "Pausing execution", "Pausing at the next safe checkpoint."],
-  ["canceling", "Canceling execution", "Canceling at the next safe checkpoint."],
+// Every wire lifecycle through the shared status card (review_status.js):
+// title, guidance, controls, toggle and whether unknown progress animates.
+// Interrupted keeps the paused wording; a terminal lifecycle on a still-active
+// session (its record not yet landed) reads in progress with no controls.
+for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
+  ["pending", "Execution waiting to start", "Execution is waiting to start. It starts automatically.", true, "pause", false],
+  ["running", "Execution in progress", "Execution is in progress.", true, "pause", true],
+  ["pausing", "Pausing execution", "Pausing at the next safe checkpoint.", true, "pause", true],
+  ["paused", "Execution paused", "Execution is paused. Resume when ready.", true, "resume", false],
+  ["held", "Execution paused, not started", "Execution was paused before it started. Resume when ready.", true, "resume", false],
+  ["interrupted", "Execution paused", "Execution is paused. Resume when ready.", true, "resume", false],
+  ["canceling", "Canceling execution", "Canceling at the next safe checkpoint.", true, "pause", true],
+  ...["completed", "failed", "canceled", "refused"].map((state) =>
+    [state, "Execution in progress", "Execution is in progress.", false, "pause", false]),
 ]) {
-  livePanel.render(withControl({...liveTask}, controlState));
-  assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, headline);
-  assert.ok(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes(advisory));
+  const value = withControl({...liveTask, review: {...liveReview, message: null}},
+    lifecycle === "interrupted" ? "paused" : lifecycle);
+  // The bridge admits unknown progress only while running, pausing or canceling.
+  value.snapshot = {...value.snapshot, presentation: {...value.snapshot.presentation, indeterminate: animates}};
+  if (lifecycle === "interrupted") value.snapshot.lifecycle_state = "interrupted";
+  if (!shown) Object.assign(value.snapshot, {session_progress: null, can_pause: false, can_resume: false, can_stop: false});
+  livePanel.render(value);
+  assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, headline, lifecycle);
+  if (advisory !== null) {
+    assert.ok(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes(advisory),
+      `${lifecycle}: ${findByClass(livePanel.element, "nami-plan-review__status").textContent}`);
+  }
+  const toggle = findByDataset(livePanel.element, "control", "pause-resume");
+  assert.equal(toggle.parentElement.hidden, !shown, `${lifecycle} controls`);
+  assert.equal(toggle.dataset.action, toggleAction, `${lifecycle} toggle`);
+  assert.equal(findByClass(livePanel.element, "nami-plan-review__progress").classList
+    .contains("nami-progress--indeterminate"), animates, `${lifecycle} progress`);
+}
+// Before its review loads the page offers no controls: an active session is
+// worded by its own kind, a paused one points to the rail, and facts show only
+// item counts, which the status line does not already state.
+const countedSnapshot = { presentation: { value: 0.3, determinate: true, indeterminate: false, items_done: 3,
+  items_total: 10, throughput_bytes_per_second: null, eta_seconds: null } };
+for (const [kind, lifecycle, advisory, snapshot, counts] of [
+  ["sync-plan", "pending", "Planning is waiting to start. It starts automatically."],
+  ["sync-plan", "held", "Planning was paused before it started. Use Resume all to start it."],
+  ["sync-plan", "running", "Planning is in progress."],
+  ["sync-execution", "pending", "Execution is waiting to start. It starts automatically."],
+  ["sync-execution", "paused", "Execution is paused. Use Resume all to continue."],
+  ["sync-execution", "running", "Execution is in progress."],
+  ["sync-execution", "running", "Execution is in progress.", countedSnapshot, "3 of 10 items."],
+  ["sync-plan", "running", "Planning is in progress.", { progress_inconsistent: true },
+    "Some progress updates were inconsistent."],
+]) {
+  livePanel.render(withControl({...liveTask, review: null, error: null, sessionKind: kind, sessionState: "active",
+    snapshot}, lifecycle));
+  assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent, advisory,
+    `${kind} ${lifecycle} before its review`);
+  const facts = findByClass(livePanel.element, "nami-plan-review__status-summary");
+  assert.deepEqual([facts.hidden, facts.textContent], counts ? [false, counts] : [true, ""],
+    `${kind} ${lifecycle} facts${counts ? "" : " repeat nothing from the status line"}`);
+  assert.equal(findByDataset(livePanel.element, "control", "pause-resume").parentElement.hidden, true);
 }
 livePanel.render(liveTask);
 assert.doesNotMatch(findByClass(livePanel.element, "nami-plan-review__status").textContent, /paused|Pausing|Canceling/);
@@ -2699,7 +2797,7 @@ const scrollPanelsUrl = moduleUrl((await readFile(join(dirname(process.argv[2]),
   .replace("./setup.js", unusedPanelUrl).replace("./inventory_review.js", unusedPanelUrl));
 for (const [key, value] of Object.entries({
   "./bridge.js": scrollBridgeUrl, "./render.js": renderUrl, "./panels.js": scrollPanelsUrl,
-  "./task_status.js": taskStatusUrl,
+  "./task_status.js": taskStatusUrl, "./review_status.js": reviewStatusUrl,
   "./readiness.js": moduleUrl("export const installReadinessReceiver = () => ({ revision: () => 0 });"),
   "./appearance.js": moduleUrl("export const installAppearanceReceiver = () => {};"),
   "./theme.js": moduleUrl("export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });"),

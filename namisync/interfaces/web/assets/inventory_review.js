@@ -8,6 +8,10 @@ import { createIntegrityCell } from "./integrity.js";
 import { createViewSelector } from "./view_selector.js";
 import { cellText, createReviewDetails, detailText } from "./review_details.js";
 import { createReviewToolbar } from "./review_toolbar.js";
+import {
+  controlRequest, createReviewStatus, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
+  NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
+} from "./review_status.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 
 const FACETS = Object.freeze([
@@ -94,13 +98,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   rootLine.append(element("span", "", "Root:"), rootPath);
   paths.append(rootLine);
   header.append(taskFunction.element, paths);
-  const summary = element("div", "nami-card nami-plan-review__summary");
-  const statusTitle = element("p", "nami-plan-review__status-title", "Inventory");
-  statusTitle.setAttribute("role", "status");
-  statusTitle.tabIndex = -1;
-  const facts = element("p", "nami-shell__guidance nami-plan-review__status-summary");
-  const status = element("p", "nami-shell__guidance nami-plan-review__status");
-  status.setAttribute("role", "status");
   const refresh = button("", "inventory-refresh");
   refresh.classList.add("nami-button--icon");
   refresh.append(createIcon(document, "arrow-clockwise", "sm"));
@@ -116,32 +113,24 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   const copiedVerify = button("Verify copied", "verify-copied-files");
   copiedVerify.classList.add("nami-button--primary");
   verify.classList.add("nami-button--primary");
-  const pause = button("", "inventory-pause");
-  const resume = button("", "inventory-resume");
-  const cancel = button("", "inventory-cancel");
-  for (const [control, icon, label] of [[pause, "pause", "Pause"], [resume, "play-filled", "Resume"], [cancel, "stop", "Cancel"]]) {
-    control.classList.add("nami-button--icon");
-    control.append(createIcon(document, icon, "sm"));
-    control.ariaLabel = control.title = label;
-  }
-  const check = button("Check original outcome", "inventory-check-outcome");
-  const reload = button("Reload inventory view", "inventory-reload");
-  const statusActions = element("div", "nami-plan-review__actions");
-  const actions = element("div", "nami-inventory-review__actions");
-  actions.append(refresh, baselineGroup, verify, copiedVerify, pause, resume, cancel, reload);
-  statusActions.append(statusTitle, actions);
-  const statusMeta = element("div", "nami-plan-review__status-meta");
   const detailsToggle = button("Details", "inventory-details");
   detailsToggle.classList.add("nami-button--clear", "nami-plan-review__details-toggle");
   detailsToggle.ariaExpanded = "false";
-  statusMeta.append(facts, status, detailsToggle);
-  const progress = element("div", "nami-progress nami-plan-review__progress");
-  progress.ariaHidden = "true";
-  const progressBar = element("div", "nami-progress__bar");
-  progress.append(progressBar);
-  const recoveryActions = element("div", "nami-inventory-review__actions");
-  recoveryActions.append(check);
-  summary.append(statusActions, statusMeta, recoveryActions, progress);
+  const reviewStatus = createReviewStatus({
+    actions: { pause: "inventory-pause", resume: "inventory-resume", cancel: "inventory-cancel",
+      check: "inventory-check-outcome", reload: "inventory-reload" },
+    leading: [refresh, baselineGroup, verify, copiedVerify], meta: [detailsToggle],
+    clusterClass: "nami-inventory-review__actions", filesystemStatus: true,
+    onControl: (action) => { if (current !== null) callbacks.onControl?.(current, action); },
+    onOutcome: (mode, control) => {
+      if (task === null) return;
+      if (mode === "reload") callbacks.onReload(task);
+      else if (control.disabled) return;
+      else if (task.form?.attempt?.kind === "inventory") callbacks.onCheckStart?.();
+      else callbacks.onCheckOutcome(task);
+    },
+  });
+  const summary = reviewStatus.element;
 
   const table = element("div", "nami-card nami-plan-review__table-card nami-inventory-review__table");
   const reviewToolbar = createReviewToolbar({
@@ -208,7 +197,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   grid.append(columnHeader, rows);
   list.append(grid);
   const columns = createTableColumns(grid, [...columnHeader.children], columnNames, [2, 12, 8, 7, 5, 7, 14], 1, 6);
-  const empty = element("p", "nami-shell__guidance", "No items match this view.");
+  const empty = element("p", "nami-shell__guidance", NO_MATCH_MESSAGE);
   table.append(reviewToolbar.element, list, empty, reviewToolbar.goToCurrent);
 
   const details = createReviewDetails({ paneClass: "nami-inventory-review__diagnostics",
@@ -313,14 +302,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (current !== null) { columns.freeze(); columns.refresh(); }
   });
   resizeObserver.observe(list);
-  reload.addEventListener("click", () => { if (task !== null) callbacks.onReload(task); });
   refresh.addEventListener("click", () => {
     if (task !== null && current !== null && !blocked()) callbacks.onRefresh(current, null, refresh);
-  });
-  check.addEventListener("click", () => {
-    if (task === null || check.disabled) return;
-    if (task.form?.attempt?.kind === "inventory") callbacks.onCheckStart?.();
-    else callbacks.onCheckOutcome(task);
   });
   function openBaselineMenu(event) {
     if (baselineMenuTrigger.disabled || baselineGroup.hidden || current === null) return;
@@ -352,11 +335,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   copiedVerify.addEventListener("click", () => {
     if (current !== null && !copiedVerify.disabled) callbacks.onCopiedStart?.(current);
   });
-  for (const [control, action] of [[pause, "pause"], [resume, "resume"], [cancel, "cancel"]]) {
-    control.addEventListener("click", () => {
-      if (current !== null && !control.disabled) callbacks.onControl?.(current, action);
-    });
-  }
   acknowledge.addEventListener("click", () => {
     const row = current?.detail?.row;
     if (row !== undefined && row.warning === null && !blocked()) callbacks.onVisibility(current, "acknowledge", row.node_id);
@@ -768,6 +746,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     rowOrdinaryOutcome = null;
     renderedProgress = null;
     selectionControls.clear();
+    reviewStatus.dispose();
     current = null;
     task = null;
   }
@@ -795,7 +774,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       activeRefreshTarget = review.activeRefreshTarget;
     }
     resizeObserver.observe(list);
-    if (focusInDetails && !detailsState.expanded) statusTitle.focus();
+    if (focusInDetails && !detailsState.expanded) reviewStatus.title.focus();
     detailsToggle.hidden = review === null;
     detailsToggle.ariaExpanded = String(detailsState.expanded);
     diagnostics.hidden = review === null || !detailsState.expanded;
@@ -808,16 +787,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && executionFact.execution.has_successful_copied_files === false;
     taskFunction.render(callbacks.taskFunctions(value, "verify"));
     content.hidden = false;
-    reload.hidden = value.inventoryError ? value.inventoryReloadAvailable !== true : review?.refreshAvailable !== true;
-    reload.disabled = value.inventoryLoading || value.closePending;
+    const reloadAvailable = value.inventoryError ? value.inventoryReloadAvailable === true : review?.refreshAvailable === true;
     const actionBlocked = !available || blocked() || !value.sessionReleased || value.sessionState === "active";
     refresh.disabled = actionBlocked;
     refresh.hidden = !available;
     const startAttempt = value.form?.attempt?.kind === "inventory" ? value.form.attempt : null;
     const recovery = startAttempt?.recovery ?? value.inventoryAction?.recovery;
-    check.hidden = recovery?.canCheck !== true;
-    check.disabled = recovery?.checking === true || (startAttempt !== null && !startAttempt.running);
-    recoveryActions.hidden = check.hidden;
     renderFilesystemText(rootPath, review?.summary.root_path ?? value.form?.source?.text ?? "");
     rootLine.title = review?.summary.root_path ?? value.form?.source?.text ?? "";
     const ordinary = currentIntegrity();
@@ -827,23 +802,17 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const activity = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[activityKind] ?? "Inventory scan";
     const digest = taskStatusDigest(value);
     const auxiliarySession = ["baseline", "verify", "rebaseline"].includes(value.sessionKind);
-    summary.dataset.status = value.inventoryError ? "attention" : digest.state;
+    // Only baseline and Verify activity has page controls; a scan's live controls are the rail's.
+    const currentAuxiliary = value.sessionState === "active" && auxiliarySession;
+    const control = taskControls(value);
     const ordinaryScan = !value.inventoryError && value.sessionKind === "inventory"
       && !["baseline", "verify", "rebaseline"].includes(activityKind);
-    renderText(statusTitle, auxiliarySession || ordinaryScan ? digest.title
+    const statusTitle = currentAuxiliary ? lifecycleTitle(control.state, sessionSubject(value.sessionKind))
+      : auxiliarySession || ordinaryScan ? digest.title
       : startAttempt !== null || value.sessionState === "active" ? digest.title
       : value.sessionState === "refused" ? `${activity === "Inventory scan" ? "Scan" : activity} did not start`
         : value.sessionState === "failed" ? `${activity} failed`
-          : value.sessionState === "canceled" ? `${activity} canceled` : `${activity} completed`);
-    progress.className = "nami-progress nami-plan-review__progress"
-      + (digest.progress.indeterminate ? " nami-progress--indeterminate" : "");
-    progress.dataset.status = digest.state;
-    progress.dataset.indeterminate = String(digest.progress.indeterminate);
-    progressBar.style.setProperty("--nami-progress-value", `${digest.progress.value}%`);
-    renderText(facts, available ? rollupText(review.summary.rollup) : "");
-    facts.hidden = !available;
-    facts.title = available && !review.summary.filters.includes("acknowledged")
-      ? `${review.summary.rollup.acknowledged} acknowledged items hidden as matches; folder context may remain. Show them with the Acknowledged filter.` : "";
+          : value.sessionState === "canceled" ? `${activity} canceled` : `${activity} completed`;
     const selectionText = available
       ? `${review.summary.selected_file_count} of ${review.summary.selectable_file_count} files selected`
         + (review.summary.hidden_selected_file_count > 0
@@ -860,7 +829,17 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       ? hasScan ? `${review.summary.scan_request_id === value.requestId ? "Displayed scan" : "Previous published scan"}: ${detailScopeLabel}` : "Current ledger · No inventory scan" : "";
     const scanCounts = hasScan
       ? `${review.summary.observed_count} observed · ${review.summary.missing_count} missing · ${review.summary.warning_count} notices from this scan.${scanScope.kind === "location" ? "" : " Other inventory items were not rescanned."}` : "";
-    const guidance = value.inventoryError ?? startAttempt?.recovery?.message ?? review?.message
+    // Integrity control replies arrive worded for execution; word them for this session.
+    const replySubject = auxiliarySession ? sessionSubject(value.sessionKind) : null;
+    const reword = (message) => typeof message === "string" && replySubject !== null
+      ? rewordControlReply(message, replySubject) : message;
+    // A lost control outcome's recovery supersedes that control's own request
+    // message; other review messages, such as a lost view response, remain.
+    const action = value.inventoryAction;
+    const requestSuperseded = action?.kind === "integrity-control" && Boolean(action.recovery?.message)
+      && review?.message === controlRequest(action.actionName);
+    const guidance = value.inventoryError ?? startAttempt?.recovery?.message
+      ?? (requestSuperseded ? null : reword(review?.message))
       ?? (value.inventoryLoading ? "Loading inventory view…" : "");
     const publicationAdvice = !available ? "" : !hasScan ? "Current ledger; refresh to scan this location."
       : [review.summary.scan_request_id === value.requestId ? "" : "Showing the previous published scan.",
@@ -869,24 +848,35 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const activityAdvice = auxiliarySession && digest.title === "Baseline created" ? digest.detail
       : auxiliarySession && value.snapshot?.session_id === value.sessionId && value.snapshot?.terminal_result?.error
         ? value.snapshot.terminal_result.error : "";
-    const control = taskControls(value);
-    // Only Verify and baseline activity has a page Resume; a held scan resumes from the rail.
-    const controlMessage = ({held: auxiliarySession
-      ? "Activity was paused before it started. Resume when ready."
-      : "Activity was paused before it started. Use Resume all to start it.",
-      paused: "Activity is paused. Resume when ready.", pausing: "Pausing at the next safe checkpoint.",
-      canceling: "Canceling at the next safe checkpoint."})[control.state];
-    const controlAdvice = (auxiliarySession || control.state === "held") && value.sessionState === "active"
-      ? controlMessage ?? "" : "";
-    renderFilesystemText(status, [...new Set([
+    const lifecycleSubject = sessionSubject(value.sessionKind) ?? "Inventory scan";
+    const controlAdvice = value.sessionState === "active"
+      ? lifecycleAdvice(control.state, lifecycleSubject, currentAuxiliary) : "";
+    const statusText = [...new Set([
       publicationAdvice, activityAdvice, controlAdvice,
-      guidance, value.inventoryAction?.message,
+      guidance, reword(value.inventoryAction?.message),
       ordinary?.gap ? "Integrity event history has gaps; live results may be incomplete." : "",
       available && syncTask && copiedScopeEmpty && value.sessionReleased
         ? "Execution copied no files successfully. Select files and use Verify selected." : "",
     ].filter(Boolean))].join(" ") || (value.sessionState === "active"
-      ? controlMessage ?? "Inventory activity is in progress."
-      : "Review items or select files for integrity checks."));
+      ? lifecycleGuidance(control.state, lifecycleSubject, currentAuxiliary)
+      : auxiliarySession ? lifecycleGuidance(control.state, lifecycleSubject, false, true)
+        : "Review items or select files for integrity checks.");
+    // The server's capabilities decide which control is offered; the
+    // dispatcher still decides each request.
+    reviewStatus.render({
+      owner: `${value.taskId}\u0000${value.sessionId}`, sessionKind: value.sessionKind,
+      subject: sessionSubject(value.sessionKind), controls: available && currentAuxiliary, control,
+      pauseBlocked: Boolean(blocked()), cancelBlocked: Boolean(blocked()),
+      check: recovery?.canCheck === true
+        ? { disabled: recovery.checking === true || (startAttempt !== null && !startAttempt.running) } : null,
+      reload: reloadAvailable ? { disabled: Boolean(value.inventoryLoading || value.closePending) } : null,
+      title: statusTitle, facts: available ? rollupText(review.summary.rollup)
+        : value.sessionState === "active" && !value.inventoryError ? loadingFacts(value, digest.progress) : null,
+      factsTitle: available && !review.summary.filters.includes("acknowledged")
+        ? `${review.summary.rollup.acknowledged} acknowledged items hidden as matches; folder context may remain. Show them with the Acknowledged filter.` : "",
+      status: statusText, tone: value.inventoryError ? "attention" : digest.state,
+      progress: { value: digest.progress.value, indeterminate: digest.progress.indeterminate },
+    });
     renderFilesystemText(globalScanFacts, available
       ? `${detailPublication}${hasScan ? ` · ${review.summary.scan_complete ? "complete" : "incomplete"} · ${scanCounts}` : ""}` : "");
     if (!available) {
@@ -896,7 +886,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       list.ariaRowCount = "1";
       for (const { sortButton } of sortHeaders.values()) sortButton.disabled = true;
       rowMenu.close();
-      for (const control of [baselineGroup, verify, copiedVerify, pause, resume, cancel]) control.hidden = true;
+      for (const control of [baselineGroup, verify, copiedVerify]) control.hidden = true;
       baselineMenu.close();
       updateSelectionControls();
       detailActions.hidden = true;
@@ -907,27 +897,17 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const selected = review.detail?.row ?? null;
     const domain = selected !== null && selected.warning === null;
     const currentPublication = review.summary.request_id === value.requestId && !value.inventoryViewUnconfirmed;
-    const currentOrdinary = value.sessionState === "active"
-      && ["baseline", "verify", "rebaseline"].includes(value.sessionKind);
+    const currentOrdinary = currentAuxiliary;
     const canStart = value.sessionReleased && currentPublication
       && review.summary.selected_file_count > 0 && !blocked();
     baselineGroup.hidden = currentOrdinary;
     baseline.disabled = baselineMenuTrigger.disabled = !canStart;
-    const currentAuxiliary = currentOrdinary;
     verify.hidden = currentOrdinary;
     verify.disabled = !value.sessionReleased || !currentPublication
       || review.summary.selected_file_count === 0 || Boolean(blocked());
     renderText(verify, syncTask ? "Verify selected" : "Verify");
     copiedVerify.hidden = !syncTask || currentAuxiliary;
     copiedVerify.disabled = copiedScopeEmpty || !value.sessionReleased || !currentPublication || Boolean(blocked());
-    // The server's capabilities decide which control is offered; the
-    // dispatcher still decides each request.
-    pause.hidden = !currentAuxiliary || control.canResume;
-    pause.disabled = !currentAuxiliary || !control.canPause || Boolean(blocked());
-    resume.hidden = !currentAuxiliary || !control.canResume;
-    resume.disabled = !currentAuxiliary || !control.canResume || Boolean(blocked());
-    cancel.hidden = !currentAuxiliary;
-    cancel.disabled = !currentAuxiliary || !control.canStop || Boolean(blocked());
     const missingCount = selected?.is_container ? selected.rollup.missing
       : selected?.presence === "missing" && !selected.acknowledged ? 1 : 0;
     const acknowledgedCount = selected?.is_container ? selected.rollup.acknowledged

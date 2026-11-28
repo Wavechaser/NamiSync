@@ -431,12 +431,13 @@ parity probe (`tests/assets/review_parity_probe.mjs` with
 `review_parity_allowed.json`) renders both pages in paired states and compares
 each shared part's role, label, classes, text, hidden and disabled state and
 child order; every difference must be a recorded page option or a recorded
-departure. It does not witness timing, click behavior or missing-value text,
-and its view-pending and reload messages are copies of app.js text.
+departure. It does not witness timing, click behavior or missing-value text.
+It reads the view-pending message and the reload message from
+`review_status.js`; its other scenario messages are fixture copies of `app.js`
+and `bridge.js` text.
 
 Automatic post-copy Verify opens once when observed, then respects manual return
-to Plan. Known wording gap: Plan and Inventory review guidance still says "in
-progress" while the task's session is pending. Before original release it uses bounded execution review/operation identity
+to Plan. Before original release it uses bounded execution review/operation identity
 and that run's controls, without creating/mutating an Inventory publication. Release
 opens ordinary target Inventory; original Plan/results remain. Between files Go
 retains the last observed subject; Gap/phase/terminal/session replacement retires it.
@@ -686,7 +687,7 @@ location available in details, including same-folder updates. Rename shows renam
 from [previous name], has no prior group, elides annotation with prior-name tooltip.
 Annotation gap is 4 px and at most half Name width so filename remains readable.
 Projection supplies classification/labels; browser does not derive membership.
-Changed destination window keeps coherent review and offers Refresh review; a
+Changed destination window keeps coherent review and offers Reload view; a
 coherent conflict aligns loaded viewport before asking another click. Old owners stay silent.
 
 #### Highlighting, Details and confirmation
@@ -794,23 +795,42 @@ successful New task opens its task; clicking a task returns to it.
 ### Live execution controls
 
 Pause/Resume, Cancel, Refresh and Baseline dropdown use square 32 px targets.
-Pause is icon-only neutral Regular Pause; authoritative Paused becomes accented
-Filled Play Resume. Accessible action/tooltip follows state; waiting/pausing disables
+Plan and Inventory take the status card and its controls from `review_status.js`,
+offered only for the session the page controls (execution on Plan; Baseline,
+Verify and Rebaseline on Inventory) and never once its lifecycle is terminal.
+One toggle is icon-only neutral Regular Pause, or accented Filled Play Resume while
+the snapshot has `can_resume`. Its accessible action/tooltip names the activity
+(Pause verification); waiting/pausing disables
 repeat but keeps Cancel. Pausing remains Pausing until actual Paused settlement.
 Pause, Resume and Cancel availability follows the current session snapshot's
 `can_pause`, `can_resume` and `can_stop`; wording follows its
 `lifecycle_state`, never the capabilities
-([BRIDGE](BRIDGE.md#authoritative-task-snapshots)). Paused before the session
+([BRIDGE](BRIDGE.md#authoritative-task-snapshots)). One guidance function words
+every lifecycle for both pages by session kind: waiting to start, in progress,
+pausing, paused, canceling. Paused before the session
 first ran (`session_progress` `"none"`) reads held; interrupted keeps the paused
-wording. A
+wording. A terminal lifecycle on a still-active session (before its record lands)
+reads in progress with no controls; once the record lands, both pages point to
+the results (Review item results in Details.). Before Plan's review loads it
+offers no controls and words the active session by its own kind, planning or
+execution. While either page's view loads, an active session's facts show only
+what the status line does not state: its item counts (3 of 10 items.) and any
+inconsistent-progress note; they stay hidden otherwise. A
 held session offers Resume and reads paused before it started; a held scan, which
 has no page Resume, points to Resume all. In the brief window before an accepted
 Stop settles, the page may still offer Resume; the dispatcher refuses it.
+Accepted Integrity control replies are worded for their session (Verification
+paused. Resume available.), not execution.
 
-Cancel is neutral Regular Stop. First click arms accented Filled Stop for a
-monotonic five-second deadline; second submits. Arming does nothing to execution,
-renders do not extend it. Expiry, leave/retire, unavailable control or submission
-disarms; expiry timer changes only that button.
+Cancel is neutral Regular Stop. For every session kind that supports pause
+(execution, Baseline, Verify, Rebaseline), the first click arms accented Filled
+Stop for a monotonic five-second deadline and the second submits, since a pause
+would keep the work a cancel discards. The kind decides, not the momentary
+`can_pause`, which is false while waiting, pausing or paused. Kinds that cannot
+pause (plans, scans) stop on one click; neither page offers their Cancel today.
+Arming does nothing to the session, and renders do not extend it. Expiry,
+leave/retire, lifecycle change, unavailable control or submission disarms; the
+expiry timer changes only that button.
 
 Control attempts belong to exact task/session through refresh, with no duplicate
 request. Authoritative control/terminal/session state supersedes old replies;
@@ -875,6 +895,22 @@ lines left of Details and wrap long advice rather than tooltip/truncate it. Prog
 follows. Status/table top inset is 16 px, status bar 8 px, rail bar 4 px, Plan
 switch radius 6 px. Natural-height cards leave remaining default/larger viewport
 space to the scrolling table. Sync/Integrity outer radius includes its inset.
+
+The card (`review_status.js`) orders title, then the page's own actions, Pause/Resume
+and Cancel, then its primary actions and two outcome controls: Check outcome for a
+lost request outcome and Reload view when a view response is lost, which the
+status line names: "View response unavailable. Select Reload view to retry."
+Both can show at once. A lost control outcome's recovery message replaces only
+that control's own request message (Pause requested…); other messages, such as
+a lost view response, stay. Plan's one retry handler serves both controls, so
+Plan offers one, named by what that handler does first: it checks a lost control
+outcome (an independent Cancel's once the review's own outcome is fixed), then
+reloads a view awaiting reload, and only then checks the review's own outcome.
+The status line names only that visible step: while Reload view comes first, a
+checkable outcome's Check guidance waits until the reload completes. The status
+line is a polite live region; a view change reads "Updating view…". With no
+search or filter match the table reads "No items match this view."; the page
+supplies its empty text otherwise (Plan is empty).
 
 Before execution show selection/required space/planning issues; during work show
 phase/items/percent/rate/ETA; terminal facts replace stale Plan claims. Unknowns
@@ -1023,14 +1059,14 @@ missing subjects from default matches; Restore reverses acknowledgement, not fil
 Visibility needs confirmed current publication/released-session eligibility; a
 currently missing domain folder qualifies on its own presence, not its descendants.
 
-Uncertain actions retain Check original outcome through navigation. Show actual
+Uncertain actions retain Check outcome through navigation. Show actual
 applied/noop/stale/conflict counts and unresolved suffix. Failed/pending Refresh
 keeps prior complete publication with its producing scope. Current scan/status and
 published scope are separately labeled: whole location, exact item, recursive folder
 or selected items. Scoped completion/counts do not claim other items rescanned;
 notices belong only to that scan. Selecting/changing view cannot revive older results.
 
-Explicit delayed/stale/failed read offers Reload inventory view, reading current
+Explicit delayed/stale/failed read offers Reload view, reading current
 publication without new scan; ordinary loading/progress/info does not. Authoritative
 replacement clears recovery. Refused Refresh with retained old publication/no
 current detail directs reconnect/check location then Refresh. Recovery buttons live

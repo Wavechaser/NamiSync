@@ -311,6 +311,7 @@ def test_modules_use_only_local_explicit_js_imports(
             "./panels.js",
             "./rail.js",
             "./task_status.js",
+            "./review_status.js",
             "./render.js",
         ],
         "appearance.js": [],
@@ -324,11 +325,11 @@ def test_modules_use_only_local_explicit_js_imports(
         "panels.js": ["./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
-        "inventory_review.js": ["./table_columns.js", "./task_status.js", "./row_menu.js", "./icons.js", "./tree.js", "./row_highlight.js", "./integrity.js", "./view_selector.js", "./review_details.js", "./review_toolbar.js", "./render.js"],
+        "inventory_review.js": ["./table_columns.js", "./task_status.js", "./row_menu.js", "./icons.js", "./tree.js", "./row_highlight.js", "./integrity.js", "./view_selector.js", "./review_details.js", "./review_toolbar.js", "./review_status.js", "./render.js"],
         "plan.js": ["./file_row.js", "./render.js", "./review_details.js"],
         "table_columns.js": [],
         "table_controller.js": [],
-        "plan_review.js": ["./table_controller.js", "./row_highlight.js", "./table_columns.js", "./plan.js", "./row_menu.js", "./icons.js", "./view_selector.js", "./review_details.js", "./review_toolbar.js", "./render.js", "./task_status.js"],
+        "plan_review.js": ["./table_controller.js", "./row_highlight.js", "./table_columns.js", "./plan.js", "./row_menu.js", "./icons.js", "./view_selector.js", "./review_details.js", "./review_toolbar.js", "./review_status.js", "./render.js", "./task_status.js"],
         "rail.js": ["./icons.js", "./render.js", "./task_status.js"],
         "task_status.js": ["./render.js"],
         "readiness.js": [],
@@ -341,6 +342,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "view_selector.js": ["./render.js"],
         "review_details.js": ["./render.js"],
         "review_toolbar.js": ["./filter_menu.js", "./icons.js"],
+        "review_status.js": ["./icons.js", "./render.js"],
     }
     assert all(
         value.startswith("./") and value.endswith(".js")
@@ -548,6 +550,22 @@ def test_plan_review_component_keeps_actions_bounded_and_generation_safe() -> No
     )
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout == "ok"
+
+
+def test_review_status_card_arms_cancel_by_pause_support_and_words_lifecycles() -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the review status witness"
+    completed = run_node_probe(
+        [
+            str(node),
+            str(PROJECT_ROOT / "tests" / "assets" / "review_status_probe.mjs"),
+            str(PROJECT_ROOT / "namisync" / "interfaces" / "web" / "assets"),
+        ],
+        timeout=10,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == "ok\n"
+    assert completed.stderr == ""
 
 
 def test_inventory_refresh_observes_original_after_delivery_loss_without_resubmission() -> None:
