@@ -23,6 +23,8 @@ _RESUMABLE_STATES = frozenset({"paused", "interrupted"})
 _STOPPABLE_STATES = _SESSION_STATES - _TERMINAL_STATES - {"canceling"}
 # Entering RUNNING sets the session's start time; PAUSING is reached only from it.
 _STARTED_STATES = frozenset({"running", "pausing"})
+# Only these states do work, so only they animate unknown progress.
+_WORKING_STATES = frozenset({"running", "pausing", "canceling"})
 
 
 class ProgressPresentationError(ValueError):
@@ -81,7 +83,6 @@ class TaskPresentationState:
     revision: int = 0
     last_reduced_sequence: int = 0
     session_state: str = "active"
-    control_state: str = "running"
     phase: str | None = None
     phase_authority: str = "unknown"
     progress: dict[str, object] | None = None
@@ -214,7 +215,7 @@ class TaskPresentationState:
             )
             if value in {"running", "pausing", "paused", "canceling"}:
                 state = replace(
-                    state, control_state=value, sample_at=None,
+                    state, sample_at=None,
                     sample_bytes_done=None, smoothed_rate=None,
                     throughput_bytes_per_second=None, eta_seconds=None,
                 )
@@ -320,16 +321,15 @@ class TaskPresentationState:
             and progress["items_total"] > 0
         ):
             display_percent = max(0.0, min(100.0, progress["items_done"] / progress["items_total"] * 100))
-        active_session = self.session_state == "active" and self.control_state != "paused"
         lifecycle = self.lifecycle_state
         live = self.session_state == "active" and lifecycle not in _TERMINAL_STATES
         return {
-            "wire_version": 4,
+            "wire_version": 5,
             "task_id": self.task_id,
             "session_id": self.session_id,
             "revision": self.revision,
             "session_state": self.session_state,
-            "control_state": self.control_state,
+            "lifecycle_state": lifecycle,
             "phase": self.phase,
             "active_item": None if active is None else {
                 "item_id": active["item_id"], "item_type": active["item_type"],
@@ -342,7 +342,7 @@ class TaskPresentationState:
                 "items_total": None if progress is None else progress["items_total"],
                 "value": 0.0 if display_percent is None else display_percent,
                 "determinate": display_percent is not None,
-                "indeterminate": display_percent is None and active_session,
+                "indeterminate": display_percent is None and live and lifecycle in _WORKING_STATES,
                 "throughput_bytes_per_second": self.throughput_bytes_per_second,
                 "eta_seconds": self.eta_seconds,
             },

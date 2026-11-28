@@ -132,6 +132,15 @@ const TERMINAL_STATES = Object.freeze([
   "canceled",
   "refused",
 ]);
+const SESSION_LIFECYCLE_STATES = Object.freeze([
+  "pending",
+  "running",
+  "pausing",
+  "paused",
+  "canceling",
+  "interrupted",
+  ...TERMINAL_STATES,
+]);
 const TASK_KINDS = Object.freeze(["sync-plan", "inventory"]);
 const TASK_SESSION_PAUSE_SUPPORT = Object.freeze({
   "sync-plan": false,
@@ -2569,15 +2578,16 @@ function validEstimate(value) {
 function validateTaskSnapshot(snapshot, task, updates) {
   if (!isExactObject(snapshot, [
     "wire_version", "task_id", "session_id", "revision", "session_state",
-    "control_state", "phase", "active_item", "last_settled_operation_id",
+    "lifecycle_state", "phase", "active_item", "last_settled_operation_id",
     "last_settled_integrity_item_id", "progress_inconsistent",
     "presentation", "gap_first_missed_seq", "terminal_result", "started_at", "ended_at",
     "session_progress", "can_pause", "can_resume", "can_stop",
-  ]) || snapshot.wire_version !== 4 || snapshot.task_id !== task.taskId
+  ]) || snapshot.wire_version !== 5 || snapshot.task_id !== task.taskId
     || snapshot.session_id !== task.sessionId || !isNonnegativeInteger(snapshot.revision)
     || (task.snapshotRevision !== null && snapshot.revision < task.snapshotRevision)
     || !isOneOf(snapshot.session_state, ["active", ...TERMINAL_STATES])
-    || !isOneOf(snapshot.control_state, ["running", "pausing", "paused", "canceling"])
+    || !isOneOf(snapshot.lifecycle_state, SESSION_LIFECYCLE_STATES)
+    || (snapshot.session_state !== "active" && snapshot.lifecycle_state !== snapshot.session_state)
     || !(snapshot.phase === null || (typeof snapshot.phase === "string"
       && snapshot.phase.length > 0 && isValidUnicode(snapshot.phase)))
     || !(snapshot.last_settled_operation_id === null
@@ -2589,17 +2599,20 @@ function validateTaskSnapshot(snapshot, task, updates) {
     || snapshot.gap_first_missed_seq === 0
     || !(snapshot.started_at === null || isUtcTimestamp(snapshot.started_at))
     || !(snapshot.ended_at === null || isUtcTimestamp(snapshot.ended_at))) return false;
-  // Capabilities are server-derived; admit only combinations the control
-  // matrix can produce: none without progress, and pause only while running.
-  if (!(snapshot.session_progress === null || isOneOf(snapshot.session_progress, ["none", "continuation"]))
+  // Capabilities are server-derived; admit only what the control matrix
+  // produces for the lifecycle: progress and actions only while it is live,
+  // resume from paused or interrupted, stop unless canceling, and pause only
+  // while running (when the kind supports it).
+  const lifecycle = snapshot.lifecycle_state;
+  const live = snapshot.session_state === "active" && !isOneOf(lifecycle, TERMINAL_STATES);
+  if (!(live ? isOneOf(snapshot.session_progress, ["none", "continuation"])
+    : snapshot.session_progress === null)
     || typeof snapshot.can_pause !== "boolean" || typeof snapshot.can_resume !== "boolean"
     || typeof snapshot.can_stop !== "boolean"
-    || (snapshot.session_state !== "active" && snapshot.session_progress !== null)
-    || (snapshot.session_progress === null
-      && (snapshot.can_pause || snapshot.can_resume || snapshot.can_stop))
-    || (snapshot.can_pause && (snapshot.can_resume || !snapshot.can_stop
-      || snapshot.session_progress !== "continuation"))
-    || (snapshot.can_resume && !snapshot.can_stop)) return false;
+    || snapshot.can_resume !== (live && isOneOf(lifecycle, ["paused", "interrupted"]))
+    || snapshot.can_stop !== (live && lifecycle !== "canceling")
+    || (snapshot.can_pause && (lifecycle !== "running"
+      || snapshot.session_progress !== "continuation"))) return false;
   if (snapshot.session_state === "active" && snapshot.ended_at !== null) return false;
   if (snapshot.session_state !== "active" && (snapshot.ended_at === null
     || snapshot.phase !== null || snapshot.active_item !== null)) return false;

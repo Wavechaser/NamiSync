@@ -4052,7 +4052,7 @@ window.addEventListener("unhandledrejection", (event) => {
     recentPanels.push(panel.element);
     return panel;
   }
-  // Pages read control capabilities from the live snapshot; restate them for a previewed state.
+  // Pages word the live snapshot's lifecycle and act from its capabilities; restate them for a previewed state.
   function withControlState(task, controlState) {
     task.executionControlState = controlState;
     task.snapshot = {
@@ -4060,7 +4060,7 @@ window.addEventListener("unhandledrejection", (event) => {
       presentation: { item_percent: null, items_done: null, items_total: null, value: 0,
         determinate: false, indeterminate: false, throughput_bytes_per_second: null, eta_seconds: null },
       ...(task.snapshot ?? {}),
-      session_id: task.sessionId, session_state: "active", control_state: controlState,
+      session_id: task.sessionId, session_state: "active", lifecycle_state: controlState,
       session_progress: "continuation", can_pause: controlState === "running",
       can_resume: controlState === "paused", can_stop: controlState !== "canceling",
     };

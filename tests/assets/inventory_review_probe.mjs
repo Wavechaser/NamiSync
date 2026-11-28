@@ -173,12 +173,12 @@ const task = { taskId: "inventory", taskKind: "inventory", sessionState: "comple
   requestId: fixture.views.default.summary.request_id,
   inventoryLoading: false, closePending: false, inventoryError: null, sessionReleased: true,
   inventoryViewUnconfirmed: false, inventoryAction: null };
-// Controls follow the live snapshot's capabilities for a named server state.
+// Controls follow the live snapshot's capabilities and wording its lifecycle.
 const setControl = (value, state) => {
-  value.executionControlState = state === "held" ? "paused" : state;
+  value.executionControlState = state;
   value.snapshot = { session_id: value.sessionId, session_state: "active", phase: "verify", terminal_result: null,
     presentation: { value: 0, determinate: false, indeterminate: false },
-    control_state: value.executionControlState, session_progress: state === "held" ? "none" : "continuation",
+    lifecycle_state: state === "held" ? "paused" : state, session_progress: state === "held" ? "none" : "continuation",
     can_pause: state === "running", can_resume: ["paused", "held"].includes(state), can_stop: state !== "canceling" };
 };
 const walk = (root) => [root, ...root.children.flatMap(walk)];
@@ -1163,7 +1163,7 @@ assert.equal(liveReview.detail, blockedFollowDetails);
 assert.equal(liveHighlights.length, blockedFollowHighlights, "blocked row gestures remain inert");
 liveReview.pending = null;
 app.acceptTaskUpdate(liveTask, liveTask.sessionId, null, {session_id:liveTask.sessionId,
-  session_state:"active", control_state:"running", phase:"verify",
+  session_state:"active", lifecycle_state:"running", session_progress:"continuation", phase:"verify",
   active_item:{item_id:"1:60", item_type:"integrity"}, presentation:{item_percent:25}});
 await settle();
 while (frames.length) frames.shift()();

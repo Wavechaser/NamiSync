@@ -59,7 +59,7 @@ import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
-import { planReviewRefusal, snapshotControlState, taskControls } from "./task_status.js";
+import { lifecycleControlState, planReviewRefusal, taskControls } from "./task_status.js";
 import { renderText } from "./render.js";
 
 const app = document.querySelector("#app");
@@ -1010,7 +1010,6 @@ function adoptTask(summary) {
       executionStarted: false,
       executionAttempt: null,
       executionControlState: "running",
-      executionControlView: null,
       executionControlRevision: 0,
       executionControlAttempt: null,
       executionWindowDirty: false,
@@ -1047,7 +1046,6 @@ function adoptTask(summary) {
       task.snapshot = null;
       task.progressPresentation = null;
       task.executionControlState = "running";
-      task.executionControlView = null;
       task.executionControlRevision += 1;
     }
     if (task.sessionId !== summary.session_id || summary.session_state !== "active") {
@@ -1173,13 +1171,12 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
     }
     return;
   }
-  // A released session keeps control_state "paused" while it waits, so the
-  // derived view also marks a control change.
-  const controlView = snapshot === null ? null : snapshotControlState(snapshot);
-  const controlViewChanged = controlView !== null && task.executionControlView !== null
-    && task.executionControlView !== controlView;
-  const immediate = task.snapshot === null || task.executionControlState !== snapshot?.control_state
-    || controlViewChanged
+  // The stored control state follows the live wire lifecycle; a terminal
+  // snapshot keeps the last live one.
+  const controlState = snapshot === null || snapshot.session_progress == null
+    ? null : lifecycleControlState(snapshot);
+  const controlChanged = controlState !== null && task.executionControlState !== controlState;
+  const immediate = task.snapshot === null || controlChanged
     || task.snapshot?.session_state !== snapshot?.session_state
     || task.snapshot?.phase !== snapshot?.phase
     || update?.update_type === "record" || update?.event?.body_type === "Gap"
@@ -1206,13 +1203,12 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
       task.executionPresentation = task.progressPresentation;
       task.executionSessionState = snapshot.session_state;
     }
-    if (task.executionControlState !== snapshot.control_state || controlViewChanged) {
+    if (controlChanged) {
       task.executionControlRevision += 1;
-      task.executionControlState = snapshot.control_state;
-      task.executionControlView = controlView;
+      task.executionControlState = controlState;
       if (task.executionControlAttempt?.sessionId === sessionId) {
         if (task.executionControlAttempt.pending) {
-          task.executionControlAttempt.message = executionControlMessage(controlView);
+          task.executionControlAttempt.message = executionControlMessage(controlState);
         } else if (!checkableOutcome(task.executionControlAttempt.recovery)
             && !fixedOutcome(task.executionControlAttempt.recovery)
             && !(task.executionControlAttempt.independent
@@ -1225,10 +1221,9 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
         task.inventoryAction = null;
       }
       if (task.sessionKind === "sync-execution" && task.review !== null && !fixedOutcome(task.review.recovery)) {
-        task.review.message = executionControlMessage(controlView);
+        task.review.message = executionControlMessage(controlState);
       }
     }
-    task.executionControlView = controlView;
     if (task.review?.follow != null && task.sessionKind === "sync-execution") {
       task.review.follow.hasTarget = planFollowTarget(task) !== null;
     }
@@ -3760,7 +3755,6 @@ async function submitReviewedExecution(task, attempt) {
       task.executionWindowDirtyRevision += 1;
       task.executionControlRevision += 1;
       task.executionControlState = "running";
-      task.executionControlView = null;
       task.reviewSessionId = result.session_id;
       if (attempt.review.follow !== null) {
         attempt.review.follow.eligible = followEligible(attempt.review);

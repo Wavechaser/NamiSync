@@ -366,18 +366,18 @@ const task = {
   executionAttempt: null,
 };
 
-// Pages read control capabilities from the live snapshot; restate the server's
-// matrix for a named state. "pending" is a released run waiting to start (its
-// control_state is still "paused"); "held" is paused before it ever started.
+// Pages word the live snapshot's lifecycle and act from its capabilities;
+// restate the server's matrix for a named state. "pending" is a released run
+// waiting to start; "held" is paused before it ever started.
 function withControl(value, state) {
-  const controlState = ["pending", "held"].includes(state) ? "paused" : state;
-  value.executionControlState = controlState;
+  const lifecycle = state === "held" ? "paused" : state;
+  value.executionControlState = state;
   value.snapshot = {
     phase: null, terminal_result: null, progress_inconsistent: false,
     presentation: { value: 0, determinate: false, indeterminate: false, items_done: null,
       items_total: null, throughput_bytes_per_second: null, eta_seconds: null },
     ...(value.snapshot ?? {}),
-    session_id: value.sessionId, session_state: "active", control_state: controlState,
+    session_id: value.sessionId, session_state: "active", lifecycle_state: lifecycle,
     session_progress: state === "held" ? "none" : "continuation",
     can_pause: state === "running", can_resume: ["paused", "held"].includes(state),
     can_stop: state !== "canceling",
@@ -1427,7 +1427,7 @@ const liveTerminalReview = { ...executionReviewState, window: {
     started_at: null, ended_at: null },
 } };
 const terminalPageSnapshot = (result, patch = {}) => ({
-  wire_version: 4, session_id: executionSummary.session_id, session_state: "failed",
+  wire_version: 5, session_id: executionSummary.session_id, session_state: "failed",
   terminal_result: result, started_at: "2026-09-23T01:00:00+00:00",
   ended_at: "2026-09-23T01:01:05+00:00",
   progress_inconsistent: false, phase: null, gap_first_missed_seq: null,

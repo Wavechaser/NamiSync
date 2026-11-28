@@ -136,16 +136,16 @@ const pageSnapshot = (taskId, sessionId, facts = {}) => {
   const revision = (snapshotRevisions.get(key) ?? 0) + 1;
   snapshotRevisions.set(key, revision);
   const live = (facts.session_state ?? "active") === "active";
-  // Capabilities follow the server matrix for the named control state: a
-  // paused, pausing or canceling session has run; "running" stays pending-like.
-  const control = facts.control_state ?? "running";
-  const capabilities = !live ? {} : control === "paused"
-    ? { session_progress: "continuation", can_resume: true }
-    : control === "pausing" ? { session_progress: "continuation" }
-      : control === "canceling" ? { session_progress: "continuation", can_stop: false } : {};
+  // Capabilities follow the server matrix for the named lifecycle: a session
+  // that left pending has run; this running kind cannot pause unless told.
+  const lifecycle = live ? facts.lifecycle_state ?? "pending" : facts.session_state;
+  const capabilities = !live || lifecycle === "pending" ? {}
+    : ["paused", "interrupted"].includes(lifecycle) ? { session_progress: "continuation", can_resume: true }
+      : lifecycle === "canceling" ? { session_progress: "continuation", can_stop: false }
+        : { session_progress: "continuation" };
   return {
-    wire_version: 4, task_id: taskId, session_id: sessionId, revision,
-    session_state: "active", control_state: "running", phase: null,
+    wire_version: 5, task_id: taskId, session_id: sessionId, revision,
+    session_state: "active", lifecycle_state: lifecycle, phase: null,
     progress_inconsistent: false, active_item: null, last_settled_operation_id: null,
     last_settled_integrity_item_id: null,
     presentation: { item_percent: null,
@@ -376,7 +376,7 @@ assert.equal(taskStatusDigest({ sessionKind: "sync-execution", executionStarted:
   executionControlState: "paused" }).title, "Execution paused");
 assert.equal(taskStatusDigest({ sessionKind: "sync-execution", executionStarted: true, sessionState: "active",
   sessionId: "8".repeat(32),
-  snapshot: { wire_version: 4, session_id: "8".repeat(32),
+  snapshot: { wire_version: 5, session_id: "8".repeat(32),
     session_state: "active", progress_inconsistent: false, phase: "verify", presentation: {
     value: 50, determinate: true, indeterminate: false,
     items_done: 2, items_total: 4,
@@ -454,7 +454,7 @@ assert.equal(taskStatusDigest({
 }).title, "Needs target space");
 assert.equal(taskStatusDigest({
   sessionKind: "sync-execution", executionStarted: true, sessionId: "8".repeat(32), sessionState: "failed",
-  snapshot: { wire_version: 4, session_id: "8".repeat(32), session_state: "failed",
+  snapshot: { wire_version: 5, session_id: "8".repeat(32), session_state: "failed",
     terminal_result: { ...capacityRailResult, integrity: "mismatch" },
     presentation: { value: 0, determinate: false, indeterminate: false,
       items_done: null, items_total: null, throughput_bytes_per_second: null,
@@ -574,24 +574,28 @@ for (const [patch, expected] of [
     assert.equal(taskStatusDigest(queued).title, "Waiting to start", `a queued ${sessionKind} does not read as active`);
     assert.equal(taskStatusDigest(queued).progress.indeterminate, false, "a waiting task shows no activity");
   }
-  renderBulk([live({ session_progress: "continuation" })]);
+  renderBulk([live({ lifecycle_state: "running" })]);
   assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, true],
     "a running kind that cannot pause enables nothing");
-  const held = live({ control_state: "paused", session_progress: "none" });
+  const held = live({ lifecycle_state: "paused", session_progress: "none" });
   renderBulk([held]);
   assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, false]);
   const heldCard = walk(bulkRail.element).find(element => element.dataset?.taskLabel === "Bulk");
   assert.ok(walk(heldCard).some(element => element.textContent === "Paused, not started"),
     "a held task reads as not started in the rail");
-  renderBulk([live({ control_state: "paused", can_resume: false })]);
+  renderBulk([live({ lifecycle_state: "pending", session_progress: "continuation" })]);
   assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true],
     "a released run waiting to start can be held again");
   assert.ok(!walk(heldCard).some(element => /paused/i.test(element.textContent ?? "")),
     "a resumed task drops its paused label before it runs");
   assert.ok(cardTexts().includes("Waiting to start"), "a resumed task waiting its turn reads as waiting");
-  renderBulk([live({ session_progress: "continuation" })]);
+  renderBulk([live({ lifecycle_state: "running" })]);
   assert.ok(!cardTexts().includes("Waiting to start"), "a running task does not read as waiting");
-  const both = [live({ control_state: "paused" }, "Paused"), live({ session_progress: "continuation",
+  // A released start swallowed by a Gap reads running once recovery reports it.
+  renderBulk([live({ lifecycle_state: "running", can_pause: true })]);
+  assert.ok(!cardTexts().includes("Waiting to start"), "a recovered start does not read as waiting");
+  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true]);
+  const both = [live({ lifecycle_state: "paused" }, "Paused"), live({ lifecycle_state: "running",
     can_pause: true }, "Running")];
   renderBulk(both);
   assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, false]);
@@ -1640,7 +1644,7 @@ globalThis.planReviewHarness.callbacks.onControl(preRefreshReview, "pause");
 assert.equal(preRefreshReview.pending, "pause", "control feedback precedes its receipt");
 assert.deepEqual(calls.at(-1), ["control-execution", TASK_G, executionSession, "pause"]);
 executionDrain.acceptUpdate(stateUpdate("running"),
-  pageSnapshot(TASK_G, executionSession, { control_state: "running" }));
+  pageSnapshot(TASK_G, executionSession, { lifecycle_state: "running" }));
 assert.equal(reviewRenders.at(-1).snapshot?.session_id, executionSession,
   "the execution's lower independent revision is adopted");
 executionControls[0].resolve({
@@ -1652,7 +1656,7 @@ assert.equal(reviewRenders.at(-1).executionControlState, "running",
   "the accepted control receipt does not replace snapshot state");
 assert.equal(preRefreshReview.message, "Pausing execution…");
 executionDrain.acceptUpdate(stateUpdate("paused"),
-  pageSnapshot(TASK_G, executionSession, { control_state: "paused" }));
+  pageSnapshot(TASK_G, executionSession, { lifecycle_state: "paused" }));
 assert.equal(reviewRenders.at(-1).executionControlState, "paused");
 executionDrain.acceptRefusal(new Error("drain interrupted"), () => true);
 assert.match(preRefreshReview.message, /Task updates stopped/);
@@ -1694,7 +1698,7 @@ globalThis.planReviewHarness.callbacks.onSelect(
 );
 await until(() => readsFor(retainedAdmissionReview).foregroundReaders === 1);
 executionDrain.acceptUpdate(stateUpdate("paused"),
-  pageSnapshot(TASK_G, executionSession, { control_state: "paused" }));
+  pageSnapshot(TASK_G, executionSession, { lifecycle_state: "paused" }));
 const selectionFeedbackDuringReload = retainedAdmissionReview.message;
 flushExecutionPaint();
 selectionRecoveryReload.reject(new Error("selection recovery reload failed"));
@@ -1753,7 +1757,7 @@ const executionDirtyUpdate = { update_type: "event", event: { body_type: "Progre
 const conflictOpenBase = planOpens.length;
 function publishExecutionProgress() {
   executionDrain.acceptUpdate(executionDirtyUpdate,
-    pageSnapshot(TASK_G, executionSession, { control_state: liveTask.executionControlState,
+    pageSnapshot(TASK_G, executionSession, { lifecycle_state: liveTask.executionControlState,
       active_item: liveTask.executionPresentation?.activeItem ?? null }));
   flushExecutionPaint();
 }
@@ -1771,7 +1775,7 @@ for (let index = 0; index < 20; index += 1) executionDrain.acceptUpdate(executio
 assert.equal(executionPaints.size, pendingPaintCount, "intermediate events add no presentation work");
 for (let index = 0; index < 10; index += 1) {
   executionDrain.acceptUpdate(executionDirtyUpdate,
-    pageSnapshot(TASK_G, executionSession, { control_state: liveTask.executionControlState,
+    pageSnapshot(TASK_G, executionSession, { lifecycle_state: liveTask.executionControlState,
       last_settled_operation_id: index.toString(16).padStart(32, "0") }));
 }
 assert.equal(liveTask.executionPresentation.lastSettledOperationId, "9".padStart(32, "0"),
@@ -2365,7 +2369,7 @@ assert.deepEqual(calls.at(-1), ["control-execution", TASK_G, executionSession, "
 const controlWindowBase = planWindows.length;
 executionDrain.acceptUpdate(stateUpdate("pending"));
 executionDrain.acceptUpdate(stateUpdate("running"),
-  pageSnapshot(TASK_G, executionSession, { control_state: "running" }));
+  pageSnapshot(TASK_G, executionSession, { lifecycle_state: "running" }));
 await until(() => planWindows.length === controlWindowBase + 1);
 const pendingControlWindow = planWindows[controlWindowBase];
 executionControls[1].resolve({
@@ -2381,7 +2385,7 @@ assert.equal(
 
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "pause");
 executionDrain.acceptUpdate(stateUpdate("running"),
-  pageSnapshot(TASK_G, executionSession, { control_state: "running" }));
+  pageSnapshot(TASK_G, executionSession, { lifecycle_state: "running" }));
 executionControls[2].resolve({
   code: "not-found", session_id: executionSession, before: null,
   after: null, detail: "Pause was not accepted.", accepted: false,
@@ -2392,7 +2396,7 @@ assert.equal(liveReview.message, "Pause was not accepted.");
 
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "pause");
 executionDrain.acceptUpdate(stateUpdate("running"),
-  pageSnapshot(TASK_G, executionSession, { control_state: "running" }));
+  pageSnapshot(TASK_G, executionSession, { lifecycle_state: "running" }));
 executionControls[3].reject(new Error("simulated uncertain control receipt"));
 await until(() => liveReview.pending === null);
 assert.equal(reviewRenders.at(-1).executionControlState, "running");
@@ -2400,7 +2404,7 @@ assert.equal(liveReview.message, "Pause refused. Follow live status.");
 
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "pause");
 executionDrain.acceptUpdate(stateUpdate("pausing"),
-  pageSnapshot(TASK_G, executionSession, { control_state: "pausing" }));
+  pageSnapshot(TASK_G, executionSession, { lifecycle_state: "pausing" }));
 executionControls[4].reject(new Error("simulated late uncertain control receipt"));
 await until(() => liveReview.pending === null);
 assert.equal(reviewRenders.at(-1).executionControlState, "pausing");
@@ -2946,7 +2950,7 @@ async function openActiveUnknownOutcomeTask(hex) {
   await until(() => task.review !== null);
   // Controls follow the live session's server capabilities.
   drains.get(taskId).acceptUpdate(stateUpdate("running"), pageSnapshot(taskId, sessionId, {
-    session_progress: "continuation", can_pause: true }));
+    lifecycle_state: "running", can_pause: true }));
   taskButton(task.label).click();
   return task;
 }

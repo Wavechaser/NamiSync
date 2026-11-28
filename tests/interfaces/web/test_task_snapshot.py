@@ -412,7 +412,9 @@ def test_capabilities_agree_with_the_dispatcher_control_matrix(
     ).advance(_event(1, StateChanged(state)), 0)
     snapshot = reduced.snapshot()
 
-    assert snapshot["wire_version"] == 4
+    assert snapshot["wire_version"] == 5
+    assert "control_state" not in snapshot
+    assert snapshot["lifecycle_state"] == state.value
     assert snapshot["can_pause"] is accepted(ControlAction.PAUSE)
     assert snapshot["can_resume"] is accepted(ControlAction.RESUME)
     assert snapshot["can_stop"] is accepted(ControlAction.CANCEL)
@@ -425,14 +427,16 @@ def test_capabilities_agree_with_the_dispatcher_control_matrix(
 def test_progress_follows_the_start_time_through_hold_pause_and_resume() -> None:
     fresh = _state()
     assert _capabilities(fresh.snapshot()) == ("none", False, False, True)
+    assert fresh.snapshot()["lifecycle_state"] == "pending"
 
     held = fresh.advance(_event(1, StateChanged(SessionState.PENDING)), 0)
     held = held.advance(_event(2, StateChanged(SessionState.PAUSED)), 0)
     assert _capabilities(held.snapshot()) == ("none", False, True, True)
-    assert held.snapshot()["control_state"] == "paused"
+    assert held.snapshot()["lifecycle_state"] == "paused"
 
     released = held.advance(_event(3, StateChanged(SessionState.PENDING)), 0)
     assert _capabilities(released.snapshot()) == ("none", False, False, True)
+    assert released.snapshot()["lifecycle_state"] == "pending"
     running = released.advance(_event(4, StateChanged(SessionState.RUNNING)), 0)
     assert _capabilities(running.snapshot()) == ("continuation", True, False, True)
     pausing = running.advance(_event(5, StateChanged(SessionState.PAUSING)), 0)
@@ -442,6 +446,7 @@ def test_progress_follows_the_start_time_through_hold_pause_and_resume() -> None
     # A resumed run waiting in pending keeps its continuation, also when held again.
     pending = paused.advance(_event(7, StateChanged(SessionState.PENDING)), 0)
     assert _capabilities(pending.snapshot()) == ("continuation", False, False, True)
+    assert pending.snapshot()["lifecycle_state"] == "pending"
     rehold = pending.advance(_event(8, StateChanged(SessionState.PAUSED)), 0)
     assert _capabilities(rehold.snapshot()) == ("continuation", False, True, True)
     canceling = rehold.advance(_event(9, StateChanged(SessionState.CANCELING)), 0)
@@ -478,3 +483,41 @@ def test_recovered_lifecycle_is_monotonic_in_start_and_inert_after_terminal() ->
         fresh.recover_lifecycle("running", 1)
     terminal = recovered.advance(_record(), 1)
     assert terminal.recover_lifecycle("running", True) is terminal
+    assert terminal.snapshot()["lifecycle_state"] == "failed"
+
+
+def test_gap_recovery_alone_brings_the_wire_lifecycle_to_the_record() -> None:
+    # A released run: paused after work, then resumed into pending; the Gap
+    # swallows its RUNNING and recovery reads the running record.
+    state = _state()
+    for sequence, value in enumerate((
+        SessionState.PENDING, SessionState.RUNNING, SessionState.PAUSING,
+        SessionState.PAUSED, SessionState.PENDING,
+    ), start=1):
+        state = state.advance(_event(sequence, StateChanged(value)), 0)
+    assert state.snapshot()["lifecycle_state"] == "pending"
+    state = state.advance(_event(6, Gap(6)), 0)
+    assert state.snapshot()["lifecycle_state"] == "pending"
+
+    recovered = state.recover_lifecycle("running", True).snapshot()
+
+    assert recovered["lifecycle_state"] == "running"
+    assert _capabilities(recovered) == ("continuation", True, False, True)
+    # A pause settled behind the Gap is not left reading as running either.
+    paused = state.recover_lifecycle("paused", True).snapshot()
+    assert paused["lifecycle_state"] == "paused"
+    assert _capabilities(paused) == ("continuation", False, True, True)
+
+
+@pytest.mark.parametrize(
+    ("value", "indeterminate"),
+    (
+        ("pending", False), ("running", True), ("pausing", True), ("paused", False),
+        ("canceling", True), ("interrupted", False), ("completed", False),
+    ),
+)
+def test_unknown_progress_animates_only_while_the_lifecycle_works(
+    value: str, indeterminate: bool,
+) -> None:
+    state = _state().advance(_event(1, StateChanged(SessionState(value))), 0)
+    assert state.snapshot()["presentation"]["indeterminate"] is indeterminate

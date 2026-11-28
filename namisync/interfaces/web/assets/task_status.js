@@ -28,23 +28,26 @@ function liveSnapshot(task) {
     && snapshot.session_state === "active" && snapshot.session_progress != null ? snapshot : null;
 }
 
-// control_state keeps its last running/pausing/paused/canceling value while a
-// released session waits in pending, so pause state comes from the server's
-// capabilities: resumable is paused, held when it never started. A stoppable
-// session that never started, or a released one, is pending: waiting to start.
-export function snapshotControlState(snapshot) {
-  if (snapshot.can_resume) return snapshot.session_progress === "none" ? "held" : "paused";
-  if (snapshot.can_stop && (snapshot.session_progress === "none" || snapshot.control_state === "paused")) {
-    return "pending";
+// Words the wire lifecycle; session_progress tells a session paused before it
+// started (held) from one paused after work. Interrupted keeps the paused
+// wording until it has its own.
+export function lifecycleControlState(snapshot) {
+  const lifecycle = snapshot.lifecycle_state;
+  if (lifecycle === "paused" || lifecycle === "interrupted") {
+    return snapshot.session_progress === "none" ? "held" : "paused";
   }
-  return snapshot.control_state;
+  return lifecycle;
 }
 
 // Presentation only: the dispatcher still decides every control command.
 export function taskControls(task) {
   const snapshot = liveSnapshot(task);
+  const current = task?.snapshot != null && task.snapshot.session_id === task.sessionId ? task.snapshot : null;
   return Object.freeze({
-    state: snapshot === null ? task?.executionControlState ?? null : snapshotControlState(snapshot),
+    // A session past its live lifecycle words that lifecycle, not the last live one.
+    state: snapshot !== null ? lifecycleControlState(snapshot)
+      : current?.session_progress === null ? current.lifecycle_state
+        : task?.executionControlState ?? null,
     canPause: snapshot?.can_pause === true,
     canResume: snapshot?.can_resume === true,
     canStop: snapshot?.can_stop === true,
@@ -60,9 +63,7 @@ export function bulkControlAvailability(tasks) {
   for (const task of tasks) {
     const snapshot = liveSnapshot(task);
     if (snapshot === null) continue;
-    const waiting = snapshot.can_stop && !snapshot.can_resume
-      && (snapshot.session_progress === "none" || snapshotControlState(snapshot) === "pending");
-    pause ||= snapshot.can_pause || waiting;
+    pause ||= snapshot.can_pause || snapshot.lifecycle_state === "pending";
     resume ||= snapshot.can_resume;
   }
   return Object.freeze({ pause, resume });

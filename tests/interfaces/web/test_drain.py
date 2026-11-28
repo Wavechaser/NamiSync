@@ -8034,25 +8034,25 @@ class _LostRunningService(_Service):
 
 
 @pytest.mark.parametrize(
-    ("states", "tail", "expected"),
+    ("states", "tail", "lifecycle", "expected"),
     (
         # First run: the Gap lost RUNNING after PENDING.
-        ((SessionState.PENDING,), (), ("continuation", True, False, True)),
-        # Resumed run: the Gap lost RUNNING after the resumed PENDING.
+        ((SessionState.PENDING,), (), "running", ("continuation", True, False, True)),
+        # Released run: the Gap lost RUNNING after the resumed PENDING.
         (
             (SessionState.PENDING, SessionState.RUNNING, SessionState.PAUSING,
              SessionState.PAUSED, SessionState.PENDING),
-            (), ("continuation", True, False, True),
+            (), "running", ("continuation", True, False, True),
         ),
         # A state change after the record read still wins over the record.
         (
             (SessionState.PENDING,), ((401, SessionState.PAUSING), (402, SessionState.PAUSED)),
-            ("continuation", False, True, True),
+            "paused", ("continuation", False, True, True),
         ),
     ),
 )
 def test_recovery_adopts_the_session_record_beneath_the_replayed_tail(
-    states, tail, expected,
+    states, tail, lifecycle, expected,
 ) -> None:
     service = _LostRunningService(states, tail)
     registry, _ = _registry(service)
@@ -8065,4 +8065,6 @@ def test_recovery_adopts_the_session_record_beneath_the_replayed_tail(
     )
 
     assert recovered.updates[0].event.body_type == "Gap"
+    # Recovery alone brings the wire lifecycle to the record's state.
+    assert recovered.snapshot["lifecycle_state"] == lifecycle
     assert _capabilities(recovered.snapshot) == expected

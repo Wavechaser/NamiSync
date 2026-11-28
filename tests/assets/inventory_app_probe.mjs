@@ -301,7 +301,7 @@ const gapReads = calls.filter(([name]) => name === "open").length;
 delayedOpen = defer();
 const beforeGap = delayedOpen;
 const gapRead = app.loadInventoryReview(task, true);
-const gapSnapshot = {session_id:sessionId, session_state:"completed", control_state:"running",
+const gapSnapshot = {session_id:sessionId, session_state:"completed", lifecycle_state:"completed", session_progress:null,
   phase:"inventory", active_item:null, gap_first_missed_seq:1,
   presentation:{value:100, determinate:true, indeterminate:false, item_percent:null}};
 app.acceptTaskUpdate(task, sessionId, null, gapSnapshot);
@@ -731,7 +731,7 @@ await app.refreshTasks();
 const observedDrain = drains.at(-1);
 observedDrain[2]({ update_type: "record" }, {
   session_state: "completed", phase: "inventory", active_item: null,
-  presentation: { item_percent: null }, control_state: "running",
+  presentation: { item_percent: null }, lifecycle_state: "completed", session_progress: null,
 });
 observedDrain[5](taskId, task.sessionId);
 await tick();
@@ -866,8 +866,8 @@ assert.equal(executionTask.planRequestId, planRequestId,
   "accepted execution retains the original Plan request independently");
 inventoryOpenRequests.set(executionTaskId, executionRequestId);
 const executeProgressSnapshot = {
-  task_id:executionTaskId, session_id:executionSessionId, session_state:"active", control_state:"running",
-  phase:"execute", active_item:null, gap_first_missed_seq:null,
+  task_id:executionTaskId, session_id:executionSessionId, session_state:"active", lifecycle_state:"running",
+  session_progress:"continuation", phase:"execute", active_item:null, gap_first_missed_seq:null,
   presentation:{value:50, determinate:true, indeterminate:false, item_percent:null,
     items_done:1, items_total:2, throughput_bytes_per_second:20, eta_seconds:2}, terminal_result:null,
 };
@@ -882,20 +882,20 @@ assert.equal(calls.filter(([name]) => name === "open").length, opensBeforeLinked
   "active linked Verify does not open a ledger Inventory publication");
 app.switchTaskPane(executionTask, "plan");
 app.acceptTaskUpdate(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:"verify", control_state:"paused", last_settled_integrity_item_id:"5".repeat(32),
+  {...executeProgressSnapshot, phase:"verify", lifecycle_state:"paused", last_settled_integrity_item_id:"5".repeat(32),
     presentation:{...executeProgressSnapshot.presentation, value:10}});
 assert.equal(executionTask.workPane, "plan", "later verification progress respects a manual return to Plan");
 app.switchTaskPane(executionTask, "verify");
 assert.equal(app.planFollowTarget(executionTask), "5".repeat(32),
   "linked Verify keeps its last real verification target between files");
 app.acceptTaskUpdate(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:null, gap_first_missed_seq:7, control_state:"paused"});
+  {...executeProgressSnapshot, phase:null, gap_first_missed_seq:7, lifecycle_state:"paused"});
 assert.equal(app.planFollowTarget(executionTask), null, "a new Gap retires the linked verification target");
 app.acceptTaskUpdate(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:"verify", gap_first_missed_seq:8, control_state:"paused",
+  {...executeProgressSnapshot, phase:"verify", gap_first_missed_seq:8, lifecycle_state:"paused",
     active_item:{item_id:"6".repeat(32), item_type:"operation"}});
 app.acceptTaskUpdate(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:"verify", gap_first_missed_seq:8, control_state:"running",
+  {...executeProgressSnapshot, phase:"verify", gap_first_missed_seq:8, lifecycle_state:"running",
     last_settled_integrity_item_id:"6".repeat(32)});
 assert.equal(app.planFollowTarget(executionTask), "6".repeat(32),
   "fresh active verification evidence in a recovered snapshot remains the next between-file target");
@@ -952,14 +952,14 @@ executionReview.follow.scrollOffset = null;
 const terminalLinkedAnchor = defer();
 globalThis.inventoryHarness.getPlanOperationAnchor = () => terminalLinkedAnchor.promise;
 app.acceptTaskUpdate(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:"verify", control_state:"paused",
+  {...executeProgressSnapshot, phase:"verify", lifecycle_state:"paused",
     active_item:{item_id:"5".repeat(32), item_type:"operation"}});
 globalThis.inventoryPlanCallbacks.onNavigateCurrent(executionReview, false);
 assert.equal(executionReview.followRead?.explicit, true, "linked Verify admits the explicit Go with Follow off");
 const terminalLinkedWindowBase = calls.length;
 app.acceptTaskUpdate(executionTask, executionSessionId,
   {update_type:"record", record:{state:"completed"}},
-  {...executeProgressSnapshot, phase:null, control_state:"paused", session_state:"completed",
+  {...executeProgressSnapshot, phase:null, lifecycle_state:"completed", session_progress:null, session_state:"completed",
     last_settled_integrity_item_id:linkedId(21)});
 assert.equal(executionTask.sessionReleased, false, "the terminal record precedes release");
 assertSameNode(executionReview.followRead, null, "terminal linked Verify retires the captured Go even with Follow off");
@@ -1100,7 +1100,7 @@ assert.equal(calls.filter(([name]) => name === "integrity-control").length, cont
 delayedWindow = defer();
 const overlayReads = calls.filter(([name]) => name === "window").length;
 const activeSnapshot = {session_id:d1Task.sessionId, session_state:"active", phase:"baseline",
-  active_item:null, control_state:"pausing", presentation:{value:20, determinate:true,
+  active_item:null, lifecycle_state:"pausing", session_progress:"continuation", presentation:{value:20, determinate:true,
     indeterminate:false, items_done:1, items_total:3, item_percent:null,
     throughput_bytes_per_second:null, eta_seconds:null}, terminal_result:null,
   progress_inconsistent:false};
@@ -1116,7 +1116,7 @@ assert.equal(ordinaryControlAttempt.message, retiredControlMessage);
 assert.equal(renders.length, retiredControlRenders, "a retired callback cannot repaint the task");
 assert.equal(d1Task.executionControlState, "pausing");
 app.acceptTaskUpdate(d1Task, d1Task.sessionId, {update_type:"progress"},
-  {...activeSnapshot, control_state:"paused",
+  {...activeSnapshot, lifecycle_state:"paused",
     presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
 assert.equal(d1Task.executionControlState, "paused",
   "only the later checkpoint snapshot makes Resume available");
@@ -1628,7 +1628,7 @@ globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset) => {
   return heldFollowWindow?.offset === offset ? heldFollowWindow.promise : Promise.resolve(followWindow(revision, offset));
 };
 const followSnapshot = (itemId, itemType = "integrity", settledId = null) => ({session_id:followTask.sessionId,
-  session_state:"active", control_state:"running", phase:"verify",
+  session_state:"active", lifecycle_state:"running", session_progress:"continuation", phase:"verify",
   active_item:itemId === null ? null : {item_id:itemId, item_type:itemType},
   last_settled_integrity_item_id:settledId, presentation:{item_percent:itemId === null ? null : 10}});
 app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:1"));
