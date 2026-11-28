@@ -1,0 +1,164 @@
+{
+ "run": "F:\\GitHubRepositories\\NamiSync\\build\\a10_replay_window\\run5_forced_loaded\\out",
+ "cycles": 40,
+ "by_mode": {
+  "forced_loaded": {
+   "cycles": 40,
+   "status_counts": {
+    "stale": 40
+   },
+   "stale_on_recovery_drain": 40,
+   "window_apply_ms": {
+    "n": 40,
+    "min": 158.9,
+    "p50": 223.4,
+    "p95": 258.8,
+    "max": 271.0
+   },
+   "window_t1_ms": {
+    "n": 40,
+    "min": 156.1,
+    "p50": 218.9,
+    "p95": 251.2,
+    "max": 267.6
+   },
+   "drains_to_correct": {
+    "n": 40,
+    "min": 1,
+    "p50": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "frames_between": {
+    "n": 40,
+    "min": 18,
+    "p50": 26,
+    "p95": 31,
+    "max": 32
+   },
+   "cycles_with_frame_between": 40,
+   "py_stale_exit_to_corr_enter_ms": {
+    "n": 40,
+    "min": 154.741,
+    "p50": 217.218,
+    "p95": 248.239,
+    "max": 261.786
+   },
+   "py_corr_drain_ms": {
+    "n": 40,
+    "min": 4.397,
+    "p50": 5.307,
+    "p95": 11.364,
+    "max": 12.422
+   },
+   "py_tail_fully_queued_after_stale_exit_ms": {
+    "n": 40,
+    "min": 0.755,
+    "p50": 15.127,
+    "p95": 30.349,
+    "max": 31.006
+   },
+   "stale_apply_ms": {
+    "n": 40,
+    "min": 0.4,
+    "p50": 0.5,
+    "p95": 1.0,
+    "max": 1.4
+   },
+   "corr_apply_ms": {
+    "n": 40,
+    "min": 2.9,
+    "p50": 3.9,
+    "p95": 8.3,
+    "max": 8.6
+   },
+   "recovery_updates": {
+    "n": 40,
+    "min": 3,
+    "p50": 3,
+    "p95": 3,
+    "max": 3
+   },
+   "errors": []
+  }
+ },
+ "bridge_roundtrip_ms_all_B_drains": {
+  "note": "includes long-polls; see immediate subset",
+  "total": {
+   "n": 119,
+   "min": 155.7,
+   "p50": 249.3,
+   "p95": 503.3,
+   "max": 564.6
+  },
+  "python_drain": {
+   "n": 119,
+   "min": 4.397,
+   "p50": 93.515,
+   "p95": 476.731,
+   "max": 504.962
+  },
+  "outside_python": {
+   "n": 119,
+   "min": 15.327,
+   "p50": 141.207,
+   "p95": 239.647,
+   "max": 261.793
+  }
+ },
+ "bridge_roundtrip_ms_immediate": {
+  "filter": "python drain duration < 50 ms (non-long-poll)",
+  "total": {
+   "n": 40,
+   "min": 155.7,
+   "p50": 218.5,
+   "p95": 250.3,
+   "max": 267.1
+  },
+  "python_drain": {
+   "n": 40,
+   "min": 4.397,
+   "p50": 5.307,
+   "p95": 11.364,
+   "max": 12.422
+  },
+  "outside_python": {
+   "n": 40,
+   "min": 150.59,
+   "p50": 213.143,
+   "p95": 245.746,
+   "max": 261.793
+  }
+ },
+ "inter_drain_gap_ms": {
+  "page_t1_to_next_t0": {
+   "n": 119,
+   "min": 0.3,
+   "p50": 0.7,
+   "p95": 7.5,
+   "max": 8.6
+  },
+  "python_exit_to_next_enter": {
+   "n": 119,
+   "min": 12.51,
+   "p50": 153.694,
+   "p95": 245.777,
+   "max": 278.378
+  }
+ },
+ "frame_interval_ms": {
+  "n": 4877,
+  "min": 1.8,
+  "p50": 8.3,
+  "p95": 8.5,
+  "max": 14.9
+ },
+ "meta": {
+  "dpr": 1.75,
+  "focus": true,
+  "h": 764,
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "visibility": "visible",
+  "w": 1267
+ }
+}

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 47,
+  "next_id": 48,
   "records": [
     {
       "id": "EV-0001",
@@ -1342,6 +1342,59 @@
           "path": "a8_pair.py",
           "bytes": 7012,
           "sha256": "244fc3e0071292023459781873530898d2386ee9d537d995534d012efc86876d"
+        }
+      ]
+    },
+    {
+      "id": "EV-0047",
+      "title": "M2-A10 stale lifecycle window after Gap recovery",
+      "date": "2026-11-29",
+      "origin": "build/a10_replay_window at 609056c3",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 4264,
+          "sha256": "b13672433a678b7da0486952b54554453370b475c55bb08ff725f7564f62434f"
+        },
+        {
+          "path": "a10_child.py",
+          "bytes": 20704,
+          "sha256": "036e3d49e244856aef10303e700af9a37fcbc2be188ed09a511cc217f306d749"
+        },
+        {
+          "path": "analyze.py",
+          "bytes": 8404,
+          "sha256": "aa80d71b7455b936717401d6bd9b28a150f3c77e1d2b53052c8ca63402ba6ab8"
+        },
+        {
+          "path": "dom_check.py",
+          "bytes": 3033,
+          "sha256": "d59e78a687149939633f9acfad15a36684d91a5e27c92159c28c5722d24b4d41"
+        },
+        {
+          "path": "launch_private.py",
+          "bytes": 4467,
+          "sha256": "fecef1f692947809039cbccb61d533d1056361465676b16ae754db4e664858e9"
+        },
+        {
+          "path": "natural_tail.py",
+          "bytes": 938,
+          "sha256": "ec4be8d476068fb7460bd79177aea72e45c44165c89d80fa6b139528ba50e841"
+        },
+        {
+          "path": "run2-unloaded-summary.json",
+          "bytes": 3659,
+          "sha256": "1118bed5b78c51fb50297cb57317e75226036b475da0b012f264bdf69b6821f8"
+        },
+        {
+          "path": "run4-natural-loaded-summary.json",
+          "bytes": 2123,
+          "sha256": "7f7abfb7de70ca953206bbb39ff43af784236894b5086f4e302e50d999de630b"
+        },
+        {
+          "path": "run5-forced-loaded-summary.json",
+          "bytes": 3017,
+          "sha256": "c8d2716b07942a34567493fb9d4f7749c1e1de8c8cc723fdb917ea34048a1872"
         }
       ]
     }

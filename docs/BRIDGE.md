@@ -128,7 +128,13 @@ interrupted, stop from any nonterminal state except canceling. Recovery adopts
 the session record's state and start time before reducing the replayed tail, so
 a later state change in that tail still wins; recovery alone brings
 `lifecycle_state` to the record's state, including a start swallowed by the
-Gap. These fields are presentation, not authority: between state events they
+Gap. The replayed tail also holds state events older than the record, so a
+recovery drain taken before the whole tail is queued can return an older
+lifecycle, with its capabilities, which the next drain corrects. This is an
+accepted limit (user decision, 2026-11-29): forced, it lasted 11 to 13 ms on
+an unloaded machine and about a quarter second under synthetic GIL load, and
+it never occurred unforced
+([EV-0047](../evidence/EV-0047/README.md)). These fields are presentation, not authority: between state events they
 reflect the last reduced state, and the dispatcher still decides each command.
 Browser admission refuses combinations the matrix cannot produce for the
 lifecycle. Desktop pages and the rail take control availability from the

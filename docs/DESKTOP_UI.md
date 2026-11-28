@@ -732,7 +732,9 @@ disabled, and a delayed reply turns the invoked button into Check outcome. A
 zero counts omitted (Paused 2, held 3; 1 cannot pause and keeps running.), Nothing to
 pause/resume, or a next step on failure; it stays until the next bulk request.
 The notice counts accepted pause requests as Paused while those tasks still read
-Pausing (a known wording gap).
+Pausing (a known wording gap). Two more known gaps: a paused execution's rail
+detail still reads Execution in progress., and a canceling scan or Verify
+still reads Scanning or Verifying.
 A task held before it ran reads Paused, not started, distinct from a paused run
 with a continuation; once released it drops the paused label while it waits.
 Any task waiting to start, whether new or released, reads Waiting to start

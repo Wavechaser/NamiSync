@@ -236,45 +236,36 @@ Checkpoints:
     wording while pending moved to M2-A6a. The stale `control_state` after a Gap and the
     swallowed start belong to M2-A10; Resume all and `INTERRUPTED` to M2-C2; a
     refused resume returning to paused is [Unowned](#unowned).
-- **M2-A10 Task lifecycle on the wire** (accepted 2026-11-28, not started;
-  depends on A5). The task snapshot carries one account of a session's state.
-  Today it keeps two: `lifecycle_state`, which Gap recovery refreshes from the
-  session record, and `control_state`, reduced only from four state events,
-  never `pending` and never recovered; pages re-derive the real state from
-  the capability fields (`snapshotControlState`, BUG-0326's fix). Under
-  [DEFENSE §2.6](DEFENSE.md#26-fix-placement) the owner is the server
-  snapshot, so the fix goes there and the page compensation is removed.
-  - **User decisions (2026-11-28):** task snapshot v5 exposes the current
-    lifecycle directly, `pending` included, in place of `control_state`
-    (every other lifecycle value, such as `interrupted`, follows); the server capability fields (`can_pause`,
-    `can_resume`, `can_stop`) stay the only source of actions; and
-    `session_progress` stays the distinction between held before start and
-    paused after work.
-  - **Owners and consumers:** `interfaces/web/task_snapshot.py` (reduction,
-    recovery and `snapshot()`); the v5 validator in `assets/bridge.js`;
-    `assets/task_status.js` and `assets/app.js` (wording, the stored
-    execution control state and Pause all availability); their tests and
-    probes, `tests/interfaces/web/test_task_snapshot.py`, the
-    `tests/assets/*_probe.mjs` drivers and the component gallery; and
-    [BRIDGE](BRIDGE.md) and [DESKTOP_UI](DESKTOP_UI.md). No CLI, dispatcher,
-    event or database consumer reads `control_state`.
-  - **Preserved:** dispatcher decides every control; capability values,
-    `session_progress` and the control matrix are unchanged; v4 snapshots are
-    refused, not translated, per the bridge ingress contract; no event or
-    database format changes.
-  - **Gate:** after a Gap, recovery alone brings the wire lifecycle to the
-    record's state, including a released session's start swallowed by the
-    Gap (two A5 residuals, now closed); every lifecycle state words from the
-    wire value with no capability inference; Pause all availability follows
-    lifecycle and capabilities; frontend static checks, the affected web
-    departments, the headed rail journey and all twelve background headed
-    tests pass; adversarial review.
-  - **Commit boundary:** one atomic commit for snapshot, validator, page and
-    tests, then documentation and closeout.
-  - **Non-goals:** the "in progress" wording on the review pages, a separate
-    rendering omission now owned by M2-A6a; the notice counting accepted pause requests as
-    "Paused"; Resume all and `INTERRUPTED` (M2-C2). The notice's gap is
-    recorded in [DESKTOP_UI](DESKTOP_UI.md).
+- **M2-A10 Task lifecycle on the wire** (complete, closed 2026-11-29;
+  `d9b11559`, `609056c3`, `3e72b2d1` and this closeout). Task snapshot v5
+  carries the session's current lifecycle, `pending` included, as
+  `lifecycle_state` in place of `control_state`; v4 is refused. Recovery from
+  the session record sets it, so a start or a pause and resume lost in a Gap
+  no longer leaves "Waiting to start" or "Pausing" behind. Pages word every
+  state from it and take actions only from the server capabilities; Pause all
+  is offered while a session can pause or is pending, and unknown progress
+  animates only while running, pausing or canceling. Contracts are in
+  [BRIDGE](BRIDGE.md) and [DESKTOP_UI](DESKTOP_UI.md).
+  - **User decisions:** v5 exposes the lifecycle directly, capabilities stay
+    the only source of actions, and `session_progress` still separates held
+    from paused after work (2026-11-28). A terminal state that arrives before
+    its record reads as in progress until the record lands, and the stale
+    lifecycle a partial recovery replay can show for one drain is an accepted
+    limit (2026-11-29).
+  - **Gate:** met. 7621 ordinary tests passed with 4 skipped; the twelve
+    background headed tests, which include the headed rail journey, passed
+    after the last product change; 13 import contracts were kept. The outcome,
+    its correction round and the whole checkpoint were independently reviewed;
+    the checkpoint review drove 1958 server snapshots through the real v5
+    validator and reducer with a Gap at every position. The partial-replay
+    window was measured in the headed app
+    ([EV-0047](../evidence/EV-0047/README.md)).
+  - **Moved out:** the partial-replay limit to BRIDGE; the finalizing window
+    and the rail detail and canceling wording gaps to DESKTOP_UI; Integrity
+    control replies worded as execution to M2-A6a. The checkpoint review also
+    found the browser validator admits a running or pausing snapshot with no
+    progress, which the server never emits; with no consumer harmed it is not
+    fixed.
 - **M2-A6a Shared review chrome** (accepted 2026-11-28; split from M2-A6 by
   user decision). Plan and Inventory build their chrome through one review
   surface: the view switcher, the status card with its controls and progress,

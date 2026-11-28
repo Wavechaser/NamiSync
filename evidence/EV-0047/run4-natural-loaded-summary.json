@@ -1,0 +1,116 @@
+{
+ "run": "F:\\GitHubRepositories\\NamiSync\\build\\a10_replay_window\\run4_loaded\\out",
+ "cycles": 150,
+ "by_mode": {
+  "loaded": {
+   "cycles": 150,
+   "status_counts": {
+    "no-stale": 150
+   },
+   "stale_on_recovery_drain": 0,
+   "window_apply_ms": {
+    "n": 0
+   },
+   "window_t1_ms": {
+    "n": 0
+   },
+   "drains_to_correct": {
+    "n": 0
+   },
+   "frames_between": {
+    "n": 0
+   },
+   "cycles_with_frame_between": 0,
+   "py_stale_exit_to_corr_enter_ms": {
+    "n": 0
+   },
+   "py_corr_drain_ms": {
+    "n": 0
+   },
+   "py_tail_fully_queued_after_stale_exit_ms": {
+    "n": 0
+   },
+   "stale_apply_ms": {
+    "n": 0
+   },
+   "corr_apply_ms": {
+    "n": 0
+   },
+   "recovery_updates": {
+    "n": 150,
+    "min": 64,
+    "p50": 64,
+    "p95": 64,
+    "max": 64
+   },
+   "errors": []
+  }
+ },
+ "bridge_roundtrip_ms_all_B_drains": {
+  "note": "includes long-polls; see immediate subset",
+  "total": {
+   "n": 299,
+   "min": 217.3,
+   "p50": 523.5,
+   "p95": 632.1,
+   "max": 763.3
+  },
+  "python_drain": {
+   "n": 299,
+   "min": 64.841,
+   "p50": 300.251,
+   "p95": 570.962,
+   "max": 631.997
+  },
+  "outside_python": {
+   "n": 299,
+   "min": 15.316,
+   "p50": 148.803,
+   "p95": 396.651,
+   "max": 473.031
+  }
+ },
+ "bridge_roundtrip_ms_immediate": {
+  "filter": "python drain duration < 50 ms (non-long-poll)",
+  "total": {
+   "n": 0
+  },
+  "python_drain": {
+   "n": 0
+  },
+  "outside_python": {
+   "n": 0
+  }
+ },
+ "inter_drain_gap_ms": {
+  "page_t1_to_next_t0": {
+   "n": 299,
+   "min": 0.3,
+   "p50": 2.9,
+   "p95": 4.8,
+   "max": 7.0
+  },
+  "python_exit_to_next_enter": {
+   "n": 299,
+   "min": 12.1,
+   "p50": 124.733,
+   "p95": 416.88,
+   "max": 583.649
+  }
+ },
+ "frame_interval_ms": {
+  "n": 18758,
+  "min": 3.2,
+  "p50": 8.3,
+  "p95": 9.1,
+  "max": 13.5
+ },
+ "meta": {
+  "dpr": 1.75,
+  "focus": true,
+  "h": 764,
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+  "visibility": "visible",
+  "w": 1267
+ }
+}
