@@ -276,6 +276,7 @@ const panel = createWorkPanel({
   onNavigateCurrent: (review, enableFollow) => { queuePlanFollow(review, enableFollow, true); },
   onRevealMove: (review, nodeId) => { void revealPlanMoveDestination(review, nodeId); },
   onPaneChange: switchTaskPane,
+  taskFunctions: taskFunctionOptions,
 }, settingsView, {
   onViewChange: (review, patch) => { void changeInventoryView(review, patch); },
   onWindow: loadInventoryWindow,
@@ -297,6 +298,7 @@ const panel = createWorkPanel({
   onNavigateCurrent: (review, enableFollow) => { queueReviewFollow(review, INVENTORY_FOLLOW, enableFollow, true); },
   onCheckOutcome: (task) => { void checkInventoryOutcome(task); },
   onPaneChange: switchTaskPane,
+  taskFunctions: taskFunctionOptions,
 });
 const rail = createTaskRail({
   onCreate: () => { void createBlankTask(); },
@@ -456,6 +458,24 @@ function verifyPaneAvailable(task) {
   return task.taskKind === "sync-plan" && task.executionStarted
     && task.executionSessionId !== null
     && (task.sessionKind !== "sync-execution" || task.sessionReleased || task.linkedVerificationStarted);
+}
+
+// The task function selector's view model: every function in a fixed order,
+// with the reason an unavailable one cannot open. The current function is the
+// one the rendering page shows ("plan" or "verify"), never the requested
+// workPane, and is always available. A task still starting has only its start
+// attempt's kind.
+function taskFunctionOptions(task, shown) {
+  const sync = shown === "plan" || (task.taskKind ?? task.form?.attempt?.kind) === "sync-plan";
+  const integrity = shown === "verify" || !sync || verifyPaneAvailable(task);
+  const unreleasedRun = task.sessionKind === "sync-execution" && !task.sessionReleased;
+  return [
+    { id: "plan", label: "Sync", available: sync, current: shown === "plan",
+      reason: sync ? null : "This task has no sync plan" },
+    { id: "verify", label: "Integrity", available: integrity, current: shown === "verify",
+      reason: integrity ? null : !unreleasedRun ? "This plan has not run yet"
+        : task.sessionState === "active" ? "This plan is still running" : "Available once this run is released" },
+  ];
 }
 
 function executionPaneVisible(task) {

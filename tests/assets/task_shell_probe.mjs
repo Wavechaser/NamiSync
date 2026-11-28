@@ -632,7 +632,15 @@ const setupUrl = moduleUrl(`
     return { element, render() {} };
   }
 `);
-const planReviewUrl = moduleUrl(`
+// Each page's task function selector: focusing it stands in for focus inside it.
+const taskFunctionStub = `
+  function taskFunctionStub() {
+    const element = new HTMLElement("div", "Task function");
+    element.contains = (value) => value === element;
+    return { element, focus() { document.activeElement = element; } };
+  }
+`;
+const planReviewUrl = moduleUrl(`${taskFunctionStub}
   export function createPlanReviewPanel(callbacks) {
     globalThis.planReviewHarness.callbacks = {...callbacks,
       onWindow(review, offset, overlaps = (window) => window.offset === offset, settled) {
@@ -641,11 +649,18 @@ const planReviewUrl = moduleUrl(`
     };
     const element = new HTMLElement("div", "Plan review test surface");
     globalThis.planReviewHarness.element = element;
+    const taskFunction = taskFunctionStub();
+    globalThis.planReviewHarness.taskFunction = taskFunction;
     return {
       element,
+      taskFunction,
       render(task) {
         globalThis.planReviewHarness.reviewRenders.push(task);
         globalThis.planReviewHarness.onRender?.(task);
+        // plan_review.js's linked-verify view rule; plan_review_probe checks the
+        // real page reports it as the function shown.
+        const linkedVerify = task.workPane === "verify" && task.sessionKind === "sync-execution" && !task.sessionReleased;
+        globalThis.planReviewHarness.functions = callbacks.taskFunctions(task, linkedVerify ? "verify" : "plan");
       },
       dispose() { globalThis.planReviewHarness.disposeCount += 1; },
     };
@@ -654,14 +669,20 @@ const planReviewUrl = moduleUrl(`
 const preparedPanelSource = panelSource
   .replace("./setup.js", setupUrl)
   .replace("./plan_review.js", planReviewUrl)
-  .replace("./inventory_review.js", moduleUrl(`
+  .replace("./inventory_review.js", moduleUrl(`${taskFunctionStub}
     export function createInventoryReviewPanel(callbacks) {
       globalThis.inventoryReviewHarness.callbacks = callbacks;
       const element = new HTMLElement("div");
       globalThis.inventoryReviewHarness.element = element;
+      const taskFunction = taskFunctionStub();
+      globalThis.inventoryReviewHarness.taskFunction = taskFunction;
       return {
         element,
-        render(task) { globalThis.inventoryReviewHarness.reviewRenders.push(task); },
+        taskFunction,
+        render(task) {
+          globalThis.inventoryReviewHarness.reviewRenders.push(task);
+          globalThis.inventoryReviewHarness.functions = callbacks.taskFunctions(task, "verify");
+        },
         dispose() { globalThis.inventoryReviewHarness.disposeCount += 1; },
       };
     }
@@ -3657,7 +3678,34 @@ assert.equal(auxiliaryTask.originalExecutionFact, auxiliaryOriginalFact,
 taskButton(auxiliaryTask.label).click();
 const planDisposeBase = globalThis.planReviewHarness.disposeCount;
 const planParent = globalThis.planReviewHarness.element.parentNode;
+{
+  // app.js owns the task function view model; both pages receive the same one.
+  const taskFunctions = globalThis.planReviewHarness.callbacks.taskFunctions;
+  assert.equal(globalThis.inventoryReviewHarness.callbacks.taskFunctions, taskFunctions);
+  const option = (id, label, available, current, reason = null) => ({ id, label, available, current, reason });
+  // Reasons on the Plan page's normal view; routing cases at the end of this probe.
+  const unrun = { taskKind: "sync-plan", workPane: "plan", executionStarted: false, executionSessionId: null };
+  assert.deepEqual(taskFunctions(unrun, "plan"),
+    [option("plan", "Sync", true, true), option("verify", "Integrity", false, false, "This plan has not run yet")]);
+  const running = { ...unrun, executionStarted: true, executionSessionId: "1".repeat(32),
+    sessionKind: "sync-execution", sessionState: "active", sessionReleased: false, linkedVerificationStarted: false };
+  assert.deepEqual(taskFunctions(running, "plan")[1],
+    option("verify", "Integrity", false, false, "This plan is still running"));
+  for (const sessionState of ["completed", "canceled", "failed"]) {
+    assert.deepEqual(taskFunctions({ ...running, sessionState }, "plan")[1],
+      option("verify", "Integrity", false, false, "Available once this run is released"),
+      `a ${sessionState} run waits for release`);
+  }
+  assert.equal(taskFunctions({ ...running, linkedVerificationStarted: true }, "plan")[1].available, true);
+  assert.equal(taskFunctions({ ...running, sessionReleased: true }, "plan")[1].available, true);
+  assert.deepEqual(taskFunctions(auxiliaryTask, "plan"),
+    [option("plan", "Sync", true, true), option("verify", "Integrity", true, false)]);
+}
+document.activeElement = globalThis.planReviewHarness.taskFunction.element;
 globalThis.planReviewHarness.callbacks.onPaneChange(auxiliaryTask, "verify");
+assert.equal(document.activeElement, globalThis.inventoryReviewHarness.taskFunction.element,
+  "a focused task function selector stays focused on the page it opens");
+document.activeElement = settings;
 assert.equal(auxiliaryTask.workPane, "verify");
 assert.equal(globalThis.inventoryReviewHarness.reviewRenders.at(-1), auxiliaryTask);
 assert.equal(globalThis.planReviewHarness.element.parentNode, planParent,
@@ -3665,6 +3713,8 @@ assert.equal(globalThis.planReviewHarness.element.parentNode, planParent,
 assert.equal(globalThis.planReviewHarness.element.hidden, true);
 const inventoryParent = globalThis.inventoryReviewHarness.element.parentNode;
 globalThis.inventoryReviewHarness.callbacks.onPaneChange(auxiliaryTask, "plan");
+assert.equal(document.activeElement, settings, "a switch from elsewhere leaves focus alone");
+delete document.activeElement;
 assert.equal(auxiliaryTask.workPane, "plan");
 assert.equal(globalThis.planReviewHarness.element.parentNode, planParent);
 assert.equal(globalThis.planReviewHarness.element.hidden, false);
@@ -4005,5 +4055,54 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   bulkControls.at(-1).reject(new Error("bridge_busy"));
   await turns();
   assert.equal(appNotice.textContent, "Resume all did not run. Try again in a moment.");
+}
+{
+  // Every routing branch: the selector's current function is the function the
+  // shown page displays, and it is available. Uses the real panels.js routing
+  // and app.js view model in a separate work panel.
+  const { createWorkPanel } = await import(moduleUrl(preparedPanelSource));
+  const taskFunctions = globalThis.planReviewHarness.callbacks.taskFunctions;
+  const work = createWorkPanel({}, { onWindow() {}, taskFunctions }, new HTMLElement("div"), { taskFunctions });
+  const plan = globalThis.planReviewHarness;
+  const inventory = globalThis.inventoryReviewHarness;
+  const shown = (harness) => harness.element.parentNode !== null && harness.element.hidden !== true;
+  const run = { taskKind: "sync-plan", executionStarted: true, executionSessionId: "1".repeat(32),
+    sessionId: "1".repeat(32), sessionKind: "sync-execution", sessionState: "completed", sessionReleased: true,
+    linkedVerificationStarted: false, review: null, reviewLoading: false, form: null, workPane: "plan" };
+  const cases = [
+    ["released run, Verify requested: Integrity page", { ...run, workPane: "verify" }, "inventory", "verify"],
+    ["auxiliary Verify session: Integrity page", { ...run, sessionKind: "verify", workPane: "verify" }, "inventory", "verify"],
+    ["released run, Plan requested: normal Plan view", run, "plan", "plan"],
+    ["active run: normal Plan view", { ...run, sessionState: "active", sessionReleased: false }, "plan", "plan"],
+    ["linked Verify while copying: linked-verify view",
+      { ...run, sessionState: "active", sessionReleased: false, linkedVerificationStarted: true, workPane: "verify" },
+      "plan", "verify"],
+    ["restore before the Plan read, unreleased: linked-verify view",
+      { ...run, executionStarted: false, sessionState: "active", sessionReleased: false,
+        linkedVerificationStarted: true, workPane: "verify" }, "plan", "verify"],
+    ["restore before the Plan read, released: normal Plan view",
+      { ...run, executionStarted: false, linkedVerificationStarted: true, workPane: "verify" }, "plan", "plan"],
+    ["unexecuted reviewed plan", { ...run, executionStarted: false, executionSessionId: null, sessionKind: "sync-plan",
+      review: {} }, "plan", "plan"],
+    ["starting Plan", { taskKind: null, form: { attempt: { kind: "sync-plan" } }, review: null, reviewLoading: false,
+      executionStarted: false, workPane: "plan" }, "plan", "plan"],
+    ["Plan review without a task kind", { taskKind: null, form: null, review: {}, reviewLoading: false,
+      executionStarted: false, workPane: "plan" }, "plan", "plan"],
+    ["inventory-only task", { taskKind: "inventory", inventoryReview: {}, form: null, review: null,
+      sessionReleased: true, workPane: "plan" }, "inventory", "verify"],
+    ["starting inventory", { taskKind: null, form: { attempt: { kind: "inventory" } }, review: null,
+      workPane: "plan" }, "inventory", "verify"],
+  ];
+  for (const [index, [name, value, page, expected]] of cases.entries()) {
+    const task = { taskId: `task-route-${index}`, label: name, ...value };
+    work.render(task);
+    const harness = page === "plan" ? plan : inventory;
+    assert.equal(shown(harness), true, `${name}: ${page} page shown`);
+    assert.equal(shown(page === "plan" ? inventory : plan), false, `${name}: only one page shown`);
+    assert.equal(harness.reviewRenders.at(-1), task, `${name}: shown page rendered last`);
+    const current = harness.functions.filter((option) => option.current);
+    assert.deepEqual(current.map((option) => [option.id, option.available]), [[expected, true]],
+      `${name}: the shown function is the one available current option`);
+  }
 }
 process.stdout.write("ok");

@@ -324,11 +324,11 @@ def test_modules_use_only_local_explicit_js_imports(
         "panels.js": ["./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
-        "inventory_review.js": ["./table_columns.js", "./task_status.js", "./filter_menu.js", "./row_menu.js", "./icons.js", "./tree.js", "./row_highlight.js", "./integrity.js", "./render.js"],
+        "inventory_review.js": ["./table_columns.js", "./task_status.js", "./filter_menu.js", "./row_menu.js", "./icons.js", "./tree.js", "./row_highlight.js", "./integrity.js", "./view_selector.js", "./render.js"],
         "plan.js": ["./file_row.js", "./render.js"],
         "table_columns.js": [],
         "table_controller.js": [],
-        "plan_review.js": ["./table_controller.js", "./row_highlight.js", "./table_columns.js", "./plan.js", "./filter_menu.js", "./row_menu.js", "./icons.js", "./render.js", "./task_status.js"],
+        "plan_review.js": ["./table_controller.js", "./row_highlight.js", "./table_columns.js", "./plan.js", "./filter_menu.js", "./row_menu.js", "./icons.js", "./view_selector.js", "./render.js", "./task_status.js"],
         "rail.js": ["./icons.js", "./render.js", "./task_status.js"],
         "task_status.js": ["./render.js"],
         "readiness.js": [],
@@ -338,6 +338,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "theme.js": ["./bridge.js", "./render.js"],
         "tree.js": ["./render.js", "./row_highlight.js", "./table_controller.js"],
         "row_highlight.js": [],
+        "view_selector.js": ["./render.js"],
     }
     assert all(
         value.startswith("./") and value.endswith(".js")

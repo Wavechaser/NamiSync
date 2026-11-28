@@ -381,9 +381,26 @@ const noop = () => {};
 const PLAN_CALLBACKS = Object.fromEntries(["onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute",
   "onControl", "onPlanAgain", "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride",
   "onNavigateCurrent", "onRevealMove", "onNavigationInterrupt", "onPaneChange"].map((name) => [name, noop]));
+// The task function view model copied from app.js taskFunctionOptions and
+// verifyPaneAvailable; task_shell_probe tests the real one.
+function taskFunctions(task, shown) {
+  const sync = shown === "plan" || task.taskKind === "sync-plan";
+  const integrity = shown === "verify" || !sync || (task.taskKind === "sync-plan" && task.executionStarted
+    && task.executionSessionId !== null
+    && (task.sessionKind !== "sync-execution" || task.sessionReleased || task.linkedVerificationStarted));
+  const unreleasedRun = task.sessionKind === "sync-execution" && !task.sessionReleased;
+  return [
+    { id: "plan", label: "Sync", available: sync, current: shown === "plan",
+      reason: sync ? null : "This task has no sync plan" },
+    { id: "verify", label: "Integrity", available: integrity, current: shown === "verify",
+      reason: integrity ? null : !unreleasedRun ? "This plan has not run yet"
+        : task.sessionState === "active" ? "This plan is still running" : "Available once this run is released" },
+  ];
+}
+PLAN_CALLBACKS.taskFunctions = taskFunctions;
 const INVENTORY_CALLBACKS = { ...Object.fromEntries(["onViewChange", "onDetail", "onReload", "onRefresh",
   "onVisibility", "onSelect", "onStart", "onControl", "onCheckOutcome"].map((name) => [name, noop])),
-  onWindow: async () => null };
+  onWindow: async () => null, taskFunctions };
 const differences = [];
 const found = new Set(); // "plan:part" and "inventory:part" seen in some scenario
 for (const [scenario, plan, inventory, expanded = false] of SCENARIOS) {

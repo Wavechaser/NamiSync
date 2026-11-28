@@ -142,7 +142,9 @@ const rowMenuUrl = moduleUrl((await readFile(join(assetRoot, "row_menu.js"), "ut
   .replace("./render.js", renderUrl));
 const tableColumnsUrl = moduleUrl(await readFile(join(assetRoot, "table_columns.js"), "utf8"));
 const inventoryTaskStatusUrl = moduleUrl((await readFile(join(assetRoot, "task_status.js"), "utf8")).replace("./render.js", renderUrl));
+const viewSelectorUrl = moduleUrl((await readFile(join(assetRoot, "view_selector.js"), "utf8")).replace("./render.js", renderUrl));
 const source = (await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
+  .replace("./view_selector.js", viewSelectorUrl)
   .replace("./row_highlight.js", highlightUrl)
   .replace("./task_status.js", inventoryTaskStatusUrl)
   .replace("./table_columns.js", tableColumnsUrl)
@@ -150,10 +152,21 @@ const source = (await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
   .replace("./row_menu.js", rowMenuUrl)
   .replace("./integrity.js", integrityUrl)
   .replace("./render.js", renderUrl).replace("./tree.js", treeUrl).replace("./icons.js", iconsUrl);
-const { createInventoryReviewPanel } = await import(moduleUrl(source));
+const { createInventoryReviewPanel: createPanel } = await import(moduleUrl(source));
+// app.js builds the real task function view model (task_shell_probe); the page
+// renders the one it receives. This fixture copies its Integrity-page shapes.
+const inventoryTaskFunctions = (value, shown) => [
+  value.taskKind === "sync-plan"
+    ? { id: "plan", label: "Sync", available: true, current: shown === "plan", reason: null }
+    : { id: "plan", label: "Sync", available: false, current: shown === "plan", reason: "This task has no sync plan" },
+  { id: "verify", label: "Integrity", available: true, current: shown === "verify", reason: null },
+];
+const createInventoryReviewPanel = (callbacks, ...rest) =>
+  createPanel({ taskFunctions: inventoryTaskFunctions, ...callbacks }, ...rest);
+assert.throws(() => createPanel({ onPaneChange() {} }), TypeError, "the page needs its task function view model");
 const fixture = JSON.parse(await readFile(process.argv[3], "utf8"));
 const viewChanges = [], details = [], pages = [], reloads = [], refreshes = [], visibility = [], checks = [];
-const selections = [], starts = [], controls = [];
+const selections = [], starts = [], controls = [], paneSelections = [];
 let pendingPage;
 const pane = createInventoryReviewPanel({
   onViewChange: (...args) => viewChanges.push(args),
@@ -166,6 +179,7 @@ const pane = createInventoryReviewPanel({
   onStart: (...args) => starts.push(args),
   onControl: (...args) => controls.push(args),
   onCheckOutcome: (task) => checks.push(task),
+  onPaneChange: (...args) => paneSelections.push(args),
 });
 const review = { ...fixture.views.default, pending: null, message: null, detail: null, queuedSearchQuery: null, scrollTop: 0 };
 const permanentPointerListeners = documentListeners.get("pointerdown").length;
@@ -517,8 +531,18 @@ assert.equal(diagnostics.hidden, true);
 action("inventory-details").click();
 assert.equal(find(value => value.dataset.action === "inventory-refresh-selected"), undefined,
   "selected Refresh is available only through the row context menu");
+const functionSelector = walk(pane.element).find((value) => value.getAttribute("role") === "radiogroup");
+assert.equal(functionSelector.ariaLabel, "Task function");
 const modes = walk(pane.element).filter((value) => value.getAttribute("role") === "radio");
-assert.deepEqual(modes.map((value) => [value.textContent, value.ariaChecked, value.disabled]), [["Sync", "false", true], ["Integrity", "true", false]]);
+assert.deepEqual(modes, functionSelector.children);
+assert.deepEqual(modes.map((value) => [value.textContent, value.ariaChecked, value.disabled, value.title, value.tabIndex]),
+  [["Sync", "false", true, "This task has no sync plan", -1], ["Integrity", "true", false, "", 0]],
+  "an inventory-only task keeps Sync, unavailable with its reason");
+modes[1].focus();
+modes[1].dispatch("keydown", { key: "ArrowLeft" });
+modes[0].dispatch("click");
+assert.equal(document.activeElement, modes[1], "arrows skip the unavailable function");
+assert.deepEqual(paneSelections, [], "an unavailable function cannot be activated");
 const checksumCell = realElement.querySelector(".nami-inventory-row__checksum");
 assert.equal(checksumCell.textContent, real.recorded_checksum.slice(0, 8));
 assert.ok(checksumCell.title.includes(real.recorded_checksum));
@@ -643,7 +667,7 @@ const panelSource = (await readFile(join(assetRoot, "panels.js"), "utf8"))
 const { createWorkPanel } = await import(moduleUrl(panelSource));
 let startChecks = 0;
 const work = createWorkPanel({onStartInventory: () => { startChecks += 1; }}, {}, document.createElement("div"), {
-  onViewChange() {}, onDetail() {}, onWindow() {}, onReload() {},
+  onViewChange() {}, onDetail() {}, onWindow() {}, onReload() {}, taskFunctions: inventoryTaskFunctions,
 });
 task.sessionReleased = true; task.review = null;
 work.render(task);
@@ -1378,7 +1402,9 @@ const presentationReview = {...fixture.views.default, pending:null, detail:null,
   window:{...fixture.views.default.window, offset:0, total:presentationRows.length, rows:presentationRows}};
 const presentationTask = {...menuTask, inventoryReview:presentationReview};
 const paneChanges = [], copiedStarts = [];
-const presentationPane = createInventoryReviewPanel({onViewChange:()=>{}, onDetail:()=>{},
+let presentationFunctions = inventoryTaskFunctions;
+const presentationPane = createInventoryReviewPanel({taskFunctions:(value, shown)=>presentationFunctions(value, shown),
+  onViewChange:()=>{}, onDetail:()=>{},
   onWindow:async()=>null, onReload:()=>{}, onCheckOutcome:()=>{}, onRefresh:()=>{}, onVisibility:()=>{},
   onPaneChange:(...args)=>paneChanges.push(args), onCopiedStart:(...args)=>copiedStarts.push(args)});
 presentationPane.render(presentationTask);
@@ -1781,20 +1807,27 @@ for (const unknown of [null,
 }
 presentationTask.originalExecutionFact = retainedCopiedFact;
 presentationPane.render(presentationTask);
-assert.equal(presentationAction("pane-verify").disabled, false, "selected Verify retains normal interaction");
+assert.equal(presentationAction("pane-verify").disabled, false, "selected Integrity retains normal interaction");
+// The page follows the view model it receives: an unavailable function says
+// why, and neither a click nor an arrow opens it.
 const beforeLockedPane = paneChanges.length;
-presentationTask.sessionKind = "sync-execution";
-presentationTask.sessionReleased = false;
+presentationFunctions = (value, shown) => [
+  { ...inventoryTaskFunctions(value, shown)[0], available: false, reason: "Sync is locked" },
+  inventoryTaskFunctions(value, shown)[1]];
 presentationPane.render(presentationTask);
-assert.equal(presentationAction("pane-plan").disabled, true, "original execution locks the other destination");
-presentationAction("pane-plan").click();
+assert.deepEqual([presentationAction("pane-plan").disabled, presentationAction("pane-plan").title], [true, "Sync is locked"]);
+presentationAction("pane-plan").dispatch("click");
+presentationAction("pane-verify").focus();
+presentationAction("pane-verify").dispatch("keydown", { key: "ArrowRight" });
 assert.equal(paneChanges.length, beforeLockedPane);
 presentationAction("pane-verify").click();
 assert.deepEqual(paneChanges.at(-1), [presentationTask, "verify"]);
-presentationTask.sessionReleased = true;
+presentationFunctions = inventoryTaskFunctions;
 presentationPane.render(presentationTask);
-presentationAction("pane-plan").click();
-assert.deepEqual(paneChanges.at(-1), [presentationTask, "plan"]);
+assert.deepEqual([presentationAction("pane-plan").disabled, presentationAction("pane-plan").title], [false, ""]);
+presentationAction("pane-verify").dispatch("keydown", { key: "ArrowRight" });
+assert.deepEqual(paneChanges.at(-1), [presentationTask, "plan"], "an arrow activates through the click path");
+assert.equal(document.activeElement, presentationAction("pane-plan"));
 presentationPane.dispose();
 
 // An asynchronously committed viewport must use its candidate result session,

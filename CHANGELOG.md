@@ -26,6 +26,14 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Shared review chrome (2026-11-29)
+
+- M2-A6a: Plan and Inventory review now share one task function selector,
+  named "Task function" and always offering Sync and Integrity. An option the
+  task cannot open stays visible but disabled, with a tooltip saying why, such
+  as "This task has no sync plan". Arrow keys skip such options, and focus
+  stays on the selector when the page changes.
+
 #### Task lifecycle on the wire (2026-11-29)
 
 - Delivered M2-A10. The task snapshot, now version 5, carries the session's

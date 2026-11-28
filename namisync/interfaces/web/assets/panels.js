@@ -29,16 +29,22 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     body.replaceChildren(value);
   }
 
-  function showTaskPane(value, peer) {
-    if (content === value) return;
-    value.hidden = false;
-    if (content === peer && peer.parentNode === body) {
-      peer.hidden = true;
-      if (value.parentNode !== body) body.append(value);
-      content = value;
-      return;
+  // Swapping between the two review pages keeps a focused task function
+  // selector focused on the newly shown page.
+  function showTaskPane(page, peerPage, task) {
+    const value = page.element;
+    const peer = peerPage.element;
+    const selectorFocused = content === peer && peerPage.taskFunction.element.contains(document.activeElement);
+    if (content !== value) {
+      value.hidden = false;
+      if (content === peer && peer.parentNode === body) {
+        peer.hidden = true;
+        if (value.parentNode !== body) body.append(value);
+        content = value;
+      } else show(value);
     }
-    show(value);
+    page.render(task);
+    if (selectorFocused) page.taskFunction.focus();
   }
 
   function render(task) {
@@ -61,14 +67,12 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     const starting = task.form?.attempt?.kind;
     if (task.taskKind === "sync-plan" && task.executionStarted && task.workPane === "verify"
         && (task.sessionKind !== "sync-execution" || task.sessionReleased)) {
-      showTaskPane(inventory.element, review.element);
-      inventory.render(task);
+      showTaskPane(inventory, review, task);
       return;
     }
     if (task.taskKind === "sync-plan" && (starting === "sync-plan" || task.review !== null
         || task.reviewLoading || task.executionStarted || task.sessionId != null)) {
-      showTaskPane(review.element, inventory.element);
-      review.render(task);
+      showTaskPane(review, inventory, task);
       return;
     }
     if (starting === "inventory" || (task.taskKind === "inventory" && (task.inventoryReview != null

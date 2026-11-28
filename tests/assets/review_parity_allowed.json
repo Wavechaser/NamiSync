@@ -1,35 +1,5 @@
 [
   {
-    "part": "view-switcher",
-    "field": "label",
-    "scenario": "*",
-    "plan": "Task view",
-    "inventory": "Task type",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "The task function selector has one accessible name on both pages (M2-A6a user decision)."
-  },
-  {
-    "part": "view-option.plan",
-    "field": "text",
-    "scenario": "*",
-    "plan": "Plan",
-    "inventory": "Sync",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "The task function selector shows the same function labels on both pages (M2-A6a user decision)."
-  },
-  {
-    "part": "view-option.verify",
-    "field": "text",
-    "scenario": "*",
-    "plan": "Verify",
-    "inventory": "Integrity",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "The task function selector shows the same function labels on both pages (M2-A6a user decision)."
-  },
-  {
     "part": "control-cluster",
     "field": "classes",
     "scenario": "*",

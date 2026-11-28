@@ -408,11 +408,23 @@ Cancel and original diagnosis; no silent force-close or authority reopening.
 
 Card labels/file rows are not browser-text-selectable; expanded Task/Item details
 and editable fields retain selection/copy. Detail buttons remain controls.
-Selection/highlight paint never changes tracks. Current view segment keeps accent
-and ordinary button behavior; clicking it stays put. Other destination is disabled
-during copying and enabled for linked Verify/original release; disabled appearance
-is preserved. Plan Again is absent during execution or unsettled admission, with
-original-outcome recovery still available.
+Selection/highlight paint never changes tracks. Both review pages head with one
+task function selector (`view_selector.js`): a radiogroup named "Task function"
+always holding Sync then Integrity, built from app.js's per-option availability,
+current state and reason. The current option is the function being shown (the
+Integrity page or linked-verify view shows Integrity, otherwise Sync), not the
+requested pane; it is always available, keeps accent and ordinary button
+behavior, and clicking it stays put. An unavailable option
+keeps the disabled appearance, leaves Tab and arrow order, ignores activation
+and carries its reason as its title: Sync for an inventory-only task, Integrity
+before a Plan runs, while it runs, and after it stops until linked Verify or
+original release. The title is meant as the hover tooltip and accessible
+description (not yet observed in WebView2); keyboard focus cannot reach it. One
+Tab stop sits on the current
+option; arrows wrap to the next available option and activate it as a click
+does, and focus stays on the selector when the page swaps. Plan Again is
+absent during execution or unsettled admission, with original-outcome recovery
+still available.
 
 Plan and Inventory build their review chrome from shared parts. The review
 parity probe (`tests/assets/review_parity_probe.mjs` with
@@ -912,7 +924,7 @@ current status. Pane changes retire navigation reads; old replies cannot cross p
 
 ### Ordinary copied-file and selected Verify
 
-After original release, Plan/Verify opens existing target ledger without scan/hash.
+After original release, Integrity opens existing target ledger without scan/hash.
 Verify copied starts ordinary scan/Verify on server-derived successful-copy scope,
 can repeat with a new command after partial or linked work, and never changes
 checkboxes or original results. Empty scope starts nothing. Confirmed zero successes

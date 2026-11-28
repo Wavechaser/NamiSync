@@ -20,8 +20,11 @@ const rowMenuUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "row
 const tableColumnsUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_columns.js"), "utf8"));
 const tableControllerUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_controller.js"), "utf8"));
 const highlightUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "row_highlight.js"), "utf8"));
+const viewSelectorUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "view_selector.js"), "utf8"))
+  .replace("./render.js", renderUrl));
 const source = (await readFile(process.argv[2], "utf8"))
   .replace("./row_highlight.js", highlightUrl)
+  .replace("./view_selector.js", viewSelectorUrl)
   .replace("./table_controller.js", tableControllerUrl)
   .replace("./table_columns.js", tableColumnsUrl)
   .replace("./filter_menu.js", filterUrl)

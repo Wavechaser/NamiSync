@@ -1294,6 +1294,19 @@ window.addEventListener("unhandledrejection", (event) => {
     "onPlanAgain", "onHighlight", "onHighlightedSelect", "onExecutionDetail",
     "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onPaneChange",
   ].map((name) => [name, () => {}]));
+  // app.js builds the real task function view model; this fixture opens
+  // Integrity once a Plan has run and keeps Sync unavailable for an inventory.
+  const galleryTaskFunctions = (task, shown) => {
+    const sync = shown === "plan" || task.taskKind !== "inventory";
+    const integrity = shown === "verify" || !sync || task.executionStarted === true;
+    return [
+      { id: "plan", label: "Sync", available: sync, current: shown === "plan",
+        reason: sync ? null : "This task has no sync plan" },
+      { id: "verify", label: "Integrity", available: integrity, current: shown === "verify",
+        reason: integrity ? null : "This plan has not run yet" },
+    ];
+  };
+  planReviewCallbacks.taskFunctions = galleryTaskFunctions;
   planReviewCallbacks.onWindow = (review, offset) => {
     galleryWindowRequests.push(offset);
     if (offset === null || renderedGalleryTask === null) return;
@@ -2138,7 +2151,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const panel = createInventoryReviewPanel({
       onWindow: async (_owner, offset) => { requests.push(offset); return windowAt(offset); },
       onDetail() {}, onViewChange() {}, onRefresh() {}, onReload() {}, onCheckOutcome() {}, onVisibility() {},
-      onSelect() {}, onStart() {}, onControl() {},
+      onSelect() {}, onStart() {}, onControl() {}, taskFunctions: galleryTaskFunctions,
     }, galleryDetailsState);
     const root = panel.element;
     root.dataset.gallerySection = "inventory_panel";
@@ -2497,7 +2510,8 @@ window.addEventListener("unhandledrejection", (event) => {
     detailEvidence.focus_restored = document.activeElement === toggle && diagnostics.hidden;
     await settled();
     const workCallbacks = {onWindow:async () => null, onDetail() {}, onViewChange() {}, onRefresh() {},
-      onReload() {}, onCheckOutcome() {}, onVisibility() {}, onSelect() {}, onStart() {}, onControl() {}};
+      onReload() {}, onCheckOutcome() {}, onVisibility() {}, onSelect() {}, onStart() {}, onControl() {},
+      taskFunctions: galleryTaskFunctions};
     const setupCallbacks = Object.fromEntries(["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair",
       "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount",
       "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch",
@@ -4044,7 +4058,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const heading = document.createElement("h3");
     renderText(heading, label);
     const callbacks = Object.fromEntries(Object.keys(planReviewCallbacks).map((name) => [name, () => {}]));
-    const panel = createPlanReviewPanel({ ...callbacks, ...overrides });
+    const panel = createPlanReviewPanel({ ...callbacks, taskFunctions: galleryTaskFunctions, ...overrides });
     panel.element.style.blockSize = "480px";
     panel.element.style.inlineSize = "min(100%, 48rem)";
     panel.render(task);

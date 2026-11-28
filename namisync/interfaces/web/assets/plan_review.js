@@ -5,6 +5,7 @@ import { renderPlanRow, updatePlanRowExecution } from "./plan.js";
 import { createFilterMenu } from "./filter_menu.js";
 import { createRowMenu } from "./row_menu.js";
 import { createIcon } from "./icons.js";
+import { createViewSelector } from "./view_selector.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 import {
   executionHeadline,
@@ -259,7 +260,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   const required = [
     "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl", "onPlanAgain",
     "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove",
-    "onPaneChange",
+    "onPaneChange", "taskFunctions",
   ];
   if (callbacks === null || typeof callbacks !== "object"
       || !required.every((name) => typeof callbacks[name] === "function")) {
@@ -315,24 +316,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   verifySetting.append(verifyIcon, verifyLabel);
   deletionSetting.append(deletionIcon, deletionLabel);
   settings.append(verifySetting, deletionSetting);
-  const viewSwitcher = document.createElement("div");
-  viewSwitcher.className = "nami-segmented nami-plan-review__view-switcher";
-  viewSwitcher.setAttribute("role", "radiogroup");
-  viewSwitcher.ariaLabel = "Task view";
-  const planPane = button("Plan", "nami-segmented__item");
-  planPane.dataset.action = "pane-plan";
-  planPane.setAttribute("role", "radio");
-  const verifyPane = button("Verify", "nami-segmented__item");
-  verifyPane.dataset.action = "pane-verify";
-  verifyPane.setAttribute("role", "radio");
-  planPane.addEventListener("click", () => {
-    if (currentTask !== null && !planPane.disabled) callbacks.onPaneChange(currentTask, "plan");
+  const taskFunction = createViewSelector((paneName) => {
+    if (currentTask !== null) callbacks.onPaneChange(currentTask, paneName);
   });
-  verifyPane.addEventListener("click", () => {
-    if (currentTask !== null && !verifyPane.disabled) callbacks.onPaneChange(currentTask, "verify");
-  });
-  viewSwitcher.append(planPane, verifyPane);
-  header.append(viewSwitcher, paths, settings);
+  header.append(taskFunction.element, paths, settings);
   const summary = document.createElement("div");
   summary.className = "nami-card nami-plan-review__summary";
   const statusTitle = document.createElement("p");
@@ -1259,17 +1246,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     currentTask = task;
     planAgain.hidden = (task.sessionState === "active" && (task.executionStarted || task.review === null))
       || task.executionAttempt != null;
-    const verifyAvailable = task.taskKind === "sync-plan" && task.executionStarted
-      && task.executionSessionId !== null
-      && (task.sessionKind !== "sync-execution" || task.sessionReleased || task.linkedVerificationStarted);
     const linkedVerify = task.workPane === "verify" && task.sessionKind === "sync-execution" && !task.sessionReleased;
     if (linkedVerify && element.dataset.view !== "linked-verify") filterMenu.close();
     element.dataset.view = linkedVerify ? "linked-verify" : "plan";
     list.ariaLabel = linkedVerify ? "Automatic verification" : "Reviewed plan";
-    planPane.ariaChecked = String(!linkedVerify);
-    planPane.disabled = false;
-    verifyPane.ariaChecked = String(linkedVerify);
-    verifyPane.disabled = !verifyAvailable;
+    taskFunction.render(callbacks.taskFunctions(task, linkedVerify ? "verify" : "plan"));
     sourcePath.hidden = settings.hidden = linkedVerify;
     search.placeholder = search.ariaLabel = linkedVerify ? "Search verification files" : "Search this plan";
     updateText(columnLabels.get(2), linkedVerify ? "Verification" : "Action");
@@ -1631,5 +1612,5 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     renderedRows = null;
   }
 
-  return Object.freeze({ element, render, dispose });
+  return Object.freeze({ element, render, dispose, taskFunction });
 }

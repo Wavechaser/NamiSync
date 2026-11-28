@@ -6,6 +6,7 @@ import { createIcon } from "./icons.js";
 import { createTree } from "./tree.js";
 import { pointerHighlightGesture } from "./row_highlight.js";
 import { createIntegrityCell } from "./integrity.js";
+import { createViewSelector } from "./view_selector.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 
 const FACETS = Object.freeze([
@@ -53,6 +54,7 @@ function rollupText(rollup, includeFileCount = true) {
 }
 
 export function createInventoryReviewPanel(callbacks, detailsState = { expanded: false }) {
+  if (typeof callbacks?.taskFunctions !== "function") throw new TypeError("inventory review callbacks are incomplete");
   const pane = element("section", "nami-inventory-review");
   pane.ariaLabel = "Inventory review";
   for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu"]) {
@@ -84,28 +86,15 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (selectionFocus !== null && event.target !== selectionFocus.control) selectionFocus = null;
   }, true);
   const header = element("div", "nami-card nami-plan-review__plan nami-inventory-review__header");
-  const switcher = element("div", "nami-segmented nami-plan-review__view-switcher");
-  switcher.setAttribute("role", "radiogroup");
-  switcher.ariaLabel = "Task type";
-  const planPane = button("Sync", "pane-plan");
-  planPane.className = "nami-segmented__item";
-  planPane.setAttribute("role", "radio");
-  const verifyPane = button("Integrity", "pane-verify");
-  verifyPane.className = "nami-segmented__item";
-  verifyPane.setAttribute("role", "radio");
-  planPane.addEventListener("click", () => {
-    if (task !== null && !planPane.disabled) callbacks.onPaneChange?.(task, "plan");
+  const taskFunction = createViewSelector((paneName) => {
+    if (task !== null) callbacks.onPaneChange?.(task, paneName);
   });
-  verifyPane.addEventListener("click", () => {
-    if (task !== null && !verifyPane.disabled) callbacks.onPaneChange?.(task, "verify");
-  });
-  switcher.append(planPane, verifyPane);
   const paths = element("div", "nami-plan-review__paths");
   const rootLine = element("p", "nami-plan-review__path nami-labeled-path");
   const rootPath = element("span", "nami-labeled-path__value");
   rootLine.append(element("span", "", "Root:"), rootPath);
   paths.append(rootLine);
-  header.append(switcher, paths);
+  header.append(taskFunction.element, paths);
   const summary = element("div", "nami-card nami-plan-review__summary");
   const statusTitle = element("p", "nami-plan-review__status-title", "Inventory");
   statusTitle.setAttribute("role", "status");
@@ -939,14 +928,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && value.executionSessionId != null
       && executionFact?.execution?.session_id === value.executionSessionId
       && executionFact.execution.has_successful_copied_files === false;
-    switcher.ariaLabel = syncTask ? "Task view" : "Task type";
-    renderText(planPane, syncTask ? "Plan" : "Sync");
-    renderText(verifyPane, syncTask ? "Verify" : "Integrity");
-    planPane.ariaChecked = String(!syncTask ? false : value.workPane === "plan");
-    verifyPane.ariaChecked = String(!syncTask || value.workPane === "verify");
-    planPane.disabled = !syncTask || value.workPane === "plan"
-      || (value.sessionKind === "sync-execution" && !value.sessionReleased);
-    verifyPane.disabled = false;
+    taskFunction.render(callbacks.taskFunctions(value, "verify"));
     content.hidden = false;
     reload.hidden = value.inventoryError ? value.inventoryReloadAvailable !== true : review?.refreshAvailable !== true;
     reload.disabled = value.inventoryLoading || value.closePending;
@@ -1171,5 +1153,5 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     baselineMenu.reconcile();
   }
 
-  return Object.freeze({ element: pane, render, dispose });
+  return Object.freeze({ element: pane, render, dispose, taskFunction });
 }

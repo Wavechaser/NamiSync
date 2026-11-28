@@ -241,8 +241,11 @@ const rowMenuUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "row
 const tableColumnsUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_columns.js"), "utf8"));
 const tableControllerUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_controller.js"), "utf8"));
 const highlightUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "row_highlight.js"), "utf8"));
+const viewSelectorUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "view_selector.js"), "utf8"))
+  .replace("./render.js", renderUrl));
 const source = (await readFile(process.argv[2], "utf8"))
   .replace("./row_highlight.js", highlightUrl)
+  .replace("./view_selector.js", viewSelectorUrl)
   .replace("./table_controller.js", tableControllerUrl)
   .replace("./table_columns.js", tableColumnsUrl)
   .replace("./filter_menu.js", filterUrl)
@@ -259,6 +262,16 @@ const callbacks = Object.fromEntries([
   "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onNavigationInterrupt",
   "onPaneChange",
 ].map((name) => [name, (...args) => calls.push([name, ...args])]));
+// app.js builds the real task function view model (task_shell_probe) from the
+// function the page says it shows; the page renders the model it receives.
+// This fixture opens Integrity once a run starts or while it is shown.
+const taskFunctions = (value, shown) => [
+  { id: "plan", label: "Sync", available: true, current: shown === "plan", reason: null },
+  { id: "verify", label: "Integrity", available: value.executionStarted === true || shown === "verify",
+    current: shown === "verify",
+    reason: value.executionStarted === true || shown === "verify" ? null : "This plan has not run yet" },
+];
+callbacks.taskFunctions = taskFunctions;
 const sharedDetailsState = {expanded:false};
 const panel = createPlanReviewPanel(callbacks, sharedDetailsState);
 const initialFilterTrigger = findAction(panel.element, "filter-menu");
@@ -404,11 +417,56 @@ review.window.rows.push(notice);
 
 panel.render(task);
 assert.equal(panel.element.dataset.pending, "");
-assert.equal(findAction(panel.element, "pane-plan").ariaChecked, "true");
-assert.equal(findAction(panel.element, "pane-plan").disabled, false);
-assert.equal(findAction(panel.element, "pane-verify").ariaChecked, "false");
-assert.equal(findAction(panel.element, "pane-verify").disabled, true,
-  "Verify remains unavailable before an execution exists");
+{
+  // The task function selector renders the view model it receives.
+  const selector = findByClass(panel.element, "nami-plan-review__view-switcher");
+  const [sync, integrity] = selector.children;
+  assert.deepEqual([selector.attributes.get("role"), selector.ariaLabel], ["radiogroup", "Task function"]);
+  assert.deepEqual(selector.children.map((option) => [option.attributes.get("role"), option.textContent]),
+    [["radio", "Sync"], ["radio", "Integrity"]]);
+  assert.deepEqual([sync, integrity], [findAction(panel.element, "pane-plan"), findAction(panel.element, "pane-verify")]);
+  assert.deepEqual([sync.ariaChecked, sync.disabled, sync.tabIndex, sync.title], ["true", false, 0, ""]);
+  assert.deepEqual([integrity.ariaChecked, integrity.disabled, integrity.tabIndex, integrity.title],
+    ["false", true, -1, "This plan has not run yet"], "an unavailable function says why as its tooltip");
+  const before = calls.length;
+  integrity.dispatch("click");
+  selector.dispatch("keydown", { key: "ArrowRight", target: sync });
+  selector.dispatch("keydown", { key: "ArrowLeft", target: sync });
+  assert.equal(calls.length, before, "an unavailable function neither activates nor takes an arrow");
+  sync.dispatch("click");
+  assert.deepEqual(calls.slice(before), [["onPaneChange", task, "plan"]], "a click activates through onPaneChange");
+  calls.length = before;
+
+  // Arrows skip unavailable functions, wrap, and activate like a click.
+  const arrowCalls = [];
+  const arrowPanel = createPlanReviewPanel({ ...callbacks, onPaneChange: (...args) => arrowCalls.push(args),
+    taskFunctions: () => [
+      { id: "plan", label: "Sync", available: true, current: true, reason: null },
+      { id: "browse", label: "Browse", available: false, current: false, reason: "Not yet" },
+      { id: "verify", label: "Integrity", available: true, current: false, reason: null },
+    ] });
+  arrowPanel.render(task);
+  const arrows = findByClass(arrowPanel.element, "nami-plan-review__view-switcher");
+  const [first, skipped, last] = arrows.children;
+  assert.deepEqual(arrows.children.map((option) => option.tabIndex), [0, -1, -1], "one Tab stop on the current function");
+  assert.deepEqual(arrows.children.map((option) => [option.ariaChecked, option.disabled]),
+    [["true", false], ["false", true], ["false", false]], "aria-checked follows current, not availability");
+  document.activeElement = first;
+  arrows.dispatch("keydown", { key: "ArrowRight", target: first });
+  assert.equal(document.activeElement, last, "ArrowRight skips the unavailable function");
+  arrows.dispatch("keydown", { key: "ArrowDown", target: last });
+  assert.equal(document.activeElement, first, "arrows wrap");
+  arrows.dispatch("keydown", { key: "ArrowLeft", target: first });
+  arrows.dispatch("keydown", { key: "ArrowUp", target: last });
+  arrows.dispatch("keydown", { key: "ArrowRight", target: first, ctrlKey: true });
+  arrows.dispatch("keydown", { key: "Home", target: first });
+  assert.deepEqual(arrowCalls, [[task, "verify"], [task, "plan"], [task, "verify"], [task, "plan"]],
+    "each arrow activates through the click path; modified and other keys do nothing");
+  skipped.dispatch("click");
+  assert.equal(arrowCalls.length, 4);
+  arrowPanel.dispose();
+  document.activeElement = null;
+}
 const tierStatus = findByClass(panel.element, "nami-plan-review__status-title");
 const executeButton = findByClass(panel.element, "nami-button--primary");
 assert.equal(tierStatus.textContent, "Plan ready");
@@ -1253,10 +1311,10 @@ function detailFact(root, label) {
   return index === -1 ? null : body.children[index + 1].textContent;
 }
 
-const terminologyPanel = createPlanReviewPanel(Object.fromEntries([
+const terminologyPanel = createPlanReviewPanel({ taskFunctions, ...Object.fromEntries([
   "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl",
   "onPlanAgain", "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onPaneChange",
-].map((name) => [name, () => {}])));
+].map((name) => [name, () => {}])) });
 function terminologyRow(patch) {
   const specimen = { ...row, row_kind: "operation", operation_id: "5".repeat(32), operation_kind: "noop", presentation_kind: patch.operation_kind ?? "noop", reason: null, ...patch };
   terminologyPanel.render({ ...task, review: { ...review,
@@ -1299,10 +1357,10 @@ assert.equal(findByClass(changedMove, "nami-plan-row__previous").textContent, "p
 terminologyPanel.dispose();
 
 const moveCalls = [];
-const movePanel = createPlanReviewPanel(Object.fromEntries([
+const movePanel = createPlanReviewPanel({ taskFunctions, ...Object.fromEntries([
   "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl",
   "onPlanAgain", "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onPaneChange",
-].map((name) => [name, (...args) => moveCalls.push([name, ...args])])));
+].map((name) => [name, (...args) => moveCalls.push([name, ...args])])) });
 const moveRow = { ...row, row_kind: "prior-group", operation_kind: null,
   selection: "disabled", selectable_operation_count: 0, selected_operation_count: 0,
   operation_count: 0, display: "2 items moved to destination\\nested",
@@ -1339,13 +1397,13 @@ assert.equal(moveReview.moveScrollOffset, null, "the move viewport instruction i
 movePanel.dispose();
 
 const detailCalls = [], paneCalls = [];
-const executionPanel = createPlanReviewPanel(Object.fromEntries([
+const executionPanel = createPlanReviewPanel({ taskFunctions, ...Object.fromEntries([
   "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl",
   "onPlanAgain", "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onPaneChange",
 ].map((name) => [name, (...args) => {
   if (name === "onExecutionDetail") detailCalls.push(args);
   if (name === "onPaneChange") paneCalls.push(args);
-}])));
+}])) });
 const operationId = "5".repeat(32);
 const terminalResult = {
   headline: "partial", filesystem: "failed", integrity: "mismatch",
@@ -2073,6 +2131,18 @@ livePanel.render({ ...liveTask, workPane: "verify", linkedVerificationStarted: t
 assert.equal(liveFilterPopup.hidden, true, "entering linked Verify closes Plan's filter menu");
 liveFilterTrigger.dispatch("click");
 assert.equal(liveFilterPopup.hidden, true, "linked Verify cannot open Plan's filter menu");
+{
+  // The page reports the function its view shows, not the requested workPane.
+  const shownFunctions = (patch) => {
+    livePanel.render({ ...liveTask, sessionKind: "sync-execution", ...patch });
+    return [livePanel.element.dataset.view,
+      ...["pane-plan", "pane-verify"].map((action) => findAction(livePanel.element, action).ariaChecked)];
+  };
+  assert.deepEqual(shownFunctions({ workPane: "plan", sessionReleased: false }), ["plan", "true", "false"]);
+  assert.deepEqual(shownFunctions({ workPane: "verify", sessionReleased: false }), ["linked-verify", "false", "true"]);
+  assert.deepEqual(shownFunctions({ workPane: "verify", sessionReleased: true }), ["plan", "true", "false"],
+    "a requested Verify the page does not show leaves Sync current");
+}
 livePanel.render(liveTask);
 liveTask.snapshot = {
   session_id: liveTask.sessionId, session_state: "active", phase: "execute", terminal_result: null,
@@ -2284,8 +2354,8 @@ for (const [mtime, expected] of [["0", "1970-01-01 00:00"],
 }
 timePanel.dispose();
 const contextCalls = [];
-const contextPanel = createPlanReviewPanel(Object.fromEntries(Object.keys(callbacks)
-  .map((name) => [name, (...args) => contextCalls.push([name, ...args])])));
+const contextPanel = createPlanReviewPanel({ ...Object.fromEntries(Object.keys(callbacks)
+  .map((name) => [name, (...args) => contextCalls.push([name, ...args])])), taskFunctions });
 const contextReview = { ...review, pending: null,
   summary: { ...summary, selection_state: "reviewing", highlight_focus_node_id: null },
   window: { ...review.window, rows: [row, notice] } };

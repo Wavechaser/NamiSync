@@ -34,6 +34,7 @@ _ASSET_NAMES = (
     "inventory_review.js",
     "table_columns.js",
     "table_controller.js",
+    "view_selector.js",
 )
 _MEDIA_FEATURES: dict[str, tuple[tuple[str, str], ...]] = {
     "light": (
