@@ -302,12 +302,10 @@ Checkpoints:
       form choice, not a view selector, and does not move to the title bar.
       It keeps its own control and arrow keys, and this row only stops it
       sharing the switcher's markup and names.
-    - **Cancel arms first when meaningful work would be lost:** always for an
-      active execution, never for scans. The orchestrator's default
-      (2026-11-28, open to revision) is to arm for every session kind that
-      supports pause (execution, Baseline, Verify and Rebaseline), since there
-      a pause would keep the progress a cancel discards; plans and inventory
-      scans stop on one click.
+    - **Cancel arms first when the session could be paused instead,** since
+      a pause would keep the progress a cancel discards: every session kind
+      that supports pause (execution, Baseline, Verify and Rebaseline) arms
+      first, while plans and inventory scans stop on one click.
   - **Canonical choices** (orchestrator defaults, open to the user's
     revision): one Pause/Resume toggle, as documented; a 150 ms search throttle
     on both; the empty state inside the table body, "No items match this
