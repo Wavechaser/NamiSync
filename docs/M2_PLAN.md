@@ -304,7 +304,12 @@ Checkpoints:
     view." under search or filters, with the page supplying its empty-plan
     text; "—" for a missing cell value and "Unavailable" for a missing detail;
     "Highlight an item to see its details."; one pending message, "Updating
-    view…"; both filter groups labelled.
+    view…"; both filter groups labelled; each toolbar control unavailable
+    exactly while app.js would refuse its request, plus Inventory filters
+    while an Inventory action is pending or accepted, because a start is
+    bound to the reviewed view. Where pages refuse by different mechanisms (a
+    Plan control request holds the review request; an Inventory action does
+    not), the parity difference is allowed rather than drift.
   - **Inherited from M2-A5** (user decision, 2026-11-28): Plan and Inventory
     review guidance says "in progress" while the session is pending. One
     guidance function in the status module words every lifecycle from

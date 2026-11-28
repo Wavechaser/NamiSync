@@ -64,6 +64,7 @@ INITIAL_ASSETS = {
     "row_highlight.js",
     "view_selector.js",
     "review_details.js",
+    "review_toolbar.js",
 }
 
 

@@ -1,6 +1,5 @@
 import { createTableColumns } from "./table_columns.js";
 import { taskControls, taskStatusDigest } from "./task_status.js";
-import { createFilterMenu } from "./filter_menu.js";
 import { createRowMenu } from "./row_menu.js";
 import { createIcon } from "./icons.js";
 import { createTree } from "./tree.js";
@@ -8,6 +7,7 @@ import { pointerHighlightGesture } from "./row_highlight.js";
 import { createIntegrityCell } from "./integrity.js";
 import { createViewSelector } from "./view_selector.js";
 import { cellText, createReviewDetails, detailText } from "./review_details.js";
+import { createReviewToolbar } from "./review_toolbar.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 
 const FACETS = Object.freeze([
@@ -144,51 +144,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   summary.append(statusActions, statusMeta, recoveryActions, progress);
 
   const table = element("div", "nami-card nami-plan-review__table-card nami-inventory-review__table");
-  const floatingControls = element("div", "nami-plan-review__floating-controls");
-  const goCurrent = button("", "go-current-item");
-  goCurrent.classList.add("nami-button--icon");
-  goCurrent.ariaLabel = goCurrent.title = "Go to current item";
-  goCurrent.append(createIcon(document, "navigation-location-target", "sm"));
-  const enableFollow = button("", "enable-item-follow");
-  enableFollow.classList.add("nami-button--icon");
-  enableFollow.ariaLabel = enableFollow.title = "Turn on autoscroll";
-  enableFollow.append(createIcon(document, "location-arrow", "sm"));
-  enableFollow.classList.add("nami-button--primary");
-  const goCurrentSurface = element("div", "nami-plan-review__floating-control");
-  goCurrentSurface.append(goCurrent);
-  const enableFollowSurface = element("div", "nami-plan-review__floating-control");
-  enableFollowSurface.append(enableFollow);
-  floatingControls.append(goCurrentSurface, enableFollowSurface);
-  goCurrent.addEventListener("click", () => {
-    if (current !== null && !goCurrent.disabled) callbacks.onNavigateCurrent?.(current, false);
+  const reviewToolbar = createReviewToolbar({
+    filters: FACETS, action: "inventory", subject: "item", searchLabel: "Search inventory",
+    onSearch: (query) => callbacks.onViewChange(current, { searchQuery: query }),
+    onFilters: (selected) => callbacks.onViewChange(current, { filters: [...selected] }),
+    onNavigateCurrent: (follow) => callbacks.onNavigateCurrent?.(current, follow),
   });
-  enableFollow.addEventListener("click", () => {
-    if (current !== null && !enableFollow.disabled) callbacks.onNavigateCurrent?.(current, true);
-  });
-  const toolbar = element("div", "nami-plan-review__toolbar");
-  const filters = element("div", "nami-plan-review__filters");
-  filters.ariaLabel = "Inventory filters";
-  const filterMenu = createFilterMenu(FACETS, (selected) => {
-    if (current !== null && !blocked()) callbacks.onViewChange(current, { filters: [...selected] });
-  });
-  filters.append(filterMenu.element);
-  const searchBox = element("div", "nami-plan-review__search");
-  const search = element("input", "nami-input");
-  search.type = "search";
-  search.placeholder = "Search inventory";
-  search.autocomplete = "off";
-  search.ariaLabel = "Search inventory";
-  search.dataset.action = "inventory-search";
-  const submit = button("", "inventory-search-submit");
-  submit.className = "nami-button nami-button--clear nami-button--icon nami-plan-review__search-submit";
-  submit.ariaLabel = "Search now";
-  submit.append(createIcon(document, "search", "sm"));
-  const clear = button("", "inventory-search-clear");
-  clear.className = "nami-button nami-button--clear nami-button--icon nami-plan-review__search-clear";
-  clear.ariaLabel = "Clear search";
-  clear.append(createIcon(document, "dismiss", "sm"));
-  searchBox.append(search, clear, submit);
-  toolbar.append(filters, searchBox);
 
   const list = element("div", "nami-file-list nami-table-scroll nami-table-scroll--single nami-inventory-review__list");
   const grid = element("div", "nami-file-list__grid nami-table-layout nami-inventory-review__grid");
@@ -248,7 +209,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   list.append(grid);
   const columns = createTableColumns(grid, [...columnHeader.children], columnNames, [2, 12, 8, 7, 5, 7, 14], 1, 6);
   const empty = element("p", "nami-shell__guidance", "No items match this view.");
-  table.append(toolbar, list, empty, floatingControls);
+  table.append(reviewToolbar.element, list, empty, reviewToolbar.goToCurrent);
 
   const details = createReviewDetails({ paneClass: "nami-inventory-review__diagnostics",
     itemClass: "nami-inventory-review__detail", statusClass: "nami-integrity-row__presence" });
@@ -286,8 +247,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   const renderedPresence = new WeakMap();
   const selectionControls = new Map();
   let selectionFocus = null;
-  let searchTimer = null;
-  let searchDraft = false;
   const rowMenu = createRowMenu(pane);
   const baselineMenu = createRowMenu(pane, {trigger: baselineMenuTrigger, label: "Baseline actions"});
   function saveViewport() {
@@ -335,29 +294,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       checkbox.disabled = !row.selectable || selectionBlocked();
     }
   }
-  function submitSearch() {
-    clearTimeout(searchTimer);
-    searchTimer = null;
-    if (current === null || task?.closePending) return;
-    callbacks.onViewChange(current, { searchQuery: search.value });
-  }
-  search.addEventListener("input", () => {
-    searchDraft = true;
-    clear.hidden = search.value === "";
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(submitSearch, 150);
-  });
-  search.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") { event.preventDefault(); submitSearch(); }
-  });
-  submit.addEventListener("click", submitSearch);
-  clear.addEventListener("click", () => {
-    search.value = "";
-    searchDraft = true;
-    clear.hidden = true;
-    search.focus();
-    submitSearch();
-  });
   for (const [column, { sortButton }] of sortHeaders) {
     sortButton.addEventListener("click", () => {
       if (current === null || blocked()) return;
@@ -400,7 +336,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && review.summary.request_id === publication && review.summary.view_revision === revision
       && review.actionRevision === actionRevision && owner.sessionId === sessionId;
     rowMenu.close();
-    filterMenu.close();
+    reviewToolbar.closeFilters();
     baselineMenu.open(event, baselineGroup, baselineMenuTrigger,
       [{id: "inventory-rebaseline", label: "Rebaseline", run: () => callbacks.onStart?.(review, "rebaseline", baselineMenuTrigger)}], isCurrent);
   }
@@ -621,7 +557,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
               run: () => callbacks.onVisibility(review, "restore", nodeId) });
           }
         }
-        filterMenu.close();
+        reviewToolbar.closeFilters();
         baselineMenu.close();
         rowMenu.open(event, rowElement, rows, actions, isCurrent);
       },
@@ -812,13 +748,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (current !== null) callbacks.onInterrupt?.(current);
     rowMenu.dispose();
     baselineMenu.dispose();
-    filterMenu.dispose();
+    reviewToolbar.dispose();
     columns.dispose();
     resizeObserver.disconnect();
     diagnostics.hidden = true;
     detailsToggle.ariaExpanded = String(detailsState.expanded);
-    clearTimeout(searchTimer);
-    searchTimer = null;
     saveViewport();
     tree?.dispose();
     tree = null;
@@ -836,7 +770,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     selectionControls.clear();
     current = null;
     task = null;
-    searchDraft = false;
   }
 
   function render(value) {
@@ -846,8 +779,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (current !== review) {
       rowMenu.close();
       baselineMenu.close();
-      clearTimeout(searchTimer);
-      searchTimer = null;
       activeNodeId = review?.activeNodeId ?? null;
       activeRefreshTarget = review?.activeRefreshTarget ?? null;
       rowOrdinaryItems.clear();
@@ -855,10 +786,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       rowOrdinarySessionId = null;
       rowOrdinaryOutcome = null;
       renderedProgress = null;
-      searchDraft = false;
     }
     task = value;
-    const first = current !== review;
     current = review;
     if (tree === null && review?.activeNodeId === review?.window.anchor_node_id
         && Number.isSafeInteger(review?.window.anchor_visible_index)) {
@@ -871,14 +800,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     detailsToggle.ariaExpanded = String(detailsState.expanded);
     diagnostics.hidden = review === null || !detailsState.expanded;
     const available = review !== null;
-    const follow = review?.follow;
-    goCurrent.hidden = !available || follow?.hasTarget !== true;
-    enableFollow.hidden = goCurrent.hidden || follow?.eligible !== true || follow?.enabled === true;
-    goCurrentSurface.hidden = goCurrent.hidden;
-    enableFollowSurface.hidden = enableFollow.hidden;
-    goCurrent.disabled = Boolean(value.closePending || value.inventoryLoading || review?.pending);
-    enableFollow.disabled = goCurrent.disabled;
-    floatingControls.hidden = goCurrent.hidden && enableFollow.hidden;
     const syncTask = value.taskKind === "sync-plan" && value.executionStarted;
     const executionFact = value.originalExecutionFact;
     const copiedScopeEmpty = executionFact?.planRequestId === value.planRequestId
@@ -969,16 +890,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     renderFilesystemText(globalScanFacts, available
       ? `${detailPublication}${hasScan ? ` · ${review.summary.scan_complete ? "complete" : "incomplete"} · ${scanCounts}` : ""}` : "");
     if (!available) {
-      toolbar.hidden = true;
+      reviewToolbar.render({ scope: value.taskId });
       empty.hidden = true;
       rows.replaceChildren();
       list.ariaRowCount = "1";
-      search.disabled = true;
-      submit.disabled = true;
-      clear.disabled = true;
       for (const { sortButton } of sortHeaders.values()) sortButton.disabled = true;
       rowMenu.close();
-      filterMenu.render([], {}, true);
       for (const control of [baselineGroup, verify, copiedVerify, pause, resume, cancel]) control.hidden = true;
       baselineMenu.close();
       updateSelectionControls();
@@ -986,7 +903,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       scopeHint.hidden = true;
       return;
     }
-    toolbar.hidden = false;
     renderText(globalFacts, `${selectionText}. ${rollupText(review.summary.rollup, false)}. ${review.summary.rollup.acknowledged} acknowledged items.`);
     const selected = review.detail?.row ?? null;
     const domain = selected !== null && selected.warning === null;
@@ -1032,14 +948,22 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         : key === "recall" ? review.summary.recall_item_count : review.summary.rollup[key]]));
     const total = review.summary.rollup.domain_count + review.summary.warning_count;
     counts.all = total - review.summary.rollup.acknowledged;
-    filterMenu.render(review.summary.filters, counts, Boolean(blocked()),
-      review.summary.matched_item_count, total);
-    if (first || (!searchDraft && review.pending !== "view")) search.value = review.summary.search_query;
-    if (review.queuedSearchQuery === null && review.pending === null && search.value === review.summary.search_query) searchDraft = false;
-    search.disabled = value.closePending || value.inventoryLoading;
-    submit.disabled = search.disabled;
-    clear.disabled = search.disabled;
-    clear.hidden = search.value === "";
+    // app.js: changeInventoryView and queueReviewFollow refuse while closing, loading or
+    // a review request holds the slot (a view read queues search). Inventory actions
+    // do not hold that slot, but filters also wait while one is pending or accepted:
+    // a start is bound to the reviewed view revision and counts.
+    const admitted = !value.closePending && !value.inventoryLoading;
+    reviewToolbar.render({
+      scope: value.taskId, owner: review, query: review.summary.search_query, queued: review.queuedSearchQuery,
+      viewPending: review.pending === "view",
+      admits: {
+        search: admitted && (review.pending === null || review.pending === "view"),
+        filters: admitted && review.pending === null && !blocked(),
+        navigation: admitted && review.pending === null,
+      },
+      selected: review.summary.filters, counts, matched: review.summary.matched_item_count, total,
+      follow: review.follow,
+    });
     for (const [column, { cell, sortButton, up, down }] of sortHeaders) {
       const direction = review.summary.sort_column === column ? review.summary.sort_direction : null;
       cell.ariaSort = direction ?? "none";
@@ -1088,6 +1012,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       }
     }
     renderedProgress = {key:progressKey, itemId:active?.item_id, ended};
+    const follow = review.follow;
     if (Number.isSafeInteger(follow?.scrollOffset)) {
       tree.setPassiveScrollOffset(follow.scrollOffset);
       follow.scrollOffset = null;

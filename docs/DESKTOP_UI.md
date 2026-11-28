@@ -567,10 +567,27 @@ handling, revisions and index/anchor rebuilding stay in PRESENTATION. Sorting ne
 changes hierarchy, IDs, selection, collapse, execution scope/order or durable settings.
 Ordinary sort/reset starts at zero. No status/progress/global-flat sorting in M1.
 
+Plan and Inventory build the toolbar from `review_toolbar.js`: a Filters group
+labelled "Filters", search, and the floating Go/Enable controls.
 Search is narrower/right-aligned with inset submit/Clear; Clear restores focus and
-clears immediately. A fixed 150 ms trailing debounce remains editable during read:
+clears immediately. Typing uses a fixed 150 ms trailing debounce; Enter and submit
+share a 150 ms repeat guard. Search remains editable during a view read:
 keep newest query behind the current request, including across retained task navigation.
+Typed text survives background renders and review replacements in the same task;
+unsent text goes to the replacing review, and text typed before search became
+unavailable is sent once it is available again. Another task resets it. Once search
+is available and nothing is waiting, read or queued, the field shows the server's
+query, including one a conflict restored.
 Search/filter do not mutate selection; stale success/failure cannot replace current view.
+
+Each toolbar control is unavailable while its request would be refused, or, for
+Inventory filters, while an Inventory action is pending or accepted: a start is bound
+to the reviewed view. Plan's control requests hold the review request and Inventory's
+actions do not, so Inventory Go, Enable and search stay usable during them. A view
+read keeps search editable but holds filters. Every control waits while the page
+closes (Plan's close holds the review request). Go and Enable also wait while the
+page loads, as do Inventory search and filters; Plan's do not. Linked Verify
+keeps Plan filters fixed.
 
 Both panes use one ordinary Filters button with regular Filter/chevron and caption
 Filters · matching/total, or Filters until accepted counts. Counter uses All's

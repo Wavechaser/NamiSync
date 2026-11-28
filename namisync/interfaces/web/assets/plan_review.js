@@ -2,11 +2,11 @@ import { createTableController } from "./table_controller.js";
 import { pointerHighlightGesture, keyboardHighlightGesture } from "./row_highlight.js";
 import { createTableColumns } from "./table_columns.js";
 import { renderPlanRow, updatePlanRowExecution } from "./plan.js";
-import { createFilterMenu } from "./filter_menu.js";
 import { createRowMenu } from "./row_menu.js";
 import { createIcon } from "./icons.js";
 import { createViewSelector } from "./view_selector.js";
 import { cellText, createReviewDetails } from "./review_details.js";
+import { createReviewToolbar } from "./review_toolbar.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 import {
   executionHeadline,
@@ -363,52 +363,13 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
 
   const tableCard = document.createElement("div");
   tableCard.className = "nami-card nami-plan-review__table-card";
-  const floatingControls = document.createElement("div");
-  floatingControls.className = "nami-plan-review__floating-controls";
-  const goCurrent = button("", "nami-button nami-button--secondary nami-button--icon");
-  goCurrent.ariaLabel = goCurrent.title = "Go to current operation";
-  goCurrent.append(createIcon(document, "navigation-location-target", "sm"));
-  goCurrent.dataset.action = "go-current-operation";
-  const enableFollow = button("", "nami-button nami-button--primary nami-button--icon");
-  enableFollow.ariaLabel = enableFollow.title = "Turn on autoscroll";
-  enableFollow.append(createIcon(document, "location-arrow", "sm"));
-  enableFollow.dataset.action = "enable-operation-follow";
-  const goCurrentSurface = document.createElement("div");
-  goCurrentSurface.className = "nami-plan-review__floating-control";
-  goCurrentSurface.append(goCurrent);
-  const enableFollowSurface = document.createElement("div");
-  enableFollowSurface.className = "nami-plan-review__floating-control";
-  enableFollowSurface.append(enableFollow);
-  floatingControls.append(goCurrentSurface, enableFollowSurface);
-
-  const toolbar = document.createElement("div");
-  toolbar.className = "nami-plan-review__toolbar";
-  const search = document.createElement("input");
-  search.className = "nami-input";
-  search.type = "search";
-  search.placeholder = "Search this plan";
-  search.autocomplete = "off";
-  search.ariaLabel = "Search this plan";
-  search.dataset.action = "plan-search";
-  const searchBox = document.createElement("div");
-  searchBox.className = "nami-plan-review__search";
-  const searchSubmit = button("", "nami-button nami-button--clear nami-button--icon nami-plan-review__search-submit");
-  searchSubmit.ariaLabel = "Search now";
-  searchSubmit.dataset.action = "plan-search-submit";
-  searchSubmit.append(createIcon(document, "search", "sm"));
-  const searchClear = button("", "nami-button nami-button--clear nami-button--icon nami-plan-review__search-clear");
-  searchClear.ariaLabel = "Clear search";
-  searchClear.dataset.action = "plan-search-clear";
-  searchClear.append(createIcon(document, "dismiss", "sm"));
-  searchClear.hidden = true;
-  searchBox.append(search, searchClear, searchSubmit);
-  const filters = document.createElement("div");
-  filters.className = "nami-plan-review__filters";
-  const filterMenu = createFilterMenu(FILTERS.map((key) => [key, displayLabel(key)]), (selected) => {
-    if (current !== null && current.pending === null) viewChange({ filters: selected });
+  const reviewToolbar = createReviewToolbar({
+    filters: FILTERS.map((key) => [key, displayLabel(key)]), action: "plan", subject: "operation",
+    searchLabel: "Search this plan",
+    onSearch: (query) => viewChange({ searchQuery: query }),
+    onFilters: (selected) => viewChange({ filters: selected }),
+    onNavigateCurrent: (follow) => callbacks.onNavigateCurrent(current, follow),
   });
-  filters.append(filterMenu.element);
-  toolbar.append(filters, searchBox);
 
   const list = document.createElement("div");
   list.className = "nami-file-list nami-table-scroll nami-table-scroll--single nami-plan-review__list";
@@ -512,7 +473,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   actionButtons.append(controls, primary);
   statusActions.append(statusTitle, actionButtons);
   statusMeta.append(facts, status, detailsToggle);
-  tableCard.append(toolbar, list, floatingControls);
+  tableCard.append(reviewToolbar.element, list, reviewToolbar.goToCurrent);
   const content = document.createElement("div");
   content.className = "nami-plan-review__content";
   const details = createReviewDetails();
@@ -534,8 +495,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   const rowMenu = createRowMenu(element);
   let focusedPlanRow = null;
   let focusedPlanRequestId = null;
-  let searchTimer = null;
-  let lastSearchSubmit = -Infinity;
   let renderedRows = null;
   const topSpacer = document.createElement("div");
   topSpacer.className = "nami-plan-review__spacer";
@@ -584,45 +543,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   const viewChange = (patch) => {
     if (current !== null) callbacks.onViewChange(current, patch);
   };
-  search.addEventListener("input", () => {
-    searchClear.hidden = search.value.length === 0;
-    if (searchTimer !== null) clearTimeout(searchTimer);
-    const scheduledReview = current;
-    searchTimer = setTimeout(() => {
-      searchTimer = null;
-      if (current === scheduledReview) viewChange({ searchQuery: search.value });
-    }, 150);
-  });
-  function submitSearch() {
-    const now = Date.now();
-    if (now - lastSearchSubmit < 150) return;
-    lastSearchSubmit = now;
-    if (searchTimer !== null) clearTimeout(searchTimer);
-    searchTimer = null;
-    viewChange({ searchQuery: search.value });
-  }
   function updateSetting(node, icon, label, glyph, value, tone) {
     node.dataset.tone = tone;
     node.ariaLabel = value;
     icon.className = `nami-icon nami-icon--sm nami-icon--${glyph}`;
     updateText(label, value);
   }
-  search.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      submitSearch();
-    }
-  });
-  searchSubmit.addEventListener("click", submitSearch);
-  searchClear.addEventListener("pointerdown", (event) => event.preventDefault());
-  searchClear.addEventListener("click", () => {
-    if (searchTimer !== null) clearTimeout(searchTimer);
-    searchTimer = null;
-    search.value = "";
-    searchClear.hidden = true;
-    search.focus();
-    viewChange({ searchQuery: "" });
-  });
   for (const [column, { sortButton }] of sortHeaders) {
     sortButton.addEventListener("click", () => {
       const same = current?.summary.sort_column === column;
@@ -689,10 +615,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     if (!detailsState.expanded && diagnostics.contains(document.activeElement)) detailsToggle.focus?.();
     updateDiagnostics();
   });
-  goCurrent.addEventListener("click", () => current !== null && !goCurrent.disabled
-    && callbacks.onNavigateCurrent(current, false));
-  enableFollow.addEventListener("click", () => current !== null && !enableFollow.disabled
-    && callbacks.onNavigateCurrent(current, true));
 
   function updateDiagnostics() {
     detailsToggle.hidden = current === null;
@@ -731,7 +653,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
           collapseNodeId: row.node_id, collapsed: row.expanded,
         }) });
     }
-    filterMenu.close();
+    reviewToolbar.closeFilters();
     rowMenu.open(event, rowElement, rowElement, actions, isCurrent);
   }
 
@@ -1189,17 +1111,16 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     planAgain.hidden = (task.sessionState === "active" && (task.executionStarted || task.review === null))
       || task.executionAttempt != null;
     const linkedVerify = task.workPane === "verify" && task.sessionKind === "sync-execution" && !task.sessionReleased;
-    if (linkedVerify && element.dataset.view !== "linked-verify") filterMenu.close();
+    if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();
     element.dataset.view = linkedVerify ? "linked-verify" : "plan";
     list.ariaLabel = linkedVerify ? "Automatic verification" : "Reviewed plan";
     taskFunction.render(callbacks.taskFunctions(task, linkedVerify ? "verify" : "plan"));
     sourcePath.hidden = settings.hidden = linkedVerify;
-    search.placeholder = search.ariaLabel = linkedVerify ? "Search verification files" : "Search this plan";
     updateText(columnLabels.get(2), linkedVerify ? "Verification" : "Action");
     updateText(columnLabels.get(6), linkedVerify ? "Verification detail" : "Notes");
     if (scopeCheckbox instanceof HTMLInputElement) scopeCheckbox.hidden = linkedVerify;
     if (controlTaskId !== task.taskId || controlSessionId !== task.sessionId) {
-      filterMenu.close();
+      reviewToolbar.closeFilters();
       disarmCancel();
       controlTaskId = task.taskId;
       controlSessionId = task.sessionId;
@@ -1210,9 +1131,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     }
     const focusInDetails = diagnostics.contains(document.activeElement);
     if (current !== task.review) {
-      filterMenu.close();
-      if (searchTimer !== null) clearTimeout(searchTimer);
-      searchTimer = null;
       table.reset();
       table.setScrollTop((task.review?.window.offset ?? 0) * ROW_HEIGHT);
       focusedPlanRow = null;
@@ -1225,7 +1143,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       (current === null ? statusTitle : detailsToggle).focus?.();
     }
     if (current === null) {
-      filterMenu.render([], {}, true);
+      reviewToolbar.render({ scope: task.taskId });
       disableActions();
       delete element.dataset.pending;
       const refused = planReviewRefusal(task) !== null;
@@ -1254,7 +1172,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       renderedRows = null;
       list.ariaRowCount = "1";
       tableCard.hidden = false;
-      toolbar.hidden = true;
       if (scopeCheckbox instanceof HTMLInputElement) {
         scopeCheckbox.disabled = true;
         scopeCheckbox.checked = false;
@@ -1272,23 +1189,27 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       planBreakdown.hidden = true;
       updateText(globalStatus, "");
       renderDetail(null, null);
-      floatingControls.hidden = true;
       return;
     }
     const review = current;
-    toolbar.hidden = false;
     if (previousWindow !== null && previousWindow.view_revision !== review.window.view_revision) {
       table.resetTravel();
     }
-    const follow = review.follow ?? null;
-    goCurrent.hidden = follow?.hasTarget !== true;
-    enableFollow.hidden = follow?.hasTarget !== true
-      || follow?.eligible !== true || follow?.enabled === true;
-    goCurrentSurface.hidden = goCurrent.hidden;
-    enableFollowSurface.hidden = enableFollow.hidden;
-    goCurrent.disabled = Boolean(task.closePending || task.reviewLoading || review.pending);
-    enableFollow.disabled = goCurrent.disabled;
-    floatingControls.hidden = goCurrent.hidden && enableFollow.hidden;
+    reviewToolbar.render({
+      scope: task.taskId, owner: review, query: review.summary.search_query, queued: review.queuedSearchQuery,
+      viewPending: review.pending === "view",
+      // app.js: changePlanView refuses while a review request holds the slot (a view
+      // read queues search); queueReviewFollow also refuses while closing or loading.
+      // Linked Verify keeps the Plan's filters fixed.
+      admits: {
+        search: review.pending === null || review.pending === "view",
+        filters: review.pending === null && !linkedVerify,
+        navigation: !task.closePending && !task.reviewLoading && review.pending === null,
+      },
+      selected: review.summary.filters, counts: review.summary.filter_counts,
+      matched: review.summary.matched_item_count, follow: review.follow,
+      searchLabel: linkedVerify ? "Search verification files" : "Search this plan",
+    });
     if (review.window !== previousWindow) table.setWindow(review.window);
     element.dataset.pending = review.pending ?? "";
     list.ariaRowCount = String(review.window.total + 1);
@@ -1398,11 +1319,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       progress.classList.remove?.("nami-progress--indeterminate");
     }
     progress.style.setProperty("--nami-progress-value", `${progressValue}%`);
-    if (document.activeElement !== search) search.value = review.summary.search_query;
-    searchClear.hidden = search.value.length === 0;
-    search.disabled = review.pending !== null && review.pending !== "view";
-    searchSubmit.disabled = search.disabled;
-    searchClear.disabled = search.disabled;
     for (const [column, { cell, sortButton, up, down }] of sortHeaders) {
       const active = review.summary.sort_column === column;
       const direction = active ? review.summary.sort_direction : null;
@@ -1411,8 +1327,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       down.hidden = direction !== "descending";
       sortButton.disabled = review.pending !== null;
     }
-    filterMenu.render(review.summary.filters, review.summary.filter_counts, linkedVerify || review.pending !== null,
-      review.summary.matched_item_count);
     if (scopeCheckbox instanceof HTMLInputElement) {
       const scopeSelectable = review.summary.scope_selectable_operation_count;
       const scopeSelected = review.summary.scope_selected_operation_count;
@@ -1540,12 +1454,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     disarmCancel();
     controlTaskId = null;
     controlSessionId = null;
-    filterMenu.dispose();
+    reviewToolbar.dispose();
     columns.dispose();
     resizeObserver.disconnect();
     resizeObserved = false;
-    if (searchTimer !== null) clearTimeout(searchTimer);
-    searchTimer = null;
     // The app keeps read custody across reuse; teardown silently retires panel demand.
     table?.reset();
     table?.dispose();

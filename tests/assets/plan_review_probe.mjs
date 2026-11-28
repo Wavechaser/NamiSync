@@ -240,6 +240,8 @@ const planUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "plan.j
   .replace("./review_details.js", reviewDetailsUrl));
 const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filter_menu.js"), "utf8"))
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
+const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_toolbar.js"), "utf8"))
+  .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
 const rowMenuUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "row_menu.js"), "utf8"))
   .replace("./render.js", renderUrl));
 const tableColumnsUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_columns.js"), "utf8"));
@@ -253,7 +255,7 @@ const source = (await readFile(process.argv[2], "utf8"))
   .replace("./review_details.js", reviewDetailsUrl)
   .replace("./table_controller.js", tableControllerUrl)
   .replace("./table_columns.js", tableColumnsUrl)
-  .replace("./filter_menu.js", filterUrl)
+  .replace("./review_toolbar.js", reviewToolbarUrl)
   .replace("./row_menu.js", rowMenuUrl)
   .replace("./plan.js", planUrl)
   .replace("./icons.js", iconsUrl)
@@ -900,6 +902,160 @@ assert.equal(search.value, "");
 assert.ok(document.activeElement === search, "clearing search returns focus to its input");
 assert.equal(clearSearch.hidden, true);
 assert.deepEqual(calls.at(-1), ["onViewChange", review, { searchQuery: "" }]);
+// The shared review toolbar (review_toolbar.js; Inventory's probe checks the same rules).
+const filterGroup = findByClass(panel.element, "nami-plan-review__filters");
+assert.equal(filterGroup.attributes.get("role"), "group", "the filter group exposes its label");
+assert.equal(filterGroup.ariaLabel, "Filters");
+const beforeTyping = calls.length;
+search.value = "typed";
+search.dispatch("input");
+search.value = "typed more";
+search.dispatch("input");
+assert.equal(calls.length, beforeTyping, "typing waits for the debounce");
+await new Promise((resolve) => setTimeout(resolve, 175));
+assert.deepEqual(calls.slice(beforeTyping), [["onViewChange", review, { searchQuery: "typed more" }]],
+  "a typing burst searches once");
+review.pending = "view"; // app.js holds the view read for the sent query
+document.activeElement = null;
+panel.render(task);
+assert.equal(search.value, "typed more", "an unconfirmed draft survives a background render");
+review.pending = null;
+review.summary = { ...review.summary, search_query: "typed more" };
+panel.render(task);
+review.summary = summary;
+panel.render(task);
+assert.equal(search.value, summary.search_query, "a confirmed draft follows later server queries");
+const viewCalls = (from) => calls.slice(from).filter(([name]) => name === "onViewChange");
+// A conflict returns the server's query; the field shows it once nothing waits.
+let beforeDraft = calls.length;
+search.value = "conflicted";
+search.dispatch("input");
+await new Promise((resolve) => setTimeout(resolve, 175));
+review.pending = "view";
+panel.render(task);
+review.pending = null;
+review.summary = { ...summary, search_query: "restored" };
+panel.render(task);
+assert.equal(search.value, "restored", "a conflict restores the server query");
+assert.equal(viewCalls(beforeDraft).length, 1);
+// A search queued behind a view read keeps the typed text until it is read.
+search.value = "older";
+search.dispatch("input");
+await new Promise((resolve) => setTimeout(resolve, 175));
+review.pending = "view";
+panel.render(task);
+search.value = "newer";
+search.dispatch("input");
+search.dispatch("keydown", { key: "Enter" });
+review.queuedSearchQuery = "newer"; // app.js queues it behind the read
+review.pending = null;
+review.summary = { ...summary, search_query: "older" };
+panel.render(task);
+assert.equal(search.value, "newer", "a queued search keeps the typed text");
+review.queuedSearchQuery = null;
+review.summary = { ...summary, search_query: "newer" };
+panel.render(task);
+review.summary = summary;
+panel.render(task);
+assert.equal(search.value, summary.search_query);
+// A same-task review replacement keeps the draft and sends it once to the new review.
+beforeDraft = calls.length;
+search.value = "carried";
+search.dispatch("input");
+filterTrigger.dispatch("click");
+const replacement = { ...review, summary: { ...summary } };
+task.review = replacement;
+panel.render(task);
+assert.equal(filterPopup.hidden, true, "a same-task review replacement closes the menu");
+assert.equal(search.value, "carried", "a same-task review replacement keeps typed text");
+await new Promise((resolve) => setTimeout(resolve, 175));
+assert.deepEqual(viewCalls(beforeDraft), [["onViewChange", replacement, { searchQuery: "carried" }]],
+  "typed text goes once to the replacing review");
+replacement.summary = { ...summary, search_query: "carried" };
+panel.render(task);
+task.review = review;
+panel.render(task);
+assert.equal(search.value, summary.search_query);
+// Another task on the reused panel drops typed text; neither task receives it.
+beforeDraft = calls.length;
+search.value = "dropped";
+search.dispatch("input");
+panel.render({ ...task, taskId: "another-task" });
+assert.equal(search.value, summary.search_query, "another task resets typed text");
+panel.render(task);
+await new Promise((resolve) => setTimeout(resolve, 175));
+assert.deepEqual(viewCalls(beforeDraft), [], "a dropped draft searches neither task");
+// A debounce that fires while search is refused waits, then sends once admitted.
+beforeDraft = calls.length;
+search.value = "deferred";
+search.dispatch("input");
+review.pending = "pause";
+panel.render(task);
+await new Promise((resolve) => setTimeout(resolve, 175));
+assert.deepEqual(viewCalls(beforeDraft), [], "a refused search waits");
+panel.render(task);
+assert.equal(search.value, "deferred", "a waiting search keeps its typed text");
+review.pending = null;
+panel.render(task);
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(viewCalls(beforeDraft), [["onViewChange", review, { searchQuery: "deferred" }]],
+  "a deferred search is sent once search is admitted");
+panel.render(task);
+await new Promise((resolve) => setTimeout(resolve, 175));
+assert.equal(viewCalls(beforeDraft).length, 1, "a deferred search is sent once");
+review.summary = { ...summary, search_query: "deferred" };
+panel.render(task);
+review.summary = summary;
+panel.render(task);
+assert.equal(search.value, summary.search_query);
+// Dispose drops a waiting search; a later render of the same task sends nothing.
+beforeDraft = calls.length;
+search.value = "abandoned";
+search.dispatch("input");
+review.pending = "pause";
+panel.render(task);
+await new Promise((resolve) => setTimeout(resolve, 175));
+panel.dispose();
+review.pending = null;
+panel.render(task);
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.deepEqual(viewCalls(beforeDraft), [], "dispose drops a waiting search");
+assert.equal(search.value, summary.search_query);
+// Clear searches at once, outside the submit repeat guard.
+const realNow = performance.now;
+const frozenNow = Math.floor(realNow.call(performance)); // whole ms: exact arithmetic
+let clock = frozenNow;
+performance.now = () => clock;
+beforeDraft = calls.length;
+search.value = "guarded";
+search.dispatch("keydown", { key: "Enter" });
+clearSearch.dispatch("click");
+search.dispatch("keydown", { key: "Enter" });
+assert.deepEqual(viewCalls(beforeDraft).map(([, , change]) => change.searchQuery), ["guarded", ""],
+  "Clear is not throttled; a repeat submit is");
+clock = frozenNow + 150;
+search.dispatch("keydown", { key: "Enter" });
+assert.equal(viewCalls(beforeDraft).length, 3, "the repeat guard lasts 150 ms");
+performance.now = realNow;
+panel.render(task);
+assert.equal(search.value, summary.search_query);
+// Each control is unavailable exactly while app.js would refuse its request;
+// a Plan control request holds the review request slot.
+for (const [state, change, searchRefused, filtersRefused] of [
+  ["control request", { pending: "pause" }, true, true], ["outcome", { pending: "outcome" }, true, true],
+  ["loading", { reviewLoading: true }, false, false], ["view read", { pending: "view" }, false, true],
+]) {
+  review.pending = change.pending ?? null;
+  panel.render({ ...task, reviewLoading: change.reviewLoading === true });
+  for (const action of ["plan-search", "plan-search-submit", "plan-search-clear"]) {
+    assert.equal(findAction(panel.element, action).disabled, searchRefused, `${state} sets ${action}`);
+  }
+  assert.equal(filterTrigger.ariaDisabled, String(filtersRefused), `${state} filters`);
+}
+review.pending = null;
+panel.render(task);
+assert.equal(search.disabled, false);
+assert.equal(filterTrigger.ariaDisabled, "false");
 
 assert.ok(
   findByDataset(panel.element, "action", "destructive-confirmation") === null,

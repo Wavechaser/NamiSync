@@ -110,26 +110,6 @@
     "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
   },
   {
-    "part": "filters",
-    "field": "label",
-    "scenario": "*",
-    "plan": null,
-    "inventory": "Inventory filters",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Filters group is labelled only on Inventory."
-  },
-  {
-    "part": "go-current",
-    "field": "classes",
-    "scenario": "*",
-    "plan": "nami-button nami-button--icon nami-button--secondary",
-    "inventory": "nami-button nami-button--icon",
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan adds the secondary button variant."
-  },
-  {
     "part": "status-title",
     "field": "text",
     "scenario": ["idle","view-pending","reload","no-match","details-empty","details-ready"],
@@ -348,46 +328,6 @@
     "kind": "drift",
     "owner": "M2-A6a",
     "reason": "Lifecycle guidance, pending, reload and recovery messages differ beyond the domain noun."
-  },
-  {
-    "part": "search-field",
-    "field": "disabled",
-    "scenario": ["recovery"],
-    "plan": true,
-    "inventory": false,
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan disables search while a control request is pending; Inventory does not."
-  },
-  {
-    "part": "search-submit",
-    "field": "disabled",
-    "scenario": ["recovery"],
-    "plan": true,
-    "inventory": false,
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan disables search while a control request is pending; Inventory does not."
-  },
-  {
-    "part": "go-current",
-    "field": "disabled",
-    "scenario": ["recovery"],
-    "plan": true,
-    "inventory": false,
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan disables go-to-current while a control request is pending; Inventory does not."
-  },
-  {
-    "part": "enable-follow",
-    "field": "disabled",
-    "scenario": ["recovery"],
-    "plan": true,
-    "inventory": false,
-    "kind": "drift",
-    "owner": "M2-A6a",
-    "reason": "Plan disables follow while a control request is pending; Inventory does not."
   },
   {
     "part": "status-line",
@@ -826,5 +766,41 @@
     "inventory": "Path C:\\root\\folder\\evidence.txt Checksum # Observation time #-#-# #:# Attested size #.# EiB (# bytes) Attested modified #-#-# #:# Attested identity source-serial:# Observed size #.# EiB (# bytes) Observed modified #-#-# #:# Observed identity source-serial:# Last observed #-#-# #:# Last verified #-#-# #:#",
     "kind": "allowed",
     "reason": "Details facts are page-supplied facts."
+  },
+  {
+    "part": "search-field",
+    "field": "disabled",
+    "scenario": ["recovery"],
+    "plan": true,
+    "inventory": false,
+    "kind": "allowed",
+    "reason": "Disable rule (M2-A6a): unavailable exactly while app.js refuses the request. A Plan control request holds the review request slot, so Plan refuses here; an Inventory action does not."
+  },
+  {
+    "part": "search-submit",
+    "field": "disabled",
+    "scenario": ["recovery"],
+    "plan": true,
+    "inventory": false,
+    "kind": "allowed",
+    "reason": "Disable rule (M2-A6a): unavailable exactly while app.js refuses the request. A Plan control request holds the review request slot, so Plan refuses here; an Inventory action does not."
+  },
+  {
+    "part": "go-current",
+    "field": "disabled",
+    "scenario": ["recovery"],
+    "plan": true,
+    "inventory": false,
+    "kind": "allowed",
+    "reason": "Disable rule (M2-A6a): unavailable exactly while app.js refuses the request. A Plan control request holds the review request slot, so Plan refuses here; an Inventory action does not. Inventory navigation stays usable as 6c39313e kept it."
+  },
+  {
+    "part": "enable-follow",
+    "field": "disabled",
+    "scenario": ["recovery"],
+    "plan": true,
+    "inventory": false,
+    "kind": "allowed",
+    "reason": "Disable rule (M2-A6a): unavailable exactly while app.js refuses the request. A Plan control request holds the review request slot, so Plan refuses here; an Inventory action does not. Inventory navigation stays usable as 6c39313e kept it."
   }
 ]

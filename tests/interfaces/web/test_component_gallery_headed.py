@@ -62,6 +62,7 @@ _ASSET_NAMES = (
     "table_controller.js",
     "view_selector.js",
     "review_details.js",
+    "review_toolbar.js",
 )
 _TEST_ONLY_MARKERS = (
     b"NAMISYNC_TEST_ONLY_COMPONENT_GALLERY_5CE45567A17F4D74",

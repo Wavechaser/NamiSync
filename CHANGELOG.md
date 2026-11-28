@@ -35,7 +35,14 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   stays on the selector when the page changes. Both pages also share one
   Details pane, with "Task details" and "Item details" sections, the same
   prompt when no item is highlighted, and missing values shown as
-  "Unavailable" in Details and "—" in table cells.
+  "Unavailable" in Details and "—" in table cells. They also share one
+  toolbar: a labelled Filters group, search that waits 150 ms after typing
+  and ignores a repeat submit within 150 ms, and controls that are
+  unavailable while the app would refuse them. Inventory filters also wait
+  for a pending or accepted Inventory action, while Go to current,
+  autoscroll and search stay usable then. Typed search text now survives a
+  background reload of the same task's review and is sent to it, and text
+  typed before search became unavailable is sent once it is available again.
 
 #### Task lifecycle on the wire (2026-11-29)
 

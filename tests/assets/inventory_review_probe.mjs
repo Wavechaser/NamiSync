@@ -147,13 +147,15 @@ const tableColumnsUrl = moduleUrl(await readFile(join(assetRoot, "table_columns.
 const inventoryTaskStatusUrl = moduleUrl((await readFile(join(assetRoot, "task_status.js"), "utf8")).replace("./render.js", renderUrl));
 const viewSelectorUrl = moduleUrl((await readFile(join(assetRoot, "view_selector.js"), "utf8")).replace("./render.js", renderUrl));
 const reviewDetailsUrl = moduleUrl((await readFile(join(assetRoot, "review_details.js"), "utf8")).replace("./render.js", renderUrl));
+const reviewToolbarUrl = moduleUrl((await readFile(join(assetRoot, "review_toolbar.js"), "utf8"))
+  .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
 const source = (await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
   .replace("./view_selector.js", viewSelectorUrl)
   .replace("./review_details.js", reviewDetailsUrl)
   .replace("./row_highlight.js", highlightUrl)
   .replace("./task_status.js", inventoryTaskStatusUrl)
   .replace("./table_columns.js", tableColumnsUrl)
-  .replace("./filter_menu.js", filterUrl)
+  .replace("./review_toolbar.js", reviewToolbarUrl)
   .replace("./row_menu.js", rowMenuUrl)
   .replace("./integrity.js", integrityUrl)
   .replace("./render.js", renderUrl).replace("./tree.js", treeUrl).replace("./icons.js", iconsUrl);
@@ -458,6 +460,99 @@ assert.deepEqual(viewChanges.at(-1)[1], { searchQuery: "  literal.*  " });
 action("inventory-search-clear").click();
 assert.deepEqual(viewChanges.at(-1)[1], { searchQuery: "" });
 assert.equal(document.activeElement, search);
+// The shared review toolbar (review_toolbar.js; Plan's probe checks the same rules).
+const filterGroup = find((value) => value.classList.contains("nami-plan-review__filters"));
+assert.equal(filterGroup.getAttribute("role"), "group", "the filter group exposes its label");
+assert.equal(filterGroup.ariaLabel, "Filters");
+const beforeTyping = viewChanges.length;
+const timersBeforeTyping = timerId;
+search.value = "typed"; search.dispatch("input");
+search.value = "typed more"; search.dispatch("input");
+assert.equal(viewChanges.length, beforeTyping, "typing waits for the debounce");
+for (const [id, timer] of [...timers]) if (id > timersBeforeTyping) timer.callback();
+assert.deepEqual(viewChanges.slice(beforeTyping).map(([, change]) => change), [{ searchQuery: "typed more" }],
+  "a typing burst searches once");
+const realNow = performance.now;
+let now = Math.floor(realNow.call(performance)) - 10_000; // whole ms, in the past
+performance.now = () => now;
+try {
+  const beforeSubmit = viewChanges.length;
+  search.dispatch("keydown", { key: "Enter" });
+  action("inventory-search-submit").click();
+  now += 149;
+  search.dispatch("keydown", { key: "Enter" });
+  assert.equal(viewChanges.length, beforeSubmit + 1, "a second explicit submit inside 150 ms is throttled");
+  now += 1;
+  action("inventory-search-submit").click();
+  assert.equal(viewChanges.length, beforeSubmit + 2);
+} finally {
+  performance.now = realNow;
+}
+// Each control is unavailable exactly while app.js would refuse its request;
+// Inventory actions do not hold the review request slot, but filters also wait
+// while one is pending or accepted.
+for (const [state, change, searchRefused, filtersRefused] of [
+  ["pending action", { inventoryAction: { pending: true } }, false, true],
+  ["accepted control", { inventoryAction: { accepted: true } }, false, true],
+  ["selection", { pending: "selection" }, true, true], ["view read", { pending: "view" }, false, true],
+  ["loading", { inventoryLoading: true }, true, true],
+]) {
+  task.inventoryAction = change.inventoryAction ?? null;
+  task.inventoryLoading = change.inventoryLoading === true;
+  review.pending = change.pending ?? null;
+  pane.render(task);
+  for (const name of ["inventory-search", "inventory-search-submit", "inventory-search-clear"]) {
+    assert.equal(action(name).disabled, searchRefused, `${state} sets ${name}`);
+  }
+  assert.equal(filterTrigger.ariaDisabled, String(filtersRefused), `${state} filters`);
+}
+task.inventoryLoading = false;
+review.pending = null;
+task.inventoryAction = { pending: true };
+pane.render(task);
+const beforeActionSearch = viewChanges.length;
+search.value = "during action";
+action("inventory-search-submit").click();
+assert.deepEqual(viewChanges.slice(beforeActionSearch).map(([, change]) => change),
+  [{ searchQuery: "during action" }], "search follows its admission during a pending Inventory action");
+task.inventoryAction = null;
+pane.render(task);
+// A reload that cancels the view read (app.js loadInventoryReview) keeps typed text
+// while loading and sends it once to the replacing review.
+{
+  const fire = (from) => { for (const [id, timer] of [...timers]) if (id > from) { timers.delete(id); timer.callback(); } };
+  const before = viewChanges.length;
+  let fromTimer = timerId;
+  search.value = "reloaded"; search.dispatch("input");
+  fire(fromTimer);
+  review.pending = "view"; pane.render(task);
+  assert.equal(search.value, "reloaded", "a view read keeps typed text");
+  review.pending = null; review.queuedSearchQuery = null; task.inventoryLoading = true; pane.render(task);
+  assert.equal(search.value, "reloaded", "a reload that cancels the view read keeps typed text");
+  const fresh = { ...review, summary: { ...review.summary }, pending: null, queuedSearchQuery: null };
+  task.inventoryReview = fresh; task.inventoryLoading = false;
+  fromTimer = timerId;
+  pane.render(task);
+  assert.equal(search.value, "reloaded", "the replacing review keeps typed text");
+  fire(fromTimer);
+  assert.deepEqual(viewChanges.slice(before).map(([owner, change]) => [owner === fresh, change]),
+    [[false, { searchQuery: "reloaded" }], [true, { searchQuery: "reloaded" }]],
+    "typed text is resent once to the replacing review");
+  fresh.summary = { ...review.summary, search_query: "reloaded" };
+  pane.render(task);
+  task.inventoryReview = review;
+  pane.render(task);
+  assert.equal(search.value, review.summary.search_query);
+}
+search.value = "draft"; search.dispatch("input");
+const draftTimer = timerId;
+document.activeElement = document.body;
+pane.render(task);
+assert.equal(search.value, "draft", "an unconfirmed draft survives a background render");
+pane.dispose();
+assert.equal(timers.has(draftTimer), false, "dispose clears the typing timer");
+pane.render(task);
+assert.equal(search.value, review.summary.search_query, "a new owner starts from the server query");
 filterTrigger.click();
 filterItem("acknowledged").focus();
 filterItem("acknowledged").click();
