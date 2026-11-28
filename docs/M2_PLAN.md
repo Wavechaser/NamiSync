@@ -289,12 +289,12 @@ Checkpoints:
     and M2-A10 is delivered before both.
     - **Task function selector.** The switcher shows which of the task's
       functions is active now: it is always shown atop, holds every function
-      (three today; Browse joins in Segment D), and a view model decides each
-      option as `{label, available, current, reason}`, the reason shown as a
-      tooltip on an unavailable option ("This task has no sync plan"). One
-      accessible name replaces "Task view" and "Task type", such as "Task
-      function" or "Mode"; the exact option set, labels and name are settled
-      in the selector's commit and recorded in DESKTOP_UI. A SelectorBar-styled
+      (Sync and Integrity today; Browse joins in Segment D), and a view model
+      decides each option as `{label, available, current, reason}`, the
+      reason shown as a tooltip on an unavailable option ("This task has no
+      sync plan"). Both pages label the options Sync and Integrity under one
+      accessible name, "Task function" (user decision, 2026-11-29), recorded
+      in DESKTOP_UI by the selector's commit. A SelectorBar-styled
       control in the title bar will replace it soon after (Custom title bar),
       carrying this view model and the settled labels, so this row keeps the
       switcher's visual rework to a minimum.
