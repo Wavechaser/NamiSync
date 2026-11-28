@@ -102,37 +102,39 @@ snapshot fields and reduces captured observations under the drain's existing
 task owner. Browser
 admission checks version, identity, revision, canonical scalars and renderable
 shape before one atomic adoption. It does not replay progress or attempt rules.
-The current internal snapshot version is 4. It publishes derived display facts,
+The current internal snapshot version is 5; browser admission refuses version 4
+and earlier rather than translating them. It publishes derived display facts,
 active item identity, separate latest settled execution and integrity item
-IDs, and session progress and control capabilities. It omits raw Progress,
-phase authority, attempt counters and duplicate aggregate percentages. Each
+IDs, the session lifecycle, and session progress and control capabilities. It
+omits raw Progress, phase authority, attempt counters and duplicate aggregate
+percentages. Each
 settled ID comes from its reliable outcome in the admitted prefix. A new Gap
 clears both IDs. Terminal delivery retains them, as does replay of an older Gap
 when the reducer is already ahead.
 
+`lifecycle_state` is the session's current lifecycle state, any of the ten
+session states: the last reduced state event, `pending` before any, and the
+record's state once the record is delivered, so a terminal
+`session_state` and `lifecycle_state` agree. It is the snapshot's single
+account of where the session is; pages word every state from it without
+inferring one from the capabilities.
+
 `session_progress` is `"none"` until the session first runs and
 `"continuation"` after, so a session held by Pause all before it started reads
-`"none"`; it is null once the session is terminal. `can_pause`, `can_resume`
-and `can_stop` restate the dispatcher's control matrix for the session's
-reduced state and its kind's pause support: pause only while running, resume
-from paused or interrupted, stop from any nonterminal state except canceling.
-Recovery adopts the session record's state and start time before reducing the
-replayed tail, so a later state change in that tail still wins. They are
-presentation, not authority: between state events they reflect the last
-reduced state, and the dispatcher still decides each command. Browser
-admission refuses combinations the matrix cannot produce. Desktop pages and the
-rail take control availability from these fields
-([DESKTOP_UI](DESKTOP_UI.md#live-execution-controls)).
-
-`control_state` is the last control state reduced from a state event:
-`running`, `pausing`, `paused` or `canceling`, and `running` before any such
-event. It is not the lifecycle state. Pending and interrupted do not change
-it, so after Resume moves a paused session to pending it still reads `paused`
-until the next running, pausing or canceling event. Gap recovery does not
-refresh it; recovery refreshes only the capability fields and
-`session_progress`. Pages decide controls from the capability fields and use
-`control_state` only to word a state those fields already allow, such as a
-released session that waits to start.
+`"none"`; it is null once the lifecycle is terminal. `can_pause`, `can_resume`
+and `can_stop` restate the dispatcher's control matrix for `lifecycle_state`
+and the kind's pause support: pause only while running, resume from paused or
+interrupted, stop from any nonterminal state except canceling. Recovery adopts
+the session record's state and start time before reducing the replayed tail, so
+a later state change in that tail still wins; recovery alone brings
+`lifecycle_state` to the record's state, including a start swallowed by the
+Gap. These fields are presentation, not authority: between state events they
+reflect the last reduced state, and the dispatcher still decides each command.
+Browser admission refuses combinations the matrix cannot produce for the
+lifecycle. Desktop pages and the rail take control availability from the
+capability fields
+([DESKTOP_UI](DESKTOP_UI.md#live-execution-controls)). Unknown progress is
+indeterminate only while the lifecycle is running, pausing or canceling.
 
 Snapshot bytes participate in the same complete response ceiling as the event
 prefix. Reduction and byte admission are staged from captured values; failure

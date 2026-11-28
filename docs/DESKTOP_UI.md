@@ -713,11 +713,11 @@ headlines may wrap at native minimum instead of forcing horizontal overflow.
 
 Pause all and Resume all sit before New task in the rail header as transparent
 icon-only 32 px buttons (Regular Pause, Filled Play) named and titled by action.
-Each is enabled from the live snapshots' server capabilities, never from labels:
-Pause all when some session can pause or is waiting to start
-(`can_stop` without `can_resume`, not yet run or released after a pause), Resume all
-when some session has `can_resume`. A running scan or plan that cannot pause, or a
-session already pausing, enables nothing. One bulk request runs at a time: the
+Each is enabled from the live snapshots' lifecycle and server capabilities, never
+from labels: Pause all when some session has `can_pause` or is waiting to start
+(`lifecycle_state` `pending`, not yet run or released after a pause), Resume all
+when some session has `can_resume`. A running scan or plan that cannot pause, or
+a session already pausing, enables nothing. One bulk request runs at a time: the
 invoked button stays focusable but `aria-disabled` and ignores clicks, the other is
 disabled, and a delayed reply turns the invoked button into Check outcome. A
 `role="status"` notice under the header shows the request, then its counts with
@@ -756,9 +756,11 @@ Pause is icon-only neutral Regular Pause; authoritative Paused becomes accented
 Filled Play Resume. Accessible action/tooltip follows state; waiting/pausing disables
 repeat but keeps Cancel. Pausing remains Pausing until actual Paused settlement.
 Pause, Resume and Cancel availability follows the current session snapshot's
-`can_pause`, `can_resume` and `can_stop`; the page never infers it from
-`control_state`, which still reads paused while a resumed run waits to start
-and is not refreshed by Gap recovery ([BRIDGE](BRIDGE.md#authoritative-task-snapshots)). A
+`can_pause`, `can_resume` and `can_stop`; wording follows its
+`lifecycle_state`, never the capabilities
+([BRIDGE](BRIDGE.md#authoritative-task-snapshots)). Paused before the session
+first ran (`session_progress` `"none"`) reads held; interrupted keeps the paused
+wording. A
 held session offers Resume and reads paused before it started; a held scan, which
 has no page Resume, points to Resume all. In the brief window before an accepted
 Stop settles, the page may still offer Resume; the dispatcher refuses it.

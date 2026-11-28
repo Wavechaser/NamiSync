@@ -26,6 +26,20 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Task lifecycle on the wire (2026-11-29)
+
+- Delivered M2-A10. The task snapshot, now version 5, carries the session's
+  current lifecycle, waiting included, in place of its last control state;
+  version 4 snapshots are refused. After lost updates, recovery alone brings
+  it to the session record, so a run whose start was lost no longer reads
+  "Waiting to start", and a run whose pause and resume were lost no longer
+  stays "Pausing".
+- Pages word each state from that lifecycle and no longer guess it from the
+  available actions; Pause, Resume and Stop still come from what the server
+  says the task can do. Pause all is offered while a task can pause or is
+  waiting to start. A waiting or paused task with no progress figure no
+  longer animates its progress bar.
+
 #### Physical-disk scheduling (2026-11-27)
 
 - Delivered M2-A8. Tasks whose folders sit on the same spinning disk now run
