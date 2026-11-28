@@ -730,6 +730,9 @@ with a continuation; once released it drops the paused label while it waits.
 Any task waiting to start, whether new or released, reads Waiting to start
 ("Queued behind other work; it starts automatically.") with an idle progress
 bar, never Scanning or Planning, until its running state arrives.
+A task whose terminal state event arrives before its session record still reads
+in progress, with no controls and an idle bar, until the record lands: an
+outcome is shown only once it is durable.
 
 Settings has Setup defaults, Appearance and About cards. Explicit Save defaults
 patches only changed supported options; excludes Add/Remove preserve exact pattern
