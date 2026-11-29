@@ -379,6 +379,19 @@ Checkpoints:
     a shared fake DOM; any wire field; the rail notice's Paused count, and
     Resume offered before an accepted Stop settles, whose owner is the
     snapshot.
+  - **Checkpoint review** (2026-11-29): Plan's "Open Verify" guidance, stale
+    since the selector's labels, now names Integrity. Directions that name a
+    hidden or inert control are pre-existing and share one mechanism: app.js
+    keeps an outcome message after the change that hid its control. These
+    are Inventory's "Select Check outcome" after a lost control reply once the
+    lifecycle changes (and its stale "Pausing verification…" past the
+    terminal record), Plan's "Check outcome" for an independent Cancel with
+    no review recovery, Plan's status line omitting Reload view for a
+    fixed-unknown outcome, and Inventory's "…then click Refresh" with no
+    review. User decision: fix them in this row as one correction outcome in
+    `app.js` and the strings it owns, so that every printed direction names a
+    visible control that does what it says; app and review probes witness each.
+    The smaller residuals are deferred under Unowned (user decision).
 - **M2-A6b One windowed row substrate** (accepted 2026-11-28; split from
   M2-A6). Plan's rows move onto the substrate Inventory
   uses. `tree.js` becomes `data_table.js`, which owns the header row (columns,
@@ -682,6 +695,24 @@ Deferred work that fits no row yet, under
   Narrator's behavior with `aria-activedescendant` in a treegrid under
   WebView2 is unverified, so the change needs a headed screen-reader check
   first.
+- **Review chrome residuals** (deferred at M2-A6a's checkpoint review, user
+  decision, 2026-11-29). Each is older than A6a unless noted and none blocks
+  a row. Owners are the review status models unless named:
+  - Between a terminal snapshot and its record, Plan words the session as
+    ended while Inventory still says "in progress".
+  - A canceling or interrupted scan or plan keeps a "Scanning" or "Planning"
+    title.
+  - Cancel armed in Plan's Integrity view stays armed after a switch to Sync
+    and then cancels the same session. This is A6a's, and is safe; the
+    `review_status.js` arm key could include the subject.
+  - Search typed within 150 ms of a Sync/Integrity swap is lost silently: the
+    hidden page stays mounted (`panels.js`).
+  - Inventory search stays usable during a pending integrity start, whose
+    view-revision bump then refuses it (`app.js`).
+  - Plan reads "Unknown" for absent automatic verification or stored
+    evidence in Details (`plan_review.js`).
+  - The execution review headed test's `finally` window close can mask its
+    primary error (WinError 1400), intermittently.
 
 ### Ride-Alongs And Later
 
