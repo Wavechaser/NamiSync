@@ -392,6 +392,19 @@ Checkpoints:
     `app.js` and the strings it owns, so that every printed direction names a
     visible control that does what it says; app and review probes witness each.
     The smaller residuals are deferred under Unowned (user decision).
+    That fix found three more pre-existing instances, pausing the family
+    under the recurrence rule:
+    - Plan reads "Execution paused. Resume available." while a lost control
+      reply keeps Resume refused.
+    - Inventory reads "Resume when ready." after a lost Resume that never
+      took effect, with Resume disabled.
+    - A Plan lifecycle change replaces the "Select Reload view" message
+      while Reload stays shown.
+
+    User decision (2026-11-29): one more outcome fixes them at their choke
+    points. The shared lifecycle wording names Resume or Pause only while that
+    page control is usable, and app.js's execution copy follows it. Plan's
+    lifecycle message no longer replaces a Reload direction.
 - **M2-A6b One windowed row substrate** (accepted 2026-11-28; split from
   M2-A6). Plan's rows move onto the substrate Inventory
   uses. `tree.js` becomes `data_table.js`, which owns the header row (columns,
