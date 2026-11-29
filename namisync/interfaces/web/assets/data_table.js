@@ -1,10 +1,90 @@
-import { renderFilesystemText } from "./render.js";
-import { keyboardHighlightGesture } from "./row_highlight.js";
+import { createIcon } from "./icons.js";
+import { renderFilesystemText, renderText } from "./render.js";
+import { keyboardHighlightGesture, pointerHighlightGesture } from "./row_highlight.js";
+import { createTableColumns } from "./table_columns.js";
 import { createTableController } from "./table_controller.js";
 
 export const ROW_H = 28;
 
 let nextTreeId = 1;
+
+// The header row: one cell per column, given as {name, label, minimum} plus
+// either sort (the server's sort key) or control (a page element, such as a
+// select-all checkbox). One column is flexible; the last donates width. A sort
+// button states its column and direction in its own name and pressed state;
+// the server owns the sort, so onSort receives only the requested patch.
+export function createTableHeader(header, grid, columns, onSort) {
+  const document = header.ownerDocument;
+  header.classList.add("nami-file-list__header", "nami-table__header");
+  const sorts = [];
+  let sorted = {column: null, direction: null};
+  const cells = columns.map((column, index) => {
+    const cell = document.createElement("div");
+    cell.classList.add("nami-file-list__header-cell");
+    if (column.control !== undefined) cell.append(column.control);
+    else if (column.sort === undefined) renderText(cell, column.label);
+    else {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.classList.add("nami-plan-review__sort");
+      button.dataset.sortColumn = column.sort;
+      const text = document.createElement("span");
+      renderText(text, column.label);
+      const up = createIcon(document, "chevron-up", "sm");
+      const down = createIcon(document, "chevron-down", "sm");
+      up.hidden = true;
+      down.hidden = true;
+      button.append(text, up, down);
+      cell.append(button);
+      button.addEventListener("click", () => {
+        const same = sorted.column === column.sort;
+        onSort(same && sorted.direction === "descending"
+          ? {sortColumn: "path", sortDirection: "ascending"}
+          : {sortColumn: column.sort, sortDirection: same ? "descending" : "ascending"});
+      });
+      sorts.push({button, up, down, column: column.sort, label: column.label});
+    }
+    if (index < columns.length - 1) {
+      const resizer = document.createElement("div");
+      resizer.classList.add("nami-file-list__column-resizer");
+      resizer.dataset.columnIndex = String(index);
+      resizer.dataset.column = column.name;
+      resizer.setAttribute("role", "separator");
+      resizer.ariaOrientation = "vertical";
+      resizer.ariaLabel = `Resize ${column.label} column`;
+      resizer.tabIndex = 0;
+      cell.append(resizer);
+    }
+    return cell;
+  });
+  header.replaceChildren(...cells);
+  const sizing = createTableColumns(grid, cells, columns.map((column) => column.name),
+    columns.map((column) => column.minimum), columns.findIndex((column) => column.flexible === true),
+    columns.length - 1);
+
+  // An omitted sort keeps the rendered one, so disabling never clears it.
+  function render({sortColumn = sorted.column, sortDirection = sorted.direction, disabled}) {
+    sorted = {column: sortColumn, direction: sortDirection};
+    for (const {button, up, down, column, label} of sorts) {
+      const direction = sortColumn === column ? sortDirection : null;
+      up.hidden = direction !== "ascending";
+      down.hidden = direction !== "descending";
+      button.ariaPressed = String(direction !== null);
+      button.ariaLabel = direction === null ? null : `${label}, sorted ${direction}`;
+      button.disabled = disabled;
+    }
+  }
+  function refresh() {
+    sizing.freeze();
+    sizing.refresh();
+  }
+  // Releases an active column drag and the header's cells with their listeners.
+  function dispose() {
+    sizing.dispose();
+    header.replaceChildren();
+  }
+  return Object.freeze({render, refresh, dispose});
+}
 
 export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = root, topInset = 0) {
   if (!(root instanceof Element)) {
@@ -29,6 +109,11 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   const reuseRow = optionalCallback(callbacks, "reuseRow");
   const context = optionalCallback(callbacks, "context");
   const highlight = optionalCallback(callbacks, "highlight");
+  const resized = optionalCallback(callbacks, "resized");
+  const emptyText = callbacks.emptyText ?? null;
+  if (emptyText !== null && typeof emptyText !== "string") {
+    throw new TypeError("tree empty text must be a string");
+  }
   const treeId = nextTreeId;
   nextTreeId += 1;
 
@@ -41,6 +126,13 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   const topSpacer = createSpacer(document);
   const bottomSpacer = createSpacer(document);
   root.replaceChildren(topSpacer, bottomSpacer);
+  // An opted-in empty window shows the page's text inside the body.
+  let empty = null;
+  if (emptyText !== null) {
+    empty = document.createElement("p");
+    empty.classList.add("nami-shell__guidance");
+    renderText(empty, emptyText);
+  }
 
   let renderedByIndex = new Map();
   let activeElement = null;
@@ -52,7 +144,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   let disposed = false;
 
   const table = createTableController(viewport, rowHeight, topInset, {
-    requestIndex, requestCancelled, viewportChanged: reconcileVisibleActive,
+    requestIndex, requestCancelled, resized, viewportChanged: reconcileVisibleActive,
     manualScroll: (first, last) => {
       if (callbacks.interactionAllowed?.() !== false) passiveReveal = false;
       callbacks.manualScroll?.(first, last);
@@ -105,6 +197,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
           if (callbacks.interactionAllowed?.() === false) return;
           acceptRenderedIntent(entry, callbacks.highlight === undefined);
           root.focus({preventScroll: true});
+          if (callbacks.highlight !== undefined) highlight(pointerHighlightGesture(event), row.node_id);
           activate(row.node_id, event);
         });
         element.addEventListener("contextmenu", (event) => {
@@ -125,6 +218,9 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
       );
       topSpacer.style.blockSize = `${leadingRows * rowHeight}px`;
       bottomSpacer.style.blockSize = `${trailingRows * rowHeight}px`;
+      if (empty !== null && total === 0) {
+        root.insertBefore(empty, bottomSpacer.parentElement === root ? bottomSpacer : null);
+      } else empty?.remove();
       const retainedElements = new Set(entries.map((entry) => entry.element));
       for (const entry of renderedByIndex.values()) {
         if (!retainedElements.has(entry.element)) entry.element.remove();

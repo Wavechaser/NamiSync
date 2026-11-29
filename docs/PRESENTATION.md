@@ -275,7 +275,9 @@ Follow remains responsible for revealing current work after load. Task, pane,
 session and reload generations retire late restoration reads.
 
 `table_controller.js` owns the common viewport geometry, coverage, request
-generations, settlement and programmatic reveal. The Plan panel and Inventory's
+generations, settlement and programmatic reveal. Its one resize observation
+also refits the shared data table header that Inventory uses today; Plan keeps
+its own observer until M2-A6b moves its rows. The Plan panel and Inventory's
 tree adapter keep row rendering and focus policy: Plan uses roving grid rows;
 Inventory uses an active descendant and its own Refresh target. Neither panel
 keeps a second copy of the controller's pending-window or travel state.

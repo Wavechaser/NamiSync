@@ -134,16 +134,18 @@ const assetRoot = process.argv[2];
 const renderUrl = moduleUrl(await readFile(join(assetRoot, "render.js"), "utf8"));
 const highlightUrl = moduleUrl(await readFile(join(assetRoot, "row_highlight.js"), "utf8"));
 const tableControllerUrl = moduleUrl(await readFile(join(assetRoot, "table_controller.js"), "utf8"));
-const treeUrl = moduleUrl((await readFile(join(assetRoot, "data_table.js"), "utf8")).replace("./render.js", renderUrl).replace("./row_highlight.js", highlightUrl).replace("./table_controller.js", tableControllerUrl));
+const tableColumnsUrl = moduleUrl(await readFile(join(assetRoot, "table_columns.js"), "utf8"));
+const iconsUrl = moduleUrl(await readFile(join(assetRoot, "icons.js"), "utf8"));
+const treeUrl = moduleUrl((await readFile(join(assetRoot, "data_table.js"), "utf8")).replace("./render.js", renderUrl)
+  .replace("./row_highlight.js", highlightUrl).replace("./table_controller.js", tableControllerUrl)
+  .replace("./table_columns.js", tableColumnsUrl).replace("./icons.js", iconsUrl));
 const fileRowUrl = moduleUrl((await readFile(join(assetRoot, "file_row.js"), "utf8")).replace("./render.js", renderUrl));
 const integrityUrl = moduleUrl((await readFile(join(assetRoot, "integrity.js"), "utf8"))
-  .replace("./file_row.js", fileRowUrl).replace("./render.js", renderUrl));
-const iconsUrl = moduleUrl(await readFile(join(assetRoot, "icons.js"), "utf8"));
+  .replace("./file_row.js", fileRowUrl).replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const filterUrl = moduleUrl((await readFile(join(assetRoot, "filter_menu.js"), "utf8"))
   .replace("./render.js", renderUrl).replace("./icons.js", iconsUrl));
 const rowMenuUrl = moduleUrl((await readFile(join(assetRoot, "row_menu.js"), "utf8"))
   .replace("./render.js", renderUrl));
-const tableColumnsUrl = moduleUrl(await readFile(join(assetRoot, "table_columns.js"), "utf8"));
 const inventoryTaskStatusUrl = moduleUrl((await readFile(join(assetRoot, "task_status.js"), "utf8")).replace("./render.js", renderUrl));
 const viewSelectorUrl = moduleUrl((await readFile(join(assetRoot, "view_selector.js"), "utf8")).replace("./render.js", renderUrl));
 const reviewDetailsUrl = moduleUrl((await readFile(join(assetRoot, "review_details.js"), "utf8")).replace("./render.js", renderUrl));
@@ -160,9 +162,7 @@ const reviewSurfaceUrl = moduleUrl((await readFile(join(assetRoot, "review_surfa
   .replace("./render.js", renderUrl));
 const source =(await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
   .replace("./review_surface.js", reviewSurfaceUrl)
-  .replace("./row_highlight.js", highlightUrl)
   .replace("./task_status.js", inventoryTaskStatusUrl)
-  .replace("./table_columns.js", tableColumnsUrl)
   .replace("./integrity.js", integrityUrl)
   .replace("./render.js", renderUrl).replace("./data_table.js", treeUrl).replace("./icons.js", iconsUrl);
 const { createInventoryReviewPanel: createPanel } = await import(moduleUrl(source));
@@ -729,10 +729,42 @@ for (const column of ["filename", "size", "mtime"]) {
   ]) {
     review.summary = {...review.summary, sort_column: currentColumn, sort_direction: currentDirection};
     pane.render(task);
-    action(`inventory-sort-${column}`).click();
+    const sortButton = find((value) => value.dataset.sortColumn === column);
+    const direction = currentColumn === column ? currentDirection : null;
+    assert.equal(sortButton.ariaPressed, String(direction !== null), "a sort button's pressed state names its column");
+    assert.equal(sortButton.ariaLabel, direction === null ? null : `${sortButton.children[0].textContent}, sorted ${direction}`);
+    assert.equal(sortButton.parentElement.ariaSort, undefined, "the header carries no table sort attribute");
+    const sortsBefore = viewChanges.length;
+    sortButton.click();
+    assert.equal(viewChanges.length, sortsBefore + 1, "one click requests one sort");
     assert.deepEqual(viewChanges.at(-1)[1], {sortColumn: expectedColumn, sortDirection: expectedDirection});
   }
 }
+// A page reused after dispose rebuilds its header without accumulating cells,
+// listeners or observers, and a column drag in progress is released.
+const headerRow = find((value) => value.classList.contains("nami-inventory-review__columns"));
+const headerListeners = () => walk(headerRow).reduce((count, value) =>
+  count + [...value.listeners.values()].reduce((sum, items) => sum + items.length, 0), 0);
+const liveObservers = () => observers.filter((value) => !value.disconnected).length;
+const reuseShape = () => [headerRow.children.length, headerListeners(), liveObservers()];
+const reuseExpected = reuseShape();
+assert.deepEqual(reuseExpected.slice(0, 1), [7]);
+assert.equal(reuseExpected[2], 1, "the table controller's observer is the only one");
+for (let round = 0; round < 3; round += 1) {
+  const resizer = walk(headerRow).find((value) => value.getAttribute("role") === "separator");
+  resizer.dispatch("pointerdown", {clientX: 100});
+  assert.equal(viewListeners.get("pointermove").length, 1);
+  pane.dispose();
+  assert.deepEqual([headerRow.children.length, liveObservers()], [0, 0], "dispose releases the header and observer");
+  assert.equal(viewListeners.get("pointermove").length, 0, "dispose releases a column drag");
+  pane.render(task);
+  assert.deepEqual(reuseShape(), reuseExpected);
+  const sortsBefore = viewChanges.length;
+  find((value) => value.dataset.sortColumn === "size").click();
+  assert.equal(viewChanges.length, sortsBefore + 1, "a rebuilt sort button fires once per click");
+}
+assert.equal(headerRow.children[0].children[0], action("inventory-select-location"),
+  "the page's select-all control returns to its header slot");
 review.summary = fixture.views.default.summary;
 review.detail = { row: real, state: "current", response: fixture.detail };
 pane.render(task);
@@ -2454,6 +2486,21 @@ recallReview.window = { ...recallReview.window, rows: recallReview.window.rows.m
 recallPane.render(recallTask);
 assert.equal(walk(recallPane.element).filter((item) => item.classList.contains("nami-file-row__availability")).length, 0);
 recallPane.dispose();
+
+// The table controller's one resize observation refits Inventory's columns.
+const refitPane = createInventoryReviewPanel({ onViewChange() {}, onDetail() {}, onWindow() {} });
+const refitTask = { taskId: "refit", requestId: recallReview.summary.request_id, taskKind: "inventory",
+  inventoryReview: { ...recallReview }, sessionState: "completed", sessionReleased: true };
+refitPane.render(refitTask);
+const refitCells = walk(refitPane.element).find((value) => value.classList.contains("nami-inventory-review__columns")).children;
+const refitResizer = walk(refitCells[2]).find((value) => value.getAttribute("role") === "separator");
+assert.equal(refitResizer.ariaValueNow, "160");
+refitCells[2].getBoundingClientRect = () => ({ left: 16, right: 216, height: 32, top: 200, bottom: 232, width: 200 });
+const refitObserver = observers.filter((value) => !value.disconnected).at(-1);
+refitObserver.callback([]);
+assert.equal(refitResizer.ariaValueNow, "200", "a list resize refits the header's resizers");
+while (frames.length) frames.shift()();
+refitPane.dispose();
 
 // Compatible ordinary-integrity windows retain only their shared row DOM.
 for (const mode of ["baseline", "verify", "rebaseline"]) {

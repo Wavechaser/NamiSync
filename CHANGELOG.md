@@ -68,6 +68,11 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   pending, accepted or lost control reply no longer reads "Resume when ready"
   or "Resume available", and a lifecycle change on Plan keeps the direction to
   Reload view.
+- M2-A6b: Inventory's column header and its "No items match this view." text
+  now come from the shared data table, and that text sits inside the table
+  body as on Plan. Each Inventory sort button states its column and direction
+  in its own name and pressed state, such as "Size, sorted descending", in
+  place of the header cell's sort attribute.
 
 #### Task lifecycle on the wire (2026-11-29)
 

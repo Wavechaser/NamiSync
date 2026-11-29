@@ -1,9 +1,7 @@
-import { createTableColumns } from "./table_columns.js";
 import { taskControls, taskStatusDigest } from "./task_status.js";
 import { createIcon } from "./icons.js";
-import { createTree } from "./data_table.js";
-import { pointerHighlightGesture } from "./row_highlight.js";
-import { createIntegrityCell } from "./integrity.js";
+import { createTableHeader, createTree } from "./data_table.js";
+import { createAvailabilityGlyph, createIntegrityCell } from "./integrity.js";
 import {
   cellText, controlRequest, createReviewSurface, detailText, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
   loadingFacts, NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
@@ -77,62 +75,32 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
 
   const list = element("div", "nami-file-list nami-table-scroll nami-table-scroll--single nami-inventory-review__list");
   const grid = element("div", "nami-file-list__grid nami-table-layout nami-inventory-review__grid");
-  const columnHeader = element("div", "nami-file-list__header nami-table__header nami-inventory-review__columns");
-  const columnNames = ["selection", "name", "primary", "secondary", "size", "modified", "notes"];
-  const sortHeaders = new Map();
-  let headerSelection = null;
-  for (const [index, [text, column]] of [
-    ["Selection", null], ["Filename", "filename"], ["Presence", null], ["Checksum", null],
-    ["Size", "size"], ["Modified", "mtime"], ["Notes", null],
-  ].entries()) {
-    const cell = element("div", "nami-file-list__header-cell");
-    if (index === 0) {
-      cell.ariaLabel = text;
-      const checkbox = element("input", "nami-checkbox");
-      checkbox.type = "checkbox";
-      checkbox.checked = false;
-      checkbox.indeterminate = false;
-      checkbox.dataset.action = "inventory-select-location";
-      checkbox.ariaLabel = "Select all matching files in this location, including collapsed and off-window files";
-      for (const eventName of ["pointerdown", "click", "change"]) {
-        checkbox.addEventListener(eventName, (event) => event.stopPropagation());
-      }
-      checkbox.addEventListener("change", () => {
-        if (current !== null && !checkbox.disabled) callbacks.onSelect?.(current, null, checkbox.checked);
-      });
-      headerSelection = checkbox;
-      cell.append(checkbox);
-    } else if (column === null) renderText(cell, text);
-    else {
-      const sortButton = button("", `inventory-sort-${column}`);
-      sortButton.className = "nami-plan-review__sort";
-      sortButton.dataset.sortColumn = column;
-      const up = createIcon(document, "chevron-up", "sm");
-      const down = createIcon(document, "chevron-down", "sm");
-      up.hidden = true;
-      down.hidden = true;
-      sortButton.append(element("span", "", text), up, down);
-      cell.append(sortButton);
-      sortHeaders.set(column, { cell, sortButton, up, down });
-    }
-    if (index < columnNames.length - 1) {
-      const resizer = element("div", "nami-file-list__column-resizer");
-      resizer.dataset.columnIndex = String(index);
-      resizer.dataset.column = columnNames[index];
-      resizer.setAttribute("role", "separator");
-      resizer.ariaOrientation = "vertical";
-      resizer.ariaLabel = `Resize ${text} column`;
-      resizer.tabIndex = 0;
-      cell.append(resizer);
-    }
-    columnHeader.append(cell);
+  const columnHeader = element("div", "nami-inventory-review__columns");
+  const headerSelection = element("input", "nami-checkbox");
+  headerSelection.type = "checkbox";
+  headerSelection.checked = false;
+  headerSelection.indeterminate = false;
+  headerSelection.dataset.action = "inventory-select-location";
+  headerSelection.ariaLabel = "Select all matching files in this location, including collapsed and off-window files";
+  for (const eventName of ["pointerdown", "click", "change"]) {
+    headerSelection.addEventListener(eventName, (event) => event.stopPropagation());
   }
+  headerSelection.addEventListener("change", () => {
+    if (current !== null && !headerSelection.disabled) callbacks.onSelect?.(current, null, headerSelection.checked);
+  });
+  const headerColumns = [
+    { name: "selection", label: "Selection", minimum: 2, control: headerSelection },
+    { name: "name", label: "Filename", minimum: 12, sort: "filename", flexible: true },
+    { name: "primary", label: "Presence", minimum: 8 },
+    { name: "secondary", label: "Checksum", minimum: 7 },
+    { name: "size", label: "Size", minimum: 5, sort: "size" },
+    { name: "modified", label: "Modified", minimum: 7, sort: "mtime" },
+    { name: "notes", label: "Notes", minimum: 14 },
+  ];
   const rows = element("div", "nami-table__body nami-inventory-review__rows");
   rows.ariaLabel = "Inventory items";
   grid.append(columnHeader, rows);
   list.append(grid);
-  const columns = createTableColumns(grid, [...columnHeader.children], columnNames, [2, 12, 8, 7, 5, 7, 14], 1, 6);
-  const empty = element("p", "nami-shell__guidance", NO_MATCH_MESSAGE);
 
   const detailActions = element("div", "nami-inventory-review__actions");
   const acknowledge = button("Acknowledge", "inventory-acknowledge");
@@ -171,7 +139,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       onNavigateCurrent: (follow) => callbacks.onNavigateCurrent?.(current, follow),
     },
     contentClass: "nami-inventory-review__content", tableClass: "nami-inventory-review__table",
-    table: [list, empty],
+    table: [list],
     details: { paneClass: "nami-inventory-review__diagnostics", itemClass: "nami-inventory-review__detail",
       statusClass: "nami-integrity-row__presence",
       task: [globalScanFacts, globalFacts], item: [detailActions, scopeHint] },
@@ -207,6 +175,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   }, true);
   let current = null;
   let task = null;
+  let header = null;
   let tree = null;
   let committedWindow = null;
   let committedReview = null;
@@ -270,19 +239,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       checkbox.disabled = !row.selectable || selectionBlocked();
     }
   }
-  for (const [column, { sortButton }] of sortHeaders) {
-    sortButton.addEventListener("click", () => {
-      if (current === null || blocked()) return;
-      const same = current.summary.sort_column === column;
-      callbacks.onViewChange(current, same && current.summary.sort_direction === "descending"
-        ? { sortColumn: "path", sortDirection: "ascending" }
-        : { sortColumn: column, sortDirection: same ? "descending" : "ascending" });
+  function ensureHeader() {
+    if (header !== null) return;
+    header = createTableHeader(columnHeader, grid, headerColumns, (patch) => {
+      if (current !== null && !blocked()) callbacks.onViewChange(current, patch);
     });
   }
-  const resizeObserver = new window.ResizeObserver(() => {
-    if (current !== null) { columns.freeze(); columns.refresh(); }
-  });
-  resizeObserver.observe(list);
   refresh.addEventListener("click", () => {
     if (task !== null && current !== null && !blocked()) callbacks.onRefresh(current, null, refresh);
   });
@@ -381,14 +343,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     disclosure.append(chevron);
     rowElement.children[1].classList.add("nami-file-row__name-text");
     name.append(...Array.from(rowElement.children));
-    if (row.recall) {
-      const availability = element("span", "nami-file-row__availability");
-      availability.setAttribute("role", "img");
-      availability.ariaLabel = "Not fully available locally. Access may retrieve content through your provider.";
-      availability.title = availability.ariaLabel;
-      availability.append(createIcon(document, "cloud", "sm"));
-      name.append(availability);
-    }
+    if (row.recall) name.append(createAvailabilityGlyph(document));
     const selection = element("div", "nami-file-row__cell nami-file-row__selection");
     const checkbox = element("input", "nami-checkbox");
     checkbox.type = "checkbox";
@@ -442,6 +397,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   function ensureTree() {
     if (tree !== null) return;
     tree = createTree(rows, {
+      emptyText: NO_MATCH_MESSAGE,
+      resized: () => { if (current !== null) header.refresh(); },
       initialActive: activeNodeId === null ? null : {
         nodeId:activeNodeId, visibleIndex:current.window.anchor_visible_index,
       },
@@ -518,9 +475,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       highlight: typeof callbacks.onHighlight !== "function" ? undefined : (gesture, nodeId) => {
         if (current !== null && !blocked()) callbacks.onHighlight(current, gesture, nodeId);
       },
-      activate: (nodeId, event) => {
+      activate: (nodeId) => {
         if (current === null || blocked()) return;
-        if (event !== undefined) callbacks.onHighlight?.(current, pointerHighlightGesture(event), nodeId);
         callbacks.onDetail(current, nodeId);
       },
       requestIndex: async (index, generation, offset) => {
@@ -696,8 +652,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     selectionFocus = null;
     if (current !== null) callbacks.onInterrupt?.(current);
     surface.dispose();
-    columns.dispose();
-    resizeObserver.disconnect();
+    header?.dispose();
+    header = null;
     saveViewport();
     tree?.dispose();
     tree = null;
@@ -739,7 +695,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       activeNodeId = review.activeNodeId;
       activeRefreshTarget = review.activeRefreshTarget;
     }
-    resizeObserver.observe(list);
+    ensureHeader();
     surface.syncDetails(review !== null);
     surface.restoreDetailsFocus(focusInDetails, review !== null);
     const available = review !== null;
@@ -846,10 +802,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       ? `${detailPublication}${hasScan ? ` · ${review.summary.scan_complete ? "complete" : "incomplete"} · ${scanCounts}` : ""}` : "");
     if (!available) {
       reviewToolbar.render({ scope: value.taskId });
-      empty.hidden = true;
       rows.replaceChildren();
       list.ariaRowCount = "1";
-      for (const { sortButton } of sortHeaders.values()) sortButton.disabled = true;
+      header.render({ disabled: true });
       rowMenu.close();
       for (const control of [baselineGroup, verify, copiedVerify]) control.hidden = true;
       baselineMenu.close();
@@ -909,14 +864,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       selected: review.summary.filters, counts, matched: review.summary.matched_item_count, total,
       follow: review.follow,
     });
-    for (const [column, { cell, sortButton, up, down }] of sortHeaders) {
-      const direction = review.summary.sort_column === column ? review.summary.sort_direction : null;
-      cell.ariaSort = direction ?? "none";
-      up.hidden = direction !== "ascending";
-      down.hidden = direction !== "descending";
-      sortButton.disabled = Boolean(blocked());
-    }
-    empty.hidden = review.window.total !== 0;
+    header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,
+      disabled: Boolean(blocked()) });
     ensureTree();
     if (review.pending === "selection" && selectionFocus === null) {
       if (document.activeElement === headerSelection) selectionFocus = {nodeId:null, control:headerSelection};
@@ -973,8 +922,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         control.focus({preventScroll:true});
       }
     }
-    columns.freeze();
-    columns.refresh();
+    header.refresh();
     renderDetails();
     rowMenu.reconcile();
     baselineMenu.reconcile();

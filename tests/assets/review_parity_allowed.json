@@ -59,16 +59,6 @@
     "reason": "Plan's table has table, row and columnheader roles; Inventory's has none (A6b's data table owns the header row)."
   },
   {
-    "part": "header.select",
-    "field": "label",
-    "scenario": "*",
-    "plan": null,
-    "inventory": "Selection",
-    "kind": "drift",
-    "owner": "M2-A6b",
-    "reason": "The selection header cell is labelled only on Inventory."
-  },
-  {
     "part": "select-all",
     "field": "classes",
     "scenario": "*",
@@ -109,6 +99,66 @@
     "reason": "Plan's table has table, row and columnheader roles; Inventory's has none (A6b's data table owns the header row)."
   },
   {
+    "part": "header.filename",
+    "field": "state",
+    "scenario": ["idle","view-pending","pending","running","pausing","paused","recovery","terminal","reload","no-match","details-empty","details-ready"],
+    "plan": "aria-sort=none",
+    "inventory": "",
+    "kind": "drift",
+    "owner": "M2-A6b",
+    "reason": "Plan's header cells state sort through aria-sort; the data table's sort buttons state it in their own name and pressed state."
+  },
+  {
+    "part": "header.size",
+    "field": "state",
+    "scenario": ["idle","view-pending","pending","running","pausing","paused","recovery","terminal","reload","no-match","details-empty","details-ready"],
+    "plan": "aria-sort=none",
+    "inventory": "",
+    "kind": "drift",
+    "owner": "M2-A6b",
+    "reason": "Plan's header cells state sort through aria-sort; the data table's sort buttons state it in their own name and pressed state."
+  },
+  {
+    "part": "header.mtime",
+    "field": "state",
+    "scenario": ["idle","view-pending","pending","running","pausing","paused","recovery","terminal","reload","no-match","details-empty","details-ready"],
+    "plan": "aria-sort=none",
+    "inventory": "",
+    "kind": "drift",
+    "owner": "M2-A6b",
+    "reason": "Plan's header cells state sort through aria-sort; the data table's sort buttons state it in their own name and pressed state."
+  },
+  {
+    "part": "sort.filename",
+    "field": "state",
+    "scenario": "*",
+    "plan": "",
+    "inventory": "aria-pressed=false",
+    "kind": "drift",
+    "owner": "M2-A6b",
+    "reason": "The data table's sort buttons state their sort as pressed; Plan's header cells use aria-sort."
+  },
+  {
+    "part": "sort.size",
+    "field": "state",
+    "scenario": "*",
+    "plan": "",
+    "inventory": "aria-pressed=false",
+    "kind": "drift",
+    "owner": "M2-A6b",
+    "reason": "The data table's sort buttons state their sort as pressed; Plan's header cells use aria-sort."
+  },
+  {
+    "part": "sort.mtime",
+    "field": "state",
+    "scenario": "*",
+    "plan": "",
+    "inventory": "aria-pressed=false",
+    "kind": "drift",
+    "owner": "M2-A6b",
+    "reason": "The data table's sort buttons state their sort as pressed; Plan's header cells use aria-sort."
+  },
+  {
     "part": "table-body",
     "field": "role",
     "scenario": ["loading"],
@@ -139,16 +189,6 @@
     "reason": "Body classes differ (Plan list body and rows; Inventory tree)."
   },
   {
-    "part": "empty-state",
-    "field": "present",
-    "scenario": ["loading","idle","view-pending","pending","running","pausing","paused","recovery","terminal","reload","details-empty","details-ready"],
-    "plan": false,
-    "inventory": true,
-    "kind": "drift",
-    "owner": "M2-A6b",
-    "reason": "Plan creates the empty state on demand; Inventory keeps a hidden one."
-  },
-  {
     "part": "table-body",
     "field": "role",
     "scenario": ["idle","view-pending","pending","running","pausing","paused","recovery","terminal","reload","no-match","details-empty","details-ready"],
@@ -176,27 +216,7 @@
     "inventory": "page:checkbox:Select matching files in folder folder, including collapsed and off-window files, page, page:checkbox:Select file evidence.txt, page, page:checkbox:Select file access_denied: unreadable, page",
     "kind": "drift",
     "owner": "M2-A6b",
-    "reason": "Rows come from separate renderers, and the empty state sits inside the body only on Plan."
-  },
-  {
-    "part": "table-card",
-    "field": "children",
-    "scenario": ["no-match"],
-    "plan": "toolbar, table",
-    "inventory": "toolbar, table, empty-state",
-    "kind": "drift",
-    "owner": "M2-A6b",
-    "reason": "The empty state sits inside the body on Plan and beside the table on Inventory."
-  },
-  {
-    "part": "table-body",
-    "field": "children",
-    "scenario": ["no-match"],
-    "plan": "empty-state",
-    "inventory": "",
-    "kind": "drift",
-    "owner": "M2-A6b",
-    "reason": "Rows come from separate renderers, and the empty state sits inside the body only on Plan."
+    "reason": "Rows come from separate renderers."
   },
   {
     "part": "empty-state",

@@ -436,12 +436,13 @@ at a time, and disposes every part when the page disposes. When Details that
 held focus is hidden, by the Details button or an update, focus goes to the
 Details button, or to the status title when no review remains. A static check
 (`test_frontend_static.py`) limits page imports to the surface, the page's cell
-module and the neutral `render.js`, `icons.js` and `task_status.js`. In page
-source it forbids roles, keydown listeners, `ResizeObserver` and classes owned
-by the shared parts, including the row and filter menus; it catches every
-access path, `\u`/`\x` escapes and same-quote string concatenation, not
-deliberate obfuscation. Its finite table/row exemptions belong to M2-A6b, and
-the check fails when an exempt site disappears. The review parity probe
+module, the neutral `render.js`, `icons.js` and `task_status.js`, and the
+shared data table (`data_table.js`). In page source it forbids roles, keydown
+listeners, `ResizeObserver` and classes owned by the shared parts, including
+the row and filter menus; it catches every access path, `\u`/`\x` escapes and
+same-quote string concatenation, not deliberate obfuscation. Its finite
+table/row exemptions belong to M2-A6b, and the check fails when an exempt site
+disappears. The review parity probe
 (`tests/assets/review_parity_probe.mjs` with `review_parity_allowed.json`)
 renders both pages in paired states and compares each shared part's role,
 label, classes, text, hidden and disabled state and child order; every
@@ -559,6 +560,11 @@ never infers it from displayed paths, adjacency or retained rows. Render only
 server-returned windows (at most 256 rows plus spacers), with exact row-height
 geometry, full layout-safe accessible labels and stale-owner refusal before payload
 adoption. Dispose controllers before removing roots so listeners/queued work retire.
+Inventory's header row and empty text come from the shared data table
+(`data_table.js`); disposing it releases the header cells and any column drag,
+and a reused page rebuilds the header on its next render. Column widths refit
+through the table controller's one `ResizeObserver`, and the empty text sits
+inside the body between its spacers.
 
 Tree root is one Tab stop using aria-activedescendant. Server position/parent/
 child metadata supports arrow/Home/End/Enter navigation across windows. Expansion
@@ -578,6 +584,10 @@ return can retry the same offset. No implicit minimum page width.
 
 Headers Name/Size/Modified cycle ascending, descending, canonical; switching header
 starts ascending. Buttons fill padded header cells with active chevron right.
+On Inventory each sort button states its column and direction in its own
+accessible name and pressed state ("Size, sorted descending"), and the header
+has no table roles or `aria-sort`; Plan's header keeps `aria-sort` on its
+column headers until it moves onto the data table.
 Raw numeric size/mtime keys and complete siblings are server-owned; ties/unavailable
 handling, revisions and index/anchor rebuilding stay in PRESENTATION. Sorting never
 changes hierarchy, IDs, selection, collapse, execution scope/order or durable settings.

@@ -337,7 +337,6 @@ body {
 }
 
 .nami-inventory-review__table {
-  grid-template-rows: auto minmax(0, 1fr) auto;
   min-block-size: 0;
   min-inline-size: 0;
 }

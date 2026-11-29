@@ -316,7 +316,9 @@ Checkpoints:
   moves its `aria-selected` from table rows to tree items. Zebra,
   hover and grid tracks are defined once.
   - **Owners and population:** `tree.js` (renamed), `table_controller.js`
-    (unchanged), `plan_review.js`, `inventory_review.js`, the review CSS.
+    (its one resize observer also notifies the table, so the header refits
+    without a second observer), `plan_review.js`, `inventory_review.js`,
+    the review CSS.
     Tests: `tree_probe`, both review probes, the review parity probe and its
     allowlist, `execution_review_probe`,
     `test_plan_review_scale.py`, `test_execution_ui_scale.py`,

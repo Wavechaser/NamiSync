@@ -1,4 +1,5 @@
 import { renderFileProgress } from "./file_row.js";
+import { createIcon } from "./icons.js";
 import { renderText } from "./render.js";
 
 function createCell(ownerDocument, className, column, text) {
@@ -34,4 +35,15 @@ export function createIntegrityCell(
   renderText(label, text);
   cell.append(label);
   return cell;
+}
+
+// Marks an item whose content may be fetched from a cloud provider on access.
+export function createAvailabilityGlyph(ownerDocument) {
+  const glyph = ownerDocument.createElement("span");
+  glyph.className = "nami-file-row__availability";
+  glyph.setAttribute("role", "img");
+  glyph.ariaLabel = "Not fully available locally. Access may retrieve content through your provider.";
+  glyph.title = glyph.ariaLabel;
+  glyph.append(createIcon(ownerDocument, "cloud", "sm"));
+  return glyph;
 }

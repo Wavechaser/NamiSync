@@ -321,11 +321,11 @@ def test_modules_use_only_local_explicit_js_imports(
         "execution_confirmation.js": ["./render.js"],
         "file_row.js": ["./render.js"],
         "icons.js": [],
-        "integrity.js": ["./file_row.js", "./render.js"],
+        "integrity.js": ["./file_row.js", "./icons.js", "./render.js"],
         "panels.js": ["./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
-        "inventory_review.js": ["./table_columns.js", "./task_status.js", "./icons.js", "./data_table.js", "./row_highlight.js", "./integrity.js", "./review_surface.js", "./render.js"],
+        "inventory_review.js": ["./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./render.js"],
         "plan.js": ["./file_row.js", "./render.js", "./review_details.js"],
         "table_columns.js": [],
         "table_controller.js": [],
@@ -337,7 +337,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "setup.js": ["./icons.js", "./render.js"],
         "settings.js": ["./bridge.js", "./render.js"],
         "theme.js": ["./bridge.js", "./render.js"],
-        "data_table.js": ["./render.js", "./row_highlight.js", "./table_controller.js"],
+        "data_table.js": ["./icons.js", "./render.js", "./row_highlight.js", "./table_columns.js", "./table_controller.js"],
         "row_highlight.js": [],
         "view_selector.js": ["./render.js"],
         "review_details.js": ["./render.js"],
@@ -363,6 +363,7 @@ _PAGE_NEUTRAL_IMPORTS = {
     "./render.js": "inert text rendering and value formatting; builds no chrome",
     "./icons.js": "icon element factory for page-supplied buttons",
     "./task_status.js": "read-only projections of task state into wording, progress and controls",
+    "./data_table.js": "the shared data table, which owns its header row, body window, column sizing and row travel",
 }
 _A6B_TABLE = "M2-A6b's data table owns the table header, body, columns and row travel"
 _A6B_INTERRUPT = ("a listener duplicated on both pages that M2-A6b's keyboard substrate, which owns keyboard"
@@ -381,14 +382,8 @@ _PAGE_CHROME_EXEMPTIONS = (
     ("plan_review.js", "keydown", 'for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {', 1, "M2-A6b", f"Outside-input navigation interrupt, {_A6B_INTERRUPT}."),
     ("plan_review.js", "keydown", 'element.addEventListener("keydown", (event) => {', 2, "M2-A6b", f"Root arrow-travel interrupt, {_A6B_INTERRUPT}; and the row's ContextMenu/Shift+F10 keys; {_A6B_TABLE}."),
     ("plan_review.js", "ResizeObserver", "const resizeObserver = new window.ResizeObserver(() => {", 1, "M2-A6b", f"Refits columns when the list resizes; {_A6B_TABLE}."),
-    ("inventory_review.js", "import", "./data_table.js", 1, "M2-A6b", f"Inventory's tree window; {_A6B_TABLE}."),
-    ("inventory_review.js", "import", "./row_highlight.js", 1, "M2-A6b", f"Row highlight gestures; {_A6B_TABLE}."),
-    ("inventory_review.js", "import", "./table_columns.js", 1, "M2-A6b", f"Column sizing; {_A6B_TABLE}."),
-    ("inventory_review.js", "role", 'resizer.setAttribute("role", "separator");', 1, "M2-A6b", f"Column resizer role; {_A6B_TABLE}."),
-    ("inventory_review.js", "role", 'availability.setAttribute("role", "img");', 1, "M2-A6b", f"Row cloud-availability glyph; {_A6B_TABLE}."),
     ("inventory_review.js", "keydown", 'for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {', 1, "M2-A6b", f"Outside-input navigation interrupt, {_A6B_INTERRUPT}."),
     ("inventory_review.js", "keydown", 'pane.addEventListener("keydown", (event) => {', 1, "M2-A6b", f"Root arrow-travel interrupt, {_A6B_INTERRUPT}."),
-    ("inventory_review.js", "ResizeObserver", "const resizeObserver = new window.ResizeObserver(() => {", 1, "M2-A6b", f"Refits columns when the list resizes; {_A6B_TABLE}."),
 )
 _PAGE_FORBIDDEN = {
     "role": re.compile(r"[\"'`]role[\"'`]|\.role\s*=|\brole\s*:|[{,]\s*role\s*[,}]"),
@@ -1013,10 +1008,15 @@ def test_br_g_32_production_inert_text_helper_owns_text_writes(
     assert "`⟦U+${character.codePointAt(0)" in renderer
     assert "renderText(element, visibleText);" in renderer
     assert (
-        'import { renderFilesystemText } from "./render.js";' in tree
+        'import { renderFilesystemText, renderText } from "./render.js";' in tree
     )
     assert "renderFilesystemText(label, row.display);" in tree
-    assert "renderText(" not in tree
+    # Page-supplied header labels and empty text are plain text; rows are not.
+    assert re.findall(r"renderText\([^)]*\)", tree) == [
+        "renderText(cell, column.label)",
+        "renderText(text, column.label)",
+        "renderText(empty, emptyText)",
+    ]
     assert len(re.findall(r"\bdisplay\b", tree)) == 3
     assert [
         line.strip() for line in tree.splitlines() if "row.display" in line
@@ -1065,7 +1065,8 @@ def test_plan_row_renderer_is_active_and_consumes_only_projected_views(
         "updatePlanRowExecution",
     ]
     assert re.findall(r"export function ([A-Za-z0-9_]+)\(", integrity) == [
-        "createIntegrityCell"
+        "createIntegrityCell",
+        "createAvailabilityGlyph",
     ]
     assert re.findall(r"export function ([A-Za-z0-9_]+)\(", file_row) == [
         "renderFileRow",

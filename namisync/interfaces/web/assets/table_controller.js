@@ -222,6 +222,7 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   const resizeObserver = new document.defaultView.ResizeObserver(() => {
     height();
     schedule();
+    callbacks.resized?.();
   });
   resizeObserver.observe(viewport);
   function dispose() {

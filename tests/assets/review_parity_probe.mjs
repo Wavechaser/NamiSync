@@ -79,7 +79,7 @@ const PARTS = [
     part(`sort.${column}`, `[data-sort-column=${column}]`),
   ]),
   part("table-body", ".nami-table__body", undefined, ["empty-state"]),
-  part("empty-state", ".nami-plan-review__empty", ".nami-inventory-review__table > p.nami-shell__guidance"),
+  part("empty-state", ".nami-plan-review__empty", ".nami-inventory-review__rows > p.nami-shell__guidance"),
   part("go-to-current", ".nami-plan-review__floating-controls", undefined, ["go-current", "enable-follow"]),
   part("go-current", "[data-action=go-current-operation]", "[data-action=go-current-item]"),
   part("enable-follow", "[data-action=enable-operation-follow]", "[data-action=enable-item-follow]"),

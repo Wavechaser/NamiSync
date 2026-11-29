@@ -141,6 +141,20 @@ class TestElement {
     this.dispatch("focus");
   }
 
+  // Class selectors only, as column sizing uses them.
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (child.classList.contains(selector.slice(1))) return child;
+      const found = child.querySelector(selector);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+
+  getBoundingClientRect() {
+    return {width: 100};
+  }
+
   get textContent() {
     return this.value;
   }
@@ -242,11 +256,14 @@ const renderSpecifier = '"./render.js"';
 assert.equal(treeSource.split(renderSpecifier).length - 1, 1);
 const highlightUrl = dataModuleUrl(await readFile(new URL("row_highlight.js", `file:///${treePath.replaceAll("\\", "/")}`), "utf8"));
 const tableControllerUrl = dataModuleUrl(await readFile(new URL("table_controller.js", `file:///${treePath.replaceAll("\\", "/")}`), "utf8"));
+const tableColumnsUrl = dataModuleUrl(await readFile(new URL("table_columns.js", `file:///${treePath.replaceAll("\\", "/")}`), "utf8"));
+const iconsUrl = dataModuleUrl(await readFile(new URL("icons.js", `file:///${treePath.replaceAll("\\", "/")}`), "utf8"));
 const linkedTreeSource = treeSource.replace(
   renderSpecifier,
   JSON.stringify(renderUrl),
-).replace("./row_highlight.js", highlightUrl).replace("./table_controller.js", tableControllerUrl);
-const {ROW_H, createTree} = await import(dataModuleUrl(linkedTreeSource));
+).replace("./row_highlight.js", highlightUrl).replace("./table_controller.js", tableControllerUrl)
+  .replace("./table_columns.js", tableColumnsUrl).replace("./icons.js", iconsUrl);
+const {ROW_H, createTableHeader, createTree} = await import(dataModuleUrl(linkedTreeSource));
 
 assert.equal(ROW_H, 28);
 for (const height of [0, -1, 24.5, null]) {
@@ -1749,6 +1766,148 @@ assert.equal(contexts[0][0], clippedRow.dataset.nodeId);
 contextRoot.dispatch("keydown", {key: "F10", shiftKey: true, preventDefault() {}});
 assert.equal(contexts[1][0], clippedRow.dataset.nodeId, "keyboard context uses the same active row");
 contextTree.dispose();
+
+// An opted-in empty window shows the page's text inside the body, between the
+// spacers, and leaves it once rows return; trees without the option show none.
+assert.throws(() => createTree(new TestDocument().createElement("div"), {emptyText: 1}), /tree empty text/);
+const emptyRoot = new TestDocument().createElement("div");
+emptyRoot.clientHeight = 2 * ROW_H;
+const emptyTree = createTree(emptyRoot, {emptyText: "No items match this view."});
+assert.equal(emptyRoot.children.length, 2, "the empty text waits for an empty window");
+emptyTree.commitWindow(emptyTree.beginWindowRequest(), fixtureViews.empty);
+assert.equal(emptyRoot.children.length, 3);
+const emptyText = emptyRoot.children[1];
+assert.deepEqual([emptyText.tagName, emptyText.textContent, emptyText.getAttribute("role")],
+  ["P", "No items match this view.", null]);
+assert.ok(emptyText.classList.contains("nami-shell__guidance"));
+assertSpacer(emptyRoot.children[0]);
+assertSpacer(emptyRoot.children[2]);
+emptyTree.commitWindow(emptyTree.beginWindowRequest(), fixtureViews.empty);
+assert.equal(emptyRoot.children.filter((child) => child === emptyText).length, 1, "repeated empty windows keep one text");
+emptyTree.commitWindow(emptyTree.beginWindowRequest(), fixtureViews.head);
+assert.equal(emptyText.parentElement, null, "rows replace the empty text");
+assert.equal(treeItems(emptyRoot).length, fixtureViews.head.rows.length);
+emptyTree.commitWindow(emptyTree.beginWindowRequest(), fixtureViews.empty);
+assert.equal(emptyRoot.children[1], emptyText);
+emptyTree.dispose();
+
+// Row clicks report the pointer highlight gesture before activation, and the
+// controller's only observer reports resizes to its page.
+const gestureDocument = new TestDocument();
+const gestureRoot = gestureDocument.createElement("div");
+gestureRoot.clientHeight = 4 * ROW_H;
+const gestureCalls = [];
+let resizes = 0;
+const gestureTree = createTree(gestureRoot, {
+  highlight: (gesture, nodeId) => gestureCalls.push(["highlight", gesture, nodeId]),
+  activate: (nodeId) => gestureCalls.push(["activate", nodeId]),
+  resized: () => { resizes += 1; },
+});
+gestureTree.commitWindow(gestureTree.beginWindowRequest(), fixtureViews.head);
+const gestureRow = treeItems(gestureRoot)[1];
+gestureRow.dispatch("click", {shiftKey: true});
+gestureRow.dispatch("click", {ctrlKey: true});
+assert.deepEqual(gestureCalls, [
+  ["highlight", "extend", gestureRow.dataset.nodeId], ["activate", gestureRow.dataset.nodeId],
+  ["highlight", "toggle", gestureRow.dataset.nodeId], ["activate", gestureRow.dataset.nodeId],
+]);
+assert.equal(gestureDocument.defaultView.resizeObservers.length, 1);
+gestureDocument.defaultView.triggerResize(gestureRoot);
+assert.equal(resizes, 1);
+gestureTree.dispose();
+gestureDocument.defaultView.triggerResize(gestureRoot);
+assert.equal(resizes, 1, "a disposed tree reports no resize");
+
+// The header: cells, sort buttons that name their column and direction, a
+// page control slot, resizers, and a rebuild after dispose that leaks nothing.
+const viewListeners = new Map();
+globalThis.window = {
+  addEventListener: (name, listener) => viewListeners.set(name, [...(viewListeners.get(name) ?? []), listener]),
+  removeEventListener: (name, listener) => viewListeners.set(name,
+    (viewListeners.get(name) ?? []).filter((candidate) => candidate !== listener)),
+};
+globalThis.document = {documentElement: null};
+globalThis.getComputedStyle = () => ({fontSize: "16px"});
+const headerDocument = new TestDocument();
+const headerGrid = headerDocument.createElement("div");
+const headerRow = headerDocument.createElement("div");
+headerGrid.append(headerRow);
+const headerControl = headerDocument.createElement("input");
+const headerColumns = [
+  {name: "selection", label: "Selection", minimum: 2, control: headerControl},
+  // Minima stay below the fake's 100 px cells so resizes are not clamped.
+  {name: "name", label: "Filename", minimum: 2, sort: "filename", flexible: true},
+  {name: "primary", label: "Presence", minimum: 8},
+  {name: "size", label: "Size", minimum: 5, sort: "size"},
+];
+const sortPatches = [];
+const walkTree = (element) => [element, ...element.children.flatMap(walkTree)];
+const listenerCount = () => walkTree(headerRow).reduce((count, element) =>
+  count + [...element.listeners.values()].reduce((sum, listeners) => sum + listeners.length, 0), 0)
+  + [...viewListeners.values()].reduce((sum, listeners) => sum + listeners.length, 0);
+let header = null;
+const sortButton = (column) => walkTree(headerRow).find((element) => element.dataset.sortColumn === column);
+let headerShape = null;
+for (let round = 0; round < 4; round += 1) {
+  header = createTableHeader(headerRow, headerGrid, headerColumns, (patch) => sortPatches.push(patch));
+  const shape = [headerRow.children.length, listenerCount(), headerDocument.defaultView.resizeObservers.length];
+  headerShape ??= shape;
+  assert.deepEqual(shape, headerShape, "a rebuilt header has the same cells and listeners and no observer");
+  assert.deepEqual(headerShape, [4, 8, 0], "two sort clicks and three resizers' pointer and key listeners");
+  assert.ok(headerRow.classList.contains("nami-file-list__header"));
+  assert.ok(headerRow.classList.contains("nami-table__header"));
+  assert.equal(headerRow.getAttribute("role"), null, "the header carries no table roles");
+  for (const cell of headerRow.children) {
+    assert.ok(cell.classList.contains("nami-file-list__header-cell"));
+    assert.deepEqual([cell.getAttribute("role"), cell.ariaSort, cell.ariaLabel], [null, undefined, undefined]);
+  }
+  assert.equal(headerRow.children[0].children[0], headerControl, "the page control fills its slot");
+  assert.equal(headerRow.children[2].textContent, "Presence");
+  const resizers = walkTree(headerRow).filter((element) => element.getAttribute("role") === "separator");
+  assert.deepEqual(resizers.map((element) => [element.dataset.column, element.ariaLabel, element.tabIndex]), [
+    ["selection", "Resize Selection column", 0], ["name", "Resize Filename column", 0],
+    ["primary", "Resize Presence column", 0],
+  ], "every column but the last has a resizer");
+  header.render({sortColumn: "size", sortDirection: "descending", disabled: false});
+  const size = sortButton("size");
+  const name = sortButton("filename");
+  assert.deepEqual([size.ariaPressed, size.ariaLabel, size.children[1].hidden, size.children[2].hidden],
+    ["true", "Size, sorted descending", true, false]);
+  assert.deepEqual([name.ariaPressed, name.ariaLabel, name.children[1].hidden, name.children[2].hidden],
+    ["false", null, true, true]);
+  assert.equal(name.children[0].textContent, "Filename");
+  header.render({disabled: true});
+  assert.deepEqual([size.ariaPressed, size.disabled, name.disabled], ["true", true, true],
+    "disabling keeps the rendered sort");
+  header.render({sortColumn: "size", sortDirection: "descending", disabled: false});
+  const before = sortPatches.length;
+  size.dispatch("click");
+  name.dispatch("click");
+  header.render({sortColumn: "filename", sortDirection: "ascending", disabled: false});
+  name.dispatch("click");
+  assert.deepEqual(sortPatches.slice(before), [
+    {sortColumn: "path", sortDirection: "ascending"},
+    {sortColumn: "filename", sortDirection: "ascending"},
+    {sortColumn: "filename", sortDirection: "descending"},
+  ], "each click requests one patch in the ascending, descending, default cycle");
+  header.refresh();
+  assert.equal(headerGrid.dataset.columnsFrozen, "true");
+  assert.equal(headerGrid.style.getPropertyValue("--nami-file-column-size"), "100.000px");
+  resizers[1].dispatch("keydown", {key: "ArrowRight", preventDefault() {}});
+  assert.equal(resizers[1].ariaValueNow, "100");
+  const columnWidth = (name) => headerGrid.style.getPropertyValue(`--nami-file-column-${name}`);
+  assert.deepEqual([columnWidth("selection"), columnWidth("size")], ["100.000px", "92.000px"],
+    "widening the flexible column takes width from the last column only");
+  resizers[0].dispatch("keydown", {key: "ArrowLeft", preventDefault() {}});
+  assert.deepEqual([columnWidth("selection"), columnWidth("size")], ["92.000px", "100.000px"],
+    "narrowing a fixed column returns its width to the last column");
+  resizers[0].dispatch("pointerdown", {clientX: 10, preventDefault() {}});
+  assert.equal(viewListeners.get("pointermove").length, 1);
+  header.dispose();
+  assert.equal(headerRow.children.length, 0, "dispose releases the header cells");
+  assert.equal(viewListeners.get("pointermove").length, 0, "dispose releases an active column drag");
+  assert.equal(viewListeners.get("pointerup").length, 0);
+}
 
 process.stdout.write(`${JSON.stringify({
   fixture_schema: fixture.schema,
