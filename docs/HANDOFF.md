@@ -5,62 +5,47 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Changes — M2-A10, M2-A6a and M2-A6b delivered, paused for GUI review, 2026-11-29
+## M2-A11 post-A6 review corrections — 2026-11-30, against `575c84c6`
 
-Rows are in [M2_PLAN](M2_PLAN.md); each closed row lists its commits, the
-user's decisions and what moved out.
-
-- **Registers** — `1f70ab71`, `cb45cec2`. A5 and A8 were compacted to their
-  delivered outcomes, with residuals moved to their owners. A6 was expanded
-  and split into A6a and A6b; A6a, A6b and A7 were accepted as expanded.
-- **M2-A10 Task lifecycle on the wire** — closed at `cddd4e0d`. Task snapshot
-  v5 carries `lifecycle_state` in place of `control_state`, and v4 is
-  refused. Pages word every state from it and take actions only from the
-  server capabilities. The partial-replay window is an accepted limit,
-  measured in `evidence/EV-0047`.
-- **M2-A6a One review surface** — closed at `b91be4f7`. Plan and Inventory
-  share one task function selector, toolbar, status card, Details pane and
-  surface. The review parity probe (`bca696eb`) compares the two pages in
-  paired states.
-- **M2-A11 Review messages from their facts** — accepted at `1381cb4e`, not
-  started. It is expanded when it starts.
-- **M2-A6b One windowed row substrate** — closed at `41046147`. Plan and
-  Inventory rows come from `data_table.js`, renamed from `tree.js`. Plan's own
-  row renderer, its static exemptions and the review CSS duplicates are gone.
-  After the checkpoint review's recurrence pause, the user chose these
-  fixes:
-  - Tab reaches only the active row's controls (`539cb8ed`).
-  - Up and Down from inside a row are the list's travel (`ff492a8c`).
-  - Plan keeps its active row when the app moves the view (`a2d46917`).
-  - High-contrast row states wait for the user's GUI review.
+- A6a, A6b and A10 remain delivered. A11 opened at `cf3f4011`.
+  The execution review harness preserves the original failure (`9fa08a4a`,
+  `cadb1095`). Table corrections are in `8a4b1431`. The interaction
+  outcome integrated as `246efff6` (source `3f1b718b`), and lifecycle
+  and recovery projection as `e6149525` (source `c98844f2`).
+- Both isolated checkouts started at `cf3f4011`. Integrating lifecycle
+  required one conflict resolution: a refreshed Inventory review resets
+  its Reload slot and inherits the queued search from its predecessor.
+  Direct frontend and parity checks passed on the combined result.
+- [M2_PLAN](M2_PLAN.md) owns the checkpoint and residuals.
+  [BUGS](BUGS.md#bug-0329) records the substantive fixes (BUG-0329–0335).
 
 ## Verification
 
-- A6b gate: the review parity probe shows no drift, with 44 allowed
-  differences across 13 scenarios. The full ordinary suite passed with the
-  fixes, 7670 with 4 skipped. The twelve background headed tests passed after
-  the last product change, and 13 import contracts were kept. Focused
-  frontend tests passed on the committed fixes, 167 in all.
-- A6a gate: 7691 passed with 4 skipped, headed 12 passed. A10 is in its row
-  and `EV-0047`.
-- Each outcome and correction round had a fresh adversarial review. A6a's and
-  A6b's checkpoint reviews ran in real Chromium with trusted input.
-- Not run: a second whole-checkpoint pass for A6b (inferred sufficient from
-  the fixes' review, which re-ran its scenarios); high contrast under a real
-  Windows contrast theme (only emulated forced colors were seen).
+- Independent reviews covered the four outcomes and the driver's follow-up.
+  The final ordinary suite passed 7679 tests, with four Windows symlink
+  privilege skips and 36 headed cases deselected.
+  Combined frontend and parity checks passed (116). The parity probe reported
+  191 differences covered by the same 44 allowed entries across 13 scenarios,
+  zero drift. All 13 import contracts passed.
+- In 11 private native scenarios, trusted row travel, Tab and Space kept the
+  backend membership on the intended file at 175% scale. A pending Verify
+  and its search both succeeded. Leaving and returning required a fresh
+  Cancel arm. A lost observer withdrew controls until validated recovery.
+  A delayed record stopped the planning animation, and a delayed bulk
+  receipt suppressed the unavailable Resume all instruction.
+- The independent reviewer also exercised 66 lifecycle render cases and
+  checked that the installed Inventory journey still requires two trusted
+  Down gestures, the exact active file and a stable nonzero refresh offset.
+  The first run passed 11/12: after a seven-pixel scroll the journey expected
+  travel from the previous highlight. `575c84c6` establishes the first file
+  before applying that offset. The second full run passed all 12.
 
 ## Immediate context
 
-- **Paused at the user's request** for an A6 recap and GUI review. Do not
-  start M2-A11 or M2-A7 until the user resumes. Then the order is A11 (expand
-  it, three outcomes, checkpoint review), then A7, then final closeout. A7's
-  existing design stays.
-- GUI review items are under "Waiting for the user's GUI review" in
-  [Unowned](M2_PLAN.md#unowned): high-contrast row states, and stripes that
-  swap at odd window offsets. Launch with `.\tools\desktop\gui.ps1`; the
-  gallery's `-Mode forced` shows high contrast.
-- Also new in Unowned: "Review list focus residuals" and "Review chrome
-  residuals". Plan's Reload message slot was deferred at A6a's close.
+- Stop before M2-A7 at the user's request. A7's design and scope stay in
+  its accepted row. Remaining GUI decisions include real high contrast and
+  stripe parity. Settings-return scroll restoration, the row-menu and
+  remaining list-focus items, treegrid and root Space stay in Unowned.
 - Builder worktrees `.claude/worktrees/agent-a1f6a0231379effb8` (at
   `609056c3`) and `agent-acdf006a8287be5d8` (at `1a782d8b`) are kept. Both
   commits are on `milestone2`. Their uncommitted files are builder copies of
@@ -89,7 +74,18 @@ user's decisions and what moved out.
   - Frozen `sh_g_8_*` artifacts must not move. Keep
     `F:\NamiSyncExecutorBenchSource`, `H:\test_dir`, `dist/v0.1.0/` and
     `build/inventory-cold/`.
-- This session's A10 workspace was promoted to `EV-0047` and removed. Its
-  review scratch stayed outside the repository. `build/history/` holds two
-  HTML files this session did not create. Nothing was pushed; `milestone2`
-  carries the commits above.
+- A10's measured partial-replay limit remains in `EV-0047`. The prior
+  read-only assessment's witnesses remain in `build/checkpoint-review-9042449b/`.
+  `build/history/` holds two pre-existing HTML files.
+
+## Not verified
+
+The native review used a private WebView2 desktop. Real Windows high contrast
+and Narrator were outside this checkpoint. The 66 browser renders included
+synthetic lifecycle combinations; the native journeys establish which paths
+were exercised end to end.
+
+## In flight
+
+None for A11. Its two isolated builder checkouts and task branches were
+removed after integration. A7 is pending. Nothing was pushed.

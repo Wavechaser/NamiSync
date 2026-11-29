@@ -26,6 +26,24 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Post-A6 review corrections (2026-11-30)
+
+- Plan and Inventory preserve the keyboard target at fractional display
+  scales and move from the visible active row after wheel scrolling. Using a
+  checkbox outside the Plan highlight preserves the highlight.
+- Leaving an armed Cancel control requires a new confirmation when returning.
+  A search draft survives a task-function switch. During Integrity admission,
+  the latest query waits for the current review before submission so the
+  search and the requested Verify can both succeed.
+- The headed execution journey retains the primary failure when native
+  window or process cleanup also fails.
+- Rail and review pages share lifecycle and recovery guidance. A session
+  waiting for its final record reads finishing with an idle progress bar.
+  Losing observation withdraws session controls until recovery. The review
+  keeps Reload guidance independent of control replies and names actions
+  according to their availability. A ledger opened after a directory-only
+  execution identifies itself as the current ledger.
+
 #### Shared review chrome (2026-11-29)
 
 - M2-A6a: Plan and Inventory review now share one task function selector,

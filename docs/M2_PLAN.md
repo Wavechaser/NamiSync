@@ -355,73 +355,40 @@ Checkpoints:
     window offsets wait for the user's GUI review; the remaining focus
     residuals and the Space-toggle gap are [Unowned](#unowned); treegrid
     roles stay [Unowned](#unowned).
-- **M2-A11 Post-A6 corrections and review messages from their facts** (open,
-  expanded by user decision 2026-11-30 against `9042449b`). Four delivery
-  outcomes precede an integrated review and a stop before A7:
-  1. Preserve the primary execution review journey failure through window
-     cleanup, while exposing a cleanup-only failure. Exercise both failures.
-  2. Restore the intended keyboard and Tab target under fractional viewport
-     geometry and manual wheel travel on both reviews. Preserve passive reveal,
-     highlighted ranges and revision fences; an off-range Plan checkbox
-     changes membership only. Check focused controls disabled by repaint.
-  3. Consolidate lifecycle projection across the rail and both pages. Withdraw
-     per-session controls on lost observation until validated recovery; check
-     the sole-task and mixed rail without changing dispatcher bulk semantics.
-     Cover terminal-before-record animation, empty copied scope, and directions
-     to Refresh, Verify selected, Details and Resume all, alongside the three
-     original message changes below.
-  4. Disarm Cancel when its page or subject is left. Preserve the originating
-     search draft through a function switch and an Integrity start revision
-     change. Prove the requested query reaches the intended review.
-
-  Owners are the execution headed driver, the shared table/controller and
-  Plan selection caller, the desktop task/control projection and bridge
-  admission, and the work panel, review pages, status and toolbar. Their
-  frontend probes, parity fixtures, headed journeys and desktop/presentation
-  contracts are direct consumers. Review each independently revertible change.
-  Close on the ordinary suite, import contracts, parity probe, background
-  headed gate and fresh integrated review using trusted keyboard input, a
-  gated Verify and delayed records/receipts. Challenge the assumptions that
-  viewport geometry preserves the intended row, a mounted page is visible,
-  and an observed snapshot still grants controls after observation fails.
-  Existing scope and recurrence stops apply. Settings-return position,
-  contrast/theme decisions, treegrid, new keyboard bindings and A7 stay out.
-
-  The review pages stop storing text the
-  structured state already holds. Today one `review.message` slot in
-  `app.js` has many owners, and each fix of a false message added another
-  string recogniser (`isControlReply`, `rewordControlReply`, the
-  `windowRecoveryMessage` shadow, string compares in `releaseIntegrityControl`
-  and Inventory's `requestSuperseded`). DEFENSE §2.6 reads that as a fix sitting
-  too low. A read-only assessment found that five of the eleven false-message
-  defects in M2-A10 and M2-A6a came from stored copies or slot collisions,
-  which this row prevents by construction. It has three outcomes, each
-  revertible:
-  - Delete the stored lifecycle text (`executionControlMessage` and
-    `Execution ${state}.` copies, and the reply matchers); the shared
-    guidance becomes the only lifecycle wording.
-  - Pages word a control request, refusal or recovery from the attempt itself
-    (`executionControlAttempt`, `inventoryAction`, the live
-    `recovery.message`) instead of copies in `review.message`. Cancel
-    accepted while pausing, which today still reads "Pausing execution…",
-    would be worded from the attempt (inferred).
-  - Reload gets its own slot (`review.reload`), the detail conflict gains its
-    text, and the status card prints a Check, Reload or Resume direction
-    only while that control is shown and enabled. Probe render helpers audit
-    that rule.
-
-  `review.message` then holds only the last foreground action's notice, where
-  the latest one winning is correct.
-  - **Depends on** M2-A6b. Both rewrite `plan_review.js` and the review
-    probes, so this row starts once A6b closes, before M2-A7.
-  - **Absorbs** the Unowned bullet on Plan's single message slot.
-  - **Non-goals:** coding every notice (the roughly 85 action and conflict
-    sites with no recorded defect); any wire change. Carrying control outcomes on the snapshot is
-    shelved: it adds a second source rather than removing one, lost replies
-    remain, and it prevents no defect that snapshot v5 has not.
-    The one session fact it would add (Cancel requested during a pause
-    drain) is an accepted DESKTOP_UI limit; reconsider it with Command-result
-    retention or the MCP adapter.
+- **M2-A11 Post-A6 bugfix and lifecycle consolidation** (delivered
+  2026-11-30). Opened at `cf3f4011` after the integrated A6/A10 review.
+  - **Journey failures** — `9fa08a4a`, `cadb1095`. The execution-review
+    harness retains the primary check or published child failure across
+    native close and termination. A cleanup-only failure still fails.
+  - **Review rows** — `8a4b1431`. Both tables account for device-pixel
+    rounding on reveal and travel from the visible active row after manual
+    scrolling. Plan preserves highlight on an off-range checkbox click.
+    Disabled focused controls have a list fallback and cross-view moves
+    retain the prior active identity.
+  - **Page lifetime and search** — `246efff6`. Returning to a review or
+    switching its subject requires a fresh Cancel arm. Hidden panes retain
+    unsent search text. Integrity start and search serialize the revision
+    change while the field stays editable.
+  - **Lifecycle and recovery** — `e6149525`. Rail and review pages use
+    observed lifecycle, control attempts and current recovery actions.
+    Reload owns its direction across foreground notices and control replies.
+    Lost observation withdraws session controls through validated recovery.
+    A delayed terminal record presents finishing with an idle bar, and the
+    directory-only Integrity review identifies the ledger and its available
+    actions. No snapshot or bulk dispatcher contract changed.
+  - **Disposition** — seven of eight A6a chrome residuals are addressed.
+    The missing-value wording, Settings-return viewport and remaining GUI,
+    focus and accessibility decisions are [Unowned](#unowned). A10's
+    measured partial-replay limit and B3/C2 deferrals stand. A7 remains
+    pending at the user's stop boundary.
+  - **Gate met** — all four outcomes independently reviewed. The integrated
+    black-box pass covered 11 private native scenarios and 66 browser
+    lifecycle renders. The installed Inventory journey was reconciled to
+    the visible travel origin at `575c84c6`, preserving the exact nonzero
+    scroll and focus checks. All 12 background headed journeys passed.
+    Ordinary suite: 7679 passed, 4 privilege-related skips. Import
+    contracts: 13 kept. Parity: zero drift, 191 differences covered by
+    the same 44 allowed entries in 13 scenarios.
 - **M2-A7 One table component** (accepted 2026-11-28).
   Recent pairs and the batch table move onto `data_table.js` as flat
   instances, so no native table remains. A flat instance publishes its local
@@ -699,17 +666,17 @@ Deferred work that fits no row yet, under
     row looks selected, and highlighted in high contrast (both pages).
   - Enter on a focused row checkbox acts on the active row, which may be
     another row with a move pill. This is documented.
-  - A focused checkbox, move pill or sort button that a pending render
-    disables drops focus to the page; `restoreControlFocus` restores only
-    removed controls. Older than M2-A6b.
   - An open row menu closes on every execution tick, because it checks the
     current window object (`plan_review.js`). Older than M2-A6b.
   - Found at the fixes' review: after a click on a non-active row's control,
     focus stays on that untabbable control and Tab follows DOM order, which
-    may leave the list. A move reveal that changes the view still moves the
-    active row to the new window, unlike a same-view reveal.
+    may leave the list.
     `setRowTabbable` (`data_table.js`) overwrites any tabindex a page sets
     on a `data-row-control` element; no page uses that marker yet.
+  - Returning from Settings can reopen a review at the first row while its
+    highlight remains farther down. Deferred at A11's opening. The user
+    decision covers travel within a live table; restoring a disposed view
+    remains a separate interaction decision.
 - **Waiting for the user's GUI review** (found at M2-A6b's checkpoint
   review, 2026-11-29):
   - In high contrast, highlighted, active and hovered review rows look alike
@@ -718,29 +685,10 @@ Deferred work that fits no row yet, under
     are the tokens and the review CSS.
   - Review row stripes swap when the window offset is odd, because they
     follow DOM order. Older than M2-A6b.
-- **Review chrome residuals** (deferred at M2-A6a's checkpoint review, user
-  decision, 2026-11-29). Each is older than A6a unless noted and none blocks
-  a row. Owners are the review status models unless named:
-  - Between a terminal snapshot and its record, Plan words the session as
-    ended while Inventory still says "in progress".
-  - A canceling or interrupted scan or plan keeps a "Scanning" or "Planning"
-    title.
-  - Cancel armed in Plan's Integrity view stays armed after a switch to Sync
-    and then cancels the same session. This is A6a's, and is safe; the
-    `review_status.js` arm key could include the subject.
-  - Search typed within 150 ms of a Sync/Integrity swap is lost silently: the
-    hidden page stays mounted (`panels.js`).
-  - Inventory search stays usable during a pending integrity start, whose
-    view-revision bump then refuses it (`app.js`).
-  - Plan reads "Unknown" for absent automatic verification or stored
-    evidence in Details (`plan_review.js`).
-  - The execution review headed test's `finally` window close can mask its
-    primary error (WinError 1400), intermittently.
-  - Plan keeps one `review.message` slot in `app.js` for both the Reload view
-    direction and control or record replies, so a Pause or Resume click or
-    the session record replaces "Select Reload view…" while Reload stays
-    shown, and a detail conflict never names Reload in the status line. No
-    direction is false; M2-A11 splits the slot.
+- **Review chrome residual** (M2-A6a, user decision 2026-11-29). Plan
+  reads "Unknown" for absent automatic verification or stored evidence in
+  Details (`plan_review.js`). A11 covers the other seven recorded chrome
+  items. This wording remains a low-priority nuisance.
 
 ### Ride-Alongs And Later
 
