@@ -432,7 +432,7 @@ for (const [kind, lifecycle, headline, advisory, shown, toggleAction] of [
 // app.js words every accepted control reply for execution; the page words it
 // for the integrity session instead.
 for (const [kind, reply, expected] of [
-  ["verify", "Execution paused. Resume available.", "Verification paused. Resume available."],
+  ["verify", "Execution paused.", "Verification paused."],
   ["baseline", "Execution waiting.", "Baseline waiting."],
   ["rebaseline", "Canceling execution…", "Canceling rebaseline…"],
 ]) {
@@ -442,6 +442,8 @@ for (const [kind, reply, expected] of [
   pane.render(task);
   assert.ok(statusLine.textContent.includes(expected), `${kind}: ${statusLine.textContent}`);
   assert.doesNotMatch(statusLine.textContent, /xecution/, `${kind} replies never name execution`);
+  assert.deepEqual([toggle.disabled, /Resume/.test(statusLine.textContent)], [true, false],
+    `${kind}: an accepted control keeps Resume refused, so nothing names it: ${statusLine.textContent}`);
 }
 // Cancel's arm belongs to one task session: replacing the session or leaving
 // the pane (panels.js reuses it and calls dispose) disarms it.
@@ -496,6 +498,15 @@ checkOutcome.click();
 assert.equal(checks.at(-1), task);
 review.message = null;
 review.refreshAvailable = false;
+// A lost Resume that never took effect leaves the session paused and its
+// attempt pending: Resume stays refused, so the status names Check outcome only.
+setControl(task, "paused");
+task.inventoryAction = { kind: "integrity-control", sessionId: task.sessionId, actionName: "resume",
+  pending: true, recovery: lostOutcome, message: lostOutcome.message };
+pane.render(task);
+assert.deepEqual([toggle.dataset.action, toggle.disabled, checkOutcome.hidden], ["inventory-resume", true, false]);
+assert.ok(statusLine.textContent.includes("Verification is paused.") && !/Resume/.test(statusLine.textContent),
+  `a refused Resume is not named: ${statusLine.textContent}`);
 task.inventoryAction = null;
 // A finished integrity session points to its results once its record lands.
 setControl(task, "running");
@@ -1740,9 +1751,10 @@ assert.equal(walk(presentationPane.element).some(value => Object.hasOwn(value.da
   "task details omit the retained-window result paragraph");
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent,
   /Integrity event history has gaps/);
+// Without a snapshot no capability offers Resume, so the paused wording names none.
 presentationPane.render({...presentationTask, executionControlState:"paused"});
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent,
-  /Verification is paused\. Resume when ready\./);
+  /Verification is paused\. Inventory/);
 presentationPane.render(presentationTask);
 assert.doesNotMatch(presentationPane.element.querySelector('.nami-plan-review__status').textContent, /paused/);
 assert.equal(walk(presentationPane.element).find(value => Object.hasOwn(value.dataset, "integrityState")).dataset.integrityState,

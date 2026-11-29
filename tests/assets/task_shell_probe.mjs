@@ -1684,7 +1684,7 @@ assert.equal(reviewRenders.at(-1).executionControlState, "paused");
 executionDrain.acceptRefusal(new Error("drain interrupted"), () => true);
 assert.match(preRefreshReview.message, /Task updates stopped/);
 executionDrain.acceptRecovered(TASK_G, executionSession);
-assert.equal(preRefreshReview.message, "Execution paused. Resume available.",
+assert.equal(preRefreshReview.message, "Execution paused.",
   "recovery uses settled control state rather than an old Pause receipt");
 
 // Execution admission does not replace the old reviewing object until reload
@@ -2992,6 +2992,26 @@ deferHighlight = false;
 assert.equal(highlightReview.recovery?.state === "fixed-unknown", false);
 assert.equal(highlightReview.pending, null);
 assert.match(highlightReview.message, /Select Reload view/);
+// While Reload view shows, a lifecycle change does not replace its direction.
+const highlightDrain = drains.get(highlightTask.taskId);
+for (const lifecycle of ["paused", "running"]) {
+  highlightDrain.acceptUpdate(stateUpdate(lifecycle), pageSnapshot(highlightTask.taskId, highlightTask.sessionId, {
+    lifecycle_state: lifecycle, can_pause: lifecycle === "running" }));
+  assert.equal(highlightTask.executionControlState, lifecycle);
+  assert.match(highlightReview.message, /Select Reload view/,
+    `a ${lifecycle} lifecycle keeps the Reload view direction`);
+}
+// An earlier lifecycle message beside Reload view (a detail conflict leaves one) still follows the lifecycle.
+const highlightDirection = highlightReview.message;
+highlightReview.message = "Execution running.";
+highlightDrain.acceptUpdate(stateUpdate("paused"), pageSnapshot(highlightTask.taskId, highlightTask.sessionId, {
+  lifecycle_state: "paused" }));
+assert.equal(highlightReview.message, "Execution paused.", "a stale lifecycle message is still replaced");
+highlightReview.message = highlightDirection;
+highlightDrain.acceptUpdate(stateUpdate("running"), pageSnapshot(highlightTask.taskId, highlightTask.sessionId, {
+  lifecycle_state: "running", can_pause: true }));
+assert.equal(highlightReview.message, highlightDirection);
+await turns();
 const highlightClose = walk(app).find((element) =>
   element.ariaLabel === `Close ${highlightTask.label}`);
 assert.equal(highlightClose?.disabled, false, "presentation failure does not fence Close");
@@ -3195,6 +3215,32 @@ assert.equal(pendingReleaseTask.sessionReleased, false,
 pendingReleaseDrain.acceptRelease(pendingReleaseTask.taskId, pendingReleaseTask.sessionId);
 assert.equal(pendingReleaseTask.releaseRecovery, null);
 assert.equal(pendingReleaseTask.sessionReleased, true);
+
+// A pending lost control reply keeps Resume refused, so the lifecycle copy
+// that replaces its messages names no Resume.
+const lostReplyTask = await openActiveUnknownOutcomeTask("6");
+const lostReplyReview = lostReplyTask.review;
+const lostReplyBase = executionControls.length;
+globalThis.planReviewHarness.callbacks.onControl(lostReplyReview, "pause");
+await until(() => executionControls.length === lostReplyBase + 1);
+executionControls.at(-1).notify({ state: "unavailable", canCheck: true,
+  message: "lost-reply-sentinel", check: () => Promise.resolve(null) });
+await until(() => lostReplyReview.recovery?.canCheck === true);
+drains.get(lostReplyTask.taskId).acceptUpdate(stateUpdate("paused"),
+  pageSnapshot(lostReplyTask.taskId, lostReplyTask.sessionId, { lifecycle_state: "paused" }));
+assert.equal(lostReplyTask.executionControlState, "paused");
+assert.equal(lostReplyReview.pending, "pause", "the pending reply keeps Resume refused");
+assert.deepEqual([lostReplyTask.executionControlAttempt.message, lostReplyReview.message],
+  ["Execution paused.", "Execution paused."], "the lifecycle copy names no refused Resume");
+executionControls.at(-1).resolve({ code: "accepted", session_id: lostReplyTask.sessionId,
+  before: "running", after: "paused", detail: "Pause requested.", accepted: true });
+await until(() => lostReplyReview.pending === null);
+const lostReplyCloseBase = closes.length;
+walk(app).find((element) => element.ariaLabel === `Close ${lostReplyTask.label}`).click();
+await until(() => closes.length === lostReplyCloseBase + 1);
+closes.at(-1).resolve({ task_id: lostReplyTask.taskId,
+  session_id: lostReplyTask.sessionId, disposition: "closed" });
+await until(() => taskButton(lostReplyTask.label) === undefined);
 
 const closeRaceTaskId = `task-${"2".repeat(32)}`;
 const closeRaceSessionId = "2".repeat(32);

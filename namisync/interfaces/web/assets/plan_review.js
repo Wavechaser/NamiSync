@@ -1264,9 +1264,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const primaryRecovery = review.pending === "execute" || task.executionAttempt?.state === "uncertain"
       ? task.executionAttempt?.recovery
       : review.pending === "plan-again" ? task.form?.attempt?.recovery : review.recovery;
-    const advice = lifecycleAdvice(control.state, subject, activeExecution);
+    // The card's toggle model; the lifecycle wording names Resume only while it is usable.
+    const toggleModel = { controls: activeExecution, control, pauseBlocked: review.pending !== null || controlUnavailable };
+    const page = activeExecution ? toggleModel : false;
+    const advice = lifecycleAdvice(control.state, subject, page);
     const guidance = advice
-      || `${lifecycleGuidance(control.state, subject, activeExecution)}${linkedVerify ? " The Plan's tree and filters apply." : ""}`;
+      || `${lifecycleGuidance(control.state, subject, page)}${linkedVerify ? " The Plan's tree and filters apply." : ""}`;
     const controlMessages = [
       primaryRecovery === review.recovery && checkWaits(review.recovery) ? review.message
         : primaryRecovery?.message ?? review.message,
@@ -1291,8 +1294,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     // dispatcher still decides each request.
     reviewStatus.render({
       owner: `${task.taskId}\u0000${task.sessionId}`, sessionKind: task.sessionKind, subject,
-      controls: activeExecution, control,
-      pauseBlocked: review.pending !== null || controlUnavailable,
+      ...toggleModel,
       cancelBlocked: (review.pending !== null && !task.canCancelAfterFixedReviewOutcome) || controlUnavailable,
       check: checkOutcome && !reloadOutcome ? { disabled: outcomeDisabled } : null,
       reload: reloadOutcome ? { disabled: outcomeDisabled } : null,

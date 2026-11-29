@@ -64,6 +64,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   message once the lifecycle changes or the run ends, Plan's Check outcome also
   checks an independent Cancel, Plan names Reload view beside an outcome it
   cannot confirm, and a refused scan points to Refresh inventory.
+- Both reviews name Resume only while their Resume control can take it, so a
+  pending, accepted or lost control reply no longer reads "Resume when ready"
+  or "Resume available", and a lifecycle change on Plan keeps the direction to
+  Reload view.
 
 #### Task lifecycle on the wire (2026-11-29)
 

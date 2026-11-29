@@ -233,7 +233,7 @@ const uFeedback = (() => {
     const status = frame.status;
     if (action === "pause") {
       return (statusLeads(status, "Pausing execution…") && toggle?.dataset.action === "pause" && toggle.disabled === true)
-        || (statusLeads(status, "Execution paused. Resume available.")
+        || (statusLeads(status, "Execution paused.")
           && toggle?.dataset.action === "resume" && toggle.disabled === false);
     }
     if (action === "resume") {

@@ -362,7 +362,7 @@ async function run(kind, order, fault = null) {
     else if (action === 'pause') {
       // Product status lines append control guidance after the state message.
       status = fault === 'advanced-progress'
-        ? 'Execution paused. Resume available. Execution is paused. Resume when ready.'
+        ? 'Execution paused. Execution is paused. Resume when ready.'
         : 'Pausing execution… Pausing at the next safe checkpoint.';
       controls.toggle.disabled = true;
       if (fault === 'advanced-progress') {controls.toggle.dataset.action = 'resume'; controls.toggle.disabled = false;}

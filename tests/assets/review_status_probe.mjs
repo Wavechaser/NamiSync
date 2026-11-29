@@ -138,14 +138,31 @@ for (const [state, title, guidance, railGuidance] of [
   ...["completed", "failed", "canceled", "refused"].map((value) =>
     [value, "Baseline in progress", "Baseline is in progress.", null]),
 ]) {
+  const page = { controls: true, control: control(state) };
   assert.equal(lifecycleTitle(state, "Baseline"), title, state);
-  assert.equal(lifecycleGuidance(state, "Baseline", true), guidance, state);
+  assert.equal(lifecycleGuidance(state, "Baseline", page), guidance, state);
   assert.equal(lifecycleGuidance(state, "Baseline", false), railGuidance ?? guidance, `${state} without page controls`);
   const advised = ["pending", "held", "paused", "pausing", "canceling"].includes(state);
   assert.equal(lifecycleAdvice(state, "Baseline", false), advised ? railGuidance ?? guidance : "", `${state} advice`);
-  assert.equal(lifecycleGuidance(state, "Baseline", true, true), "Review item results in Details.",
+  assert.equal(lifecycleGuidance(state, "Baseline", page, true), "Review item results in Details.",
     `${state} once the session record lands`);
 }
+// The wording names the page's Resume only while the card's toggle offers it
+// enabled: blocked, hidden or without can_resume, it names no control.
+for (const [label, model] of [
+  ["blocked", { controls: true, control: control("paused"), pauseBlocked: true }],
+  ["hidden", { controls: false, control: control("paused") }],
+  ["not resumable", { controls: true, control: control("paused", { canResume: false }) }],
+]) {
+  assert.equal(lifecycleGuidance("paused", "Baseline", model), "Baseline is paused.", label);
+  assert.equal(lifecycleAdvice("held", "Baseline", model), "Baseline was paused before it started.", label);
+  render("baseline", "paused", model);
+  assert.equal(toggle.disabled, true, `${label}: the card refuses the toggle the wording omits`);
+}
+render("baseline", "paused");
+assert.equal(toggle.disabled, false);
+assert.equal(lifecycleGuidance("paused", "Baseline", { controls: true, control: control("paused") }),
+  "Baseline is paused. Resume when ready.", "a usable Resume is named");
 
 // app.js words every control reply for execution; the pages recognize each
 // one, whatever cases app.js adds, and reword it by kind.
@@ -157,15 +174,17 @@ assert.ok(replyCases.length >= 6 && /default:/.test(replySource), "app.js reply 
 for (const state of [...replyCases, null]) {
   assert.ok(isControlReply(appReply(state)), `app.js reply for ${state} is recognized`);
   assert.equal(rewordControlReply(appReply(state), "Execution"), appReply(state), `app.js reply for ${state}`);
+  assert.doesNotMatch(appReply(state), /\b(Resume|Pause|Cancel)\b/,
+    `app.js reply for ${state} states the lifecycle; the shared wording names usable controls`);
 }
 for (const [kind, expected] of [
   ["verify", ["Verification waiting.", "Verification running.", "Pausing verification…",
-    "Verification paused. Resume available.", "Verification paused before it started. Resume available.",
+    "Verification paused.", "Verification paused before it started.",
     "Canceling verification…", "Follow live verification status."]],
-  ["baseline", ["Baseline waiting.", "Baseline running.", "Pausing baseline…", "Baseline paused. Resume available.",
-    "Baseline paused before it started. Resume available.", "Canceling baseline…", "Follow live baseline status."]],
+  ["baseline", ["Baseline waiting.", "Baseline running.", "Pausing baseline…", "Baseline paused.",
+    "Baseline paused before it started.", "Canceling baseline…", "Follow live baseline status."]],
   ["rebaseline", ["Rebaseline waiting.", "Rebaseline running.", "Pausing rebaseline…",
-    "Rebaseline paused. Resume available.", "Rebaseline paused before it started. Resume available.",
+    "Rebaseline paused.", "Rebaseline paused before it started.",
     "Canceling rebaseline…", "Follow live rebaseline status."]],
 ]) {
   assert.deepEqual(["pending", "running", "pausing", "paused", "held", "canceling", null]

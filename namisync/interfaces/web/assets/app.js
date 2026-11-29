@@ -60,7 +60,7 @@ import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { lifecycleControlState, planReviewRefusal, taskControls } from "./task_status.js";
-import { controlRequest, VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
+import { controlRequest, isControlReply, VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
 import { renderText } from "./render.js";
 
 const app = document.querySelector("#app");
@@ -216,13 +216,15 @@ function executionRefusalMessage(refusal) {
   return "Execution did not start. Restart task with Plan Again.";
 }
 
+// States the lifecycle only: the pages' shared lifecycle wording names Resume
+// while their control can take it.
 function executionControlMessage(state) {
   switch (state) {
     case "pending": return "Execution waiting.";
     case "running": return "Execution running.";
     case "pausing": return "Pausing execution…";
-    case "paused": return "Execution paused. Resume available.";
-    case "held": return "Execution paused before it started. Resume available.";
+    case "paused": return "Execution paused.";
+    case "held": return "Execution paused before it started.";
     case "canceling": return "Canceling execution…";
     default: return "Follow live execution status.";
   }
@@ -1243,7 +1245,10 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
           && task.inventoryAction.sessionId === sessionId) {
         releaseIntegrityControl(task);
       }
-      if (task.sessionKind === "sync-execution" && task.review !== null && !fixedOutcome(task.review.recovery)) {
+      // A fixed outcome's warning outlasts the lifecycle, and while Reload view
+      // shows only an earlier lifecycle message is replaced.
+      if (task.sessionKind === "sync-execution" && task.review !== null && !fixedOutcome(task.review.recovery)
+          && (task.review.refreshAvailable !== true || isControlReply(task.review.message))) {
         task.review.message = executionControlMessage(controlState);
       }
     }

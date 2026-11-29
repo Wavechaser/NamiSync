@@ -2271,10 +2271,10 @@ assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").te
   "the shared lifecycle title names linked verification");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification running."), true);
 withControl(liveTask, "paused");
-liveReview.message = "Execution paused. Resume available.";
+liveReview.message = "Execution paused.";
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Verification paused");
-assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification paused. Resume available."), true);
+assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification paused."), true);
 liveReview.recovery = {message:"Original control outcome is pending."};
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Original control outcome is pending."), true,
@@ -2461,6 +2461,21 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
   assert.equal(toggle.dataset.action, toggleAction, `${lifecycle} toggle`);
   assert.equal(findByClass(livePanel.element, "nami-plan-review__progress").classList
     .contains("nami-progress--indeterminate"), animates, `${lifecycle} progress`);
+}
+// A pending lost control reply keeps Resume refused (review.pending), so the
+// paused status names Check outcome, not Resume.
+{
+  const lostReply = { state: "unavailable", canCheck: true, checking: false,
+    message: "Outcome unavailable. Select Check outcome to observe the original request." };
+  const value = withControl({...liveTask, review: {...liveReview, pending: "pause", recovery: lostReply,
+    message: "Execution paused."}}, "paused");
+  livePanel.render(value);
+  const status = findByClass(livePanel.element, "nami-plan-review__status").textContent;
+  const toggle = findByDataset(livePanel.element, "control", "pause-resume");
+  assert.deepEqual([toggle.dataset.action, toggle.disabled], ["resume", true]);
+  assert.equal(findByDataset(livePanel.element, "control", "check").hidden, false);
+  assert.ok(status.includes("Execution is paused.") && !/Resume/.test(status),
+    `a refused Resume is not named: ${status}`);
 }
 // Before its review loads the page offers no controls: an active session is
 // worded by its own kind, a paused one points to the rail, and facts show only

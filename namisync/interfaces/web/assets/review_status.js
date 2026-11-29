@@ -65,16 +65,26 @@ export function lifecycleTitle(state, subject) {
   }
 }
 
-// pageControls: the page shows this session's controls, so its Resume is the
-// next step; otherwise the rail's Resume all is. settled: the session's
-// terminal record has landed, so its results are the next step whatever the
-// last live state.
-export function lifecycleGuidance(state, subject, pageControls, settled = false) {
+// The card's Pause/Resume toggle while it is usable: "pause" or "resume", else
+// null while hidden or disabled. model: the render model's controls, control
+// and pauseBlocked. The card and the lifecycle wording share this rule, so the
+// wording never names a refused control.
+export function usableToggle(model) {
+  if (model.controls !== true || TERMINAL_STATES.has(model.control.state) || model.pauseBlocked === true) return null;
+  return model.control.canResume ? "resume" : model.control.canPause ? "pause" : null;
+}
+
+// page: false when the page shows no controls for this session, so the rail's
+// Resume all is the next step; otherwise the page's render model, whose Resume
+// is named only while usable. settled: the session's terminal record has
+// landed, so its results are the next step whatever the last live state.
+export function lifecycleGuidance(state, subject, page, settled = false) {
   if (settled) return "Review item results in Details.";
+  const resume = (rail) => page === false ? ` ${rail}` : usableToggle(page) === "resume" ? " Resume when ready." : "";
   switch (state) {
     case "pending": return `${subject} is waiting to start. It starts automatically.`;
-    case "held": return `${subject} was paused before it started. ${pageControls ? "Resume when ready." : "Use Resume all to start it."}`;
-    case "paused": return `${subject} is paused. ${pageControls ? "Resume when ready." : "Use Resume all to continue."}`;
+    case "held": return `${subject} was paused before it started.${resume("Use Resume all to start it.")}`;
+    case "paused": return `${subject} is paused.${resume("Use Resume all to continue.")}`;
     case "pausing": return "Pausing at the next safe checkpoint.";
     case "canceling": return "Canceling at the next safe checkpoint.";
     default: return `${subject} is in progress.`;
@@ -83,8 +93,8 @@ export function lifecycleGuidance(state, subject, pageControls, settled = false)
 
 // The lifecycle guidance a page keeps beside its other status messages: a
 // session waiting, held, paused, pausing or canceling. Empty otherwise.
-export function lifecycleAdvice(state, subject, pageControls) {
-  return ADVICE_STATES.has(state) ? lifecycleGuidance(state, subject, pageControls) : "";
+export function lifecycleAdvice(state, subject, page) {
+  return ADVICE_STATES.has(state) ? lifecycleGuidance(state, subject, page) : "";
 }
 
 // Facts for an active session while its page's view loads: the lifecycle
@@ -112,8 +122,8 @@ function controlReply(state, subject) {
     case "pending": return `${subject} waiting.`;
     case "running": return `${subject} running.`;
     case "pausing": return `Pausing ${noun}…`;
-    case "paused": return `${subject} paused. Resume available.`;
-    case "held": return `${subject} paused before it started. Resume available.`;
+    case "paused": return `${subject} paused.`;
+    case "held": return `${subject} paused before it started.`;
     case "canceling": return `Canceling ${noun}…`;
     default: return `Follow live ${noun} status.`;
   }
@@ -287,7 +297,7 @@ export function createReviewStatus({ actions, leading = [], trailing = [], meta 
     noun = shown && typeof model.subject === "string" ? model.subject.toLowerCase() : null;
     controls.hidden = !shown;
     paintToggle(control.canResume);
-    toggle.disabled = !shown || model.pauseBlocked === true || !(control.canResume || control.canPause);
+    toggle.disabled = usableToggle(model) === null;
     cancel.disabled = !shown || model.cancelBlocked === true || !control.canStop;
     if (!arms || controls.hidden || cancel.disabled || (armedState !== null && armedState !== state)
         || (deadline !== null && performance.now() >= deadline)) disarm();

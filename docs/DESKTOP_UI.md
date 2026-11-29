@@ -818,9 +818,9 @@ the snapshot has `can_resume`. Its accessible action/tooltip names the activity
 (Pause verification); waiting/pausing disables
 repeat but keeps Cancel. Pausing remains Pausing until actual Paused settlement.
 Pause, Resume and Cancel availability follows the current session snapshot's
-`can_pause`, `can_resume` and `can_stop`; wording follows its
-`lifecycle_state`, never the capabilities
-([BRIDGE](BRIDGE.md#authoritative-task-snapshots)). One guidance function words
+`can_pause`, `can_resume` and `can_stop`; the stated lifecycle follows its
+`lifecycle_state`, never the capabilities, while a named control follows the
+toggle's usability below ([BRIDGE](BRIDGE.md#authoritative-task-snapshots)). One guidance function words
 every lifecycle for both pages by session kind: waiting to start, in progress,
 pausing, paused, canceling. Paused before the session
 first ran (`session_progress` `"none"`) reads held; interrupted keeps the paused
@@ -832,13 +832,16 @@ execution. While either page's view loads, an active session's facts show only
 what the status line does not state: its item counts (3 of 10 items.) and any
 inconsistent-progress note; they stay hidden otherwise. A
 held session offers Resume and reads paused before it started; a held scan, which
-has no page Resume, points to Resume all. In the brief window before an accepted
-Stop settles, the page may still offer Resume; the dispatcher refuses it.
-Accepted Integrity control replies are worded for their session (Verification
-paused. Resume available.), not execution. A lifecycle change or the session
-record releases an Integrity control, even one whose lost outcome could still
-be checked, and its request, reply or recovery message leaves with it; a later
-reply is ignored.
+has no page Resume, points to Resume all. The guidance names the page's Resume
+only while the card's toggle offers it enabled (`usableToggle`, the rule that
+disables it); while a pending or accepted control, a lost outcome, or a missing
+`can_resume` refuses it, the paused wording names no control. In the brief
+window before an accepted Stop settles, the page may still offer Resume; the
+dispatcher refuses it. Control replies state the lifecycle only and are worded
+for their session (Verification paused.), not execution. A lifecycle change or
+the session record releases an Integrity control, even one whose lost outcome
+could still be checked, and its request, reply or recovery message leaves with
+it; a later reply is ignored.
 
 Cancel is neutral Regular Stop. For every session kind that supports pause
 (execution, Baseline, Verify, Rebaseline), the first click arms accented Filled
@@ -927,8 +930,9 @@ reloads a view awaiting reload, then checks the review's own outcome, and
 otherwise an independent Cancel's. The status line names only that visible
 step: while Reload view comes first, a checkable outcome's Check guidance waits
 until the reload completes, and a fixed outcome's warning shows beside the
-message that directs to Reload view. The status line is a polite live region; a
-view change reads "Updating view…". With no search or filter match the table
+message that directs to Reload view. A lifecycle change replaces neither that
+message nor a fixed outcome's warning, only an earlier lifecycle message. The
+status line is a polite live region; a view change reads "Updating view…". With no search or filter match the table
 reads "No items match this view."; the page supplies its empty text otherwise
 (Plan is empty).
 

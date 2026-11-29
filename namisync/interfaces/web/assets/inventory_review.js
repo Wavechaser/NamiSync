@@ -812,8 +812,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       : auxiliarySession && value.snapshot?.session_id === value.sessionId && value.snapshot?.terminal_result?.error
         ? value.snapshot.terminal_result.error : "";
     const lifecycleSubject = sessionSubject(value.sessionKind) ?? "Inventory scan";
+    // The card's toggle model; the lifecycle wording names Resume only while it is usable.
+    const toggleModel = { controls: available && currentAuxiliary, control, pauseBlocked: Boolean(blocked()) };
+    const page = currentAuxiliary ? toggleModel : false;
     const controlAdvice = value.sessionState === "active"
-      ? lifecycleAdvice(control.state, lifecycleSubject, currentAuxiliary) : "";
+      ? lifecycleAdvice(control.state, lifecycleSubject, page) : "";
     const statusText = [...new Set([
       publicationAdvice, activityAdvice, controlAdvice,
       guidance, reword(value.inventoryAction?.message),
@@ -821,15 +824,14 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       available && syncTask && copiedScopeEmpty && value.sessionReleased
         ? "Execution copied no files successfully. Select files and use Verify selected." : "",
     ].filter(Boolean))].join(" ") || (value.sessionState === "active"
-      ? lifecycleGuidance(control.state, lifecycleSubject, currentAuxiliary)
+      ? lifecycleGuidance(control.state, lifecycleSubject, page)
       : auxiliarySession ? lifecycleGuidance(control.state, lifecycleSubject, false, true)
         : "Review items or select files for integrity checks.");
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({
       owner: `${value.taskId}\u0000${value.sessionId}`, sessionKind: value.sessionKind,
-      subject: sessionSubject(value.sessionKind), controls: available && currentAuxiliary, control,
-      pauseBlocked: Boolean(blocked()), cancelBlocked: Boolean(blocked()),
+      subject: sessionSubject(value.sessionKind), ...toggleModel, cancelBlocked: Boolean(blocked()),
       check: recovery?.canCheck === true
         ? { disabled: recovery.checking === true || (startAttempt !== null && !startAttempt.running) } : null,
       reload: reloadAvailable ? { disabled: Boolean(value.inventoryLoading || value.closePending) } : null,
