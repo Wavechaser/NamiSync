@@ -122,6 +122,12 @@ export function createReviewSurface({
   }
   const rowMenu = createMenu();
 
+  function suspend() {
+    for (const menu of menus) menu.close();
+    reviewToolbar.suspend();
+    reviewStatus.dispose();
+  }
+
   // Disposes every part's timers, popups and document listeners. The shared
   // disclosure stays as it is; only this page's Details pane hides.
   function dispose() {
@@ -134,6 +140,6 @@ export function createReviewSurface({
 
   return Object.freeze({
     element: root, taskFunction, status: reviewStatus, toolbar: reviewToolbar, details: reviewDetails,
-    detailsToggle, rowMenu, createMenu, syncDetails, showDetails, detailsHasFocus, restoreDetailsFocus, dispose,
+    detailsToggle, rowMenu, createMenu, syncDetails, showDetails, detailsHasFocus, restoreDetailsFocus, suspend, dispose,
   });
 }

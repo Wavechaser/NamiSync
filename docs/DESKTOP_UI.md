@@ -629,8 +629,12 @@ Search is narrower/right-aligned with inset submit/Clear; Clear restores focus a
 clears immediately. Typing uses a fixed 150 ms trailing debounce; Enter and submit
 share a 150 ms repeat guard. Search remains editable during a view read:
 keep newest query behind the current request, including across retained task navigation.
-Typed text survives background renders and review replacements in the same task;
-unsent text goes to the replacing review, and text typed before search became
+Typed text survives background renders and review replacements in the same task.
+Switching Sync/Integrity before the debounce expires preserves the draft on
+its originating page. While an Integrity start awaits admission, users can
+continue typing. Only the latest query is submitted after the start settles
+and the current review revision is known.
+Unsent text goes to the replacing review, and text typed before search became
 unavailable is sent once it is available again. Another task resets it. Once search
 is available and nothing is waiting, read or queued, the field shows the server's
 query, including one a conflict restored.
@@ -891,7 +895,8 @@ would keep the work a cancel discards. The kind decides, not the momentary
 pause (plans, scans) stop on one click; neither page offers their Cancel today.
 Arming does nothing to the session, and renders do not extend it. Expiry,
 leave/retire, lifecycle change, unavailable control or submission disarms; the
-expiry timer changes only that button.
+expiry timer changes only that button. Switching away from the review or
+changing its Sync/Integrity subject disarms even when the page stays mounted.
 
 Control attempts belong to exact task/session through refresh, with no duplicate
 request. Authoritative control/terminal/session state supersedes old replies;

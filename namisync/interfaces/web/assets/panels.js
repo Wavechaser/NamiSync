@@ -38,6 +38,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     if (content !== value) {
       value.hidden = false;
       if (content === peer && peer.parentNode === body) {
+        peerPage.suspend();
         peer.hidden = true;
         if (value.parentNode !== body) body.append(value);
         content = value;

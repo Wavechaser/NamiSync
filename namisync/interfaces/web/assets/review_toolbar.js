@@ -171,7 +171,7 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
     searchAdmitted = view.admits.search === true;
     field.disabled = submit.disabled = clear.disabled = !searchAdmitted;
     if (draft && replaced) {
-      if (field.value !== view.query) arm(SEARCH_DELAY_MS);
+      if (field.value !== view.query && field.value !== view.queued) arm(SEARCH_DELAY_MS);
       else deferred = false;
     } else if (deferred && searchAdmitted) arm(0);
     if (draft && searchAdmitted && timer === null && !deferred && !view.viewPending && (view.queued ?? null) === null) draft = false;
@@ -196,5 +196,14 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
     scope = undefined;
   }
 
-  return Object.freeze({ element: toolbar, goToCurrent, render, closeFilters: filterMenu.close, dispose });
+  // A retained hidden page keeps its draft for its next render, without
+  // letting the debounce target a review the app no longer admits.
+  function suspend() {
+    filterMenu.close();
+    if (timer !== null) deferred = true;
+    cancelTimer();
+    searchAdmitted = false;
+  }
+
+  return Object.freeze({ element: toolbar, goToCurrent, render, closeFilters: filterMenu.close, suspend, dispose });
 }

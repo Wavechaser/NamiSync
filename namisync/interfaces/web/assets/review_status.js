@@ -17,7 +17,7 @@ import { renderFilesystemText, renderText } from "./render.js";
 //   the user could have paused instead. The kind decides, not the momentary
 //   can_pause, which is false while pending, pausing or paused even though
 //   Cancel still discards resumable work. Other kinds stop on one click.
-//   Expiry, a lifecycle change, owner replacement, an unavailable or hidden
+//   Expiry, a lifecycle/subject change, owner replacement, an unavailable or hidden
 //   Cancel, submission and dispose disarm it.
 // - Controls appear only for the session the page controls and never once its
 //   lifecycle is terminal, even before the session record lands.
@@ -290,11 +290,12 @@ export function createReviewStatus({ actions, leading = [], trailing = [], meta 
   function render(model) {
     const control = model.control;
     const shown = model.controls === true && !TERMINAL_STATES.has(control.state);
-    if (model.owner !== owner) disarm();
+    const nextNoun = shown && typeof model.subject === "string" ? model.subject.toLowerCase() : null;
+    if (model.owner !== owner || noun !== nextNoun) disarm();
     owner = model.owner;
     state = control.state;
     arms = PAUSABLE_KINDS.has(model.sessionKind);
-    noun = shown && typeof model.subject === "string" ? model.subject.toLowerCase() : null;
+    noun = nextNoun;
     controls.hidden = !shown;
     paintToggle(control.canResume);
     toggle.disabled = usableToggle(model) === null;

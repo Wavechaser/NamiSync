@@ -663,6 +663,7 @@ const planReviewUrl = moduleUrl(`${taskFunctionStub}
         globalThis.planReviewHarness.functions = callbacks.taskFunctions(task, linkedVerify ? "verify" : "plan");
       },
       dispose() { globalThis.planReviewHarness.disposeCount += 1; },
+      suspend() {},
     };
   }
 `);
@@ -684,6 +685,7 @@ const preparedPanelSource = panelSource
           globalThis.inventoryReviewHarness.functions = callbacks.taskFunctions(task, "verify");
         },
         dispose() { globalThis.inventoryReviewHarness.disposeCount += 1; },
+        suspend() {},
       };
     }
   `));

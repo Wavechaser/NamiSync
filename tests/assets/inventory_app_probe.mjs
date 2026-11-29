@@ -234,6 +234,7 @@ globalThis.inventoryConfirmations = [];
 for (const [key, value] of Object.entries(replacements)) source = source.replace(key, value);
 source += "\nexport { adoptTask, selectTask, acceptTaskUpdate, acceptTaskRelease, loadPlanReview, observeOriginalExecution, loadInventoryReview, changeInventoryView, loadInventoryWindow, readInventoryNavigationWindow, readInventoryDetail, readExecutionDetail, runInventoryAction, changeInventorySelection, startInventoryIntegrityAction, switchTaskPane, controlInventoryIntegrity, checkInventoryOutcome, closeRetainedTask, showSettings, refreshTasks, executeReviewedPlan, tasks, queueRowHighlight, interruptPlanHighlight, refreshInventoryOverlay, observeLinkedVerification, planFollowTarget };";
 source += "\nexport { acceptTaskRecovery, refreshExecutionWindow };";
+source += "\nexport { OutcomeUnavailableError };";
 const app = await import(url(source));
 const taskId = fixture.views.default.summary.task_id;
 const sessionId = "3".repeat(32);
@@ -2181,4 +2182,77 @@ assert.equal(raceTask.reviewSessionId, raceSessionId);
 assert.equal(raceTask.workPane, "verify");
 assert.ok(calls.filter(([name, taskId]) => name === "plan-open" && taskId === raceTaskId).length > raceOpensBeforePhase,
   "the pane-retired initial read is retried against current ownership");
+// Search and an Integrity start share one authoritative view revision. Typing
+// stays possible while admission is pending; only the latest query follows
+// the settled start and the newly confirmed view, never its stale revision.
+for (const outcome of ["accepted", "refused", "uncertain", "search-first"]) {
+  const searchTaskId = `task-search-${outcome}`;
+  let current = {...fixture.views.default.summary, task_id:searchTaskId,
+    request_id:"1".repeat(32), view_revision:40, search_query:"",
+    selected_file_count:1, hidden_selected_file_count:0,
+    highlight_focus_node_id:null, highlight_focus_visible_index:null};
+  taskSnapshot = {task_id:searchTaskId, session_id:"2".repeat(32), session_state:"completed",
+    session_released:true, task_kind:"inventory", session_kind:"inventory",
+    request_id:current.request_id, plan_request_id:null};
+  const searchWrites = [], startWrites = [];
+  const startReceipt = defer(), viewReceipt = defer();
+  globalThis.inventoryHarness.openInventoryView = () => Promise.resolve({...current});
+  globalThis.inventoryHarness.getInventoryWindow = (_id, revision, offset) => Promise.resolve({
+    ...fixture.views.default.window, view_revision:revision, offset,
+    highlight_revision:current.highlight_revision});
+  globalThis.inventoryHarness.listTasks = () => Promise.resolve({tasks:[taskSnapshot]});
+  globalThis.inventoryHarness.updateInventoryView = (_id, revision, gesture) => {
+    assert.equal(revision, current.view_revision, "search uses the confirmed current revision");
+    searchWrites.push([revision, gesture.searchQuery]);
+    current = {...current, view_revision:revision + 1, search_query:gesture.searchQuery};
+    return outcome === "search-first" ? viewReceipt.promise : Promise.resolve({...current});
+  };
+  globalThis.inventoryHarness.startInventoryIntegrity = (...args) => {
+    startWrites.push(args);
+    assert.equal(args[3], 40, "typing never changes the start's reviewed revision");
+    return startReceipt.promise;
+  };
+  const owner = app.adoptTask(taskSnapshot);
+  app.selectTask(searchTaskId); await tick();
+  const initialReview = owner.inventoryReview;
+  if (outcome === "search-first") {
+    const searching = app.changeInventoryView(initialReview, {searchQuery:"first"});
+    await app.startInventoryIntegrityAction(initialReview, "verify", trigger);
+    assert.equal(startWrites.length, 0, "an in-flight view cannot race a new start");
+    viewReceipt.resolve({...current}); await searching;
+    assert.equal(owner.inventoryReview.summary.search_query, "first");
+    continue;
+  }
+  const starting = app.startInventoryIntegrityAction(initialReview, "verify", trigger);
+  assert.equal(startWrites.length, 1, "the fixture reaches real start submission");
+  await app.changeInventoryView(initialReview, {searchQuery:"first"});
+  await app.changeInventoryView(initialReview, {searchQuery:"latest"});
+  assert.deepEqual(searchWrites, [], "pending start admission defers search submission");
+  assert.equal(initialReview.queuedSearchQuery, "latest");
+  assert.equal(startWrites.length, 1);
+  if (outcome === "uncertain") {
+    startReceipt.reject(new app.OutcomeUnavailableError("original start unresolved"));
+    await starting; await tick();
+    assert.equal(owner.inventoryAction.pending, true);
+    assert.equal(owner.inventoryReview.queuedSearchQuery, "latest");
+    assert.deepEqual(searchWrites, [], "uncertainty neither searches nor resubmits the start");
+    assert.equal(startWrites.length, 1);
+    continue;
+  }
+  current = {...current, view_revision:41};
+  if (outcome === "accepted") {
+    current.request_id = "3".repeat(32);
+    taskSnapshot = {...taskSnapshot, session_id:"4".repeat(32), session_state:"active",
+      session_released:false, session_kind:"verify", request_id:current.request_id};
+    startReceipt.resolve({task_id:searchTaskId, session_id:taskSnapshot.session_id,
+      request_id:current.request_id});
+  } else startReceipt.reject(new Error("start refused"));
+  await starting; await tick(); await tick();
+  assert.deepEqual(searchWrites, [[41, "latest"]], `${outcome}: latest search follows a confirmed view`);
+  assert.equal(owner.inventoryReview.summary.search_query, "latest");
+  assert.equal(owner.inventoryReview.summary.request_id, current.request_id);
+  assert.equal(startWrites.length, 1);
+  if (outcome === "accepted") assert.equal(owner.sessionKind, "verify", "Verify actually starts alongside search");
+  else assert.equal(owner.sessionKind, "inventory", "a refused start preserves the original session");
+}
 process.stdout.write("ok\n");

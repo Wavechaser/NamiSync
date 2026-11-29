@@ -829,8 +829,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     counts.all = total - review.summary.rollup.acknowledged;
     // app.js: changeInventoryView and queueReviewFollow refuse while closing, loading or
     // a review request holds the slot (a view read queues search). Inventory actions
-    // do not hold that slot, but filters also wait while one is pending or accepted:
-    // a start is bound to the reviewed view revision and counts.
+    // do not hold that slot. Search queues behind an unresolved Integrity start;
+    // filters also wait while an action is pending or accepted, because a start
+    // is bound to the reviewed view revision and counts.
     const admitted = !value.closePending && !value.inventoryLoading;
     reviewToolbar.render({
       scope: value.taskId, owner: review, query: review.summary.search_query, queued: review.queuedSearchQuery,
@@ -907,5 +908,5 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     baselineMenu.reconcile();
   }
 
-  return Object.freeze({ element: pane, render, dispose, taskFunction });
+  return Object.freeze({ element: pane, render, suspend: surface.suspend, dispose, taskFunction });
 }

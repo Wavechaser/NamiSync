@@ -1634,6 +1634,25 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0332"></a>
+
+- MODERATE - FIXED (2026-11-30). Integrity start revision race. Typing a
+  search and immediately starting Verify could submit the search before
+  Verify admission and change its reviewed revision. The native start then
+  refused the requested work. The Inventory review retains the latest draft
+  until admission settles and submits it against the current review. A
+  refused start rereads the review before submitting the query. An uncertain
+  start keeps the draft with the original attempt.
+
+<a id="bug-0333"></a>
+
+- MODERATE - FIXED (2026-11-30). Cancel confirmation lifetime mismatch.
+  Leaving an armed Verify page and returning within five seconds allowed one
+  click to cancel the running session. The hidden page retained its arm, and
+  a subject change within Plan could also carry the arm across. The shared
+  control disarms on page leave and subject changes while preserving its
+  original deadline across ordinary progress renders.
+
 <a id="bug-0326"></a>
 
 - MINOR - FIXED (2026-11-27). Queued task status conflation. A task admitted

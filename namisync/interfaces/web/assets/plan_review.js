@@ -1150,5 +1150,5 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   ensureHeader();
-  return Object.freeze({ element, render, dispose, taskFunction });
+  return Object.freeze({ element, render, suspend: surface.suspend, dispose, taskFunction });
 }

@@ -12,6 +12,7 @@ class Style {
   get blockSize() { return this.values.get("block-size"); }
 }
 class ElementFake {
+  get parentNode() { return this.parentElement; }
   constructor(tag, ownerDocument) {
     this.tagName = tag.toUpperCase(); this.ownerDocument = ownerDocument;
     this.children = []; this.parentElement = null; this.listeners = new Map(); this.captureListeners = new Map();
@@ -698,6 +699,23 @@ pane.render(task);
   pane.render(task);
   assert.equal(search.value, review.summary.search_query);
 }
+// app.js carries an already-submitted queued draft to the confirmed review;
+// the toolbar must not also schedule a duplicate for that same new owner.
+{
+  const before = viewChanges.length;
+  const fromTimer = timerId;
+  search.value = "queued by app"; search.dispatch("input");
+  for (const [id, timer] of [...timers]) if (id > fromTimer) { timers.delete(id); timer.callback(); }
+  const fresh = {...review, queuedSearchQuery:"queued by app"};
+  task.inventoryReview = fresh;
+  const replacementTimer = timerId;
+  pane.render(task);
+  for (const [id, timer] of [...timers]) if (id > replacementTimer) { timers.delete(id); timer.callback(); }
+  assert.equal(viewChanges.length, before + 1, "an app-owned queue is not resubmitted by the toolbar");
+  fresh.queuedSearchQuery = null; fresh.pending = "view"; pane.render(task);
+  fresh.pending = null; fresh.summary = {...review.summary, search_query:"queued by app"}; pane.render(task);
+  task.inventoryReview = review; pane.render(task);
+}
 search.value = "draft"; search.dispatch("input");
 const draftTimer = timerId;
 document.activeElement = document.body;
@@ -976,14 +994,16 @@ assert.deepEqual([statusSummary.hidden, statusSummary.textContent], [false, "3 o
 Object.assign(task, beforeLoading);
 pane.dispose();
 const setupUrl = moduleUrl("export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });");
-const planUrl = moduleUrl("export const createPlanReviewPanel = (callbacks, detailsState) => { globalThis.workDetailsState = detailsState; return { element: document.createElement('div'), render() {}, dispose() {} }; };");
+const planUrl = moduleUrl("export const createPlanReviewPanel = (callbacks, detailsState) => { globalThis.workDetailsState = detailsState; return { element: document.createElement('div'), taskFunction: {element: document.createElement('div'), focus() {}}, render() {}, suspend() {}, dispose() {} }; };");
 const panelSource = (await readFile(join(assetRoot, "panels.js"), "utf8"))
   .replace("./render.js", renderUrl).replace("./inventory_review.js", moduleUrl(source))
   .replace("./setup.js", setupUrl).replace("./plan_review.js", planUrl);
 const { createWorkPanel } = await import(moduleUrl(panelSource));
 let startChecks = 0;
+const workSearches = [], workControls = [];
 const work = createWorkPanel({onStartInventory: () => { startChecks += 1; }}, {}, document.createElement("div"), {
-  onViewChange() {}, onDetail() {}, onWindow() {}, onReload() {}, taskFunctions: inventoryTaskFunctions,
+  onViewChange: (...args) => workSearches.push(args), onControl: (...args) => workControls.push(args),
+  onDetail() {}, onWindow() {}, onReload() {}, taskFunctions: inventoryTaskFunctions,
 });
 task.sessionReleased = true; task.review = null;
 work.render(task);
@@ -1002,6 +1022,37 @@ assert.doesNotMatch(text(walk(work.element).find(value => value.ariaLabel === "I
 workToggle().click();
 work.render(task);
 assert.equal(workToggle().ariaExpanded, "false", "manual close propagates back to another task");
+// A retained, hidden Integrity page suspends its local interaction without
+// losing the originating search draft or confirming an earlier Cancel arm.
+const switchingTask = {...task, taskKind:"sync-plan", executionStarted:true,
+  workPane:"verify", sessionKind:"verify", sessionState:"active", sessionReleased:false,
+  inventoryAction:null, inventoryError:null, inventoryLoading:false};
+setControl(switchingTask, "running");
+work.render(switchingTask);
+const switchingControl = walk(work.element).find(value => value.dataset.action === "inventory-cancel");
+const switchingSearch = walk(work.element).find(value => value.dataset.action === "inventory-search");
+switchingControl.click();
+assert.equal(switchingControl.ariaPressed, "true");
+switchingSearch.value = "originating inventory query";
+const workTypingTimers = new Set(timers.keys());
+switchingSearch.dispatch("input");
+const workTypingTimer = [...timers.keys()].find(id => !workTypingTimers.has(id));
+switchingTask.workPane = "plan";
+work.render(switchingTask);
+assert.equal(switchingControl.ariaPressed, "false", "leaving the retained page disarms Cancel");
+assert.equal(timers.has(workTypingTimer), false,
+  "a hidden page cannot submit its waiting search");
+assert.equal(workSearches.length, 0);
+switchingTask.workPane = "verify";
+work.render(switchingTask);
+assert.equal(switchingSearch.value, "originating inventory query");
+for (const [id, timer] of [...timers]) if (timer.delay === 0) {
+  timers.delete(id); timer.callback();
+}
+assert.deepEqual(workSearches, [[switchingTask.inventoryReview, {searchQuery:"originating inventory query"}]]);
+switchingControl.click();
+assert.equal(workControls.length, 0, "the first Cancel after returning only arms");
+work.renderSettings();
 const pendingInventory = { taskId: "pending-inventory", label: "Pending", taskKind: null,
   sessionState: null, sessionReleased: false, inventoryReview: null, review: null,
   form: { source: {text: "C:\\pending"}, attempt: { kind: "inventory", running: true, dispatched: false } } };

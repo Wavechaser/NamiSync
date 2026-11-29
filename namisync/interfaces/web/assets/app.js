@@ -2027,6 +2027,7 @@ function cancelInventoryIntegrityStart(task, attempt) {
   task.inventoryAction = null;
   if (task.inventoryReview === attempt.review) attempt.review.message = null;
   renderTasks();
+  flushInventorySearch(task);
 }
 
 async function startInventoryIntegrityAction(review, mode, returnFocus, scope = "selected") {
@@ -2098,6 +2099,10 @@ async function submitInventoryIntegrity(task, attempt) {
     adoptTaskStart(result, attempt.mode, task.taskKind);
     review.message = null;
     renderTasks();
+    if (task.inventoryReview?.queuedSearchQuery != null) {
+      flushInventorySearch(task);
+      void loadInventoryReview(task);
+    }
     try { await refreshTasks(); } catch (_error) {
       // The admitted session and attached drain already own current status.
     }
@@ -2114,6 +2119,7 @@ async function submitInventoryIntegrity(task, attempt) {
         : "Integrity work did not start. Try again when you are ready.");
       review.message = attempt.message;
       task.inventoryAction = null;
+      if (task.inventoryReview?.queuedSearchQuery != null) void loadInventoryReview(task, true);
     }
     renderTasks();
   }
@@ -2393,7 +2399,6 @@ async function loadInventoryReview(task, force = false) {
     cancelInventoryWindow(task.inventoryReview);
     task.inventoryReview.actionRevision += 1;
     task.inventoryReview.pending = null;
-    task.inventoryReview.queuedSearchQuery = null;
     retireInventoryDetail(task.inventoryReview);
   }
   task.inventoryLoading = true;
@@ -2438,7 +2443,8 @@ async function loadInventoryReview(task, force = false) {
     const retainActive = retainedTarget?.node_id === window.anchor_node_id
       && Number.isSafeInteger(window.anchor_visible_index);
     task.inventoryReview = {
-      summary, window, pending: null, message: null, queuedSearchQuery: null, refreshAvailable: false,
+      summary, window, pending: null, message: null,
+      queuedSearchQuery: previousReview?.queuedSearchQuery ?? null, refreshAvailable: false,
       actionRevision: 0, windowRequestRevision: 0, detailRevision: 0, detail: null, scrollTop,
       passiveRevealWindow: previousReview === null ? null : window,
       highlightQueue: Promise.resolve(),
@@ -2466,6 +2472,7 @@ async function loadInventoryReview(task, force = false) {
       renderTasks();
       if (stillCurrent() && task.inventoryReview !== previousReview) syncInventoryDetail(task.inventoryReview);
       followInventory(task);
+      if (stillCurrent()) flushInventorySearch(task);
       if (selectedTaskId === task.taskId && !settingsVisible
           && (task.taskKind === "inventory" || task.workPane === "verify")
           && (task.inventoryInvalidationRevision !== invalidation
@@ -2478,7 +2485,14 @@ async function loadInventoryReview(task, force = false) {
 
 async function changeInventoryView(review, patch) {
   const task = currentInventoryTask(review);
-  if (task === null || task.inventoryLoading) return;
+  if (task === null) return;
+  if (task.inventoryLoading
+      || (task.inventoryAction?.kind === "integrity-start" && task.inventoryAction.pending)) {
+    if (Object.keys(patch).length === 1 && typeof patch.searchQuery === "string") {
+      review.queuedSearchQuery = patch.searchQuery;
+    }
+    return;
+  }
   if (review.pending !== null) {
     if (review.pending === "view" && Object.keys(patch).length === 1
         && typeof patch.searchQuery === "string") review.queuedSearchQuery = patch.searchQuery;
@@ -2549,13 +2563,20 @@ async function changeInventoryView(review, patch) {
     if (tasks.get(task.taskId) === task && task.inventoryReview === review && review.actionRevision === action) {
       review.pending = null;
       renderTasks();
-      const queued = review.queuedSearchQuery;
-      review.queuedSearchQuery = null;
-      if (currentInventoryTask(review) === task && queued !== null
-          && queued !== review.summary.search_query) void changeInventoryView(review, { searchQuery: queued });
+      flushInventorySearch(task);
     }
     releaseForeground();
   }
+}
+
+function flushInventorySearch(task) {
+  const review = task.inventoryReview;
+  if (review?.queuedSearchQuery == null || currentInventoryTask(review) !== task
+      || task.inventoryLoading || task.inventoryViewUnconfirmed || review.pending !== null
+      || (task.inventoryAction?.kind === "integrity-start" && task.inventoryAction.pending)) return;
+  const query = review.queuedSearchQuery;
+  review.queuedSearchQuery = null;
+  if (query !== review.summary.search_query) void changeInventoryView(review, {searchQuery: query});
 }
 
 function cancelInventoryWindow(review) {
