@@ -41,23 +41,21 @@ unchanged reviews or gates without a dependency reason.
 
 [HANDOFF](../HANDOFF.md) is how the next session resumes. Write it for a
 reader who has none of this session's conversation. At each session or stop
-boundary, replace everything after its header; keep it to about 100 lines.
+boundary, replace everything after its header.
 
-- **Title and header.** The title names the session and its date, and the
-  commit the handoff was written against: the last commit before the handoff
-  commit, so a reader can run `git log <hash>..` to see what came after. The
-  short header under the title says what the file holds. Keep it verbatim;
-  change it only together with this section.
+- **Title and header.** Keep them verbatim; change them only together with this
+  section. Replace the contents under them. 
 - **Current state.** Lead with what the next session needs first:
-  - what was done or changed, one line per outcome with its commits;
-  - what was verified, with the gate and its result (counts, parity lines,
-    headed runs);
-  - session context the next session should know at once but other documents
-    do not hold well: scattered findings, a half-made decision, a trap found
-    in passing;
-  - next steps, the immediate one first, including any user instruction still
-    pending. Paraphrase it; quote the user only where the exact wording
-    decides something and no register already records it.
+  - title it with the task's name, its date, and the commit the handoff was
+    written against: the last commit before the handoff commit, so a reader can
+    run `git log <hash>..` to retrieve changes.
+  - what was done or changed;
+  - what was verified with the gate and its result (counts, parity lines,
+    headed runs, etc.);
+  - immediate context the next session should know at once but other documents
+    may not elaborate well: scattered findings, temporary decisions, a trap
+    found in passing;
+  - next steps and open items, including any user instructions still pending.
 - **In flight.** Uncommitted paths, open worktrees and branches, running or
   interrupted agents and pending reviews, each with where it stands. Write
   "None" when nothing is in flight.
@@ -66,8 +64,8 @@ boundary, replace everything after its header; keep it to about 100 lines.
 
 Point rather than paste. Name a commit, `file:line` or a document section
 instead of copying it, and leave decisions, scope and behavior to their owners
-under [DOCUMENTS](DOCUMENTS.md#subject-ownership). A handoff that restates a
-register or keeps a transcript is too long.
+under [DOCUMENTS](DOCUMENTS.md#subject-ownership). The handoff should be kept
+concise, one that restates a register or keeps a transcript is too long.
 
 ## Evidence retention
 
