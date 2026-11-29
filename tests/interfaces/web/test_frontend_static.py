@@ -325,7 +325,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "panels.js": ["./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
-        "inventory_review.js": ["./table_columns.js", "./task_status.js", "./icons.js", "./tree.js", "./row_highlight.js", "./integrity.js", "./review_surface.js", "./render.js"],
+        "inventory_review.js": ["./table_columns.js", "./task_status.js", "./icons.js", "./data_table.js", "./row_highlight.js", "./integrity.js", "./review_surface.js", "./render.js"],
         "plan.js": ["./file_row.js", "./render.js", "./review_details.js"],
         "table_columns.js": [],
         "table_controller.js": [],
@@ -337,7 +337,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "setup.js": ["./icons.js", "./render.js"],
         "settings.js": ["./bridge.js", "./render.js"],
         "theme.js": ["./bridge.js", "./render.js"],
-        "tree.js": ["./render.js", "./row_highlight.js", "./table_controller.js"],
+        "data_table.js": ["./render.js", "./row_highlight.js", "./table_controller.js"],
         "row_highlight.js": [],
         "view_selector.js": ["./render.js"],
         "review_details.js": ["./render.js"],
@@ -381,7 +381,7 @@ _PAGE_CHROME_EXEMPTIONS = (
     ("plan_review.js", "keydown", 'for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {', 1, "M2-A6b", f"Outside-input navigation interrupt, {_A6B_INTERRUPT}."),
     ("plan_review.js", "keydown", 'element.addEventListener("keydown", (event) => {', 2, "M2-A6b", f"Root arrow-travel interrupt, {_A6B_INTERRUPT}; and the row's ContextMenu/Shift+F10 keys; {_A6B_TABLE}."),
     ("plan_review.js", "ResizeObserver", "const resizeObserver = new window.ResizeObserver(() => {", 1, "M2-A6b", f"Refits columns when the list resizes; {_A6B_TABLE}."),
-    ("inventory_review.js", "import", "./tree.js", 1, "M2-A6b", f"Inventory's tree window; {_A6B_TABLE}."),
+    ("inventory_review.js", "import", "./data_table.js", 1, "M2-A6b", f"Inventory's tree window; {_A6B_TABLE}."),
     ("inventory_review.js", "import", "./row_highlight.js", 1, "M2-A6b", f"Row highlight gestures; {_A6B_TABLE}."),
     ("inventory_review.js", "import", "./table_columns.js", 1, "M2-A6b", f"Column sizing; {_A6B_TABLE}."),
     ("inventory_review.js", "role", 'resizer.setAttribute("role", "separator");', 1, "M2-A6b", f"Column resizer role; {_A6B_TABLE}."),
@@ -985,7 +985,7 @@ def test_br_g_32_production_inert_text_helper_owns_text_writes(
     file_row = assets["file_row.js"]
     integrity = assets["integrity.js"]
     plan = assets["plan.js"]
-    tree = assets["tree.js"]
+    tree = assets["data_table.js"]
 
     text_assignments = {
         name: len(re.findall(r"\.textContent\s*=(?!=)", source))
@@ -1177,7 +1177,7 @@ def test_sh_g_7_tree_row_height_and_accessibility_ownership(
     css = "\n".join(
         text for name, text in assets.items() if name.endswith(".css")
     )
-    tree = assets["tree.js"]
+    tree = assets["data_table.js"]
 
     css_row_heights = re.findall(r"--row-h:\s*(\d+)px;", css)
     javascript_row_heights = re.findall(
@@ -1260,7 +1260,7 @@ def test_supplemental_node_tree_probe_uses_production_modules(
         [
             str(node),
             str(probe),
-            str(asset_root / "tree.js"),
+            str(asset_root / "data_table.js"),
             str(asset_root / "render.js"),
             str(tree_window_fixture.path.resolve()),
             tree_window_fixture.sha256,

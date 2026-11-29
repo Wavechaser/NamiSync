@@ -61,7 +61,7 @@ INITIAL_ASSETS = {
     "settings.js",
     "tokens.css",
     "theme.js",
-    "tree.js",
+    "data_table.js",
     "row_highlight.js",
     "view_selector.js",
     "review_details.js",

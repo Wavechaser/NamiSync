@@ -332,7 +332,7 @@ active. Desktop History remains unrealized.
   visible-ancestor anchoring without domain policy, a duplicate tree, or
   retained projections. Expansion is Boolean only for an active-projection
   parent with a retained child; leaves, empty roots, and filtered-empty
-  containers expose no disclosure. The installed `tree.js` renders only those decided
+  containers expose no disclosure. The installed `data_table.js` renders only those decided
   windows as an operable single-tab-stop fixed-height tree with two spacers, an
   exact 28-pixel row, inert full labels, visible active-descendant navigation,
   pointer-owned disclosure toggles that never activate a row, and stale-generation refusal. Passive

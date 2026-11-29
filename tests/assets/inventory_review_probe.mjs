@@ -134,7 +134,7 @@ const assetRoot = process.argv[2];
 const renderUrl = moduleUrl(await readFile(join(assetRoot, "render.js"), "utf8"));
 const highlightUrl = moduleUrl(await readFile(join(assetRoot, "row_highlight.js"), "utf8"));
 const tableControllerUrl = moduleUrl(await readFile(join(assetRoot, "table_controller.js"), "utf8"));
-const treeUrl = moduleUrl((await readFile(join(assetRoot, "tree.js"), "utf8")).replace("./render.js", renderUrl).replace("./row_highlight.js", highlightUrl).replace("./table_controller.js", tableControllerUrl));
+const treeUrl = moduleUrl((await readFile(join(assetRoot, "data_table.js"), "utf8")).replace("./render.js", renderUrl).replace("./row_highlight.js", highlightUrl).replace("./table_controller.js", tableControllerUrl));
 const fileRowUrl = moduleUrl((await readFile(join(assetRoot, "file_row.js"), "utf8")).replace("./render.js", renderUrl));
 const integrityUrl = moduleUrl((await readFile(join(assetRoot, "integrity.js"), "utf8"))
   .replace("./file_row.js", fileRowUrl).replace("./render.js", renderUrl));
@@ -164,7 +164,7 @@ const source =(await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
   .replace("./task_status.js", inventoryTaskStatusUrl)
   .replace("./table_columns.js", tableColumnsUrl)
   .replace("./integrity.js", integrityUrl)
-  .replace("./render.js", renderUrl).replace("./tree.js", treeUrl).replace("./icons.js", iconsUrl);
+  .replace("./render.js", renderUrl).replace("./data_table.js", treeUrl).replace("./icons.js", iconsUrl);
 const { createInventoryReviewPanel: createPanel } = await import(moduleUrl(source));
 // app.js builds the real task function view model (task_shell_probe); the page
 // renders the one it receives. This fixture copies its Integrity-page shapes.

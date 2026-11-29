@@ -78,7 +78,7 @@ _ASSETS = (
     "render.js",
     "tokens.css",
     "theme.js",
-    "tree.js",
+    "data_table.js",
     "table_controller.js",
 )
 
@@ -289,7 +289,7 @@ _KEYBOARD_TREE_PROBE = r"""
     throw new Error("tree fixture schema is unavailable");
   }
   globalThis.__namiTreeFixtureEvidence = {fixture, fixtureText};
-  const {ROW_H, createTree} = await import("/tree.js");
+  const {ROW_H, createTree} = await import("/data_table.js");
   const root = document.createElement("div");
   root.ariaLabel = "Keyboard tree evidence";
   root.style.boxSizing = "content-box";
@@ -381,7 +381,7 @@ _SCROLL_TREE_SETUP = r"""
   if (!(work instanceof HTMLElement)) {
     throw new Error("production work panel is unavailable");
   }
-  const {ROW_H, createTree} = await import("/tree.js");
+  const {ROW_H, createTree} = await import("/data_table.js");
   const root = document.createElement("div");
   root.ariaLabel = "Scroll paging evidence";
   root.style.boxSizing = "content-box";
@@ -598,7 +598,7 @@ _FINAL_PROBE = r"""
   const workRect = work.getBoundingClientRect();
   const focusedRect = focused.getBoundingClientRect();
   const focusStyle = getComputedStyle(focused);
-  const treeModule = await import("/tree.js");
+  const treeModule = await import("/data_table.js");
   const renderModule = await import("/render.js");
   const fixtureState = globalThis.__namiTreeFixtureEvidence;
   if (fixtureState?.fixture?.schema !==

@@ -17,7 +17,7 @@ def _installed(tmp_path):
     assets = root / "namisync/interfaces/web/assets"
     assets.mkdir(parents=True)
     (root / loading.OWNERSHIP_NAME).write_text(json.dumps({"purpose": "GUI-C5 disposable installed measurement"}))
-    for name in ("app.js", "bridge.js", "tree.js", "plan_review.js"):
+    for name in ("app.js", "bridge.js", "data_table.js", "plan_review.js"):
         (assets / name).write_bytes((ASSETS / name).read_bytes())
     return root, assets
 
@@ -34,7 +34,7 @@ def test_table_loading_restores_after_child_failure(tmp_path):
     assert json.loads((evidence / "manifest.json").read_bytes())["restored"] is True
 
 
-@pytest.mark.parametrize("name", ("app.js", "bridge.js", "tree.js", "plan_review.js"))
+@pytest.mark.parametrize("name", ("app.js", "bridge.js", "data_table.js", "plan_review.js"))
 def test_table_loading_anchor_drift_refuses_before_any_write(tmp_path, name):
     root, assets = _installed(tmp_path)
     (assets / name).write_text("changed source")
@@ -58,7 +58,7 @@ def test_table_loading_instrumented_modules_parse(tmp_path):
 
     node = _node_executable()
     assert node is not None, "Node.js is required for the measurement method controls"
-    for name in ("app.js", "bridge.js", "tree.js", "plan_review.js"):
+    for name in ("app.js", "bridge.js", "data_table.js", "plan_review.js"):
         target = tmp_path / name.replace(".js", ".mjs")
         target.write_text(loading.transform_asset(name, (ASSETS / name).read_text(encoding="utf-8")), encoding="utf-8")
         result = run_node_probe((node, "--check", target), timeout=10)

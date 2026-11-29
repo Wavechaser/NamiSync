@@ -62,7 +62,7 @@ def transform_asset(name: str, source: str) -> str:
             ("async function acceptNativeResponse(attempt, api, native) {", "async function acceptNativeResponse(attempt, api, native) {\n  globalThis.__tableLoading.native(attempt.requestId);"),
             ("    settleAttemptResponse(attempt, native.response);", "    settleAttemptResponse(attempt, native.response);\n    globalThis.__tableLoading.validated(attempt, native.response);"),
         ),
-        "tree.js": (
+        "data_table.js": (
             ("      const offset = window.offset;", "      const loadingStarted = performance.now();\n      const offset = window.offset;"),
             ("    }, reveal);", "      globalThis.__tableLoading.dom(window, loadingStarted, {generation});\n    }, reveal);"),
         ),
@@ -85,7 +85,7 @@ def instrumented_assets(installed_root: Path, evidence_root: Path):
     assets = installed_root / "namisync/interfaces/web/assets"
     evidence_root.mkdir()
     originals, transformed, hashes = {}, {}, {}
-    for name in ("app.js", "bridge.js", "tree.js", "plan_review.js"):
+    for name in ("app.js", "bridge.js", "data_table.js", "plan_review.js"):
         path = assets / name
         original = path.read_bytes()
         replacement = transform_asset(name, original.decode("utf-8")).encode("utf-8")

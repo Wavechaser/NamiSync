@@ -1,7 +1,7 @@
 import { createTableColumns } from "./table_columns.js";
 import { taskControls, taskStatusDigest } from "./task_status.js";
 import { createIcon } from "./icons.js";
-import { createTree } from "./tree.js";
+import { createTree } from "./data_table.js";
 import { pointerHighlightGesture } from "./row_highlight.js";
 import { createIntegrityCell } from "./integrity.js";
 import {

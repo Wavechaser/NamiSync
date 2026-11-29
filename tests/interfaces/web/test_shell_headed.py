@@ -114,7 +114,7 @@ def test_shell_gate_child_preserves_the_production_stack_and_is_bounded() -> Non
     assert '"Emulation.setEmulatedMedia"' in source
     assert '"Accessibility.getFullAXTree"' in source
     assert "ZoomFactor = 2.0" in source
-    assert 'await import("/tree.js")' in source
+    assert 'await import("/data_table.js")' in source
     assert 'parser.add_argument("--tree-fixture", required=True' in source
     assert "resolved.read_bytes()" in source
     assert 'content.decode("utf-8", errors="strict")' in source
