@@ -305,107 +305,56 @@ Checkpoints:
     [Unowned](#unowned). The checkpoint review found two unrecorded
     assumptions, now in M2-A6b's list: panels are reused after `dispose()`
     rather than replaced, and the hidden peer page stays mounted.
-- **M2-A6b One windowed row substrate** (accepted 2026-11-28; split from
-  M2-A6). Plan's rows move onto the substrate Inventory
-  uses. `tree.js` becomes `data_table.js`, which owns the header row (columns,
-  sort buttons, resizers and select-all), the windowed body, the active row,
-  keyboard and the empty state; Plan's own row renderer is removed. Plan then
-  follows the documented tree model, one Tab stop with
-  `aria-activedescendant` and Home, End, Left, Right and Enter
-  ([DESKTOP_UI](DESKTOP_UI.md#review-viewport-focus-and-navigation)), which
-  moves its `aria-selected` from table rows to tree items. Zebra,
-  hover and grid tracks are defined once.
-  - **Owners and population:** `tree.js` (renamed), `table_controller.js`
-    (its one resize observer also notifies the table, so the header refits
-    without a second observer), `plan_review.js`, `inventory_review.js`,
-    the review CSS.
-    Tests: `tree_probe`, both review probes, the review parity probe and its
-    allowlist, `execution_review_probe`,
-    `test_plan_review_scale.py`, `test_execution_ui_scale.py`,
-    `test_table_loading_performance.py`, the shell gate child and
-    `test_shell_headed.py`, the SH-G-7 static test, and the execution review
-    and inventory headed children. Docs: DESKTOP_UI geometry and viewport,
-    [PRESENTATION](PRESENTATION.md) where it names the renderers.
-  - **Preserved:** A6a's list, plus Plan's in-place execution cell updates at
-    tick rate and its follow, reveal and move-scroll behavior.
-  - **Gate:** both review probes and the component probe pass; the review
-    parity probe lists no drift; every Plan in-row control (checkbox, group disclosure, move pill) is reachable by
-    keyboard; the scale and table-loading tests pass with unchanged criteria;
-    the headed execution review and inventory tests pass; adversarial review.
-  - **User decisions (2026-11-29, at the seam refresh after M2-A6a):**
-    - Both headers drop table roles: a plain header row whose sort buttons
-      state their column and direction in their own accessible names and
-      pressed state, with no `aria-sort` on cells. `aria-selected` moves to
-      Plan's `treeitem` rows.
-    - Pages may import `data_table.js`. This is a one-line change to the
-      static check's page rule, and pages keep supplying the surface's table
-      slot.
-    - The parity probe compares a row's frame (role, classes, states and
-      frame children). Cell contents count as page content.
-    - Plan's commit splits in two. 3a adds what Plan needs to the component:
-      an in-row control guard, a publication that does not cancel pending
-      demand, scroll reconciliation, interrupt listeners owned by the
-      component and removed on dispose, and a header select-all. 3a is proven
-      in `tree_probe` with Inventory's probes unchanged; 3b migrates Plan.
-  - **User decisions (2026-11-29, at 3b's design):**
-    - Plan's in-row keyboard matches Inventory. The checkbox and move pill
-      stay native Tab stops that act on Space and Enter, and Left/Right open
-      and close groups. Enter on a move-pill row opens its destination; this
-      adds one DESKTOP_UI sentence. Space on the list toggling the active
-      row's checkbox is [Unowned](#unowned).
-    - Plan's rows no longer take DOM focus. The headed checks of row focus are
-      restated against the list root and its active-row marker:
-      - the pointer focus ring;
-      - focus returning after a row's context menu;
-      - focus kept across a row replacement, now asserted as focus and scroll
-        kept rather than the exact row.
-  - **User decisions (2026-11-29, at the checkpoint review's recurrence
-    pause):** the review found four regressions. Two were Inventory
-    behaviors Plan inherited from the shared table without a check against
-    old Plan. One followed from native in-row Tab stops in a windowed list.
-    One was Plan's adapter committing app-published windows actively.
-    - Tab from a review list reaches only the active row's controls (a roving
-      `tabindex`, both pages), replacing "every row's checkbox is a Tab
-      stop". A scroll caused by focus no longer counts as the user's scroll,
-      so it never turns Follow off.
-    - Unmodified Up/Down from anything inside the list counts as the list's
-      own travel and never interrupts it (both pages).
-    - Plan commits a window the app publishes, such as Follow's, passively,
-      as Inventory does, so the active row keeps its retained position.
-    - High-contrast highlight, active and hover rows that look alike and
-      render text as boxes (Plan and Inventory) wait for the user's GUI
-      review. Smaller and pre-existing findings are [Unowned](#unowned).
-
-    Direct consumers joining the population are:
-    - `tools/performance/table_loading.py` and `table_loading_probe.mjs`;
-    - `_frontend_test_support.py`;
-    - `_task_shell_headed_child.py` and `test_task_shell_headed.py`;
-    - `task_shell_probe`;
-    - `plan.js`, `file_row.js` and `integrity.js` (row glyphs and cells);
-    - `table_columns.js` and `row_highlight.js`;
-    - the gallery and its headed child;
-    - `test_design_tokens.py` and `test_motion.py`;
-    - FEATURES and TESTS where they name the file.
-
-    The static exemption machinery is deleted once its last exemption
-    retires. Selection mutation stays page-side, with its event-time scope
-    and `app.js` generation refusal unchanged. A change to `loadPlanWindow`
-    or `adoptExecutionWindow` is the app-side readers non-goal and stops the
-    outcome.
-  - **Commit boundary:** the rename; the header row and empty state moved
-    into the component with Inventory; the component additions (3a); Plan's
-    rows onto it (3b); the CSS defined once.
-  - **Depends on** M2-A6a; both rewrite `plan_review.js`, so they run in
-    series.
-  - **Assumptions to break:** the component's row reuse carries Plan's
-    in-place updates at tick rate with no measurable loss; one publication
-    path keeps Plan's follow and reveal timing; every Plan in-row control has
-    a keyboard path under `aria-activedescendant`. Found at M2-A6a's
-    checkpoint review: `panels.js` reuses each page after `dispose()` rather
-    than replacing it, so every part's dispose must be undoable; and the
-    hidden peer page stays mounted, with live timers, while the other shows.
-  - **Non-goals:** treegrid roles (recorded as [Unowned](#unowned)); the
-    app-side readers; any change to window bounds or server sort.
+- **M2-A6b One windowed row substrate** (complete, closed 2026-11-29;
+  `f7b01073`, `8aaa4638`, `9703b01c`, `ded86d2a`, `e4f48756`, `0be51837`,
+  `ff492a8c`, `539cb8ed`, `a2d46917` and this closeout). Plan and Inventory
+  rows come from one component, `data_table.js` (renamed from `tree.js`). It
+  owns the header row (sort buttons, resizers and select-all, without table
+  roles), the windowed body, the active row, the keyboard, the empty state
+  and interrupt listeners that act only while their page is shown. Plan's own
+  row renderer is gone. Both pages follow the tree model: one list Tab stop
+  with `aria-activedescendant`, and `aria-selected` on tree items. Tab
+  reaches only the active row's checkbox or move pill; Enter on a move-pill
+  row opens its destination. Zebra, hover, active, highlight and column
+  tracks are defined once. Behavior is in
+  [DESKTOP_UI](DESKTOP_UI.md#review-viewport-focus-and-navigation).
+  - **User decisions (2026-11-29):**
+    - At the seam refresh: headers drop table roles; pages may import
+      `data_table.js`; parity compares the row frame, with cells as page
+      content; Plan's migration splits into component additions (3a) and
+      the migration (3b).
+    - At 3b's design: Plan's in-row keyboard matches Inventory; the headed
+      row-focus checks are restated against the list root and its active-row
+      marker.
+    - At the checkpoint review's recurrence pause: Tab reaches only the
+      active row's controls (both pages), replacing "every row's checkbox is
+      a Tab stop"; a focus-caused scroll never turns Follow off; Up/Down from
+      inside the list is its own travel; Plan commits app-published windows
+      passively, so the active row keeps its place after Follow or a
+      same-view move reveal. High-contrast row states wait for the user's
+      GUI review.
+  - **Gate:** met. The review parity probe lists no drift (44 allowed
+    differences, 13 scenarios) and now compares the row frame and the
+    active row. Plan's static exemptions and the exemption machinery are
+    gone, with one `ResizeObserver` site. Every Plan in-row control is
+    keyboard reachable. Scale and table-loading criteria are unchanged.
+    The full ordinary suite passed with the fixes, 7670 with 4 skipped; the
+    twelve background headed tests passed after the last product change;
+    13 import contracts were kept. Each outcome and correction round was
+    independently reviewed, and correction witnesses were checked by
+    reverting each fix. The checkpoint review compared old and new assets in
+    real Chromium with trusted input; its four regressions were fixed and
+    re-reviewed. No second whole-checkpoint pass ran (inferred sufficient
+    from the fixes' review, which re-ran its scenarios). No evidence record
+    was promoted.
+  - **Behavior changes users may notice:** Plan's stripes follow Inventory's
+    phase; input on one page no longer cancels the hidden peer's follow
+    read or travel; an app-published window cancels the panel's own pending
+    read, which it then requests again.
+  - **Moved out:** high-contrast row states and the stripe swap at odd
+    window offsets wait for the user's GUI review; the remaining focus
+    residuals and the Space-toggle gap are [Unowned](#unowned); treegrid
+    roles stay [Unowned](#unowned).
 - **M2-A11 Review messages from their facts** (accepted 2026-11-29, user
   decision; expanded when it starts). The review pages stop storing text the
   structured state already holds. Today one `review.message` slot in
@@ -724,6 +673,20 @@ Deferred work that fits no row yet, under
     removed controls. Older than M2-A6b.
   - An open row menu closes on every execution tick, because it checks the
     current window object (`plan_review.js`). Older than M2-A6b.
+  - Found at the fixes' review: after a click on a non-active row's control,
+    focus stays on that untabbable control and Tab follows DOM order, which
+    may leave the list. A move reveal that changes the view still moves the
+    active row to the new window, unlike a same-view reveal.
+    `setRowTabbable` (`data_table.js`) overwrites any tabindex a page sets
+    on a `data-row-control` element; no page uses that marker yet.
+- **Waiting for the user's GUI review** (found at M2-A6b's checkpoint
+  review, 2026-11-29):
+  - In high contrast, highlighted, active and hovered review rows look alike
+    and their text renders as boxes on Highlight (both pages; seen under
+    emulated forced colors, unconfirmed under a real Windows theme). Owners
+    are the tokens and the review CSS.
+  - Review row stripes swap when the window offset is odd, because they
+    follow DOM order. Older than M2-A6b.
 - **Review chrome residuals** (deferred at M2-A6a's checkpoint review, user
   decision, 2026-11-29). Each is older than A6a unless noted and none blocks
   a row. Owners are the review status models unless named:
