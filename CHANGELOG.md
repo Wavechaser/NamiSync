@@ -73,6 +73,13 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   body as on Plan. Each Inventory sort button states its column and direction
   in its own name and pressed state, such as "Size, sorted descending", in
   place of the header cell's sort attribute.
+- M2-A6b: The shared data table now owns the input that interrupts keyboard
+  travel, and Inventory uses it. Input on the Plan page therefore no longer
+  cancels a hidden Inventory's follow read or keyboard travel. A click on a
+  button or input inside a row no longer moves or activates the row, and a
+  button keeps its own Enter and Space; other keys on such a control still
+  reach the table. A page can repaint the shown rows or change its empty text
+  without cancelling a pending scroll read.
 
 #### Task lifecycle on the wire (2026-11-29)
 

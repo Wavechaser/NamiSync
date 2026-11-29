@@ -63,7 +63,7 @@ def transform_asset(name: str, source: str) -> str:
             ("    settleAttemptResponse(attempt, native.response);", "    settleAttemptResponse(attempt, native.response);\n    globalThis.__tableLoading.validated(attempt, native.response);"),
         ),
         "data_table.js": (
-            ("      const offset = window.offset;", "      const loadingStarted = performance.now();\n      const offset = window.offset;"),
+            ("      const total = window.total;", "      const loadingStarted = performance.now();\n      const total = window.total;"),
             ("    }, reveal);", "      globalThis.__tableLoading.dom(window, loadingStarted, {generation});\n    }, reveal);"),
         ),
         "plan_review.js": (

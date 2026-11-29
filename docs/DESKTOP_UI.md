@@ -564,7 +564,27 @@ Inventory's header row and empty text come from the shared data table
 (`data_table.js`); disposing it releases the header cells and any column drag,
 and a reused page rebuilds the header on its next render. Column widths refit
 through the table controller's one `ResizeObserver`, and the empty text sits
-inside the body between its spacers.
+inside the body between its spacers; the page can replace that text later.
+
+A page that asks the data table for input interruption gets document listeners
+that live from creation to dispose and act only while the table is shown, so a
+hidden peer page is never interrupted. Any pointer, wheel, touch, input,
+context menu or key except the table's own Up/Down travel retires pending
+keyboard travel, then reaches the page; Inventory uses this. A button, an input
+or an element marked `data-row-control` inside a row owns its clicks, which
+neither move nor activate the row. A button or marked element also keeps its
+own Enter and Space; an input keeps Space, which the table consumes only while
+interaction is blocked. Every other key on a control reaches the table as if
+pressed on it, so arrows, Home, End, Escape and the Menu key work there and
+Enter on a row checkbox activates the active row. A right-click on a control
+still makes its row active and opens that row's menu. A page can repaint the
+shown window with newer cell data, the same offset, total and rows, without
+cancelling a pending read or moving the active row; any other window comes
+through a request. A scroll position the page sets to follow a moving item is passive and
+never counts as the user's scroll. While the active row was placed passively,
+by such a follow, an external reveal or an anchored reply, the first Up or Down
+moves from that row's retained position even when it is scrolled out of the
+window.
 
 Tree root is one Tab stop using aria-activedescendant. Server position/parent/
 child metadata supports arrow/Home/End/Enter navigation across windows. Expansion

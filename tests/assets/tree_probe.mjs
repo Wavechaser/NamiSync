@@ -155,6 +155,15 @@ class TestElement {
     return {width: 100};
   }
 
+  // Rendered while attached under the document element with no hidden ancestor.
+  checkVisibility() {
+    for (let node = this; node !== null; node = node.parentElement) {
+      if (node.hidden === true) return false;
+      if (node === this.ownerDocument.documentElement) return true;
+    }
+    return false;
+  }
+
   get textContent() {
     return this.value;
   }
@@ -217,11 +226,28 @@ class TestDocument {
     this.activeElement = null;
     this.created = 0;
     this.defaultView = new TestWindow();
+    this.documentElement = new TestElement("html", this);
+    this.listeners = new Map();
   }
 
   createElement(tagName) {
     this.created += 1;
     return new TestElement(tagName, this);
+  }
+
+  // Document listeners are capture listeners; dispatch runs them directly.
+  addEventListener(name, listener, options) {
+    assert.deepEqual(options, {capture: true, passive: true});
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
+  }
+
+  removeEventListener(name, listener, options) {
+    assert.deepEqual(options, {capture: true});
+    this.listeners.set(name, (this.listeners.get(name) ?? []).filter((candidate) => candidate !== listener));
+  }
+
+  dispatch(name, event) {
+    for (const listener of [...(this.listeners.get(name) ?? [])]) listener(event);
   }
 }
 
@@ -1908,6 +1934,253 @@ for (let round = 0; round < 4; round += 1) {
   assert.equal(viewListeners.get("pointermove").length, 0, "dispose releases an active column drag");
   assert.equal(viewListeners.get("pointerup").length, 0);
 }
+
+// Plan's select-all fits the header's control slot unchanged: the page keeps
+// its label, mixed state and change listener through render, refresh and a
+// rebuild after dispose.
+const selectAllDocument = new TestDocument();
+const selectAllGrid = selectAllDocument.createElement("div");
+const selectAllRow = selectAllDocument.createElement("div");
+selectAllGrid.append(selectAllRow);
+const selectAll = selectAllDocument.createElement("input");
+selectAll.type = "checkbox";
+selectAll.ariaLabel = "Select all operations in the current view";
+const scopeSelections = [];
+selectAll.addEventListener("change", () => scopeSelections.push(selectAll.checked));
+const selectAllColumns = [
+  {name: "selection", label: "Select", minimum: 2, control: selectAll},
+  {name: "name", label: "Name", minimum: 2, sort: "filename", flexible: true},
+  {name: "size", label: "Size", minimum: 2, sort: "size"},
+];
+for (let round = 0; round < 2; round += 1) {
+  const selectAllHeader = createTableHeader(selectAllRow, selectAllGrid, selectAllColumns, () => {});
+  Object.assign(selectAll, {checked: false, indeterminate: true, disabled: false});
+  selectAllHeader.render({sortColumn: "path", sortDirection: "ascending", disabled: true});
+  selectAllHeader.refresh();
+  assert.equal(selectAllRow.children[0].children[0], selectAll);
+  assert.deepEqual([selectAll.checked, selectAll.indeterminate, selectAll.disabled, selectAll.ariaLabel],
+    [false, true, false, "Select all operations in the current view"], "the header leaves the page's control state alone");
+  selectAll.checked = true;
+  selectAll.dispatch("change");
+  selectAllHeader.dispose();
+}
+assert.deepEqual(scopeSelections, [true, true]);
+
+// In-row controls own their clicks, which neither move nor activate the row.
+// A button or marked element also keeps its Enter and Space; an input keeps
+// only Space, which the table never consumes. Table keys on any control still
+// reach the table, so an input's Enter activates the active row.
+const controlDocument = new TestDocument();
+const controlRoot = controlDocument.createElement("div");
+controlRoot.clientHeight = 4 * ROW_H;
+const controlActivations = [];
+const rowControls = new Map();
+const controlTree = createTree(controlRoot, {
+  activate: (nodeId) => controlActivations.push(nodeId),
+  decorateRow: (element, row) => {
+    const rowButton = controlDocument.createElement("button");
+    const rowInput = controlDocument.createElement("input");
+    const marked = controlDocument.createElement("span");
+    marked.dataset.rowControl = "";
+    const markedChild = controlDocument.createElement("span");
+    marked.append(markedChild);
+    element.append(rowButton, rowInput, marked);
+    rowControls.set(row.node_id, [rowButton, rowInput, markedChild]);
+  },
+});
+controlTree.commitWindow(controlTree.beginWindowRequest(), fixtureViews.head);
+controlRoot.focus();
+const controlRows = treeItems(controlRoot);
+const controlActive = controlRoot.getAttribute("aria-activedescendant");
+assert.equal(controlActive, controlRows[0].id);
+const [rowButton, rowInput, markedChild] = rowControls.get(controlRows[1].dataset.nodeId);
+for (const control of [rowButton, rowInput, markedChild]) {
+  for (const key of control === rowInput ? [" "] : ["Enter", " "]) dispatchUnconsumedKey(control, key);
+  controlDocument.activeElement = control;
+  dispatchClick(control);
+  assert.equal(controlDocument.activeElement, control, "a control click keeps its focus");
+}
+assert.deepEqual(controlActivations, [], "control clicks and activation keys do not activate a row");
+assert.equal(controlRoot.getAttribute("aria-activedescendant"), controlActive, "control events do not move the row");
+dispatchKey(rowButton, "ArrowDown");
+assert.equal(controlRoot.getAttribute("aria-activedescendant"), controlRows[1].id, "arrows on a control move the row");
+dispatchKey(markedChild, "ArrowUp");
+assert.equal(controlRoot.getAttribute("aria-activedescendant"), controlRows[0].id);
+dispatchKey(rowInput, "Enter");
+assert.deepEqual(controlActivations, [controlRows[0].dataset.nodeId], "Enter on an input activates the active row");
+dispatchKey(controlRoot, "ArrowDown");
+dispatchKey(controlRoot, "Enter");
+dispatchClick(controlRows[1].children[1]);
+assert.deepEqual(controlActivations, [controlRows[0].dataset.nodeId, controlRows[1].dataset.nodeId,
+  controlRows[1].dataset.nodeId]);
+assert.equal(controlDocument.activeElement, controlRoot);
+controlTree.dispose();
+
+// A refresh repaints the shown window's cell data in place: the same
+// elements, previous is the row last painted, and the active row stays. It
+// neither cancels nor answers a pending read, and refuses any other window.
+const refreshDocument = new TestDocument();
+const refreshRoot = refreshDocument.createElement("div");
+refreshRoot.clientHeight = 4 * ROW_H;
+const refreshRequests = [];
+const refreshCancels = [];
+const refreshActiveChanges = [];
+const refreshReuse = [];
+let refreshAccepts = true;
+const refreshTree = createTree(refreshRoot, {
+  requestIndex: (index, generation, start) => refreshRequests.push({index, generation, start}),
+  requestCancelled: (generation) => refreshCancels.push(generation),
+  activeChanged: (nodeId) => refreshActiveChanges.push(nodeId),
+  reuseRow: (_element, row, previous) => {
+    refreshReuse.push([row.tick, previous.tick]);
+    return refreshAccepts;
+  },
+});
+const refreshBase = fixtureWindow(0, 8);
+const ticked = (tick) => ({...refreshBase, rows: refreshBase.rows.map((row) => ({...row, tick}))});
+assert.equal(refreshTree.refreshWindow(refreshBase), false, "nothing is shown to refresh");
+refreshTree.commitWindow(refreshTree.beginWindowRequest(), refreshBase);
+refreshDocument.defaultView.flushAnimationFrame();
+refreshRoot.focus();
+const refreshElements = treeItems(refreshRoot);
+const refreshFingerprint = fingerprint(refreshRoot);
+assert.deepEqual(refreshActiveChanges, [refreshBase.rows[0].node_id]);
+refreshReuse.length = 0;
+assert.equal(refreshTree.refreshWindow(ticked(1)), true);
+assert.equal(refreshTree.refreshWindow(ticked(2)), true);
+assert.ok(treeItems(refreshRoot).every((element, index) => element === refreshElements[index]),
+  "a refresh keeps every row element");
+assert.deepEqual(fingerprint(refreshRoot), refreshFingerprint);
+assert.deepEqual(refreshReuse, [...Array(8).fill([1, undefined]), ...Array(8).fill([2, 1])],
+  "reuseRow receives the row last painted in the element");
+refreshAccepts = false;
+assert.equal(refreshTree.refreshWindow(ticked(3)), true);
+const replacedRows = treeItems(refreshRoot);
+assert.notEqual(replacedRows[0], refreshElements[0], "a row the page declines is rebuilt");
+assert.deepEqual([replacedRows[0].dataset.active, refreshElements[0].dataset.active], ["true", undefined]);
+assert.equal(refreshRoot.getAttribute("aria-activedescendant"), replacedRows[0].id);
+assert.deepEqual(refreshActiveChanges, [refreshBase.rows[0].node_id], "a refresh keeps the active identity");
+refreshAccepts = true;
+refreshRoot.scrollTop = 20 * ROW_H;
+refreshRoot.dispatch("scroll");
+refreshDocument.defaultView.flushAnimationFrame();
+const refreshRead = refreshRequests.at(-1);
+assert.ok(refreshRead !== undefined, "scrolling past the window asks for a page");
+for (const other of [fixtureWindow(1, 8), {...refreshBase, total: refreshBase.total + 1},
+  {...refreshBase, rows: refreshBase.rows.slice(0, 7)},
+  {...refreshBase, rows: [fixtureWindow(9, 1).rows[0], ...refreshBase.rows.slice(1)]}]) {
+  assert.equal(refreshTree.refreshWindow(other), false, "a refresh cannot change the window");
+}
+assert.equal(refreshTree.refreshWindow(ticked(4)), true);
+assert.equal(refreshRoot.scrollTop, 20 * ROW_H);
+refreshDocument.defaultView.flushAnimationFrame();
+assert.deepEqual([refreshRequests.at(-1), refreshCancels], [refreshRead, []],
+  "a refresh neither cancels nor repeats the pending read");
+assert.equal(refreshTree.commitWindow(refreshRead.generation, fixtureWindow(refreshRead.start, 32)), true,
+  "the pending read lands after the refresh");
+refreshTree.dispose();
+assert.equal(refreshTree.refreshWindow(fixtureWindow(refreshRead.start, 32)), false);
+
+// Follow and move-scroll set the offset after the spacers grow. The scroll is
+// programmatic: no scroll read and no follow override, even right after a wheel.
+const moveDocument = new TestDocument();
+const moveRoot = moveDocument.createElement("div");
+moveRoot.clientHeight = 4 * ROW_H;
+const moveRequests = [];
+const moveOverrides = [];
+const moveTree = createTree(moveRoot, {
+  requestIndex: (...value) => moveRequests.push(value),
+  manualScroll: (...value) => moveOverrides.push(value),
+});
+moveTree.commitWindow(moveTree.beginWindowRequest(), {...fixtureWindow(0, 8), total: 8});
+moveDocument.defaultView.flushAnimationFrame();
+moveTree.commitWindow(moveTree.beginWindowRequest(), fixtureWindow(40, 8), null, false);
+assert.equal(moveRoot.children[0].style.blockSize, `${40 * ROW_H}px`, "the spacers reflect the new total first");
+moveRoot.dispatch("wheel");
+moveTree.setPassiveScrollOffset(42);
+assert.equal(moveRoot.scrollTop, 42 * ROW_H);
+moveRoot.dispatch("scroll");
+moveDocument.defaultView.flushAnimationFrame();
+assert.equal(moveRoot.scrollTop, 42 * ROW_H);
+assert.deepEqual([moveRequests, moveOverrides], [[], []]);
+moveTree.dispose();
+
+// The page can change its empty text after creation, shown or not.
+const changingRoot = new TestDocument().createElement("div");
+const changingTree = createTree(changingRoot, {emptyText: "No items match this view."});
+changingTree.setEmptyText("Plan is empty");
+changingTree.commitWindow(changingTree.beginWindowRequest(), fixtureViews.empty);
+const changingText = changingRoot.children[1];
+assert.equal(changingText.textContent, "Plan is empty");
+changingTree.setEmptyText("No items match this view.");
+assert.deepEqual([changingRoot.children[1], changingText.textContent], [changingText, "No items match this view."]);
+assert.throws(() => changingTree.setEmptyText(1), /tree empty text/);
+assert.throws(() => createTree(new TestDocument().createElement("div")).setEmptyText("Plan is empty"), /tree empty text/);
+changingTree.dispose();
+
+// A table with an interrupt callback owns one set of document listeners, added
+// on create and removed on dispose. They act only while its root is attached
+// and shown, and pass the table's own Up/Down travel to it.
+const pageDocument = new TestDocument();
+const documentListenerCount = () => [...pageDocument.listeners.values()]
+  .reduce((sum, listeners) => sum + listeners.length, 0);
+const shownPage = pageDocument.createElement("section");
+const hiddenPage = pageDocument.createElement("section");
+hiddenPage.hidden = true;
+pageDocument.documentElement.append(shownPage, hiddenPage);
+const shownRoot = pageDocument.createElement("div");
+const hiddenRoot = pageDocument.createElement("div");
+shownRoot.clientHeight = 4 * ROW_H;
+shownPage.append(shownRoot);
+hiddenPage.append(hiddenRoot);
+const interrupts = [];
+const interruptCancels = [];
+const interruptRequests = [];
+assert.throws(() => createTree(shownRoot, {interrupt: true}), /tree interrupt callback/);
+createTree(shownRoot).dispose();
+assert.equal(documentListenerCount(), 0, "a table without the callback adds none");
+let shownTree = null;
+for (let round = 0; round < 3; round += 1) {
+  shownTree = createTree(shownRoot, {interrupt: () => {}});
+  assert.equal(documentListenerCount(), 6, "one listener per interrupt input");
+  shownTree.dispose();
+  assert.equal(documentListenerCount(), 0, "dispose removes them");
+}
+shownTree = createTree(shownRoot, {
+  interrupt: (event) => interrupts.push(["shown", event.key ?? "pointer"]),
+  requestIndex: (index, generation) => interruptRequests.push({index, generation}),
+  requestCancelled: (generation) => interruptCancels.push(generation),
+});
+const hiddenTree = createTree(hiddenRoot, {interrupt: (event) => interrupts.push(["hidden", event.key ?? "pointer"])});
+assert.equal(documentListenerCount(), 12);
+const outsideControl = pageDocument.createElement("button");
+pageDocument.documentElement.append(outsideControl);
+pageDocument.dispatch("keydown", {target: outsideControl, key: "Tab"});
+assert.deepEqual(interrupts, [["shown", "Tab"]], "only the shown table is interrupted");
+interrupts.length = 0;
+const plainKey = (target, key, fields = {}) => ({target, key, altKey: false, ctrlKey: false, metaKey: false, ...fields});
+pageDocument.dispatch("keydown", plainKey(shownRoot, "ArrowDown"));
+pageDocument.dispatch("keydown", plainKey(shownRoot, "ArrowUp", {shiftKey: true}));
+assert.deepEqual(interrupts, [], "the table's own Up/Down travel is not an interrupt");
+pageDocument.dispatch("keydown", plainKey(shownRoot, "ArrowDown", {ctrlKey: true}));
+pageDocument.dispatch("keydown", plainKey(outsideControl, "ArrowDown"));
+pageDocument.dispatch("keydown", plainKey(shownRoot, "Home"));
+pageDocument.dispatch("wheel", {target: shownRoot});
+assert.deepEqual(interrupts, [["shown", "ArrowDown"], ["shown", "ArrowDown"], ["shown", "Home"], ["shown", "pointer"]]);
+shownTree.commitWindow(shownTree.beginWindowRequest(), fixtureWindow(0, 8));
+shownRoot.focus();
+dispatchKey(shownRoot, "End");
+const pendingTravel = interruptRequests.at(-1);
+assert.equal(pendingTravel.index, fixtureViews.maximum.total - 1);
+pageDocument.dispatch("pointerdown", {target: outsideControl});
+assert.deepEqual(interruptCancels, [pendingTravel.generation], "an interrupt retires pending keyboard travel");
+interrupts.length = 0;
+shownPage.remove();
+pageDocument.dispatch("pointerdown", {target: outsideControl});
+assert.deepEqual(interrupts, [], "a detached table is not interrupted");
+shownTree.dispose();
+hiddenTree.dispose();
+assert.equal(documentListenerCount(), 0);
 
 process.stdout.write(`${JSON.stringify({
   fixture_schema: fixture.schema,

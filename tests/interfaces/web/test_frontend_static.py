@@ -382,8 +382,6 @@ _PAGE_CHROME_EXEMPTIONS = (
     ("plan_review.js", "keydown", 'for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {', 1, "M2-A6b", f"Outside-input navigation interrupt, {_A6B_INTERRUPT}."),
     ("plan_review.js", "keydown", 'element.addEventListener("keydown", (event) => {', 2, "M2-A6b", f"Root arrow-travel interrupt, {_A6B_INTERRUPT}; and the row's ContextMenu/Shift+F10 keys; {_A6B_TABLE}."),
     ("plan_review.js", "ResizeObserver", "const resizeObserver = new window.ResizeObserver(() => {", 1, "M2-A6b", f"Refits columns when the list resizes; {_A6B_TABLE}."),
-    ("inventory_review.js", "keydown", 'for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {', 1, "M2-A6b", f"Outside-input navigation interrupt, {_A6B_INTERRUPT}."),
-    ("inventory_review.js", "keydown", 'pane.addEventListener("keydown", (event) => {', 1, "M2-A6b", f"Root arrow-travel interrupt, {_A6B_INTERRUPT}."),
 )
 _PAGE_FORBIDDEN = {
     "role": re.compile(r"[\"'`]role[\"'`]|\.role\s*=|\brole\s*:|[{,]\s*role\s*[,}]"),
@@ -1016,6 +1014,7 @@ def test_br_g_32_production_inert_text_helper_owns_text_writes(
         "renderText(cell, column.label)",
         "renderText(text, column.label)",
         "renderText(empty, emptyText)",
+        "renderText(empty, text)",
     ]
     assert len(re.findall(r"\bdisplay\b", tree)) == 3
     assert [

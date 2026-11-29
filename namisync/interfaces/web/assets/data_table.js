@@ -110,6 +110,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   const context = optionalCallback(callbacks, "context");
   const highlight = optionalCallback(callbacks, "highlight");
   const resized = optionalCallback(callbacks, "resized");
+  const interrupt = callbacks.interrupt === undefined ? null : optionalCallback(callbacks, "interrupt");
   const emptyText = callbacks.emptyText ?? null;
   if (emptyText !== null && typeof emptyText !== "string") {
     throw new TypeError("tree empty text must be a string");
@@ -135,6 +136,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   }
 
   let renderedByIndex = new Map();
+  let painted = null;
   let activeElement = null;
   let activeNodeId = callbacks.initialActive?.nodeId ?? null;
   let activeVisibleIndex = callbacks.initialActive?.visibleIndex ?? null;
@@ -152,6 +154,20 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   });
   root.addEventListener("keydown", onKeyDown);
   root.addEventListener("focus", onFocus);
+  // With an interrupt callback, any input in the document except this table's
+  // own Up/Down travel retires pending keyboard travel and reaches the page.
+  // The listeners live until dispose and act only while the table is shown,
+  // because a hidden peer page stays mounted.
+  const interruptListeners = interrupt === null ? [] : INTERRUPT_EVENTS.map((name) => [name, (event) => {
+    if (!root.checkVisibility()) return;
+    if (name === "keydown" && event.target === root && (event.key === "ArrowUp" || event.key === "ArrowDown")
+        && !event.altKey && !event.ctrlKey && !event.metaKey) return;
+    table.cancelNavigation();
+    interrupt(event);
+  }]);
+  for (const [name, listener] of interruptListeners) {
+    document.addEventListener(name, listener, {capture: true, passive: true});
+  }
 
   function onFocus() {
     if (passiveReveal || callbacks.interactionAllowed?.() === false) return;
@@ -167,69 +183,80 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
     }
   }
 
+  // Paints a window's rows and spacers. A retained row the page accepts in
+  // reuseRow keeps its element; previous is the row last painted in it.
+  function paintRows(window) {
+    const offset = window.offset;
+    const total = window.total;
+    const entries = window.rows.map((sourceRow) => {
+      const retained = renderedByIndex.get(sourceRow.visible_index);
+      if (retained?.row.node_id === sourceRow.node_id
+          && reuseRow(retained.element, sourceRow, retained.sourceRow) === true) {
+        return Object.freeze({...retained, sourceRow});
+      }
+      const row = snapshotRow(sourceRow);
+      let entry;
+      const element = createRow(document, treeId, row, (event) => {
+        event.stopPropagation();
+        if (callbacks.interactionAllowed?.() === false) return;
+        if (row.expanded === null) {
+          return;
+        }
+        acceptRenderedIntent(entry);
+        root.focus({preventScroll: true});
+        toggle(row.node_id, !row.expanded);
+      });
+      decorateRow(element, sourceRow);
+      entry = Object.freeze({element, row, sourceRow});
+      element.addEventListener("click", (event) => {
+        if (inRowControl(event.target)) return;
+        if (callbacks.interactionAllowed?.() === false) return;
+        acceptRenderedIntent(entry, callbacks.highlight === undefined);
+        root.focus({preventScroll: true});
+        if (callbacks.highlight !== undefined) highlight(pointerHighlightGesture(event), row.node_id);
+        activate(row.node_id, event);
+      });
+      element.addEventListener("contextmenu", (event) => {
+        if (callbacks.interactionAllowed?.() === false) { event.preventDefault(); event.stopPropagation(); return; }
+        acceptRenderedIntent(entry, false);
+        context(row.node_id, event, element);
+      });
+      return entry;
+    });
+    const nextByIndex = new Map(
+      entries.map((entry) => [entry.row.visible_index, entry]),
+    );
+
+    const leadingRows = Math.min(offset, total);
+    const trailingRows = Math.max(
+      total - leadingRows - entries.length,
+      0,
+    );
+    topSpacer.style.blockSize = `${leadingRows * rowHeight}px`;
+    bottomSpacer.style.blockSize = `${trailingRows * rowHeight}px`;
+    if (empty !== null && total === 0) {
+      root.insertBefore(empty, bottomSpacer.parentElement === root ? bottomSpacer : null);
+    } else empty?.remove();
+    const retainedElements = new Set(entries.map((entry) => entry.element));
+    for (const entry of renderedByIndex.values()) {
+      if (!retainedElements.has(entry.element)) entry.element.remove();
+    }
+    for (const [index, entry] of entries.entries()) {
+      const next = root.children[index + 1];
+      if (next !== entry.element) root.insertBefore(entry.element, next);
+    }
+    renderedByIndex = nextByIndex;
+    painted = {offset, total};
+    return entries;
+  }
+
   function commitWindow(generation, window, preferredNodeId = null, reveal = true, passive = false) {
     return table.commitWindow(generation, window, (admittedRequest, restoreScroll) => {
       if (passive) passiveReveal = true;
-      const offset = window.offset;
       const total = window.total;
-      const sourceRows = window.rows;
       const requestKind = admittedRequest?.kind ?? null;
       const requestedIndex = admittedRequest?.index ?? null;
-      const entries = sourceRows.map((sourceRow) => {
-        const retained = renderedByIndex.get(sourceRow.visible_index);
-        if (retained?.row.node_id === sourceRow.node_id
-            && reuseRow(retained.element, sourceRow, retained.sourceRow) === true) return retained;
-        const row = snapshotRow(sourceRow);
-        let entry;
-        const element = createRow(document, treeId, row, (event) => {
-          event.stopPropagation();
-          if (callbacks.interactionAllowed?.() === false) return;
-          if (row.expanded === null) {
-            return;
-          }
-          acceptRenderedIntent(entry);
-          root.focus({preventScroll: true});
-          toggle(row.node_id, !row.expanded);
-        });
-        decorateRow(element, sourceRow);
-        entry = Object.freeze({element, row, sourceRow});
-        element.addEventListener("click", (event) => {
-          if (callbacks.interactionAllowed?.() === false) return;
-          acceptRenderedIntent(entry, callbacks.highlight === undefined);
-          root.focus({preventScroll: true});
-          if (callbacks.highlight !== undefined) highlight(pointerHighlightGesture(event), row.node_id);
-          activate(row.node_id, event);
-        });
-        element.addEventListener("contextmenu", (event) => {
-          if (callbacks.interactionAllowed?.() === false) { event.preventDefault(); event.stopPropagation(); return; }
-          acceptRenderedIntent(entry, false);
-          context(row.node_id, event, element);
-        });
-        return entry;
-      });
-      const nextByIndex = new Map(
-        entries.map((entry) => [entry.row.visible_index, entry]),
-      );
-
-      const leadingRows = Math.min(offset, total);
-      const trailingRows = Math.max(
-        total - leadingRows - entries.length,
-        0,
-      );
-      topSpacer.style.blockSize = `${leadingRows * rowHeight}px`;
-      bottomSpacer.style.blockSize = `${trailingRows * rowHeight}px`;
-      if (empty !== null && total === 0) {
-        root.insertBefore(empty, bottomSpacer.parentElement === root ? bottomSpacer : null);
-      } else empty?.remove();
-      const retainedElements = new Set(entries.map((entry) => entry.element));
-      for (const entry of renderedByIndex.values()) {
-        if (!retainedElements.has(entry.element)) entry.element.remove();
-      }
-      for (const [index, entry] of entries.entries()) {
-        const next = root.children[index + 1];
-        if (next !== entry.element) root.insertBefore(entry.element, next);
-      }
-      renderedByIndex = nextByIndex;
+      const entries = paintRows(window);
       restoreScroll();
 
       const anchorMatches = activeNodeId !== null && window.anchor_node_id === activeNodeId;
@@ -384,7 +411,20 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
     setActive(entry, reveal);
   }
 
+  // A button, an input or an element the page marks with data-row-control
+  // inside a row owns its clicks; the row neither moves nor activates.
+  function inRowControl(target, tags = ["BUTTON", "INPUT"]) {
+    for (let node = target; node !== null && node !== root; node = node.parentElement) {
+      if (tags.includes(node.tagName) || node.dataset?.rowControl !== undefined) return true;
+    }
+    return false;
+  }
+
   function onKeyDown(event) {
+    // A button or data-row-control keeps its own Enter and Space. Every other
+    // key, and every key on an input, reaches the table as from the root: a
+    // checkbox's native Space is consumed only while interaction is blocked.
+    if ((event.key === "Enter" || event.key === " ") && inRowControl(event.target, ["BUTTON"])) return;
     if (callbacks.interactionAllowed?.() === false) {
       event.stopPropagation();
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", " ", "ContextMenu"].includes(event.key)
@@ -499,10 +539,32 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
     table.dispose();
     root.removeEventListener("keydown", onKeyDown);
     root.removeEventListener("focus", onFocus);
+    for (const [name, listener] of interruptListeners) {
+      document.removeEventListener(name, listener, {capture: true});
+    }
   }
 
   function commitPassiveWindow(generation, window) {
     return commitWindow(generation, window, null, false, true);
+  }
+  // Repaints the shown window with newer cell data, such as execution progress:
+  // the same offset, total and rows. Pending reads, scroll and the active row
+  // stay; any other window comes through a request.
+  function refreshWindow(window) {
+    if (disposed || painted?.offset !== window.offset || painted.total !== window.total
+        || window.rows.length !== renderedByIndex.size
+        || !window.rows.every((row) => renderedByIndex.get(row.visible_index)?.row.node_id === row.node_id)) {
+      return false;
+    }
+    paintRows(window);
+    const active = renderedByIndex.get(activeVisibleIndex);
+    if (activeElement !== null && active !== undefined && active.element !== activeElement) setActive(active, false);
+    return true;
+  }
+  // Replaces the opted-in empty text, whether or not it is shown.
+  function setEmptyText(text) {
+    if (empty === null || typeof text !== "string") throw new TypeError("tree empty text must be a string");
+    if (empty.textContent !== text) renderText(empty, text);
   }
   function setPassiveScrollOffset(offset) {
     passiveReveal = true;
@@ -513,9 +575,11 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   }
 
   return Object.freeze({beginWindowRequest: table.beginWindowRequest, commitWindow,
-    commitPassiveWindow, setPassiveScrollOffset,
+    commitPassiveWindow, refreshWindow, setPassiveScrollOffset, setEmptyText,
     finishWindowRequest: table.finishWindowRequest, cancelNavigation, dispose});
 }
+
+const INTERRUPT_EVENTS = Object.freeze(["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]);
 
 function optionalCallback(callbacks, name) {
   if (callbacks === null || typeof callbacks !== "object") {

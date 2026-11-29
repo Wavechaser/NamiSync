@@ -145,31 +145,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       task: [globalScanFacts, globalFacts], item: [detailActions, scopeHint] },
   }, detailsState);
   const { element: pane, taskFunction, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
-  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu"]) {
-    pane.addEventListener(name, () => {
-      selectionFocus = null;
-      tree?.cancelNavigation();
-      if (current !== null) callbacks.onInterrupt?.(current);
-    }, { capture: true, passive: true });
-  }
-  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {
-    document.addEventListener(name, (event) => {
-      if (!pane.contains(event.target)) {
-        selectionFocus = null;
-        tree?.cancelNavigation();
-        if (current !== null) callbacks.onInterrupt?.(current);
-      }
-    }, { capture: true, passive: true });
-  }
-  pane.addEventListener("keydown", (event) => {
-    selectionFocus = null;
-    if (event.altKey || event.ctrlKey || event.metaKey
-        || !["ArrowUp", "ArrowDown"].includes(event.key)
-        || event.target !== rows) {
-      tree?.cancelNavigation();
-      if (current !== null) callbacks.onInterrupt?.(current);
-    }
-  }, true);
   document.addEventListener("focusin", (event) => {
     if (selectionFocus !== null && event.target !== selectionFocus.control) selectionFocus = null;
   }, true);
@@ -403,6 +378,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         nodeId:activeNodeId, visibleIndex:current.window.anchor_visible_index,
       },
       interactionAllowed: () => !blocked(),
+      interrupt: () => {
+        selectionFocus = null;
+        if (current !== null) callbacks.onInterrupt?.(current);
+      },
       manualScroll: (first, last) => {
         if (current !== null) callbacks.onFollowOverride?.(current, first, last);
       },

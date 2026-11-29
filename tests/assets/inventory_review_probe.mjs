@@ -54,6 +54,11 @@ class ElementFake {
     return null;
   }
   contains(value) { return value === this || this.children.some((child) => child.contains(value)); }
+  // The fake has no document tree, so only a hidden element or ancestor hides it.
+  checkVisibility() {
+    for (let value = this; value !== null; value = value.parentElement) if (value.hidden) return false;
+    return true;
+  }
   getBoundingClientRect() { return { left: 16, right: 176, height: 32, top: 200, bottom: 232, width: 160 }; }
   querySelector(selector) {
     return this.children.find((value) => value.classList.contains(selector.slice(1)))
@@ -88,6 +93,8 @@ class ElementFake {
     const event = { type: key, target: this, preventDefault() {}, stopPropagation() { this.stopped = true; }, ...fields };
     const path = [];
     for (let node=this; node !== null; node=node.parentElement) path.push(node);
+    // A browser runs the document's capture listeners first.
+    for (const callback of documentCaptureListeners.get(key) ?? []) callback(event);
     for (const node of [...path].reverse()) {
       for (const callback of node.captureListeners.get(key) ?? []) callback(event);
       if (event.stopped) return;
@@ -102,10 +109,18 @@ class ElementFake {
 const frames = [];
 const observers = [];
 const documentListeners = new Map();
+const documentCaptureListeners = new Map();
 const viewListeners = new Map();
+const captures = (options) => options === true || options?.capture === true;
 globalThis.document = {
-  addEventListener(key, callback) { documentListeners.set(key, [...(documentListeners.get(key) ?? []), callback]); },
-  removeEventListener(key, callback) { documentListeners.set(key, (documentListeners.get(key) ?? []).filter((value) => value !== callback)); },
+  addEventListener(key, callback, options) {
+    documentListeners.set(key, [...(documentListeners.get(key) ?? []), callback]);
+    if (captures(options)) documentCaptureListeners.set(key, [...(documentCaptureListeners.get(key) ?? []), callback]);
+  },
+  removeEventListener(key, callback, options) {
+    documentListeners.set(key, (documentListeners.get(key) ?? []).filter((value) => value !== callback));
+    if (captures(options)) documentCaptureListeners.set(key, (documentCaptureListeners.get(key) ?? []).filter((value) => value !== callback));
+  },
   activeElement: null,
   createElement(tag) { return new ElementFake(tag, this); },
   defaultView: {
@@ -195,7 +210,7 @@ const pane = createInventoryReviewPanel({
   onPaneChange: (...args) => paneSelections.push(args),
 });
 const review = { ...fixture.views.default, pending: null, message: null, detail: null, queuedSearchQuery: null, scrollTop: 0 };
-const permanentPointerListeners = documentListeners.get("pointerdown").length;
+const permanentPointerListeners = (documentListeners.get("pointerdown") ?? []).length;
 const task = { taskId: "inventory", taskKind: "inventory", sessionState: "completed", inventoryReview: review,
   requestId: fixture.views.default.summary.request_id,
   inventoryLoading: false, closePending: false, inventoryError: null, sessionReleased: true,
@@ -2230,6 +2245,21 @@ alignedTree.dispatch("keydown", {key:"ArrowDown", shiftKey:true});
 assert.deepEqual(highlightCalls.at(-1), [alignedReview, "move_down_extend", null]);
 alignedTree.dispatch("keydown", {key:"Escape"});
 assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
+{
+  // A row checkbox is a Tab stop; table keys pressed on it still reach the table.
+  const box = alignedRows()[1].querySelector(".nami-checkbox");
+  const before = [highlightCalls.length, alignedDetails.length];
+  const prevented = {};
+  for (const key of ["ArrowDown", "Escape", "Home", "End", "Enter", " "]) {
+    prevented[key] = false;
+    box.dispatch("keydown", {key, preventDefault() { prevented[key] = true; }});
+  }
+  assert.deepEqual(prevented, {ArrowDown:true, Escape:true, Home:true, End:true, Enter:true, " ":false},
+    "the table consumes its keys on a row checkbox and leaves Space to the checkbox");
+  assert.deepEqual(highlightCalls.slice(before[0]).map(call => call[1]), ["move_down", "clear", "first", "last"]);
+  assert.deepEqual(alignedDetails.slice(before[1]), [[alignedReview, alignedReview.window.rows[1].node_id]],
+    "Enter on a row checkbox activates the active row");
+}
 alignedViewport.scrollTop = 280 * 24;
 alignedViewport.dispatch("scroll");
 alignedReview.window = {...fixture.tail, rows:fixture.tail.rows.map(row => ({...row, highlighted:true}))};
