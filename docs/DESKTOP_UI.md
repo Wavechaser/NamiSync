@@ -317,9 +317,9 @@ horizontal overflow and focus/reflow are installed-gallery acceptance, not a new
 browser-owned ordering or selection model. Do not infer domain policy from static
 gallery checkbox reconciliation or its sample action counts.
 
-Gallery row specimens use Selection, Filename, Size, Operation/Presence, Checksum,
-Notes; Selection has no visible caption but retains its accessible name. Five
-focusable separators control preceding tracks, not Notes' outer edge. First resize
+Gallery row specimens use the review pages' seven columns: Selection, Filename,
+Action/Presence, Checksum, Size, Modified, Notes; Selection has no visible
+caption but retains its accessible name. Six focusable separators control preceding tracks, not Notes' outer edge. First resize
 freezes fixed tracks; File/path alone flexes with a 12 rem minimum, Notes at least
 14 rem. Pointer/Left/Right share the same inverse-Notes calculation, preserving
 intervening tracks and right edge. Effective minimum is max(48 rem, fixed tracks +

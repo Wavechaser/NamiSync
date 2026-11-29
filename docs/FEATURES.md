@@ -468,14 +468,14 @@ active. Desktop History remains unrealized.
   Advanced Color) displays suppress CSS flyout shadows to mitigate a Windows
   translucency-composition halo, while forced colors use system surfaces
   without acrylic or shadow.
-- **File-List Row Foundation**. Packaged `file_row.js` owns the shared
-  compact row skeleton, while `plan.js` and `integrity.js` expose narrow
-  presentation-local renderers. Both consume already-projected 16 px checkbox,
+- **File-List Row Foundation**. The shared data table (`data_table.js`) owns
+  the compact row frame for Plan and Inventory, while `plan.js` and
+  `integrity.js` fill its cells. Both consume already-projected 16 px checkbox,
   mixed/folder/disclosure, basename, size, status, and notes values in a 24 px
   row with 12 px text and a 48 rem horizontally scrolling content floor. In
-  the six-column layout, the sync specialization adds operation and eight-character
-  checksum cells, while integrity adds a combined presence/status cell and an
-  eight-character checksum cell. The Plan specialization is active with bounded
+  the seven-column layout, the sync specialization adds action and
+  eight-character checksum cells, while integrity adds a combined
+  presence/status cell and an eight-character checksum cell. The Plan specialization is active with bounded
   server-projected windows, selection, review notices, execution admission and
   live controls. Inventory reuses the integrity state-cell renderer in its own
   24 px tree with server-owned functional file/folder/location checkboxes,
