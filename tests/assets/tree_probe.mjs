@@ -2235,6 +2235,12 @@ shownRoot.focus();
 dispatchKey(shownRoot, "End");
 const pendingTravel = interruptRequests.at(-1);
 assert.equal(pendingTravel.index, fixtureViews.maximum.total - 1);
+interrupts.length = 0;
+const inRowTarget = treeItems(shownRoot)[1].children[1];
+pageDocument.dispatch("keydown", plainKey(inRowTarget, "ArrowDown"));
+pageDocument.dispatch("keydown", plainKey(inRowTarget, "ArrowUp", {shiftKey: true}));
+assert.deepEqual([interrupts, interruptCancels], [[], []],
+  "Up/Down pressed inside a row is the table's own travel and keeps pending travel");
 pageDocument.dispatch("pointerdown", {target: outsideControl});
 assert.deepEqual(interruptCancels, [pendingTravel.generation], "an interrupt retires pending keyboard travel");
 interrupts.length = 0;

@@ -94,6 +94,9 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   cancels the panel's own pending read, which Plan reports to the app as a
   cancelled window request; the panel then asks again for any rows the
   viewport still lacks.
+- M2-A6b: Up and Down pressed on a control inside a row are the list's own
+  travel on both pages, so rapid presses from a focused row checkbox combine
+  into one move as they do from the list, instead of interrupting each other.
 
 #### Task lifecycle on the wire (2026-11-29)
 

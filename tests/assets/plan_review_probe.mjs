@@ -2992,6 +2992,23 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(scrollReads.length, readsBefore + 1, "the retired highlight never reads to reclaim focus");
   assertSameNode(document.activeElement, focusBefore, "input interruption prevents stale focus adoption");
 }
+{
+  // Down from a focused row checkbox is the list's own travel: rapid presses
+  // coalesce into one pending highlight target, as they do from the root.
+  highlightReply = {promise: new Promise(() => {})};
+  const travelRows = findByClass(scrollPane, "nami-plan-review__rows");
+  const travelCheckbox = findByClass(travelRows.children.find((child) => child.dataset.nodeId !== undefined),
+    "nami-checkbox");
+  const highlightBefore = inputHighlights.length;
+  for (let index = 0; index < 5; index += 1) {
+    const event = {key: "ArrowDown", target: travelCheckbox};
+    document.dispatch("keydown", event);
+    travelRows.dispatch("keydown", event);
+  }
+  await settleScroll();
+  assert.equal(inputHighlights.length, highlightBefore + 1, "one highlight mutation carries the travel");
+  assert.equal(scrollReview.highlightNavigation?.version, 4, "Down presses from a row checkbox coalesce");
+}
 if (process.argv[5] === "--sort-fixture") {
   const receipts = JSON.parse(await readFile(process.argv[6], "utf8"));
   const sortReview = { ...receipts[0], pending: null, message: "" };

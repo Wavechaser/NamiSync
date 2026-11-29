@@ -183,18 +183,24 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   root.addEventListener("keydown", onKeyDown);
   root.addEventListener("focus", onFocus);
   // With an interrupt callback, any input in the document except this table's
-  // own Up/Down travel retires pending keyboard travel and reaches the page.
-  // The listeners live until dispose and act only while the table is shown,
-  // because a hidden peer page stays mounted.
+  // own Up/Down travel, pressed on the root or a control inside it, retires
+  // pending keyboard travel and reaches the page. The listeners live until
+  // dispose and act only while the table is shown, because a hidden peer page
+  // stays mounted.
   const interruptListeners = interrupt === null ? [] : INTERRUPT_EVENTS.map((name) => [name, (event) => {
     if (!root.checkVisibility()) return;
-    if (name === "keydown" && event.target === root && (event.key === "ArrowUp" || event.key === "ArrowDown")
+    if (name === "keydown" && withinRoot(event.target) && (event.key === "ArrowUp" || event.key === "ArrowDown")
         && !event.altKey && !event.ctrlKey && !event.metaKey) return;
     table.cancelNavigation();
     interrupt(event);
   }]);
   for (const [name, listener] of interruptListeners) {
     document.addEventListener(name, listener, {capture: true, passive: true});
+  }
+
+  function withinRoot(node) {
+    for (; node !== null && node !== undefined; node = node.parentElement) if (node === root) return true;
+    return false;
   }
 
   function onFocus() {
