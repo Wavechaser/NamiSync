@@ -359,6 +359,22 @@ Checkpoints:
       - focus returning after a row's context menu;
       - focus kept across a row replacement, now asserted as focus and scroll
         kept rather than the exact row.
+  - **User decisions (2026-11-29, at the checkpoint review's recurrence
+    pause):** the review found four regressions. Two were Inventory
+    behaviors Plan inherited from the shared table without a check against
+    old Plan. One followed from native in-row Tab stops in a windowed list.
+    One was Plan's adapter committing app-published windows actively.
+    - Tab from a review list reaches only the active row's controls (a roving
+      `tabindex`, both pages), replacing "every row's checkbox is a Tab
+      stop". A scroll caused by focus no longer counts as the user's scroll,
+      so it never turns Follow off.
+    - Unmodified Up/Down from anything inside the list counts as the list's
+      own travel and never interrupts it (both pages).
+    - Plan commits a window the app publishes, such as Follow's, passively,
+      as Inventory does, so the active row keeps its retained position.
+    - High-contrast highlight, active and hover rows that look alike and
+      render text as boxes (Plan and Inventory) wait for the user's GUI
+      review. Smaller and pre-existing findings are [Unowned](#unowned).
 
     Direct consumers joining the population are:
     - `tools/performance/table_loading.py` and `table_loading_probe.mjs`;
@@ -694,11 +710,20 @@ Deferred work that fits no row yet, under
   WebView2 is unverified, so the change needs a headed screen-reader check
   first.
 - **Space toggles the active row's checkbox** (user decision, 2026-11-29, at
-  M2-A6b's 3b design). On Plan and Inventory a row's checkbox is a native Tab
-  stop, so Tab walks every rendered row control and no key on the list
-  toggles the active row. The APG answer is Space on the list root or a roving
-  `tabindex` on the active row's controls; either changes documented
-  keyboard behavior on both pages.
+  M2-A6b's 3b design). No key on the list toggles the active row's checkbox;
+  Tab reaches it after M2-A6b's roving `tabindex`. The APG answer is Space on
+  the list root, which changes documented keyboard behavior on both pages.
+- **Review list focus residuals** (found at M2-A6b's checkpoint review, user
+  decision, 2026-11-29):
+  - A fresh review list marks its first row active before any input, so the
+    row looks selected, and highlighted in high contrast (both pages).
+  - Enter on a focused row checkbox acts on the active row, which may be
+    another row with a move pill. This is documented.
+  - A focused checkbox, move pill or sort button that a pending render
+    disables drops focus to the page; `restoreControlFocus` restores only
+    removed controls. Older than M2-A6b.
+  - An open row menu closes on every execution tick, because it checks the
+    current window object (`plan_review.js`). Older than M2-A6b.
 - **Review chrome residuals** (deferred at M2-A6a's checkpoint review, user
   decision, 2026-11-29). Each is older than A6a unless noted and none blocks
   a row. Owners are the review status models unless named:
