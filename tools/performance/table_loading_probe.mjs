@@ -274,18 +274,15 @@ globalThis.__tableLoading = (() => {
           first.focus({preventScroll: true});
           await until(() => trace.pending === 0 && coverage()?.covered
             && owner().summary.highlight_focus_node_id === first.dataset.nodeId
-            && (component === "plan" || (!owner().highlightPending
-              && root.querySelector("[role=tree]").getAttribute("aria-activedescendant") === first.id)), "keyboard setup focus");
+            && !owner().highlightPending
+            && root.querySelector("[role=tree]").getAttribute("aria-activedescendant") === first.id, "keyboard setup focus");
           await frame();
           const selectedSetup = coverage();
           if (selectedSetup.offset !== keyboardSetup.offset || selectedSetup.first !== keyboardSetup.first
               || selectedSetup.last !== keyboardSetup.last || selectedSetup.active_index !== keyboardSetup.offset) {
             throw new Error("keyboard setup geometry or active row changed");
           }
-          const live = root.querySelector("[data-node-id]");
-          live.focus({preventScroll: true});
-          if (component === "plan" && document.activeElement !== live) throw new Error("Plan keyboard target lost focus");
-          if (component === "inventory") root.querySelector("[role=tree]").focus({preventScroll: true});
+          root.querySelector("[role=tree]").focus({preventScroll: true});
         }
         const gesture = {kind, iteration, started: performance.now(), frames: [], inputs: []};
         if (kind === "keyboard") {
@@ -305,7 +302,7 @@ globalThis.__tableLoading = (() => {
           gesture.inputs.push(performance.now()); scroll(10000); await frame();
           gesture.inputs.push(performance.now()); scroll(0); target = 0;
         } else if (kind === "keyboard") {
-          const focused = component === "plan" ? document.activeElement : root.querySelector("[role=tree]");
+          const focused = root.querySelector("[role=tree]");
           gesture.inputs.push(performance.now());
           focused.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", bubbles: true, cancelable: true}));
         } else { gesture.inputs.push(performance.now()); scroll(target); }

@@ -2311,7 +2311,7 @@ def _headed_probe_script(metric_id: str) -> str:
     const elapsed = Math.round((performance.now() - started) * 1000000);
     if (review.dataset.pending !== "view") throw new Error("sort pending frame missing");
     await until(
-      () => review.dataset.pending === "" && sort.parentElement?.ariaSort === "ascending",
+      () => review.dataset.pending === "" && sort.ariaLabel?.endsWith(", sorted ascending"),
       "sort command settlement",
     );
     samples.push(sample(1, elapsed, { pending_frame: true, action: "sort" }));

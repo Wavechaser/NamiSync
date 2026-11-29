@@ -309,13 +309,13 @@ window.addEventListener("unhandledrejection", (event) => {
     dispatchInteractive,
     readCosmeticSection,
     replaceCosmeticSection,
-  }, { renderText }, iconModule, { renderPlanRow }, { createIntegrityCell }, { renderFileRow }, { createTaskRail }, { createExecutionConfirmation }, { createPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent] = await Promise.all([
+  }, { renderText }, iconModule, { decoratePlanRow }, { createIntegrityCell }, { createTableHeader, createTree }, { createTaskRail }, { createExecutionConfirmation }, { createPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent] = await Promise.all([
     import("/bridge.js"),
     import("/render.js"),
     import("/icons.js"),
     import("/plan.js"),
     import("/integrity.js"),
-    import("/file_row.js"),
+    import("/data_table.js"),
     import("/rail.js"),
     import("/execution_confirmation.js"),
     import("/plan_review.js"),
@@ -328,9 +328,10 @@ window.addEventListener("unhandledrejection", (event) => {
   if (
     typeof createIcon !== "function"
     || !Array.isArray(ICON_NAMES)
-    || typeof renderPlanRow !== "function"
+    || typeof decoratePlanRow !== "function"
     || typeof createIntegrityCell !== "function"
-    || typeof renderFileRow !== "function"
+    || typeof createTableHeader !== "function"
+    || typeof createTree !== "function"
     || typeof createPlanReviewPanel !== "function"
   ) {
     throw new TypeError("installed icon registry has an invalid public shape");
@@ -382,32 +383,62 @@ window.addEventListener("unhandledrejection", (event) => {
       );
   }
 
-  function renderIntegrityRow(element, rowView) {
-    if (!(element instanceof HTMLElement)) {
-      throw new TypeError("renderIntegrityRow target must be an HTMLElement");
-    }
-    if (!validRowView(rowView)) {
-      throw new TypeError("renderIntegrityRow view is invalid");
+  // Inventory's row decorator lives inside its panel, so this specimen fills
+  // the data table's tree row frame with Inventory's cells around the shared
+  // integrity cell, as Plan's decoratePlanRow does for Plan's cells.
+  function decorateIntegrityRow(element, rowView) {
+    if (!(element instanceof HTMLElement) || element.children.length !== 2 || !validRowView(rowView)) {
+      throw new TypeError("decorateIntegrityRow view is invalid");
     }
     const ownerDocument = element.ownerDocument;
+    const cell = (className, text) => {
+      const value = ownerDocument.createElement("div");
+      value.className = `nami-file-row__cell ${className}`;
+      if (text !== undefined) renderText(value, text);
+      return value;
+    };
+    const [disclosure, label] = element.children;
+    element.classList.add("nami-file-row", "nami-inventory-row", "nami-integrity-row");
+    element.dataset.folder = String(rowView.folder);
+    element.style.setProperty("--nami-file-depth", String(rowView.depth));
+    const selection = cell("nami-file-row__selection");
+    const checkbox = ownerDocument.createElement("input");
+    checkbox.className = "nami-checkbox";
+    checkbox.type = "checkbox";
+    checkbox.checked = rowView.checked;
+    checkbox.indeterminate = rowView.mixed;
+    checkbox.disabled = rowView.selectionDisabled;
+    checkbox.ariaLabel = rowView.selectionLabel;
+    if (rowView.mixed) checkbox.ariaChecked = "mixed";
+    selection.append(checkbox);
+    const name = cell("nami-file-row__name nami-inventory-row__name");
+    disclosure.classList.add("nami-file-row__disclosure");
+    const chevron = ownerDocument.createElement("span");
+    chevron.className = "nami-file-row__chevron";
+    chevron.ariaHidden = "true";
+    disclosure.append(chevron);
+    label.classList.add("nami-file-row__name-text");
+    name.append(disclosure, label);
+    // Inventory takes the integrity cell's content, not its table role.
     const presence = createIntegrityCell(
       ownerDocument,
-      "nami-integrity-row__presence",
+      "nami-inventory-row__state nami-integrity-row__presence",
       "primary",
       rowView.presenceStatus,
       rowView.lifecycleKey,
       rowView.presenceText,
       rowView.progressPercent,
     );
-    const checksum = ownerDocument.createElement("div");
-    checksum.className = "nami-file-row__cell nami-integrity-row__checksum";
-    checksum.dataset.fileColumn = "secondary";
-    checksum.setAttribute("role", "cell");
-    renderText(checksum, rowView.checksumText);
-    renderFileRow(element, rowView, {
-      className: "nami-integrity-row",
-      cells: [presence, checksum],
-    });
+    presence.removeAttribute("role");
+    element.replaceChildren(
+      selection,
+      name,
+      presence,
+      cell("nami-inventory-row__checksum nami-integrity-row__checksum", rowView.checksumText),
+      cell("nami-file-row__size nami-inventory-row__size", rowView.sizeText),
+      cell("nami-plan-row__modified nami-inventory-row__modified", rowView.modifiedText),
+      cell("nami-file-row__notes", rowView.notesText),
+    );
   }
 
   galleryWatchdog = setTimeout(async () => {
@@ -950,7 +981,12 @@ window.addEventListener("unhandledrejection", (event) => {
   planSection.className = "nami-card";
   planSection.dataset.gallerySection = "plan_rows";
   planSection.style.gridArea = "work";
-  function createFileList(title, label, headers, definitions, renderer, caseName) {
+  // Each specimen is the data table's real frame: createTableHeader's header
+  // and createTree's tree rows from one static window, filled by the page's
+  // row decorator. The gallery stands in for the server: a disclosure toggle
+  // recommits the window without the folder's children, and selection stays
+  // in the row checkboxes.
+  function createFileList(title, label, columns, definitions, decorate, caseName) {
     const heading = document.createElement("h2");
     renderText(heading, title);
     const list = document.createElement("div");
@@ -960,332 +996,185 @@ window.addEventListener("unhandledrejection", (event) => {
       list.style.blockSize = "auto";
       list.style.gridTemplateRows = "none";
     }
-    list.setAttribute("role", "table");
-    list.setAttribute("aria-label", label);
     const grid = document.createElement("div");
-    grid.className = `nami-file-list__grid nami-table-layout${caseName === "plan" ? " nami-file-list__grid--plan" : ""}`;
+    grid.className = `nami-file-list__grid nami-table-layout ${caseName === "plan" ? "nami-file-list__grid--plan" : "nami-inventory-review__grid"}`;
     const header = document.createElement("div");
-    header.className = "nami-file-list__header nami-table__header";
-    header.setAttribute("role", "row");
-    const columnNames = headers.length === 7
-      ? (caseName === "plan"
-        ? ["selection", "name", "primary", "secondary", "size", "modified", "notes"]
-        : ["selection", "name", "size", "primary", "secondary", "modified", "notes"])
-      : ["selection", "name", "size", "primary", "secondary", "notes"];
-    const rootFontSize = parseFloat(
-      getComputedStyle(document.documentElement).fontSize,
-    );
-    if (!Number.isFinite(rootFontSize) || rootFontSize <= 0) {
-      throw new TypeError("gallery root font size is unavailable");
-    }
-    const columnMinimums = [
-      rootFontSize * 2,
-      rootFontSize * 12,
-      ...(caseName === "plan"
-        ? [rootFontSize * 6, rootFontSize * 7, rootFontSize * 5]
-        : [rootFontSize * 5, rootFontSize * 8, rootFontSize * 7]),
-      ...(headers.length === 7 ? [rootFontSize * 7] : []),
-      rootFontSize * 14,
-    ];
-    let masterCheckbox = null;
-    for (const [index, text] of headers.entries()) {
-      const cell = document.createElement("div");
-      cell.className = "nami-file-list__header-cell";
-      cell.setAttribute("role", "columnheader");
-      if (index === 0) {
-        cell.setAttribute("aria-label", "Selection");
-        masterCheckbox = document.createElement("input");
-        masterCheckbox.className = "nami-checkbox";
-        masterCheckbox.type = "checkbox";
-        masterCheckbox.setAttribute("aria-label", `Select all ${label} rows`);
-        cell.append(masterCheckbox);
-      } else {
-        renderText(cell, text);
-      }
-      if (index < headers.length - 1) {
-        const resizer = document.createElement("div");
-        resizer.className = "nami-file-list__column-resizer";
-        resizer.dataset.column = columnNames[index];
-        resizer.dataset.columnIndex = String(index);
-        resizer.dataset.minimum = String(columnMinimums[index]);
-        resizer.setAttribute("role", "separator");
-        resizer.setAttribute("aria-orientation", "vertical");
-        resizer.setAttribute(
-          "aria-label",
-          `Resize ${text || "selection"} column`,
-        );
-        resizer.tabIndex = 0;
-        cell.append(resizer);
-      }
-      header.append(cell);
-    }
+    if (caseName !== "plan") header.classList.add("nami-inventory-review__columns");
+    const masterCheckbox = document.createElement("input");
+    masterCheckbox.className = "nami-checkbox";
+    masterCheckbox.type = "checkbox";
+    masterCheckbox.setAttribute("aria-label", `Select all ${label} rows`);
     const body = document.createElement("div");
-    body.className = "nami-file-list__body nami-table__body";
-    body.setAttribute("role", "rowgroup");
-    for (const definition of definitions) {
-      const row = document.createElement("div");
-      const rowView = caseName === "plan"
-        ? { ...definition.rowView, modifiedText: definition.rowView.modifiedText ?? "2026-09-17 12:34" }
-        : definition.rowView;
-      renderer(row, rowView);
-      if (caseName === "plan") {
-        row.insertBefore(row.querySelector(".nami-file-row__size"),
-          row.querySelector(".nami-plan-row__modified"));
-        if ([...row.children].map((cell) => cell.dataset.fileColumn).join(",")
-            !== "selection,name,primary,secondary,size,secondary,notes") {
-          throw new Error("Gallery Plan cells do not match their headers");
-        }
-      }
-      row.dataset.galleryCase = definition.key;
-      row.dataset.galleryList = caseName;
-      if (definition.parentKey !== undefined) {
-        row.dataset.galleryParent = definition.parentKey;
-      }
-      body.append(row);
-    }
-    if (!(masterCheckbox instanceof HTMLInputElement)) {
-      throw new TypeError("gallery master selection control is unavailable");
-    }
-    const folderReconcilers = [];
-    for (const folder of body.querySelectorAll('[data-folder="true"]')) {
-      const disclosure = folder.querySelector(".nami-file-row__disclosure");
-      const folderCheckbox = folder.querySelector(".nami-checkbox");
-      const children = [...body.querySelectorAll(
-        `[data-gallery-parent="${folder.dataset.galleryCase}"]`,
-      )];
-      const childCheckboxes = children.map((child) =>
-        child.querySelector(".nami-checkbox")
-      );
-      if (
-        !(disclosure instanceof HTMLButtonElement)
-        || !(folderCheckbox instanceof HTMLInputElement)
-        || children.length < 2
-        || !childCheckboxes.every(
-          (checkbox) => checkbox instanceof HTMLInputElement,
-        )
-      ) {
-        throw new TypeError("gallery folder controls are unavailable");
-      }
-      const disclosureLabel = disclosure.ariaLabel.replace(
-        /^(?:Collapse|Expand) /u,
-        "",
-      );
-      disclosure.addEventListener("click", () => {
-        const expanded = disclosure.ariaExpanded !== "true";
-        disclosure.ariaExpanded = String(expanded);
-        disclosure.ariaLabel = `${expanded ? "Collapse" : "Expand"} ${disclosureLabel}`;
-        for (const child of children) {
-          child.hidden = !expanded;
-        }
+    // The page's own body class gives the specimen its page's row styles. The
+    // body stays this frame's vertical scroller under its own header, where
+    // each panel scrolls its list.
+    body.className = `nami-table__body ${caseName === "plan" ? "nami-plan-review__rows" : "nami-inventory-review__rows"}`;
+    body.style.overflowX = "hidden";
+    body.style.overflowY = "auto";
+    body.ariaLabel = label;
+    grid.append(header, body);
+    list.append(grid);
+    planSection.append(heading, list);
+    const tableHeader = createTableHeader(
+      header,
+      grid,
+      columns.map((column, index) => index === 0 ? { ...column, control: masterCheckbox } : column),
+      (patch) => tableHeader.render({ ...patch, disabled: false }),
+    );
+    tableHeader.render({ sortColumn: "filename", sortDirection: "ascending", disabled: false });
+
+    const collapsed = new Set();
+    function windowRows() {
+      const shown = definitions.filter((definition) => !collapsed.has(definition.parentKey));
+      return shown.map((definition, index) => {
+        const folder = definition.rowView.folder;
+        const expanded = folder && !collapsed.has(definition.key);
+        const siblings = shown.filter((other) => other.parentKey === definition.parentKey);
+        return {
+          node_id: definition.key,
+          display: definition.rowView.nameText,
+          depth: definition.rowView.depth,
+          visible_index: index,
+          parent_visible_index: definition.parentKey === undefined
+            ? null
+            : shown.findIndex((other) => other.key === definition.parentKey),
+          first_child_visible_index: expanded ? index + 1 : null,
+          position_in_set: siblings.indexOf(definition) + 1,
+          set_size: siblings.length,
+          expanded: folder ? expanded : null,
+          definition,
+          view: {
+            ...definition.rowView,
+            expanded,
+            modifiedText: definition.rowView.modifiedText ?? "2026-09-17 12:34",
+          },
+        };
       });
-      const reconcileFolderCheckbox = () => {
-        const selected = childCheckboxes.filter(
-          (checkbox) => checkbox.checked,
-        ).length;
+    }
+    const selectableCheckboxes = () => [...body.querySelectorAll('.nami-checkbox[type="checkbox"]')]
+      .filter((checkbox) => !checkbox.disabled);
+    const reconcileFolders = () => {
+      for (const folder of body.querySelectorAll('[data-folder="true"]')) {
+        const folderCheckbox = folder.querySelector(".nami-checkbox");
+        const childCheckboxes = [...body.querySelectorAll(
+          `[data-gallery-parent="${folder.dataset.galleryCase}"] .nami-checkbox`,
+        )];
+        if (childCheckboxes.length === 0) continue;
+        const selected = childCheckboxes.filter((checkbox) => checkbox.checked).length;
         const all = selected === childCheckboxes.length;
         const mixed = selected > 0 && !all;
         folderCheckbox.checked = all;
         folderCheckbox.indeterminate = mixed;
         folderCheckbox.ariaChecked = mixed ? "mixed" : String(all);
-      };
-      folderReconcilers.push(reconcileFolderCheckbox);
-      for (const checkbox of childCheckboxes) {
-        checkbox.addEventListener("change", reconcileFolderCheckbox);
       }
-      folderCheckbox.addEventListener("change", () => {
-        for (const checkbox of childCheckboxes) {
-          checkbox.checked = folderCheckbox.checked;
-        }
-        reconcileFolderCheckbox();
-      });
-    }
-    const rowCheckboxes = [...body.querySelectorAll(
-      '.nami-checkbox[type="checkbox"]',
-    )];
-    const selectableCheckboxes = rowCheckboxes.filter(
-      (checkbox) => !checkbox.disabled,
-    );
+    };
     const reconcileMasterCheckbox = () => {
-      const all = selectableCheckboxes.every(
-        (checkbox) => checkbox.checked && !checkbox.indeterminate,
-      );
-      const none = selectableCheckboxes.every(
-        (checkbox) => !checkbox.checked && !checkbox.indeterminate,
-      );
+      const checkboxes = selectableCheckboxes();
+      const all = checkboxes.every((checkbox) => checkbox.checked && !checkbox.indeterminate);
+      const none = checkboxes.every((checkbox) => !checkbox.checked && !checkbox.indeterminate);
       masterCheckbox.checked = all;
       masterCheckbox.indeterminate = !all && !none;
-      masterCheckbox.ariaChecked = masterCheckbox.indeterminate
-        ? "mixed"
-        : String(all);
+      masterCheckbox.ariaChecked = masterCheckbox.indeterminate ? "mixed" : String(all);
     };
-    body.addEventListener("change", reconcileMasterCheckbox);
+    body.addEventListener("change", (event) => {
+      const row = event.target.closest?.('[role="treeitem"]');
+      if (row?.dataset.folder === "true") {
+        for (const checkbox of body.querySelectorAll(
+          `[data-gallery-parent="${row.dataset.galleryCase}"] .nami-checkbox`,
+        )) {
+          checkbox.checked = event.target.checked;
+        }
+      }
+      reconcileFolders();
+      reconcileMasterCheckbox();
+    });
     masterCheckbox.addEventListener("change", () => {
-      for (const checkbox of selectableCheckboxes) {
+      for (const checkbox of selectableCheckboxes()) {
         checkbox.checked = masterCheckbox.checked;
         checkbox.indeterminate = false;
         checkbox.ariaChecked = String(masterCheckbox.checked);
       }
-      for (const reconcile of folderReconcilers) {
-        reconcile();
-      }
+      reconcileFolders();
       reconcileMasterCheckbox();
     });
-    reconcileMasterCheckbox();
-    grid.append(header, body);
-    list.append(grid);
-    planSection.append(heading, list);
-    const headerCells = [...header.children];
-    const resizers = [...header.querySelectorAll(
-      ".nami-file-list__column-resizer",
-    )];
-    const resizeState = {
-      frozen: false,
-      widths: null,
-    };
-    const applyFrozenLayout = () => {
-      if (!resizeState.frozen || !Array.isArray(resizeState.widths)) {
-        return;
-      }
-      const widths = resizeState.widths;
-      grid.style.cssText = [
-        `--nami-file-column-selection: ${widths[0].toFixed(3)}px`,
-        "--nami-file-column-name: minmax(12rem, 1fr)",
-        `--nami-file-column-size: ${widths[caseName === "plan" ? 4 : 2].toFixed(3)}px`,
-        `--nami-file-column-primary: ${widths[caseName === "plan" ? 2 : 3].toFixed(3)}px`,
-        `--nami-file-column-secondary: ${widths[caseName === "plan" ? 3 : 4].toFixed(3)}px`,
-        ...(headerCells.length === 7
-          ? [`--nami-file-column-modified: ${widths[5].toFixed(3)}px`]
-          : []),
-        ...(headerCells.length === 7
-          ? [`--nami-file-column-notes: ${widths[6].toFixed(3)}px`]
-          : [`--nami-file-column-notes: ${widths[5].toFixed(3)}px`]),
-      ].join("; ");
-      grid.dataset.columnsFrozen = "true";
-    };
-    const refreshResizerValues = () => {
-      const notesIndex = headerCells.length - 1;
-      const notesWidth = resizeState.frozen
-        ? resizeState.widths[notesIndex]
-        : headerCells[notesIndex].getBoundingClientRect().width;
-      for (const resizer of resizers) {
-        const index = Number(resizer.dataset.columnIndex);
-        const current = headerCells[index].getBoundingClientRect().width;
-        const maximum = current + Math.max(
-          0,
-          notesWidth - columnMinimums[headerCells.length - 1],
-        );
-        resizer.setAttribute(
-          "aria-valuemin",
-          String(Math.round(columnMinimums[index])),
-        );
-        resizer.setAttribute("aria-valuemax", String(Math.round(maximum)));
-        resizer.setAttribute("aria-valuenow", String(Math.round(current)));
-      }
-    };
-    const ensureFrozen = () => {
-      if (resizeState.frozen) {
-        return;
-      }
-      resizeState.widths = headerCells.map(
-        (cell) => cell.getBoundingClientRect().width,
-      );
-      resizeState.frozen = true;
-      applyFrozenLayout();
-      refreshResizerValues();
-    };
-    const resizeFromSnapshot = (
-      index,
-      requestedDelta,
-      startWidths,
-      startNameWidth,
-    ) => {
-      const minimumDelta = index === 1
-        ? columnMinimums[1] - startNameWidth
-        : columnMinimums[index] - startWidths[index];
-      const notesIndex = headerCells.length - 1;
-      const maximumDelta = startWidths[notesIndex] - columnMinimums[notesIndex];
-      const delta = Math.max(
-        minimumDelta,
-        Math.min(maximumDelta, requestedDelta),
-      );
-      const nextWidths = [...startWidths];
-      if (index !== 1) {
-        nextWidths[index] = startWidths[index] + delta;
-      }
-      nextWidths[notesIndex] = startWidths[notesIndex] - delta;
-      resizeState.widths = nextWidths;
-      applyFrozenLayout();
-      refreshResizerValues();
-      return delta;
-    };
-    for (const resizer of resizers) {
-      const index = Number(resizer.dataset.columnIndex);
-      if (!Number.isInteger(index) || index < 0 || index >= headerCells.length - 1) {
-        throw new TypeError("gallery column resizer is invalid");
-      }
-      resizer.addEventListener("pointerdown", (event) => {
-        event.preventDefault();
-        ensureFrozen();
-        const startX = event.clientX;
-        const startWidths = [...resizeState.widths];
-        const startNameWidth = headerCells[1].getBoundingClientRect().width;
-        const move = (moveEvent) => resizeFromSnapshot(
-          index,
-          moveEvent.clientX - startX,
-          startWidths,
-          startNameWidth,
-        );
-        const finish = () => {
-          window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", finish);
-        };
-        window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", finish, { once: true });
-      });
-      resizer.addEventListener("keydown", (event) => {
-        if (!new Set(["ArrowLeft", "ArrowRight"]).has(event.key)) {
-          return;
-        }
-        event.preventDefault();
-        ensureFrozen();
-        const direction = event.key === "ArrowRight" ? 1 : -1;
-        resizeFromSnapshot(
-          index,
-          direction * 8,
-          [...resizeState.widths],
-          headerCells[1].getBoundingClientRect().width,
-        );
+
+    let tree = null;
+    function commit() {
+      const rows = windowRows();
+      // A passive commit leaves no row active, as a panel's first paint does.
+      tree.commitPassiveWindow(tree.beginWindowRequest(), {
+        offset: 0, total: rows.length, rows, anchor_node_id: null, anchor_visible_index: null,
       });
     }
+    // Builds the table afresh with every folder expanded; a disclosure click
+    // makes its row active, so evidence that needs no active row resets first.
+    function reset() {
+      tree?.dispose();
+      collapsed.clear();
+      tree = createTree(body, {
+        decorateRow: (element, row) => {
+          decorate(element, row.view);
+          element.dataset.galleryCase = row.definition.key;
+          element.dataset.galleryList = caseName;
+          if (row.definition.parentKey !== undefined) {
+            element.dataset.galleryParent = row.definition.parentKey;
+          }
+        },
+        toggle: (nodeId, expanded) => {
+          if (expanded) collapsed.delete(nodeId);
+          else collapsed.add(nodeId);
+          commit();
+        },
+      }, 24);
+      commit();
+      body.blur();
+      reconcileMasterCheckbox();
+    }
+    reset();
     return {
       list,
       grid,
       header,
       body,
       masterCheckbox,
-      refreshResizerValues,
+      rows: () => [...body.querySelectorAll(':scope > [role="treeitem"]')],
+      reset,
     };
   }
 
   const planSpecimen = createFileList(
     "Projected sync plan rows",
     "Projected sync plan specimen",
-    ["", "Name", "Action", "Checksum", "Size", "Modified", "Notes"],
+    [
+      { name: "selection", label: "Select", minimum: 2 },
+      { name: "name", label: "Name", minimum: 12, sort: "filename", flexible: true },
+      { name: "primary", label: "Action", minimum: 6 },
+      { name: "secondary", label: "Checksum", minimum: 7 },
+      { name: "size", label: "Size", minimum: 5, sort: "size" },
+      { name: "modified", label: "Modified", minimum: 7, sort: "mtime" },
+      { name: "notes", label: "Notes", minimum: 14 },
+    ],
     PLAN_ROW_CASES,
-    renderPlanRow,
+    decoratePlanRow,
     "plan",
   );
   const integritySpecimen = createFileList(
     "Projected integrity rows",
     "Projected integrity specimen",
-    ["", "Filename", "Size", "Presence", "Checksum", "Notes"],
+    [
+      { name: "selection", label: "Selection", minimum: 2 },
+      { name: "name", label: "Filename", minimum: 12, sort: "filename", flexible: true },
+      { name: "primary", label: "Presence", minimum: 8 },
+      { name: "secondary", label: "Checksum", minimum: 7 },
+      { name: "size", label: "Size", minimum: 5, sort: "size" },
+      { name: "modified", label: "Modified", minimum: 7, sort: "mtime" },
+      { name: "notes", label: "Notes", minimum: 14 },
+    ],
     INTEGRITY_ROW_CASES,
-    renderIntegrityRow,
+    decorateIntegrityRow,
     "integrity",
   );
   app.append(planSection);
-  planSpecimen.refreshResizerValues();
-  integritySpecimen.refreshResizerValues();
   galleryMeasurementStep = "plan_review_construction";
   let renderedGalleryTask = null;
   let galleryWindowRequests = [];
@@ -1498,7 +1387,12 @@ window.addEventListener("unhandledrejection", (event) => {
   }
   semanticColorProbe.style.color = "var(--color-neutral-foreground-tertiary)";
   const tertiaryColor = getComputedStyle(semanticColorProbe).color;
+  // Forced colors give the active and highlighted rows' cells HighlightText,
+  // as Inventory's do, so the tertiary check skips them: the panel's first
+  // window makes its first row active.
+  const forcedColors = matchMedia("(forced-colors: active)").matches;
   for (const cell of app.querySelectorAll(".nami-file-row__size, .nami-plan-row__modified, .nami-file-row__notes")) {
+    if (forcedColors && cell.closest('[data-active="true"], [data-highlighted="true"]') !== null) continue;
     if (getComputedStyle(cell).color !== tertiaryColor) throw new Error("metadata must use tertiary text");
   }
   semanticColorProbe.remove();
@@ -1787,7 +1681,7 @@ window.addEventListener("unhandledrejection", (event) => {
     }
     const adoptedOffset = renderedGalleryTask.review.window.offset;
     let visibleRow = populated ? [...viewport.querySelectorAll("[data-node-id]")]
-      .find((row) => Number(row.ariaRowIndex) === 402) : null;
+      .find((row) => row.id.endsWith("-row-400")) : null;
     if (populated && visibleRow instanceof HTMLElement) {
       const focusedNodeId = visibleRow.dataset.nodeId;
       visibleRow.click();
@@ -1863,10 +1757,13 @@ window.addEventListener("unhandledrejection", (event) => {
       const rowX = Math.max(listBounds.left, rowVisibleBounds.left) + 48;
       const rowY = (rowVisibleBounds.top + rowVisibleBounds.bottom) / 2;
       const rowHit = document.elementFromPoint(rowX, rowY);
-      visibleRow.focus({ preventScroll: true });
+      // The tree root takes focus; the activated row is its active descendant.
+      const treeRoot = viewport.querySelector(".nami-plan-review__rows");
+      treeRoot.focus({ preventScroll: true });
       rowActivationReachable = wholeRowReachable
         && rowHit !== null && visibleRow.contains(rowHit)
-        && document.activeElement === visibleRow
+        && document.activeElement === treeRoot
+        && treeRoot.getAttribute("aria-activedescendant") === visibleRow.id
         && visibleRow.dataset.highlighted === "true";
       if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
       list.scrollLeft = previousLeft;
@@ -2302,9 +2199,9 @@ window.addEventListener("unhandledrejection", (event) => {
         folder:pairedStyle(itemRow(9).querySelector('.nami-file-row__name'), specimenRow('folder').querySelector('.nami-file-row__name')),
         presence:pairedStyle(itemRow(2).querySelector('.nami-file-state-label'), specimenRow('modified').querySelector('.nami-file-state-label')),
         checksum:pairedStyle(itemRow(2).querySelector('.nami-inventory-row__checksum'), specimenRow('baselined').querySelector('.nami-integrity-row__checksum')),
-        size:pairedStyle(itemRow(2).querySelector('.nami-file-row__size'), planSpecimen.body.firstElementChild.querySelector('.nami-file-row__size')),
-        modified:pairedStyle(itemRow(2).querySelector('.nami-inventory-row__modified'), planSpecimen.body.firstElementChild.querySelector('.nami-plan-row__modified')),
-        notes:pairedStyle(itemRow(2).querySelector('.nami-file-row__notes'), planSpecimen.body.firstElementChild.querySelector('.nami-file-row__notes')),
+        size:pairedStyle(itemRow(2).querySelector('.nami-file-row__size'), planSpecimen.rows()[0].querySelector('.nami-file-row__size')),
+        modified:pairedStyle(itemRow(2).querySelector('.nami-inventory-row__modified'), planSpecimen.rows()[0].querySelector('.nami-plan-row__modified')),
+        notes:pairedStyle(itemRow(2).querySelector('.nami-file-row__notes'), planSpecimen.rows()[0].querySelector('.nami-file-row__notes')),
       },
       zebra:[getComputedStyle(itemRow(1)).backgroundColor, getComputedStyle(itemRow(2)).backgroundColor],
       reference_zebra:[getComputedStyle(specimenRow('verified')).backgroundColor, getComputedStyle(specimenRow('folder')).backgroundColor],
@@ -2325,8 +2222,9 @@ window.addEventListener("unhandledrejection", (event) => {
       name_indent:[9,10].map(index => parseFloat(getComputedStyle(itemRow(index).querySelector('.nami-file-row__name')).paddingLeft)),
     };
     const inventoryFolder = itemRow(9);
-    const planDisclosure = planSpecimen.body.querySelector('.nami-file-row__disclosure');
-    const savedPlanExpanded = planDisclosure.ariaExpanded;
+    const planFolder = planSpecimen.body.querySelector('[data-folder="true"]');
+    const planDisclosure = planFolder.querySelector('.nami-file-row__disclosure');
+    const savedPlanExpanded = planFolder.ariaExpanded;
     appearance.chevrons = [];
     function chevronGeometry(disclosure) {
       const chevron = disclosure.querySelector('.nami-file-row__chevron');
@@ -2339,7 +2237,7 @@ window.addEventListener("unhandledrejection", (event) => {
     }
     for (const expanded of [false, true]) {
       inventoryFolder.ariaExpanded = String(expanded);
-      planDisclosure.ariaExpanded = String(expanded);
+      planFolder.ariaExpanded = String(expanded);
       await settled();
       appearance.chevrons.push([
         ...chevronGeometry(inventoryFolder.querySelector('.nami-tree-row__disclosure')),
@@ -2347,7 +2245,7 @@ window.addEventListener("unhandledrejection", (event) => {
       ]);
     }
     inventoryFolder.ariaExpanded = 'true';
-    planDisclosure.ariaExpanded = savedPlanExpanded;
+    planFolder.ariaExpanded = savedPlanExpanded;
     itemRow(3).click();
     await settled();
     const filledActiveRow = viewport.querySelector('[data-active="true"]');
@@ -3009,25 +2907,28 @@ window.addEventListener("unhandledrejection", (event) => {
     ) < 0.5;
     galleryMeasurementStep = "hierarchy_selection";
     galleryFailureReason = "hierarchy_invariant";
-    const folderDisclosure = body.querySelector(
-      '[data-folder="true"] .nami-file-row__disclosure',
-    );
-    const childRows = [...body.querySelectorAll("[data-gallery-parent]")];
-    if (!(folderDisclosure instanceof HTMLButtonElement) || childRows.length < 2) {
+    const folderRow = () => body.querySelector(':scope > [data-folder="true"]');
+    const childRows = () => [...body.querySelectorAll(":scope > [data-gallery-parent]")];
+    const shownChildren = childRows().map((row) => row.dataset.galleryCase).join();
+    const folderDisclosure = folderRow()?.querySelector(".nami-file-row__disclosure");
+    if (!(folderDisclosure instanceof HTMLElement) || childRows().length < 2) {
       throw new TypeError("gallery hierarchy specimen is unavailable");
     }
+    // The tree's disclosure asks the gallery's stand-in server to fold the
+    // folder, and the recommitted window leaves its children out.
     folderDisclosure.click();
-    const collapseHidesChildren = childRows.every(
-      (row) => row.hidden && getComputedStyle(row).display === "none",
-    );
-    folderDisclosure.click();
-    const collapseRestoresChildren = childRows.every(
-      (row) => !row.hidden && getComputedStyle(row).display !== "none",
-    );
+    const collapseHidesChildren = childRows().length === 0
+      && folderRow()?.getAttribute("aria-expanded") === "false";
+    folderRow().querySelector(".nami-file-row__disclosure").click();
+    const collapseRestoresChildren = childRows().map((row) => row.dataset.galleryCase).join() === shownChildren
+      && folderRow()?.getAttribute("aria-expanded") === "true";
+    // The disclosure click made the folder row active; start again from the
+    // first paint, which has no active row.
+    specimen.reset();
     const folderCheckbox = body.querySelector(
       '[data-folder="true"] .nami-checkbox',
     );
-    const childCheckboxes = childRows.map((row) =>
+    const childCheckboxes = childRows().map((row) =>
       row.querySelector(".nami-checkbox")
     );
     const uncheckedChild = childCheckboxes.find(
@@ -3113,7 +3014,7 @@ window.addEventListener("unhandledrejection", (event) => {
       };
     };
     const columnsAlign = () => {
-      const row = body.firstElementChild;
+      const row = specimen.rows()[0];
       if (!(row instanceof HTMLElement)) return false;
       const headerLefts = [...header.children].map(
         (cell) => cell.getBoundingClientRect().left,
@@ -3195,7 +3096,7 @@ window.addEventListener("unhandledrejection", (event) => {
     list.style.setProperty("inline-size", "36rem");
     const constrainedGeometry = geometry();
     const constrainedColumnsAlign = columnsAlign();
-    const renderedRows = [...body.children];
+    const renderedRows = specimen.rows();
     galleryMeasurementStep = "file_rows";
     galleryFailureReason = "file_row_invariant";
     const rows = renderedRows.map((row, index) => {
@@ -3207,8 +3108,8 @@ window.addEventListener("unhandledrejection", (event) => {
       const checkbox = row.querySelector(".nami-checkbox");
       const name = row.querySelector('.nami-file-row__name');
       const size = row.querySelector('.nami-file-row__size');
-      const primary = row.querySelector('[data-file-column="primary"]');
-      const secondary = row.querySelector('[data-file-column="secondary"]');
+      const primary = row.querySelector(".nami-integrity-row__presence, .nami-plan-row__intent");
+      const secondary = row.querySelector(".nami-integrity-row__checksum, .nami-plan-row__checksum");
       const primaryLabel = primary?.querySelector(".nami-file-state-label");
       const inlineProgress = primary?.querySelector(".nami-progress--inline");
       const notes = row.querySelector('.nami-file-row__notes');
@@ -3255,7 +3156,6 @@ window.addEventListener("unhandledrejection", (event) => {
         ? getComputedStyle(progressBar)
         : null;
       const secondaryColor = getComputedStyle(secondary).color;
-      const disclosure = row.querySelector(".nami-file-row__disclosure");
       const checkboxBounds = checkbox.getBoundingClientRect();
       const rowStyle = getComputedStyle(row);
       return {
@@ -3271,9 +3171,7 @@ window.addEventListener("unhandledrejection", (event) => {
         checkbox_height: checkboxBounds.height,
         depth: Number(row.style.getPropertyValue("--nami-file-depth")),
         folder: row.dataset.folder === "true",
-        expanded: disclosure instanceof HTMLButtonElement
-          ? disclosure.ariaExpanded
-          : null,
+        expanded: row.getAttribute("aria-expanded"),
         name: row.querySelector(".nami-file-row__name-text")?.textContent,
         size: size.textContent,
         primary: inlineProgress instanceof HTMLElement
@@ -3472,7 +3370,13 @@ window.addEventListener("unhandledrejection", (event) => {
       header_background: headerStyle.backgroundColor,
       header_texts: headerCells.map((cell) => cell.textContent),
       header_cell_roles: headerCells.map((cell) => cell.getAttribute("role")),
-      selection_header_label: headerCells[0].getAttribute("aria-label"),
+      // The header has no table roles: each sort button names its column and,
+      // when sorted, its direction; nothing in the table carries aria-sort.
+      sort_button_labels: [...header.querySelectorAll(".nami-plan-review__sort")]
+        .map((button) => button.getAttribute("aria-label")),
+      sort_button_pressed: [...header.querySelectorAll(".nami-plan-review__sort")]
+        .map((button) => button.getAttribute("aria-pressed")),
+      aria_sort_count: list.querySelectorAll("[aria-sort]").length,
       column_count: headerCells.length,
       row_count: rows.length,
       body_child_count: body.children.length,
@@ -3971,8 +3875,11 @@ window.addEventListener("unhandledrejection", (event) => {
     rectangles:rowRectangles, raw_rectangles:rowRawRectangles,
   };
   rowPopup.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
-  rowMenuGeometry.escape_focus = rowPopup.hidden && document.activeElement === contextRow;
-  contextRow.dispatchEvent(new KeyboardEvent('keydown', {key:'F10', shiftKey:true, bubbles:true, cancelable:true}));
+  // The tree root owns focus; the menu returns there with its row still active.
+  const contextRoot = planReviewPanel.element.querySelector('.nami-plan-review__rows');
+  rowMenuGeometry.escape_focus = rowPopup.hidden && document.activeElement === contextRoot
+    && contextRoot.getAttribute('aria-activedescendant') === contextRow.id;
+  contextRoot.dispatchEvent(new KeyboardEvent('keydown', {key:'F10', shiftKey:true, bubbles:true, cancelable:true}));
   rowMenuGeometry.keyboard_open = !rowPopup.hidden;
   rowPopup.dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}));
   rowMenuGeometry.end_focus = document.activeElement === rowPopup.lastElementChild;
@@ -4204,7 +4111,8 @@ window.addEventListener("unhandledrejection", (event) => {
   });
   renderMoveRows(false, false);
   const movePill = movePanel.element.querySelector(".nami-plan-move-pill");
-  const initialCollapsed = movePanel.element.querySelector(".nami-file-row__disclosure").ariaExpanded === "false";
+  const moveTreeRow = () => movePanel.element.querySelector(".nami-plan-review__rows [data-node-id]");
+  const initialCollapsed = moveTreeRow().ariaExpanded === "false";
   movePill.click();
   movePanel.element.querySelector(".nami-file-row__disclosure").click();
   const livePill = movePanel.element.querySelector(".nami-plan-move-pill");
@@ -4234,7 +4142,7 @@ window.addEventListener("unhandledrejection", (event) => {
     states: moveStates,
     destination: movePill.querySelector(".nami-plan-move-pill__destination").textContent,
     title: movePill.title, revealed_node: revealedNode,
-    expanded: movePanel.element.querySelector(".nami-file-row__disclosure").ariaExpanded,
+    expanded: moveTreeRow().ariaExpanded,
     checkable: movePanel.element.querySelector(`[data-node-id="${priorRow.node_id}"] .nami-checkbox`) !== null,
     prior_child_visible: movePanel.element.querySelector(`[data-node-id="${priorChild.node_id}"]`) !== null,
     destination_highlighted: movePanel.element.querySelector(`[data-node-id="${destinationRow.node_id}"]`).ariaSelected,
@@ -4254,7 +4162,8 @@ window.addEventListener("unhandledrejection", (event) => {
       && getComputedStyle(renamedAnnotation).color === getComputedStyle(movePanel.element.querySelector(`[data-node-id="${renamedRow.node_id}"] .nami-file-state-label`)).color,
     hierarchy: moveTask.review.window.rows.map((row) => [row.visible_index, row.depth,
       row.parent_visible_index, row.first_child_visible_index, row.position_in_set, row.set_size]),
-    row_indexes: [...movePanel.element.querySelectorAll("[data-node-id]")].map((row) => row.ariaRowIndex),
+    row_indexes: [...movePanel.element.querySelectorAll("[data-node-id]")]
+      .map((row) => row.id.match(/-row-(\d+)$/)?.[1] ?? null),
     message: movePanel.element.querySelector(".nami-plan-review__status").textContent,
   };
   const moveGrid = movePanel.element.querySelector(".nami-file-list__grid");
@@ -4573,8 +4482,9 @@ window.addEventListener("unhandledrejection", (event) => {
     { name: "diagnostic_layout", value: controlContract.diagnostic_layout },
     { name: "inventory_panel", value: controlContract.inventory_panel },
     { name: "about_notices", value: controlContract.about_notices },
+    { name: "integrity_list", value: controlContract.integrity_list },
     { name: "control_contract", value: Object.fromEntries(Object.entries(controlContract)
-      .filter(([name]) => !["diagnostic_layout", "inventory_panel", "about_notices"].includes(name))) },
+      .filter(([name]) => !["diagnostic_layout", "inventory_panel", "about_notices", "integrity_list"].includes(name))) },
     {
       name: "motion",
       value: Object.freeze({

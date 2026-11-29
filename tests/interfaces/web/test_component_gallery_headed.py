@@ -237,7 +237,7 @@ def _recent_ui_sample() -> dict[str, object]:
                            ("disabled", "rgb(187, 136, 238)"))],
             "hierarchy": [[0, 0, None, 1, 1, 3], [1, 1, 0, None, 1, 1],
                           [2, 0, None, 3, 2, 3], [3, 1, 2, None, 1, 1], [4, 0, None, None, 3, 3]],
-            "row_indexes": ["2", "3", "4", "5", "6"],
+            "row_indexes": ["0", "1", "2", "3", "4"],
             "message": f"Gallery preview: destination {_RECENT_MOVE_PATH} revealed. No files were changed.",
         },
         "pause": [
@@ -1651,8 +1651,8 @@ def test_component_gallery_report_parser_is_exact_and_nested(
         plan_rows.append(
             {
                 "case": case,
-                "role": "row",
-                "cell_roles": ["cell"] * 7,
+                "role": "treeitem",
+                "cell_roles": [None] * 7,
                 "checkbox_label": f"Select {case}",
                 "checkbox_checked": False,
                 "checkbox_disabled": case in {"error", "unsupported", "blocked"},
@@ -1745,8 +1745,8 @@ def test_component_gallery_report_parser_is_exact_and_nested(
         integrity_rows.append(
             {
                 "case": case,
-                "role": "row",
-                "cell_roles": ["cell"] * 6,
+                "role": "treeitem",
+                "cell_roles": [None] * 7,
                 "checkbox_label": f"Select {case}",
                 "checkbox_checked": case in {"verified", "modified", "mismatched"},
                 "checkbox_disabled": case in {"unsupported", "error"},
@@ -1793,9 +1793,9 @@ def test_component_gallery_report_parser_is_exact_and_nested(
                 "primary_alias_background": primary_background,
                 "secondary_color": "rgb(0, 0, 0)",
                 "secondary_alias_color": "rgb(0, 0, 0)",
-                "cell_backgrounds": ["rgba(0, 0, 0, 0)"] * 6,
+                "cell_backgrounds": ["rgba(0, 0, 0, 0)"] * 7,
                 "cells_transparent": True,
-                "column_lefts": [float(index) for index in range(6)],
+                "column_lefts": [float(index) for index in range(7)],
                 "name_padding_left": 24.0 if case in {"verified", "baselined"} else 8.0,
                 "row_height": 24.0,
                 "font_size": 12.0,
@@ -1804,9 +1804,9 @@ def test_component_gallery_report_parser_is_exact_and_nested(
 
     def file_list(rows: list[dict[str, object]], headers: list[str]) -> dict[str, object]:
         result = {
-            "table_role": "table",
-            "header_role": "row",
-            "body_role": "rowgroup",
+            "table_role": None,
+            "header_role": None,
+            "body_role": "tree",
             "gallery_uses_work_area": True,
             "gallery_fills_work_area": True,
             "collapse_hides_children": True,
@@ -1873,11 +1873,13 @@ def test_component_gallery_report_parser_is_exact_and_nested(
             "header_foreground": "rgb(0, 0, 0)",
             "header_background": "rgb(255, 255, 255)",
             "header_texts": headers,
-            "header_cell_roles": ["columnheader"] * 6,
-            "selection_header_label": "Selection",
+            "header_cell_roles": [None] * 6,
+            "sort_button_labels": [f"{headers[1]}, sorted ascending", None, None],
+            "sort_button_pressed": ["true", "false", "false"],
+            "aria_sort_count": 0,
             "column_count": 6,
             "row_count": len(rows),
-            "body_child_count": len(rows),
+            "body_child_count": len(rows) + 2,
             "checkbox_count": len(rows),
             "body_ends_at_last_row": True,
             "body_height_matches_rows": True,
@@ -1914,7 +1916,7 @@ def test_component_gallery_report_parser_is_exact_and_nested(
             result["resize_handle_columns"].append("modified")
             result["resize_handle_roles"].append("separator")
             result["resize_handle_labels"].append("Resize Modified column")
-            result["header_cell_roles"].append("columnheader")
+            result["header_cell_roles"].append(None)
             result["column_count"] = 7
             for name in (
                 "initial_column_widths", "frozen_column_widths",
@@ -2200,7 +2202,7 @@ def test_component_gallery_report_parser_is_exact_and_nested(
             ),
             "integrity_list": file_list(
                 integrity_rows,
-                ["", "Filename", "Size", "Presence", "Checksum", "Notes"],
+                ["", "Filename", "Presence", "Checksum", "Size", "Modified", "Notes"],
             ),
         },
         "motion": {
@@ -2264,8 +2266,9 @@ def test_component_gallery_report_parser_is_exact_and_nested(
         ("diagnostic_layout", report["control_contract"]["diagnostic_layout"]),
         ("inventory_panel", report["control_contract"]["inventory_panel"]),
         ("about_notices", report["control_contract"]["about_notices"]),
+        ("integrity_list", report["control_contract"]["integrity_list"]),
         ("control_contract", {name: value for name, value in report["control_contract"].items()
-                              if name not in {"diagnostic_layout", "inventory_panel", "about_notices"}}),
+                              if name not in {"diagnostic_layout", "inventory_panel", "about_notices", "integrity_list"}}),
         ("motion", report["motion"]),
         ("icons", report["icons"]),
     ]
@@ -2546,14 +2549,14 @@ def test_component_gallery_script_uses_production_components_without_domain_auth
     assert 'import("/icons.js")' in script
     assert 'import("/plan.js")' in script
     assert 'import("/integrity.js")' in script
-    assert 'import("/file_row.js")' in script
+    assert 'import("/data_table.js")' in script
     assert 'import("/rail.js")' in script
     assert 'import("/plan_review.js")' in script
     assert "const galleryRail = createTaskRail({" in script
     assert "galleryRail.render([" in script
     assert "app.append(galleryRail.element);" in script
-    assert re.search(r"\bPLAN_ROW_CASES\s*,\s*renderPlanRow\s*,", script)
-    assert re.search(r"\bINTEGRITY_ROW_CASES\s*,\s*renderIntegrityRow\s*,", script)
+    assert re.search(r"\bPLAN_ROW_CASES\s*,\s*decoratePlanRow\s*,", script)
+    assert re.search(r"\bINTEGRITY_ROW_CASES\s*,\s*decorateIntegrityRow\s*,", script)
     fields = re.search(r"const STRING_FIELDS = Object\.freeze\((\[[\s\S]*?\])\);", script)
     assert fields is not None
     assert json.loads(re.sub(r",\s*]", "]", fields.group(1))) == [
@@ -2573,14 +2576,14 @@ def test_component_gallery_script_uses_production_components_without_domain_auth
     assert "rowView.progressPercent <= 100" in script
     assert "rowView.progressPercent === undefined" in script
     assert "INTEGRITY_KEYS.has(rowView.presenceStatus)" in script
-    assert 'renderFileRow(element, rowView, {' in script
-    assert 'renderText(checksum, rowView.checksumText);' in script
+    assert 'element.classList.add("nami-file-row", "nami-inventory-row", "nami-integrity-row");' in script
+    assert '"nami-inventory-row__checksum nami-integrity-row__checksum", rowView.checksumText)' in script
     assert '"integrityText"' not in script
     assert '"integrityStatus"' not in script
-    assert '"nami-integrity-row__presence"' in script
-    assert '"nami-file-row__cell nami-integrity-row__checksum"' in script
+    assert '"nami-inventory-row__state nami-integrity-row__presence"' in script
+    assert '"nami-inventory-row__checksum nami-integrity-row__checksum"' in script
     assert '"nami-integrity-row__integrity"' not in script
-    assert "renderer(row, rowView);" in script
+    assert "decorate(element, row.view);" in script
     assert "localStorage" not in script
     assert "sessionStorage" not in script
     assert not any(
@@ -4008,7 +4011,7 @@ def _assert_integrity_list_evidence(
     rows = _assert_file_list_evidence(
         evidence,
         expected_order=expected_order,
-        expected_headers=["", "Filename", "Size", "Presence", "Checksum", "Notes"],
+        expected_headers=["", "Filename", "Presence", "Checksum", "Size", "Modified", "Notes"],
         forced=forced,
         system_colors=system_colors,
     )
@@ -4092,9 +4095,9 @@ def _assert_file_list_evidence(
     forced: bool,
     system_colors: dict[str, str],
 ) -> list[dict[str, object]]:
-    assert evidence["table_role"] == "table"
-    assert evidence["header_role"] == "row"
-    assert evidence["body_role"] == "rowgroup"
+    assert evidence["table_role"] is None
+    assert evidence["header_role"] is None
+    assert evidence["body_role"] == "tree"
     assert evidence["gallery_uses_work_area"] is True
     assert evidence["gallery_fills_work_area"] is True
     assert evidence["collapse_hides_children"] is True
@@ -4259,11 +4262,15 @@ def _assert_file_list_evidence(
         assert evidence["header_foreground"] == system_colors["HighlightText"]
         assert evidence["header_background"] == system_colors["Highlight"]
     assert evidence["header_texts"] == expected_headers
-    assert evidence["header_cell_roles"] == ["columnheader"] * column_count
-    assert evidence["selection_header_label"] == "Selection"
+    # The header has no table roles: a sort button names its column and its
+    # direction, and nothing carries aria-sort.
+    assert evidence["header_cell_roles"] == [None] * column_count
+    assert evidence["sort_button_labels"] == [f"{expected_headers[1]}, sorted ascending", None, None]
+    assert evidence["sort_button_pressed"] == ["true", "false", "false"]
+    assert evidence["aria_sort_count"] == 0
     assert evidence["column_count"] == column_count
     assert evidence["row_count"] == len(expected_order)
-    assert evidence["body_child_count"] == len(expected_order)
+    assert evidence["body_child_count"] == len(expected_order) + 2
     assert evidence["checkbox_count"] == len(expected_order)
     assert evidence["body_ends_at_last_row"] is True
     assert evidence["body_height_matches_rows"] is True
@@ -4307,8 +4314,8 @@ def _assert_file_list_evidence(
     assert tuple(row["case"] for row in rows) == expected_order
     expected_columns = rows[0]["column_lefts"]
     for row in rows:
-        assert row["role"] == "row"
-        assert row["cell_roles"] == ["cell"] * column_count
+        assert row["role"] == "treeitem"
+        assert row["cell_roles"] == [None] * column_count
         assert row["checkbox_label"]
         assert row["name"]
         assert row["size"]

@@ -12,8 +12,10 @@
 // - role: the role attribute, else the implicit role of button, checkbox,
 //   search/text input, heading, or a labelled section (region).
 // - label: aria-label, normalized like text. classes: the sorted "nami-" classes outside the page
-//   namespaces (nami-inventory-*, nami-integrity-*, nami-plan-row*,
-//   nami-tree-row*); nami-plan-review__* is today's shared vocabulary.
+//   namespaces (nami-inventory-*, nami-integrity-*, nami-plan-row*, and Plan's
+//   own nami-plan-review__list, __rows and __scope-checkbox); the rest of
+//   nami-plan-review__* and the data table's nami-tree* are today's shared
+//   vocabulary.
 // - hidden: the part or any ancestor up to the panel is hidden.
 // - Only when both sides are visible: disabled (disabled or aria-disabled),
 //   state (aria checked/expanded/pressed/sort/live/haspopup and a checkbox's
@@ -25,6 +27,14 @@
 //   "page" token per run. text is the visible text (an input's value), with
 //   whitespace collapsed and digit runs written as "#" because counts are
 //   fixture-derived.
+// - Row frame: the subject file's row (evidence.txt on both pages) is the data
+//   table's treeitem. Its state adds aria-selected, aria-level, aria-posinset,
+//   aria-setsize, data-active and data-highlighted, with digit runs written as
+//   "#" because tree positions are fixture-derived. Its children are its frame
+//   parts: the cells, and the name cell's disclosure and label. A cell's
+//   content is page content, so a cell compares no text or children. The
+//   active part is whichever treeitem is marked data-active, compared by the
+//   same frame state and without text.
 import { readFile } from "node:fs/promises";
 import { importAsset, installFakeDom } from "./fake_dom.mjs";
 
@@ -38,7 +48,16 @@ const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 const allowed = JSON.parse(await readFile(allowedPath, "utf8"));
 
 // ---- Shared parts: name, Plan selector, Inventory selector, child parts ----
-const part = (name, plan, inventory = plan, children = []) => ({ name, plan, inventory, children });
+// A selector is a selector string or a function of the panel; a page part's
+// content belongs to its page.
+const part = (name, plan, inventory = plan, children = [], page = false) => ({ name, plan, inventory, children, page });
+const subjectRow = (panel) => walk(panel).find((node) => node.getAttribute("role") === "treeitem"
+  && normalize(visibleText(select(node, ".nami-tree-row__label") ?? node)) === "evidence.txt") ?? null;
+const inRow = (selector) => (panel) => {
+  const row = subjectRow(panel);
+  return row === null ? null : select(row, selector);
+};
+const cell = (name, plan, inventory = plan) => part(name, inRow(plan), inRow(inventory), [], true);
 const PARTS = [
   part("page-header", ".nami-plan-review__plan", undefined, ["view-switcher"]),
   part("view-switcher", ".nami-plan-review__view-switcher", undefined, ["view-option.plan", "view-option.verify"]),
@@ -79,7 +98,20 @@ const PARTS = [
     part(`sort.${column}`, `[data-sort-column=${column}]`),
   ]),
   part("table-body", ".nami-table__body", undefined, ["empty-state"]),
-  part("empty-state", ".nami-plan-review__empty", ".nami-inventory-review__rows > p.nami-shell__guidance"),
+  part("row", subjectRow, undefined, ["row.selection", "row.name", "row.state", "row.checksum", "row.size",
+    "row.modified", "row.notes"]),
+  part("active", (panel) => walk(panel).find((node) => node.getAttribute("role") === "treeitem"
+    && node.dataset.active === "true") ?? null),
+  cell("row.selection", ".nami-file-row__selection"),
+  part("row.name", inRow(".nami-file-row__name"), undefined, ["row.disclosure", "row.label"]),
+  cell("row.disclosure", ".nami-tree-row__disclosure"),
+  cell("row.label", ".nami-tree-row__label"),
+  cell("row.state", ".nami-plan-row__intent", ".nami-inventory-row__state"),
+  cell("row.checksum", ".nami-plan-row__checksum", ".nami-inventory-row__checksum"),
+  cell("row.size", ".nami-file-row__size"),
+  cell("row.modified", ".nami-plan-row__modified"),
+  cell("row.notes", ".nami-file-row__notes"),
+  part("empty-state", ".nami-plan-review__rows > p.nami-shell__guidance", ".nami-inventory-review__rows > p.nami-shell__guidance"),
   part("go-to-current", ".nami-plan-review__floating-controls", undefined, ["go-current", "enable-follow"]),
   part("go-current", "[data-action=go-current-operation]", "[data-action=go-current-item]"),
   part("enable-follow", "[data-action=enable-operation-follow]", "[data-action=enable-item-follow]"),
@@ -171,7 +203,7 @@ const label = (node) => {
   const value = typeof node.ariaLabel === "string" && node.ariaLabel !== "" ? node.ariaLabel : node.getAttribute("aria-label");
   return value === null ? null : normalize(value);
 };
-const PAGE_CLASS = /^nami-(inventory-|integrity-|plan-row|tree-row)/;
+const PAGE_CLASS = /^nami-(inventory-|integrity-|plan-row|plan-review__(list|rows|scope-checkbox)$)/;
 const sharedClasses = (node) => node.className.split(/\s+/)
   .filter((value) => value.startsWith("nami-") && !PAGE_CLASS.test(value)).sort().join(" ");
 const STATE = ["checked", "expanded", "pressed", "sort", "live", "haspopup"];
@@ -183,6 +215,17 @@ function state(node) {
   const values = STATE.filter((name) => aria(node, name) !== null).map((name) => `aria-${name}=${aria(node, name)}`);
   if (node.tagName === "INPUT" && node.type === "checkbox") values.push(`checked=${node.checked}`, `indeterminate=${node.indeterminate}`);
   return values.join("; ");
+}
+const FRAME_PARTS = new Set(["row", "active"]);
+const FRAME_ARIA = [["selected", "ariaSelected"], ["level", "ariaLevel"], ["posinset", "ariaPosInSet"],
+  ["setsize", "ariaSetSize"]];
+function frameState(node) {
+  const value = (name, property) => node[property] ?? node.getAttribute(`aria-${name}`);
+  return normalize([state(node),
+    ...FRAME_ARIA.filter(([name, property]) => value(name, property) !== null)
+      .map(([name, property]) => `aria-${name}=${value(name, property)}`),
+    ...["active", "highlighted"].filter((name) => node.dataset[name] !== undefined)
+      .map((name) => `data-${name}=${node.dataset[name]}`)].filter((text) => text !== "").join("; "));
 }
 const INTERACTIVE_TAGS = new Set(["A", "BUTTON", "INPUT", "SELECT", "TEXTAREA"]);
 const INTERACTIVE_ROLES = new Set(["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "combobox"]);
@@ -205,7 +248,8 @@ function children(node, childElements) {
   return tokens.join(", ");
 }
 function extract(panel, side) {
-  const elements = new Map(PARTS.map((value) => [value.name, select(panel, value[side])]));
+  const elements = new Map(PARTS.map((value) => [value.name,
+    typeof value[side] === "function" ? value[side](panel) : select(panel, value[side])]));
   return new Map(PARTS.map((value) => {
     const node = elements.get(value.name);
     if (node === null) return [value.name, { present: false }];
@@ -213,11 +257,13 @@ function extract(panel, side) {
       hidden: hiddenWithin(node, panel) };
     if (!record.hidden) {
       record.disabled = node.disabled === true || node.ariaDisabled === "true";
-      record.state = state(node);
-      if (value.children.length > 0) {
+      record.state = FRAME_PARTS.has(value.name) ? frameState(node) : state(node);
+      if (value.page) {
+        // A cell's content is its page's.
+      } else if (value.children.length > 0) {
         record.children = children(node, new Map(value.children
           .filter((name) => elements.get(name) !== null).map((name) => [elements.get(name), name])));
-      } else record.text = normalize(visibleText(node));
+      } else if (!FRAME_PARTS.has(value.name)) record.text = normalize(visibleText(node));
     }
     return [value.name, record];
   }));

@@ -27,6 +27,8 @@ class Style {
   constructor() { this.values = new Map(); }
   setProperty(name, value) { this.values.set(name, String(value)); }
   getPropertyValue(name) { return this.values.get(name) ?? ""; }
+  get blockSize() { return this.getPropertyValue("block-size"); }
+  set blockSize(value) { this.setProperty("block-size", value); }
 }
 
 class ElementFake {
@@ -85,8 +87,9 @@ class ElementFake {
   focus(options) {
     this.ownerDocument.activeElement = this;
     this.focusOptions = options;
+    // An unprevented focus scrolls its target into view; the tree root starts at offset 0.
     if (this.ownerDocument.focusScrollRoot && !options?.preventScroll) {
-      this.ownerDocument.focusScrollRoot.scrollTop = (Number(this.ariaRowIndex) - 2) * ROW_HEIGHT;
+      this.ownerDocument.focusScrollRoot.scrollTop = 0;
     }
   }
   closest(selector) {
@@ -96,6 +99,10 @@ class ElementFake {
     return null;
   }
   contains(value) { return value === this || this.children.some((child) => child.contains(value)); }
+  checkVisibility() {
+    for (let value = this; value !== null; value = value.parentElement) if (value.hidden) return false;
+    return true;
+  }
 
   replaceChildren(...values) {
     for (const child of this.children) child.parentElement = null;
@@ -148,6 +155,7 @@ class ElementFake {
   }
 
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
   removeAttribute(name) { this.attributes.delete(name); }
 
   querySelector(selector) {
@@ -235,8 +243,10 @@ const fileRowUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "fil
   .replace("./render.js", renderUrl));
 const reviewDetailsUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_details.js"), "utf8"))
   .replace("./render.js", renderUrl));
+const integrityUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "integrity.js"), "utf8"))
+  .replace("./file_row.js", fileRowUrl).replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const planUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "plan.js"), "utf8"))
-  .replace("./file_row.js", fileRowUrl).replace("./render.js", renderUrl)
+  .replace("./file_row.js", fileRowUrl).replace("./integrity.js", integrityUrl).replace("./render.js", renderUrl)
   .replace("./review_details.js", reviewDetailsUrl));
 const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filter_menu.js"), "utf8"))
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
@@ -258,10 +268,14 @@ const reviewSurfaceUrl = moduleUrl((await readFile(join(dirname(process.argv[2])
   .replace("./review_details.js", reviewDetailsUrl)
   .replace("./row_menu.js", rowMenuUrl)
   .replace("./render.js", renderUrl));
-const source = (await readFile(process.argv[2], "utf8"))
+const dataTableUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "data_table.js"), "utf8"))
+  .replace("./icons.js", iconsUrl)
+  .replace("./render.js", renderUrl)
   .replace("./row_highlight.js", highlightUrl)
-  .replace("./table_controller.js", tableControllerUrl)
   .replace("./table_columns.js", tableColumnsUrl)
+  .replace("./table_controller.js", tableControllerUrl));
+const source = (await readFile(process.argv[2], "utf8"))
+  .replace("./data_table.js", dataTableUrl)
   .replace("./review_surface.js", reviewSurfaceUrl)
   .replace("./plan.js", planUrl)
   .replace("./icons.js", iconsUrl)
@@ -415,6 +429,9 @@ const notice = {
   ...row,
   node_id: `node-${"4".repeat(32)}`,
   display: "Preflight refused",
+  visible_index: 11,
+  first_child_visible_index: null,
+  expanded: null,
   is_container: false,
   row_kind: "notice",
   selection: "disabled",
@@ -645,7 +662,6 @@ assert.equal(planAgainButton.title, "Plan again");
 const executionRecovery = { state: "fixed-unknown", canCheck: false, checking: false,
   message: "execution-owner-sentinel", check: () => Promise.resolve(null) };
 const recoveryPanel = createPlanReviewPanel(callbacks);
-const permanentPointerListeners = document.listeners.get("pointerdown").length;
 const recoveryFooter = findByClass(recoveryPanel.element, "nami-plan-review__status");
 task.executionAttempt = { state: "uncertain", recovery: executionRecovery };
 review.pending = "outcome";
@@ -707,10 +723,6 @@ assert.deepEqual(["nami-plan-row__checksum", "nami-file-row__size", "nami-plan-r
   "a notice is not an item, so its item cells stay blank");
 assert.equal(findByClass(renderedRow, "nami-plan-row__checksum").textContent, "—",
   "a planned row has no checksum before execution evidence");
-assertSameNode(
-  findByClass(renderedRow, "nami-plan-review__spacer"),
-  null,
-);
 const groupDisclosure = findByClass(renderedRow, "nami-file-row__disclosure");
 groupDisclosure.dispatch("click");
 assert.deepEqual(calls.at(-1).slice(0, 2), ["onViewChange", review]);
@@ -719,22 +731,19 @@ assert.deepEqual(calls.at(-1)[2], {
   collapsed: true,
 });
 
+const planRows = findByClass(panel.element, "nami-plan-review__rows");
 renderedRow.dispatch("click", { shiftKey: true });
 assert.deepEqual(calls.at(-1), ["onHighlight", review, "extend", row.node_id]);
-assert.equal(renderedRow.dataset.namiFocusOrigin, "pointer");
-renderedRow.dispatch("focusout");
-assert.equal(renderedRow.dataset.namiFocusOrigin, undefined);
-renderedRow.dataset.namiFocusOrigin = "pointer";
-renderedRow.dispatch("focusin");
-assert.equal(renderedRow.dataset.namiFocusOrigin, undefined);
+assertSameNode(document.activeElement, planRows, "a row click focuses the tree root");
+assert.equal(planRows.getAttribute("aria-activedescendant"), renderedRow.id);
+assert.equal(renderedRow.dataset.active, "true", "the clicked row is the active row");
 renderedRow.dispatch("click", { ctrlKey: true });
 assert.deepEqual(calls.at(-1), ["onHighlight", review, "toggle", row.node_id]);
 renderedRow.dispatch("click", { ctrlKey: true, shiftKey: true });
 assert.deepEqual(calls.at(-1), ["onHighlight", review, "add-range", row.node_id]);
-renderedRow.dispatch("keydown", { key: "ArrowDown", shiftKey: true });
-assert.equal(renderedRow.dataset.namiFocusOrigin, undefined);
+planRows.dispatch("keydown", { key: "ArrowDown", shiftKey: true, target: planRows });
 assert.deepEqual(calls.at(-1), ["onHighlight", review, "move_down_extend", null]);
-renderedRow.dispatch("keydown", { key: "Escape" });
+planRows.dispatch("keydown", { key: "Escape", target: planRows });
 assert.deepEqual(calls.at(-1), ["onHighlight", review, "clear", null]);
 
 const checkbox = findByClass(renderedRow, "nami-checkbox");
@@ -864,7 +873,8 @@ document.hidden = false;
 filterTrigger.dispatch("click");
 panel.dispose();
 assert.equal(filterPopup.hidden, true);
-assert.equal(document.listeners.get("pointerdown").length, permanentPointerListeners);
+assert.equal(document.listeners.get("pointerdown").length, 0,
+  "disposed panels leave no document pointer listener, the table's interrupt listener included");
 assert.equal(document.defaultView.listeners.get("blur").length, 0);
 panel.render(task);
 filterTrigger.dispatch("click");
@@ -1256,22 +1266,26 @@ assert.equal(calls.filter(([name]) => name === "onNavigationInterrupt").length,
   interruptsBeforeOutsideInput + 2, "outside pointer and control keys retire navigation");
 document.dispatch("pointerdown", {target: viewport});
 assert.equal(calls.filter(([name]) => name === "onNavigationInterrupt").length,
-  interruptsBeforeOutsideInput + 2, "document capture leaves within-panel gesture ownership to the panel");
+  interruptsBeforeOutsideInput + 3, "the table's document capture retires navigation for input inside the table too");
+document.dispatch("keydown", {target: planRows, key: "ArrowDown"});
+assert.equal(calls.filter(([name]) => name === "onNavigationInterrupt").length,
+  interruptsBeforeOutsideInput + 3, "the table's own Up/Down travel keeps navigation");
 const savedFocusNode = review.summary.highlight_focus_node_id;
 review.summary.highlight_focus_node_id = review.window.rows[0].node_id;
 panel.render(task);
-findByDataset(panel.element, "nodeId", review.window.rows[0].node_id).focus();
+planRows.focus({ preventScroll: true });
 document.focusScrollRoot = viewport;
 viewport.scrollTop = ROW_HEIGHT * 400;
 review.window = { ...review.window };
 panel.render(task);
-assert.equal(viewport.scrollTop, ROW_HEIGHT * 400, "replacing rows restores focus without revealing its offscreen row");
-const actualFocusNode = document.activeElement.dataset.nodeId;
+assert.equal(viewport.scrollTop, ROW_HEIGHT * 400, "replacing rows keeps focus without revealing its offscreen row");
+const actualActiveRow = planRows.getAttribute("aria-activedescendant");
 review.summary.highlight_focus_node_id = review.window.rows[1].node_id;
 review.window = { ...review.window };
 panel.render(task);
-assert.equal(document.activeElement.dataset.nodeId, actualFocusNode,
-  "fresh reconciliation of a retired highlight cannot reclaim focus from a later pointer or checkbox");
+assertSameNode(document.activeElement, planRows, "the tree root keeps focus across row replacement");
+assert.equal(planRows.getAttribute("aria-activedescendant"), actualActiveRow,
+  "fresh reconciliation of a retired highlight cannot move the active row from a later pointer or checkbox");
 review.summary.highlight_focus_node_id = review.window.rows[0].node_id;
 review.window = { ...review.window };
 review.keyboardRevealWindow = review.window;
@@ -1279,6 +1293,20 @@ panel.render(task);
 assert.equal(viewport.scrollTop, review.window.rows[0].visible_index * ROW_HEIGHT,
   "an explicit keyboard response reveals even the same endpoint row");
 assert.equal(review.keyboardRevealWindow, null, "keyboard reveal is consumed by its accepted window");
+{
+  // A focused row checkbox regains focus on the replacement row's checkbox.
+  const nodeId = review.window.rows[0].node_id;
+  const replacedRow = findByDataset(panel.element, "nodeId", nodeId);
+  const replacedCheckbox = replacedRow.children[0].children[0];
+  assert.equal(replacedCheckbox.disabled, false);
+  replacedCheckbox.focus({ preventScroll: true });
+  review.window = { ...review.window };
+  panel.render(task);
+  const replacementRow = findByDataset(panel.element, "nodeId", nodeId);
+  assert.ok(replacementRow !== replacedRow && !planRows.contains(replacedRow), "the new window replaces the row");
+  assertSameNode(document.activeElement, replacementRow.children[0].children[0],
+    "a focused row checkbox regains focus after its row is replaced");
+}
 document.focusScrollRoot = null;
 review.summary.highlight_focus_node_id = savedFocusNode;
 viewport.clientHeight = (ROW_HEIGHT - 1) + ROW_HEIGHT;
@@ -1605,12 +1633,22 @@ movePill.dispatch("click");
 moveElement.dispatch("click", { target: movePill });
 assert.deepEqual(moveCalls.map(([name]) => name), ["onRevealMove"]);
 assert.equal(moveCalls[0][2], moveRow.node_id);
+// Enter on the active move row opens its destination; a click on the row does not.
+const moveReveals = () => moveCalls.filter(([name]) => name === "onRevealMove").length;
+const moveRoot = findByClass(movePanel.element, "nami-plan-review__rows");
+moveElement.dispatch("click", { target: findByClass(moveElement, "nami-file-row__name-text") });
+assert.equal(moveReveals(), 1, "a row click never opens the move destination");
+moveRoot.dispatch("keydown", { key: "Enter", target: moveRoot });
+assert.equal(moveReveals(), 2, "Enter on the active move row opens its destination");
+assert.equal(moveCalls.filter(([name]) => name === "onRevealMove").at(-1)[2], moveRow.node_id);
 findByClass(moveElement, "nami-file-row__disclosure").dispatch("click");
 assert.equal(moveCalls.at(-1)[0], "onViewChange");
 assert.equal(moveCalls.at(-1)[2].collapseNodeId, moveRow.node_id);
 moveReview.pending = "view";
 movePanel.render({ ...task, review: moveReview });
 assert.equal(movePill.disabled, true);
+moveRoot.dispatch("keydown", { key: "Enter", target: moveRoot });
+assert.equal(moveReveals(), 2, "Enter on a move row whose pill is disabled does not open its destination");
 const moveViewport = findByClass(movePanel.element, "nami-plan-review__list");
 moveViewport.scrollTop = ROW_HEIGHT * 400;
 moveReview.pending = null;
@@ -2104,7 +2142,7 @@ liveTask.executionPresentation = liveTask.progressPresentation;
 function refreshAllocations(windowSize) {
   const rows = Array.from({length: windowSize}, (_, index) => {
     const id = (index + 1).toString(16).padStart(32, "0");
-    return {...liveRow, operation_id: id, node_id: `node-${id}`, display: `file-${index}.bin`};
+    return {...liveRow, operation_id: id, node_id: `node-${id}`, display: `file-${index}.bin`, visible_index: index};
   });
   const review = {...liveReview, planDetail: null, window: {...liveReview.window, rows, total: windowSize}};
   const task = {...liveTask, review, executionPresentation: null, progressPresentation: null};
@@ -2250,7 +2288,7 @@ assert.equal(findByClass(liveElement, "nami-file-state-label").textContent, "Pen
   "Verify shows the pending label for a completed copy awaiting verification");
 livePanel.render(liveTask);
 liveIntent = findByClass(liveElement, "nami-plan-row__intent");
-assert.equal(findByClass(livePanel.element, "nami-plan-review__list").ariaLabel, "Automatic verification");
+assert.equal(findByClass(livePanel.element, "nami-plan-review__rows").ariaLabel, "Automatic verification");
 assert.equal(liveFilters.hidden, false, "linked Verify retains the Filters slot beside Search");
 assert.equal(liveFilterTrigger.ariaDisabled, "true");
 assert.equal(findAction(livePanel.element, "plan-search").ariaLabel, "Search verification files");
@@ -2533,6 +2571,7 @@ livePanel.dispose();
   scroll(180);
   assert.equal(edgeCalls.length, 1, "covered movement retains the early read");
   edgeReview.window = edgeWindow(144);
+  edgeCalls.at(-1)[2](edgeReview.window);
   edgePanel.render(edgeTask);
   settled();
   document.defaultView.flushAnimationFrame();
@@ -2549,6 +2588,7 @@ livePanel.dispose();
   scroll(331);
   const shortSettled = edgeCalls.at(-1)[3];
   edgeReview.window = edgeWindow(320, 12);
+  edgeCalls.at(-1)[2](edgeReview.window);
   edgePanel.render(edgeTask);
   shortSettled();
   document.defaultView.flushAnimationFrame();
@@ -2568,6 +2608,7 @@ livePanel.dispose();
   assert.equal(edgeCalls.at(-1)[1], 952, "short tail page cannot pin requests to total minus 256");
   const tailSettled = edgeCalls.at(-1)[3];
   edgeReview.window = {...edgeWindow(952, 48), view_revision: 2};
+  edgeCalls.at(-1)[2](edgeReview.window);
   edgePanel.render(edgeTask);
   tailSettled();
   document.defaultView.flushAnimationFrame();
@@ -2586,7 +2627,8 @@ const resizePanel = createPlanReviewPanel({
 const resizeBody = findByClass(resizePanel.element, "nami-plan-review__list");
 const resizeGrid = findByClass(resizePanel.element, "nami-file-list__grid");
 const resizeHeader = findByClass(resizePanel.element, "nami-file-list__header");
-const resizeObserver = document.defaultView.observers.at(-1);
+// The table observes its viewport from the first render; disposal disconnects it.
+const resizeObservers = () => document.defaultView.observers.filter((observer) => observer.observed === resizeBody);
 const triggerResize = () => {
   for (const observer of document.defaultView.observers) {
     if (observer.observed === resizeBody) observer.trigger();
@@ -2620,7 +2662,8 @@ resizeBody.clientHeight = (700) + ROW_HEIGHT;
 triggerResize();
 document.defaultView.flushAnimationFrame();
 assert.deepEqual(resizeCalls, [0], "reused review observes newly visible rows after resize");
-assertSameNode(resizeObserver.observed, resizeBody, "reused review observes its current body");
+assert.equal(resizeObservers().length, 1, "reused review observes its current body once");
+const resizeObserver = resizeObservers()[0];
 const observedAfterReuse = resizeObserver.observeCount;
 resizePanel.render(resizeTask);
 assert.equal(resizeObserver.observeCount, observedAfterReuse,
@@ -2674,6 +2717,7 @@ const contextReview = { ...review, pending: null,
 const contextTask = { ...task, review: contextReview, executionAttempt: null, closePending: false, closeRecovery: null };
 contextPanel.render(contextTask);
 const contextRow = () => findByDataset(contextPanel.element, "nodeId", row.node_id);
+const contextRoot = findByClass(contextPanel.element, "nami-plan-review__rows");
 const contextPopup = findByClass(contextPanel.element, "nami-row-menu");
 function ownedContext(target, type, fields = {}) {
   let prevented = false, stopped = false;
@@ -2700,11 +2744,13 @@ pointerMenu();
 contextPopup.children[0].dispatch("click");
 assert.deepEqual(contextCalls.at(-1), ["onHighlight", contextReview, "replace", row.node_id]);
 assert.equal(findByClass(contextPanel.element, "nami-plan-review__diagnostics").hidden, false);
-contextRow().dispatch("keydown", {key: "F10", shiftKey: true});
+contextRoot.dispatch("keydown", {key: "F10", shiftKey: true, target: contextRoot});
+assert.equal(contextPopup.hidden, false, "Shift+F10 on the tree root opens the active row's menu");
 contextPopup.dispatch("keydown", {key: "Escape"});
 assert.equal(contextPopup.hidden, true);
-assertSameNode(document.activeElement, contextRow());
-contextRow().dispatch("keydown", {key: "ContextMenu"});
+assertSameNode(document.activeElement, contextRoot, "Escape returns focus to the tree root");
+contextRoot.dispatch("keydown", {key: "ContextMenu", target: contextRoot});
+assert.equal(contextPopup.hidden, false, "the Menu key on the tree root opens the active row's menu");
 let trappedTab = false;
 contextPopup.dispatch("keydown", {key: "Tab", preventDefault() { trappedTab = true; }});
 assert.equal(trappedTab, false, "Tab closes the menu without trapping navigation");
@@ -2715,7 +2761,7 @@ contextTask.closePending = true;
 contextPanel.render(contextTask);
 const beforeStale = contextCalls.length;
 pointerMenu();
-ownedContext(contextRow(), "keydown", {key: "ContextMenu"});
+ownedContext(contextRoot, "keydown", {key: "ContextMenu", target: contextRoot});
 assert.equal(contextPopup.hidden, true);
 staleSelect.dispatch("click");
 assert.equal(contextCalls.length, beforeStale, "retired menu buttons cannot dispatch");
@@ -2927,7 +2973,8 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   const highlightBefore = inputHighlights.length;
   let resolveHighlight;
   highlightReply = {promise: new Promise((accept) => { resolveHighlight = accept; })};
-  const keyRow = findByDataset(scrollPane, "nodeId", response.rows[0].node_id);
+  // The tree root owns row keys; its rows carry no keyboard listeners.
+  const keyRow = findByClass(scrollPane, "nami-plan-review__rows");
   keyRow.dispatch("keydown", {key: "ArrowDown"});
   await settleScroll();
   assert.equal(inputHighlights.length, highlightBefore + 1);
@@ -2982,7 +3029,10 @@ if (process.argv[5] === "--sort-fixture") {
     for (const name of ["filename", "size", "mtime"]) {
       const header = findByDataset(sortPanel.element, "sortColumn", name);
       const active = name === column;
-      assert.equal(header.parentElement.ariaSort, active ? direction : "none");
+      // The header has no table roles: the sort button states its own sort.
+      assert.equal(header.ariaPressed, String(active));
+      assert.equal(header.ariaLabel ?? null, active
+        ? `${{filename: "Name", size: "Size", mtime: "Modified"}[name]}, sorted ${direction}` : null);
       assert.equal(findByClass(header, "nami-icon--chevron-up").hidden, !active || direction !== "ascending");
       assert.equal(findByClass(header, "nami-icon--chevron-down").hidden, !active || direction !== "descending");
     }

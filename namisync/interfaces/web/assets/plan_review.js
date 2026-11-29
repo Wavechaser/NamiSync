@@ -1,7 +1,5 @@
-import { createTableController } from "./table_controller.js";
-import { pointerHighlightGesture, keyboardHighlightGesture } from "./row_highlight.js";
-import { createTableColumns } from "./table_columns.js";
-import { renderPlanRow, updatePlanRowExecution } from "./plan.js";
+import { createTableHeader, createTree } from "./data_table.js";
+import { decoratePlanRow, updatePlanRowExecution } from "./plan.js";
 import { createIcon } from "./icons.js";
 import {
   cellText, createReviewSurface, isControlReply, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
@@ -219,46 +217,6 @@ function rowProgress(task) {
     ? null : task?.executionPresentation;
 }
 
-function eventInControl(event, row) {
-  let target = event.target;
-  while (target !== null && target !== row) {
-    if (target.classList?.contains("nami-checkbox")
-      || target.classList?.contains("nami-plan-move-pill")
-      || target.classList?.contains("nami-file-row__disclosure")) return true;
-    target = target.parentElement;
-  }
-  return false;
-}
-
-function setHighlighted(element, highlighted) {
-  element.dataset.highlighted = String(highlighted);
-  element.classList.toggle?.("nami-file-row--highlighted", highlighted);
-  if (element.classList.toggle === undefined) {
-    const classes = new Set(element.className.split(/\s+/).filter(Boolean));
-    if (highlighted) classes.add("nami-file-row--highlighted");
-    else classes.delete("nami-file-row--highlighted");
-    element.className = [...classes].join(" ");
-  }
-}
-
-function addGroupDisclosure(element, row, onCollapse) {
-  if (!row.is_container || row.row_kind === "folder" || row.row_kind === "prior-folder") {
-    return;
-  }
-  const name = element.querySelector(".nami-file-row__name");
-  const spacer = name?.querySelector(".nami-file-row__disclosure-spacer");
-  if (!(name instanceof HTMLElement) || !(spacer instanceof HTMLElement)) return;
-  const disclosure = button("", "nami-file-row__disclosure");
-  disclosure.ariaExpanded = String(row.expanded);
-  disclosure.ariaLabel = `${row.expanded ? "Collapse" : "Expand"} ${row.display}`;
-  const chevron = document.createElement("span");
-  chevron.className = "nami-file-row__chevron";
-  chevron.ariaHidden = "true";
-  disclosure.append(chevron);
-  disclosure.addEventListener("click", () => onCollapse(row));
-  spacer.replaceWith(disclosure);
-}
-
 export function createPlanReviewPanel(callbacks, detailsState = { expanded: false }) {
   const required = [
     "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl", "onPlanAgain",
@@ -317,66 +275,27 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
 
   const list = document.createElement("div");
   list.className = "nami-file-list nami-table-scroll nami-table-scroll--single nami-plan-review__list";
-  list.setAttribute("role", "table");
-  list.ariaLabel = "Reviewed plan";
   const grid = document.createElement("div");
   grid.className = "nami-file-list__grid nami-file-list__grid--plan nami-table-layout";
   const columnHeader = document.createElement("div");
-  columnHeader.className = "nami-file-list__header nami-table__header";
-  columnHeader.setAttribute("role", "row");
-  const sortHeaders = new Map();
-  const columnLabels = new Map();
-  const columnNames = ["selection", "name", "primary", "secondary", "size", "modified", "notes"];
-  for (const [index, [label, column]] of [
-    ["Select", null], ["Name", "filename"], ["Action", null],
-    ["Checksum", null], ["Size", "size"], ["Modified", "mtime"], ["Notes", null],
-  ].entries()) {
-    const cell = document.createElement("div");
-    cell.className = "nami-file-list__header-cell";
-    cell.setAttribute("role", "columnheader");
-    if (index === 0) {
-      const selectAll = document.createElement("input");
-      selectAll.className = "nami-checkbox nami-plan-review__scope-checkbox";
-      selectAll.type = "checkbox";
-      selectAll.ariaLabel = "Select all operations in the current view";
-      cell.append(selectAll);
-      selectAll.addEventListener("change", () => {
-        if (current !== null) callbacks.onScopeSelect(current, selectAll.checked);
-      });
-    } else if (column === null) {
-      const text = document.createElement("span");
-      renderText(text, label);
-      columnLabels.set(index, text);
-      cell.append(text);
-    } else {
-      const sortButton = button("", "nami-plan-review__sort");
-      sortButton.dataset.sortColumn = column;
-      const text = document.createElement("span");
-      renderText(text, label);
-      const up = createIcon(document, "chevron-up", "sm");
-      const down = createIcon(document, "chevron-down", "sm");
-      up.hidden = true;
-      down.hidden = true;
-      sortButton.append(text, up, down);
-      cell.append(sortButton);
-      sortHeaders.set(column, { cell, sortButton, up, down });
-    }
-    if (index < columnNames.length - 1) {
-      const resizer = document.createElement("div");
-      resizer.className = "nami-file-list__column-resizer";
-      resizer.dataset.columnIndex = String(index);
-      resizer.dataset.column = columnNames[index];
-      resizer.setAttribute("role", "separator");
-      resizer.ariaOrientation = "vertical";
-      resizer.ariaLabel = `Resize ${label} column`;
-      resizer.tabIndex = 0;
-      cell.append(resizer);
-    }
-    columnHeader.append(cell);
-  }
+  const scopeCheckbox = document.createElement("input");
+  scopeCheckbox.className = "nami-checkbox nami-plan-review__scope-checkbox";
+  scopeCheckbox.type = "checkbox";
+  scopeCheckbox.ariaLabel = "Select all operations in the current view";
+  scopeCheckbox.addEventListener("change", () => {
+    if (current !== null) callbacks.onScopeSelect(current, scopeCheckbox.checked);
+  });
+  const headerColumns = [
+    { name: "selection", label: "Select", minimum: 2, control: scopeCheckbox },
+    { name: "name", label: "Name", minimum: 12, sort: "filename", flexible: true },
+    { name: "primary", label: "Action", minimum: 6 },
+    { name: "secondary", label: "Checksum", minimum: 7 },
+    { name: "size", label: "Size", minimum: 5, sort: "size" },
+    { name: "modified", label: "Modified", minimum: 7, sort: "mtime" },
+    { name: "notes", label: "Notes", minimum: 14 },
+  ];
   const body = document.createElement("div");
-  body.className = "nami-file-list__body nami-table__body nami-plan-review__rows";
-  body.setAttribute("role", "rowgroup");
+  body.className = "nami-table__body nami-plan-review__rows";
   grid.append(columnHeader, body);
   list.append(grid);
 
@@ -422,32 +341,26 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }, detailsState);
   const { element, taskFunction, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
   const diagnostics = details.element;
-  const interruptNavigation = () => {
-    if (current !== null) callbacks.onNavigationInterrupt?.(current);
-  };
-  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu"]) {
-    element.addEventListener(name, interruptNavigation, { capture: true, passive: true });
-  }
-  for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {
-    document.addEventListener(name, (event) => {
-      if (!element.contains(event.target)) interruptNavigation();
-    }, { capture: true, passive: true });
-  }
-  element.addEventListener("keydown", (event) => {
-    if (event.altKey || event.ctrlKey || event.metaKey
-        || !["ArrowUp", "ArrowDown"].includes(event.key)
-        || !event.target?.closest?.("[data-node-id]")) interruptNavigation();
-  }, true);
 
   let current = null;
   let currentTask = null;
   let focusedPlanRow = null;
   let focusedPlanRequestId = null;
-  let renderedRows = null;
-  const topSpacer = document.createElement("div");
-  topSpacer.className = "nami-plan-review__spacer";
-  const bottomSpacer = document.createElement("div");
-  bottomSpacer.className = "nami-plan-review__spacer";
+  // The data table owns the rows for one review: it is created for a review,
+  // and disposed when the review is replaced or goes. painted is the cell
+  // state its rows last showed; admitted is the panel read whose window the
+  // app accepted and is about to publish; reuse is how this paint may keep a
+  // retained row ("same" window, an execution "projection", or "none").
+  let header = null;
+  let tree = null;
+  let treeOwner = null;
+  let committedWindow = null;
+  let admitted = null;
+  let disposing = false;
+  let painted = null;
+  let reuse = "none";
+  let rowState = null;
+  const rowControls = new WeakMap();
   let controlTaskId = null;
   let controlSessionId = null;
   function disableActions() {
@@ -463,9 +376,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     if (filesystem) renderFilesystemText(node, value);
     else renderText(node, value);
   }
-  const headerCells = [...columnHeader.children];
-  const scopeCheckbox = columnHeader.querySelector(".nami-plan-review__scope-checkbox");
-  const columns = createTableColumns(grid, headerCells, columnNames, [2, 12, 6, 7, 5, 7, 14], 1, 6);
   const viewChange = (patch) => {
     if (current !== null) callbacks.onViewChange(current, patch);
   };
@@ -475,41 +385,160 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     icon.className = `nami-icon nami-icon--sm nami-icon--${glyph}`;
     updateText(label, value);
   }
-  for (const [column, { sortButton }] of sortHeaders) {
-    sortButton.addEventListener("click", () => {
-      const same = current?.summary.sort_column === column;
-      const descending = same && current.summary.sort_direction === "descending";
-      viewChange(descending
-        ? { sortColumn: "path", sortDirection: "ascending" }
-        : { sortColumn: column, sortDirection: same ? "descending" : "ascending" });
-    });
+  function ensureHeader() {
+    if (header !== null) return;
+    header = createTableHeader(columnHeader, grid, headerColumns, viewChange);
   }
-  let table = null;
-  function ensureTable() {
-    if (table !== null) return;
-    table = createTableController(list, ROW_HEIGHT, ROW_HEIGHT, {
-      requestIndex: (_index, generation, offset) => {
-        const owner = table;
-        callbacks.onWindow(current, offset,
-          (window) => owner.acceptsWindow(generation, window),
-          (outcome) => owner.finishWindowRequest(generation, outcome));
-      },
-      requestCancelled: () => { if (current !== null) callbacks.onWindow(current, null); },
-      manualScroll: (first, last) => {
-        if (current !== null) callbacks.onFollowOverride(current, first, last);
-      },
-    });
-  }
-  const resizeObserver = new window.ResizeObserver(() => {
-    if (current !== null) {
-      columns.freeze();
-      columns.refresh();
-    }
-  });
-  resizeObserver.observe(list);
-  let resizeObserved = true;
 
-  function revealRow(index) { table.revealRow(index); }
+  function setRowHighlight(rowElement, row, review) {
+    const highlighted = row.highlighted === true;
+    rowElement.dataset.highlighted = String(highlighted);
+    rowElement.ariaSelected = String(highlighted);
+    const checkbox = rowControls.get(rowElement).checkbox;
+    if (checkbox !== null) checkbox.ariaLabel = highlighted && review.summary.highlighted_count > 1
+      ? "Select highlighted operations only" : `Select ${row.display}`;
+  }
+
+  function planRowView(row) {
+    return rowView(row, rowState.disabled, rowState.committed, rowState.progress, rowState.verificationView);
+  }
+
+  // Fills the table's row frame with Plan's cells and in-row controls. The
+  // checkbox and move pill are native Tab stops; the binding keeps their
+  // events on the row the element shows now.
+  function decorateRow(review, rowElement, row) {
+    decoratePlanRow(rowElement, { ...planRowView(row), recall: row.recall === true });
+    const [selection, name] = rowElement.children;
+    const binding = { row };
+    const control = { binding, checkbox: selection.children[0], pill: null };
+    rowControls.set(rowElement, control);
+    setRowHighlight(rowElement, row, review);
+    control.checkbox.hidden = rowState.verificationView;
+    control.checkbox.addEventListener("change", (event) => {
+      if (rowElement.dataset.highlighted === "true") {
+        callbacks.onHighlightedSelect(review, event.currentTarget.checked);
+      } else {
+        callbacks.onSelect(review, binding.row, event.currentTarget.checked);
+      }
+    });
+    if (row.prior_name !== null || (row.operation_id !== null
+        && ["move", "move_update"].includes(row.presentation_kind))) {
+      const previous = document.createElement("span");
+      previous.className = "nami-plan-row__previous";
+      const renamed = row.presentation_kind === "rename";
+      renderFilesystemText(previous, renamed ? `renamed from ${row.prior_name}`
+        : row.presentation_kind === "move" ? "moved from another folder"
+          : "previous location available in details");
+      previous.title = previous.textContent;
+      name.append(previous);
+    }
+    if (row.row_kind === "prior-group" && row.move_peer_id !== null) {
+      const pill = button("", "nami-plan-move-pill");
+      const badge = document.createElement("span");
+      badge.className = "nami-badge";
+      badge.dataset.form = "fill";
+      const count = document.createElement("span");
+      count.className = "nami-plan-move-pill__count";
+      renderText(count, `${row.move_group.count} ${row.move_group.count === 1 ? "item" : "items"} moved to`);
+      const destination = document.createElement("span");
+      destination.className = "nami-plan-move-pill__destination";
+      renderFilesystemText(destination, row.move_group.destination_display || "root");
+      badge.append(count, destination);
+      pill.append(badge);
+      pill.title = row.display;
+      pill.ariaLabel = row.display;
+      pill.disabled = rowState.disabled;
+      pill.addEventListener("click", () => callbacks.onRevealMove(review, binding.row.node_id));
+      name.children[1].replaceWith(pill);
+      selection.replaceChildren();
+      control.checkbox = null;
+      control.pill = pill;
+    }
+  }
+
+  // Keeps a retained row's element when the paint allows it: the same window
+  // repainted, or an execution projection whose row differs only in execution.
+  function reuseRow(review, rowElement, row, previous) {
+    if (reuse === "none" || (reuse === "projection" && !sameRowStructure(previous, row))) return false;
+    const control = rowControls.get(rowElement);
+    control.binding.row = row;
+    if (painted.verificationView !== rowState.verificationView
+        || (previous.execution !== row.execution && JSON.stringify(previous.execution) !== JSON.stringify(row.execution))
+        || (painted.progress !== rowState.progress
+          && row.operation_id !== null && [painted.activeOperationId, rowState.activeOperationId].includes(row.operation_id))) {
+      updatePlanRowExecution(rowElement, planRowView(row));
+    }
+    if (control.checkbox !== null) {
+      control.checkbox.disabled = rowState.disabled || rowState.committed || row.selection === "disabled";
+      control.checkbox.hidden = rowState.verificationView;
+    }
+    if (control.pill !== null) control.pill.disabled = rowState.disabled;
+    setRowHighlight(rowElement, row, review);
+    return true;
+  }
+
+  function ensureTree(review) {
+    if (tree !== null) return;
+    treeOwner = review;
+    tree = createTree(body, {
+      emptyText: NO_MATCH_MESSAGE,
+      resized: () => { if (current === review) header?.refresh(); },
+      interrupt: () => { if (current === review) callbacks.onNavigationInterrupt?.(review); },
+      manualScroll: (first, last) => {
+        if (current === review) callbacks.onFollowOverride(review, first, last);
+      },
+      decorateRow: (rowElement, row) => decorateRow(review, rowElement, row),
+      reuseRow: (rowElement, row, previous) => reuseRow(review, rowElement, row, previous),
+      toggle: (nodeId, expanded) => {
+        if (current === review) callbacks.onViewChange(review, { collapseNodeId: nodeId, collapsed: !expanded });
+      },
+      highlight: (gesture, nodeId) => {
+        if (current === review) callbacks.onHighlight(review, gesture, nodeId);
+      },
+      // Enter reveals a move group's destination, as its pill does; a click
+      // on the row (with its event) only highlights it.
+      activate: (nodeId, event) => {
+        if (event !== undefined || current !== review) return;
+        const rowElement = [...body.children].find((child) => child.dataset?.nodeId === nodeId);
+        const pill = rowElement === undefined ? null : rowControls.get(rowElement)?.pill ?? null;
+        if (pill !== null && !pill.disabled) callbacks.onRevealMove(review, nodeId);
+      },
+      context: (nodeId, event, rowElement) => {
+        const row = review.window.rows.find((value) => value.node_id === nodeId);
+        if (current === review && row !== undefined) openRowMenu(event, rowElement, review, row);
+      },
+      // The app reads the window; the table admits it while its request is
+      // current, and the publication's render commits it.
+      requestIndex: (_index, generation, offset) => {
+        const controller = tree;
+        callbacks.onWindow(review, offset, (window) => {
+          const accepted = tree === controller && controller.acceptsWindow(generation, window);
+          if (accepted) admitted = { generation, window };
+          return accepted;
+        }, (outcome) => controller.finishWindowRequest(generation, outcome));
+      },
+      // Teardown retires the panel's demand silently; the app keeps its reads.
+      requestCancelled: () => {
+        if (!disposing && current === review) callbacks.onWindow(review, null);
+      },
+    }, ROW_HEIGHT, list, ROW_HEIGHT);
+  }
+
+  function disposeTree() {
+    if (tree === null) return;
+    disposing = true;
+    try {
+      tree.dispose();
+    } finally {
+      disposing = false;
+    }
+    tree = null;
+    treeOwner = null;
+    committedWindow = null;
+    admitted = null;
+    painted = null;
+  }
+
   execute.addEventListener("click", () => {
     if (current !== null) callbacks.onExecute(current, execute);
   });
@@ -551,7 +580,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
           collapseNodeId: row.node_id, collapsed: row.expanded,
         }) });
     }
-    rowMenu.open(event, rowElement, rowElement, actions, isCurrent);
+    rowMenu.open(event, rowElement, body, actions, isCurrent);
   }
 
   function renderExecution(execution, terminalState, snapshot = null) {
@@ -720,319 +749,104 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     updateDiagnostics();
   }
 
+  // The in-row control that holds focus, so a repaint that replaces its row
+  // can return focus to the same control on the new row.
+  function focusedControl() {
+    const focused = document.activeElement;
+    for (let node = focused; node !== null && node !== undefined && node !== body; node = node.parentElement) {
+      const control = rowControls.get(node);
+      if (control === undefined) continue;
+      const kind = focused === control.checkbox ? "checkbox" : focused === control.pill ? "pill" : null;
+      return kind === null ? null : { element: focused, nodeId: node.dataset.nodeId, kind };
+    }
+    return null;
+  }
+
+  function restoreControlFocus(focused) {
+    if (focused === null || body.contains(focused.element)) return;
+    const rowElement = [...body.children].find((child) => child.dataset?.nodeId === focused.nodeId);
+    const control = rowElement === undefined ? null : rowControls.get(rowElement)?.[focused.kind] ?? null;
+    if (control !== null && !control.disabled && !control.hidden) control.focus({ preventScroll: true });
+    else body.focus({ preventScroll: true });
+  }
+
+  // Commits the review's window to the table, in this order: a keyboard
+  // reveal with the highlight focus; the window the panel's own read
+  // admitted; the same rows with newer cells, repainted in place with pending
+  // reads kept; any other window, at the current scroll position.
   function renderRows(review, task) {
     const disabled = review.pending !== null || task.executionAttempt !== null;
     const committed = review.summary.selection_state !== "reviewing";
     const highlightRevision = review.summary.highlight_revision ?? review.window.highlight_revision ?? 0;
-    const activeElement = document.activeElement;
-    const activeRow = activeElement?.dataset?.nodeId !== undefined
-      ? activeElement
-      : activeElement?.closest?.("[data-node-id]");
-    const focusedRow = activeRow?.dataset?.nodeId !== undefined;
-    const focusOrigin = focusedRow ? activeRow.dataset.namiFocusOrigin ?? null : null;
-    const focusNodeId = review.summary.highlight_focus_node_id;
-    const restoreFocusNodeId = review.keyboardRevealWindow === review.window
-      ? focusNodeId : activeRow?.dataset?.nodeId;
-    const previous = renderedRows?.window;
-    const compatibleProjection = previous !== review.window
-      && task.executionStarted && task.sessionState === "active"
-      && review.keyboardRevealWindow !== review.window && renderedRows?.review === review
-      && committed && renderedRows.committed && renderedRows.highlightRevision === highlightRevision
-      && previous.view_revision === review.window.view_revision && previous.total === review.window.total
-      && previous.execution.session_id === review.window.execution.session_id
-      && review.window.execution.session_id !== null
-      && review.window.execution.session_id === task.executionSessionId;
-    const sameProjection = compatibleProjection && previous.offset === review.window.offset
-      && previous.rows.length === review.window.rows.length
-      && previous.rows.every((row, index) => sameRowStructure(row, review.window.rows[index]));
-    const activeOperationId = rowProgress(task)?.activeItem?.item_id ?? null;
-    const progressChanged = renderedRows?.progressPresentation !== rowProgress(task);
-    const verificationChanged = renderedRows?.verificationView !== (task.workPane === "verify");
-    function updateExecutionCells(element, row) {
-      updatePlanRowExecution(element, rowView(row, disabled, committed, rowProgress(task), task.workPane === "verify"));
-    }
-    if (renderedRows?.review === review && (previous === review.window || sameProjection)) {
-      const changed = new Set();
-      if (previous !== review.window) {
-        for (const [index, row] of review.window.rows.entries()) {
-          renderedRows.bindings[index].row = row;
-          const old = previous.rows[index].execution;
-          if (old !== row.execution && JSON.stringify(old) !== JSON.stringify(row.execution)) changed.add(index);
-        }
-      }
-      if (renderedRows.progressPresentation !== rowProgress(task) || renderedRows.verificationView !== (task.workPane === "verify")) {
-        if (renderedRows.verificationView !== (task.workPane === "verify")) {
-          for (let index = 0; index < review.window.rows.length; index += 1) changed.add(index);
-          for (const checkbox of renderedRows.checkboxes) if (checkbox !== null) checkbox.hidden = task.workPane === "verify";
-        }
-        for (const id of [renderedRows.activeOperationId, activeOperationId]) {
-          if (id === null) continue;
-          const index = review.window.rows.findIndex((row) => row.operation_id === id);
-          if (index >= 0) changed.add(index);
-        }
-      }
-      for (const index of changed) {
-        const element = renderedRows.rows[index];
-        updateExecutionCells(element, review.window.rows[index]);
-      }
-      renderedRows.window = review.window;
-      renderedRows.progressPresentation = rowProgress(task);
-      renderedRows.verificationView = task.workPane === "verify";
-      renderedRows.activeOperationId = activeOperationId;
-      if (renderedRows.disabled !== disabled || renderedRows.committed !== committed) {
-        for (const [index, checkbox] of renderedRows.checkboxes.entries()) {
-          if (checkbox !== null) checkbox.disabled = disabled || committed
-            || review.window.rows[index].selection === "disabled";
-          const pill = renderedRows.rows[index].querySelector(".nami-plan-move-pill");
-          if (pill !== null) pill.disabled = disabled;
-        }
-        renderedRows.disabled = disabled;
-        renderedRows.committed = committed;
-      }
-      if (renderedRows.highlightRevision !== highlightRevision) {
-        for (const [index, row] of review.window.rows.entries()) {
-          const rendered = renderedRows.rows[index];
-          if (rendered === undefined) continue;
-          setHighlighted(rendered, row.highlighted === true);
-          rendered.ariaSelected = String(row.highlighted === true);
-          const checkbox = renderedRows.checkboxes[index];
-          if (checkbox !== null && checkbox !== undefined) checkbox.ariaLabel = row.highlighted && review.summary.highlighted_count > 1
-            ? "Select highlighted operations only" : `Select ${row.display}`;
-          rendered.tabIndex = row.node_id === (focusNodeId ?? review.window.rows[0]?.node_id) ? 0 : -1;
-        }
-        if (focusedRow) {
-          const focused = renderedRows.rows.find((row) => row.dataset.nodeId === restoreFocusNodeId);
-          if (focused !== undefined) {
-            focused.focus?.({ preventScroll: true });
-            if (review.keyboardRevealWindow === review.window) {
-              revealRow(Number(focused.ariaRowIndex) - 2);
-              table.resetTravel();
-            }
-            if (focusOrigin === "pointer") focused.dataset.namiFocusOrigin = "pointer";
-          }
-        }
-        renderedRows.highlightRevision = highlightRevision;
-      }
-      review.keyboardRevealWindow = null;
-      return;
-    }
-    const preservedTop = list.scrollTop;
-    const checkboxes = [];
-    const rowElements = [];
-    const bindings = [];
-    const reusable = compatibleProjection
-      ? new Map(previous.rows.map((row, index) => [row.node_id, index])) : null;
-    const children = [topSpacer];
-    topSpacer.style.setProperty("block-size", `${review.window.offset * ROW_HEIGHT}px`);
-    if (review.window.total === 0) {
-      const empty = document.createElement("p");
-      empty.className = "nami-shell__guidance nami-plan-review__empty";
-      renderText(empty, review.summary.filter_counts?.all === 0
-        ? "Plan is empty" : NO_MATCH_MESSAGE);
-      children.push(empty);
-    }
-    for (const row of review.window.rows) {
-      const oldIndex = reusable?.get(row.node_id);
-      if (oldIndex !== undefined && sameRowStructure(previous.rows[oldIndex], row)) {
-        const element = renderedRows.rows[oldIndex];
-        const checkbox = renderedRows.checkboxes[oldIndex];
-        const binding = renderedRows.bindings[oldIndex];
-        binding.row = row;
-        if (JSON.stringify(previous.rows[oldIndex].execution) !== JSON.stringify(row.execution)
-            || verificationChanged || (progressChanged
-              && [renderedRows.activeOperationId, activeOperationId].includes(row.operation_id))) {
-          updateExecutionCells(element, row);
-        }
-        if (checkbox !== null) {
-          checkbox.disabled = disabled || committed || row.selection === "disabled";
-          checkbox.hidden = task.workPane === "verify";
-        }
-        const pill = element.querySelector(".nami-plan-move-pill");
-        if (pill !== null) pill.disabled = disabled;
-        element.tabIndex = row.node_id === (focusNodeId ?? review.window.rows[0]?.node_id) ? 0 : -1;
-        checkboxes.push(checkbox);
-        rowElements.push(element);
-        bindings.push(binding);
-        children.push(element);
-        continue;
-      }
-      const binding = {row};
-      bindings.push(binding);
-      const element = document.createElement("div");
-      renderPlanRow(element, rowView(
-        row,
-        disabled,
-        committed,
-        rowProgress(task),
-        task.workPane === "verify",
-      ));
-      if (row.recall) {
-        const availability = document.createElement("span");
-        availability.className = "nami-file-row__availability";
-        availability.setAttribute("role", "img");
-        availability.ariaLabel = "Not fully available locally. Access may retrieve content through your provider.";
-        availability.title = availability.ariaLabel;
-        availability.append(createIcon(document, "cloud", "sm"));
-        element.querySelector(".nami-file-row__name").append(availability);
-      }
-      element.insertBefore(element.querySelector(".nami-file-row__size"),
-        element.querySelector(".nami-plan-row__modified"));
-      element.dataset.nodeId = row.node_id;
-      element.ariaRowIndex = String(row.visible_index + 2);
-      element.tabIndex = row.node_id === (focusNodeId ?? review.window.rows[0]?.node_id) ? 0 : -1;
-      element.ariaSelected = String(row.highlighted === true);
-      setHighlighted(element, row.highlighted === true);
-      const checkbox = element.querySelector(".nami-checkbox");
-      if (checkbox !== null && row.highlighted && review.summary.highlighted_count > 1) {
-        checkbox.ariaLabel = "Select highlighted operations only";
-      }
-      checkboxes.push(checkbox ?? null);
-      if (checkbox !== null) checkbox.hidden = task.workPane === "verify";
-      checkbox?.addEventListener("change", (event) => {
-        if (element.dataset.highlighted === "true") {
-          callbacks.onHighlightedSelect(review, event.currentTarget.checked);
-        } else {
-          callbacks.onSelect(review, binding.row, event.currentTarget.checked);
-        }
-      });
-      element.addEventListener("click", (event) => {
-        if (eventInControl(event, element)) return;
-        const gesture = pointerHighlightGesture(event);
-        callbacks.onHighlight(review, gesture, binding.row.node_id);
-        element.focus?.();
-        element.dataset.namiFocusOrigin = "pointer";
-      });
-      element.addEventListener("focusin", () => {
-        delete element.dataset.namiFocusOrigin;
-      });
-      element.addEventListener("focusout", () => {
-        delete element.dataset.namiFocusOrigin;
-      });
-      element.addEventListener("keydown", (event) => {
-        delete element.dataset.namiFocusOrigin;
-        if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
-          openRowMenu(event, element, review, binding.row);
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          callbacks.onHighlight(review, "clear", null);
-        } else if ((event.key === "ArrowUp" || event.key === "ArrowDown")
-            && !event.altKey && !event.ctrlKey && !event.metaKey) {
-          event.preventDefault();
-          element.focus?.();
-          delete element.dataset.namiFocusOrigin;
-          const gesture = keyboardHighlightGesture(event);
-          callbacks.onHighlight(review, gesture, null);
-        }
-      });
-      element.addEventListener("contextmenu", (event) => openRowMenu(event, element, review, binding.row));
-      element.querySelector(".nami-file-row__disclosure")?.addEventListener("click", () => {
-        callbacks.onViewChange(review, {
-          collapseNodeId: binding.row.node_id, collapsed: binding.row.expanded === true,
-        });
-      });
-      addGroupDisclosure(element, row, () => callbacks.onViewChange(review, {
-        collapseNodeId: binding.row.node_id, collapsed: binding.row.expanded === true,
-      }));
-      if (row.prior_name !== null || (row.operation_id !== null
-          && ["move", "move_update"].includes(row.presentation_kind))) {
-        const previous = document.createElement("span");
-        previous.className = "nami-plan-row__previous";
-        const renamed = row.presentation_kind === "rename";
-        renderFilesystemText(previous, renamed ? `renamed from ${row.prior_name}`
-          : row.presentation_kind === "move" ? "moved from another folder"
-            : "previous location available in details");
-        previous.title = previous.textContent;
-        element.querySelector(".nami-file-row__name").append(previous);
-      }
-      if (row.row_kind === "prior-group" && row.move_peer_id !== null) {
-        const pill = button("", "nami-plan-move-pill");
-        const badge = document.createElement("span");
-        badge.className = "nami-badge";
-        badge.dataset.form = "fill";
-        const count = document.createElement("span");
-        count.className = "nami-plan-move-pill__count";
-        renderText(count, `${row.move_group.count} ${row.move_group.count === 1 ? "item" : "items"} moved to`);
-        const destination = document.createElement("span");
-        destination.className = "nami-plan-move-pill__destination";
-        renderFilesystemText(destination, row.move_group.destination_display || "root");
-        badge.append(count, destination);
-        pill.append(badge);
-        pill.title = row.display;
-        pill.ariaLabel = row.display;
-        pill.disabled = disabled;
-        pill.addEventListener("click", () => callbacks.onRevealMove(review, binding.row.node_id));
-        element.querySelector(".nami-file-row__name-text").replaceWith(pill);
-        element.querySelector(".nami-file-row__selection").replaceChildren();
-        checkboxes[checkboxes.length - 1] = null;
-      }
-      rowElements.push(element);
-      children.push(element);
-    }
-    const remaining = Math.max(0, review.window.total - review.window.offset - review.window.rows.length);
-    bottomSpacer.style.setProperty("block-size", `${remaining * ROW_HEIGHT}px`);
-    children.push(bottomSpacer);
-    const retainedChildren = new Set(children);
-    for (const child of Array.from(body.children)) {
-      if (!retainedChildren.has(child)) child.remove();
-    }
-    for (const [index, child] of children.entries()) {
-      const next = body.children[index] ?? null;
-      if (next !== child) body.insertBefore(child, next);
-    }
-    table.setScrollTop(preservedTop, false);
-    if (focusedRow) {
-      const focused = rowElements.find((row) => row.dataset.nodeId === restoreFocusNodeId);
-      if (focused !== undefined) {
-        if (!focused.contains(document.activeElement)) focused.focus?.({ preventScroll: true });
-        if (review.keyboardRevealWindow === review.window) {
-          revealRow(Number(focused.ariaRowIndex) - 2);
-          table.resetTravel();
-        }
-        if (focusOrigin === "pointer") focused.dataset.namiFocusOrigin = "pointer";
-      }
-    }
-    review.keyboardRevealWindow = null;
-    renderedRows = {
-      review, window: review.window, disabled, committed, checkboxes,
-      rows: rowElements, bindings,
-      highlightRevision,
-      progressPresentation: rowProgress(task),
-      verificationView: task.workPane === "verify",
-      activeOperationId: rowProgress(task)?.activeItem?.item_id ?? null,
+    const progress = rowProgress(task);
+    rowState = {
+      disabled, committed, highlightRevision, progress, verificationView: task.workPane === "verify",
+      activeOperationId: progress?.activeItem?.item_id ?? null,
     };
+    tree.setEmptyText(review.summary.filter_counts?.all === 0 ? "Plan is empty" : NO_MATCH_MESSAGE);
+    const window = review.window;
+    const keyboard = review.keyboardRevealWindow === window;
+    const previous = committedWindow;
+    const focused = focusedControl();
+    if (previous !== window || keyboard) {
+      const compatibleProjection = previous !== null && !keyboard
+        && task.executionStarted && task.sessionState === "active"
+        && committed && painted.committed && painted.highlightRevision === highlightRevision
+        && previous.view_revision === window.view_revision && previous.total === window.total
+        && previous.execution.session_id === window.execution.session_id
+        && window.execution.session_id !== null
+        && window.execution.session_id === task.executionSessionId;
+      reuse = compatibleProjection ? "projection" : "none";
+      if (keyboard) {
+        tree.commitWindow(tree.beginWindowRequest(), window, review.summary.highlight_focus_node_id, true);
+      } else if (!(admitted?.window === window && tree.commitWindow(admitted.generation, window))
+          && !(previous?.view_revision === window.view_revision && tree.refreshWindow(window))) {
+        // A new review opens at its window's offset; set again once rows give it height.
+        if (previous === null) list.scrollTop = window.offset * ROW_HEIGHT;
+        tree.commitWindow(tree.beginWindowRequest(), window, null, false);
+        if (previous === null) list.scrollTop = window.offset * ROW_HEIGHT;
+      }
+      committedWindow = window;
+      admitted = null;
+    } else if (painted.highlightRevision !== highlightRevision || painted.disabled !== disabled
+        || painted.committed !== committed || painted.progress !== progress
+        || painted.verificationView !== rowState.verificationView) {
+      reuse = "same";
+      tree.refreshWindow(window);
+    }
+    reuse = "none";
+    painted = rowState;
+    review.keyboardRevealWindow = null;
+    restoreControlFocus(focused);
   }
 
   function render(task) {
-    ensureTable();
+    ensureHeader();
     currentTask = task;
     planAgain.hidden = (task.sessionState === "active" && (task.executionStarted || task.review === null))
       || task.executionAttempt != null;
     const linkedVerify = task.workPane === "verify" && task.sessionKind === "sync-execution" && !task.sessionReleased;
     if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();
     element.dataset.view = linkedVerify ? "linked-verify" : "plan";
-    list.ariaLabel = linkedVerify ? "Automatic verification" : "Reviewed plan";
+    body.ariaLabel = linkedVerify ? "Automatic verification" : "Reviewed plan";
     taskFunction.render(callbacks.taskFunctions(task, linkedVerify ? "verify" : "plan"));
     sourcePath.hidden = settings.hidden = linkedVerify;
-    updateText(columnLabels.get(2), linkedVerify ? "Verification" : "Action");
-    updateText(columnLabels.get(6), linkedVerify ? "Verification detail" : "Notes");
-    if (scopeCheckbox instanceof HTMLInputElement) scopeCheckbox.hidden = linkedVerify;
+    const labels = {
+      primary: linkedVerify ? "Verification" : "Action",
+      notes: linkedVerify ? "Verification detail" : "Notes",
+    };
+    scopeCheckbox.hidden = linkedVerify;
     if (controlTaskId !== task.taskId || controlSessionId !== task.sessionId) {
       reviewToolbar.closeFilters();
       controlTaskId = task.taskId;
       controlSessionId = task.sessionId;
     }
-    if (!resizeObserved) {
-      resizeObserver.observe(list);
-      resizeObserved = true;
-    }
     const focusInDetails = surface.detailsHasFocus();
     if (current !== task.review) {
-      table.reset();
-      table.setScrollTop((task.review?.window.offset ?? 0) * ROW_HEIGHT);
       focusedPlanRow = null;
       focusedPlanRequestId = null;
     }
-    const previousWindow = renderedRows?.window ?? null;
+    if (treeOwner !== task.review) disposeTree();
     current = task.review;
     rowMenu.reconcile();
     surface.restoreDetailsFocus(focusInDetails, current !== null);
@@ -1069,14 +883,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         progress: { value: digest.progress.value, indeterminate: !task.error && digest.progress.indeterminate },
       });
       body.replaceChildren();
-      renderedRows = null;
-      list.ariaRowCount = "1";
-      if (scopeCheckbox instanceof HTMLInputElement) {
-        scopeCheckbox.disabled = true;
-        scopeCheckbox.checked = false;
-        scopeCheckbox.indeterminate = false;
-      }
-      for (const { sortButton } of sortHeaders.values()) sortButton.disabled = true;
+      scopeCheckbox.disabled = true;
+      scopeCheckbox.checked = false;
+      scopeCheckbox.indeterminate = false;
+      header.render({ disabled: true, labels });
       executionReview.hidden = true;
       executionReview.dataset.status = "none";
       diagnostics.dataset.status = "none";
@@ -1091,9 +901,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       return;
     }
     const review = current;
-    if (previousWindow !== null && previousWindow.view_revision !== review.window.view_revision) {
-      table.resetTravel();
-    }
+    ensureTree(review);
     reviewToolbar.render({
       scope: task.taskId, owner: review, query: review.summary.search_query, queued: review.queuedSearchQuery,
       viewPending: review.pending === "view",
@@ -1109,9 +917,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       matched: review.summary.matched_item_count, follow: review.follow,
       searchLabel: linkedVerify ? "Search verification files" : "Search this plan",
     });
-    if (review.window !== previousWindow) table.setWindow(review.window);
     element.dataset.pending = review.pending ?? "";
-    list.ariaRowCount = String(review.window.total + 1);
     updateText(sourceValue, review.summary.source_path, true);
     updateText(targetValue, review.summary.target_path, true);
     sourcePath.title = review.summary.source_path;
@@ -1208,27 +1014,19 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         ? "paused" : executionPresentation.status ?? (task.executionStarted ? "executing" : digest.state);
     const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
       lifecycle: executionState ?? "completed", indeterminate: !settledExecute && executionProgress?.indeterminate === true };
-    for (const [column, { cell, sortButton, up, down }] of sortHeaders) {
-      const active = review.summary.sort_column === column;
-      const direction = active ? review.summary.sort_direction : null;
-      cell.ariaSort = direction ?? "none";
-      up.hidden = direction !== "ascending";
-      down.hidden = direction !== "descending";
-      sortButton.disabled = review.pending !== null;
-    }
-    if (scopeCheckbox instanceof HTMLInputElement) {
-      const scopeSelectable = review.summary.scope_selectable_operation_count;
-      const scopeSelected = review.summary.scope_selected_operation_count;
-      const scopeAvailable = Number.isSafeInteger(scopeSelectable)
-        && Number.isSafeInteger(scopeSelected)
-        && scopeSelectable > 0;
-      scopeCheckbox.disabled = review.pending !== null
-        || review.summary.selection_state !== "reviewing"
-        || !scopeAvailable;
-      scopeCheckbox.checked = scopeAvailable && scopeSelected === scopeSelectable;
-      scopeCheckbox.indeterminate = scopeAvailable
-        && scopeSelected > 0 && scopeSelected < scopeSelectable;
-    }
+    header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,
+      disabled: review.pending !== null, labels });
+    const scopeSelectable = review.summary.scope_selectable_operation_count;
+    const scopeSelected = review.summary.scope_selected_operation_count;
+    const scopeAvailable = Number.isSafeInteger(scopeSelectable)
+      && Number.isSafeInteger(scopeSelected)
+      && scopeSelectable > 0;
+    scopeCheckbox.disabled = review.pending !== null
+      || review.summary.selection_state !== "reviewing"
+      || !scopeAvailable;
+    scopeCheckbox.checked = scopeAvailable && scopeSelected === scopeSelectable;
+    scopeCheckbox.indeterminate = scopeAvailable
+      && scopeSelected > 0 && scopeSelected < scopeSelectable;
     const activeExecution = task.executionStarted && task.sessionKind === "sync-execution" && task.sessionState === "active";
     const controlUnavailable = task.drainUnavailable
       || task.reviewSessionId !== task.executionSessionId;
@@ -1303,12 +1101,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     reviewStatus.status.title = actionMessage;
     renderRows(review, task);
     if (Number.isSafeInteger(review.follow?.scrollOffset)) {
-      table.setFollowScrollTop(review.follow.scrollOffset * ROW_HEIGHT);
+      tree.setPassiveScrollOffset(review.follow.scrollOffset);
       review.follow.scrollOffset = null;
     }
     if (Number.isSafeInteger(review.moveScrollOffset)) {
       // Query removal can grow the spacers; scroll only after their new height exists.
-      table.setScrollTop(review.moveScrollOffset * ROW_HEIGHT);
+      tree.setPassiveScrollOffset(review.moveScrollOffset);
       review.moveScrollOffset = null;
     }
     if (focusedPlanRequestId !== review.summary.request_id) focusedPlanRow = null;
@@ -1327,9 +1125,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       executionTrash.hidden = true;
     }
     rowMenu.reconcile();
-    columns.freeze();
-    columns.refresh();
-    table?.schedule();
+    header.refresh();
+    tree.schedule();
   }
 
   function dispose() {
@@ -1337,16 +1134,13 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     currentTask = null;
     controlTaskId = null;
     controlSessionId = null;
-    columns.dispose();
-    resizeObserver.disconnect();
-    resizeObserved = false;
+    header?.dispose();
+    header = null;
     // The app keeps read custody across reuse; teardown silently retires panel demand.
-    table?.reset();
-    table?.dispose();
-    table = null;
+    disposeTree();
     current = null;
-    renderedRows = null;
   }
 
+  ensureHeader();
   return Object.freeze({ element, render, dispose, taskFunction });
 }

@@ -592,6 +592,8 @@ window.addEventListener("error", (event) => {
   const review = document.querySelector(".nami-plan-review");
   const facts = review.querySelector(".nami-plan-review__status-summary").textContent;
   const viewport = review.querySelector(".nami-plan-review__list");
+  // The tree names each row by its visible index; rows carry no table index.
+  const visibleIndex = (row) => Number(row.id.match(/-row-(\d+)$/)[1]);
   const planGeometry = planGeometryFor(review);
   const nestedPill = await until(() => [...viewport.querySelectorAll(".nami-plan-move-pill")]
     .find((pill) => pill.textContent.includes("move-parent")), "surviving-parent move pill");
@@ -610,20 +612,21 @@ window.addEventListener("error", (event) => {
   };
   window.__namiMovePillReady = true;
   await until(() => window.__namiMovePillCaptured === true, "native move-pill screenshot");
+  // The treeitem states its expansion; its disclosure only toggles it.
   const disclosure = pillRow.querySelector(".nami-file-row__disclosure");
-  movePill.initiallyCollapsed = disclosure.ariaExpanded === "false";
+  movePill.initiallyCollapsed = pillRow.ariaExpanded === "false";
   disclosure.click();
   await until(() => review.dataset.pending === ""
-    && viewport.querySelector(`[data-node-id="${groupNodeId}"] .nami-file-row__disclosure`)?.ariaExpanded === "true",
+    && viewport.querySelector(`[data-node-id="${groupNodeId}"]`)?.ariaExpanded === "true",
     "expanded initial prior contents");
   viewport.querySelector(`[data-node-id="${groupNodeId}"] .nami-file-row__disclosure`).click();
   await until(() => review.dataset.pending === ""
-    && viewport.querySelector(`[data-node-id="${groupNodeId}"] .nami-file-row__disclosure`)?.ariaExpanded === "false",
+    && viewport.querySelector(`[data-node-id="${groupNodeId}"]`)?.ariaExpanded === "false",
     "collapsed prior contents");
   movePill.collapsed = true;
   viewport.querySelector(`[data-node-id="${groupNodeId}"] .nami-file-row__disclosure`).click();
   await until(() => review.dataset.pending === ""
-    && viewport.querySelector(`[data-node-id="${groupNodeId}"] .nami-file-row__disclosure`)?.ariaExpanded === "true",
+    && viewport.querySelector(`[data-node-id="${groupNodeId}"]`)?.ariaExpanded === "true",
     "expanded prior contents");
   viewport.querySelector(`[data-node-id="${groupNodeId}"] .nami-plan-move-pill`).click();
   const canonicalParent = () => [...viewport.querySelectorAll('[data-node-id]')]
@@ -632,7 +635,7 @@ window.addEventListener("error", (event) => {
     && canonicalParent() !== undefined,
     "exact canonical destination parent");
   const parentRow = canonicalParent();
-  const parentIndex = Number(parentRow.ariaRowIndex) - 2;
+  const parentIndex = visibleIndex(parentRow);
   const parentContextTop = Math.max(0, parentIndex - 4) * 24;
   const parentBounds = parentRow.getBoundingClientRect();
   const parentViewportBounds = viewport.getBoundingClientRect();
@@ -677,17 +680,20 @@ window.addEventListener("error", (event) => {
   movePill.geometry = {
     row: destinationRow.getBoundingClientRect().toJSON(), viewport: viewport.getBoundingClientRect().toJSON(),
     scrollTop: viewport.scrollTop, scrollHeight: viewport.scrollHeight, clientHeight: viewport.clientHeight,
-    firstIndex: Number(loadedRows[0].ariaRowIndex) - 2,
-    lastIndex: Number(loadedRows.at(-1).ariaRowIndex) - 2,
-    targetIndex: Number(destinationRow.ariaRowIndex) - 2, expectedRowHeight: 24, devicePixelRatio,
+    firstIndex: visibleIndex(loadedRows[0]),
+    lastIndex: visibleIndex(loadedRows.at(-1)),
+    targetIndex: visibleIndex(destinationRow), expectedRowHeight: 24, devicePixelRatio,
   };
   viewport.scrollTop = 280 * 24;
   viewport.dispatchEvent(new Event("scroll"));
-  await until(() => Number(viewport.querySelector("[data-node-id]")?.ariaRowIndex) > 2, "offset Plan window");
+  await until(() => {
+    const row = viewport.querySelector("[data-node-id]");
+    return row !== null && visibleIndex(row) > 0;
+  }, "offset Plan window");
   await control("checkpoint", "plan_offset");
   const firstOffsetRow = viewport.querySelector("[data-node-id]");
-  const topSpacer = viewport.querySelector(".nami-plan-review__spacer");
-  const expectedOffset = Number(firstOffsetRow.ariaRowIndex) - 2;
+  const topSpacer = viewport.querySelector(".nami-tree__spacer");
+  const expectedOffset = visibleIndex(firstOffsetRow);
   const spacerAligned = parseFloat(topSpacer.style.blockSize) === expectedOffset * 24;
   const table = review.querySelector(".nami-plan-review__list");
   const tableCard = review.querySelector(".nami-plan-review__table-card");
@@ -746,12 +752,13 @@ window.addEventListener("error", (event) => {
   tableCard.style.removeProperty("inline-size");
   const sizeSort = review.querySelector('[data-sort-column="size"]');
   sizeSort.click();
-  await until(() => tableCells[4].ariaSort === "ascending" && review.dataset.pending === "", "ascending Size sort");
+  // The sort button states its sort in its own name and pressed state.
+  await until(() => sizeSort.ariaLabel === "Size, sorted ascending" && review.dataset.pending === "", "ascending Size sort");
   sizeSort.click();
-  await until(() => tableCells[4].ariaSort === "descending" && review.dataset.pending === "", "second Size sort");
+  await until(() => sizeSort.ariaLabel === "Size, sorted descending" && review.dataset.pending === "", "second Size sort");
   const chevronsVisible = !sizeSort.querySelector(".nami-icon--chevron-down").hidden;
   sizeSort.click();
-  await until(() => tableCells[4].ariaSort === "none" && review.dataset.pending === "", "canonical Plan header reset");
+  await until(() => sizeSort.ariaPressed === "false" && review.dataset.pending === "", "canonical Plan header reset");
   review.querySelector('[data-action="filter-menu"]').click();
   const noticeFilter = review.querySelector('.nami-filter-menu__popup [data-filter="notice"]');
   noticeFilter.click();
@@ -919,13 +926,16 @@ window.addEventListener("error", (event) => {
   bulkCheckbox.click();
   await until(() => selectionFacts().startsWith(`${selectedBefore} of `)
     && fresh.dataset.pending === "", "view reselection roundtrip");
+  // The tree root owns focus; aria-activedescendant and data-active mark the active row.
+  const planRoot = fresh.querySelector('.nami-plan-review__rows');
+  const activeRow = () => document.getElementById(planRoot.getAttribute('aria-activedescendant') ?? '');
   const highlightedRow = () => fresh.querySelector(`[data-node-id="${selectionNode}"]`);
-  const highlightInvoker = highlightedRow();
   highlightedRow().querySelector('.nami-file-row__name').click();
-  await until(() => !highlightInvoker.isConnected && highlightedRow()?.dataset.highlighted === "true"
-    && document.activeElement === highlightedRow() && fresh.dataset.pending === "", "row highlight roundtrip");
+  await until(() => highlightedRow()?.dataset.highlighted === "true"
+    && document.activeElement === planRoot && activeRow() === highlightedRow()
+    && highlightedRow().dataset.active === "true" && fresh.dataset.pending === "", "row highlight roundtrip");
   const focusViewport = fresh.querySelector('.nami-plan-review__list');
-  const focusScrollOffset = (Number(highlightedRow().ariaRowIndex)) * 24;
+  const focusScrollOffset = (visibleIndex(highlightedRow()) + 2) * 24;
   focusViewport.scrollTop = focusScrollOffset;
   await new Promise(requestAnimationFrame);
   if (highlightedRow().getBoundingClientRect().bottom > fresh.querySelector('.nami-file-list__header').getBoundingClientRect().bottom
@@ -934,80 +944,112 @@ window.addEventListener("error", (event) => {
   highlightedRow().querySelector('input[type="checkbox"]').click();
   await until(() => selectionFacts().startsWith(`${selectedBefore - 1} of `)
     && fresh.dataset.pending === "", "highlighted deselection roundtrip");
-  if (highlightedRow() === beforeFocusReplacement || document.activeElement !== highlightedRow()
-      || focusViewport.scrollTop !== focusScrollOffset) throw new Error("Plan row replacement must retain focus without changing scroll");
+  // Scrolling the active row out of view moves the active marker to a visible
+  // row, so replacement is held to root focus and scroll, not the exact row.
+  if (highlightedRow() === beforeFocusReplacement || beforeFocusReplacement.isConnected
+      || document.activeElement !== planRoot
+      || focusViewport.scrollTop !== focusScrollOffset) throw new Error("Plan row replacement must keep root focus without changing scroll");
   fresh.querySelector(`[data-node-id="${selectionNode}"] input[type="checkbox"]`).click();
   await until(() => selectionFacts().startsWith(`${selectedBefore} of `)
     && fresh.dataset.pending === "", "highlighted reselection roundtrip");
-  fresh.querySelector(`[data-node-id="${selectionNode}"]`).dispatchEvent(
-    new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
+  planRoot.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await until(() => !fresh.querySelector('[data-highlighted="true"]'), "clear fixture highlight");
+  // The tree root's focus-visible ring is the shared box-shadow ring.
   const hasKeyboardOutline = (element) => {
     const style = getComputedStyle(element);
-    return style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+    return style.boxShadow !== "none"
+      || (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0);
   };
-  const focusLifecycleRow = fresh.querySelector(`[data-node-id="${selectionNode}"]`);
-  focusLifecycleRow.focus({focusVisible: true});
-  focusLifecycleRow.dispatchEvent(
+  planRoot.focus({focusVisible: true});
+  planRoot.dispatchEvent(
     new KeyboardEvent("keydown", {key: "ArrowDown", shiftKey: true, bubbles: true}));
   await until(
-    () => document.activeElement?.dataset?.nodeId
-      && document.activeElement.dataset.nodeId !== selectionNode
+    () => activeRow()?.dataset.nodeId
+      && activeRow().dataset.nodeId !== selectionNode
       && fresh.dataset.pending === "",
-    "Shift-ArrowDown from focused row",
+    "Shift-ArrowDown from the tree root",
   );
-  const rowArrowFocusedNode = document.activeElement?.dataset?.nodeId ?? null;
-  const arrowBounds = document.activeElement.getBoundingClientRect();
+  const rowArrowFocusedNode = activeRow()?.dataset.nodeId ?? null;
+  const arrowBounds = activeRow().getBoundingClientRect();
   const arrowViewport = focusViewport.getBoundingClientRect();
   const arrowHeaderBottom = fresh.querySelector('.nami-file-list__header').getBoundingClientRect().bottom;
   if (arrowBounds.top < arrowHeaderBottom - pixelTolerance
       || arrowBounds.bottom > arrowViewport.top + focusViewport.clientHeight + pixelTolerance) {
-    throw new Error("explicit Plan keyboard movement must reveal the focused target");
+    throw new Error("explicit Plan keyboard movement must reveal the active target");
   }
+  // A row checkbox stays a Tab stop; arrows on it still drive the table.
   const childArrowRow = fresh.querySelector(`[data-node-id="${selectionNode}"]`);
-  childArrowRow.querySelector('input[type="checkbox"]')?.focus({focusVisible: true});
-  childArrowRow.querySelector('input[type="checkbox"]')?.dispatchEvent(
-    new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true}));
+  const childCheckbox = childArrowRow.querySelector('input[type="checkbox"]');
+  childCheckbox?.focus({focusVisible: true});
+  childCheckbox?.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true}));
   await until(
-    () => document.activeElement?.dataset?.nodeId
-      && document.activeElement.dataset.nodeId !== selectionNode
+    () => activeRow()?.dataset.nodeId
+      && activeRow().dataset.nodeId !== rowArrowFocusedNode
       && fresh.dataset.pending === "",
     "ArrowDown from child checkbox",
   );
-  const childArrowFocusedNode = document.activeElement?.dataset?.nodeId ?? null;
-  const pointerNode = childArrowFocusedNode ?? rowArrowFocusedNode ?? selectionNode;
-  let pointerRow = fresh.querySelector(`[data-node-id="${pointerNode}"]`)
-    ?? fresh.querySelector(`[data-node-id="${selectionNode}"]`);
-  const pointerInvoker = pointerRow;
-  pointerRow.querySelector('.nami-file-row__name').dispatchEvent(
-    new MouseEvent("click", {bubbles: true, ctrlKey: true, shiftKey: true}));
+  // A real Ctrl+Shift press on the selection row's file name, sent by the
+  // driver as trusted input, focuses the tree root by pointer without the
+  // keyboard ring and makes that row, not the arrow target, active and
+  // highlighted. It starts with keyboard focus and its ring on the header's
+  // select-all checkbox, so the root is not focused.
+  const pointerNode = selectionNode;
+  let pointerRow = fresh.querySelector(`[data-node-id="${pointerNode}"]`);
+  if (activeRow() === pointerRow) throw new Error("Plan pointer fixture must start on another active row");
+  const ringHolder = fresh.querySelector('.nami-file-list__header input[type="checkbox"]');
+  ringHolder.focus({focusVisible: true});
+  const pointerEvents = [];
+  const observePointer = (event) => {
+    if (pointerRow.contains(event.target)) pointerEvents.push({type: event.type, trusted: event.isTrusted});
+  };
+  for (const type of ["mousedown", "click"]) document.addEventListener(type, observePointer, true);
+  window.__namiPlanPointerCheck = async () => {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    pointerRow = fresh.querySelector(`[data-node-id="${pointerNode}"]`);
+    const label = pointerRow?.querySelector(".nami-file-row__name-text");
+    const rect = label?.getBoundingClientRect();
+    if (!pointerRow?.isConnected || rect === undefined) return {facts: {connected: false}};
+    const point = {x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2};
+    return {point, facts: {
+      connected: true, visible: rect.width > 0 && rect.height > 0,
+      root_unfocused: document.activeElement !== planRoot,
+      ring_on_checkbox: document.activeElement === ringHolder && ringHolder.matches(":focus-visible"),
+      hit_owned: label.contains(document.elementFromPoint(point.x, point.y)),
+    }};
+  };
+  window.__namiPlanPointerStage = "ready";
+  await until(() => window.__namiPlanPointerAck === true, "native Plan pointer click", 1200);
+  window.__namiPlanPointerStage = "done";
+  for (const type of ["mousedown", "click"]) document.removeEventListener(type, observePointer, true);
   await until(() => {
-    pointerRow = fresh.querySelector(`[data-node-id="${pointerNode}"]`)
-      ?? fresh.querySelector(`[data-node-id="${selectionNode}"]`);
-    return !pointerInvoker.isConnected && pointerRow?.isConnected
-      && pointerRow.dataset.highlighted === "true" && fresh.dataset.pending === "";
+    pointerRow = fresh.querySelector(`[data-node-id="${pointerNode}"]`);
+    return pointerRow?.isConnected && pointerRow.dataset.highlighted === "true"
+      && activeRow() === pointerRow && fresh.dataset.pending === "";
   }, "pointer focus row");
-  const pointerFocusSuppressed = !hasKeyboardOutline(pointerRow);
-  pointerRow.blur();
-  pointerRow.focus({focusVisible: true});
-  await until(() => hasKeyboardOutline(pointerRow), "keyboard focus re-entry ring");
-  const keyboardFocusRestored = hasKeyboardOutline(pointerRow);
-  if (!pointerFocusSuppressed || !keyboardFocusRestored) {
-    throw new Error("Plan row pointer focus ring modality did not transition correctly");
+  if (pointerEvents.map(({type}) => type).join() !== "mousedown,click"
+      || !pointerEvents.every(({trusted}) => trusted)) throw new Error("Plan row press was not one trusted click");
+  if (document.activeElement !== planRoot) throw new Error("Plan row press did not focus the tree root");
+  if (planRoot.matches(":focus-visible") || hasKeyboardOutline(planRoot)) {
+    throw new Error("Plan root pointer focus showed the keyboard ring");
   }
+  planRoot.blur();
+  planRoot.focus({focusVisible: true});
+  await until(() => hasKeyboardOutline(planRoot), "keyboard focus re-entry ring");
+  if (activeRow() !== pointerRow) throw new Error("Plan root keyboard re-entry lost the active row");
   const rowMenuInput = [];
   window.__namiPlanContextEvidence = rowMenuInput;
   const contextPopup = fresh.querySelector('.nami-row-menu');
   const contextNodeId = pointerRow.dataset.nodeId;
-  const contextInvoker = () => fresh.querySelector(`[data-node-id="${contextNodeId}"]`);
+  // Menu keys reach the tree root, which opens its active row's menu.
+  const contextRow = () => fresh.querySelector(`[data-node-id="${contextNodeId}"]`);
+  const contextInvoker = () => planRoot.isConnected ? planRoot : null;
   for (const name of ['shift', 'menu']) {
     const events = [];
     let opened = null;
     let invoker = null;
     const observe = event => {
       const fact = {type:event.type, key:event.key ?? null, trusted:event.isTrusted,
-        target:event.target.closest('[data-node-id]')?.dataset.nodeId === contextNodeId
-          ? 'row' : contextPopup.contains(event.target) ? 'menu' : 'other',
+        target:event.target === planRoot ? 'root' : contextPopup.contains(event.target) ? 'menu' : 'other',
         get default_prevented() { return event.defaultPrevented; }};
       events.push(fact);
     };
@@ -1022,12 +1064,13 @@ window.addEventListener("error", (event) => {
       invoker.focus();
       await new Promise(resolve => requestAnimationFrame(resolve));
       invoker = contextInvoker();
-      if (invoker === null) return {connected:false};
-      const rect = invoker.getBoundingClientRect();
+      const row = contextRow();
+      if (invoker === null || row === null) return {connected:false};
+      const rect = row.getBoundingClientRect();
       const point = {x:(rect.left + rect.right) / 2, y:(rect.top + rect.bottom) / 2};
-      return {document_focused:document.hasFocus(), connected:invoker.isConnected,
+      return {document_focused:document.hasFocus(), connected:invoker.isConnected && activeRow() === row,
         visible:rect.width > 0 && rect.height > 0, focused:document.activeElement === invoker,
-        hit_owned:invoker.contains(document.elementFromPoint(point.x, point.y))};
+        hit_owned:row.contains(document.elementFromPoint(point.x, point.y))};
     };
     window.__namiPlanContextStage = `${name}-ready`;
     await until(() => window.__namiPlanContextAck === name, `native Plan ${name} roundtrip`, 1200);
@@ -1052,10 +1095,11 @@ window.addEventListener("error", (event) => {
       invoker_connected:invoker.isConnected, invoker_canonical:canonicalInvoker === invoker,
       focused_invoker:document.activeElement === invoker,
       focused_canonical:document.activeElement === canonicalInvoker,
-      active_node_id:document.activeElement?.dataset?.nodeId ?? null,
+      active_node_id:activeRow()?.dataset.nodeId ?? null,
       active_class:String(document.activeElement?.className ?? '').slice(0, 120),
       popup_focused:contextPopup.contains(document.activeElement), pending:fresh.dataset.pending};
-    if (!contextPopup.hidden || canonicalInvoker === null || document.activeElement !== canonicalInvoker) throw new Error('Plan menu Escape failed');
+    if (!contextPopup.hidden || canonicalInvoker === null || document.activeElement !== canonicalInvoker
+        || activeRow()?.dataset.nodeId !== contextNodeId) throw new Error('Plan menu Escape failed');
   }
   const changedRows = fresh.querySelector(".nami-plan-review__rows").textContent;
   const freshExecute = fresh.querySelector('[data-action="execute"]');
@@ -2212,6 +2256,32 @@ def _drive_plan_confirmation(
             ("Input.dispatchMouseEvent", {"type": "mouseReleased", "buttons": 0, **shared}),
         ]
 
+    def plan_pointer() -> None:
+        expression = """(async () => {
+          for (let attempt = 0; attempt < 1200; attempt += 1) {
+            if (window.__namiPlanPointerStage === "ready") return await window.__namiPlanPointerCheck();
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+          throw new Error('Plan pointer input did not become ready');
+        })()"""
+
+        def send(target: object) -> None:
+            facts = target.get("facts") if type(target) is dict else None
+            point = target.get("point") if type(target) is dict else None
+            if (type(facts) is not dict or not facts or any(value is not True for value in facts.values())
+                    or type(point) is not dict
+                    or any(type(point.get(axis)) not in {int, float} for axis in ("x", "y"))):
+                raise RuntimeError("Plan pointer target is unavailable")
+            events = mouse_click(point)
+            for _method, parameters in events:
+                parameters["modifiers"] = 2 | 8  # Ctrl and Shift
+            dispatch(events, lambda: evaluate(
+                "window.__namiPlanPointerAck=true;true",
+                lambda _ack: plan_context(), "plan_pointer_ack",
+            ), "plan_pointer_click")
+
+        evaluate(expression, send, "wait_plan_pointer")
+
     def plan_context(index: int = 0) -> None:
         nonlocal last_driver_step
         stages = ("shift", "shift-escape", "menu", "menu-escape")
@@ -2599,7 +2669,7 @@ def _drive_plan_confirmation(
 })()
 """, lambda _ready: capture(lambda: evaluate(
         "window.__namiMovePillCaptured=true;true",
-        lambda _captured: plan_context(),
+        lambda _captured: plan_pointer(),
         "move_pill_captured",
     ), "capture_move_pill", screenshot.with_name("move-pill.png")), "wait_move_pill")
     return fail

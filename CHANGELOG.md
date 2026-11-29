@@ -80,6 +80,20 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   button keeps its own Enter and Space; other keys on such a control still
   reach the table. A page can repaint the shown rows or change its empty text
   without cancelling a pending scroll read.
+- M2-A6b: Plan's rows now come from the shared data table, with the same
+  keyboard as Inventory. The list is one Tab stop: Up and Down move the active
+  row, Shift extends the highlight and Escape clears it, Home and End jump to
+  the ends, Left and Right fold and unfold groups and then move to the parent
+  or first child, and the Menu key or Shift+F10 opens the row's menu. Row
+  checkboxes and move pills stay Tab stops, and arrows on them still drive the
+  list. Enter on a row with a move pill opens its destination; a click on the
+  row does not. Plan's sort buttons name their column and direction, as on
+  Inventory, and its header drops the table roles. Plan's row stripes now
+  follow Inventory's phase, so a window's first row is plain. A repaint of the
+  shown rows keeps the scroll position. A window the app publishes now
+  cancels the panel's own pending read, which Plan reports to the app as a
+  cancelled window request; the panel then asks again for any rows the
+  viewport still lacks.
 
 #### Task lifecycle on the wire (2026-11-29)
 

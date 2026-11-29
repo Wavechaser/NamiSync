@@ -276,10 +276,10 @@ session and reload generations retire late restoration reads.
 
 `table_controller.js` owns the common viewport geometry, coverage, request
 generations, settlement and programmatic reveal. Its one resize observation
-also refits the shared data table header that Inventory uses today; Plan keeps
-its own observer until M2-A6b moves its rows. The Plan panel and Inventory's
-tree adapter keep row rendering and focus policy: Plan uses roving grid rows;
-Inventory uses an active descendant and its own Refresh target. Neither panel
+also refits the shared data table header that Plan and Inventory use. The data
+table (`data_table.js`) owns row rendering and focus policy for both: one tree
+root with an active descendant. Pages supply cells; Inventory keeps its own
+Refresh target. Neither panel
 keeps a second copy of the controller's pending-window or travel state.
 Tree hands its requests to the app and reports their retirement. Plan's app owns
 reads across panel reuse; the panel supplies demand, so review replacement,

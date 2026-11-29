@@ -305,7 +305,7 @@ async function run(kind, order, fault = null) {
     toggle: {dataset: {action: action === 'resume' ? 'resume' : 'pause'}, disabled: false},
     cancel: {hidden: false, disabled: false},
   };
-  const sortHeader = {ariaSort: 'none', isConnected: true};
+  const sortHeader = {isConnected: true};
   const selection = {checked: false};
   const source = {textContent: row.source_path};
   const target = {textContent: row.target_path};
@@ -354,7 +354,7 @@ async function run(kind, order, fault = null) {
   const succeedUI = () => {
     review.dataset.pending = '';
     if (kind === 'sort') {
-      sortHeader.ariaSort = 'ascending';
+      element.ariaLabel = 'Size, sorted ascending';
       if (fault === 'detached-header') sortHeader.isConnected = false;
     }
     else if (kind === 'selection') selection.checked = true;
@@ -410,7 +410,7 @@ async function run(kind, order, fault = null) {
   const element = {
     isConnected: fault !== 'detached', disabled: fault === 'disabled', hidden: false,
     closest: () => fault === 'hidden' ? {} : null,
-    parentElement: sortHeader,
+    parentElement: sortHeader, ariaLabel: 'Size',
     click: () => {
       review.dataset.pending = pending;
       if (fault === 'wrong-current-review') source.textContent = 'C:/other';

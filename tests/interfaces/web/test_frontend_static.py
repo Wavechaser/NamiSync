@@ -319,17 +319,17 @@ def test_modules_use_only_local_explicit_js_imports(
         "legal_content.js": [],
         "bridge.js": [],
         "execution_confirmation.js": ["./render.js"],
-        "file_row.js": ["./render.js"],
+        "file_row.js": [],
         "icons.js": [],
         "integrity.js": ["./file_row.js", "./icons.js", "./render.js"],
         "panels.js": ["./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
         "inventory_review.js": ["./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./render.js"],
-        "plan.js": ["./file_row.js", "./render.js", "./review_details.js"],
+        "plan.js": ["./file_row.js", "./integrity.js", "./render.js", "./review_details.js"],
         "table_columns.js": [],
         "table_controller.js": [],
-        "plan_review.js": ["./table_controller.js", "./row_highlight.js", "./table_columns.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js"],
+        "plan_review.js": ["./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js"],
         "rail.js": ["./icons.js", "./render.js", "./task_status.js"],
         "task_status.js": ["./render.js"],
         "readiness.js": [],
@@ -356,8 +356,8 @@ def test_modules_use_only_local_explicit_js_imports(
 # M2-A6a: Plan and Inventory build their review chrome only through
 # review_surface.js. A page imports the surface, its own cell or row module and
 # the neutral helpers below; it assigns no role, observes no resize, listens
-# for no keydown and uses no class a shared part owns. The exemptions are the
-# table sites M2-A6b moves behind the surface; each must still exist exactly.
+# for no keydown and uses no class a shared part owns. M2-A6b moved the last
+# table sites behind the shared data table.
 _PAGE_CELL_MODULES = {"plan_review.js": "./plan.js", "inventory_review.js": "./integrity.js"}
 _PAGE_NEUTRAL_IMPORTS = {
     "./render.js": "inert text rendering and value formatting; builds no chrome",
@@ -365,24 +365,6 @@ _PAGE_NEUTRAL_IMPORTS = {
     "./task_status.js": "read-only projections of task state into wording, progress and controls",
     "./data_table.js": "the shared data table, which owns its header row, body window, column sizing and row travel",
 }
-_A6B_TABLE = "M2-A6b's data table owns the table header, body, columns and row travel"
-_A6B_INTERRUPT = ("a listener duplicated on both pages that M2-A6b's keyboard substrate, which owns keyboard"
-                  " travel and preserves follow/reveal, should absorb")
-# (page, kind, exact site after normalization, count, owner, reason)
-_PAGE_CHROME_EXEMPTIONS = (
-    ("plan_review.js", "import", "./table_controller.js", 1, "M2-A6b", f"Plan's virtual list window; {_A6B_TABLE}."),
-    ("plan_review.js", "import", "./row_highlight.js", 1, "M2-A6b", f"Row highlight gestures; {_A6B_TABLE}."),
-    ("plan_review.js", "import", "./table_columns.js", 1, "M2-A6b", f"Column sizing; {_A6B_TABLE}."),
-    ("plan_review.js", "role", 'list.setAttribute("role", "table");', 1, "M2-A6b", f"Plan's table role; {_A6B_TABLE}."),
-    ("plan_review.js", "role", 'columnHeader.setAttribute("role", "row");', 1, "M2-A6b", f"Header row role; {_A6B_TABLE}."),
-    ("plan_review.js", "role", 'cell.setAttribute("role", "columnheader");', 1, "M2-A6b", f"Column header role; {_A6B_TABLE}."),
-    ("plan_review.js", "role", 'resizer.setAttribute("role", "separator");', 1, "M2-A6b", f"Column resizer role; {_A6B_TABLE}."),
-    ("plan_review.js", "role", 'body.setAttribute("role", "rowgroup");', 1, "M2-A6b", f"Body rowgroup role; {_A6B_TABLE}."),
-    ("plan_review.js", "role", 'availability.setAttribute("role", "img");', 1, "M2-A6b", f"Row cloud-availability glyph; {_A6B_TABLE}."),
-    ("plan_review.js", "keydown", 'for (const name of ["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]) {', 1, "M2-A6b", f"Outside-input navigation interrupt, {_A6B_INTERRUPT}."),
-    ("plan_review.js", "keydown", 'element.addEventListener("keydown", (event) => {', 2, "M2-A6b", f"Root arrow-travel interrupt, {_A6B_INTERRUPT}; and the row's ContextMenu/Shift+F10 keys; {_A6B_TABLE}."),
-    ("plan_review.js", "ResizeObserver", "const resizeObserver = new window.ResizeObserver(() => {", 1, "M2-A6b", f"Refits columns when the list resizes; {_A6B_TABLE}."),
-)
 _PAGE_FORBIDDEN = {
     "role": re.compile(r"[\"'`]role[\"'`]|\.role\s*=|\brole\s*:|[{,]\s*role\s*[,}]"),
     "keydown": re.compile(r"[\"'`]keydown[\"'`]|\bonkeydown\b"),
@@ -401,24 +383,15 @@ def _normalized_js(source: str) -> str:
 
 def _page_chrome_violations(page: str, source: str, owned_classes: frozenset[str]) -> list[str]:
     text = _normalized_js(source)
-    exemptions = [entry for entry in _PAGE_CHROME_EXEMPTIONS if entry[0] == page]
     violations = []
     imports = [
         first or second
         for first, second in re.findall(r"\bfrom\s*[\"'`]([^\"'`]+)[\"'`]|\bimport\s*[\"'`]([^\"'`]+)[\"'`]", text)
     ]
-    exempt_imports = {site for _, kind, site, *_ in exemptions if kind == "import"}
     allowed = {"./review_surface.js", _PAGE_CELL_MODULES[page], *_PAGE_NEUTRAL_IMPORTS}
-    violations += [f"import {value}" for value in imports if value not in allowed | exempt_imports]
-    violations += [f"stale exemption: import {site}" for site in sorted(exempt_imports) if imports.count(site) != 1]
+    violations += [f"import {value}" for value in imports if value not in allowed]
     if re.search(r"\bimport\s*\(", text):
         violations.append("dynamic import")
-    for _, kind, site, count, _, _ in exemptions:
-        if kind == "import":
-            continue
-        if text.count(site) != count:
-            violations.append(f"stale exemption: {kind} {site!r} found {text.count(site)}, expected {count}")
-        text = text.replace(site, " ")
     for kind, pattern in _PAGE_FORBIDDEN.items():
         violations += [f"{kind}: {text[max(0, match.start() - 40):match.end() + 40]!r}" for match in pattern.finditer(text)]
     violations += [f"shared class {name}" for name in sorted(set(CLASS_TOKEN.findall(text)) & owned_classes)]
@@ -427,7 +400,6 @@ def _page_chrome_violations(page: str, source: str, owned_classes: frozenset[str
 
 def test_review_pages_build_chrome_only_through_the_surface(built_wheel: BuiltWheel) -> None:
     assets = _wheel_assets(built_wheel)
-    assert all(owner == "M2-A6b" and reason for *_, owner, reason in _PAGE_CHROME_EXEMPTIONS)
     owned = shared_part_classes(assets)
     assert {"nami-plan-review__details-toggle", "nami-row-menu", "nami-filter-menu__popup"} <= owned
     assert {page: _page_chrome_violations(page, assets[page], owned) for page in _PAGE_CELL_MODULES} == {
@@ -469,18 +441,6 @@ def test_review_page_chrome_check_rejects_each_forbidden_kind(page: str, mutatio
     assert _page_chrome_violations(page, f"{source}\n{mutation}\n", owned) != []
 
 
-@pytest.mark.parametrize("site", sorted({(page, site) for page, _, site, *_ in _PAGE_CHROME_EXEMPTIONS}), ids=str)
-def test_review_page_chrome_check_fails_when_an_exempt_site_disappears(site: tuple[str, str]) -> None:
-    page, value = site
-    root = PROJECT_ROOT / ASSET_ROOT
-    owned = shared_part_classes({part: (root / part).read_text(encoding="utf-8") for part in REVIEW_SURFACE_PARTS})
-    source = _normalized_js((root / page).read_text(encoding="utf-8"))
-    assert any(
-        violation.startswith("stale exemption")
-        for violation in _page_chrome_violations(page, source.replace(value, " ", 1), owned)
-    )
-
-
 def test_renderer_assets_stay_within_the_admitted_webview2_api_floor(
     built_wheel: BuiltWheel,
 ) -> None:
@@ -496,10 +456,8 @@ def test_renderer_assets_stay_within_the_admitted_webview2_api_floor(
     assert javascript.count(
         "new document.defaultView.ResizeObserver("
     ) == 1
-    # Every spelling counts: the table controller's observer plus the page
-    # sites exempted for M2-A6b.
-    exempt = sum(count for _, kind, _, count, *_ in _PAGE_CHROME_EXEMPTIONS if kind == "ResizeObserver")
-    assert _normalized_js(javascript).count("ResizeObserver") == 1 + exempt
+    # Every spelling counts: the table controller's observer is the only one.
+    assert _normalized_js(javascript).count("ResizeObserver") == 1
 
 
 def test_br_g_32_packaged_assets_exclude_active_markup_and_code_sinks(
@@ -1013,6 +971,8 @@ def test_br_g_32_production_inert_text_helper_owns_text_writes(
     assert re.findall(r"renderText\([^)]*\)", tree) == [
         "renderText(cell, column.label)",
         "renderText(text, column.label)",
+        "renderText(named.cell, label)",
+        "renderText(named.text, label)",
         "renderText(empty, emptyText)",
         "renderText(empty, text)",
     ]
@@ -1024,13 +984,8 @@ def test_br_g_32_production_inert_text_helper_owns_text_writes(
         "renderFilesystemText(label, row.display);",
     ]
     assert re.search(r"\.textContent\s*=(?!=)", tree) is None
-    assert (
-        'import { renderFilesystemText, renderText } from "./render.js";'
-        in file_row
-    )
-    assert "renderFilesystemText(label, rowView.nameText);" in file_row
-    assert "renderText(size, rowView.sizeText);" in file_row
-    assert "renderText(notes, rowView.notesText);" in file_row
+    assert "renderText(size, rowView.sizeText);" in plan
+    assert "renderText(notes, rowView.notesText);" in plan
     assert 'intentLabel.className = "nami-file-state-label";' in plan
     assert "renderText(intentLabel, rowView.intentText);" in plan
     assert "intent.append(intentLabel);" in plan
@@ -1060,7 +1015,7 @@ def test_plan_row_renderer_is_active_and_consumes_only_projected_views(
     )
 
     assert re.findall(r"export function ([A-Za-z0-9_]+)\(", plan) == [
-        "renderPlanRow",
+        "decoratePlanRow",
         "updatePlanRowExecution",
     ]
     assert re.findall(r"export function ([A-Za-z0-9_]+)\(", integrity) == [
@@ -1068,14 +1023,13 @@ def test_plan_row_renderer_is_active_and_consumes_only_projected_views(
         "createAvailabilityGlyph",
     ]
     assert re.findall(r"export function ([A-Za-z0-9_]+)\(", file_row) == [
-        "renderFileRow",
         "renderFileProgress",
     ]
     assert '"./plan_review.js"' in production_shell
     assert '"./plan.js"' in production_shell
     assert "updatePlanRowExecution(" in production_shell
     assert '"./integrity.js"' not in production_shell
-    assert "renderPlanRow" in production_shell
+    assert "decoratePlanRow(" in production_shell
     dormant_renderers = "\n".join((file_row, plan, integrity))
     assert '"./bridge.js"' not in dormant_renderers
     assert not any(
@@ -1143,12 +1097,12 @@ def test_plan_row_renderer_is_active_and_consumes_only_projected_views(
     assert ".dataset.form" not in plan
     assert 'intentLabel.className = "nami-file-state-label";' in plan
     assert "intent.append(intentLabel);" in plan
-    assert 'element.setAttribute("role", "row");' in file_row
-    assert plan.count('cell.setAttribute("role", "cell");') == 1
+    # Plan's cells fill a treeitem, so Plan sets no table roles.
+    assert 'setAttribute("role"' not in plan
     assert integrity.count('cell.setAttribute("role", "cell");') == 1
-    assert 'checkbox.type = "checkbox";' in file_row
-    assert 'checkbox.indeterminate = rowView.mixed;' in file_row
-    assert 'renderFileRow(element, rowView, {' in plan
+    assert 'checkbox.type = "checkbox";' in plan
+    assert 'checkbox.indeterminate = rowView.mixed;' in plan
+    assert 'element.replaceChildren(selection, name, intent, checksum, size, modified, notes);' in plan
     assert "cell.dataset.lifecycle = lifecycle;" in integrity
     assert "cell.dataset.integrity = integrity;" in integrity
     assert "presenceTone" not in integrity
@@ -1156,7 +1110,6 @@ def test_plan_row_renderer_is_active_and_consumes_only_projected_views(
     assert ".dataset.form" not in integrity
     assert 'label.className = "nami-file-state-label";' in integrity
     assert "cell.append(label);" in integrity
-    assert 'element.replaceChildren(selection, name, size, ...details.cells, notes);' in file_row
     assert 'progress.className = "nami-progress nami-progress--inline";' in file_row
     assert 'progress.setAttribute("role", "progressbar");' in file_row
     assert 'progress.ariaLabel = label;' in file_row

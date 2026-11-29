@@ -1139,6 +1139,10 @@ _PAGE = r"""
   window.__executionReviewProgress.visibleFixtureFileRowObserved =
     /^file-\d{2}\.txt$/.test(row.querySelector('.nami-file-row__name-text')?.textContent ?? '');
   const focusedNodeId = row.dataset.nodeId;
+  // The tree root owns focus; aria-activedescendant names the active row.
+  const treeRoot = rows.querySelector('.nami-plan-review__rows');
+  const activeNodeId = () => document.getElementById(treeRoot.getAttribute('aria-activedescendant') ?? '')
+    ?.dataset.nodeId ?? null;
   const interactionFact = (currentRow) => {
     const listBounds = rows.getBoundingClientRect();
     const rowBounds = currentRow.getBoundingClientRect();
@@ -1157,7 +1161,7 @@ _PAGE = r"""
       rowFullyVisible:currentRow.isConnected
         && rowBounds.top >= listBounds.top + 24 - 1 && rowBounds.bottom <= listBounds.bottom + 1,
       rowHitOwned:currentRow.isConnected && hit !== null && currentRow.contains(hit),
-      activeMatchesClickedNode:document.activeElement?.dataset?.nodeId === focusedNodeId,
+      activeMatchesClickedNode:document.activeElement === treeRoot && activeNodeId() === focusedNodeId,
       sameReview:document.querySelector('.nami-plan-review') === review,
       sameList:review.querySelector('.nami-plan-review__list') === rows,
     };
@@ -1196,13 +1200,14 @@ _PAGE = r"""
   }, 'adopted-row');
   observeDisconnection();
   scrollInteractionDiagnostic.afterDetail = interactionFact(adoptedRow);
-  const rowActivationFocused = document.activeElement === adoptedRow;
+  const rowActivationFocused = document.activeElement === treeRoot
+    && treeRoot.getAttribute('aria-activedescendant') === adoptedRow.id;
   const executionFacts = element => [...element.querySelectorAll('dt')]
     .filter(term => term.textContent !== 'Stored evidence' && !term.textContent.startsWith('Evidence '))
     .map(term => [term.textContent, term.nextElementSibling?.textContent ?? '']);
   const retained = {
     review, rows, detail, disclosure,
-    nodeId: focusedNodeId, scrollTop: rows.scrollTop, tabIndex: adoptedRow.tabIndex,
+    nodeId: focusedNodeId, scrollTop: rows.scrollTop, treeRoot, tabIndex: treeRoot.tabIndex,
     detailFacts: executionFacts(detail),
     rowText: adoptedRow.querySelector('.nami-file-row__name-text')?.textContent ?? '',
     follow: [...review.querySelectorAll('[data-action="go-current-operation"], [data-action="enable-operation-follow"]')]
@@ -1321,7 +1326,9 @@ _PAGE = r"""
       && JSON.stringify(executionFacts(returnedDetail)) === JSON.stringify(retained.detailFacts),
     selectionRetained: returnedRow?.dataset.highlighted === 'true'
       && returnedRow?.getAttribute('aria-selected') === 'true',
-    keyboardRetained: returnedRow?.tabIndex === retained.tabIndex && retained.tabIndex === 0,
+    keyboardRetained: returnedRows?.querySelector('.nami-plan-review__rows') === retained.treeRoot
+      && retained.treeRoot.tabIndex === retained.tabIndex && retained.tabIndex === 0
+      && retained.treeRoot.getAttribute('aria-activedescendant') === returnedRow?.id,
     followRetained: JSON.stringify(follow) === JSON.stringify(retained.follow),
   };
   if (Object.values(retention).some((value) => value !== true)) {

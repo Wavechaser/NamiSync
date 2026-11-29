@@ -13,17 +13,23 @@ let nextTreeId = 1;
 // select-all checkbox). One column is flexible; the last donates width. A sort
 // button states its column and direction in its own name and pressed state;
 // the server owns the sort, so onSort receives only the requested patch.
+// render's labels ({name: label}) renames columns, such as one page's two views.
 export function createTableHeader(header, grid, columns, onSort) {
   const document = header.ownerDocument;
   header.classList.add("nami-file-list__header", "nami-table__header");
   const sorts = [];
+  const labelled = new Map();
   let sorted = {column: null, direction: null};
   const cells = columns.map((column, index) => {
     const cell = document.createElement("div");
     cell.classList.add("nami-file-list__header-cell");
+    const named = {label: column.label, cell: null, text: null, resizer: null, sort: null};
+    labelled.set(column.name, named);
     if (column.control !== undefined) cell.append(column.control);
-    else if (column.sort === undefined) renderText(cell, column.label);
-    else {
+    else if (column.sort === undefined) {
+      renderText(cell, column.label);
+      named.cell = cell;
+    } else {
       const button = document.createElement("button");
       button.type = "button";
       button.classList.add("nami-plan-review__sort");
@@ -42,7 +48,9 @@ export function createTableHeader(header, grid, columns, onSort) {
           ? {sortColumn: "path", sortDirection: "ascending"}
           : {sortColumn: column.sort, sortDirection: same ? "descending" : "ascending"});
       });
-      sorts.push({button, up, down, column: column.sort, label: column.label});
+      named.text = text;
+      named.sort = {button, up, down, column: column.sort, label: column.label};
+      sorts.push(named.sort);
     }
     if (index < columns.length - 1) {
       const resizer = document.createElement("div");
@@ -54,6 +62,7 @@ export function createTableHeader(header, grid, columns, onSort) {
       resizer.ariaLabel = `Resize ${column.label} column`;
       resizer.tabIndex = 0;
       cell.append(resizer);
+      named.resizer = resizer;
     }
     return cell;
   });
@@ -62,8 +71,27 @@ export function createTableHeader(header, grid, columns, onSort) {
     columns.map((column) => column.minimum), columns.findIndex((column) => column.flexible === true),
     columns.length - 1);
 
+  // Renames a column's label, sort button name and resizer name; an omitted
+  // column keeps its current label.
+  function relabel(labels) {
+    for (const [name, label] of Object.entries(labels)) {
+      const named = labelled.get(name);
+      if (named === undefined || typeof label !== "string" || named.label === label) continue;
+      named.label = label;
+      if (named.cell !== null) {
+        named.resizer?.remove();
+        renderText(named.cell, label);
+        if (named.resizer !== null) named.cell.append(named.resizer);
+      }
+      if (named.text !== null) renderText(named.text, label);
+      if (named.sort !== null) named.sort.label = label;
+      if (named.resizer !== null) named.resizer.ariaLabel = `Resize ${label} column`;
+    }
+  }
+
   // An omitted sort keeps the rendered one, so disabling never clears it.
-  function render({sortColumn = sorted.column, sortDirection = sorted.direction, disabled}) {
+  function render({sortColumn = sorted.column, sortDirection = sorted.direction, disabled, labels = {}}) {
+    relabel(labels);
     sorted = {column: sortColumn, direction: sortDirection};
     for (const {button, up, down, column, label} of sorts) {
       const direction = sortColumn === column ? sortDirection : null;
@@ -556,7 +584,10 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
         || !window.rows.every((row) => renderedByIndex.get(row.visible_index)?.row.node_id === row.node_id)) {
       return false;
     }
+    // Replacing rows can briefly shrink the extent, which clamps the scroll.
+    const scrollTop = viewport.scrollTop;
     paintRows(window);
+    if (viewport.scrollTop !== scrollTop) table.setScrollTop(scrollTop, false);
     const active = renderedByIndex.get(activeVisibleIndex);
     if (activeElement !== null && active !== undefined && active.element !== activeElement) setActive(active, false);
     return true;
@@ -576,7 +607,8 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
 
   return Object.freeze({beginWindowRequest: table.beginWindowRequest, commitWindow,
     commitPassiveWindow, refreshWindow, setPassiveScrollOffset, setEmptyText,
-    finishWindowRequest: table.finishWindowRequest, cancelNavigation, dispose});
+    acceptsWindow: table.acceptsWindow, finishWindowRequest: table.finishWindowRequest,
+    schedule: table.schedule, cancelNavigation, dispose});
 }
 
 const INTERRUPT_EVENTS = Object.freeze(["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]);

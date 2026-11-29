@@ -66,10 +66,6 @@ def transform_asset(name: str, source: str) -> str:
             ("      const total = window.total;", "      const loadingStarted = performance.now();\n      const total = window.total;"),
             ("    }, reveal);", "      globalThis.__tableLoading.dom(window, loadingStarted, {generation});\n    }, reveal);"),
         ),
-        "plan_review.js": (
-            ("    const checkboxes = [];", "    const loadingStarted = performance.now();\n    const checkboxes = [];"),
-            ("      activeOperationId: rowProgress(task)?.activeItem?.item_id ?? null,\n    };\n  }", "      activeOperationId: rowProgress(task)?.activeItem?.item_id ?? null,\n    };\n    globalThis.__tableLoading.dom(review.window, loadingStarted);\n  }"),
-        ),
     }
     for old, new in hooks[name]:
         source = _replace_once(source, old, new)
@@ -85,7 +81,7 @@ def instrumented_assets(installed_root: Path, evidence_root: Path):
     assets = installed_root / "namisync/interfaces/web/assets"
     evidence_root.mkdir()
     originals, transformed, hashes = {}, {}, {}
-    for name in ("app.js", "bridge.js", "data_table.js", "plan_review.js"):
+    for name in ("app.js", "bridge.js", "data_table.js"):
         path = assets / name
         original = path.read_bytes()
         replacement = transform_asset(name, original.decode("utf-8")).encode("utf-8")

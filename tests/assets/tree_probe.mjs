@@ -1902,6 +1902,14 @@ for (let round = 0; round < 4; round += 1) {
   assert.deepEqual([name.ariaPressed, name.ariaLabel, name.children[1].hidden, name.children[2].hidden],
     ["false", null, true, true]);
   assert.equal(name.children[0].textContent, "Filename");
+  // A page's other view renames columns: text, sort name and resizer name.
+  header.render({disabled: false, labels: {primary: "Verification", size: "Bytes"}});
+  assert.deepEqual([headerRow.children[2].textContent, resizers[2].ariaLabel, resizers[2].parentElement],
+    ["Verification", "Resize Verification column", headerRow.children[2]], "a relabelled text cell keeps its resizer");
+  assert.deepEqual([size.children[0].textContent, size.ariaLabel], ["Bytes", "Bytes, sorted descending"]);
+  header.render({disabled: false, labels: {primary: "Presence", size: "Size"}});
+  assert.deepEqual([headerRow.children[2].textContent, resizers[2].ariaLabel, size.ariaLabel],
+    ["Presence", "Resize Presence column", "Size, sorted descending"]);
   header.render({disabled: true});
   assert.deepEqual([size.ariaPressed, size.disabled, name.disabled], ["true", true, true],
     "disabling keeps the rendered sort");
@@ -2015,6 +2023,61 @@ assert.deepEqual(controlActivations, [controlRows[0].dataset.nodeId, controlRows
   controlRows[1].dataset.nodeId]);
 assert.equal(controlDocument.activeElement, controlRoot);
 controlTree.dispose();
+
+// While interaction is blocked an in-row button still owns its Enter and
+// Space: the table neither consumes nor stops them, but it consumes table keys.
+const blockedControlDocument = new TestDocument();
+const blockedControlRoot = blockedControlDocument.createElement("div");
+blockedControlRoot.clientHeight = 4 * ROW_H;
+const blockedButtons = [];
+const blockedControlTree = createTree(blockedControlRoot, {
+  interactionAllowed: () => false,
+  decorateRow: (element) => {
+    const rowButton = blockedControlDocument.createElement("button");
+    element.append(rowButton);
+    blockedButtons.push(rowButton);
+  },
+});
+blockedControlTree.commitWindow(blockedControlTree.beginWindowRequest(), fixtureViews.head);
+const blockedKey = (key) => {
+  const outcome = {prevented: false, stopped: false};
+  blockedButtons[1].dispatch("keydown", {key, defaultPrevented: false, altKey: false, ctrlKey: false, metaKey: false,
+    preventDefault() { outcome.prevented = true; }, stopPropagation() { outcome.stopped = true; }});
+  return outcome;
+};
+assert.deepEqual(blockedKey(" "), {prevented: false, stopped: false}, "a blocked table leaves a button's Space alone");
+assert.deepEqual(blockedKey("Enter"), {prevented: false, stopped: false}, "a blocked table leaves a button's Enter alone");
+assert.deepEqual(blockedKey("ArrowDown"), {prevented: true, stopped: true}, "a blocked table still consumes table keys");
+blockedControlTree.dispose();
+
+// The page answers its own window reads: acceptsWindow admits only the current
+// generation, and schedule reconciles the viewport on the next frame.
+const exposedDocument = new TestDocument();
+const exposedRoot = exposedDocument.createElement("div");
+exposedRoot.clientHeight = 4 * ROW_H;
+const exposedRequests = [];
+const exposedTree = createTree(exposedRoot, {
+  requestIndex: (index, generation, start) => exposedRequests.push({index, generation, start}),
+});
+const exposedFirst = exposedTree.beginWindowRequest();
+assert.equal(exposedTree.acceptsWindow(exposedFirst, fixtureWindow(0, 8)), true);
+const exposedSecond = exposedTree.beginWindowRequest();
+assert.deepEqual([exposedTree.acceptsWindow(exposedFirst, fixtureWindow(0, 8)),
+  exposedTree.acceptsWindow(exposedSecond, fixtureWindow(0, 8))], [false, true], "a superseded generation is refused");
+exposedTree.commitWindow(exposedSecond, fixtureWindow(0, 8));
+exposedDocument.defaultView.flushAnimationFrame();
+exposedRoot.scrollTop = 20 * ROW_H;
+assert.equal(exposedDocument.defaultView.animationFrames.length, 0, "an unobserved scroll schedules nothing");
+exposedTree.schedule();
+assert.equal(exposedDocument.defaultView.animationFrames.length, 1);
+exposedDocument.defaultView.flushAnimationFrame();
+assert.equal(exposedRequests.length, 1, "a scheduled frame reads the uncovered viewport");
+assert.equal(exposedTree.acceptsWindow(exposedRequests[0].generation, fixtureWindow(0, 8)), false,
+  "a scroll read refuses a window that misses the viewport");
+assert.equal(exposedTree.acceptsWindow(exposedRequests[0].generation, fixtureWindow(exposedRequests[0].start, 32)), true);
+exposedTree.dispose();
+assert.equal(exposedTree.acceptsWindow(exposedRequests[0].generation, fixtureWindow(exposedRequests[0].start, 32)), false,
+  "a disposed tree admits nothing");
 
 // A refresh repaints the shown window's cell data in place: the same
 // elements, previous is the row last painted, and the active row stays. It

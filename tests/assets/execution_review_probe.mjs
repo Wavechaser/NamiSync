@@ -8,7 +8,8 @@ function moduleUrl(source) {
 
 process.env.TZ = "UTC";
 const renderUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "render.js"), "utf8"));
-const planUrl = moduleUrl("export const renderPlanRow = () => {}; export const updatePlanRowExecution = () => {};");
+const planUrl = moduleUrl("export const decoratePlanRow = () => {}; export const updatePlanRowExecution = () => {};");
+const dataTableUrl = moduleUrl("export const createTableHeader = () => ({}); export const createTree = () => ({});");
 const iconsUrl = moduleUrl("export const createIcon = () => ({});");
 const taskStatusSource = (await readFile(process.argv[3], "utf8"))
   .replace("./render.js", renderUrl);
@@ -17,9 +18,6 @@ const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filt
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const rowMenuUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "row_menu.js"), "utf8"))
   .replace("./render.js", renderUrl));
-const tableColumnsUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_columns.js"), "utf8"));
-const tableControllerUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_controller.js"), "utf8"));
-const highlightUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "row_highlight.js"), "utf8"));
 const viewSelectorUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "view_selector.js"), "utf8"))
   .replace("./render.js", renderUrl));
 const reviewDetailsUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_details.js"), "utf8"))
@@ -36,9 +34,7 @@ const reviewSurfaceUrl = moduleUrl((await readFile(join(dirname(process.argv[2])
   .replace("./row_menu.js", rowMenuUrl)
   .replace("./render.js", renderUrl));
 const source =(await readFile(process.argv[2], "utf8"))
-  .replace("./row_highlight.js", highlightUrl)
-  .replace("./table_controller.js", tableControllerUrl)
-  .replace("./table_columns.js", tableColumnsUrl)
+  .replace("./data_table.js", dataTableUrl)
   .replace("./review_surface.js", reviewSurfaceUrl)
   .replace("./plan.js", planUrl)
   .replace("./icons.js", iconsUrl)
@@ -523,8 +519,11 @@ let rowTextWrites = 0;
 class RowElement {
   constructor(tagName, ownerDocument) {
     this.tagName = tagName; this.ownerDocument = ownerDocument;
-    this.children = []; this.dataset = {}; this.attributes = {};
+    this.children = []; this.dataset = {}; this.attributes = {}; this.className = "";
     this.style = { setProperty() {} };
+  }
+  get classList() {
+    return { add: (...names) => { this.className = [...new Set([...this.className.split(" ").filter(Boolean), ...names])].join(" "); } };
   }
   get textContent() { return this.text ?? ""; }
   set textContent(value) { this.text = value; this.children = []; rowTextWrites += 1; }
@@ -538,10 +537,25 @@ globalThis.Element = RowElement;
 const rowAssets = dirname(process.argv[2]);
 const fileRowUrl = moduleUrl((await readFile(join(rowAssets, "file_row.js"), "utf8"))
   .replace("./render.js", renderUrl));
+const integrityUrl = moduleUrl((await readFile(join(rowAssets, "integrity.js"), "utf8"))
+  .replace("./file_row.js", fileRowUrl).replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const realPlanUrl = moduleUrl((await readFile(join(rowAssets, "plan.js"), "utf8"))
-  .replace("./file_row.js", fileRowUrl).replace("./render.js", renderUrl)
+  .replace("./file_row.js", fileRowUrl).replace("./integrity.js", integrityUrl).replace("./render.js", renderUrl)
   .replace("./review_details.js", reviewDetailsUrl));
-const { renderPlanRow, updatePlanRowExecution } = await import(realPlanUrl);
+const { decoratePlanRow, updatePlanRowExecution } = await import(realPlanUrl);
+// The data table's row frame, as createTree builds it: a treeitem holding its
+// disclosure and label, which decoratePlanRow fills with Plan's cells.
+function planRowFrame() {
+  const row = rowDocument.createElement("div");
+  row.classList.add("nami-tree-row");
+  row.setAttribute("role", "treeitem");
+  const disclosure = rowDocument.createElement("span");
+  disclosure.classList.add("nami-tree-row__disclosure");
+  const label = rowDocument.createElement("span");
+  label.classList.add("nami-tree-row__label");
+  row.append(disclosure, label);
+  return row;
+}
 const baseRenderedRow = {
   checked: true, mixed: false, selectionDisabled: true, depth: 0,
   folder: false, expanded: false, selectionLabel: "Select copy", nameText: "copy.bin",
@@ -550,8 +564,8 @@ const baseRenderedRow = {
 };
 const descendants = (element) => [element, ...element.children.flatMap(descendants)];
 for (const projected of operationPresentations) {
-  const rendered = rowDocument.createElement("div");
-  renderPlanRow(rendered, {
+  const rendered = planRowFrame();
+  decoratePlanRow(rendered, {
     ...baseRenderedRow, lifecycleKey: projected.lifecycle, intentText: projected.intent,
     notesText: projected.notes.join(" · "),
   });
@@ -561,11 +575,11 @@ for (const projected of operationPresentations) {
 }
 for (const [itemType, phase] of [["operation", "execute"], ["operation", "verify"], ["integrity", "verify"]]) {
   for (const itemPercent of [40, null]) {
-    const rendered = rowDocument.createElement("div");
+    const rendered = planRowFrame();
     const overlay = projectActiveOperationProgress({
       phase, activeItem: { item_id: "2".repeat(32), item_type: itemType }, itemPercent,
     }, "2".repeat(32));
-    renderPlanRow(rendered, { ...baseRenderedRow, ...overlay });
+    decoratePlanRow(rendered, { ...baseRenderedRow, ...overlay });
     const intent = rendered.children.find((child) => child.dataset.fileColumn === "primary");
     const verifying = phase === "verify";
     assert.equal(intent.dataset.lifecycle, verifying ? "completed" : "executing");
@@ -582,9 +596,9 @@ for (const [itemType, phase] of [["operation", "execute"], ["operation", "verify
     if (itemPercent !== null) assert.equal(bars[0].ariaValueNow, "40");
   }
 }
-const updating = rowDocument.createElement("div");
+const updating = planRowFrame();
 const changingView = {...baseRenderedRow};
-renderPlanRow(updating, changingView);
+decoratePlanRow(updating, changingView);
 const originalCells = [...updating.children];
 const intentCell = updating.children.find(child => child.dataset.fileColumn === "primary");
 const checksumCell = updating.children.find(child => child.className.includes("nami-plan-row__checksum"));

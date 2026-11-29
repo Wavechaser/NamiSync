@@ -380,7 +380,8 @@ _CONTROL_REPORT_CHUNK_COUNT = math.ceil(
 _REPORT_PART_NAMES = (
     ("lifecycles", "intents")
     + ("controls",) * _CONTROL_REPORT_CHUNK_COUNT
-    + ("lifecycle_progress", "diagnostic_layout", "inventory_panel", "about_notices", "control_contract", "motion", "icons")
+    + ("lifecycle_progress", "diagnostic_layout", "inventory_panel", "about_notices", "integrity_list",
+       "control_contract", "motion", "icons")
 )
 
 
@@ -789,7 +790,7 @@ def _test_report_spec(
                     and type(value) is not list
                 )
                 or (
-                    name in {"inventory_panel", "about_notices", "control_contract", "motion", "icons"}
+                    name in {"inventory_panel", "about_notices", "integrity_list", "control_contract", "motion", "icons"}
                     and type(value) is not dict
                 )
             ):
@@ -805,7 +806,8 @@ def _test_report_spec(
                     raise CommandPayloadError(
                         "component gallery report is invalid"
                     )
-            if name == "control_contract" and {"diagnostic_layout", "inventory_panel", "about_notices"}.intersection(value):
+            if name == "control_contract" and {"diagnostic_layout", "inventory_panel", "about_notices",
+                                               "integrity_list"}.intersection(value):
                 raise CommandPayloadError("component gallery report is invalid")
             return dict(payload)
         if payload["phase"] != "complete" or set(payload) != {
@@ -912,6 +914,7 @@ def _test_report_spec(
                 **values["control_contract"], "diagnostic_layout": values["diagnostic_layout"],
                 "inventory_panel": values["inventory_panel"],
                 "about_notices": values["about_notices"],
+                "integrity_list": values["integrity_list"],
             },
             "motion": values["motion"],
             "icons": values["icons"],
@@ -2301,7 +2304,9 @@ def _valid_file_list_evidence(
         "header_background",
         "header_texts",
         "header_cell_roles",
-        "selection_header_label",
+        "sort_button_labels",
+        "sort_button_pressed",
+        "aria_sort_count",
         "column_count",
         "row_count",
         "body_child_count",
@@ -2388,9 +2393,9 @@ def _valid_file_list_evidence(
     rows = value["rows"]
     expected_count = len(expected_cases)
     if (
-        value["table_role"] != "table"
-        or value["header_role"] != "row"
-        or value["body_role"] != "rowgroup"
+        value["table_role"] is not None
+        or value["header_role"] is not None
+        or value["body_role"] != "tree"
         or value["gallery_uses_work_area"] is not True
         or value["gallery_fills_work_area"] is not True
         or value["collapse_hides_children"] is not True
@@ -2497,11 +2502,14 @@ def _valid_file_list_evidence(
         or type(value["header_background"]) is not str
         or not value["header_background"]
         or value["header_texts"] != expected_headers
-        or value["header_cell_roles"] != ["columnheader"] * column_count
-        or value["selection_header_label"] != "Selection"
+        or value["header_cell_roles"] != [None] * column_count
+        or value["sort_button_labels"] != [f"{expected_headers[1]}, sorted ascending", None, None]
+        or value["sort_button_pressed"] != ["true", "false", "false"]
+        or value["aria_sort_count"] != 0
         or value["column_count"] != column_count
         or value["row_count"] != expected_count
-        or value["body_child_count"] != expected_count
+        # The tree's two spacers sit around its rows.
+        or value["body_child_count"] != expected_count + 2
         or value["checkbox_count"] != expected_count
         or value["body_ends_at_last_row"] is not True
         or value["body_height_matches_rows"] is not True
@@ -2546,8 +2554,8 @@ def _valid_file_list_evidence(
         secondary_key = row["secondary_key"]
         if (
             type(row["case"]) is not str
-            or row["role"] != "row"
-            or row["cell_roles"] != ["cell"] * column_count
+            or row["role"] != "treeitem"
+            or row["cell_roles"] != [None] * column_count
             or type(row["checkbox_label"]) is not str
             or not row["checkbox_label"]
             or type(row["checkbox_checked"]) is not bool
@@ -2759,9 +2767,10 @@ def _valid_integrity_evidence(value: object) -> bool:
         expected_headers=[
             "",
             "Filename",
-            "Size",
             "Presence",
             "Checksum",
+            "Size",
+            "Modified",
             "Notes",
         ],
     ):

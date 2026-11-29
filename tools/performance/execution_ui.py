@@ -100,7 +100,7 @@ def _adapt_feedback_cases(script: str) -> str:
     await sortWarmup.finish();
     sortWarmup.dispose();
     await until(() => review.dataset.pending === ""
-      && filenameSort.parentElement?.ariaSort === "ascending", "sort warmup settlement");
+      && filenameSort.ariaLabel?.endsWith(", sorted ascending"), "sort warmup settlement");
     const measuredBase = await bridge.openPlanView(rows[0].task_id);
     if (measuredBase.task_id !== rows[0].task_id
         || measuredBase.request_id !== rows[0].request_id
@@ -129,7 +129,7 @@ def _adapt_feedback_cases(script: str) -> str:
     await observation.finish();
     observation.dispose();
     await until(
-      () => review.dataset.pending === "" && sort.parentElement?.ariaSort === "ascending",
+      () => review.dataset.pending === "" && sort.ariaLabel?.endsWith(", sorted ascending"),
       "sort command settlement",
     );
     samples.push(sample(1, feedback.elapsedNs, {

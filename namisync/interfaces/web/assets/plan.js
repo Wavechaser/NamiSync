@@ -1,4 +1,5 @@
-import { renderFileProgress, renderFileRow } from "./file_row.js";
+import { renderFileProgress } from "./file_row.js";
+import { createAvailabilityGlyph } from "./integrity.js";
 import { renderText } from "./render.js";
 import { cellText } from "./review_details.js";
 
@@ -97,7 +98,6 @@ function createCell(ownerDocument, className, column) {
   const cell = ownerDocument.createElement("div");
   cell.className = `nami-file-row__cell ${className}`;
   cell.dataset.fileColumn = column;
-  cell.setAttribute("role", "cell");
   return cell;
 }
 
@@ -142,30 +142,51 @@ function renderIntent(intent, rowView) {
   }
 }
 
-export function renderPlanRow(element, rowView) {
-  if (!(element instanceof HTMLElement)) {
-    throw new TypeError("renderPlanRow target must be an HTMLElement");
+// Fills the data table's tree row frame (its disclosure and label) with Plan's
+// cells. The cells carry no table roles: the row is a treeitem. A recalled
+// item shows the shared availability glyph after its name.
+export function decoratePlanRow(element, rowView) {
+  if (!(element instanceof HTMLElement) || element.children.length !== 2 || !validRowView(rowView)) {
+    throw new TypeError("decoratePlanRow view is invalid");
   }
-  if (!validRowView(rowView)) {
-    throw new TypeError("renderPlanRow view is invalid");
-  }
-
   const ownerDocument = element.ownerDocument;
+  const [disclosure, label] = element.children;
+  element.classList.add("nami-file-row", "nami-plan-row");
+  element.dataset.folder = String(rowView.folder);
+  element.style.setProperty("--nami-file-depth", String(rowView.depth));
+  const selection = createCell(ownerDocument, "nami-file-row__selection", "selection");
+  const checkbox = ownerDocument.createElement("input");
+  checkbox.className = "nami-checkbox";
+  checkbox.type = "checkbox";
+  checkbox.checked = rowView.checked;
+  checkbox.indeterminate = rowView.mixed;
+  checkbox.disabled = rowView.selectionDisabled;
+  checkbox.ariaLabel = rowView.selectionLabel;
+  if (rowView.mixed) checkbox.ariaChecked = "mixed";
+  selection.append(checkbox);
+  const name = createCell(ownerDocument, "nami-file-row__name", "name");
+  disclosure.classList.add("nami-file-row__disclosure");
+  const chevron = ownerDocument.createElement("span");
+  chevron.className = "nami-file-row__chevron";
+  chevron.ariaHidden = "true";
+  disclosure.append(chevron);
+  label.classList.add("nami-file-row__name-text");
+  name.append(disclosure, label);
+  if (rowView.recall === true) name.append(createAvailabilityGlyph(ownerDocument));
   const intent = createCell(ownerDocument, "nami-plan-row__intent", "primary");
   renderIntent(intent, rowView);
   const checksum = createCell(ownerDocument, "nami-plan-row__checksum", "secondary");
   renderText(checksum, rowView.checksumText);
+  const size = createCell(ownerDocument, "nami-file-row__size", "size");
+  renderText(size, rowView.sizeText);
   const modified = createCell(ownerDocument, "nami-plan-row__modified", "secondary");
   renderText(modified, rowView.modifiedText);
   // Only a real time gets a tooltip; the missing-cell marker does not.
   if (rowView.modifiedText !== cellText(null)) modified.title = rowView.modifiedText;
-
-  renderFileRow(element, rowView, {
-    className: "nami-plan-row",
-    cells: [intent, checksum, modified],
-  });
-  renderedRows.set(element, {intent, checksum,
-    notes: element.children[element.children.length - 1], view: {...rowView}});
+  const notes = createCell(ownerDocument, "nami-file-row__notes", "notes");
+  renderText(notes, rowView.notesText);
+  element.replaceChildren(selection, name, intent, checksum, size, modified, notes);
+  renderedRows.set(element, {intent, checksum, notes, view: {...rowView}});
 }
 
 export function updatePlanRowExecution(element, rowView) {

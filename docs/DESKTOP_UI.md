@@ -560,23 +560,26 @@ never infers it from displayed paths, adjacency or retained rows. Render only
 server-returned windows (at most 256 rows plus spacers), with exact row-height
 geometry, full layout-safe accessible labels and stale-owner refusal before payload
 adoption. Dispose controllers before removing roots so listeners/queued work retire.
-Inventory's header row and empty text come from the shared data table
-(`data_table.js`); disposing it releases the header cells and any column drag,
-and a reused page rebuilds the header on its next render. Column widths refit
-through the table controller's one `ResizeObserver`, and the empty text sits
-inside the body between its spacers; the page can replace that text later.
+Plan's and Inventory's rows, header row and empty text come from the shared data
+table (`data_table.js`); disposing it releases the header cells and any column
+drag, and a reused page rebuilds the header on its next render. Column widths
+refit through the table controller's one `ResizeObserver`, and the empty text
+sits inside the body between its spacers; the page can replace that text
+later.
 
 A page that asks the data table for input interruption gets document listeners
 that live from creation to dispose and act only while the table is shown, so a
 hidden peer page is never interrupted. Any pointer, wheel, touch, input,
 context menu or key except the table's own Up/Down travel retires pending
-keyboard travel, then reaches the page; Inventory uses this. A button, an input
-or an element marked `data-row-control` inside a row owns its clicks, which
-neither move nor activate the row. A button or marked element also keeps its
-own Enter and Space; an input keeps Space, which the table consumes only while
-interaction is blocked. Every other key on a control reaches the table as if
-pressed on it, so arrows, Home, End, Escape and the Menu key work there and
-Enter on a row checkbox activates the active row. A right-click on a control
+keyboard travel, then reaches the page; Plan and Inventory use this. A button,
+an input or an element marked `data-row-control` inside a row owns its clicks,
+which neither move nor activate the row. A button or marked element also keeps
+its own Enter and Space; an input keeps Space, which the table consumes only
+while interaction is blocked. Every other key on a control reaches the table
+as if pressed on it, so arrows, Home, End, Escape and the Menu key work there
+and Enter on a row checkbox activates the active row. On Plan, Enter on a row
+with a move pill opens the pill's destination, a keyboard path only; a click
+on the row does not. A right-click on a control
 still makes its row active and opens that row's menu. A page can repaint the
 shown window with newer cell data, the same offset, total and rows, without
 cancelling a pending read or moving the active row; any other window comes
@@ -604,10 +607,9 @@ return can retry the same offset. No implicit minimum page width.
 
 Headers Name/Size/Modified cycle ascending, descending, canonical; switching header
 starts ascending. Buttons fill padded header cells with active chevron right.
-On Inventory each sort button states its column and direction in its own
-accessible name and pressed state ("Size, sorted descending"), and the header
-has no table roles or `aria-sort`; Plan's header keeps `aria-sort` on its
-column headers until it moves onto the data table.
+On Plan and Inventory each sort button states its column and direction in its
+own accessible name and pressed state ("Size, sorted descending"), and the
+header has no table roles or `aria-sort`.
 Raw numeric size/mtime keys and complete siblings are server-owned; ties/unavailable
 handling, revisions and index/anchor rebuilding stay in PRESENTATION. Sorting never
 changes hierarchy, IDs, selection, collapse, execution scope/order or durable settings.

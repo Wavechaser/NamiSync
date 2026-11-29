@@ -273,7 +273,7 @@ const uFeedback = (() => {
   function sortSuccessor(row, review, sort, frame) {
     return frame.pending === "" && currentReview(row, review) !== null
       && sort?.isConnected === true && sort.parentElement?.isConnected === true
-      && review.contains(sort) && sort.parentElement.ariaSort === "ascending";
+      && review.contains(sort) && sort.ariaLabel?.endsWith(", sorted ascending") === true;
   }
 
   async function timedFeedback(
