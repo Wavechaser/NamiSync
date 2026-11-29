@@ -1,5 +1,10 @@
 # Latest session — M2-A10, M2-A6a and M2-A6b delivered, paused for GUI review, 2026-11-29
 
+> The latest session's current state (changes, verification, context, next
+> steps), work in flight and what was not verified. Each session replaces
+> everything below this note and keeps this note as is; the layout is in
+> [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
+
 ## Changes
 
 Rows are in [M2_PLAN](M2_PLAN.md); each closed row lists its commits, the

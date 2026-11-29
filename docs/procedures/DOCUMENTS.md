@@ -59,9 +59,11 @@ into every consumer document.
   consequence nor changes an acceptance gate.
 - [CHANGELOG.md](../../CHANGELOG.md) owns dated task outcomes, including dated
   adoption or revision of DEFENSE policy.
-- [HANDOFF.md](../HANDOFF.md) covers only the latest session: changes, verification
-  and immediate operational context. Replace it rather than accumulating a
-  project reference or transcript; retain necessary resumption/evidence pointers.
+- [HANDOFF.md](../HANDOFF.md) covers only the latest session: current state,
+  work in flight and what was not verified. Replace it rather than accumulating
+  a project reference or transcript; retain necessary resumption/evidence
+  pointers. [CLOSEOUT](CLOSEOUT.md#handoff) owns its layout and its fixed
+  header.
 
 ## Changelogs
 

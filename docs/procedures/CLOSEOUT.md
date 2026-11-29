@@ -34,9 +34,40 @@ unchanged reviews or gates without a dependency reason.
 - Move work deferred in the session or checkpoint into the row that will own it,
   under [SCOPE](SCOPE.md#deferred-work), instead of leaving it in the source row.
 - At session/stop boundaries, clean or promote the session's `build/` output
-  under [evidence retention](#evidence-retention), then replace HANDOFF with
-  latest-session changes, verification and immediate operational context. Keep
-  command chronology in evidence.
+  under [evidence retention](#evidence-retention), then replace HANDOFF under
+  [Handoff](#handoff). Keep command chronology in evidence.
+
+## Handoff
+
+[HANDOFF](../HANDOFF.md) is how the next session resumes. Write it for a
+reader who has none of this session's conversation. At each session or stop
+boundary, replace everything after its header; keep it to about 100 lines.
+
+- **Title and header.** The title names the session and its date, and the
+  commit the handoff was written against: the last commit before the handoff
+  commit, so a reader can run `git log <hash>..` to see what came after. The
+  short header under the title says what the file holds. Keep it verbatim;
+  change it only together with this section.
+- **Current state.** Lead with what the next session needs first:
+  - what was done or changed, one line per outcome with its commits;
+  - what was verified, with the gate and its result (counts, parity lines,
+    headed runs);
+  - session context the next session should know at once but other documents
+    do not hold well: scattered findings, a half-made decision, a trap found
+    in passing;
+  - next steps, the immediate one first, including any user instruction still
+    pending. Paraphrase it; quote the user only where the exact wording
+    decides something and no register already records it.
+- **In flight.** Uncommitted paths, open worktrees and branches, running or
+  interrupted agents and pending reviews, each with where it stands. Write
+  "None" when nothing is in flight.
+- **Not verified.** What was not run, what is inferred rather than observed,
+  and known gaps.
+
+Point rather than paste. Name a commit, `file:line` or a document section
+instead of copying it, and leave decisions, scope and behavior to their owners
+under [DOCUMENTS](DOCUMENTS.md#subject-ownership). A handoff that restates a
+register or keeps a transcript is too long.
 
 ## Evidence retention
 
