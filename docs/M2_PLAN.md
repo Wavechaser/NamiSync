@@ -355,8 +355,39 @@ Checkpoints:
     window offsets wait for the user's GUI review; the remaining focus
     residuals and the Space-toggle gap are [Unowned](#unowned); treegrid
     roles stay [Unowned](#unowned).
-- **M2-A11 Review messages from their facts** (accepted 2026-11-29, user
-  decision; expanded when it starts). The review pages stop storing text the
+- **M2-A11 Post-A6 corrections and review messages from their facts** (open,
+  expanded by user decision 2026-11-30 against `9042449b`). Four delivery
+  outcomes precede an integrated review and a stop before A7:
+  1. Preserve the primary execution review journey failure through window
+     cleanup, while exposing a cleanup-only failure. Exercise both failures.
+  2. Restore the intended keyboard and Tab target under fractional viewport
+     geometry and manual wheel travel on both reviews. Preserve passive reveal,
+     highlighted ranges and revision fences; an off-range Plan checkbox
+     changes membership only. Check focused controls disabled by repaint.
+  3. Consolidate lifecycle projection across the rail and both pages. Withdraw
+     per-session controls on lost observation until validated recovery; check
+     the sole-task and mixed rail without changing dispatcher bulk semantics.
+     Cover terminal-before-record animation, empty copied scope, and directions
+     to Refresh, Verify selected, Details and Resume all, alongside the three
+     original message changes below.
+  4. Disarm Cancel when its page or subject is left. Preserve the originating
+     search draft through a function switch and an Integrity start revision
+     change. Prove the requested query reaches the intended review.
+
+  Owners are the execution headed driver, the shared table/controller and
+  Plan selection caller, the desktop task/control projection and bridge
+  admission, and the work panel, review pages, status and toolbar. Their
+  frontend probes, parity fixtures, headed journeys and desktop/presentation
+  contracts are direct consumers. Review each independently revertible change.
+  Close on the ordinary suite, import contracts, parity probe, background
+  headed gate and fresh integrated review using trusted keyboard input, a
+  gated Verify and delayed records/receipts. Challenge the assumptions that
+  viewport geometry preserves the intended row, a mounted page is visible,
+  and an observed snapshot still grants controls after observation fails.
+  Existing scope and recurrence stops apply. Settings-return position,
+  contrast/theme decisions, treegrid, new keyboard bindings and A7 stay out.
+
+  The review pages stop storing text the
   structured state already holds. Today one `review.message` slot in
   `app.js` has many owners, and each fix of a false message added another
   string recogniser (`isControlReply`, `rewordControlReply`, the
