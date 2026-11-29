@@ -83,6 +83,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## DEVELOPMENT TOOLS
 
+### Headed execution review
+
+<a id="bug-0329"></a>
+
+- MINOR - FIXED (2026-11-30). Journey failure masking. A window that had
+  already closed could raise WinError 1400 while the execution review driver
+  cleaned up, hiding the failed journey check. A reported child failure could
+  also be lost during the driver's normal close before it reported the receipt.
+  The driver retains the original failure through window and process cleanup
+  and still fails on a cleanup-only error. Fault cases check both failure
+  orders and that process termination is attempted.
+
 ### Executor settlement authority
 
 <a id="bug-0001"></a>
@@ -1303,6 +1315,26 @@ entries to fit a batch; use explicit record offsets/limits.
   installed keyboard witnesses distinguish retained detail A from refreshed B.
 
 ### Review viewport loading
+
+<a id="bug-0330"></a>
+
+- MODERATE - FIXED (2026-11-30). Review navigation target mismatch. At
+  175% display scale, Down highlighted file 014 but Tab and Space changed the
+  checkbox on file 013. Fully visible bounds discarded the revealed row
+  after device-pixel rounding. Separately, after wheel travel moved the active
+  row to 30, Down traveled from the older server highlight on row 3. The
+  shared viewport admits rounded reveal edges, and both review pages use
+  the active row as the next manual travel origin. Passive reveals retain
+  their prior keyboard identity across a view change.
+
+<a id="bug-0331"></a>
+
+- MODERATE - FIXED (2026-11-30). Checkbox highlight coupling. Clicking a
+  checkbox outside the highlighted Plan range cleared that range before
+  changing the clicked operation's membership. The Plan selection caller
+  submitted a separate clear-highlight mutation. It now submits only the
+  requested selection with its original revision fences. In-range clicks
+  still apply to the range. Inventory already preserved the highlight.
 
 <a id="bug-0097"></a>
 

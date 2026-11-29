@@ -205,7 +205,9 @@ authoritative focus index, clamped at zero, within the unchanged 256-row limit.
 This provides leading coverage when browser focus reveals preceding rows;
 in-window and pointer highlight reads retain the displayed window offset.
 Window rows carry highlight flags; scrolling, sorting and collapse preserve them,
-while search/filter changes clear them. Pointer highlighting does not request a
+while search/filter changes clear them. After manual scrolling, the next Up or
+Down travels from the visible active row. The captured highlight revision still
+fences a range extension. Pointer highlighting does not request a
 keyboard focus ring; `:focus-visible` remains the keyboard-only ring. Checkboxes
 change membership without changing highlighting, and a checkbox inside
 a highlighted range applies to that range. Highlight-driven selection also

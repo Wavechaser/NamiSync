@@ -1329,6 +1329,23 @@ assert.equal(review.keyboardRevealWindow, null, "keyboard reveal is consumed by 
   assert.ok(replacementRow !== replacedRow && !planRows.contains(replacedRow), "the new window replaces the row");
   assertSameNode(document.activeElement, replacementRow.children[0].children[0],
     "a focused row checkbox regains focus after its row is replaced");
+  const beforeDisable = viewport.scrollTop;
+  review.pending = "selection";
+  panel.render(task);
+  assert.equal(replacementRow.children[0].children[0].disabled, true);
+  assertSameNode(document.activeElement, planRows, "disabling an attached focused checkbox returns focus to its tree");
+  assert.equal(viewport.scrollTop, beforeDisable, "disabled-control focus restoration preserves the viewport");
+  review.pending = null;
+  panel.render(task);
+  assertSameNode(document.activeElement, planRows, "reenabling a row does not reclaim checkbox focus");
+  const focusedSort = findByDataset(panel.element, "sortColumn", "filename");
+  focusedSort.focus({preventScroll: true});
+  review.pending = "view";
+  panel.render(task);
+  assert.equal(focusedSort.disabled, true);
+  assertSameNode(document.activeElement, planRows, "disabling the focused sort returns focus to its tree");
+  review.pending = null;
+  panel.render(task);
 }
 document.focusScrollRoot = null;
 review.summary.highlight_focus_node_id = savedFocusNode;
@@ -2274,6 +2291,35 @@ function overlapAllocations(windowSize) {
 const overlapCounts = [8, 64, 256].map(overlapAllocations);
 assert.deepEqual(overlapCounts, [overlapCounts[0], overlapCounts[0], overlapCounts[0]],
   "one entering row and one changed execution row allocate independently of retained window width");
+{
+  const rows = Array.from({length:72}, (_, index) => ({...liveRow, node_id:`move-passive-${index}`,
+    operation_id:(index + 1).toString(16).padStart(32, "0"), visible_index:index}));
+  const review = {...liveReview, summary:{...liveReview.summary, highlight_focus_node_id:rows[10].node_id},
+    window:{...liveReview.window, rows:rows.slice(0,32), total:72, offset:0}};
+  const task = {...liveTask, review, progressPresentation:null, executionPresentation:null};
+  const panel = createPlanReviewPanel(callbacks);
+  panel.render(task);
+  const viewport = findByClass(panel.element, "nami-plan-review__list");
+  const body = findByClass(panel.element, "nami-plan-review__rows");
+  viewport.clientHeight = 9 * ROW_HEIGHT;
+  findByDataset(panel.element, "nodeId", rows[16].node_id).dispatch("click");
+  const active = body.getAttribute("aria-activedescendant");
+  body.focus({preventScroll:true});
+  review.summary = {...review.summary, view_revision:review.summary.view_revision + 1};
+  review.window = {...review.window, view_revision:review.summary.view_revision, rows:rows.slice(40), offset:40};
+  review.moveScrollOffset = 40;
+  panel.render(task);
+  document.defaultView.flushAnimationFrame();
+  assert.equal(body.getAttribute("aria-activedescendant"), null,
+    "a move that expands the view detaches the old off-window active row without choosing another");
+  assert.equal(viewport.scrollTop, 40 * ROW_HEIGHT);
+  assertSameNode(document.activeElement, body, "the passive move does not transfer keyboard focus");
+  review.window = {...review.window, rows:rows.slice(0,32), offset:0};
+  panel.render(task);
+  assert.equal(body.getAttribute("aria-activedescendant"), active,
+    "the old active identity returns independently of the server highlight");
+  panel.dispose();
+}
 for (const retainedIndex of [null, 0]) {
   const rows = Array.from({length:32}, (_, index) => ({...liveRow, node_id:`clamp-${index}`,
     operation_id:(index + 1).toString(16).padStart(32, "0"), visible_index:index}));
@@ -2900,6 +2946,7 @@ let scrollReply = null;
 let highlightReply = null;
 const scrollReads = [];
 const inputHighlights = [];
+const inputSelections = [];
 let acceptSetup, acceptStart, loadingStarts = 0;
 globalThis.planScrollHarness = {
   prepareSetup: () => new Promise((resolve) => { acceptSetup = resolve; }),
@@ -2912,6 +2959,10 @@ globalThis.planScrollHarness = {
   mutatePlanHighlight: (...args) => {
     inputHighlights.push(args);
     return highlightReply.promise;
+  },
+  mutatePlanSelection: (...args) => {
+    inputSelections.push(args);
+    return Promise.resolve(scrollTask.review.summary);
   },
 };
 let scrollAppSource = await readFile(join(dirname(process.argv[2]), "app.js"), "utf8");
@@ -2939,7 +2990,7 @@ for (const [key, value] of Object.entries({
   "./execution_confirmation.js": moduleUrl("export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });"),
   "./rail.js": moduleUrl("export const createTaskRail = () => ({ element: document.createElement('nav'), render() {} });"),
 })) scrollAppSource = scrollAppSource.replace(key, value);
-scrollAppSource += "\nexport { adoptTask, selectTask, panel, startCurrentPlan };";
+scrollAppSource += "\nexport { adoptTask, selectTask, panel, startCurrentPlan, changePlanSelection };";
 const scrollApp = await import(moduleUrl(scrollAppSource));
 // Hold the real start path at setup admission, then at the original start
 // receipt. The packaged router and renderer must show the same blank shell.
@@ -2991,6 +3042,24 @@ scrollApp.selectTask(scrollTask.taskId);
 await settleScroll();
 assert.ok(scrollTask.review, "the real app must open the Plan review before input");
 const scrollReview = scrollTask.review;
+{
+  const oldSummary = scrollReview.summary;
+  const rangeSummary = {...oldSummary, highlight_revision: 7,
+    highlight_anchor_node_id: scrollReview.window.rows[1].node_id,
+    highlight_focus_node_id: scrollReview.window.rows[3].node_id};
+  scrollReview.summary = rangeSummary;
+  const offRange = scrollReview.window.rows[10];
+  const highlightsBefore = inputHighlights.length;
+  await scrollApp.changePlanSelection(scrollReview, offRange, false);
+  assert.equal(inputHighlights.length, highlightsBefore, "an off-range checkbox does not clear or otherwise mutate highlighting");
+  assert.deepEqual(inputSelections.at(-1).slice(0, 5),
+    [scrollTask.taskId, rangeSummary.view_revision, rangeSummary.selection_revision, offRange.node_id, false],
+    "the checkbox sends only its membership change with the displayed selection revision");
+  assert.equal(scrollReview.summary.highlight_revision, 7);
+  assert.equal(scrollReview.summary.highlight_anchor_node_id, rangeSummary.highlight_anchor_node_id);
+  assert.equal(scrollReview.summary.highlight_focus_node_id, rangeSummary.highlight_focus_node_id);
+  scrollReview.summary = oldSummary;
+}
 const scrollPane = findByClass(scrollApp.panel.element, "nami-plan-review");
 const scrollViewport = findByClass(scrollPane, "nami-plan-review__list");
 scrollViewport.clientHeight = (16 * ROW_HEIGHT) + ROW_HEIGHT;
@@ -3031,6 +3100,8 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   keyRow.dispatch("keydown", {key: "ArrowDown"});
   await settleScroll();
   assert.equal(inputHighlights.length, highlightBefore + 1);
+  assert.deepEqual(inputHighlights.at(-1).slice(3, 5), ["replace", response.rows[49].node_id],
+    `${name} makes the next Down start from visible row 192 rather than the old server highlight`);
   for (let index = 0; index < 10; index += 1) keyRow.dispatch("keydown", {key: "ArrowDown"});
   const focusBefore = document.activeElement;
   inputScroll(name, 192);

@@ -19,8 +19,10 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   const height = () => measuredHeight = Math.max(0, viewport.clientHeight - topInset);
   function bounds(full = false) {
     const top = Math.max(0, viewport.scrollTop);
+    // Scroll offsets are rounded to device pixels, including after revealRow.
+    const rounding = 0.5 / (view.devicePixelRatio || 1) + 1e-6;
     return full
-      ? [Math.ceil(top / rowHeight), Math.floor((top + height()) / rowHeight) - 1]
+      ? [Math.ceil((top - rounding) / rowHeight), Math.floor((top + height() + rounding) / rowHeight) - 1]
       : [Math.min(Math.floor(top / rowHeight), total - 1),
         Math.min(Math.max(Math.ceil((top + height()) / rowHeight) - 1,
           Math.floor(top / rowHeight)), total - 1)];

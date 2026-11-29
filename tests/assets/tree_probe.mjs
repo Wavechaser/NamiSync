@@ -2081,6 +2081,40 @@ rovingRoot.dispatch("scroll");
 assert.equal(rovingOverrides.length, 1, "a wheel scroll after focus is still the user's");
 rovingTree.dispose();
 
+// Chromium rounds scroll offsets to device pixels. A keyboard reveal whose
+// bottom edge is less than half a device pixel clipped still owns the next Tab.
+const fractionalDocument = new TestDocument();
+fractionalDocument.defaultView.devicePixelRatio = 1.75;
+const fractionalRoot = fractionalDocument.createElement("div");
+fractionalRoot.clientHeight = 337;
+let fractionalTop = 0;
+Object.defineProperty(fractionalRoot, "scrollTop", {
+  get: () => fractionalTop,
+  set: value => { fractionalTop = Math.round(value * 1.75) / 1.75; },
+});
+const fractionalHighlights = [];
+const fractionalTree = createTree(fractionalRoot, {
+  decorateRow: element => element.append(fractionalDocument.createElement("input")),
+  highlight: (...args) => fractionalHighlights.push(args),
+}, 24);
+fractionalTree.commitWindow(fractionalTree.beginWindowRequest(), fixtureWindow(0, 40));
+const fractionalWindow = fixtureWindow(0, 40);
+const fractionalTarget = fractionalWindow.rows[14];
+fractionalTree.commitWindow(fractionalTree.beginWindowRequest(), fractionalWindow, fractionalTarget.node_id);
+fractionalRoot.dispatch("scroll");
+fractionalDocument.defaultView.flushAnimationFrame();
+assert.equal(fractionalRoot.getAttribute("aria-activedescendant"), treeItems(fractionalRoot)[14].id,
+  "device-pixel rounding cannot hand Tab to the preceding row");
+assert.equal(treeItems(fractionalRoot)[14].children.at(-1).tabIndex, 0);
+fractionalRoot.dispatch("wheel");
+fractionalRoot.scrollTop = 24 * 20;
+fractionalRoot.dispatch("scroll");
+fractionalDocument.defaultView.flushAnimationFrame();
+dispatchKey(fractionalRoot, "ArrowDown");
+assert.deepEqual(fractionalHighlights.at(-1), ["move_down", fractionalWindow.rows[20].node_id],
+  "travel after a wheel starts at the viewport's active row");
+fractionalTree.dispose();
+
 // While interaction is blocked an in-row button still owns its Enter and
 // Space: the table neither consumes nor stops them, but it consumes table keys.
 const blockedControlDocument = new TestDocument();

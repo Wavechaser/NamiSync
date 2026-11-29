@@ -2265,6 +2265,18 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
     "only the active row's checkbox is a Tab stop");
   assert.equal(stops.filter(([active]) => active).length, 1);
 }
+{
+  const sort = walk(alignedPane.element).find(element => element.dataset.sortColumn === "filename");
+  sort.focus({preventScroll:true});
+  const top = alignedViewport.scrollTop;
+  alignedReview.pending = "view";
+  alignedPane.render(alignedTask);
+  assert.equal(sort.disabled, true);
+  assertSameNode(document.activeElement, alignedTree, "disabling Inventory's focused sort returns focus to its tree");
+  assert.equal(alignedViewport.scrollTop, top, "sort focus restoration keeps the Inventory viewport");
+  alignedReview.pending = null;
+  alignedPane.render(alignedTask);
+}
 alignedViewport.scrollTop = 280 * 24;
 alignedViewport.dispatch("scroll");
 alignedReview.window = {...fixture.tail, rows:fixture.tail.rows.map(row => ({...row, highlighted:true}))};

@@ -3467,7 +3467,11 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
     && review.actionRevision === action;
   const current = () => owned() && review.highlightGeneration === generation;
   const captured = review.summary;
-  const focus = captured.highlight_focus_visible_index;
+  // Manual viewport travel moves the table's active row independently of the
+  // server highlight. The next arrow supplies that row as its origin.
+  const origin = moving && nodeId !== null
+    ? review.window.rows.find((row) => row.node_id === nodeId)?.visible_index : null;
+  const focus = origin ?? captured.highlight_focus_visible_index;
   const down = gesture.startsWith("move_down");
   const intent = { current, extending, version: 0,
     target: Math.max(0, Math.min(review.window.total - 1,
@@ -3489,7 +3493,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
         const latest = () => current() && (!moving || intent.version === version);
         let command = gesture;
         let endpoint = nodeId;
-        if (moving && (!first || boundary)) {
+        if (moving && (!first || boundary || origin !== null && origin !== undefined)) {
           let row = review.window.rows.find((value) => value.visible_index === target);
           if (row === undefined) {
             const lookup = await readWindow(review, latest,
@@ -3615,11 +3619,6 @@ async function changePlanSelection(review, row, selected, highlightedScope = fal
     || review.summary.selection_state !== "reviewing"
     || task.executionAttempt !== null
   ) return;
-  if (!highlightedScope && row !== null
-      && review.summary.highlight_anchor_node_id !== null) {
-    await queuePlanHighlight(review, "clear", null).catch(() => {});
-    if (currentReviewTask(review) !== task) return;
-  }
   const action = ++review.actionRevision;
   const anchorNodeId = review.window.rows[0]?.node_id ?? null;
   review.pending = "selection";

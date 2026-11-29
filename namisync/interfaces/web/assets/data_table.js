@@ -14,7 +14,7 @@ let nextTreeId = 1;
 // button states its column and direction in its own name and pressed state;
 // the server owns the sort, so onSort receives only the requested patch.
 // render's labels ({name: label}) renames columns, such as one page's two views.
-export function createTableHeader(header, grid, columns, onSort) {
+export function createTableHeader(header, grid, columns, onSort, disabledFocus = () => {}) {
   const document = header.ownerDocument;
   header.classList.add("nami-file-list__header", "nami-table__header");
   const sorts = [];
@@ -91,6 +91,7 @@ export function createTableHeader(header, grid, columns, onSort) {
 
   // An omitted sort keeps the rendered one, so disabling never clears it.
   function render({sortColumn = sorted.column, sortDirection = sorted.direction, disabled, labels = {}}) {
+    const losesFocus = disabled && sorts.some(({button}) => button === document.activeElement);
     relabel(labels);
     sorted = {column: sortColumn, direction: sortDirection};
     for (const {button, up, down, column, label} of sorts) {
@@ -101,6 +102,7 @@ export function createTableHeader(header, grid, columns, onSort) {
       button.ariaLabel = direction === null ? null : `${label}, sorted ${direction}`;
       button.disabled = disabled;
     }
+    if (losesFocus) disabledFocus();
   }
   function refresh() {
     sizing.freeze();
@@ -170,13 +172,17 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   let activeVisibleIndex = callbacks.initialActive?.visibleIndex ?? null;
   let initializedActive = activeNodeId !== null;
   let passiveReveal = initializedActive;
+  let manualNavigation = false;
   let keyboardGesture = "replace";
   let disposed = false;
 
   const table = createTableController(viewport, rowHeight, topInset, {
     requestIndex, requestCancelled, resized, viewportChanged: reconcileVisibleActive,
     manualScroll: (first, last) => {
-      if (callbacks.interactionAllowed?.() !== false) passiveReveal = false;
+      if (callbacks.interactionAllowed?.() !== false) {
+        passiveReveal = false;
+        manualNavigation = true;
+      }
       callbacks.manualScroll?.(first, last);
     },
   });
@@ -335,6 +341,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
         if ((passiveReveal || anchorMatches) && !disappeared && total > 0) detachActive();
         else clearActive(passiveReveal || requestKind === "scroll" || disappeared);
       } else {
+        if (preferredNodeId !== null || requestKind === "keyboard") manualNavigation = false;
         if (requestKind === "keyboard" || preferredNodeId !== null) passiveReveal = false;
         setActive(target, reveal && requestKind !== "scroll");
         if (requestKind === "keyboard" && callbacks.highlight !== undefined) highlight(keyboardGesture, target.row.node_id);
@@ -445,6 +452,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
 
   function acceptRenderedIntent(entry, reveal = true) {
     passiveReveal = false;
+    manualNavigation = false;
     table.invalidateInternalRequest();
     setActive(entry, reveal);
   }
@@ -501,7 +509,8 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
         return;
       }
       if (gesture !== "clear") passiveReveal = false;
-      highlight(gesture, null);
+      if (manualNavigation && gesture.startsWith("move_")) reconcileVisibleActive();
+      highlight(gesture, manualNavigation && gesture.startsWith("move_") ? activeNodeId : null);
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey

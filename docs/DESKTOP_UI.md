@@ -440,9 +440,8 @@ module, the neutral `render.js`, `icons.js` and `task_status.js`, and the
 shared data table (`data_table.js`). In page source it forbids roles, keydown
 listeners, `ResizeObserver` and classes owned by the shared parts, including
 the row and filter menus; it catches every access path, `\u`/`\x` escapes and
-same-quote string concatenation, not deliberate obfuscation. Its finite
-table/row exemptions belong to M2-A6b, and the check fails when an exempt site
-disappears. The review parity probe
+same-quote string concatenation, not deliberate obfuscation. The row-substrate
+check has no page-specific exemptions. The review parity probe
 (`tests/assets/review_parity_probe.mjs` with `review_parity_allowed.json`)
 renders both pages in paired states and compares each shared part's role,
 label, classes, text, hidden and disabled state and child order; every
@@ -599,6 +598,11 @@ state/disclosure exists only for a retained immediate child. Disclosures focus a
 request one expand/collapse without activation; labels activate. Covered scroll
 moves presentation focus to a visible row or clears ARIA until coverage, never
 domain activation. Keyboard/external targets reveal the whole row below the header.
+The next Up or Down after a manual scroll starts at the visible active row.
+At fractional display scales, rounding a reveal to a device pixel leaves that
+row active and its controls reachable by Tab.
+If repaint disables a focused Plan row control or either review's focused
+sort button, focus returns to the list without scrolling.
 
 Scroll/resizes coalesce; compatible overlapping replies may adopt while preserving
 scrollTop, then reconcile remaining coverage. Keyboard/external requests retain

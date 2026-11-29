@@ -218,7 +218,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (header !== null) return;
     header = createTableHeader(columnHeader, grid, headerColumns, (patch) => {
       if (current !== null && !blocked()) callbacks.onViewChange(current, patch);
-    });
+    }, () => rows.focus({preventScroll: true}));
   }
   refresh.addEventListener("click", () => {
     if (task !== null && current !== null && !blocked()) callbacks.onRefresh(current, null, refresh);

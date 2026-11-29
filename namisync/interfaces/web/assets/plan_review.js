@@ -387,7 +387,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
   function ensureHeader() {
     if (header !== null) return;
-    header = createTableHeader(columnHeader, grid, headerColumns, viewChange);
+    header = createTableHeader(columnHeader, grid, headerColumns, viewChange,
+      () => body.focus({preventScroll: true}));
   }
 
   function setRowHighlight(rowElement, row, review) {
@@ -763,7 +764,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   function restoreControlFocus(focused) {
-    if (focused === null || body.contains(focused.element)) return;
+    if (focused === null || (body.contains(focused.element) && !focused.element.disabled
+        && !focused.element.hidden)) return;
     const rowElement = [...body.children].find((child) => child.dataset?.nodeId === focused.nodeId);
     const control = rowElement === undefined ? null : rowControls.get(rowElement)?.[focused.kind] ?? null;
     if (control !== null && !control.disabled && !control.hidden) control.focus({ preventScroll: true });
@@ -806,7 +808,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         // reveal, is passive: the active row stays the user's.
         if (previous === null) list.scrollTop = window.offset * ROW_HEIGHT;
         const generation = tree.beginWindowRequest();
-        if (previous?.view_revision === window.view_revision) tree.commitPassiveWindow(generation, window);
+        if (previous?.view_revision === window.view_revision || Number.isSafeInteger(review.moveScrollOffset)) {
+          tree.commitPassiveWindow(generation, window);
+        }
         else tree.commitWindow(generation, window, null, false);
         if (previous === null) list.scrollTop = window.offset * ROW_HEIGHT;
       }
