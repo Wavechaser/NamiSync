@@ -1252,12 +1252,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const checkOutcome = review.recovery?.canCheck || controlAttempt?.recovery?.canCheck;
     // One app.js handler (retryReviewOutcome) serves both controls, so Plan
     // offers one, named by what that handler does first: a checkable control
-    // outcome, then a reload, then the review's own outcome.
+    // outcome, then a reload, then the review's own outcome, then an
+    // independent Cancel's.
     const controlCheckFirst = controlAttempt?.recovery?.canCheck === true
       && (!controlAttempt.independent || review.recovery?.state === "fixed-unknown");
     const reloadOutcome = !controlCheckFirst && review.refreshAvailable === true;
     // The status line names only that step: under Reload, a checkable outcome's
-    // Check guidance waits, and the message that directs to Reload shows.
+    // Check guidance waits, and the message that directs to Reload shows, also
+    // beside a fixed outcome's warning.
     const checkWaits = (recovery) => reloadOutcome && recovery?.canCheck === true;
     const primaryRecovery = review.pending === "execute" || task.executionAttempt?.state === "uncertain"
       ? task.executionAttempt?.recovery
@@ -1268,6 +1270,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const controlMessages = [
       primaryRecovery === review.recovery && checkWaits(review.recovery) ? review.message
         : primaryRecovery?.message ?? review.message,
+      reloadOutcome ? review.message : null,
       checkWaits(independentCancel?.recovery) ? independentCancel.message
         : independentCancel?.recovery?.message ?? independentCancel?.message].map(message =>
       !linkedVerify || typeof message !== "string" || !isControlReply(message) ? message

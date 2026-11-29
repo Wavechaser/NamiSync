@@ -835,7 +835,10 @@ held session offers Resume and reads paused before it started; a held scan, whic
 has no page Resume, points to Resume all. In the brief window before an accepted
 Stop settles, the page may still offer Resume; the dispatcher refuses it.
 Accepted Integrity control replies are worded for their session (Verification
-paused. Resume available.), not execution.
+paused. Resume available.), not execution. A lifecycle change or the session
+record releases an Integrity control, even one whose lost outcome could still
+be checked, and its request, reply or recovery message leaves with it; a later
+reply is ignored.
 
 Cancel is neutral Regular Stop. For every session kind that supports pause
 (execution, Baseline, Verify, Rebaseline), the first click arms accented Filled
@@ -920,12 +923,14 @@ that control's own request message (Pause requested…); other messages, such as
 a lost view response, stay. Plan's one retry handler serves both controls, so
 Plan offers one, named by what that handler does first: it checks a lost control
 outcome (an independent Cancel's once the review's own outcome is fixed), then
-reloads a view awaiting reload, and only then checks the review's own outcome.
-The status line names only that visible step: while Reload view comes first, a
-checkable outcome's Check guidance waits until the reload completes. The status
-line is a polite live region; a view change reads "Updating view…". With no
-search or filter match the table reads "No items match this view."; the page
-supplies its empty text otherwise (Plan is empty).
+reloads a view awaiting reload, then checks the review's own outcome, and
+otherwise an independent Cancel's. The status line names only that visible
+step: while Reload view comes first, a checkable outcome's Check guidance waits
+until the reload completes, and a fixed outcome's warning shows beside the
+message that directs to Reload view. The status line is a polite live region; a
+view change reads "Updating view…". With no search or filter match the table
+reads "No items match this view."; the page supplies its empty text otherwise
+(Plan is empty).
 
 Before execution show selection/required space/planning issues; during work show
 phase/items/percent/rate/ETA; terminal facts replace stale Plan claims. Unknowns
@@ -1085,8 +1090,9 @@ notices belong only to that scan. Selecting/changing view cannot revive older re
 Explicit delayed/stale/failed read offers Reload view, reading current
 publication without new scan; ordinary loading/progress/info does not. Authoritative
 replacement clears recovery. Refused Refresh with retained old publication/no
-current detail directs reconnect/check location then Refresh. Recovery buttons live
-in top action row, preserve exact command semantics and do not move DOM focus.
+current detail directs reconnect/check location then Refresh inventory. Recovery
+buttons live in top action row, preserve exact command semantics and do not move
+DOM focus.
 
 ### Integrity operation semantics
 

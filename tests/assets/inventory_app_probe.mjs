@@ -774,6 +774,8 @@ await refusedOpen;
 assert.equal(task.inventoryReview, retainedBeforeRefusal);
 assert.match(task.inventoryError, /[Cc]heck.*location.*[Rr]econnect.*Refresh/);
 assert.doesNotMatch(task.inventoryError, /Reload/);
+assert.match(task.inventoryError, /select Refresh inventory\.$/,
+  "the direction names the retained review's Refresh inventory control");
 assert.equal(task.inventoryReloadAvailable, false, "refused scan requires Refresh instead");
 assert.equal(task.inventoryAction.message, null, "refused scan retains no pending-result promise");
 delayedOpen = defer();
@@ -1115,6 +1117,7 @@ const activeSnapshot = {session_id:d1Task.sessionId, session_state:"active", pha
 app.acceptTaskUpdate(d1Task, d1Task.sessionId, {update_type:"state"}, activeSnapshot);
 assert.equal(d1Task.inventoryAction, null,
   "the authoritative pausing snapshot releases accepted receipt custody");
+assert.equal(d1Review.message, null, "the live lifecycle retires the released reply with its receipt");
 const retiredControlMessage = ordinaryControlAttempt.message;
 const retiredControlRenders = renders.length;
 heldIntegrityControl.recovery.message = "retired-control-sentinel";
@@ -1138,6 +1141,25 @@ delayedWindow = null;
 await tick();
 assert.equal(calls.filter(([name]) => name === "window").length, overlayReads + 2,
   "the coalesced reader performs only the latest pending overlay read");
+// A lifecycle change also releases a lost, checkable control outcome, and its
+// messages leave with it, so none names the Check outcome the release hid.
+const lostControlReview = d1Task.inventoryReview;
+delayedIntegrityControl = defer();
+const lostControl = delayedIntegrityControl;
+const lostResume = app.controlInventoryIntegrity(lostControlReview, "resume");
+assert.equal(d1Task.inventoryAction.recovery.canCheck, true);
+assert.equal(lostControlReview.message, reviewStatus.controlRequest("resume"));
+app.acceptTaskUpdate(d1Task, d1Task.sessionId, {update_type:"state"},
+  {...activeSnapshot, lifecycle_state:"running", presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
+await tick();
+assert.equal(d1Task.executionControlState, "running");
+assert.equal(d1Task.inventoryAction, null, "the live lifecycle releases a lost control outcome");
+assert.equal(lostControlReview.message, null, "the released control's request message leaves with it");
+lostControl.resolve(lostControl.result);
+await lostResume;
+delayedIntegrityControl = null;
+assert.equal(d1Task.inventoryAction, null, "a late reply cannot reclaim the released control");
+assert.equal(lostControlReview.message, null, "a late reply cannot revive its message");
 
 d1Task.sessionState = "completed";
 d1Task.sessionReleased = true;
@@ -1236,8 +1258,21 @@ assert.equal(drains.at(-1)[1], copiedTask.sessionId,
   "ordinary copied session is adopted after returning to Plan");
 app.switchTaskPane(copiedTask, "verify");
 const controlsBase = calls.filter(([name]) => name === "integrity-control").length;
-await app.controlInventoryIntegrity(copiedTask.inventoryReview, "pause");
+delayedIntegrityControl = defer();
+const recordControl = delayedIntegrityControl;
+const recordPause = app.controlInventoryIntegrity(copiedTask.inventoryReview, "pause");
 assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBase + 1);
+assert.equal(copiedTask.inventoryReview.message, reviewStatus.controlRequest("pause"));
+app.acceptTaskUpdate(copiedTask, copiedTask.sessionId, {update_type:"record"},
+  {session_id:copiedTask.sessionId, session_state:"canceled", lifecycle_state:"canceled", session_progress:null,
+    phase:"verify", active_item:null, gap_first_missed_seq:null, terminal_result:null, progress_inconsistent:false,
+    presentation:{value:40, determinate:true, indeterminate:false, item_percent:null}});
+assert.equal(copiedTask.inventoryAction, null, "the session record releases the control");
+assert.equal(copiedTask.inventoryReview.message, null, "the session record retires the control's stale request");
+recordControl.resolve(recordControl.result);
+await recordPause;
+delayedIntegrityControl = null;
+assert.equal(copiedTask.inventoryReview.message, null, "a late reply after the record cannot revive it");
 copiedTask.sessionState = "completed"; copiedTask.sessionReleased = true;
 copiedTask.inventoryReview.summary = {...copiedTask.inventoryReview.summary,
   selected_file_count:0, hidden_selected_file_count:0};

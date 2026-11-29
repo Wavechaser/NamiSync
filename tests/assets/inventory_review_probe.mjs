@@ -887,6 +887,9 @@ assert.doesNotMatch(text(pane.element), /Current activity:/);
 assert.match(text(pane.element), /Previous published scan/);
 assert.equal(reloads.at(-1), task);
 assert.equal(action("inventory-refresh").disabled, false, "prior publication may refresh current task");
+assert.equal(action("inventory-refresh").hidden, false);
+assert.equal(action("inventory-refresh").ariaLabel, "Refresh inventory",
+  "app.js's refused-scan guidance names this control");
 assert.equal(action("inventory-acknowledge").disabled, true, "prior publication cannot mutate visibility");
 task.inventoryReloadAvailable = false;
 task.inventoryReview.refreshAvailable = true;

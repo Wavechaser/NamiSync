@@ -60,7 +60,7 @@ import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { lifecycleControlState, planReviewRefusal, taskControls } from "./task_status.js";
-import { VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
+import { controlRequest, VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
 import { renderText } from "./render.js";
 
 const app = document.querySelector("#app");
@@ -1237,9 +1237,11 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
           task.executionControlAttempt = null;
         }
       }
+      // The live lifecycle supersedes an Integrity control's reply or lost
+      // outcome, which leaves with its messages.
       if (task.inventoryAction?.kind === "integrity-control"
           && task.inventoryAction.sessionId === sessionId) {
-        task.inventoryAction = null;
+        releaseIntegrityControl(task);
       }
       if (task.sessionKind === "sync-execution" && task.review !== null && !fixedOutcome(task.review.recovery)) {
         task.review.message = executionControlMessage(controlState);
@@ -1274,7 +1276,7 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
         && task.review.pending === controlAttempt.actionName) task.review.pending = null;
     task.sessionState = snapshot.session_state;
     if (["baseline", "verify", "rebaseline"].includes(task.sessionKind)
-        && task.inventoryAction?.kind === "integrity-control") task.inventoryAction = null;
+        && task.inventoryAction?.kind === "integrity-control") releaseIntegrityControl(task);
     if (task.form !== null) task.form.sessionState = task.sessionState;
     if (task.sessionKind === "sync-execution" && task.review !== null) {
       task.review.message = task.sessionState === "completed" ? null : `Execution ${task.sessionState}.`;
@@ -2112,6 +2114,17 @@ async function submitInventoryIntegrity(task, attempt) {
   }
 }
 
+// An Integrity control's status messages leave with the attempt, so none names
+// a Check outcome or reply that its release retired.
+function releaseIntegrityControl(task) {
+  const attempt = task.inventoryAction;
+  task.inventoryAction = null;
+  const review = task.inventoryReview;
+  if (review !== null && [attempt.message, controlRequest(attempt.actionName)].includes(review.message)) {
+    review.message = null;
+  }
+}
+
 async function controlInventoryIntegrity(review, actionName) {
   const task = currentInventoryTask(review);
   if (task === null || task.inventoryAction?.pending || task.inventoryAction?.accepted
@@ -2439,7 +2452,7 @@ async function loadInventoryReview(task, force = false) {
         && task.inventoryReview.summary.request_id !== task.requestId;
       task.inventoryReloadAvailable = !refusedScan;
       task.inventoryError = refusedScan
-        ? "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then click Refresh."
+        ? "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory."
         : "Inventory unavailable. Select Reload view to retry.";
     }
   } finally {
@@ -3295,7 +3308,14 @@ async function retryReviewOutcome(review) {
     }
     return;
   }
-  if (checkableOutcome(review.recovery)) await review.recovery.check();
+  if (checkableOutcome(review.recovery)) {
+    await review.recovery.check();
+    return;
+  }
+  // With no review outcome to check, Plan's Check is an independent Cancel's.
+  if (cancelAttempt?.independent && checkableOutcome(cancelAttempt.recovery)) {
+    await retryIndependentCancelOutcome(task, cancelAttempt);
+  }
 }
 
 async function loadPlanWindow(review, offset, overlapsViewport, settled) {

@@ -1436,8 +1436,13 @@ review.recovery = fakeRecoveryHandle({ state: "fixed-unknown", canCheck: false,
 panel.render(task);
 assert.equal(outcomeShown(), "false,true", "a fixed review outcome lets the independent Cancel check first");
 namesOnly("Check outcome", "Reload view", "an independent Cancel to check");
-// E3: a lost, checkable review outcome while the view awaits a reload.
 task.executionControlAttempt = null;
+panel.render(task);
+assert.equal(outcomeShown(), "true,false", "a fixed review outcome with nothing to check offers the reload");
+namesOnly("Reload view", "Check outcome", "a fixed outcome's warning keeps the reload named");
+assert.match(findByClass(panel.element, "nami-plan-review__status").textContent, /Original outcome cannot be confirmed/,
+  "the fixed outcome's warning stays beside the reload");
+// E3: a lost, checkable review outcome while the view awaits a reload.
 review.pending = "outcome";
 review.recovery = fakeRecoveryHandle({ canCheck: true, message: CHECK_MESSAGE });
 panel.render(task);

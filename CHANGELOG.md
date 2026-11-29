@@ -59,6 +59,11 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   line. Both pages now build this chrome through one review surface, and
   Inventory, like Plan, returns focus from Details that an update hides to the
   Details button, or to the status title when no review remains.
+- Every direction the reviews print now names a control that is shown and
+  works: Inventory drops an Integrity control's request, reply or Check outcome
+  message once the lifecycle changes or the run ends, Plan's Check outcome also
+  checks an independent Cancel, Plan names Reload view beside an outcome it
+  cannot confirm, and a refused scan points to Refresh inventory.
 
 #### Task lifecycle on the wire (2026-11-29)
 

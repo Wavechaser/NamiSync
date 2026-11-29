@@ -3115,8 +3115,13 @@ assert.equal(reloadedPauseReview.pending, "outcome");
 assertSameNode(reloadedPauseReview.recovery, pauseRecovery,
   "review replacement preserves the original Pause handle");
 assert.equal(reloadedPauseReview.recovery.message, "execution-fixed-outcome-sentinel");
+// With no review outcome to check, the Check Plan shows observes the independent Cancel.
+reloadedPauseReview.recovery = null;
 globalThis.planReviewHarness.callbacks.onRetryOutcome(reloadedPauseReview);
 await until(() => cancelObservationCalls === 1);
+reloadedPauseReview.recovery = pauseRecovery;
+globalThis.planReviewHarness.callbacks.onRetryOutcome(reloadedPauseReview);
+await until(() => cancelObservationCalls === 2);
 assert.equal(executionControls.length, pauseBase + 2, "Check observes without resubmitting Cancel");
 executionControls.at(-1).resolve({
   code: "accepted", session_id: unknownPauseTask.sessionId,
