@@ -952,6 +952,7 @@ def _execution_review_paths(root: Path) -> tuple[Path, Path, Path]:
 @pytest.mark.parametrize("primary_stage,cleanup_stage", [
     ("window", "terminate"),
     ("initial", "close"),
+    ("child", "close"),
     ("accessible", "close"),
     ("close", "terminate"),
     ("process", "terminate"),
@@ -997,7 +998,8 @@ def test_execution_review_cleanup_preserves_primary_failure(
     monkeypatch.setattr(module, "EvidenceReader", lambda _paths: reader)
     monkeypatch.setattr(module, "start_headed_process", lambda *_args, **_kwargs: process)
     monkeypatch.setattr(module, "wait_for_window", lambda *_args, **_kwargs: step("window", window))
-    monkeypatch.setattr(module, "wait_for_initial_evidence", lambda *_args, **_kwargs: step("initial", ("ready", {})))
+    initial = ("failure", {"stage": "child sentinel"}) if primary_stage == "child" else ("ready", {})
+    monkeypatch.setattr(module, "wait_for_initial_evidence", lambda *_args, **_kwargs: step("initial", initial))
     monkeypatch.setattr(module, "wait_for_accessible_text", lambda *_args, **_kwargs: step("accessible", None))
     monkeypatch.setattr(module, "wait_for_process", lambda *_args, **_kwargs: step("process", SimpleNamespace(returncode=0)))
     monkeypatch.setattr(module, "close_window", close)
@@ -1009,10 +1011,14 @@ def test_execution_review_cleanup_preserves_primary_failure(
     except ValueError:
         with pytest.raises(type(expected)) as caught:
             _run_execution_review(installed, tmp_path / "scenario", large_window=False)
-    assert caught.value is expected
+    if primary_stage == "child":
+        assert "child sentinel" in str(caught.value)
+        assert caught.value.__cause__ is cleanup
+    else:
+        assert caught.value is expected
     assert calls[-1] == "terminate"
     assert calls.count("terminate") == 1
-    assert calls.count("close") == (0 if primary_stage == "window" else 2 if primary_stage == "close" else 1)
+    assert calls.count("close") == (0 if primary_stage == "window" else 2 if primary_stage in {"close", "child"} else 1)
     if primary_stage is not None and cleanup_stage is not None:
         assert caught.value.__notes__ == ["Execution review cleanup also failed: OSError"]
 
@@ -1053,6 +1059,8 @@ def _run_execution_review(
     try:
         window = wait_for_window(process, f"NamiSync Execution Review {token}", deadline=deadline)
         milestone, initial = wait_for_initial_evidence(reader, process, deadline=deadline)
+        if milestone == "failure":
+            primary_error = AssertionError(f"execution review child failed: {initial}")
         if milestone == "ready":
             wait_for_accessible_text(
                 window, "No task selected.", python=installed.python, deadline=deadline,
@@ -1065,10 +1073,10 @@ def _run_execution_review(
         host_returned = require_host_final(final, exit_code=completed.returncode)
         reader.assert_consistent(require_final=True)
         assert host_returned is True
-        if milestone == "failure":
-            pytest.fail(f"execution review child failed: {initial}")
         assert completed.returncode == 0
     except BaseException as error:
+        if primary_error is not None:
+            raise primary_error from error
         primary_error = error
         raise
     finally:
@@ -1084,6 +1092,8 @@ def _run_execution_review(
             primary_error.add_note(
                 f"Execution review cleanup also failed: {type(cleanup_error).__name__}",
             )
+    if primary_error is not None:
+        raise primary_error
     assert milestone == "ready" and initial is not None
     assert screenshot.is_file()
     expected = {

@@ -238,6 +238,9 @@ may replace row elements. Post-gesture settlement uses the actual trusted event
 target, not an earlier checked element. The existing failure hook records the
 pending page-wait label, checked-element connectivity and popup open/close counts;
 parent timeout must not erase which page wait was pending.
+The execution journey preserves a reported child failure or the parent's
+first failed check through window close and process cleanup. A cleanup
+failure still fails an otherwise successful journey.
 The native folder-picker journey opens an installed row menu before the
 dialog, observes a trusted window blur and checks that the menu was dismissed.
 It runs on the input desktop alongside real Windows activation/refusal and
