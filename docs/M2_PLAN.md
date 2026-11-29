@@ -266,145 +266,45 @@ Checkpoints:
     found the browser validator admits a running or pausing snapshot with no
     progress, which the server never emits; with no consumer harmed it is not
     fixed.
-- **M2-A6a Shared review chrome** (accepted 2026-11-28; split from M2-A6 by
-  user decision). Plan and Inventory build their chrome through one review
-  surface: the view switcher, the status card with its controls and progress,
-  the toolbar (search, filters, sort and go-to-current), the details fact list
-  and its states, and Task details. Pages supply header content, columns, a
-  cell renderer, facts, status content, actions, row-menu items and strings;
-  every remaining difference is an explicit option. Today the two pages copy
-  most of this line for line and have drifted in labels, empty and
-  missing-value text, Cancel and Pause behavior, search throttling and
-  disable rules.
-  - **User decisions (2026-11-28):** M2-A6 splits into this row and M2-A6b,
-    and M2-A10 is delivered before both.
-    - **Task function selector.** The switcher shows which of the task's
-      functions is active now: it is always shown atop, holds every function
-      (Sync and Integrity today; Browse joins in Segment D), and a view model
-      decides each option as `{label, available, current, reason}`, the
-      reason shown as a tooltip on an unavailable option ("This task has no
-      sync plan"). Both pages label the options Sync and Integrity under one
-      accessible name, "Task function" (user decision, 2026-11-29), recorded
-      in DESKTOP_UI by the selector's commit. A SelectorBar-styled
-      control in the title bar will replace it soon after (Custom title bar),
-      carrying this view model and the settled labels, so this row keeps the
-      switcher's visual rework to a minimum.
-    - **Setup's Sync/Integrity picker** chooses what a new task does; it is a
-      form choice, not a view selector, and does not move to the title bar.
-      It keeps its own control and arrow keys, and this row only stops it
-      sharing the switcher's markup and names.
-    - **Cancel arms first when the session could be paused instead,** since
-      a pause would keep the progress a cancel discards: every session kind
-      that supports pause (execution, Baseline, Verify and Rebaseline) arms
-      first, while plans and inventory scans stop on one click.
-  - **Canonical choices** (orchestrator defaults, open to the user's
-    revision): one Pause/Resume toggle, as documented; search typing
-    debounced and explicit submits throttled at 150 ms on both (today only
-    Plan throttles submits); the empty state inside the table body, "No items match this
-    view." under search or filters, with the page supplying its empty-plan
-    text; "—" for a missing cell value and "Unavailable" for a missing detail;
-    "Highlight an item to see its details."; one pending message, "Updating
-    view…"; both filter groups labelled; each toolbar control unavailable
-    exactly while app.js would refuse its request, plus Inventory filters
-    while an Inventory action is pending or accepted, because a start is
-    bound to the reviewed view. Where pages refuse by different mechanisms (a
-    Plan control request holds the review request; an Inventory action does
-    not), the parity difference is allowed rather than drift.
-  - **Inherited from M2-A5** (user decision, 2026-11-28): Plan and Inventory
-    review guidance says "in progress" while the session is pending. One
-    guidance function in the status module words every lifecycle from
-    M2-A10's wire value for both pages; the gate includes the pending case.
-    M2-A10's closing review found the same mechanism in Integrity control
-    replies on Inventory, which reuse execution wording ("Execution waiting.",
-    "Execution paused…"); the status module words them by session kind.
-  - **Owners and population:** new `view_selector.js`, `review_details.js`,
-    `review_status.js`, `review_toolbar.js` and `review_surface.js` in
-    `interfaces/web/assets/`; `plan_review.js`, `inventory_review.js`,
-    `panels.js`, `setup.js` (its picker's markup and names only), `app.js`
-    (the selector's view model and pending messages) and
-    the review CSS. Tests: `plan_review_probe`, `inventory_review_probe`,
-    `inventory_app_probe`, `execution_review_probe`, `task_shell_probe`,
-    `setup_probe` and `setup_app_probe` in `tests/assets/`; the task shell,
-    inventory, execution review and setup headed children;
-    `test_plan_review_scale.py`; the component gallery and its headed tests;
-    `test_frontend_static.py` with `INITIAL_ASSETS`. Docs:
-    [DESKTOP_UI](DESKTOP_UI.md) (shared review behavior, live controls,
-    status card) and [TESTS](TESTS.md) if a probe department changes.
-  - **Preserved:** server-owned hierarchy, sort, selection, highlight and
-    windows of at most 256 rows; generation and stale-owner refusal before
-    adoption; actions only from server capabilities; inert text rendering
-    with no `innerHTML`; the CSP and asset allowlist; dispose before removal;
-    drafts, highlight and scroll kept across background updates; the shared
-    `detailsState` as the only cross-page state.
-  - **Gate:** a new `tests/assets/review_parity_probe.mjs` renders both real
-    panels in one fake document from one paired fixture (loading, idle, view
-    pending, session pending, running, pausing, paused, terminal, recovery,
-    reload, no match, details empty and ready) and compares each shared part's
-    role, label, shared classes, text, hidden and disabled state and child
-    order; visible page controls inside a shared part count individually. Every
-    difference must match an entry in `tests/assets/review_parity_allowed.json`
-    (part, field, scenario, both values, reason) and every entry must match a
-    difference. It lands first with today's differences tagged as drift, each
-    naming its owner; this row closes with no M2-A6a drift, and the header,
-    body, empty-state and row-role drift closes in M2-A6b. The probe does not
-    witness timing, click behavior or missing-value text, which the toolbar,
-    status and details commits test in their own probes; its view-pending and
-    reload messages are copies of `app.js` text until the status commit moves
-    them into the status module, where the probe reads them. A
-    static check limits page imports to the surface, the page's cell module
-    and neutral helpers, and forbids role assignment, `ResizeObserver`,
-    keydown listeners and shared-part classes in page files; the existing
-    single-`ResizeObserver` rule counts every spelling (it misses the pages'
-    `window.ResizeObserver` today). The gallery renders the real surface.
-    Frontend static checks, the affected web departments, and the headed
-    task, setup and gallery tests pass; each outcome and the checkpoint get
-    adversarial review.
-  - **Commit boundary:** the parity probe, with a DESKTOP_UI note on what it
-    checks; then one commit each for the task function selector, details,
-    toolbar, status (after M2-A10) and the surface composition with the
-    static check and gallery, each recording the rules it delivers in their
-    owning DESKTOP_UI section.
-    Each module move is a predeclared finite migration over the population
-    above.
-  - **Depends on** M2-A10 for the status module, which relocates the control
-    wording A10 changes.
-  - **Assumptions to break:** component markup keeps today's class names and
-    child order, so probe assertions move by path rather than meaning (a probe
-    needing more than about 15% semantic rewrites stops the outcome for
-    re-planning); one guidance function can word every lifecycle from A10's
-    wire value; `detailsState` stays the only state the pages share.
-  - **Non-goals:** unifying the app-side window readers, whose re-targeting
-    and cancel-restart differ by mechanism; row rendering (M2-A6b); treegrid
-    roles; renaming the `nami-plan-review__*` classes; moving old probes onto
-    a shared fake DOM; any wire field; the rail notice's Paused count, and
-    Resume offered before an accepted Stop settles, whose owner is the
-    snapshot.
-  - **Checkpoint review** (2026-11-29): Plan's "Open Verify" guidance, stale
-    since the selector's labels, now names Integrity. Directions that name a
-    hidden or inert control are pre-existing and share one mechanism: app.js
-    keeps an outcome message after the change that hid its control. These
-    are Inventory's "Select Check outcome" after a lost control reply once the
-    lifecycle changes (and its stale "Pausing verification…" past the
-    terminal record), Plan's "Check outcome" for an independent Cancel with
-    no review recovery, Plan's status line omitting Reload view for a
-    fixed-unknown outcome, and Inventory's "…then click Refresh" with no
-    review. User decision: fix them in this row as one correction outcome in
-    `app.js` and the strings it owns, so that every printed direction names a
-    visible control that does what it says; app and review probes witness each.
-    The smaller residuals are deferred under Unowned (user decision).
-    That fix found three more pre-existing instances, pausing the family
-    under the recurrence rule:
-    - Plan reads "Execution paused. Resume available." while a lost control
-      reply keeps Resume refused.
-    - Inventory reads "Resume when ready." after a lost Resume that never
-      took effect, with Resume disabled.
-    - A Plan lifecycle change replaces the "Select Reload view" message
-      while Reload stays shown.
-
-    User decision (2026-11-29): one more outcome fixes them at their choke
-    points. The shared lifecycle wording names Resume or Pause only while that
-    page control is usable, and app.js's execution copy follows it. Plan's
-    lifecycle message no longer replaces a Reload direction.
+- **M2-A6a Shared review chrome** (complete, closed 2026-11-29; `bca696eb`,
+  `a0fb153f`, `08f45b80`, `64eb5c4b`, `c7b97710`, `6bf87065`, `7e27053b`,
+  `53af63c6`, `31b255a3` and this closeout). Plan and Inventory build their
+  chrome through one review surface (`review_surface.js`). Its parts are the task
+  function selector (`view_selector.js`), the status card with
+  Pause/Resume, Cancel and progress (`review_status.js`), the toolbar
+  (`review_toolbar.js`) and Details (`review_details.js`). Pages supply
+  content, columns, cells, facts, actions and strings. One guidance
+  function words every lifecycle for both pages by session kind, and names a
+  page control only while it is usable; every printed direction names a
+  shown control that does what it says. Behavior is in
+  [DESKTOP_UI](DESKTOP_UI.md).
+  - **User decisions:** split from M2-A6 with M2-A10 first (2026-11-28); the
+    selector's options are Sync and Integrity under the accessible name "Task
+    function" (2026-11-29); Setup's picker stays a form control; Cancel arms
+    first for every pausable kind (execution, Baseline, Verify, Rebaseline)
+    while plans and scans stop on one click; the checkpoint review's
+    misleading directions were fixed in this row, then after a recurrence
+    pause fixed at their choke points (2026-11-29).
+  - **Gate:** met. The review parity probe lists no M2-A6a drift (20 M2-A6b
+    entries remain, 42 allowed differences, 13 scenarios). The static page
+    check limits page imports and forbids roles, keydown listeners,
+    `ResizeObserver` and shared-part classes, with a finite exemption list
+    for M2-A6b; the gallery renders the real surface. 7691 ordinary tests
+    passed with 4 skipped; the twelve background headed tests passed after
+    the last product change; 13 import contracts were kept. Each outcome,
+    each correction round and the whole checkpoint were independently
+    reviewed; correction witnesses were checked by reverting each fix. No
+    evidence record was promoted.
+  - **Fixed in delivery:** Plan's "Open Verify" direction, stale since the
+    selector's labels; and pre-existing directions to a hidden, refused or
+    replaced control: Check outcome after a lifecycle change or for an
+    independent Cancel, Reload view beside a fixed outcome or after a
+    lifecycle change, "click Refresh", and Resume named while refused.
+  - **Moved out:** the remaining review chrome residuals and Plan's single
+    message slot dropping the Reload view direction are
+    [Unowned](#unowned). The checkpoint review found two unrecorded
+    assumptions, now in M2-A6b's list: panels are reused after `dispose()`
+    rather than replaced, and the hidden peer page stays mounted.
 - **M2-A6b One windowed row substrate** (accepted 2026-11-28; split from
   M2-A6). Plan's rows move onto the substrate Inventory
   uses. `tree.js` becomes `data_table.js`, which owns the header row (columns,
@@ -438,7 +338,10 @@ Checkpoints:
   - **Assumptions to break:** the component's row reuse carries Plan's
     in-place updates at tick rate with no measurable loss; one publication
     path keeps Plan's follow and reveal timing; every Plan in-row control has
-    a keyboard path under `aria-activedescendant`.
+    a keyboard path under `aria-activedescendant`. Found at M2-A6a's
+    checkpoint review: `panels.js` reuses each page after `dispose()` rather
+    than replacing it, so every part's dispose must be undoable; and the
+    hidden peer page stays mounted, with live timers, while the other shows.
   - **Non-goals:** treegrid roles (recorded as [Unowned](#unowned)); the
     app-side readers; any change to window bounds or server sort.
 - **M2-A7 One table component** (accepted 2026-11-28).
@@ -726,6 +629,11 @@ Deferred work that fits no row yet, under
     evidence in Details (`plan_review.js`).
   - The execution review headed test's `finally` window close can mask its
     primary error (WinError 1400), intermittently.
+  - Plan keeps one `review.message` slot in `app.js` for both the Reload view
+    direction and control or record replies, so a Pause or Resume click or
+    the session record replaces "Select Reload view…" while Reload stays
+    shown, and a detail conflict never names Reload in the status line. No
+    direction is false; the fix is splitting the slot.
 
 ### Ride-Alongs And Later
 
