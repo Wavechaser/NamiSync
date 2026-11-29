@@ -404,8 +404,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   // Fills the table's row frame with Plan's cells and in-row controls. The
-  // checkbox and move pill are native Tab stops; the binding keeps their
-  // events on the row the element shows now.
+  // checkbox and move pill are native controls, Tab stops only on the active
+  // row; the binding keeps their events on the row the element shows now.
   function decorateRow(review, rowElement, row) {
     decoratePlanRow(rowElement, { ...planRowView(row), recall: row.recall === true });
     const [selection, name] = rowElement.children;

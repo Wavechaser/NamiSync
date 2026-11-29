@@ -589,7 +589,11 @@ by such a follow, an external reveal or an anchored reply, the first Up or Down
 moves from that row's retained position even when it is scrolled out of the
 window.
 
-Tree root is one Tab stop using aria-activedescendant. Server position/parent/
+Tree root is one Tab stop using aria-activedescendant. Tab from the root reaches
+only the active row's in-row controls, and Shift+Tab from them returns to the
+root; other rows' controls stay out of the tab order. Arrows, Home and End on a
+control return focus to the root before the travel, and a scroll that follows
+focus is never the user's scroll. Server position/parent/
 child metadata supports arrow/Home/End/Enter navigation across windows. Expansion
 state/disclosure exists only for a retained immediate child. Disclosures focus and
 request one expand/collapse without activation; labels activate. Covered scroll

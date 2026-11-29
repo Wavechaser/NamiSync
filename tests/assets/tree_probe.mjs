@@ -2024,6 +2024,63 @@ assert.deepEqual(controlActivations, [controlRows[0].dataset.nodeId, controlRows
 assert.equal(controlDocument.activeElement, controlRoot);
 controlTree.dispose();
 
+// Only the active row's in-row controls are Tab stops, through travel, reuse,
+// replacement and detachment; travel from a control returns focus to the root.
+// Focus that scrolls the viewport is not the user's scroll; a wheel still is.
+const rovingDocument = new TestDocument();
+const rovingRoot = rovingDocument.createElement("div");
+rovingRoot.clientHeight = 4 * ROW_H;
+const rovingOverrides = [];
+let rovingReuse = true;
+const rovingTree = createTree(rovingRoot, {
+  decorateRow: (element) => {
+    const cell = rovingDocument.createElement("span");
+    cell.append(rovingDocument.createElement("input"));
+    const marked = rovingDocument.createElement("span");
+    marked.dataset.rowControl = "";
+    element.append(rovingDocument.createElement("button"), cell, marked);
+  },
+  reuseRow: () => rovingReuse,
+  manualScroll: (...bounds) => rovingOverrides.push(bounds),
+});
+const rovingControls = (row) => {
+  const [button, cell, marked] = row.children.slice(-3);
+  return [button, cell.children[0], marked];
+};
+const rovingStops = () => treeItems(rovingRoot).map((row) => rovingControls(row).map((control) => control.tabIndex));
+const onlyActive = (index) => treeItems(rovingRoot).map((_, row) => Array(3).fill(row === index ? 0 : -1));
+rovingTree.commitWindow(rovingTree.beginWindowRequest(), fixtureWindow(0, 8));
+rovingRoot.focus();
+assert.equal(rovingRoot.getAttribute("aria-activedescendant"), treeItems(rovingRoot)[0].id);
+assert.deepEqual(rovingStops(), onlyActive(0), "the active row's controls are its only Tab stops");
+const rovingInput = rovingControls(treeItems(rovingRoot)[0])[1];
+rovingDocument.activeElement = rovingInput;
+dispatchKey(rovingInput, "ArrowDown");
+assert.ok(rovingDocument.activeElement === rovingRoot, "travel from a control returns focus to the root");
+assert.deepEqual(rovingStops(), onlyActive(1), "the Tab stops follow the active row");
+const rovingElements = treeItems(rovingRoot);
+assert.equal(rovingTree.refreshWindow(fixtureWindow(0, 8)), true);
+assert.ok(treeItems(rovingRoot).every((element, index) => element === rovingElements[index]));
+assert.deepEqual(rovingStops(), onlyActive(1), "a reused row keeps its Tab state");
+rovingReuse = false;
+assert.equal(rovingTree.refreshWindow(fixtureWindow(0, 8)), true);
+assert.notEqual(treeItems(rovingRoot)[1], rovingElements[1]);
+assert.deepEqual(rovingStops(), onlyActive(1), "a replaced row takes the Tab state of its activity");
+rovingReuse = true;
+rovingTree.commitPassiveWindow(rovingTree.beginWindowRequest(), fixtureWindow(20, 8));
+assert.deepEqual(rovingStops(), Array(8).fill([-1, -1, -1]), "a detached active row leaves no Tab stop in the window");
+rovingDocument.defaultView.flushAnimationFrame();
+rovingRoot.dispatch("pointerdown");
+rovingRoot.dispatch("focusin");
+rovingRoot.scrollTop = 21 * ROW_H;
+rovingRoot.dispatch("scroll");
+assert.deepEqual(rovingOverrides, [], "a scroll that follows focus is not the user's");
+rovingRoot.dispatch("wheel");
+rovingRoot.scrollTop = 22 * ROW_H;
+rovingRoot.dispatch("scroll");
+assert.equal(rovingOverrides.length, 1, "a wheel scroll after focus is still the user's");
+rovingTree.dispose();
+
 // While interaction is blocked an in-row button still owns its Enter and
 // Space: the table neither consumes nor stops them, but it consumes table keys.
 const blockedControlDocument = new TestDocument();

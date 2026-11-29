@@ -150,6 +150,9 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     else if (top + rowHeight > viewport.scrollTop + height()) setScrollTop(Math.max(0, top + rowHeight - height()));
   }
   function markManualScroll() { pendingFollowTop = null; manualScroll = true; cancelNavigation(); }
+  // A scroll that brings newly focused content into view is the focus's, not
+  // the user's; later input arms manual scroll again.
+  function onFocusIn() { manualScroll = false; }
   function onKeyDown(event) {
     if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) {
       pendingFollowTop = null;
@@ -219,6 +222,7 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   viewport.addEventListener("wheel", markManualScroll, {passive: true});
   viewport.addEventListener("touchstart", markManualScroll, {passive: true});
   viewport.addEventListener("keydown", onKeyDown);
+  viewport.addEventListener("focusin", onFocusIn);
   const resizeObserver = new document.defaultView.ResizeObserver(() => {
     height();
     schedule();
@@ -236,6 +240,7 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     viewport.removeEventListener("wheel", markManualScroll);
     viewport.removeEventListener("touchstart", markManualScroll);
     viewport.removeEventListener("keydown", onKeyDown);
+    viewport.removeEventListener("focusin", onFocusIn);
   }
   return Object.freeze({beginWindowRequest, finishWindowRequest, acceptsWindow, setWindow,
     commitWindow, requestKeyboard, invalidateInternalRequest, cancelNavigation,

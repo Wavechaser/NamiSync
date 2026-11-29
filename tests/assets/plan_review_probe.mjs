@@ -745,6 +745,29 @@ planRows.dispatch("keydown", { key: "ArrowDown", shiftKey: true, target: planRow
 assert.deepEqual(calls.at(-1), ["onHighlight", review, "move_down_extend", null]);
 planRows.dispatch("keydown", { key: "Escape", target: planRows });
 assert.deepEqual(calls.at(-1), ["onHighlight", review, "clear", null]);
+{
+  // Only the active row's checkbox or pill is a Tab stop, through a repaint in
+  // place and a replacement of the same rows.
+  const planTabStops = () => walk(planRows).filter((node) => node.tagName === "INPUT" || node.tagName === "BUTTON")
+    .map((node) => {
+      let rowNode = node;
+      while (rowNode.dataset.nodeId === undefined) rowNode = rowNode.parentElement;
+      return [rowNode.dataset.nodeId, node.tabIndex];
+    });
+  const activeStops = () => planTabStops().map(([nodeId]) => [nodeId,
+    findByDataset(planRows, "nodeId", nodeId).dataset.active === "true" ? 0 : -1]);
+  assert.ok(planTabStops().filter(([, index]) => index === -1).length > 0, "other rows' controls are present");
+  assert.deepEqual(planTabStops(), activeStops(), "only the active row's controls are Tab stops");
+  review.pending = "view";
+  panel.render(task);
+  review.pending = null;
+  panel.render(task);
+  assert.deepEqual(planTabStops(), activeStops(), "a repaint in place keeps the Tab stops");
+  review.window = { ...review.window };
+  panel.render(task);
+  assert.deepEqual(planTabStops(), activeStops(), "replaced rows keep the Tab stops on the active row");
+  assert.equal(planTabStops().filter(([, index]) => index === 0).length > 0, true);
+}
 
 const checkbox = findByClass(renderedRow, "nami-checkbox");
 checkbox.checked = false;

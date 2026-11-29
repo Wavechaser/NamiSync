@@ -977,7 +977,7 @@ window.addEventListener("error", (event) => {
       || arrowBounds.bottom > arrowViewport.top + focusViewport.clientHeight + pixelTolerance) {
     throw new Error("explicit Plan keyboard movement must reveal the active target");
   }
-  // A row checkbox stays a Tab stop; arrows on it still drive the table.
+  // Arrows on a row checkbox still drive the table.
   const childArrowRow = fresh.querySelector(`[data-node-id="${selectionNode}"]`);
   const childCheckbox = childArrowRow.querySelector('input[type="checkbox"]');
   childCheckbox?.focus({focusVisible: true});
@@ -1101,6 +1101,31 @@ window.addEventListener("error", (event) => {
     if (!contextPopup.hidden || canonicalInvoker === null || document.activeElement !== canonicalInvoker
         || activeRow()?.dataset.nodeId !== contextNodeId) throw new Error('Plan menu Escape failed');
   }
+  // Native Tab from the root reaches only the active row's controls, without
+  // scrolling; Shift+Tab returns to the root; travel from a control returns
+  // focus to the root.
+  const tabActive = activeRow();
+  const tabTarget = [...tabActive.querySelectorAll("input, button")]
+    .find((control) => !control.disabled && !control.hidden);
+  if (tabTarget === undefined) throw new Error("Plan Tab fixture needs an enabled control on the active row");
+  if ([...planRoot.querySelectorAll('[role="treeitem"]')].filter((row) => row !== tabActive)
+      .some((row) => [...row.querySelectorAll("input, button")].some((control) => control.tabIndex !== -1))) {
+    throw new Error("Plan rows other than the active row hold Tab stops");
+  }
+  const tabScroll = focusViewport.scrollTop;
+  window.__namiPlanTabStage = "tab-ready";
+  await until(() => window.__namiPlanTabAck === "tab", "native Plan Tab", 1200);
+  if (document.activeElement !== tabTarget || focusViewport.scrollTop !== tabScroll || activeRow() !== tabActive) {
+    throw new Error("native Tab from the Plan root must reach the active row's control without scrolling");
+  }
+  window.__namiPlanTabStage = "shift-tab-ready";
+  await until(() => window.__namiPlanTabAck === "shift-tab", "native Plan Shift+Tab", 1200);
+  if (document.activeElement !== planRoot) throw new Error("Shift+Tab from the active row's control must reach the Plan root");
+  tabTarget.focus({focusVisible: true});
+  window.__namiPlanTabStage = "arrow-ready";
+  await until(() => window.__namiPlanTabAck === "arrow", "native Plan ArrowDown on a row control", 1200);
+  await until(() => activeRow() !== tabActive && fresh.dataset.pending === "", "ArrowDown from the active row's control");
+  if (document.activeElement !== planRoot) throw new Error("travel from a row control must return focus to the Plan root");
   const changedRows = fresh.querySelector(".nami-plan-review__rows").textContent;
   const freshExecute = fresh.querySelector('[data-action="execute"]');
   await control("refuse_execution");
@@ -2286,7 +2311,7 @@ def _drive_plan_confirmation(
         nonlocal last_driver_step
         stages = ("shift", "shift-escape", "menu", "menu-escape")
         if index == len(stages):
-            evaluate(wait_execute, after_execute, "wait_execute")
+            plan_tab()
             return
         name = stages[index]
         expression = """(async () => {
@@ -2320,6 +2345,31 @@ def _drive_plan_confirmation(
             ), "plan_context_" + name)
 
         evaluate(expression, send, "wait_plan_context_" + name)
+
+    def plan_tab(index: int = 0) -> None:
+        stages = (("tab", "Tab", 9, 0), ("shift-tab", "Tab", 9, 8), ("arrow", "ArrowDown", 40, 0))
+        if index == len(stages):
+            evaluate(wait_execute, after_execute, "wait_execute")
+            return
+        name, key, virtual_key, modifiers = stages[index]
+        expression = """(async () => {
+          for (let attempt = 0; attempt < 1200; attempt += 1) {
+            if (window.__namiPlanTabStage === """ + json.dumps(name + "-ready") + """) return true;
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+          throw new Error('Plan Tab input did not become ready');
+        })()"""
+
+        def send(_ready: object) -> None:
+            events = key_events(key, key, virtual_key)
+            for _method, parameters in events:
+                parameters["modifiers"] = modifiers
+            dispatch(events, lambda: evaluate(
+                "window.__namiPlanTabAck=" + json.dumps(name) + ";true",
+                lambda _ack: plan_tab(index + 1), "plan_tab_ack_" + name,
+            ), "plan_tab_" + name)
+
+        evaluate(expression, send, "wait_plan_tab_" + name)
 
     wait_execute = r"""
 (async () => {

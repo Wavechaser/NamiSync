@@ -2246,7 +2246,8 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "move_down_extend", null
 alignedTree.dispatch("keydown", {key:"Escape"});
 assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
 {
-  // A row checkbox is a Tab stop; table keys pressed on it still reach the table.
+  // Table keys pressed on a row checkbox still reach the table; only the
+  // active row's checkbox is a Tab stop.
   const box = alignedRows()[1].querySelector(".nami-checkbox");
   const before = [highlightCalls.length, alignedDetails.length];
   const prevented = {};
@@ -2259,6 +2260,10 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
   assert.deepEqual(highlightCalls.slice(before[0]).map(call => call[1]), ["move_down", "clear", "first", "last"]);
   assert.deepEqual(alignedDetails.slice(before[1]), [[alignedReview, alignedReview.window.rows[1].node_id]],
     "Enter on a row checkbox activates the active row");
+  const stops = alignedRows().map(row => [row.dataset.active === "true", row.querySelector(".nami-checkbox").tabIndex]);
+  assert.deepEqual(stops, alignedRows().map(row => [row.dataset.active === "true", row.dataset.active === "true" ? 0 : -1]),
+    "only the active row's checkbox is a Tab stop");
+  assert.equal(stops.filter(([active]) => active).length, 1);
 }
 alignedViewport.scrollTop = 280 * 24;
 alignedViewport.dispatch("scroll");

@@ -241,6 +241,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
         toggle(row.node_id, !row.expanded);
       });
       decorateRow(element, sourceRow);
+      setRowTabbable(element, false);
       entry = Object.freeze({element, row, sourceRow});
       element.addEventListener("click", (event) => {
         if (inRowControl(event.target)) return;
@@ -345,9 +346,11 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
     const changed = activeNodeId !== entry.row.node_id;
     if (activeElement !== null) {
       delete activeElement.dataset.active;
+      setRowTabbable(activeElement, false);
     }
     activeElement = entry.element;
     activeElement.dataset.active = "true";
+    setRowTabbable(activeElement, true);
     activeNodeId = entry.row.node_id;
     activeVisibleIndex = entry.row.visible_index;
     initializedActive = true;
@@ -374,6 +377,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   function detachActive() {
     if (activeElement !== null) {
       delete activeElement.dataset.active;
+      setRowTabbable(activeElement, false);
     }
     activeElement = null;
     root.removeAttribute("aria-activedescendant");
@@ -445,6 +449,18 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
     setActive(entry, reveal);
   }
 
+  // Only the active row's in-row controls are Tab stops, so Tab from the root
+  // reaches that row's controls and no other row's. The page's disabled and
+  // hidden still decide whether a control can take focus.
+  function setRowTabbable(element, tabbable) {
+    for (const child of element.children) {
+      if (child.tagName === "BUTTON" || child.tagName === "INPUT" || child.dataset?.rowControl !== undefined) {
+        child.tabIndex = tabbable ? 0 : -1;
+      }
+      setRowTabbable(child, tabbable);
+    }
+  }
+
   // A button, an input or an element the page marks with data-row-control
   // inside a row owns its clicks; the row neither moves nor activates.
   function inRowControl(target, tags = ["BUTTON", "INPUT"]) {
@@ -466,6 +482,12 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
         event.preventDefault();
       }
       return;
+    }
+    // Travel from an in-row control returns focus to the root, the list's
+    // Tab stop, so focus never stays on a row that stops being active.
+    if (event.target != null && inRowControl(event.target) && !event.altKey && !event.ctrlKey && !event.metaKey
+        && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      root.focus({preventScroll: true});
     }
     const gesture = keyboardHighlightGesture(event);
     if (!event.defaultPrevented && callbacks.highlight !== undefined && gesture !== null) {

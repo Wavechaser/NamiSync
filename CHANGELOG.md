@@ -84,19 +84,24 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   keyboard as Inventory. The list is one Tab stop: Up and Down move the active
   row, Shift extends the highlight and Escape clears it, Home and End jump to
   the ends, Left and Right fold and unfold groups and then move to the parent
-  or first child, and the Menu key or Shift+F10 opens the row's menu. Row
-  checkboxes and move pills stay Tab stops, and arrows on them still drive the
-  list. Enter on a row with a move pill opens its destination; a click on the
-  row does not. Plan's sort buttons name their column and direction, as on
-  Inventory, and its header drops the table roles. Plan's row stripes now
-  follow Inventory's phase, so a window's first row is plain. A repaint of the
-  shown rows keeps the scroll position. A window the app publishes now
-  cancels the panel's own pending read, which Plan reports to the app as a
-  cancelled window request; the panel then asks again for any rows the
-  viewport still lacks.
+  or first child, and the Menu key or Shift+F10 opens the row's menu. The
+  active row's checkbox or move pill is a Tab stop, and arrows on it still
+  drive the list. Enter on a row with a move pill opens its destination; a
+  click on the row does not. Plan's sort buttons name their column and
+  direction, as on Inventory, and its header drops the table roles. Plan's row
+  stripes now follow Inventory's phase, so a window's first row is plain. A
+  repaint of the shown rows keeps the scroll position. A window the app
+  publishes now cancels the panel's own pending read, which Plan reports to
+  the app as a cancelled window request; the panel then asks again for any
+  rows the viewport still lacks.
 - M2-A6b: Up and Down pressed on a control inside a row are the list's own
   travel on both pages, so rapid presses from a focused row checkbox combine
   into one move as they do from the list, instead of interrupting each other.
+- M2-A6b: Tab from a review list now reaches only the active row's checkbox or
+  move pill, and Shift+Tab returns to the list; other rows' controls leave the
+  tab order. Arrows, Home and End on a row control return focus to the list as
+  they move. Focusing a control no longer counts as your scroll, so Tab no
+  longer turns Follow off.
 
 #### Task lifecycle on the wire (2026-11-29)
 
