@@ -814,7 +814,7 @@ export function controlIntegrity(taskId, sessionId, action, onDelayed = null) {
   const task = taskDrains.get(taskId);
   if (typeof sessionId !== "string" || !ID_PATTERN.test(sessionId)
       || !["pause", "resume", "cancel"].includes(action)
-      || task === undefined || task.sessionId !== sessionId || task.stopped || task.terminal) {
+      || task === undefined || task.sessionId !== sessionId || task.stopped || task.suspended || task.recoveryPending || task.terminal) {
     throw new TypeError("controlIntegrity requires the current live integrity session");
   }
   return dispatchAttempt("control_integrity", Object.freeze({task_id: taskId, session_id: sessionId, action}),
@@ -1252,7 +1252,7 @@ export function controlExecution(taskId, sessionId, action, onDelayed = null) {
   if (typeof sessionId !== "string" || !ID_PATTERN.test(sessionId)
       || !["pause", "resume", "cancel"].includes(action)
       || task === undefined || task.sessionId !== sessionId
-      || task.stopped || task.terminal) {
+      || task.stopped || task.suspended || task.recoveryPending || task.terminal) {
     throw new TypeError("controlExecution requires the current live execution");
   }
   return dispatchAttempt(

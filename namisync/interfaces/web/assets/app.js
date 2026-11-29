@@ -59,8 +59,8 @@ import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
-import { lifecycleControlState, planReviewRefusal, taskControls } from "./task_status.js";
-import { controlRequest, isControlReply, VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
+import { bulkControlAvailability, lifecycleControlState, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
+import { VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
 import { renderText } from "./render.js";
 
 const app = document.querySelector("#app");
@@ -149,13 +149,6 @@ let recentPairProbePending = false;
 let pageBatch = null;
 let pickerPending = false;
 
-const ACTIVE_EXECUTION_CONTROL_STATES = new Set([
-  "pending",
-  "running",
-  "pausing",
-  "paused",
-  "canceling",
-]);
 const STOPPED_TASK_UPDATES_MESSAGE =
   "Task updates stopped. Select Retry updates on this task to restore execution controls.";
 const TASK_RECOVERY_MESSAGES = new Set([
@@ -214,20 +207,6 @@ function executionRefusalMessage(refusal) {
     return "Execution commitment is invalid. Restart task with Plan Again.";
   }
   return "Execution did not start. Restart task with Plan Again.";
-}
-
-// States the lifecycle only: the pages' shared lifecycle wording names Resume
-// while their control can take it.
-function executionControlMessage(state) {
-  switch (state) {
-    case "pending": return "Execution waiting.";
-    case "running": return "Execution running.";
-    case "pausing": return "Pausing execution…";
-    case "paused": return "Execution paused.";
-    case "held": return "Execution paused before it started.";
-    case "canceling": return "Canceling execution…";
-    default: return "Follow live execution status.";
-  }
 }
 
 const panel = createWorkPanel({
@@ -396,6 +375,7 @@ function taskCloseBlockReason(task) {
 }
 
 function renderTasks() {
+  const bulkResumeAvailable = bulkControl?.running !== true && bulkControlAvailability(taskArray()).resume;
   for (const task of tasks.values()) {
     if (task.form !== null) {
       task.form.startRecovery = task.startRecovery;
@@ -417,6 +397,7 @@ function renderTasks() {
       task.form.closePending = task.closePending || checkableOutcome(task.closeRecovery)
         || fixedOutcome(task.closeRecovery) || fixedOutcome(task.startRecovery);
     }
+    task.bulkResumeAvailable = bulkResumeAvailable;
     task.canCancelAfterFixedReviewOutcome = canCancelAfterFixedReviewOutcome(task, task.review);
     task.closeBlockReason = taskCloseBlockReason(task);
     task.canPlanAgain = canStartPlanAgain(task);
@@ -1230,26 +1211,17 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
       task.executionControlRevision += 1;
       task.executionControlState = controlState;
       if (task.executionControlAttempt?.sessionId === sessionId) {
-        if (task.executionControlAttempt.pending) {
-          task.executionControlAttempt.message = executionControlMessage(controlState);
-        } else if (!checkableOutcome(task.executionControlAttempt.recovery)
+        if (!task.executionControlAttempt.pending
+            && !checkableOutcome(task.executionControlAttempt.recovery)
             && !fixedOutcome(task.executionControlAttempt.recovery)
             && !(task.executionControlAttempt.independent
-              && task.executionControlAttempt.accepted)) {
-          task.executionControlAttempt = null;
-        }
+              && task.executionControlAttempt.accepted)) task.executionControlAttempt = null;
       }
       // The live lifecycle supersedes an Integrity control's reply or lost
       // outcome, which leaves with its messages.
       if (task.inventoryAction?.kind === "integrity-control"
           && task.inventoryAction.sessionId === sessionId) {
         releaseIntegrityControl(task);
-      }
-      // A fixed outcome's warning outlasts the lifecycle, and while Reload view
-      // shows only an earlier lifecycle message is replaced.
-      if (task.sessionKind === "sync-execution" && task.review !== null && !fixedOutcome(task.review.recovery)
-          && (task.review.refreshAvailable !== true || isControlReply(task.review.message))) {
-        task.review.message = executionControlMessage(controlState);
       }
     }
     if (task.review?.follow != null && task.sessionKind === "sync-execution") {
@@ -1283,9 +1255,6 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
     if (["baseline", "verify", "rebaseline"].includes(task.sessionKind)
         && task.inventoryAction?.kind === "integrity-control") releaseIntegrityControl(task);
     if (task.form !== null) task.form.sessionState = task.sessionState;
-    if (task.sessionKind === "sync-execution" && task.review !== null) {
-      task.review.message = task.sessionState === "completed" ? null : `Execution ${task.sessionState}.`;
-    }
     if (task.closePending && ["completed", "failed", "canceled", "refused"].includes(task.sessionState)) {
       task.closeTerminalSeen = true;
       continuePendingClose(task);
@@ -1324,7 +1293,6 @@ function acceptTaskRefusal(task, sessionId, error, retry = null) {
   }
   if (drainStopped && task.sessionKind === "sync-execution") {
     setTaskRecoveryError(task, STOPPED_TASK_UPDATES_MESSAGE);
-    if (task.review !== null) task.review.message = STOPPED_TASK_UPDATES_MESSAGE;
   } else {
     setTaskRecoveryError(task, task.recoveryRetry === null
       ? "Task updates stopped. Close can be retried."
@@ -1340,16 +1308,14 @@ function acceptTaskRecovery(task, sessionId) {
   task.recoveryRunning = false;
   task.drainUnavailable = false;
   if (!checkableOutcome(task.releaseRecovery)) clearTaskRecoveryError(task);
-  if (task.review?.message === STOPPED_TASK_UPDATES_MESSAGE) {
-    task.review.message = task.executionControlAttempt?.sessionId === sessionId
-      ? task.executionControlAttempt.message : executionControlMessage(taskControls(task).state);
-  }
   renderTasks();
   if (task.executionWindowDirty || task.inventoryOverlayDirty) scheduleAutomaticReview(task, true);
 }
 
 function retryTaskUpdates(taskId) {
   const task = tasks.get(taskId);
+  const recovery = taskRecoveryActions(task);
+  if (!recovery.retryVisible || recovery.retryDisabled) return;
   if (task !== undefined && checkableOutcome(task.releaseRecovery)
       && !task.releaseRecovery.checking) {
     void task.releaseRecovery.check();
@@ -1935,7 +1901,7 @@ async function replaceInventoryPublication(task, review, summary, action, sessio
       || window.view_revision !== authoritative.view_revision) return false;
   review.summary = authoritative;
   review.window = window;
-  review.refreshAvailable = false;
+  review.reload = null;
   return true;
 }
 
@@ -1976,8 +1942,8 @@ async function changeInventorySelection(review, nodeId, selected, highlightedSco
         : "Selection changed elsewhere. Current selection shown." : null;
     }
     else {
-      review.refreshAvailable = true;
-      review.message = "Selection changed. Select Reload view to continue.";
+      review.reload = { source: "view", message: "Selection changed. Select Reload view to continue." };
+      review.message = null;
     }
   } catch (_error) {
     if (currentInventoryTask(review) === task && review.actionRevision === action) {
@@ -1988,10 +1954,11 @@ async function changeInventorySelection(review, nodeId, selected, highlightedSco
         review.message = replaced
           ? "Selection response unavailable. Current authoritative selection shown."
           : "Selection response unavailable. Select Reload view to continue.";
-        review.refreshAvailable = !replaced;
+        review.reload = replaced ? null : {source:"view", message:review.message};
+        if (!replaced) review.message = null;
       } catch (_reloadError) {
-        review.refreshAvailable = true;
-        review.message = "Selection response unavailable. Select Reload view to continue.";
+        review.reload = { source: "view", message: "Selection response unavailable. Select Reload view to continue." };
+        review.message = null;
       }
     }
   } finally {
@@ -2025,7 +1992,6 @@ function inventoryIntegrityEligible(task, review, mode, allowedAttempt = null, s
 function cancelInventoryIntegrityStart(task, attempt) {
   if (task.inventoryAction !== attempt || attempt.kind !== "integrity-start") return;
   task.inventoryAction = null;
-  if (task.inventoryReview === attempt.review) attempt.review.message = null;
   renderTasks();
   flushInventorySearch(task);
 }
@@ -2044,7 +2010,6 @@ async function startInventoryIntegrityAction(review, mode, returnFocus, scope = 
       : `Starting ${mode === "verify" ? "verification" : "baseline"}…`,
   };
   task.inventoryAction = attempt;
-  review.message = attempt.message;
   renderTasks();
   if (mode !== "rebaseline") {
     await submitInventoryIntegrity(task, attempt);
@@ -2085,7 +2050,6 @@ async function submitInventoryIntegrity(task, attempt) {
   }
   attempt.submissionStarted = true;
   attempt.message = `Starting ${attempt.mode === "verify" ? "verification" : attempt.mode}…`;
-  review.message = attempt.message;
   renderTasks();
   const stillOwned = () => tasks.get(task.taskId) === task && task.inventoryAction === attempt;
   try {
@@ -2110,12 +2074,11 @@ async function submitInventoryIntegrity(task, attempt) {
     if (!stillOwned()) return;
     if (error instanceof StartPlanUncertainError || error instanceof OutcomeUnavailableError) {
       attempt.message = attempt.recovery?.message ?? "Waiting for the original integrity outcome…";
-      review.message = attempt.message;
     } else {
       attempt.pending = false;
       attempt.recovery = null;
       attempt.message = taskStartFailureMessage(error, attempt.scope === "copied"
-        ? "Verification did not start. This action needs successful copied files and an available target. You can select files and use Verify selected."
+        ? "Verification did not start. This action needs successful copied files and an available target."
         : "Integrity work did not start. Try again when you are ready.");
       review.message = attempt.message;
       task.inventoryAction = null;
@@ -2128,45 +2091,34 @@ async function submitInventoryIntegrity(task, attempt) {
 // An Integrity control's status messages leave with the attempt, so none names
 // a Check outcome or reply that its release retired.
 function releaseIntegrityControl(task) {
-  const attempt = task.inventoryAction;
   task.inventoryAction = null;
-  const review = task.inventoryReview;
-  if (review !== null && [attempt.message, controlRequest(attempt.actionName)].includes(review.message)) {
-    review.message = null;
-  }
 }
 
 async function controlInventoryIntegrity(review, actionName) {
   const task = currentInventoryTask(review);
   if (task === null || task.inventoryAction?.pending || task.inventoryAction?.accepted
-      || review.pending !== null
+      || review.pending !== null || task.drainUnavailable
       || task.sessionState !== "active" || task.sessionId === null
       || !["baseline", "verify", "rebaseline"].includes(task.sessionKind)
       || !["pause", "resume", "cancel"].includes(actionName)) return;
   const attempt = { kind: "integrity-control", sessionId: task.sessionId, actionName,
-    pending: true, recovery: null, message: `${actionName[0].toUpperCase()}${actionName.slice(1)} requested…` };
+    pending: true, accepted: false, recovery: null, refusal: null };
   task.inventoryAction = attempt;
-  review.message = attempt.message;
   renderTasks();
   const stillOwned = () => tasks.get(task.taskId) === task && task.sessionId === attempt.sessionId
     && task.inventoryAction === attempt;
   try {
     const result = await controlIntegrity(task.taskId, attempt.sessionId, actionName,
-      ownedAttemptRecovery(attempt, stillOwned, (recovery) => {
-        attempt.message = recovery.message;
-      }));
+      ownedAttemptRecovery(attempt, stillOwned));
     if (!stillOwned()) return;
     attempt.pending = false;
     attempt.accepted = result.accepted;
-    attempt.message = result.accepted ? executionControlMessage(result.after)
-      : result.detail || `The ${actionName} request was not accepted.`;
-    review.message = attempt.message;
+    attempt.refusal = result.accepted ? null : result.detail || `The ${actionName} request was not accepted.`;
   } catch (error) {
     if (!stillOwned()) return;
     attempt.pending = error instanceof OutcomeUnavailableError;
-    attempt.message = attempt.pending && attempt.recovery?.message
-      ? attempt.recovery.message : `${actionName[0].toUpperCase()}${actionName.slice(1)} refused. Follow live status.`;
-    review.message = attempt.message;
+    attempt.refusal = attempt.pending ? null
+      : `${actionName[0].toUpperCase()}${actionName.slice(1)} refused. Follow live status.`;
   } finally {
     if (stillOwned()) renderTasks();
   }
@@ -2176,12 +2128,11 @@ async function checkInventoryOutcome(task) {
   const attempt = task.inventoryAction;
   if (tasks.get(task.taskId) !== task || !attempt?.pending
       || !checkableOutcome(attempt.recovery) || attempt.recovery.checking) return;
-  attempt.message = "Checking the original inventory outcome…";
   renderTasks();
   try {
     await attempt.recovery.check();
   } catch (_error) {
-    if (task.inventoryAction === attempt) attempt.message = attempt.recovery.message;
+    // The live recovery handle retains the original outcome.
   } finally {
     if (task.inventoryAction === attempt) renderTasks();
   }
@@ -2383,7 +2334,7 @@ async function loadInventoryReview(task, force = false) {
       || task.inventoryLoading
       || (!force && task.inventoryReview !== null && !task.inventoryViewUnconfirmed
         && task.inventoryReviewSessionId === task.sessionId
-        && task.inventoryError === null && !task.inventoryReview.refreshAvailable
+        && task.inventoryError === null && task.inventoryReview.reload == null
         && !task.inventoryReview.highlightPending)) return;
   const request = ++task.inventoryRevision;
   const invalidation = task.inventoryInvalidationRevision;
@@ -2443,8 +2394,8 @@ async function loadInventoryReview(task, force = false) {
     const retainActive = retainedTarget?.node_id === window.anchor_node_id
       && Number.isSafeInteger(window.anchor_visible_index);
     task.inventoryReview = {
-      summary, window, pending: null, message: null,
-      queuedSearchQuery: previousReview?.queuedSearchQuery ?? null, refreshAvailable: false,
+      summary, window, pending: null, message: null, reload: null,
+      queuedSearchQuery: previousReview?.queuedSearchQuery ?? null,
       actionRevision: 0, windowRequestRevision: 0, detailRevision: 0, detail: null, scrollTop,
       passiveRevealWindow: previousReview === null ? null : window,
       highlightQueue: Promise.resolve(),
@@ -2530,8 +2481,8 @@ async function changeInventoryView(review, patch) {
   try {
     const summary = await updateInventoryView(task.taskId, review.summary.view_revision, gesture, () => {
       if (stillCurrent()) {
-        review.refreshAvailable = true;
-        review.message = "View response delayed. Select Reload view to read its current state.";
+        review.reload = { source: "view", message: "View response delayed. Select Reload view to read its current state." };
+        review.message = null;
         renderTasks();
       }
     });
@@ -2539,20 +2490,20 @@ async function changeInventoryView(review, patch) {
     const window = await readInventoryWindow(task.taskId, summary.view_revision, 0, 256);
     if (!stillCurrent()) return;
     if (window.disposition !== "current" || window.view_revision !== summary.view_revision) {
-      review.refreshAvailable = true;
-      review.message = "Inventory changed. Select Reload view to continue.";
+      review.reload = { source: "view", message: "Inventory changed. Select Reload view to continue." };
+      review.message = null;
       return;
     }
     review.summary = summary;
     review.window = window;
     task.inventoryViewUnconfirmed = task.inventoryInvalidationRevision !== invalidation;
     review.scrollTop = 0;
-    review.refreshAvailable = false;
+    review.reload = null;
     review.message = summary.disposition === "conflict" ? "View changed. Current inventory view shown." : null;
   } catch (_error) {
     if (stillCurrent()) {
-      review.refreshAvailable = true;
-      review.message = viewUnavailableMessage("Reload view");
+      review.reload = { source: "view", message: viewUnavailableMessage("Reload view") };
+      review.message = null;
     }
   } finally {
     if (tasks.get(task.taskId) === task && task.sessionId === sessionId
@@ -2632,24 +2583,22 @@ async function loadInventoryWindow(review, offset) {
       if (!review.highlightPending && task.inventoryInvalidationRevision === invalidation) {
         task.inventoryReviewSessionId = sessionId;
       }
-      const recovering = review.refreshAvailable === true;
-      review.refreshAvailable = false;
-      if (review.windowRecoveryMessage !== undefined && review.message === review.windowRecoveryMessage) {
-        review.message = null;
+      const recovering = review.reload?.source === "window";
+      if (review.reload?.source === "window") {
+        review.reload = null;
       }
-      delete review.windowRecoveryMessage;
       if (recovering) renderTasks();
       return window;
     }
-    review.refreshAvailable = true;
-    review.message = "Inventory changed. Select Reload view to continue.";
-    review.windowRecoveryMessage = review.message;
+    if (review.reload == null || review.reload.source === "window") {
+      review.reload = { source: "window", message: "Inventory changed. Select Reload view to continue." };
+    }
     renderTasks();
   } catch (_error) {
     if (current()) {
-      review.refreshAvailable = true;
-      review.message = "Inventory rows unavailable. Select Reload view to retry.";
-      review.windowRecoveryMessage = review.message;
+      if (review.reload == null || review.reload.source === "window") {
+        review.reload = { source: "window", message: "Inventory rows unavailable. Select Reload view to retry." };
+      }
       renderTasks();
     }
   } finally {
@@ -2705,8 +2654,7 @@ async function readInventoryDetail(review, nodeId) {
     if (!stillCurrent()) return;
     if (response.disposition === "conflict") {
       retireInventoryDetail(review);
-      review.refreshAvailable = true;
-      review.message = "Inventory changed. Select Reload view to read current details.";
+      review.reload = { source: "detail", message: "Inventory changed. Select Reload view to read current details." };
     } else {
       detail.state = response.disposition;
       detail.response = response;
@@ -2880,7 +2828,7 @@ async function readPlanDetail(review, row) {
     } else {
       detail.state = "error";
       detail.message = "Plan changed. Select Reload view to read current details.";
-      review.refreshAvailable = true;
+      review.reload = { source: "detail", message: "Plan changed. Select Reload view to read current details." };
     }
   } catch (_error) {
     if (stillCurrent()) {
@@ -3037,15 +2985,8 @@ async function loadPlanReview(task, force = false) {
       return;
     }
     const message = task.executionStarted
-      ? task.sessionKind === "sync-execution" && task.sessionState === "active"
-        ? executionControlMessage(taskControls(task).state)
-        : task.executionSessionState === "completed" ? null
-          : summary.execution.refusal !== null
-            ? executionRefusalMessage(summary.execution.refusal)
-            : `Execution ${task.executionSessionState}.`
-      : summary.preflight_ready
-        ? null
-        : "Plan failed review. Inspect notices and create a fresh plan.";
+      ? summary.execution.refusal !== null ? executionRefusalMessage(summary.execution.refusal) : null
+      : summary.preflight_ready ? null : "Plan failed review. Inspect notices and create a fresh plan.";
     const controlAttempt = task.executionControlAttempt?.sessionId === sessionId
       ? task.executionControlAttempt : null;
     const retainedRecovery = task.reviewSessionId === sessionId
@@ -3064,12 +3005,10 @@ async function loadPlanReview(task, force = false) {
         : controlAttempt?.pending ? controlAttempt.actionName : null,
       recovery: retainedRecovery,
       outcomeAction: retainedOutcomeAction,
-      refreshAvailable: false,
+      reload: null,
       queuedSearchQuery: null,
       highlightQueue: Promise.resolve(),
-      message: task.drainUnavailable && task.sessionKind === "sync-execution" && task.sessionState === "active"
-        ? STOPPED_TASK_UPDATES_MESSAGE
-        : controlAttempt?.message ?? message,
+      message,
       actionRevision: 0,
       windowRequestRevision: 0,
       executionDetail: null,
@@ -3170,8 +3109,8 @@ async function revealPlanMoveDestination(review, nodeId) {
   try {
     const result = await revealPlanMove(task.taskId, review.summary.view_revision, nodeId, () => {
       if (stillCurrent()) {
-        review.refreshAvailable = true;
-        review.message = "Destination response delayed. Select Reload view to read the current review.";
+        review.reload = { source: "view", message: "Destination response delayed. Select Reload view to read the current review." };
+        review.message = null;
         renderTasks();
       }
     });
@@ -3182,21 +3121,21 @@ async function revealPlanMoveDestination(review, nodeId) {
     if (window.disposition !== "current"
         || window.view_revision !== result.summary.view_revision
         || window.highlight_revision !== result.summary.highlight_revision) {
-      review.refreshAvailable = true;
-      review.message = "Review changed before the destination could be shown. Select Reload view to read the current review.";
+      review.reload = { source: "view", message: "Review changed before the destination could be shown. Select Reload view to read the current review." };
+      review.message = null;
       return;
     }
     review.summary = result.summary;
     adoptExecutionWindow(review, window);
-    review.refreshAvailable = false;
+    review.reload = null;
     review.follow.eligible = followEligible(review);
     review.moveScrollOffset = result.index === null ? window.offset : navigationWindowOffset(result.index);
     review.message = result.summary.disposition === "conflict"
       ? "View changed. Click the move destination again." : null;
   } catch (_error) {
     if (stillCurrent()) {
-      review.refreshAvailable = true;
-      review.message = "Destination response unavailable. Select Reload view to read the current review.";
+      review.reload = { source: "view", message: "Destination response unavailable. Select Reload view to read the current review." };
+      review.message = null;
     }
   } finally {
     if (retainedReviewTask(review) === task && review.actionRevision === action) {
@@ -3252,8 +3191,8 @@ async function changePlanView(review, patch, queued = false) {
       gesture,
       (_feedback) => {
         if (retainedReviewTask(review) === task && review.actionRevision === action) {
-          review.refreshAvailable = true;
-          review.message = "View update is still pending. Select Reload view to read the current review.";
+          review.reload = { source: "view", message: "View update is still pending. Select Reload view to read the current review." };
+          review.message = null;
           renderTasks();
         }
       },
@@ -3274,15 +3213,15 @@ async function changePlanView(review, patch, queued = false) {
     ) return;
     review.summary = summary;
     adoptExecutionWindow(review, window);
-    review.refreshAvailable = false;
+    review.reload = null;
     review.message = summary.disposition === "conflict"
       ? "View changed. Current view restored."
       : null;
   } catch (_error) {
     if (retainedReviewTask(review) === task && review.actionRevision === action) {
       review.queuedSearchQuery = null;
-      review.refreshAvailable = true;
-      review.message = viewUnavailableMessage("Reload view");
+      review.reload = { source: "view", message: viewUnavailableMessage("Reload view") };
+      review.message = null;
       void loadPlanReview(task, true);
     }
   } finally {
@@ -3323,13 +3262,13 @@ async function retryReviewOutcome(review) {
     return;
   }
   if (task === null || review.recovery?.checking) return;
-  if (review.refreshAvailable) {
-    review.refreshAvailable = false;
+  if (review.reload != null) {
+    review.reload = null;
     review.actionRevision += 1;
     await loadPlanReview(task, true);
     if (task.review === review) {
-      review.refreshAvailable = true;
-      review.message = "Current review unavailable. Select Reload view to try again.";
+      review.reload = { source: "view", message: "Current review unavailable. Select Reload view to try again." };
+      review.message = null;
       renderTasks();
     }
     return;
@@ -3540,8 +3479,8 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
         }
         summary = await (inventory ? mutateInventoryHighlight : mutatePlanHighlight)(task.taskId, viewRevision, revision, command, endpoint, () => {
           if (latest()) {
-            review.refreshAvailable = true;
-            review.message = "Highlight is still pending. Select Reload view to read the current highlight.";
+            review.reload = { source: "view", message: "Highlight is still pending. Select Reload view to read the current highlight." };
+            review.message = null;
             renderTasks();
           }
         });
@@ -3570,7 +3509,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
           if (task.inventoryInvalidationRevision === invalidation) task.inventoryReviewSessionId = session;
         }
         else adoptExecutionWindow(review, window);
-        review.refreshAvailable = false;
+        review.reload = null;
         review.message = summary.disposition === "conflict"
           ? "Highlight changed while navigation finished. Review the current highlight, then try again." : null;
         const focusedRow = window.rows.find((row) => row.node_id === summary.highlight_focus_node_id);
@@ -3583,8 +3522,8 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
       } while (current());
     } catch (_error) {
       if (current()) {
-        review.refreshAvailable = true;
-        review.message = "Highlight response unavailable. Select Reload view to read the current highlight.";
+        review.reload = { source: "view", message: "Highlight response unavailable. Select Reload view to read the current highlight." };
+        review.message = null;
         renderTasks();
       }
     } finally {
@@ -3826,9 +3765,9 @@ async function submitReviewedExecution(task, attempt) {
         attempt.review.follow.anchorIndex = null;
       }
       attachTaskDrain(task);
-      if (task.review === attempt.review) {
-        attempt.review.message = executionControlMessage(taskControls(task).state);
-        attempt.review.pending = null;
+      if (task.review !== null) {
+        task.review.message = null;
+        if (task.review === attempt.review) attempt.review.pending = null;
       }
       renderTasks();
       await loadPlanReview(task, true);
@@ -3885,12 +3824,7 @@ function recordExecutionControlResult(task, attempt, result) {
   if (result.accepted) attempt.accepted = true;
   if (task.executionControlRevision !== attempt.controlRevision
       && task.executionControlState !== attempt.controlState) return;
-  if (result.accepted && ACTIVE_EXECUTION_CONTROL_STATES.has(result.after)) {
-    attempt.message = executionControlMessage(result.after);
-  } else {
-    attempt.message = result.detail || `The ${attempt.actionName} request was not accepted.`;
-  }
-  if (!attempt.independent && task.review !== null) task.review.message = attempt.message;
+  attempt.refusal = result.accepted ? null : result.detail || `The ${attempt.actionName} request was not accepted.`;
 }
 
 async function retryIndependentCancelOutcome(task, attempt) {
@@ -3920,7 +3854,7 @@ async function controlReviewedExecution(review, actionName) {
     sessionId,
     actionName,
     pending: true,
-    message: `${actionName[0].toUpperCase()}${actionName.slice(1)} requested…`,
+    refusal: null,
     recovery: null,
     independent: independentCancel,
     accepted: false,
@@ -3930,7 +3864,6 @@ async function controlReviewedExecution(review, actionName) {
   task.executionControlAttempt = attempt;
   if (!independentCancel) {
     review.pending = actionName;
-    review.message = attempt.message;
   }
   renderTasks();
   const stillOwned = () => tasks.get(task.taskId) === task
@@ -3951,14 +3884,13 @@ async function controlReviewedExecution(review, actionName) {
       ))
     ) {
       if (independentCancel && error instanceof OutcomeUnavailableError) {
-        attempt.message = null;
+        attempt.refusal = null;
       } else if (!independentCancel && task.review !== null
           && retainReviewOutcome(task.review, error, actionName)) {
-        attempt.message = null;
+        attempt.refusal = null;
       } else {
-        attempt.message = `${actionName[0].toUpperCase()}${actionName.slice(1)} refused. Follow live status.`;
+        attempt.refusal = `${actionName[0].toUpperCase()}${actionName.slice(1)} refused. Follow live status.`;
       }
-      if (!independentCancel && task.review !== null) task.review.message = attempt.message;
     }
   } finally {
     if (stillOwned()) {

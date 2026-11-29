@@ -3,8 +3,8 @@ import { createIcon } from "./icons.js";
 import { createTableHeader, createTree } from "./data_table.js";
 import { createAvailabilityGlyph, createIntegrityCell } from "./integrity.js";
 import {
-  cellText, controlRequest, createReviewSurface, detailText, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
-  loadingFacts, NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
+  cellText, controlNotice, recoveryNotice, createReviewSurface, detailText, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
+  loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 
@@ -685,7 +685,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && executionFact?.execution?.session_id === value.executionSessionId
       && executionFact.execution.has_successful_copied_files === false;
     taskFunction.render(callbacks.taskFunctions(value, "verify"));
-    const reloadAvailable = value.inventoryError ? value.inventoryReloadAvailable === true : review?.refreshAvailable === true;
+    const reloadAvailable = value.inventoryError ? value.inventoryReloadAvailable === true : review?.reload != null;
     const actionBlocked = !available || blocked() || !value.sessionReleased || value.sessionState === "active";
     refresh.disabled = actionBlocked;
     refresh.hidden = !available;
@@ -705,7 +705,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const control = taskControls(value);
     const ordinaryScan = !value.inventoryError && value.sessionKind === "inventory"
       && !["baseline", "verify", "rebaseline"].includes(activityKind);
-    const statusTitle = currentAuxiliary ? lifecycleTitle(control.state, sessionSubject(value.sessionKind))
+    const ledgerOnly = syncTask && value.sessionKind === "sync-execution" && value.sessionReleased
+      && available && review.summary.scan_request_id === null;
+    const statusTitle = value.drainUnavailable ? digest.title : ledgerOnly ? "Current ledger"
+      : currentAuxiliary ? lifecycleTitle(control.state, sessionSubject(value.sessionKind))
       : auxiliarySession || ordinaryScan ? digest.title
       : startAttempt !== null || value.sessionState === "active" ? digest.title
       : value.sessionState === "refused" ? `${activity === "Inventory scan" ? "Scan" : activity} did not start`
@@ -727,19 +730,15 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       ? hasScan ? `${review.summary.scan_request_id === value.requestId ? "Displayed scan" : "Previous published scan"}: ${detailScopeLabel}` : "Current ledger · No inventory scan" : "";
     const scanCounts = hasScan
       ? `${review.summary.observed_count} observed · ${review.summary.missing_count} missing · ${review.summary.warning_count} notices from this scan.${scanScope.kind === "location" ? "" : " Other inventory items were not rescanned."}` : "";
-    // Integrity control replies arrive worded for execution; word them for this session.
-    const replySubject = auxiliarySession ? sessionSubject(value.sessionKind) : null;
-    const reword = (message) => typeof message === "string" && replySubject !== null
-      ? rewordControlReply(message, replySubject) : message;
-    // A lost control outcome's recovery supersedes that control's own request
-    // message; other review messages, such as a lost view response, remain.
     const action = value.inventoryAction;
-    const requestSuperseded = action?.kind === "integrity-control" && Boolean(action.recovery?.message)
-      && review?.message === controlRequest(action.actionName);
-    const guidance = value.inventoryError ?? startAttempt?.recovery?.message
-      ?? (requestSuperseded ? null : reword(review?.message))
-      ?? (value.inventoryLoading ? "Loading inventory view…" : "");
-    const publicationAdvice = !available ? "" : !hasScan ? "Current ledger; refresh to scan this location."
+    const checkEnabled = recovery?.canCheck === true && recovery.checking !== true
+      && (startAttempt === null || startAttempt.running === true);
+    const guidance = (value.inventoryError ? reloadAvailable && !value.inventoryLoading && !value.closePending
+      ? value.inventoryError : "Inventory view unavailable." : null) ?? recoveryNotice(startAttempt?.recovery, checkEnabled)
+      ?? review?.message ?? (value.inventoryLoading ? "Loading inventory view…" : "");
+    const actionNotice = action?.kind === "integrity-control"
+      ? controlNotice(action, checkEnabled) : recoveryNotice(action?.recovery, checkEnabled) ?? action?.message;
+    const publicationAdvice = !available ? "" : !hasScan ? actionBlocked ? "Current ledger; no inventory scan." : "Current ledger; use Refresh to scan this location."
       : [review.summary.scan_request_id === value.requestId ? "" : "Showing the previous published scan.",
         review.summary.scan_complete ? "" : "The displayed scan is incomplete.",
         scanScope.kind === "location" ? "" : "Only the selected scope was rescanned."].filter(Boolean).join(" ");
@@ -748,25 +747,31 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         ? value.snapshot.terminal_result.error : "";
     const lifecycleSubject = sessionSubject(value.sessionKind) ?? "Inventory scan";
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
-    const toggleModel = { controls: available && currentAuxiliary, control, pauseBlocked: Boolean(blocked()) };
-    const page = currentAuxiliary ? toggleModel : false;
+    const toggleModel = { controls: available && currentAuxiliary, control, pauseBlocked: Boolean(blocked() || value.drainUnavailable) };
+    const page = currentAuxiliary ? { ...toggleModel, details: available } : { bulkResume: value.bulkResumeAvailable === true, details: available };
     const controlAdvice = value.sessionState === "active"
       ? lifecycleAdvice(control.state, lifecycleSubject, page) : "";
-    const statusText = [...new Set([
+    const statusText = value.drainUnavailable ? digest.detail : [...new Set([
       publicationAdvice, activityAdvice, controlAdvice,
-      guidance, reword(value.inventoryAction?.message),
+      guidance, actionNotice,
+      reloadAvailable && !value.inventoryLoading && !value.closePending ? review?.reload?.message : null,
       ordinary?.gap ? "Integrity event history has gaps; live results may be incomplete." : "",
       available && syncTask && copiedScopeEmpty && value.sessionReleased
-        ? "Execution copied no files successfully. Select files and use Verify selected." : "",
+        ? review.summary.selectable_file_count === 0
+          ? "Execution copied no files successfully. There are no files available for verification."
+          : review.summary.selected_file_count > 0 && !blocked() && !value.inventoryViewUnconfirmed
+            && review.summary.request_id === value.requestId
+            ? "Execution copied no files successfully. Use Verify selected to check the selected files."
+            : "Execution copied no files successfully. Select available files for verification." : "",
     ].filter(Boolean))].join(" ") || (value.sessionState === "active"
       ? lifecycleGuidance(control.state, lifecycleSubject, page)
-      : auxiliarySession ? lifecycleGuidance(control.state, lifecycleSubject, false, true)
+      : auxiliarySession ? lifecycleGuidance(control.state, lifecycleSubject, page, true)
         : "Review items or select files for integrity checks.");
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({
       owner: `${value.taskId}\u0000${value.sessionId}`, sessionKind: value.sessionKind,
-      subject: sessionSubject(value.sessionKind), ...toggleModel, cancelBlocked: Boolean(blocked()),
+      subject: sessionSubject(value.sessionKind), ...toggleModel, cancelBlocked: Boolean(blocked() || value.drainUnavailable),
       check: recovery?.canCheck === true
         ? { disabled: recovery.checking === true || (startAttempt !== null && !startAttempt.running) } : null,
       reload: reloadAvailable ? { disabled: Boolean(value.inventoryLoading || value.closePending) } : null,
@@ -774,7 +779,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         : value.sessionState === "active" && !value.inventoryError ? loadingFacts(value, digest.progress) : null,
       factsTitle: available && !review.summary.filters.includes("acknowledged")
         ? `${review.summary.rollup.acknowledged} acknowledged items hidden as matches; folder context may remain. Show them with the Acknowledged filter.` : "",
-      status: statusText, tone: value.inventoryError ? "attention" : digest.state,
+      status: statusText, tone: value.drainUnavailable ? digest.state : value.inventoryError ? "attention" : digest.state,
       progress: { value: digest.progress.value, indeterminate: digest.progress.indeterminate },
     });
     renderFilesystemText(globalScanFacts, available

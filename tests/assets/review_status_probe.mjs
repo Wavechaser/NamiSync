@@ -19,8 +19,8 @@ Object.defineProperty(globalThis, "performance", { value: { now: () => clock }, 
 globalThis.setTimeout = (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; };
 globalThis.clearTimeout = (id) => { timers.delete(id); };
 const status = await importAsset(assetRoot, "review_status.js");
-const { controlRequest, createReviewStatus, isControlReply, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
-  rewordControlReply, sessionSubject } = status;
+const { controlRequest, createReviewStatus, controlNotice, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
+  sessionSubject } = status;
 const source = async (name) => readFile(join(assetRoot, name), "utf8");
 
 const controls = [];
@@ -136,14 +136,14 @@ for (const [state, title, guidance, railGuidance] of [
     "Baseline was paused before it started. Use Resume all to start it."],
   ["canceling", "Canceling baseline", "Canceling at the next safe checkpoint.", null],
   ...["completed", "failed", "canceled", "refused"].map((value) =>
-    [value, "Baseline in progress", "Baseline is in progress.", null]),
+    [value, "Baseline finishing", "Baseline has stopped. Waiting for its final record.", null]),
 ]) {
-  const page = { controls: true, control: control(state) };
+  const page = { controls: true, control: control(state), details: true };
   assert.equal(lifecycleTitle(state, "Baseline"), title, state);
   assert.equal(lifecycleGuidance(state, "Baseline", page), guidance, state);
-  assert.equal(lifecycleGuidance(state, "Baseline", false), railGuidance ?? guidance, `${state} without page controls`);
-  const advised = ["pending", "held", "paused", "pausing", "canceling"].includes(state);
-  assert.equal(lifecycleAdvice(state, "Baseline", false), advised ? railGuidance ?? guidance : "", `${state} advice`);
+  assert.equal(lifecycleGuidance(state, "Baseline", { bulkResume: true }), railGuidance ?? guidance, `${state} without page controls`);
+  const advised = ["pending", "held", "paused", "pausing", "canceling", "completed", "failed", "canceled", "refused"].includes(state);
+  assert.equal(lifecycleAdvice(state, "Baseline", { bulkResume: true }), advised ? railGuidance ?? guidance : "", `${state} advice`);
   assert.equal(lifecycleGuidance(state, "Baseline", page, true), "Review item results in Details.",
     `${state} once the session record lands`);
 }
@@ -164,34 +164,16 @@ assert.equal(toggle.disabled, false);
 assert.equal(lifecycleGuidance("paused", "Baseline", { controls: true, control: control("paused") }),
   "Baseline is paused. Resume when ready.", "a usable Resume is named");
 
-// app.js words every control reply for execution; the pages recognize each
-// one, whatever cases app.js adds, and reword it by kind.
-const appSource = await source("app.js");
-const replySource = /function executionControlMessage\(state\) \{[\s\S]*?\n\}/.exec(appSource)[0];
-const appReply = new Function(`${replySource}\n  return executionControlMessage;`)();
-const replyCases = [...replySource.matchAll(/case ("[^"]+"):/g)].map((match) => JSON.parse(match[1]));
-assert.ok(replyCases.length >= 6 && /default:/.test(replySource), "app.js reply cases found");
-for (const state of [...replyCases, null]) {
-  assert.ok(isControlReply(appReply(state)), `app.js reply for ${state} is recognized`);
-  assert.equal(rewordControlReply(appReply(state), "Execution"), appReply(state), `app.js reply for ${state}`);
-  assert.doesNotMatch(appReply(state), /\b(Resume|Pause|Cancel)\b/,
-    `app.js reply for ${state} states the lifecycle; the shared wording names usable controls`);
-}
-for (const [kind, expected] of [
-  ["verify", ["Verification waiting.", "Verification running.", "Pausing verification…",
-    "Verification paused.", "Verification paused before it started.",
-    "Canceling verification…", "Follow live verification status."]],
-  ["baseline", ["Baseline waiting.", "Baseline running.", "Pausing baseline…", "Baseline paused.",
-    "Baseline paused before it started.", "Canceling baseline…", "Follow live baseline status."]],
-  ["rebaseline", ["Rebaseline waiting.", "Rebaseline running.", "Pausing rebaseline…",
-    "Rebaseline paused.", "Rebaseline paused before it started.",
-    "Canceling rebaseline…", "Follow live rebaseline status."]],
-]) {
-  assert.deepEqual(["pending", "running", "pausing", "paused", "held", "canceling", null]
-    .map((state) => rewordControlReply(appReply(state), sessionSubject(kind))), expected, kind);
-}
-assert.equal(rewordControlReply("Original control outcome is pending.", "Verification"),
-  "Original control outcome is pending.", "other messages pass through");
+// Requests, refusals and recovery are projections of the current attempt.
+assert.equal(controlNotice({ actionName: "cancel", accepted: true }), "Cancel requested…");
+assert.equal(controlNotice({ actionName: "pause", pending: true }), "Pause requested…");
+assert.equal(controlNotice({ refusal: "Pause refused." }), "Pause refused.");
+const recovery = { canCheck: true, message: "Use Check outcome." };
+assert.equal(controlNotice({ actionName: "pause", pending: true, recovery }), recovery.message);
+assert.equal(controlNotice({ recovery }, false), "The original request outcome is still unavailable.");
+assert.equal(recoveryNotice(recovery, false), "The original request outcome is still unavailable.");
+assert.equal(lifecycleGuidance("held", "Planning", {}), "Planning was paused before it started.");
+assert.equal(lifecycleGuidance("completed", "Verification", {}, true), "Results are available when the review loads.");
 assert.deepEqual(["pause", "resume", "cancel"].map(controlRequest),
   ["Pause requested…", "Resume requested…", "Cancel requested…"]);
 assert.deepEqual([{ done: 3, total: 10 }, { done: 0, total: null }, { done: null, total: 10 }, undefined]

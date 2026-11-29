@@ -206,6 +206,7 @@ const renderUrl = url(await readFile(join(process.argv[2], "render.js"), "utf8")
 const taskStatusUrl = url((await readFile(join(process.argv[2], "task_status.js"), "utf8")).replace("./render.js", renderUrl));
 const { taskStatusDigest } = await import(taskStatusUrl);
 const reviewStatusUrl = url((await readFile(join(process.argv[2], "review_status.js"), "utf8"))
+  .replaceAll("./task_status.js", taskStatusUrl)
   .replace("./icons.js", url(await readFile(join(process.argv[2], "icons.js"), "utf8")))
   .replace("./render.js", renderUrl));
 const reviewStatus = await import(reviewStatusUrl);
@@ -393,7 +394,7 @@ await app.loadInventoryReview(task, true);
 review = task.inventoryReview;
 assert.equal(task.inventoryError, null);
 assert.equal(task.inventoryReloadAvailable, false);
-assert.equal(review.refreshAvailable, false);
+assert.equal(Boolean(review.reload), false);
 const real = review.window.rows.find((row) => row.row_id === "1");
 const warning = review.window.rows.find((row) => row.warning !== null);
 const folder = review.window.rows.find((row) => row.row_kind === "folder");
@@ -501,21 +502,34 @@ delayedWindow = defer();
 const failedWindow = app.loadInventoryWindow(review, 12);
 delayedWindow.resolve(Promise.reject(new Error("current window rejection")));
 assert.equal(await failedWindow, null);
-assert.match(review.message, /Inventory rows unavailable.*Reload/);
-assert.equal(review.refreshAvailable, true);
+assert.match(review.reload?.message, /Inventory rows unavailable.*Reload/);
+assert.equal(Boolean(review.reload), true);
 delayedWindow = null;
 const recoveryRenderCount = renders.length;
 assert.equal((await app.loadInventoryWindow(review, 24)).offset, 24, "a rejected read releases viewport custody");
-assert.equal(review.refreshAvailable, false);
+assert.equal(Boolean(review.reload), false);
 assert.equal(review.message, null, "successful viewport retry retires its recovery message");
 assert.ok(renders.length > recoveryRenderCount, "successful viewport retry immediately updates the action row");
+for (const source of ["view", "detail"]) {
+  const broadReload = {source, message:"whole-review-reload-sentinel"};
+  review.reload = broadReload;
+  delayedWindow = defer();
+  const narrowFailure = app.loadInventoryWindow(review, 12);
+  delayedWindow.reject(new Error("narrow window failure"));
+  assert.equal(await narrowFailure, null);
+  assert.equal(review.reload, broadReload, "a window failure cannot downgrade broader recovery");
+  delayedWindow = null;
+  await app.loadInventoryWindow(review, 24);
+  assert.equal(review.reload, broadReload, "a successful viewport cannot settle the broader reload");
+}
+review.reload = null;
 delayedWindow = defer();
 const conflictedWindow = app.loadInventoryWindow(review, 12);
 const retainedWindowAfterConflict = review.window;
 delayedWindow.resolve({ ...windowResponse(review.summary.view_revision, 12), disposition: "conflict" });
 assert.equal(await conflictedWindow, null);
 assert.equal(review.window, retainedWindowAfterConflict);
-assert.match(review.message, /Inventory changed.*Reload/);
+assert.match(review.reload?.message, /Inventory changed.*Reload/);
 delayedWindow = null;
 review.message = "Independent action feedback";
 await app.loadInventoryWindow(review, 24);
@@ -549,9 +563,9 @@ const retainedView = delayedView;
 const firstQuery = app.changeInventoryView(review, { searchQuery: "one" });
 await tick();
 assert.equal(review.message, reviewStatus.VIEW_PENDING_MESSAGE, "a view change reads the status card's pending message");
-assert.equal(review.refreshAvailable, false, "ordinary pending view update needs no reload");
+assert.equal(Boolean(review.reload), false, "ordinary pending view update needs no reload");
 retainedView.onDelayed();
-assert.equal(review.refreshAvailable, true, "a delayed read offers explicit recovery");
+assert.equal(Boolean(review.reload), true, "a delayed read offers explicit recovery");
 await app.changeInventoryView(review, { searchQuery: "two" });
 assert.equal(review.queuedSearchQuery, "two");
 const pendingViewOpens = calls.filter(([name]) => name === "open").length;
@@ -571,17 +585,17 @@ retainedView.resolve(summary()); await firstQuery; await tick();
 assert.equal(review.summary.search_query, "two");
 assert.equal(review.pending, null);
 assert.equal(review.queuedSearchQuery, null);
-assert.equal(review.refreshAvailable, false, "authoritative view recovery clears the action");
+assert.equal(Boolean(review.reload), false, "authoritative view recovery clears the action");
 retainedView.onDelayed();
-assert.equal(review.refreshAvailable, false, "retired delayed callback cannot restore recovery");
+assert.equal(Boolean(review.reload), false, "retired delayed callback cannot restore recovery");
 delayedView = defer();
 const failedView = app.changeInventoryView(review, {searchQuery:"two"});
 delayedView.reject(new Error("view unavailable"));
 await failedView;
-assert.equal(review.refreshAvailable, true);
+assert.equal(Boolean(review.reload), true);
 delayedView = null;
 await app.changeInventoryView(review, {searchQuery:"two"});
-assert.equal(review.refreshAvailable, false);
+assert.equal(Boolean(review.reload), false);
 delayedDetail = defer();
 const sessionDetail = app.readInventoryDetail(review, real.node_id);
 const retainedDetail = delayedDetail;
@@ -1091,11 +1105,11 @@ delayedIntegrityControl = defer();
 const heldIntegrityControl = delayedIntegrityControl;
 const pausedIntegrity = app.controlInventoryIntegrity(d1Review, "pause");
 const ordinaryControlAttempt = d1Task.inventoryAction;
-assert.equal(d1Review.message, reviewStatus.controlRequest("pause"),
-  "the page recognizes app.js's request message, which a lost outcome's recovery supersedes");
+assert.equal(d1Review.message, null, "a control request stores no review notice");
+assert.equal(reviewStatus.controlNotice(ordinaryControlAttempt), "integrity-control-check-sentinel");
 assertSameNode(ordinaryControlAttempt.recovery, heldIntegrityControl.recovery,
   "ordinary control retains the supplied handle");
-assert.equal(ordinaryControlAttempt.message, "integrity-control-check-sentinel");
+assert.equal(ordinaryControlAttempt.recovery.message, "integrity-control-check-sentinel");
 await app.checkInventoryOutcome(d1Task);
 assert.equal(integrityControlChecks, 1);
 assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBefore + 1,
@@ -1149,7 +1163,8 @@ delayedIntegrityControl = defer();
 const lostControl = delayedIntegrityControl;
 const lostResume = app.controlInventoryIntegrity(lostControlReview, "resume");
 assert.equal(d1Task.inventoryAction.recovery.canCheck, true);
-assert.equal(lostControlReview.message, reviewStatus.controlRequest("resume"));
+assert.equal(lostControlReview.message, null);
+assert.equal(d1Task.inventoryAction.actionName, "resume");
 app.acceptTaskUpdate(d1Task, d1Task.sessionId, {update_type:"state"},
   {...activeSnapshot, lifecycle_state:"running", presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
 await tick();
@@ -1263,7 +1278,8 @@ delayedIntegrityControl = defer();
 const recordControl = delayedIntegrityControl;
 const recordPause = app.controlInventoryIntegrity(copiedTask.inventoryReview, "pause");
 assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBase + 1);
-assert.equal(copiedTask.inventoryReview.message, reviewStatus.controlRequest("pause"));
+assert.equal(copiedTask.inventoryReview.message, null);
+assert.equal(copiedTask.inventoryAction.actionName, "pause");
 app.acceptTaskUpdate(copiedTask, copiedTask.sessionId, {update_type:"record"},
   {session_id:copiedTask.sessionId, session_state:"canceled", lifecycle_state:"canceled", session_progress:null,
     phase:"verify", active_item:null, gap_first_missed_seq:null, terminal_result:null, progress_inconsistent:false,

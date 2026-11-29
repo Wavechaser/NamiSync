@@ -1,11 +1,13 @@
+import { usableToggle, sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice } from "./task_status.js";
+export { sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice };
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
 
 // The review status card shared by the Plan and Inventory reviews: title,
 // control cluster, facts and status line beside the page's Details toggle,
 // then progress. Pages supply the strings, facts, page actions and callbacks;
-// this module owns the card's structure, the control rules and the lifecycle
-// wording.
+// this module owns the card's structure and control rules. task_status.js
+// supplies the shared lifecycle wording.
 //
 // Control rules:
 // - One Pause/Resume toggle. It offers Resume while the snapshot has
@@ -27,13 +29,7 @@ import { renderFilesystemText, renderText } from "./render.js";
 // The server's fixed per-kind pause support (task_port.py
 // _TASK_RECORD_PAUSE_SUPPORT; bridge.js TASK_SESSION_PAUSE_SUPPORT validates it).
 const PAUSABLE_KINDS = new Set(["sync-execution", "baseline", "verify", "rebaseline"]);
-const SUBJECTS = Object.freeze({
-  "sync-plan": "Planning", inventory: "Inventory scan", "sync-execution": "Execution",
-  baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline",
-});
 const TERMINAL_STATES = new Set(["completed", "failed", "canceled", "refused"]);
-// Lifecycles whose guidance is advice the status line keeps beside other messages.
-const ADVICE_STATES = new Set(["pending", "held", "paused", "pausing", "canceling"]);
 const CANCEL_CONFIRM_MS = 5000;
 const CHECK_OUTCOME_LABEL = "Check outcome";
 const RELOAD_LABEL = "Reload view";
@@ -42,59 +38,6 @@ export const VIEW_PENDING_MESSAGE = "Updating view…";
 export const NO_MATCH_MESSAGE = "No items match this view.";
 export function viewUnavailableMessage(reloadLabel) {
   return `View response unavailable. Select ${reloadLabel} to retry.`;
-}
-
-export function sessionSubject(sessionKind) {
-  return Object.prototype.hasOwnProperty.call(SUBJECTS, sessionKind) ? SUBJECTS[sessionKind] : null;
-}
-
-// state is taskControls(task).state: a lifecycle_state worded by
-// lifecycleControlState (paused before the first run reads "held";
-// interrupted reads as paused), or the last live state without a snapshot.
-// A terminal state on a session still active is the window before its record
-// lands; it still reads in progress.
-export function lifecycleTitle(state, subject) {
-  const noun = subject.toLowerCase();
-  switch (state) {
-    case "pending": return `${subject} waiting to start`;
-    case "held": return `${subject} paused, not started`;
-    case "paused": return `${subject} paused`;
-    case "pausing": return `Pausing ${noun}`;
-    case "canceling": return `Canceling ${noun}`;
-    default: return `${subject} in progress`;
-  }
-}
-
-// The card's Pause/Resume toggle while it is usable: "pause" or "resume", else
-// null while hidden or disabled. model: the render model's controls, control
-// and pauseBlocked. The card and the lifecycle wording share this rule, so the
-// wording never names a refused control.
-export function usableToggle(model) {
-  if (model.controls !== true || TERMINAL_STATES.has(model.control.state) || model.pauseBlocked === true) return null;
-  return model.control.canResume ? "resume" : model.control.canPause ? "pause" : null;
-}
-
-// page: false when the page shows no controls for this session, so the rail's
-// Resume all is the next step; otherwise the page's render model, whose Resume
-// is named only while usable. settled: the session's terminal record has
-// landed, so its results are the next step whatever the last live state.
-export function lifecycleGuidance(state, subject, page, settled = false) {
-  if (settled) return "Review item results in Details.";
-  const resume = (rail) => page === false ? ` ${rail}` : usableToggle(page) === "resume" ? " Resume when ready." : "";
-  switch (state) {
-    case "pending": return `${subject} is waiting to start. It starts automatically.`;
-    case "held": return `${subject} was paused before it started.${resume("Use Resume all to start it.")}`;
-    case "paused": return `${subject} is paused.${resume("Use Resume all to continue.")}`;
-    case "pausing": return "Pausing at the next safe checkpoint.";
-    case "canceling": return "Canceling at the next safe checkpoint.";
-    default: return `${subject} is in progress.`;
-  }
-}
-
-// The lifecycle guidance a page keeps beside its other status messages: a
-// session waiting, held, paused, pausing or canceling. Empty otherwise.
-export function lifecycleAdvice(state, subject, page) {
-  return ADVICE_STATES.has(state) ? lifecycleGuidance(state, subject, page) : "";
 }
 
 // Facts for an active session while its page's view loads: the lifecycle
@@ -113,27 +56,21 @@ export function controlRequest(actionName) {
   return `${actionName[0].toUpperCase()}${actionName.slice(1)} requested…`;
 }
 
-// The reply to an accepted control request, worded by the state after it.
-// app.js words every reply for execution; pages reword it for their session.
-const REPLY_STATES = Object.freeze(["pending", "running", "pausing", "paused", "held", "canceling", null]);
-function controlReply(state, subject) {
-  const noun = subject.toLowerCase();
-  switch (state) {
-    case "pending": return `${subject} waiting.`;
-    case "running": return `${subject} running.`;
-    case "pausing": return `Pausing ${noun}…`;
-    case "paused": return `${subject} paused.`;
-    case "held": return `${subject} paused before it started.`;
-    case "canceling": return `Canceling ${noun}…`;
-    default: return `Follow live ${noun} status.`;
+// Control notices come from the retained attempt, never a copied lifecycle string.
+export function controlNotice(attempt, check = true) {
+  if (attempt == null) return null;
+  if (attempt.recovery?.message) {
+    return attempt.recovery.canCheck === true && !check
+      ? "The original request outcome is still unavailable." : attempt.recovery.message;
   }
+  if (attempt.pending || attempt.accepted) return controlRequest(attempt.actionName);
+  return attempt.refusal ?? null;
 }
-export function isControlReply(message) {
-  return REPLY_STATES.some((state) => message === controlReply(state, "Execution"));
-}
-export function rewordControlReply(message, subject) {
-  const state = REPLY_STATES.find((value) => message === controlReply(value, "Execution"));
-  return state === undefined ? message : controlReply(state, subject);
+
+export function recoveryNotice(recovery, enabled) {
+  if (!recovery?.message) return null;
+  return recovery.canCheck === true && !enabled
+    ? "The original request outcome is still unavailable." : recovery.message;
 }
 
 function iconButton(action, control, icons) {
@@ -278,8 +215,8 @@ export function createReviewStatus({ actions, leading = [], trailing = [], meta 
     timer = setTimeout(disarm, CANCEL_CONFIRM_MS);
     paintCancel();
   });
-  check.addEventListener("click", () => { if (!check.hidden) onOutcome("check", check); });
-  reload.addEventListener("click", () => { if (!reload.hidden) onOutcome("reload", reload); });
+  check.addEventListener("click", () => { if (!check.hidden && !check.disabled) onOutcome("check", check); });
+  reload.addEventListener("click", () => { if (!reload.hidden && !reload.disabled) onOutcome("reload", reload); });
 
   // model: owner (a change disarms Cancel), sessionKind, subject, controls
   // (the page shows this session's controls), control (taskControls(task)),

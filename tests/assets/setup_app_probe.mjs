@@ -295,6 +295,7 @@ async function loadScenario({
   taskStatusSource = taskStatusSource.replace("./render.js", taskStatusRender);
   const taskStatusUrl = moduleUrl(taskStatusSource);
   const reviewStatusUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "review_status.js"), "utf8"))
+  .replaceAll("./task_status.js", taskStatusUrl)
     .replace("./icons.js", moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "icons.js"), "utf8")))
     .replace("./render.js", taskStatusRender));
   let source = await readFile(process.argv[2], "utf8");

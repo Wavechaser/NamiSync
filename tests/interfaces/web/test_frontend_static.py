@@ -342,7 +342,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "view_selector.js": ["./render.js"],
         "review_details.js": ["./render.js"],
         "review_toolbar.js": ["./filter_menu.js", "./icons.js"],
-        "review_status.js": ["./icons.js", "./render.js"],
+        "review_status.js": ["./task_status.js", "./icons.js", "./render.js"],
         "review_surface.js": ["./view_selector.js", "./review_status.js", "./review_toolbar.js", "./review_details.js", "./row_menu.js", "./render.js"],
     }
     assert all(

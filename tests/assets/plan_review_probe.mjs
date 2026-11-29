@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { assertSameNode } from "./fake_dom_assertions.mjs";
+import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 
 const ROW_HEIGHT = 24;
@@ -253,6 +253,7 @@ const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filt
 const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_toolbar.js"), "utf8"))
   .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
 const reviewStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
+  .replaceAll("./task_status.js", taskStatusUrl)
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const rowMenuUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "row_menu.js"), "utf8"))
   .replace("./render.js", renderUrl));
@@ -281,7 +282,11 @@ const source = (await readFile(process.argv[2], "utf8"))
   .replace("./icons.js", iconsUrl)
   .replace("./task_status.js", taskStatusUrl)
   .replace("./render.js", renderUrl);
-const { createPlanReviewPanel } = await import(moduleUrl(source));
+const { createPlanReviewPanel: rawReviewPanel } = await import(moduleUrl(source));
+const createPlanReviewPanel = (...args) => {
+  const panel = rawReviewPanel(...args);
+  return { ...panel, render(task) { panel.render(task); assertReviewDirections(panel.element, task.bulkResumeAvailable === true); } };
+};
 
 const calls = [];
 const callbacks = Object.fromEntries([
@@ -511,7 +516,7 @@ panel.render(task);
 assert.equal(tierStatus.textContent, "Plan ready");
 assert.equal(executeButton.disabled, false);
 const planGap = { session_id: "7".repeat(32), session_state: "completed",
-  gap_first_missed_seq: 4 };
+  gap_first_missed_seq: 4, presentation: {value:0, determinate:false, indeterminate:false} };
 panel.render({ ...task, sessionId: planGap.session_id, snapshot: planGap });
 assert.doesNotMatch(findByClass(panel.element, "nami-plan-review__status").textContent, /event history has gaps/,
   "a Plan-session Gap cannot be labeled as execution history loss");
@@ -1499,11 +1504,11 @@ const namesOnly = (shown, hidden, label) => {
   const text = findByClass(panel.element, "nami-plan-review__status").textContent;
   assert.ok(text.includes(`Select ${shown}`) && !text.includes(`Select ${hidden}`), `${label}: ${text}`);
 };
-const [savedRecovery, savedRefresh, savedMessage] = [review.recovery, review.refreshAvailable, review.message];
+const [savedRecovery, savedRefresh, savedMessage] = [review.recovery, review.reload, review.message];
 // app.js mirrors an ordinary control attempt's recovery into the review's.
 review.recovery = task.executionControlAttempt.recovery = fakeRecoveryHandle({ canCheck: true, message: CHECK_MESSAGE });
-review.refreshAvailable = true;
-review.message = RELOAD_MESSAGE;
+review.message = null;
+review.reload = {source:"detail", message: RELOAD_MESSAGE};
 panel.render(task);
 assert.equal(outcomeShown(), "false,true", "a checkable control outcome comes before the reload");
 namesOnly("Check outcome", "Reload view", "a control outcome to check");
@@ -1523,6 +1528,16 @@ assert.equal(outcomeShown(), "true,false", "a fixed review outcome with nothing 
 namesOnly("Reload view", "Check outcome", "a fixed outcome's warning keeps the reload named");
 assert.match(findByClass(panel.element, "nami-plan-review__status").textContent, /Original outcome cannot be confirmed/,
   "the fixed outcome's warning stays beside the reload");
+task.executionControlAttempt = {sessionId:task.sessionId, actionName:"pause", pending:false,
+  accepted:false, refusal:"Pause was refused."};
+review.message = "independent-foreground-notice";
+panel.render(task);
+const independentStatus = findByClass(panel.element, "nami-plan-review__status").textContent;
+assert.ok(independentStatus.includes("independent-foreground-notice") && independentStatus.includes("Pause was refused.")
+  && independentStatus.includes("Original outcome cannot be confirmed") && independentStatus.includes("Reload view"),
+  "a settled refusal cannot hide independently owned foreground, reload or fixed-outcome notices");
+task.executionControlAttempt = null;
+review.message = null;
 // E3: a lost, checkable review outcome while the view awaits a reload.
 review.pending = "outcome";
 review.recovery = fakeRecoveryHandle({ canCheck: true, message: CHECK_MESSAGE });
@@ -1530,13 +1545,13 @@ panel.render(task);
 assert.equal(outcomeShown(), "true,false", "with a checkable recovery the reload still comes first");
 assert.equal(controlReload.textContent, "Reload view");
 namesOnly("Reload view", "Check outcome", "the review's Check waits behind the reload");
-review.refreshAvailable = false;
+review.reload = null;
 review.message = null;
 panel.render(task);
 assert.equal(outcomeShown(), "false,true", "without a reload the review's own outcome is checked");
 assert.equal(controlCheck.textContent, "Check outcome");
 namesOnly("Check outcome", "Reload view", "after the reload the recovery shows with Check");
-[review.recovery, review.refreshAvailable, review.message] = [savedRecovery, savedRefresh, savedMessage];
+[review.recovery, review.reload, review.message] = [savedRecovery, savedRefresh, savedMessage];
 review.pending = "pause";
 task.executionControlAttempt = null;
 task.sessionId = null;
@@ -2426,16 +2441,16 @@ assert.equal(findByClass(liveIntent, "nami-plan-row__verification")
 assert.ok(findByDataset(livePanel.element, "nodeId", liveRow.node_id) === liveElement,
   "switching to Verify preserves the bounded tree row");
 const linkedMessageBefore = liveReview.message;
-liveReview.message = "Execution running.";
+liveReview.message = null;
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Verification in progress",
   "the shared lifecycle title names linked verification");
-assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification running."), true);
+assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification is in progress."), true);
 withControl(liveTask, "paused");
-liveReview.message = "Execution paused.";
+liveReview.message = null;
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Verification paused");
-assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification paused."), true);
+assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification is paused."), true);
 liveReview.recovery = {message:"Original control outcome is pending."};
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Original control outcome is pending."), true,
@@ -2603,7 +2618,7 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
   ["interrupted", "Execution paused", "Execution is paused. Resume when ready.", true, "resume", false],
   ["canceling", "Canceling execution", "Canceling at the next safe checkpoint.", true, "pause", true],
   ...["completed", "failed", "canceled", "refused"].map((state) =>
-    [state, "Execution in progress", "Execution is in progress.", false, "pause", false]),
+    [state, "Execution finishing", "Execution has stopped. Waiting for its final record.", false, "pause", false]),
 ]) {
   const value = withControl({...liveTask, review: {...liveReview, message: null}},
     lifecycle === "interrupted" ? "paused" : lifecycle);
@@ -2629,7 +2644,7 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
   const lostReply = { state: "unavailable", canCheck: true, checking: false,
     message: "Outcome unavailable. Select Check outcome to observe the original request." };
   const value = withControl({...liveTask, review: {...liveReview, pending: "pause", recovery: lostReply,
-    message: "Execution paused."}}, "paused");
+    message: null}}, "paused");
   livePanel.render(value);
   const status = findByClass(livePanel.element, "nami-plan-review__status").textContent;
   const toggle = findByDataset(livePanel.element, "control", "pause-resume");
@@ -2655,13 +2670,22 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
     "Some progress updates were inconsistent."],
 ]) {
   livePanel.render(withControl({...liveTask, review: null, error: null, sessionKind: kind, sessionState: "active",
-    snapshot}, lifecycle));
+    bulkResumeAvailable: ["held", "paused"].includes(lifecycle), snapshot}, lifecycle));
   assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent, advisory,
     `${kind} ${lifecycle} before its review`);
   const facts = findByClass(livePanel.element, "nami-plan-review__status-summary");
   assert.deepEqual([facts.hidden, facts.textContent], counts ? [false, counts] : [true, ""],
     `${kind} ${lifecycle} facts${counts ? "" : " repeat nothing from the status line"}`);
   assert.equal(findByDataset(livePanel.element, "control", "pause-resume").parentElement.hidden, true);
+}
+for (const review of [null, liveReview]) {
+  const lost = withControl({...liveTask, review, error:null, sessionKind:"sync-execution", sessionState:"active",
+    drainUnavailable:true, recoveryRetry:() => {}, bulkResumeAvailable:false}, "running");
+  livePanel.render(lost);
+  assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Updates unavailable");
+  assert.equal(findByClass(livePanel.element, "nami-plan-review__summary").dataset.status, "error");
+  assert.match(findByClass(livePanel.element, "nami-plan-review__status").textContent, /Retry updates/);
+  assert.equal(findByDataset(livePanel.element, "control", "pause-resume").disabled, true);
 }
 livePanel.render(liveTask);
 assert.doesNotMatch(findByClass(livePanel.element, "nami-plan-review__status").textContent, /paused|Pausing|Canceling/);

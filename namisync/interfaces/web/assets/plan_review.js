@@ -2,8 +2,8 @@ import { createTableHeader, createTree } from "./data_table.js";
 import { decoratePlanRow, updatePlanRowExecution } from "./plan.js";
 import { createIcon } from "./icons.js";
 import {
-  cellText, createReviewSurface, isControlReply, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
-  NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
+  cellText, createReviewSurface, controlNotice, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
+  NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
 import {
@@ -880,14 +880,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         check: recovery?.canCheck === true
           ? { disabled: recovery.checking === true || task.form?.attempt?.running !== true } : null,
         reload: null,
-        title: task.error ? "Plan unavailable" : digest.title,
+        title: task.drainUnavailable ? digest.title : task.error ? "Plan unavailable" : digest.title,
         facts: lifecycle ? loadingFacts(task, digest.progress)
           : task.error ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
-        status: recovery?.message ?? (task.error ? "Check the task settings and try again."
+        status: task.drainUnavailable ? digest.detail : recoveryNotice(recovery, recovery?.canCheck === true && !recovery.checking && task.form?.attempt?.running === true) ?? (task.error ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
-            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(task.sessionKind) ?? "Planning", false)
+            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(task.sessionKind) ?? "Planning", { bulkResume: task.bulkResumeAvailable === true })
               : "Wait for the plan before reviewing changes."),
-        tone: task.error ? "attention" : digest.state,
+        tone: task.drainUnavailable ? digest.state : task.error ? "attention" : digest.state,
         progress: { value: digest.progress.value, indeterminate: !task.error && digest.progress.indeterminate },
       });
       body.replaceChildren();
@@ -987,7 +987,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const executeTitle = executePhase == null ? "Execution phase finished"
       : ({completed: "Execution completed", failed: "Execution failed", canceled: "Execution canceled",
         incomplete: "Execution needs review"})[executePhase.status] ?? "Execution needs review";
-    const statusTitle = settledExecute ? executeTitle : lifecycleActive ? lifecycleTitle(control.state, subject)
+    const statusTitle = task.drainUnavailable ? digest.title : settledExecute ? executeTitle : lifecycleActive ? lifecycleTitle(control.state, subject)
       : linkedVerify ? terminalState ? verifyTitle : "Verifying"
       : terminalState && displayExecution.result === null
       ? digest.title : executionPresentation.title ?? (task.executionStarted ? "Execution" : digest.title);
@@ -1021,7 +1021,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       ? "error" : task.executionStarted && !terminalState && ["paused", "held"].includes(control.state)
         ? "paused" : executionPresentation.status ?? (task.executionStarted ? "executing" : digest.state);
     const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
-      lifecycle: executionState ?? "completed", indeterminate: !settledExecute && executionProgress?.indeterminate === true };
+      lifecycle: executionState ?? "completed", indeterminate: !task.drainUnavailable && !settledExecute && !["completed", "failed", "canceled", "refused"].includes(control.state) && executionProgress?.indeterminate === true };
     header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,
       disabled: review.pending !== null, labels });
     const scopeSelectable = review.summary.scope_selectable_operation_count;
@@ -1054,7 +1054,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     planAgain.disabled = (review.pending !== null && !checkPlanAgain) || task.canPlanAgain !== true;
     const controlAttempt = task.executionControlAttempt?.sessionId === task.sessionId
       ? task.executionControlAttempt : null;
-    const independentCancel = controlAttempt?.independent ? controlAttempt : null;
     const checkOutcome = review.recovery?.canCheck || controlAttempt?.recovery?.canCheck;
     // One app.js handler (retryReviewOutcome) serves both controls, so Plan
     // offers one, named by what that handler does first: a checkable control
@@ -1062,40 +1061,40 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     // independent Cancel's.
     const controlCheckFirst = controlAttempt?.recovery?.canCheck === true
       && (!controlAttempt.independent || review.recovery?.state === "fixed-unknown");
-    const reloadOutcome = !controlCheckFirst && review.refreshAvailable === true;
+    const reloadOutcome = !controlCheckFirst && review.reload != null;
     // The status line names only that step: under Reload, a checkable outcome's
     // Check guidance waits, and the message that directs to Reload shows, also
     // beside a fixed outcome's warning.
-    const checkWaits = (recovery) => reloadOutcome && recovery?.canCheck === true;
     const primaryRecovery = review.pending === "execute" || task.executionAttempt?.state === "uncertain"
       ? task.executionAttempt?.recovery
       : review.pending === "plan-again" ? task.form?.attempt?.recovery : review.recovery;
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
     const toggleModel = { controls: activeExecution, control, pauseBlocked: review.pending !== null || controlUnavailable };
-    const page = activeExecution ? toggleModel : false;
+    const page = activeExecution ? { ...toggleModel, details: true } : { bulkResume: task.bulkResumeAvailable === true, details: true };
     const advice = lifecycleAdvice(control.state, subject, page);
     const guidance = advice
       || `${lifecycleGuidance(control.state, subject, page)}${linkedVerify ? " The Plan's tree and filters apply." : ""}`;
+    const outcomeDisabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true;
+    const checkEnabled = Boolean((checkOutcome && !reloadOutcome && !outcomeDisabled)
+      || checkExecution || (checkPlanAgain && !planAgain.disabled));
+    const starting = review.pending === "execute" || task.executionAttempt?.state === "uncertain"
+      || review.pending === "plan-again";
     const controlMessages = [
-      primaryRecovery === review.recovery && checkWaits(review.recovery) ? review.message
-        : primaryRecovery?.message ?? review.message,
-      reloadOutcome ? review.message : null,
-      checkWaits(independentCancel?.recovery) ? independentCancel.message
-        : independentCancel?.recovery?.message ?? independentCancel?.message].map(message =>
-      !linkedVerify || typeof message !== "string" || !isControlReply(message) ? message
-        : terminalState ? "Review verification results in Details." : rewordControlReply(message, "Verification"));
-    const actionMessage = [...new Set([...controlMessages,
+      recoveryNotice(primaryRecovery, checkEnabled), starting && primaryRecovery?.message ? null : review.message,
+      reloadOutcome && !outcomeDisabled ? review.reload?.message : null,
+      controlNotice(controlAttempt, checkEnabled),
+    ];
+    const actionMessage = task.drainUnavailable ? digest.detail : [...new Set([...controlMessages,
       linkedWarnings,
       linkedVerify ? verifyPhase?.error : null,
       linkedVerify ? displayExecution.result?.error : null,
       executionPresentation.advisory,
       lifecycleActive ? advice : "",
       isCapacityOnlyExecution(displayExecution) ? "Free target space, then restart task with Plan Again." : ""].filter(Boolean))].join(" ")
-      || (task.executionStarted ? terminalState ? lifecycleGuidance(control.state, subject, false, true)
+      || (task.executionStarted ? terminalState ? lifecycleGuidance(control.state, subject, page, true)
         : settledExecute ? "Automatic verification is running. Select Integrity for its live progress." : guidance
           : "Review the selected changes before executing.");
     updateText(globalStatus, [factsText, actionMessage].filter(Boolean).join(" · "));
-    const outcomeDisabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true;
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({
@@ -1104,7 +1103,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       cancelBlocked: (review.pending !== null && !task.canCancelAfterFixedReviewOutcome) || controlUnavailable,
       check: checkOutcome && !reloadOutcome ? { disabled: outcomeDisabled } : null,
       reload: reloadOutcome ? { disabled: outcomeDisabled } : null,
-      title: statusTitle, facts: factsText, status: actionMessage, tone, progress: progressBar,
+      title: statusTitle, facts: factsText, status: actionMessage, tone: task.drainUnavailable ? digest.state : tone, progress: progressBar,
     });
     reviewStatus.status.title = actionMessage;
     renderRows(review, task);

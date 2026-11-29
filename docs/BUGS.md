@@ -1184,6 +1184,26 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Live execution rendering
 
+<a id="bug-0334"></a>
+
+- MODERATE - FIXED (2026-11-30). Control observation gap. Verify retained
+  enabled Pause and Cancel after its drain stopped, and Pause reached the
+  dispatcher before recovery. Desktop control eligibility now requires a
+  current observation as well as the server capability. Per-session bridge
+  admission rejects suspended and recovering observations. A healthy sibling
+  can still enable a global rail action under the existing bulk contract.
+
+<a id="bug-0335"></a>
+
+- MODERATE - FIXED (2026-11-30). Review lifecycle projection mismatch. A
+  completed Plan kept animating while its final record was outstanding. A
+  paused Verify could still read in progress in the rail, and a directory-only
+  execution could claim an Inventory scan completed and direct the user to
+  select a file where none was selectable. Rail and page now project the
+  observed lifecycle and expose final results only after the record. The
+  Inventory review uses the actual scan publication, file population and
+  action availability for its directions.
+
 <a id="bug-0088"></a>
 
 - SEVERE - FIXED (2026-11-06). Render allocation amplification. A

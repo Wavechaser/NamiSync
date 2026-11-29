@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { assertSameNode } from "./fake_dom_assertions.mjs";
+import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 
 process.env.TZ = "UTC";
 
@@ -168,6 +168,7 @@ const reviewDetailsUrl = moduleUrl((await readFile(join(assetRoot, "review_detai
 const reviewToolbarUrl = moduleUrl((await readFile(join(assetRoot, "review_toolbar.js"), "utf8"))
   .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
 const reviewStatusUrl = moduleUrl((await readFile(join(assetRoot, "review_status.js"), "utf8"))
+  .replaceAll("./task_status.js", inventoryTaskStatusUrl)
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const reviewSurfaceUrl = moduleUrl((await readFile(join(assetRoot, "review_surface.js"), "utf8"))
   .replace("./view_selector.js", viewSelectorUrl)
@@ -190,8 +191,10 @@ const inventoryTaskFunctions = (value, shown) => [
     : { id: "plan", label: "Sync", available: false, current: shown === "plan", reason: "This task has no sync plan" },
   { id: "verify", label: "Integrity", available: true, current: shown === "verify", reason: null },
 ];
-const createInventoryReviewPanel = (callbacks, ...rest) =>
-  createPanel({ taskFunctions: inventoryTaskFunctions, ...callbacks }, ...rest);
+const createInventoryReviewPanel = (callbacks, ...rest) => {
+  const panel = createPanel({ taskFunctions: inventoryTaskFunctions, ...callbacks }, ...rest);
+  return { ...panel, render(task) { panel.render(task); assertReviewDirections(panel.element, task.bulkResumeAvailable === true); } };
+};
 assert.throws(() => createPanel({ onPaneChange() {} }), TypeError, "the page needs its task function view model");
 const fixture = JSON.parse(await readFile(process.argv[3], "utf8"));
 const viewChanges = [], details = [], pages = [], reloads = [], refreshes = [], visibility = [], checks = [];
@@ -401,7 +404,7 @@ assert.match(statusLine.textContent, /Verification was paused before it started\
 task.sessionKind = "inventory";
 pane.render(task);
 assert.equal(controlGroup.hidden, true, "a held scan has no page Resume");
-assert.match(statusLine.textContent, /Inventory scan was paused before it started\. Use Resume all to start it\./,
+assert.match(statusLine.textContent, /Inventory scan was paused before it started\./,
   "a held scan points to the rail's Resume all");
 task.sessionKind = "verify";
 setControl(task, "running");
@@ -426,11 +429,11 @@ for (const [kind, lifecycle, headline, advisory, shown, toggleAction] of [
   ["verify", "interrupted", "Verification paused", "Verification is paused. Resume when ready.", true, "inventory-resume"],
   ["verify", "canceling", "Canceling verification", "Canceling at the next safe checkpoint.", true, "inventory-pause"],
   ...["completed", "failed", "canceled", "refused"].map((state) =>
-    ["verify", state, "Verification in progress", "Verification is in progress.", false, "inventory-pause"]),
+    ["verify", state, "Verification finishing", "Verification has stopped. Waiting for its final record.", false, "inventory-pause"]),
   ["baseline", "running", "Baseline in progress", "Baseline is in progress.", true, "inventory-pause"],
   ["rebaseline", "paused", "Rebaseline paused", "Rebaseline is paused. Resume when ready.", true, "inventory-resume"],
   ["inventory", "pending", null, "Inventory scan is waiting to start. It starts automatically.", false, "inventory-pause"],
-  ["inventory", "paused", null, "Inventory scan is paused. Use Resume all to continue.", false, "inventory-resume"],
+  ["inventory", "paused", null, "Inventory scan is paused.", false, "inventory-resume"],
 ]) {
   task.sessionKind = kind;
   setControl(task, lifecycle === "interrupted" ? "paused" : lifecycle);
@@ -445,21 +448,14 @@ for (const [kind, lifecycle, headline, advisory, shown, toggleAction] of [
   assert.equal(controlGroup.hidden, !shown, `${kind} ${lifecycle} controls`);
   assert.equal(toggle.dataset.action, toggleAction, `${kind} ${lifecycle} toggle`);
 }
-// app.js words every accepted control reply for execution; the page words it
-// for the integrity session instead.
-for (const [kind, reply, expected] of [
-  ["verify", "Execution paused.", "Verification paused."],
-  ["baseline", "Execution waiting.", "Baseline waiting."],
-  ["rebaseline", "Canceling execution…", "Canceling rebaseline…"],
-]) {
+// The current attempt supplies its action without execution-specific reply copies.
+for (const kind of ["verify", "baseline", "rebaseline"]) {
   task.sessionKind = kind;
-  setControl(task, "paused");
-  task.inventoryAction = {pending: false, accepted: true, message: reply};
+  setControl(task, "pausing");
+  task.inventoryAction = {kind:"integrity-control", actionName:"cancel", pending:false, accepted:true};
   pane.render(task);
-  assert.ok(statusLine.textContent.includes(expected), `${kind}: ${statusLine.textContent}`);
-  assert.doesNotMatch(statusLine.textContent, /xecution/, `${kind} replies never name execution`);
-  assert.deepEqual([toggle.disabled, /Resume/.test(statusLine.textContent)], [true, false],
-    `${kind}: an accepted control keeps Resume refused, so nothing names it: ${statusLine.textContent}`);
+  assert.ok(statusLine.textContent.includes("Cancel requested…"), kind);
+  assert.doesNotMatch(statusLine.textContent, /xecution/);
 }
 // Cancel's arm belongs to one task session: replacing the session or leaving
 // the pane (panels.js reuses it and calls dispose) disarms it.
@@ -494,17 +490,16 @@ const lostOutcome = { state: "unavailable", checking: false, canCheck: true,
   message: "Outcome unavailable. Select Check outcome to observe the original request." };
 task.inventoryAction = { kind: "integrity-control", sessionId: task.sessionId, actionName: "pause",
   pending: true, recovery: lostOutcome, message: lostOutcome.message };
-review.message = "Pause requested…";
+review.message = null;
 pane.render(task);
 const checkOutcome = find((value) => value.dataset.control === "check");
 const reloadView = find((value) => value.dataset.control === "reload");
 assert.ok(!statusLine.textContent.includes("Pause requested…") && statusLine.textContent.includes(lostOutcome.message),
   `the recovery supersedes its own request: ${statusLine.textContent}`);
 assert.deepEqual([checkOutcome.hidden, reloadView.hidden], [false, true]);
-review.message = "View response unavailable. Select Reload view to retry.";
-review.refreshAvailable = true;
+review.reload = {source:"view", message:"View response unavailable. Select Reload view to retry."};
 pane.render(task);
-assert.ok(statusLine.textContent.includes(review.message) && statusLine.textContent.includes(lostOutcome.message),
+assert.ok(statusLine.textContent.includes(review.reload.message) && statusLine.textContent.includes(lostOutcome.message),
   `a lost view response keeps its message beside the recovery: ${statusLine.textContent}`);
 assert.deepEqual([checkOutcome.hidden, checkOutcome.textContent, reloadView.hidden, reloadView.textContent],
   [false, "Check outcome", false, "Reload view"], "Check outcome and Reload view both show");
@@ -513,7 +508,8 @@ assert.equal(reloads.at(-1), task);
 checkOutcome.click();
 assert.equal(checks.at(-1), task);
 review.message = null;
-review.refreshAvailable = false;
+review.reload = null;
+review.reload = null;
 // A lost Resume that never took effect leaves the session paused and its
 // attempt pending: Resume stays refused, so the status names Check outcome only.
 setControl(task, "paused");
@@ -951,10 +947,10 @@ for (const message of [VIEW_PENDING_MESSAGE, "Updating selected files…", "Curr
   pane.render(task);
   assert.equal(reloadControl.hidden, true, "ordinary feedback does not expose reload");
 }
-task.inventoryReview.refreshAvailable = true;
+task.inventoryReview.reload = {source:"view", message:null};
 pane.render(task);
 assert.equal(reloadControl.hidden, false);
-task.inventoryReview.refreshAvailable = false;
+task.inventoryReview.reload = null;
 task.inventoryError = "Inventory unavailable. Select Reload view to retry.";
 task.inventoryReloadAvailable = true;
 task.requestId = "f".repeat(32); task.sessionState = "refused";
@@ -968,14 +964,14 @@ assert.equal(action("inventory-refresh").ariaLabel, "Refresh inventory",
   "app.js's refused-scan guidance names this control");
 assert.equal(action("inventory-acknowledge").disabled, true, "prior publication cannot mutate visibility");
 task.inventoryReloadAvailable = false;
-task.inventoryReview.refreshAvailable = true;
+task.inventoryReview.reload = {source:"view", message:null};
 pane.render(task);
 assert.equal(reloadControl.hidden, true, "a refused scan load outcome takes precedence over old view recovery");
-task.inventoryReview.refreshAvailable = false;
+task.inventoryReview.reload = null;
 task.inventoryAction = { pending: true, recovery: { canCheck: true, checking: false }, message: "Original pending" };
 pane.render(task);
 assert.match(statusLine.textContent, /Original pending/);
-assert.match(statusLine.textContent, /Inventory unavailable/);
+assert.match(statusLine.textContent, /Inventory view unavailable/);
 action("inventory-check-outcome").click();
 assert.equal(checks.at(-1), task);
 assert.equal(action("inventory-refresh").disabled, true);
@@ -2182,8 +2178,28 @@ presentationPane.render(presentationTask);
 assert.equal(presentationAction("verify-copied-files").disabled, true);
 presentationAction("verify-copied-files").click();
 assert.equal(copiedStarts.length, 1, "a known-empty copied scope cannot start");
-assert.match(text(presentationPane.element), /Execution copied no files successfully\. Select files and use Verify selected\./);
+assert.match(text(presentationPane.element), /Execution copied no files successfully\. Use Verify selected to check the selected files\./);
 assert.equal(presentationAction("inventory-verify").disabled, false, "selected Verify stays independent");
+const copiedRequest = presentationTask.requestId;
+presentationTask.requestId = "foreign-publication";
+presentationPane.render(presentationTask);
+assert.equal(presentationAction("inventory-verify").disabled, true);
+assert.doesNotMatch(text(presentationPane.element), /Use Verify selected/,
+  "a previous publication cannot direct to its disabled verification action");
+presentationTask.requestId = copiedRequest;
+const copiedSummary = presentationReview.summary;
+presentationTask.sessionKind = "sync-execution";
+presentationReview.summary = {...copiedSummary, scan_request_id:null, selected_file_count:0, selectable_file_count:0};
+presentationPane.render(presentationTask);
+assert.equal(walk(presentationPane.element).find(value => value.classList.contains("nami-plan-review__status-title")).textContent,
+  "Current ledger", "the ledger does not claim an inventory scan");
+assert.match(text(presentationPane.element), /There are no files available for verification/);
+assert.doesNotMatch(text(presentationPane.element), /Use Verify selected/);
+presentationTask.originalExecutionFact = retainedCopiedFact;
+presentationPane.render(presentationTask);
+assert.equal(walk(presentationPane.element).find(value => value.classList.contains("nami-plan-review__status-title")).textContent,
+  "Current ledger", "copied files also do not turn a ledger publication into a scan");
+presentationReview.summary = copiedSummary;
 for (const unknown of [null,
   {...retainedCopiedFact, execution:{...retainedCopiedFact.execution, has_successful_copied_files:null}},
   {...presentationTask.originalExecutionFact, planRequestId:"foreign-plan"},

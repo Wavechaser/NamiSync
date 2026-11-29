@@ -1,6 +1,6 @@
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
-import { bulkControlAvailability, selectTaskExecution, taskStatusDigest } from "./task_status.js";
+import { bulkControlAvailability, selectTaskExecution, taskRecoveryActions, taskStatusDigest } from "./task_status.js";
 
 const BULK_ACTIONS = Object.freeze({
   pause: Object.freeze({ label: "Pause all", glyph: "pause", running: "Pausing all tasks…" }),
@@ -171,26 +171,19 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       }
       entry.select.ariaCurrent = !settingsVisible && task.taskId === selectedTaskId ? "page" : "false";
       const digest = taskStatusDigest(task);
-      const closeUnavailable = task.closeRecovery?.state === "fixed-unknown";
+      const recovery = taskRecoveryActions(task);
+      const {checkRelease, checkClose, closeUnavailable} = recovery;
       renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = typeof task.closeBlockReason === "string" ? task.closeBlockReason : null;
       const result = task.sessionKind === "sync-execution" ? selectTaskExecution(task).execution.result
         : task.snapshot?.session_id === task.sessionId ? task.snapshot?.terminal_result : null;
-      const checkRelease = task.releaseRecovery?.canCheck === true;
-      const checkClose = task.closePending && task.closeRecovery?.canCheck === true;
-      const detail = task.releaseRecovery?.message
-        ? checkRelease ? task.releaseRecovery.checking ? "Checking outcome…" : "Use Check outcome."
-          : task.releaseRecovery.message
-        : task.error || task.inventoryError ? task.error ?? task.inventoryError
+      const detail = recovery.message ?? (task.error || task.inventoryError ? task.error ?? task.inventoryError
           : task.executionStarted && task.sessionKind === "sync-execution" && result?.disposition === "unrun"
             ? "Plan again to retry."
             : result?.error ? "Select task to review issues."
-              : digest.title === "Baseline created" ? "Review baseline details." : digest.detail;
+              : digest.title === "Baseline created" ? "Review baseline details." : digest.detail);
       const closeStatus = task.closePending
-        ? checkClose ? task.closeRecovery.checking ? "Checking Close outcome…" : "Use Close to check outcome."
-          : task.closeManualReady ? "Use Retry close to check cleanup."
-            : task.closeRecovery?.message ?? task.closeMessage
-              ?? (task.sessionId === null ? "Closing…" : "Canceling and closing…")
+        ? recovery.message
         : closeReason ?? detail;
       renderText(entry.status, closeStatus);
       entry.status.title = task.closePending
@@ -205,7 +198,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       entry.select.ariaLabel = `${task.label}: ${digest.title}`;
       entry.select.dataset.status = closeUnavailable ? "unavailable" : digest.state;
       let headlineStatus = digest.state;
-      if (task.taskKind === "inventory" || task.workPane === "verify") {
+      if (task.drainUnavailable) headlineStatus = digest.state;
+      else if (task.taskKind === "inventory" || task.workPane === "verify") {
         if (task.inventoryError) headlineStatus = "attention";
       } else if (task.review == null) {
         if (task.error) headlineStatus = "attention";
@@ -221,9 +215,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       if (digest.progress.indeterminate) entry.progress.removeAttribute?.("aria-valuenow");
       else entry.progress.ariaValueNow = String(digest.progress.value);
       entry.progress.style?.setProperty("--nami-progress-value", `${digest.progress.value}%`);
-      entry.retry.hidden = (!checkRelease && typeof task.recoveryRetry !== "function")
-        || task.closeRecovery?.canCheck === true;
-      entry.retry.disabled = task.recoveryRunning || task.releaseRecovery?.checking === true;
+      entry.retry.hidden = !recovery.retryVisible;
+      entry.retry.disabled = recovery.retryDisabled;
       renderText(entry.retry, checkRelease ? task.releaseRecovery.checking ? "Checking outcome…" : "Check outcome"
         : task.recoveryRunning ? "Retrying updates…" : "Retry updates");
       entry.retry.ariaLabel = `${checkRelease ? "Check release outcome for"

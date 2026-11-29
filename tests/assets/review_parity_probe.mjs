@@ -295,7 +295,7 @@ const noExecution = (sessionId = null) => ({ execution_revision: 0, session_id: 
   failed_operation_count: null, disk_capacity_failure_count: null, has_successful_copied_files: null,
   gap: null, trash_location: null });
 const planReview = (view = fixture.plan.default, patch = {}) => ({
-  ...clone(view), pending: null, message: null, recovery: null, refreshAvailable: false,
+  ...clone(view), pending: null, message: null, recovery: null, reload: null,
   planDetail: null, executionDetail: null, follow: null, ...patch,
   window: { ...clone(view.window), execution: noExecution(),
     rows: view.window.rows.map((row) => ({ ...clone(row), execution: null })) }, // as the bridge delivers rows
@@ -371,16 +371,15 @@ const LOST = Object.freeze({ state: "unavailable", checking: false, canCheck: tr
 function planRecovery() {
   const task = planActivity(liveSnapshot(PLAN_SESSION, "execute", "running"), "active");
   task.executionControlAttempt = { sessionId: PLAN_SESSION, actionName: "pause", pending: true,
-    message: "Pause requested…", recovery: LOST, independent: false, accepted: false,
+    refusal: null, recovery: LOST, independent: false, accepted: false,
     controlRevision: 0, controlState: "running" };
-  Object.assign(task.review, { pending: "pause", message: "Pause requested…", recovery: LOST });
+  Object.assign(task.review, { pending: "pause", recovery: LOST });
   return task;
 }
 function inventoryRecovery() {
   const task = inventoryActivity(liveSnapshot(INVENTORY_SESSION, "verify", "running"), "active");
   task.inventoryAction = { kind: "integrity-control", sessionId: INVENTORY_SESSION, actionName: "pause",
-    pending: true, recovery: LOST, message: LOST.message };
-  task.inventoryReview.message = "Pause requested…";
+    pending: true, accepted: false, refusal: null, recovery: LOST };
   return task;
 }
 function planDetails() {
@@ -409,7 +408,7 @@ function withReloadMessage(create, callbacks, task, review) {
   const label = visibleText(select(panel.element, "[data-control=reload]")).replace(/\s+/g, " ").trim();
   reloadLabels.add(label);
   panel.dispose();
-  review.message = viewUnavailableMessage(label);
+  review.reload = { source:"view", message:viewUnavailableMessage(label) };
   return task;
 }
 const SCENARIOS = [
@@ -425,10 +424,10 @@ const SCENARIOS = [
   ["terminal", () => planActivity(terminalSnapshot(PLAN_SESSION, "execute"), "completed"),
     () => inventoryActivity(terminalSnapshot(INVENTORY_SESSION, "verify"), "completed")],
   ["reload", () => {
-    const task = planTask({ review: planReview(undefined, { refreshAvailable: true }) });
+    const task = planTask({ review: planReview(undefined, { reload: {source:"view",message:null} }) });
     return withReloadMessage(createPlanReviewPanel, PLAN_CALLBACKS, task, task.review);
   }, () => {
-    const task = inventoryTask({ inventoryReview: inventoryReview(undefined, { refreshAvailable: true }) });
+    const task = inventoryTask({ inventoryReview: inventoryReview(undefined, { reload: {source:"view",message:null} }) });
     return withReloadMessage(createInventoryReviewPanel, INVENTORY_CALLBACKS, task, task.inventoryReview);
   }],
   ["no-match", () => planTask({ review: planReview(fixture.plan.empty) }),

@@ -897,7 +897,15 @@ await turns();
 assert.equal(definitiveBusyRefusals.length, 1);
 assert.equal(definitiveBusyRefusals[0].code, "drain_busy");
 assert.equal(typeof definitiveBusyRetries[0], "function");
+for (const control of [bridge.controlExecution, bridge.controlIntegrity]) {
+  assert.throws(() => control(task("8"), session("8"), "cancel"), TypeError,
+    "suspended observation withdraws per-session command admission");
+}
 definitiveBusyRetries[0]();
+for (const control of [bridge.controlExecution, bridge.controlIntegrity]) {
+  assert.throws(() => control(task("8"), session("8"), "cancel"), TypeError,
+    "retry intent cannot restore command admission before validated recovery");
+}
 const busyRecovery = await nextRequest(requests.length);
 assert.equal(busyRecovery.request.payload.replay_from, 1);
 success(busyRecovery, []);

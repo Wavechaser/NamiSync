@@ -793,7 +793,7 @@ appSource = appSource
   .replace("./execution_confirmation.js", executionConfirmationUrl)
   .replace("./task_status.js", taskStatusUrl)
   .replace("./review_status.js", moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
-    .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl)))
+    .replaceAll("./task_status.js", taskStatusUrl).replace("./icons.js", iconsUrl).replace("./render.js", renderUrl)))
   .replace("./rail.js", moduleUrl(railSource))
   .replace("./panels.js", moduleUrl(preparedPanelSource))
   .replace("./render.js", renderUrl);
@@ -1679,15 +1679,15 @@ executionControls[0].resolve({
 await until(() => preRefreshReview.pending === null);
 assert.equal(reviewRenders.at(-1).executionControlState, "running",
   "the accepted control receipt does not replace snapshot state");
-assert.equal(preRefreshReview.message, "Pausing execution…");
+assert.equal(preRefreshReview.message, null);
+assert.equal(reviewRenders.at(-1).executionControlAttempt.accepted, true);
 executionDrain.acceptUpdate(stateUpdate("paused"),
   pageSnapshot(TASK_G, executionSession, { lifecycle_state: "paused" }));
 assert.equal(reviewRenders.at(-1).executionControlState, "paused");
 executionDrain.acceptRefusal(new Error("drain interrupted"), () => true);
-assert.match(preRefreshReview.message, /Task updates stopped/);
+assert.match(taskStatusDigest(reviewRenders.at(-1)).detail, /Task updates stopped/);
 executionDrain.acceptRecovered(TASK_G, executionSession);
-assert.equal(preRefreshReview.message, "Execution paused.",
-  "recovery uses settled control state rather than an old Pause receipt");
+assert.equal(preRefreshReview.message, null, "recovery stores no lifecycle copy");
 
 // Execution admission does not replace the old reviewing object until reload
 // succeeds. Active execution rejects selection before any backend mutation
@@ -2109,7 +2109,7 @@ planWindows.at(-1).resolve({ ...executionWindow(moveSummary, 500, 6), dispositio
 await until(() => liveReview.pending === null);
 assert.equal(liveReview.window, moveWindowBeforeStale);
 assert.equal(liveReview.summary, moveSummary);
-assert.equal(liveReview.refreshAvailable, false, "obsolete reveal windows do not offer recovery");
+assert.equal(Boolean(liveReview.reload), false, "obsolete reveal windows do not offer recovery");
 assert.equal(liveReview.message, staleMoveMessage, "obsolete reveal windows remain silent");
 assert.equal(readsFor(liveReview).foregroundReaders, 0);
 taskButton("Task 7").click();
@@ -2365,7 +2365,7 @@ executionControls[replacedControlBase].resolve({
   after: "paused", detail: "Resume was refused after review replacement.", accepted: false,
 });
 await until(() => replacedReview.pending === null);
-assert.equal(replacedReview.message, "Resume was refused after review replacement.");
+assert.equal(liveTask.executionControlAttempt.refusal, "Resume was refused after review replacement.");
 executionControls.splice(replacedControlBase, 1);
 liveReview = replacedReview;
 
@@ -2384,7 +2384,7 @@ liveReview = liveTask.review;
 assert.equal(liveReview.pending, "resume");
 executionControls[erroredControlIndex].reject(new Error("simulated lost control reply"));
 await until(() => liveReview.pending === null);
-assert.equal(liveReview.message, "Resume refused. Follow live status.",
+assert.equal(liveTask.executionControlAttempt.refusal, "Resume refused. Follow live status.",
   "a task error remains a refusal after review replacement");
 executionControls.splice(erroredControlIndex, 1);
 
@@ -2417,7 +2417,7 @@ executionControls[2].resolve({
 });
 await until(() => liveReview.pending === null);
 assert.equal(reviewRenders.at(-1).executionControlState, "running");
-assert.equal(liveReview.message, "Pause was not accepted.");
+assert.equal(reviewRenders.at(-1).executionControlAttempt.refusal, "Pause was not accepted.");
 
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "pause");
 executionDrain.acceptUpdate(stateUpdate("running"),
@@ -2425,7 +2425,7 @@ executionDrain.acceptUpdate(stateUpdate("running"),
 executionControls[3].reject(new Error("simulated uncertain control receipt"));
 await until(() => liveReview.pending === null);
 assert.equal(reviewRenders.at(-1).executionControlState, "running");
-assert.equal(liveReview.message, "Pause refused. Follow live status.");
+assert.equal(reviewRenders.at(-1).executionControlAttempt.refusal, "Pause refused. Follow live status.");
 
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "pause");
 executionDrain.acceptUpdate(stateUpdate("pausing"),
@@ -2433,7 +2433,7 @@ executionDrain.acceptUpdate(stateUpdate("pausing"),
 executionControls[4].reject(new Error("simulated late uncertain control receipt"));
 await until(() => liveReview.pending === null);
 assert.equal(reviewRenders.at(-1).executionControlState, "pausing");
-assert.equal(liveReview.message, "Pausing execution…");
+assert.equal(liveReview.message, null, "lifecycle wording is projected from the snapshot");
 
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "cancel");
 assert.equal(liveReview.pending, "cancel", "cancel feedback precedes its receipt");
@@ -2455,7 +2455,7 @@ assert.equal(liveTask.snapshot.terminal_result, refusedResult,
 assert.equal(liveTask.snapshot.started_at, null);
 assert.equal(liveTask.snapshot.ended_at, "2026-09-23T02:00:00+00:00");
 const terminalMessage = liveReview.message;
-assert.equal(terminalMessage, "Execution refused.", "terminal errors remain actionable feedback");
+assert.match(taskStatusDigest(liveTask).detail, /Execution did not start/, "terminal refusal stays in its task facts");
 executionControls[5].resolve({
   code: "accepted", session_id: executionSession, before: "pausing",
   after: "pausing", detail: "Cancel will settle after the pause drain.", accepted: true,
@@ -2676,8 +2676,7 @@ executionControls[acceptedControlIndex].resolve({
   after: "pausing", detail: "Pause requested.", accepted: true,
 });
 await until(() => stoppedReview.pending === null);
-assert.equal(stoppedReview.message, "Pausing execution…",
-  "accepted control feedback survives review replacement");
+assert.equal(stoppedTask.executionControlAttempt.accepted, true, "accepted control survives review replacement");
 assert.equal(stoppedTask.executionControlState, "running",
   "the receipt leaves control state with the last snapshot");
 const stoppedDrain = drains.get(stoppedTaskId);
@@ -2692,11 +2691,11 @@ stoppedDrain.acceptRefusal(new Error("lost updates"), () => {
   return true;
 });
 assert.equal(stoppedTask.drainUnavailable, true);
-assert.match(stoppedReview.message, /Retry updates/);
+assert.match(taskStatusDigest(stoppedTask).detail, /Retry updates/);
 globalThis.planReviewHarness.callbacks.onControl(stoppedReview, "pause");
 assert.equal(calls.filter(([name]) => name === "control-execution").length,
   controlCallsBeforeStop, "stopped drain never dispatches a control");
-assert.doesNotMatch(stoppedReview.message, /uncertain/);
+assert.doesNotMatch(taskStatusDigest(stoppedTask).detail, /uncertain/);
 const stoppedRefreshOpenBase = planOpens.length;
 const stoppedRefreshWindowBase = planWindows.length;
 void globalThis.taskHarness.forceReview(stoppedTask, true);
@@ -2705,8 +2704,7 @@ planOpens.at(-1).resolve(stoppedReview.summary);
 await until(() => planWindows.length === stoppedRefreshWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(stoppedReview.summary));
 await until(() => stoppedTask.review !== stoppedReview);
-assert.equal(stoppedTask.error, stoppedReview.message,
-  "review refresh retains stopped-update guidance on the task card");
+assert.match(stoppedTask.error, /Retry updates/, "review refresh retains stopped-update guidance on the task card");
 assert.equal(stoppedTask.review.message, stoppedReview.message);
 globalThis.planReviewHarness.callbacks.onControl(stoppedTask.review, "cancel");
 assert.equal(calls.filter(([name]) => name === "control-execution").length,
@@ -2725,8 +2723,7 @@ assert.equal(stoppedTask.drainUnavailable, true,
 stoppedDrain.acceptRecovered(stoppedTaskId, stoppedSessionId);
 assert.equal(stoppedTask.drainUnavailable, false);
 assert.equal(stoppedTask.recoveryRetry, null);
-assert.equal(stoppedTask.review.message, "Pausing execution…",
-  "recovery restores accepted control feedback beneath the stopped-update guidance");
+assert.equal(stoppedTask.executionControlAttempt.accepted, true, "recovery preserves accepted control facts");
 const recoveredOpenBase = planOpens.length;
 const recoveredWindowBase = planWindows.length;
 void globalThis.taskHarness.forceReview(stoppedTask, true);
@@ -2734,10 +2731,16 @@ await until(() => planOpens.length === recoveredOpenBase + 1);
 planOpens.at(-1).resolve(stoppedTask.review.summary);
 await until(() => planWindows.length === recoveredWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(stoppedTask.review.summary));
-await until(() => stoppedTask.review.message === "Pausing execution…" && !stoppedTask.reviewLoading);
+await until(() => !stoppedTask.reviewLoading);
 const uncertainCloseIndex = closes.length;
 walk(app).find((element) => element.ariaLabel === `Close ${stoppedTask.label}`).click();
 await until(() => closes.length === uncertainCloseIndex + 1);
+stoppedDrain.acceptRefusal(new Error("lost observation before Close receipt"), () => true);
+assert.doesNotMatch(taskStatusDigest(stoppedTask).detail, /Retry updates/);
+assert.match(taskStatusDigest(stoppedTask).detail, /Canceling and closing/);
+assert.equal(walk(app).find((element) =>
+  element.ariaLabel === `Retry updates for ${stoppedTask.label}`).hidden, true,
+  "healthy pending Close retains its observation fence before the receipt");
 let closeOutcomeChecks = 0;
 const checkExactClose = () => {
   closeOutcomeChecks += 1;
@@ -2749,6 +2752,11 @@ await until(() => stoppedTask.closeRecovery?.canCheck === true);
 assert.equal(walk(app).find((element) =>
   element.ariaLabel === `Retry updates for ${stoppedTask.label}`).hidden, true,
   "uncertain Close fences observation retry");
+stoppedDrain.acceptRefusal(new Error("lost observation during uncertain Close"), () => true);
+assert.equal(stoppedTask.drainUnavailable, true);
+assert.match(taskStatusDigest(stoppedTask).detail, /Use Close to check outcome/);
+assert.doesNotMatch(taskStatusDigest(stoppedTask).detail, /Retry updates/,
+  "Close recovery keeps priority over the hidden update-retry action");
 walk(app).find((element) => element.ariaLabel === `Check Close outcome for ${stoppedTask.label}`).click();
 await until(() => closeOutcomeChecks === 1);
 assert.equal(closes.length, uncertainCloseIndex + 1, "Check does not resubmit Close");
@@ -2785,7 +2793,7 @@ await until(() => earlyStoppedTask.review !== null);
 taskButton(earlyStoppedTask.label).click();
 assert.equal(earlyStoppedTask.executionStarted, true);
 assert.match(earlyStoppedTask.error, /Retry updates/);
-assert.equal(earlyStoppedTask.review.message, earlyStoppedTask.error);
+assert.equal(earlyStoppedTask.review.message, null);
 const controlCallsBeforeEarlyStop = calls.filter(([name]) => name === "control-execution").length;
 globalThis.planReviewHarness.callbacks.onControl(earlyStoppedTask.review, "pause");
 assert.equal(calls.filter(([name]) => name === "control-execution").length,
@@ -2989,26 +2997,26 @@ globalThis.planReviewHarness.callbacks.onHighlight(
 );
 await until(() => planHighlights.length === highlightBase + 1);
 planHighlights.at(-1).reject(new Error("highlight transport failed"));
-await until(() => highlightReview.refreshAvailable === true);
+await until(() => highlightReview.reload != null);
 deferHighlight = false;
 assert.equal(highlightReview.recovery?.state === "fixed-unknown", false);
 assert.equal(highlightReview.pending, null);
-assert.match(highlightReview.message, /Select Reload view/);
+assert.match(highlightReview.reload?.message, /Select Reload view/);
 // While Reload view shows, a lifecycle change does not replace its direction.
 const highlightDrain = drains.get(highlightTask.taskId);
 for (const lifecycle of ["paused", "running"]) {
   highlightDrain.acceptUpdate(stateUpdate(lifecycle), pageSnapshot(highlightTask.taskId, highlightTask.sessionId, {
     lifecycle_state: lifecycle, can_pause: lifecycle === "running" }));
   assert.equal(highlightTask.executionControlState, lifecycle);
-  assert.match(highlightReview.message, /Select Reload view/,
+  assert.match(highlightReview.reload?.message, /Select Reload view/,
     `a ${lifecycle} lifecycle keeps the Reload view direction`);
 }
 // An earlier lifecycle message beside Reload view (a detail conflict leaves one) still follows the lifecycle.
 const highlightDirection = highlightReview.message;
-highlightReview.message = "Execution running.";
+highlightReview.message = "foreground-notice-sentinel";
 highlightDrain.acceptUpdate(stateUpdate("paused"), pageSnapshot(highlightTask.taskId, highlightTask.sessionId, {
   lifecycle_state: "paused" }));
-assert.equal(highlightReview.message, "Execution paused.", "a stale lifecycle message is still replaced");
+assert.equal(highlightReview.message, "foreground-notice-sentinel", "lifecycle updates preserve the foreground notice");
 highlightReview.message = highlightDirection;
 highlightDrain.acceptUpdate(stateUpdate("running"), pageSnapshot(highlightTask.taskId, highlightTask.sessionId, {
   lifecycle_state: "running", can_pause: true }));
@@ -3054,9 +3062,9 @@ for (const failure of ["conflict", "view", "highlight", "unavailable"]) {
   assert.equal(revealRecoveryReview.window, retainedRevealWindow, failure);
   assert.equal(revealRecoveryReview.moveScrollOffset, retainedRevealScroll, failure);
   assert.equal(readsFor(revealRecoveryReview).foregroundReaders, 0, failure);
-  assert.equal(revealRecoveryReview.refreshAvailable, true, failure);
-  assert.match(revealRecoveryReview.message, /Select Reload view to read the current review/, failure);
-  assert.doesNotMatch(revealRecoveryReview.message, /Opening/, failure);
+  assert.equal(Boolean(revealRecoveryReview.reload), true, failure);
+  assert.match(revealRecoveryReview.reload?.message, /Select Reload view to read the current review/, failure);
+  assert.equal(revealRecoveryReview.message, null, failure);
   await turns();
   assert.equal(planViewUpdates.length, updateBase + 1, "failed reveal does not resubmit");
   assert.equal(planWindows.length, windowBase + 1, "failed reveal does not poll");
@@ -3071,7 +3079,7 @@ await until(() => planWindows.length === revealRefreshWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(changedRevealSummary));
 await until(() => highlightTask.review !== revealRecoveryReview);
 assert.equal(highlightTask.review.summary, changedRevealSummary);
-assert.equal(highlightTask.review.refreshAvailable, false);
+assert.equal(Boolean(highlightTask.review.reload), false);
 assert.equal(calls.filter(([name]) => name === "reveal-move").length, revealCallsBeforeRefresh,
   "Refresh reads authoritative state without replaying reveal");
 const conflictRevealReview = highlightTask.review;
@@ -3232,8 +3240,8 @@ drains.get(lostReplyTask.taskId).acceptUpdate(stateUpdate("paused"),
   pageSnapshot(lostReplyTask.taskId, lostReplyTask.sessionId, { lifecycle_state: "paused" }));
 assert.equal(lostReplyTask.executionControlState, "paused");
 assert.equal(lostReplyReview.pending, "pause", "the pending reply keeps Resume refused");
-assert.deepEqual([lostReplyTask.executionControlAttempt.message, lostReplyReview.message],
-  ["Execution paused.", "Execution paused."], "the lifecycle copy names no refused Resume");
+assert.equal(lostReplyTask.executionControlAttempt.recovery.message, "lost-reply-sentinel");
+assert.equal(lostReplyTask.executionControlAttempt.message, undefined, "control attempts retain facts and recovery, not lifecycle text");
 executionControls.at(-1).resolve({ code: "accepted", session_id: lostReplyTask.sessionId,
   before: "running", after: "paused", detail: "Pause requested.", accepted: true });
 await until(() => lostReplyReview.pending === null);

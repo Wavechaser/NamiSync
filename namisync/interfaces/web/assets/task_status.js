@@ -1,5 +1,67 @@
 import { formatByteCount, formatLocalDateTime } from "./render.js";
 
+const SUBJECTS = Object.freeze({
+  "sync-plan": "Planning", inventory: "Inventory scan", "sync-execution": "Execution",
+  baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline",
+});
+const TERMINAL_STATES = new Set(["completed", "failed", "canceled", "refused"]);
+// Lifecycles whose guidance is advice the status line keeps beside other messages.
+const ADVICE_STATES = new Set(["pending", "held", "paused", "pausing", "canceling"]);
+
+export function sessionSubject(sessionKind) {
+  return Object.prototype.hasOwnProperty.call(SUBJECTS, sessionKind) ? SUBJECTS[sessionKind] : null;
+}
+
+// state is taskControls(task).state: a lifecycle_state worded by
+// lifecycleControlState (paused before the first run reads "held";
+// interrupted reads as paused), or the last live state without a snapshot.
+// A terminal lifecycle precedes its record; report settlement without
+// claiming a final result before that record arrives.
+export function lifecycleTitle(state, subject) {
+  const noun = subject.toLowerCase();
+  switch (state) {
+    case "pending": return `${subject} waiting to start`;
+    case "held": return `${subject} paused, not started`;
+    case "paused": return `${subject} paused`;
+    case "pausing": return `Pausing ${noun}`;
+    case "canceling": return `Canceling ${noun}`;
+    case "completed": case "failed": case "canceled": case "refused": return `${subject} finishing`;
+    default: return `${subject} in progress`;
+  }
+}
+
+// The card's Pause/Resume toggle while it is usable: "pause" or "resume", else
+// null while hidden or disabled. model: the render model's controls, control
+// and pauseBlocked. The card and the lifecycle wording share this rule, so the
+// wording never names a refused control.
+export function usableToggle(model) {
+  if (model.controls !== true || TERMINAL_STATES.has(model.control.state) || model.pauseBlocked === true) return null;
+  return model.control.canResume ? "resume" : model.control.canPause ? "pause" : null;
+}
+
+// page carries the usable page toggle or the rail's current bulkResume, plus
+// Details availability. settled means the session's final record has landed.
+export function lifecycleGuidance(state, subject, page, settled = false) {
+  if (settled) return page?.details === true ? "Review item results in Details." : "Results are available when the review loads.";
+  const resume = (rail) => page?.bulkResume === true ? ` ${rail}` : usableToggle(page) === "resume" ? " Resume when ready." : "";
+  switch (state) {
+    case "pending": return `${subject} is waiting to start. It starts automatically.`;
+    case "held": return `${subject} was paused before it started.${resume("Use Resume all to start it.")}`;
+    case "paused": return `${subject} is paused.${resume("Use Resume all to continue.")}`;
+    case "pausing": return "Pausing at the next safe checkpoint.";
+    case "canceling": return "Canceling at the next safe checkpoint.";
+    case "completed": case "failed": case "canceled": case "refused": return `${subject} has stopped. Waiting for its final record.`;
+    default: return `${subject} is in progress.`;
+  }
+}
+
+// The lifecycle guidance a page keeps beside its other status messages: a
+// session waiting, held, paused, pausing or canceling. Empty otherwise.
+export function lifecycleAdvice(state, subject, page) {
+  return (ADVICE_STATES.has(state) || TERMINAL_STATES.has(state)) ? lifecycleGuidance(state, subject, page) : "";
+}
+
+
 function pathValue(value) {
   return typeof value === "string" && value.trim() !== "" ? value : "-";
 }
@@ -41,7 +103,7 @@ export function lifecycleControlState(snapshot) {
 
 // Presentation only: the dispatcher still decides every control command.
 export function taskControls(task) {
-  const snapshot = liveSnapshot(task);
+  const snapshot = task?.drainUnavailable ? null : liveSnapshot(task);
   const current = task?.snapshot != null && task.snapshot.session_id === task.sessionId ? task.snapshot : null;
   return Object.freeze({
     // A session past its live lifecycle words that lifecycle, not the last live one.
@@ -61,12 +123,38 @@ export function bulkControlAvailability(tasks) {
   let pause = false;
   let resume = false;
   for (const task of tasks) {
-    const snapshot = liveSnapshot(task);
+    const snapshot = task?.drainUnavailable ? null : liveSnapshot(task);
     if (snapshot === null) continue;
     pause ||= snapshot.can_pause || snapshot.lifecycle_state === "pending";
     resume ||= snapshot.can_resume;
   }
   return Object.freeze({ pause, resume });
+}
+
+// The rail and a page with lost observation share recovery precedence and
+// action availability. A received pending Close permits observation again;
+// an unresolved Close request keeps its bridge fence until its outcome lands.
+export function taskRecoveryActions(task) {
+  const checkRelease = task?.releaseRecovery?.canCheck === true;
+  const checkClose = task?.closePending === true && task.closeRecovery?.canCheck === true;
+  const closeUnavailable = task?.closeRecovery?.state === "fixed-unknown";
+  const closeInFlight = task?.closePending === true && !task.closeAwaitingTerminal && !task.closeManualReady;
+  const retryVisible = (checkRelease || typeof task?.recoveryRetry === "function")
+    && !checkClose && !closeUnavailable && !closeInFlight;
+  const retryDisabled = task?.recoveryRunning === true || task?.releaseRecovery?.checking === true;
+  const message = task?.closePending
+    ? checkClose ? task.closeRecovery.checking ? "Checking Close outcome…" : "Use Close to check outcome."
+      : task.closeManualReady ? "Use Retry close to check cleanup."
+        : task.closeRecovery?.message ?? task.closeMessage
+          ?? (task.sessionId === null ? "Closing…" : "Canceling and closing…")
+    : closeUnavailable ? task.closeRecovery.message
+    : task?.releaseRecovery?.message ? checkRelease
+      ? task.releaseRecovery.checking ? "Checking outcome…" : "Use Check outcome." : task.releaseRecovery.message
+    : task?.closeFailed && task.error ? task.error
+    : task?.drainUnavailable ? retryDisabled ? "Retrying task updates…"
+      : retryVisible ? "Task updates stopped. Select Retry updates on this task." : "Task updates stopped."
+    : null;
+  return Object.freeze({checkRelease, checkClose, closeUnavailable, retryVisible, retryDisabled, message});
 }
 
 const CAPACITY_INTEGRITY_RESULTS = new Set(["not-run", "verified", "baselined"]);
@@ -234,13 +322,15 @@ export function taskStatusDigest(task) {
   const snapshot = task?.snapshot != null && task.snapshot.session_id === task?.sessionId
     ? task.snapshot : null;
   const executionState = snapshot?.session_state ?? task?.sessionState ?? null;
+  const lifecycle = taskControls(task).state;
+  const finalizing = executionState === "active" && TERMINAL_STATES.has(lifecycle);
   const currentExecution = task?.sessionKind === "sync-execution";
   const currentOrdinary = ["baseline", "verify", "rebaseline"].includes(task?.sessionKind)
     ? task.sessionKind : null;
   const execution = currentExecution ? selectTaskExecution(task).execution : EMPTY_EXECUTION;
   const attempt = ["sync-plan", "inventory"].includes(form?.attempt?.kind) ? form.attempt : null;
   const checkingFolders = attempt?.running === true && !attempt.dispatched;
-  const scanning = task?.inventoryError == null && (task?.sessionKind === "inventory"
+  const scanning = !TERMINAL_STATES.has(executionState) && task?.inventoryError == null && (task?.sessionKind === "inventory"
       || (task?.taskKind === "inventory" && task?.sessionKind == null) || attempt?.kind === "inventory")
     && (executionState === "active"
       || (attempt?.running === true && attempt.dispatched));
@@ -249,7 +339,7 @@ export function taskStatusDigest(task) {
   // being admitted, while a new plan view is loading, or while an active task
   // has not produced a plan yet. Once a plan is available, an existing active
   // session is a ready-to-review plan rather than an indeterminate operation.
-  const planning = task?.error == null && task?.taskKind !== "inventory" && !task?.executionStarted && (
+  const planning = !TERMINAL_STATES.has(executionState) && task?.error == null && task?.taskKind !== "inventory" && !task?.executionStarted && (
     task?.reviewLoading === true
     || (summary === null && executionState === "active")
     || (["sync-plan", "plan-again"].includes(form?.attempt?.kind)
@@ -261,23 +351,23 @@ export function taskStatusDigest(task) {
   // Admitted but not yet started: queued behind other work.
   const waiting = control.state === "pending" && executionState === "active"
     && task?.error == null && task?.releaseRecovery?.message == null;
-  const progress = held || waiting ? { value: 0, determinate: false, indeterminate: false, phase: null }
-    : checkingFolders || (scanning && snapshot === null) || planning
+  const progress = snapshot !== null ? {
+    value: snapshot.presentation.value,
+    determinate: snapshot.presentation.determinate,
+    indeterminate: snapshot.presentation.indeterminate,
+    done: snapshot.presentation.items_done,
+    total: snapshot.presentation.items_total,
+    phase: snapshot.phase,
+    throughputBytesPerSecond: snapshot.presentation.throughput_bytes_per_second,
+    etaSeconds: snapshot.presentation.eta_seconds,
+  } : held || waiting ? { value: 0, determinate: false, indeterminate: false, phase: null }
+    : checkingFolders || scanning || planning
     ? { value: 0, determinate: false, indeterminate: true, phase: "plan" }
     : (summary !== null || task?.error != null) && !task?.executionStarted
       ? { value: 0, determinate: false, indeterminate: false, phase: null }
-      : snapshot === null
-        ? { value: 0, determinate: false, indeterminate: executionState === "active", phase: null }
-        : {
-          value: snapshot.presentation.value,
-          determinate: snapshot.presentation.determinate,
-          indeterminate: snapshot.presentation.indeterminate,
-          done: snapshot.presentation.items_done,
-          total: snapshot.presentation.items_total,
-          phase: snapshot.phase,
-          throughputBytesPerSecond: snapshot.presentation.throughput_bytes_per_second,
-          etaSeconds: snapshot.presentation.eta_seconds,
-        };
+      : { value: 0, determinate: false, indeterminate: executionState === "active", phase: null };
+  if (task?.drainUnavailable || finalizing || held || waiting || control.state === "paused") progress.indeterminate = false;
+  const changing = executionState === "active" && ["pausing", "paused", "canceling"].includes(control.state);
   const activeTerminalResult = currentExecution ? execution?.result ?? null : null;
   const terminal = terminalDigest(
     activeTerminalResult,
@@ -300,8 +390,11 @@ export function taskStatusDigest(task) {
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];
   else if (checkingFolders) [title, state] = ["Checking folders", "planning"];
   else if (attempt !== null && !attempt.running) [title, state] = ["Outcome unknown", "error"];
+  else if (finalizing) [title, state] = [lifecycleTitle(lifecycle, sessionSubject(task?.sessionKind) ?? "Task"), "waiting"];
   else if (held) [title, state] = ["Paused, not started", "paused"];
   else if (waiting) [title, state] = ["Waiting to start", "waiting"];
+  else if (changing) [title, state] = [lifecycleTitle(control.state, sessionSubject(task?.sessionKind) ?? "Task"),
+    control.state === "paused" ? "paused" : currentOrdinary !== null ? "verifying" : currentExecution ? "executing" : "planning"];
   else if (scanning) [title, state] = ["Scanning", "planning"];
   else if (planning) [title, state] = ["Planning", "planning"];
   else if (summary !== null && !task?.executionStarted && task?.sessionKind !== "inventory") [title, state] = ["Plan ready", "plan"];
@@ -314,17 +407,15 @@ export function taskStatusDigest(task) {
     state = ({completed: "completed", canceled: "canceled"})[executionState] ?? "error";
   }
   else if (task?.executionStarted && currentExecution) {
-    title = ({paused: "Execution paused", pausing: "Pausing execution", canceling: "Canceling execution"})[control.state]
-      ?? (progress.phase === "verify" ? "Verifying" : "Execution in progress");
-    state = control.state === "paused" ? "paused" : progress.phase === "verify" ? "verifying" : "executing";
+    title = progress.phase === "verify" ? "Verifying" : "Execution in progress";
+    state = progress.phase === "verify" ? "verifying" : "executing";
   } else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(task?.sessionKind)) {
-    const activeLabel = ({inventory: "Scanning", baseline: "Baselining", verify: "Verifying",
+    title = ({inventory: "Scanning", baseline: "Baselining", verify: "Verifying",
       rebaseline: "Rebaselining"})[task.sessionKind];
-    title = control.state === "paused" ? "Paused" : activeLabel;
-    state = title.toLowerCase();
+    state = ({inventory: "planning", baseline: "verifying", verify: "verifying", rebaseline: "verifying"})[task.sessionKind];
   } else if (executionState === "active") {
     title = task?.taskKind === "inventory" ? "Inventory" : "Planning";
-    state = title.toLowerCase();
+    state = "planning";
   }
   let detail;
   if (releaseMessage !== null) detail = releaseMessage;
@@ -332,9 +423,10 @@ export function taskStatusDigest(task) {
   else if (refusal !== null) detail = planLimitDetail(refusal);
   else if (attempt?.recovery?.message) detail = attempt.recovery.message;
   else if (checkingFolders) detail = "Checking the selected folders before starting.";
-  else if (held) detail = currentExecution || currentOrdinary !== null
-    ? "Paused before it started. Resume when ready." : "Paused before it started. Use Resume all to start it.";
+  else if (finalizing) detail = lifecycleGuidance(lifecycle, sessionSubject(task?.sessionKind) ?? "Task", {});
+  else if (held) detail = task?.bulkResumeAvailable === true ? "Paused before it started. Use Resume all to start it." : "Paused before it started.";
   else if (waiting) detail = "Queued behind other work; it starts automatically.";
+  else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(task?.sessionKind) ?? "Task", { bulkResume: task?.bulkResumeAvailable === true });
   else if (scanning) detail = "Inventory scan in progress.";
   else if (planning) detail = "Planning in progress.";
   else if (summary !== null && !task?.executionStarted) detail = planItemCount === 0 && !planHasItems ? "Plan is empty."
@@ -352,6 +444,12 @@ export function taskStatusDigest(task) {
   else if (task?.executionStarted && currentExecution) detail = progress.total == null
     ? "Execution in progress." : `${progress.done} of ${progress.total} items.`;
   else detail = "Choose a source and target.";
+  if (task?.drainUnavailable) {
+    const recovery = taskRecoveryActions(task);
+    title = recovery.closeUnavailable ? "Outcome unavailable" : "Updates unavailable";
+    state = recovery.closeUnavailable ? "unavailable" : "error";
+    detail = recovery.message;
+  }
   if (snapshot?.progress_inconsistent === true) {
     detail = `${detail} Some progress updates were inconsistent.`;
   }

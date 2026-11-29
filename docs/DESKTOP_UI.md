@@ -821,17 +821,16 @@ disabled, and a delayed reply turns the invoked button into Check outcome. A
 zero counts omitted (Paused 2, held 3; 1 cannot pause and keeps running.), Nothing to
 pause/resume, or a next step on failure; it stays until the next bulk request.
 The notice counts accepted pause requests as Paused while those tasks still read
-Pausing (a known wording gap). Two more known gaps: a paused execution's rail
-detail still reads Execution in progress., and a canceling scan or Verify
-still reads Scanning or Verifying.
+Pausing (a known wording gap). The rail title and detail project pausing,
+paused and canceling from the observed lifecycle.
 A task held before it ran reads Paused, not started, distinct from a paused run
 with a continuation; once released it drops the paused label while it waits.
 Any task waiting to start, whether new or released, reads Waiting to start
 ("Queued behind other work; it starts automatically.") with an idle progress
 bar, never Scanning or Planning, until its running state arrives.
-A task whose terminal state event arrives before its session record still reads
-in progress, with no controls and an idle bar, until the record lands: an
-outcome is shown only once it is durable.
+A task whose terminal state event arrives before its session record reads
+finishing, with controls withdrawn and the bar idle. The result appears
+once the record arrives.
 
 Settings has Setup defaults, Appearance and About cards. Explicit Save defaults
 patches only changed supported options; excludes Add/Remove preserve exact pattern
@@ -868,21 +867,22 @@ toggle's usability below ([BRIDGE](BRIDGE.md#authoritative-task-snapshots)). One
 every lifecycle for both pages by session kind: waiting to start, in progress,
 pausing, paused, canceling. Paused before the session
 first ran (`session_progress` `"none"`) reads held; interrupted keeps the paused
-wording. A terminal lifecycle on a still-active session (before its record lands)
-reads in progress with no controls; once the record lands, both pages point to
-the results (Review item results in Details.). Before Plan's review loads it
+wording. A terminal lifecycle on a still-active session reads finishing with
+no controls. Once the record lands, a page can point to Details when the
+review offers it. Before Plan's review loads it
 offers no controls and words the active session by its own kind, planning or
 execution. While either page's view loads, an active session's facts show only
 what the status line does not state: its item counts (3 of 10 items.) and any
 inconsistent-progress note; they stay hidden otherwise. A
 held session offers Resume and reads paused before it started; a held scan, which
-has no page Resume, points to Resume all. The guidance names the page's Resume
+has no page Resume, points to Resume all while the rail offers it. The guidance names the page's Resume
 only while the card's toggle offers it enabled (`usableToggle`, the rule that
 disables it); while a pending or accepted control, a lost outcome, or a missing
 `can_resume` refuses it, the paused wording names no control. In the brief
 window before an accepted Stop settles, the page may still offer Resume; the
-dispatcher refuses it. Control replies state the lifecycle only and are worded
-for their session (Verification paused.), not execution. A lifecycle change or
+dispatcher refuses it. The review words requests and refusals from their
+control attempt and reads recovery guidance from the live recovery handle.
+The observed lifecycle supplies the session wording. A lifecycle change or
 the session record releases an Integrity control, even one whose lost outcome
 could still be checked, and its request, reply or recovery message leaves with
 it; a later reply is ignored.
@@ -975,8 +975,9 @@ reloads a view awaiting reload, then checks the review's own outcome, and
 otherwise an independent Cancel's. The status line names only that visible
 step: while Reload view comes first, a checkable outcome's Check guidance waits
 until the reload completes, and a fixed outcome's warning shows beside the
-message that directs to Reload view. A lifecycle change replaces neither that
-message nor a fixed outcome's warning, only an earlier lifecycle message. The
+message that directs to Reload view. Reload has its own review slot. Page
+notices, control replies and lifecycle updates leave that direction available
+until its underlying view condition clears. The
 status line is a polite live region; a view change reads "Updating view…". With no search or filter match the table
 reads "No items match this view."; the page supplies its empty text otherwise
 (Plan is empty).

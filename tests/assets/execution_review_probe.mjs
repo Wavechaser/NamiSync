@@ -25,6 +25,7 @@ const reviewDetailsUrl = moduleUrl((await readFile(join(dirname(process.argv[2])
 const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_toolbar.js"), "utf8"))
   .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
 const reviewStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
+  .replaceAll("./task_status.js", taskStatusUrl)
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const reviewSurfaceUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_surface.js"), "utf8"))
   .replace("./view_selector.js", viewSelectorUrl)
@@ -46,11 +47,32 @@ const {
   projectActiveOperationProgress,
   lifecycleControlState,
   taskControls,
+  taskRecoveryActions,
   taskStatusDigest,
   terminalStatusLine,
 } = await import(taskStatusUrl);
 
 const digestSession = "8".repeat(32);
+const lostTask = {sessionId:digestSession, drainUnavailable:true, recoveryRetry:() => {}};
+for (const [patch, retryVisible, expected] of [
+  [{}, true, /Select Retry updates/],
+  [{recoveryRunning:true}, true, /Retrying task updates/],
+  [{closePending:true}, false, /Canceling and closing/],
+  [{closePending:true, closeRecovery:{canCheck:true}}, false, /Use Close to check outcome/],
+  [{closePending:true, closeRecovery:{canCheck:true, checking:true}}, false, /Checking Close outcome/],
+  [{closeRecovery:{state:"fixed-unknown", message:"close-fixed-sentinel"}}, false, /close-fixed-sentinel/],
+  [{closePending:true, closeAwaitingTerminal:true}, true, /Canceling and closing/],
+  [{closePending:true, closeAwaitingTerminal:true, closeManualReady:true}, true, /Retry close/],
+  [{releaseRecovery:{canCheck:true, message:"release-sentinel"}}, true, /Use Check outcome/],
+  [{releaseRecovery:{canCheck:true, checking:true, message:"release-sentinel"}}, true, /Checking outcome/],
+  [{releaseRecovery:{canCheck:false, message:"release-fixed-sentinel"}}, true, /release-fixed-sentinel/],
+]) {
+  const task = {...lostTask, ...patch};
+  const recovery = taskRecoveryActions(task);
+  assert.equal(recovery.retryVisible, retryVisible);
+  assert.match(recovery.message, expected);
+  assert.equal(taskStatusDigest(task).detail, recovery.message, "lost-observation pages take the rail's recovery decision");
+}
 const activeSnapshot = {
   wire_version: 5,
   session_id: digestSession,
@@ -176,13 +198,52 @@ const heldDigest = taskStatusDigest({ sessionId: digestSession, sessionKind: "sy
   snapshot: capability({ lifecycle_state: "paused", session_progress: "none", can_resume: true }) });
 assert.equal(heldDigest.title, "Paused, not started");
 assert.equal(heldDigest.state, "paused");
-assert.equal(heldDigest.detail, "Paused before it started. Resume when ready.");
+assert.equal(heldDigest.detail, "Paused before it started.");
 assert.equal(heldDigest.progress.indeterminate, false, "a held task shows no running progress");
 const heldScan = taskStatusDigest({ sessionId: digestSession, taskKind: "inventory", sessionKind: "inventory",
-  sessionState: "active",
+  sessionState: "active", bulkResumeAvailable: true,
   snapshot: capability({ lifecycle_state: "paused", session_progress: "none", can_resume: true }) });
 assert.equal(heldScan.title, "Paused, not started");
 assert.equal(heldScan.detail, "Paused before it started. Use Resume all to start it.");
+// Lost observation preserves last progress while withdrawing session and bulk controls.
+for (const state of ["running", "paused", "pending"]) {
+  const current = railTask({lifecycle_state:state, session_progress:"continuation",
+    can_pause:state === "running", can_resume:state === "paused"});
+  const lost = {...current, drainUnavailable:true, recoveryRetry:() => {}};
+  assert.deepEqual({...taskControls(lost)}, {state:null, canPause:false, canResume:false, canStop:false});
+  assert.deepEqual({...bulkControlAvailability([lost])}, {pause:false, resume:false});
+  const healthy = railTask({can_pause:true});
+  assert.deepEqual({...bulkControlAvailability([lost, healthy])}, {pause:true, resume:false});
+  const digest = taskStatusDigest(lost);
+  assert.equal(digest.title, "Updates unavailable");
+  assert.equal(digest.progress.value, lost.snapshot.presentation.value);
+  assert.equal(digest.progress.indeterminate, false);
+}
+for (const kind of ["sync-plan", "inventory", "sync-execution", "baseline", "verify", "rebaseline"]) {
+  for (const state of ["pausing", "paused", "interrupted", "canceling", "completed", "failed", "canceled", "refused"]) {
+    const terminal = ["completed", "failed", "canceled", "refused"].includes(state);
+    const task = {sessionId:digestSession, sessionState:"active", sessionKind:kind,
+      taskKind:kind === "inventory" ? "inventory" : "sync-plan", executionStarted:kind === "sync-execution",
+      snapshot:{...activeSnapshot, lifecycle_state:state, session_progress:terminal ? null : "continuation",
+        can_pause:false, can_resume:["paused", "interrupted"].includes(state), can_stop:!terminal && state !== "canceling"}};
+    const digest = taskStatusDigest(task);
+    assert.doesNotMatch(digest.title, /in progress|Scanning|Planning$/, `${kind} ${state}`);
+    assert.doesNotMatch(digest.detail, /in progress|Resume when ready/, `${kind} ${state}`);
+    if (terminal) assert.equal(digest.progress.indeterminate, false, `${kind} before record`);
+    assert.ok(["waiting", "paused", "verifying", "executing", "planning"].includes(digest.state));
+  }
+}
+for (const kind of ["sync-plan", "inventory"]) {
+  for (const state of ["completed", "failed", "canceled", "refused"]) {
+    const task = {sessionId:digestSession, sessionKind:kind, taskKind:kind, sessionState:state, reviewLoading:true,
+      form:{attempt:{kind, running:true, dispatched:true}},
+      snapshot:{...activeSnapshot, lifecycle_state:state, session_state:state, session_progress:null}};
+    const digest = taskStatusDigest(task);
+    assert.doesNotMatch(digest.title, /Planning|Scanning/, `${kind} ${state}: delayed view is not running work`);
+    assert.doesNotMatch(digest.detail, /in progress/, `${kind} ${state}`);
+    assert.equal(digest.progress.indeterminate, false);
+  }
+}
 const releasedDigest = taskStatusDigest({ sessionId: digestSession, sessionKind: "sync-execution",
   sessionState: "active", executionStarted: true, executionControlState: "paused",
   snapshot: capability({ lifecycle_state: "pending" }) });

@@ -213,6 +213,7 @@ const taskStatusRender = moduleUrl(await readFile(process.argv[2].replace(/app\.
 taskStatusSource = taskStatusSource.replace("./render.js", taskStatusRender);
 const taskStatusStub = moduleUrl(taskStatusSource);
 const reviewStatusUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "review_status.js"), "utf8"))
+  .replaceAll("./task_status.js", taskStatusStub)
   .replace("./icons.js", moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "icons.js"), "utf8")))
   .replace("./render.js", taskStatusRender));
 source = source.replace(

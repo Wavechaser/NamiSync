@@ -1,7 +1,7 @@
 import { createViewSelector } from "./view_selector.js";
 import {
-  controlRequest, createReviewStatus, isControlReply, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
-  loadingFacts, NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
+  controlNotice, createReviewStatus, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
+  loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_status.js";
 import { createReviewToolbar } from "./review_toolbar.js";
 import { cellText, createReviewDetails, detailText } from "./review_details.js";
@@ -10,8 +10,8 @@ import { renderText } from "./render.js";
 
 // The wording helpers pages use beside the surface's parts.
 export {
-  cellText, controlRequest, detailText, isControlReply, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
-  loadingFacts, NO_MATCH_MESSAGE, rewordControlReply, sessionSubject,
+  cellText, controlNotice, detailText, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
+  loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 };
 
 function element(tag, className) {
