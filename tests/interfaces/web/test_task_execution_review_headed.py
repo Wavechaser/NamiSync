@@ -949,6 +949,74 @@ def _execution_review_paths(root: Path) -> tuple[Path, Path, Path]:
     )
 
 
+@pytest.mark.parametrize("primary_stage,cleanup_stage", [
+    ("window", "terminate"),
+    ("initial", "close"),
+    ("accessible", "close"),
+    ("close", "terminate"),
+    ("process", "terminate"),
+    ("final", "terminate"),
+    ("initial", None),
+    (None, "terminate"),
+])
+def test_execution_review_cleanup_preserves_primary_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+    primary_stage: str | None, cleanup_stage: str | None,
+) -> None:
+    module = sys.modules[__name__]
+    primary = TimeoutError("journey sentinel") if primary_stage == "accessible" else AssertionError("journey sentinel")
+    cleanup = OSError("cleanup sentinel")
+    calls: list[str] = []
+    process = SimpleNamespace(poll=lambda: None)
+    window = object()
+
+    def step(stage: str, value: object) -> object:
+        calls.append(stage)
+        if primary_stage == stage:
+            raise primary
+        return value
+
+    def close(value: object) -> None:
+        assert value is window
+        if primary_stage == "close" and "close" not in calls:
+            step("close", None)
+        calls.append("close")
+        if cleanup_stage == "close":
+            raise cleanup
+
+    def terminate(value: object, **_kwargs: object) -> None:
+        assert value is process
+        calls.append("terminate")
+        if cleanup_stage == "terminate":
+            raise cleanup
+
+    reader = SimpleNamespace(
+        read_final=lambda: step("final", {"host_returned": True, "exit_code": 0}),
+        assert_consistent=lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(module, "EvidenceReader", lambda _paths: reader)
+    monkeypatch.setattr(module, "start_headed_process", lambda *_args, **_kwargs: process)
+    monkeypatch.setattr(module, "wait_for_window", lambda *_args, **_kwargs: step("window", window))
+    monkeypatch.setattr(module, "wait_for_initial_evidence", lambda *_args, **_kwargs: step("initial", ("ready", {})))
+    monkeypatch.setattr(module, "wait_for_accessible_text", lambda *_args, **_kwargs: step("accessible", None))
+    monkeypatch.setattr(module, "wait_for_process", lambda *_args, **_kwargs: step("process", SimpleNamespace(returncode=0)))
+    monkeypatch.setattr(module, "close_window", close)
+    monkeypatch.setattr(module, "terminate_process_tree", terminate)
+    installed = HeadedInstalledWheel(tmp_path / "wheel", tmp_path, Path(sys.executable), tmp_path)
+    expected = primary if primary_stage is not None else cleanup
+    try:
+        raise ValueError("caller sentinel")
+    except ValueError:
+        with pytest.raises(type(expected)) as caught:
+            _run_execution_review(installed, tmp_path / "scenario", large_window=False)
+    assert caught.value is expected
+    assert calls[-1] == "terminate"
+    assert calls.count("terminate") == 1
+    assert calls.count("close") == (0 if primary_stage == "window" else 2 if primary_stage == "close" else 1)
+    if primary_stage is not None and cleanup_stage is not None:
+        assert caught.value.__notes__ == ["Execution review cleanup also failed: OSError"]
+
+
 def _run_execution_review(
     installed: HeadedInstalledWheel, root: Path, *, large_window: bool,
 ) -> dict[str, object]:
@@ -981,6 +1049,7 @@ def _run_execution_review(
     initial: dict[str, object] | None = None
     milestone: str | None = None
     closed = False
+    primary_error: BaseException | None = None
     try:
         window = wait_for_window(process, f"NamiSync Execution Review {token}", deadline=deadline)
         milestone, initial = wait_for_initial_evidence(reader, process, deadline=deadline)
@@ -999,12 +1068,22 @@ def _run_execution_review(
         if milestone == "failure":
             pytest.fail(f"execution review child failed: {initial}")
         assert completed.returncode == 0
+    except BaseException as error:
+        primary_error = error
+        raise
     finally:
         try:
-            if window is not None and not closed and process.poll() is None:
-                close_window(window)
-        finally:
-            terminate_process_tree(process, deadline=deadline)
+            try:
+                if window is not None and not closed and process.poll() is None:
+                    close_window(window)
+            finally:
+                terminate_process_tree(process, deadline=deadline)
+        except BaseException as cleanup_error:
+            if primary_error is None:
+                raise
+            primary_error.add_note(
+                f"Execution review cleanup also failed: {type(cleanup_error).__name__}",
+            )
     assert milestone == "ready" and initial is not None
     assert screenshot.is_file()
     expected = {
