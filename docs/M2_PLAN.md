@@ -313,7 +313,7 @@ Checkpoints:
   follows the documented tree model, one Tab stop with
   `aria-activedescendant` and Home, End, Left, Right and Enter
   ([DESKTOP_UI](DESKTOP_UI.md#review-viewport-focus-and-navigation)), which
-  also drops its `aria-selected` on table rows, valid only in grids. Zebra,
+  moves its `aria-selected` from table rows to tree items. Zebra,
   hover and grid tracks are defined once.
   - **Owners and population:** `tree.js` (renamed), `table_controller.js`
     (unchanged), `plan_review.js`, `inventory_review.js`, the review CSS.
@@ -330,9 +330,41 @@ Checkpoints:
     parity probe lists no drift; every Plan in-row control (checkbox, group disclosure, move pill) is reachable by
     keyboard; the scale and table-loading tests pass with unchanged criteria;
     the headed execution review and inventory tests pass; adversarial review.
+  - **User decisions (2026-11-29, at the seam refresh after M2-A6a):**
+    - Both headers drop table roles: a plain header row whose sort buttons
+      state their column and direction in their own accessible names and
+      pressed state, with no `aria-sort` on cells. `aria-selected` moves to
+      Plan's `treeitem` rows.
+    - Pages may import `data_table.js`. This is a one-line change to the
+      static check's page rule, and pages keep supplying the surface's table
+      slot.
+    - The parity probe compares a row's frame (role, classes, states and
+      frame children). Cell contents count as page content.
+    - Plan's commit splits in two. 3a adds what Plan needs to the component:
+      an in-row control guard, a publication that does not cancel pending
+      demand, scroll reconciliation, interrupt listeners owned by the
+      component and removed on dispose, and a header select-all. 3a is proven
+      in `tree_probe` with Inventory's probes unchanged; 3b migrates Plan.
+
+    Direct consumers joining the population are:
+    - `tools/performance/table_loading.py` and `table_loading_probe.mjs`;
+    - `_frontend_test_support.py`;
+    - `_task_shell_headed_child.py` and `test_task_shell_headed.py`;
+    - `task_shell_probe`;
+    - `plan.js`, `file_row.js` and `integrity.js` (row glyphs and cells);
+    - `table_columns.js` and `row_highlight.js`;
+    - the gallery and its headed child;
+    - `test_design_tokens.py` and `test_motion.py`;
+    - FEATURES and TESTS where they name the file.
+
+    The static exemption machinery is deleted once its last exemption
+    retires. Selection mutation stays page-side, with its event-time scope
+    and `app.js` generation refusal unchanged. A change to `loadPlanWindow`
+    or `adoptExecutionWindow` is the app-side readers non-goal and stops the
+    outcome.
   - **Commit boundary:** the rename; the header row and empty state moved
-    into the component with Inventory; Plan's rows onto it; the CSS defined
-    once.
+    into the component with Inventory; the component additions (3a); Plan's
+    rows onto it (3b); the CSS defined once.
   - **Depends on** M2-A6a; both rewrite `plan_review.js`, so they run in
     series.
   - **Assumptions to break:** the component's row reuse carries Plan's
