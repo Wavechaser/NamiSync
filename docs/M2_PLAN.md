@@ -376,6 +376,42 @@ Checkpoints:
     hidden peer page stays mounted, with live timers, while the other shows.
   - **Non-goals:** treegrid roles (recorded as [Unowned](#unowned)); the
     app-side readers; any change to window bounds or server sort.
+- **M2-A11 Review messages from their facts** (accepted 2026-11-29, user
+  decision; expanded when it starts). The review pages stop storing text the
+  structured state already holds. Today one `review.message` slot in
+  `app.js` has many owners, and each fix of a false message added another
+  string recogniser (`isControlReply`, `rewordControlReply`, the
+  `windowRecoveryMessage` shadow, string compares in `releaseIntegrityControl`
+  and Inventory's `requestSuperseded`). DEFENSE §2.6 reads that as a fix sitting
+  too low. A read-only assessment found that five of the eleven false-message
+  defects in M2-A10 and M2-A6a came from stored copies or slot collisions,
+  which this row prevents by construction. It has three outcomes, each
+  revertible:
+  - Delete the stored lifecycle text (`executionControlMessage` and
+    `Execution ${state}.` copies, and the reply matchers); the shared
+    guidance becomes the only lifecycle wording.
+  - Pages word a control request, refusal or recovery from the attempt itself
+    (`executionControlAttempt`, `inventoryAction`, the live
+    `recovery.message`) instead of copies in `review.message`. Cancel
+    accepted while pausing, which today still reads "Pausing execution…",
+    would be worded from the attempt (inferred).
+  - Reload gets its own slot (`review.reload`), the detail conflict gains its
+    text, and the status card prints a Check, Reload or Resume direction
+    only while that control is shown and enabled. Probe render helpers audit
+    that rule.
+
+  `review.message` then holds only the last foreground action's notice, where
+  the latest one winning is correct.
+  - **Depends on** M2-A6b. Both rewrite `plan_review.js` and the review
+    probes, so this row starts once A6b closes, before M2-A7.
+  - **Absorbs** the Unowned bullet on Plan's single message slot.
+  - **Non-goals:** coding every notice (the roughly 85 action and conflict
+    sites with no recorded defect); any wire change. Carrying control outcomes on the snapshot is
+    shelved: it adds a second source rather than removing one, lost replies
+    remain, and it prevents no defect that snapshot v5 has not.
+    The one session fact it would add (Cancel requested during a pause
+    drain) is an accepted DESKTOP_UI limit; reconsider it with Command-result
+    retention or the MCP adapter.
 - **M2-A7 One table component** (accepted 2026-11-28).
   Recent pairs and the batch table move onto `data_table.js` as flat
   instances, so no native table remains. A flat instance publishes its local
@@ -665,7 +701,7 @@ Deferred work that fits no row yet, under
     direction and control or record replies, so a Pause or Resume click or
     the session record replaces "Select Reload view…" while Reload stays
     shown, and a detail conflict never names Reload in the status line. No
-    direction is false; the fix is splitting the slot.
+    direction is false; M2-A11 splits the slot.
 
 ### Ride-Alongs And Later
 
