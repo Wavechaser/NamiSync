@@ -802,8 +802,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       } else if (!(admitted?.window === window && tree.commitWindow(admitted.generation, window))
           && !(previous?.view_revision === window.view_revision && tree.refreshWindow(window))) {
         // A new review opens at its window's offset; set again once rows give it height.
+        // A window the app publishes in the same view, such as follow or a move
+        // reveal, is passive: the active row stays the user's.
         if (previous === null) list.scrollTop = window.offset * ROW_HEIGHT;
-        tree.commitWindow(tree.beginWindowRequest(), window, null, false);
+        const generation = tree.beginWindowRequest();
+        if (previous?.view_revision === window.view_revision) tree.commitPassiveWindow(generation, window);
+        else tree.commitWindow(generation, window, null, false);
         if (previous === null) list.scrollTop = window.offset * ROW_HEIGHT;
       }
       committedWindow = window;

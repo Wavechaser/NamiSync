@@ -102,6 +102,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   tab order. Arrows, Home and End on a row control return focus to the list as
   they move. Focusing a control no longer counts as your scroll, so Tab no
   longer turns Follow off.
+- M2-A6b: Plan keeps the row you left active when the app moves the view
+  itself, as Inventory does: after Follow or a move reveal in the same view,
+  the first Up or Down moves from that row instead of the shown window's
+  first row.
 
 #### Task lifecycle on the wire (2026-11-29)
 

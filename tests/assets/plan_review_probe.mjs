@@ -1680,6 +1680,36 @@ movePanel.render({ ...task, review: moveReview });
 assert.equal(moveViewport.scrollTop, 0, "move conflict restores the loaded first window to the viewport");
 assert.equal(moveReview.moveScrollOffset, null, "the move viewport instruction is consumed once");
 movePanel.dispose();
+{
+  // A follow window the app publishes in the same view is passive: the first
+  // Down moves from the row the user left active, not the window's first row.
+  const followCalls = [];
+  const followPanel = createPlanReviewPanel({ taskFunctions, ...Object.fromEntries([
+    "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl",
+    "onPlanAgain", "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onPaneChange",
+  ].map((name) => [name, (...args) => { followCalls.push([name, ...args]); return new Promise(() => {}); }])) });
+  const followWindow = (offset) => ({ ...review.window, view_revision: 7, offset, total: 2000,
+    rows: Array.from({ length: 256 }, (_, index) => ({ ...row,
+      node_id: `node-${(offset + index).toString(16).padStart(32, "0")}`, visible_index: offset + index,
+      is_container: false, row_kind: "operation", expanded: null })) });
+  const followReview = { ...review, window: followWindow(0), follow: null };
+  followPanel.render({ ...task, review: followReview });
+  findByClass(followPanel.element, "nami-plan-review__list").clientHeight = 16 * ROW_HEIGHT;
+  const followRoot = findByClass(followPanel.element, "nami-plan-review__rows");
+  findByDataset(followPanel.element, "nodeId", followReview.window.rows[10].node_id).dispatch("click");
+  followReview.window = followWindow(1496);
+  followReview.follow = { scrollOffset: 1496 };
+  followPanel.render({ ...task, review: followReview });
+  const followBefore = followCalls.length;
+  followRoot.dispatch("keydown", { key: "ArrowDown", target: followRoot });
+  document.defaultView.flushAnimationFrame();
+  const afterFollow = followCalls.slice(followBefore);
+  assert.deepEqual(afterFollow.filter(([name]) => name === "onHighlight").map((call) => call.at(-1)), [],
+    "Down after a follow window never highlights the window's first rows");
+  assert.equal(afterFollow.some(([name, , offset]) => name === "onWindow" && offset <= 11), true,
+    "Down after a follow window travels from the retained active row");
+  followPanel.dispose();
+}
 
 const detailCalls = [], paneCalls = [];
 const executionPanel = createPlanReviewPanel({ taskFunctions, ...Object.fromEntries([
