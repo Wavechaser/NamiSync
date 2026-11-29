@@ -919,7 +919,7 @@ _PAGE = r"""
   if (!diagnostics.hidden) throw new Error('selected Details must remain hidden');
   await until(() => !selectedFolderRow.isConnected && folder()?.dataset.highlighted === 'true', 'selected-folder-highlight');
   const viewport = review.querySelector('.nami-inventory-review__list');
-  viewport.scrollTop = 7;
+  viewport.scrollTop = 0;
   const refreshViewport = window.__inventoryRefreshViewport = {setup:viewport.scrollTop,
     first_arrow:null, second_arrow:null, before_focus:null, after_focus:null,
     before:null, after:null, minimum:null, scroll_height:viewport.scrollHeight, client_height:viewport.clientHeight};
@@ -927,12 +927,22 @@ _PAGE = r"""
   await stage('selected-arrow-first');
   await until(() => review.querySelector(`.nami-inventory-review__rows [data-node-id="${fixture.first_node_id}"]`)?.dataset.highlighted === 'true', 'selected-first-highlight');
   refreshViewport.first_arrow = viewport.scrollTop;
+  // Establish the first file before clipping the folder. Scrolling first makes
+  // that file the visible active origin, so Down would correctly skip to missing.
+  viewport.scrollTop = 7;
+  refreshViewport.setup = viewport.scrollTop;
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  const keyboardOrigin = review.querySelector(`.nami-inventory-review__rows [data-node-id="${fixture.first_node_id}"]`);
+  if (!(viewport.scrollTop > 0 && viewport.scrollTop < 24)
+      || review.querySelector('.nami-inventory-review__rows').getAttribute('aria-activedescendant') !== keyboardOrigin?.id
+      || keyboardOrigin.dataset.highlighted !== 'true') throw new Error('selected keyboard origin differs after partial scroll');
   await stage('selected-arrow-second');
   await until(() => missing()?.dataset.highlighted === 'true', 'selected-missing-highlight');
   await until(() => itemHeading()?.textContent === fixture.missing_display
     && itemCard.textContent.includes(fixture.missing_path), 'selected-keyboard-detail');
   refreshViewport.second_arrow = viewport.scrollTop;
   const selectedRefresh = {details_hidden:diagnostics.hidden,
+    keyboard_origin_node_id:keyboardOrigin.dataset.nodeId,
     detail_followed:itemHeading()?.textContent === fixture.missing_display,
     active_node_id:review.querySelector('.nami-inventory-review__rows').getAttribute('aria-activedescendant') === missing().id
       ? fixture.missing_node_id : null};
