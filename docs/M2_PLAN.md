@@ -347,6 +347,18 @@ Checkpoints:
       demand, scroll reconciliation, interrupt listeners owned by the
       component and removed on dispose, and a header select-all. 3a is proven
       in `tree_probe` with Inventory's probes unchanged; 3b migrates Plan.
+  - **User decisions (2026-11-29, at 3b's design):**
+    - Plan's in-row keyboard matches Inventory. The checkbox and move pill
+      stay native Tab stops that act on Space and Enter, and Left/Right open
+      and close groups. Enter on a move-pill row opens its destination; this
+      adds one DESKTOP_UI sentence. Space on the list toggling the active
+      row's checkbox is [Unowned](#unowned).
+    - Plan's rows no longer take DOM focus. The headed checks of row focus are
+      restated against the list root and its active-row marker:
+      - the pointer focus ring;
+      - focus returning after a row's context menu;
+      - focus kept across a row replacement, now asserted as focus and scroll
+        kept rather than the exact row.
 
     Direct consumers joining the population are:
     - `tools/performance/table_loading.py` and `table_loading_probe.mjs`;
@@ -681,6 +693,12 @@ Deferred work that fits no row yet, under
   Narrator's behavior with `aria-activedescendant` in a treegrid under
   WebView2 is unverified, so the change needs a headed screen-reader check
   first.
+- **Space toggles the active row's checkbox** (user decision, 2026-11-29, at
+  M2-A6b's 3b design). On Plan and Inventory a row's checkbox is a native Tab
+  stop, so Tab walks every rendered row control and no key on the list
+  toggles the active row. The APG answer is Space on the list root or a roving
+  `tabindex` on the active row's controls; either changes documented
+  keyboard behavior on both pages.
 - **Review chrome residuals** (deferred at M2-A6a's checkpoint review, user
   decision, 2026-11-29). Each is older than A6a unless noted and none blocks
   a row. Owners are the review status models unless named:
