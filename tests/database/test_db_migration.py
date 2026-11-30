@@ -2,7 +2,7 @@
 
 Real files throughout; concurrency uses real child processes. Pair-level
 migration, interruption and admission live in
-``tests/test_database_pair_migration.py``.
+``tests/workflows/test_database_pair_migration.py``.
 """
 
 from __future__ import annotations

@@ -12,7 +12,7 @@ import webview
 import namisync.interfaces.web.pywebview_runtime as runtime
 
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = Path(__file__).parents[2]
 
 
 class RegistryKey:

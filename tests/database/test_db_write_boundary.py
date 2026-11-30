@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def test_production_ledger_mutation_sql_is_owned_by_recorder_or_schema() -> None:
-    package = Path(__file__).parents[1] / "namisync"
+    package = Path(__file__).parents[2] / "namisync"
     allowed = {
         package / "db" / "recorder.py",
         package / "db" / "schema.py",

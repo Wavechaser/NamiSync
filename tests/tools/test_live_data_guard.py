@@ -456,7 +456,7 @@ def test_refusals_recorded_outside_a_test_are_named_at_setup(fake_root: Path) ->
 
 
 def test_only_the_guard_tests_use_expected_refusals() -> None:
-    tests_root = Path(__file__).parent
+    tests_root = Path(__file__).parents[1]
     allowed = {
         tests_root / "_live_data_guard.py",
         Path(__file__),

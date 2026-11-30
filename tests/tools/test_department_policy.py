@@ -131,49 +131,45 @@ def test_collected_import_guard_scans_noncollected_support_modules(
     )
 
 
-def test_department_manifest_rejects_duplicate_ownership(tmp_path: Path) -> None:
-    _test_module(tmp_path, "tests/test_owned.py")
+def test_department_manifest_discovers_new_modules_by_department_path(
+    tmp_path: Path,
+) -> None:
+    _test_module(tmp_path, "tests/core/test_owned.py")
+    _test_module(tmp_path, "tests/interfaces/web/test_nested.py")
 
-    with pytest.raises(DepartmentManifestError, match="owned by both"):
-        validate_department_manifest(
-            tmp_path,
-            {
-                "first": ("tests/test_owned.py",),
-                "second": ("tests/test_owned.py",),
-            },
-        )
+    assert validate_department_manifest(tmp_path) == {
+        "tests/core/test_owned.py": "core",
+        "tests/interfaces/web/test_nested.py": "interfaces",
+    }
 
 
 def test_department_manifest_owns_pytest_suffix_form_modules(
     tmp_path: Path,
 ) -> None:
-    _test_module(tmp_path, "tests/owned_test.py")
+    _test_module(tmp_path, "tests/core/owned_test.py")
 
-    ownership = validate_department_manifest(
-        tmp_path,
-        {"owner": ("tests/owned_test.py",)},
-    )
+    ownership = validate_department_manifest(tmp_path)
 
-    assert ownership == {"tests/owned_test.py": "owner"}
+    assert ownership == {"tests/core/owned_test.py": "core"}
 
 
-def test_department_manifest_rejects_missing_and_unowned_modules(
+@pytest.mark.parametrize(
+    "module", ("tests/test_unowned.py", "tests/unknown/test_unowned.py")
+)
+def test_department_manifest_rejects_unowned_module_paths(
     tmp_path: Path,
+    module: str,
 ) -> None:
-    _test_module(tmp_path, "tests/test_unowned.py")
+    _test_module(tmp_path, module)
 
     with pytest.raises(DepartmentManifestError) as raised:
-        validate_department_manifest(
-            tmp_path,
-            {"owner": ("tests/test_missing.py",)},
-        )
+        validate_department_manifest(tmp_path)
 
     message = str(raised.value)
-    assert "missing manifest paths: tests/test_missing.py" in message
-    assert "unowned test modules: tests/test_unowned.py" in message
+    assert f"unowned test modules: {module}" in message
     assert message.endswith(
-        "Update tests/_departments.py so every collected test module has "
-        "exactly one primary owner."
+        "Place every collected test module beneath tests/<department>/; "
+        "choose from: " + ", ".join(DEPARTMENTS)
     )
 
 

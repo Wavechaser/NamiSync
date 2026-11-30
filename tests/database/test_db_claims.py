@@ -50,7 +50,7 @@ from _db_fixtures import FakeClock, NOW
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows LockFileEx claims")
 
-_PROJECT_ROOT = Path(__file__).parents[1]
+_PROJECT_ROOT = Path(__file__).parents[2]
 _WAIT_SECONDS = 10.0
 _HOLDER = """
 import sys

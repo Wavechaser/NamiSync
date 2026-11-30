@@ -5623,7 +5623,7 @@ def test_failed_copy_without_transferred_bytes_keeps_byte_progress_at_zero(
 
 
 def test_executor_imports_core_but_no_sibling_module() -> None:
-    package = Path(__file__).parents[1] / "namisync" / "modules" / "executor"
+    package = Path(__file__).parents[2] / "namisync" / "modules" / "executor"
     sources = {
         path.name: path.read_text(encoding="utf-8")
         for path in package.glob("*.py")

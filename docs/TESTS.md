@@ -1,10 +1,9 @@
 # Tests
 
 NamiSync uses pytest for behavioral verification and import-linter for package
-boundaries. Test modules have one primary architectural owner recorded in
-`tests/_departments.py`. M2-A12 is migrating the existing membership to
-department directories; until that migration lands, the executable manifest
-remains the authority for exact module membership.
+boundaries. Test modules have one primary architectural owner, derived from
+`tests/<department>/` by `tests/_departments.py`. That module owns the accepted
+department names and validates placement; there is no per-module catalog.
 
 ## Placing and finding tests
 
@@ -14,7 +13,8 @@ department names and responsibilities in [Departments](#departments). Keep
 `test_<behavior-or-component>.py` names meaningful within their owner. Choose
 the owner of the guarantee being tested, including workflow composition,
 rather than inferring ownership from an imported type or an old filename.
-Existing mixed modules retain their primary owner during the A12 migration.
+Existing mixed contract/composition modules retain their primary owner until
+their behavior families are deliberately separated.
 
 Put a new case with the behavior it exercises. Split a module when a coherent
 behavior family can be understood and run independently, preserving its setup
@@ -30,14 +30,10 @@ commands and source locators when moving tests; historical evidence keeps the
 paths of its recorded revision.
 
 Start with a file or node for diagnosis, a department for local verification,
-and explicit consumer departments for shared contracts. The ordinary suite is
-the integration gate. [Run levels](#run-levels), [Markers and skips](#markers-and-skips)
-and [Diagnostics](#diagnostics) provide the commands and failure guidance.
-
-Departments route routine verification. They do not claim that a change can
-affect only its primary owner. Changes to public contracts add the affected
-consumer departments explicitly; uncertain or broad changes use the ordinary
-repository suite.
+and explicit consumer departments for shared contracts. A department does not
+prove blast radius; broad or uncertain changes use the ordinary suite.
+[Run levels](#run-levels), [Markers and skips](#markers-and-skips) and
+[Diagnostics](#diagnostics) provide the commands and failure guidance.
 
 Packaging tests cover clean-commit admission (including untracked inputs),
 canonical source bytes across checkout newline policies, exact build dependency
@@ -62,8 +58,8 @@ and subsequent delivery assertions remain required.
 Use an exact node or file while editing and diagnosing a failure.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests\test_executor_runtime.py::test_executor_rejects_a_nonpositive_maximum_chunk
-.\.venv\Scripts\python.exe -m pytest -q tests\test_executor_runtime.py
+.\.venv\Scripts\python.exe -m pytest -q tests\executor\test_executor_runtime.py::test_executor_rejects_a_nonpositive_maximum_chunk
+.\.venv\Scripts\python.exe -m pytest -q tests\executor\test_executor_runtime.py
 ```
 
 Run focused verification after each local change. It is not handoff evidence
@@ -108,7 +104,7 @@ checks. The configured default runs every ordinary test and excludes tests marke
 ```
 
 Run it for phase integration, global fixtures or pytest configuration, the
-department manifest, broad shared contracts, uncertain blast radius, and before
+department routing, broad shared contracts, uncertain blast radius, and before
 considering a non-headed phase complete.
 
 The suite is serial by default, and a serial run remains the acceptance
@@ -454,7 +450,7 @@ module, or case catalogs here.
 
 While implementing an accepted target, run focused tests, every affected
 producer and consumer department, and the ordinary suite when a public contract
-crosses departments. Exact primary ownership remains only in
+crosses departments. Primary ownership follows test paths, validated by
 `tests/_departments.py`. Surface work also runs the real installed WebView2
 witnesses with default addopts cleared. Quantitative evidence authority follows
 `DEFENSE.md`; `PERFORMANCE.md` owns measurement methods, fixture/profile,
@@ -517,8 +513,11 @@ still need migration or an explicit disposition. Evidence retention follows
 | `interfaces` | CLI, service, launcher, packaging, and desktop adapters |
 | `tools` | Repository diagnostics, audits, corpora, development launchers, and test infrastructure |
 
-When adding, moving, or deleting a collected test module, update
-`tests/_departments.py` in the same change. Shared test support belongs in a
+Adding a collected module under a known department directory assigns that
+owner automatically. Root-level modules and unknown department directories
+are rejected. Keep nested families under their department. Changing the set
+of departments requires updating `tests/_departments.py` and these ownership
+rules together. Shared test support belongs in a
 non-collected underscore-prefixed module rather than another collected test
 module. No Python source under `tests/` may import a collected test module.
 
@@ -549,7 +548,7 @@ Every refusal is also recorded with its thread. An autouse fixture fails the
 owning test when a refusal was recorded and not acknowledged, so product code
 that catches `BaseException` cannot hide it; it also fails the next test at setup
 for a refusal recorded outside any test, and the session fails for refusals left
-after the last test. Only `tests/test_live_data_guard.py` may acknowledge refusals,
+after the last test. Only `tests/tools/test_live_data_guard.py` may acknowledge refusals,
 with `expected_refusals((event, path), ...)`, which acknowledges just those
 pairs recorded on the calling thread and requires each to occur. Use `tmp_path` roots and
 explicit `--database`, `--history-database` or `--data-dir` paths. Child
@@ -559,7 +558,7 @@ default covers them.
 Not seen: `ctypes` and other native calls, SQL `ATTACH` or `VACUUM INTO` on an
 already-open connection, UNC aliases of the root (`\\localhost\C$\...`,
 `\\?\UNC\...`), 8.3 short names, and links or junctions into the root.
-`tests/test_live_data_guard.py` drives the real hook only through operations it
+`tests/tools/test_live_data_guard.py` drives the real hook only through operations it
 refuses, on paths whose parent does not exist.
 
 ## Released v0.1.0 database fixture
@@ -570,18 +569,18 @@ committed rows still in each database's `-wal` (the main files hold only the
 schema), so the fixture is the six files it left, main, `-wal` and `-shm` for
 each, plus `PROVENANCE.json`: release and executable hashes, every command with
 its exit code, each file's size and SHA-256, `schema_metadata`, row counts with
-and without the WAL, and the production time. `tests/test_v0_1_0_fixture.py`
+and without the WAL, and the production time. `tests/database/test_v0_1_0_fixture.py`
 checks those facts. Tests read the tracked files only to copy them; open and
 migrate the copies under `tmp_path`. `tests/_released_fixture.py` makes those
-copies for the migration tests (`tests/test_db_migration.py`,
-`tests/test_database_pair_migration.py`, `tests/test_cli_migration.py` and the
+copies for the migration tests (`tests/database/test_db_migration.py`,
+`tests/workflows/test_database_pair_migration.py`, `tests/interfaces/test_cli_migration.py` and the
 desktop startup cases in `tests/interfaces/web/test_host.py`), for the
-migrated-topology case in `tests/test_ledger_lineage.py`, for the older and
-migration-backup cases of `tests/test_db_maintenance.py` and
-`tests/test_database_maintenance.py`, for the lone-database cases of
-`tests/test_database_pair_completion.py`, `tests/test_cli_completion.py` and
+migrated-topology case in `tests/workflows/test_ledger_lineage.py`, for the older and
+migration-backup cases of `tests/database/test_db_maintenance.py` and
+`tests/workflows/test_database_maintenance.py`, for the lone-database cases of
+`tests/workflows/test_database_pair_completion.py`, `tests/interfaces/test_cli_completion.py` and
 the desktop startup, and for the
-old-marker refusal cases in `tests/test_database_contracts.py`, which edit
+old-marker refusal cases in `tests/workflows/test_database_contracts.py`, which edit
 markers on a copy. Migration tests that need concurrency or process death use
 real child processes through `tests/_child_process.py`. Git keeps the folder byte-exact (`-text`),
 and `.gitignore` excepts exactly these six database files. The pair contains

@@ -9,7 +9,7 @@ import pytest
 from tools.performance import table_loading as loading
 
 
-ASSETS = Path(__file__).parents[1] / "namisync/interfaces/web/assets"
+ASSETS = Path(__file__).parents[2] / "namisync/interfaces/web/assets"
 
 
 def _installed(tmp_path):
@@ -74,7 +74,7 @@ def test_table_loading_observes_current_bridge_window_settlement(tmp_path):
     assert node is not None, "Node.js is required for the measurement method controls"
     bridge = tmp_path / "bridge.mjs"
     bridge.write_text(loading.transform_asset("bridge.js", (ASSETS / "bridge.js").read_text(encoding="utf-8")), encoding="utf-8")
-    source = (Path(__file__).parent / "assets/plan_window_bridge_probe.mjs").read_text(encoding="utf-8")
+    source = (Path(__file__).parents[1] / "assets/plan_window_bridge_probe.mjs").read_text(encoding="utf-8")
     source = "globalThis.__tableLoadingApp = {snapshot() { return {}; }};\n" + source
     source += """
 const trace = globalThis.__tableLoading;

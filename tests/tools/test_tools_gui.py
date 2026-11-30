@@ -17,7 +17,7 @@ from namisync.interfaces.web.host import (
 )
 
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = Path(__file__).parents[2]
 GUI_SCRIPT = PROJECT_ROOT / "tools" / "desktop" / "gui.ps1"
 POWERSHELL = shutil.which("pwsh")
 WINDOWS_POWERSHELL = shutil.which("powershell")

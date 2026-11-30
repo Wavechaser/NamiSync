@@ -165,9 +165,9 @@ Checkpoints:
   - **Gate:** met. The closing conditions (maintenance refuses under a GUI or
     CLI run's claim, new runs are refused under maintenance, a plan reviewed
     before a restore is refused at start) run through the real command with
-    child processes (`tests/test_cli_maintenance.py`); restore killed during
+    child processes (`tests/interfaces/test_cli_maintenance.py`); restore killed during
     image preparation and during the copy left the old or the new database
-    (`tests/test_database_maintenance.py`). Final: 7399 ordinary tests passed
+    (`tests/workflows/test_database_maintenance.py`). Final: 7399 ordinary tests passed
     with the seven known interpreter-bound failures, 13 import contracts kept;
     each outcome, each review-fix commit and the closure fix were
     independently reviewed. No evidence record was promoted.
@@ -501,7 +501,7 @@ Checkpoints:
     4 GB `M:`.
   - **Gate:** met. Every injected-reader clause maps to a named test in
     `tests/dispatcher/test_scheduling_keys.py`, nine scheduler mutants were
-    killed, and `tests/test_disk_scheduling.py` serializes `J:` and `M:`,
+    killed, and `tests/workflows/test_disk_scheduling.py` serializes `J:` and `M:`,
     overlaps two NVMe roots and falls back on an injected unreadable read
     through real topology. [EV-0046](../evidence/EV-0046/README.md) ran the
     real inventory pair through the service in 3 of 3 runs each way. 7558

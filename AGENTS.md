@@ -54,7 +54,7 @@ with matching tests and documentation:
 | `namisync/workflows/` | Only place domain modules meet; imports core, modules and db. |
 | `namisync/dispatcher/` | Domain-blind admission, custody, control and event fan-out; imports core only. |
 | `namisync/interfaces/` | CLI/API/desktop adapters; access workflows and dispatcher through composition; no domain policy. `branding/` holds the app icon's SVG masters as package data. |
-| `tests/` | Pytest coverage following package boundaries. |
+| `tests/` | Pytest coverage in primary-department directories under the placement rules in TESTS. |
 | `tools/` | Development utilities in purpose folders listed in [TOOLS](docs/TOOLS.md); their fixtures, archives and run output go in `build/`. |
 | `build/` | Ignored working output and work in progress, kept free of lasting dependencies under the [retention policy](docs/procedures/CLOSEOUT.md#evidence-retention). Authored studies, proposals and plans go in `docs/`; work files go nowhere else. |
 | `evidence/` | Tracked, validated records promoted at session closeout under the [retention policy](docs/procedures/CLOSEOUT.md#evidence-retention). |
@@ -118,8 +118,8 @@ Use the relevant route, not a mandatory full-document reading sequence:
   Do not introduce CMD, Bash, Git Bash or WSL unless requested or technically
   necessary.
 - Follow [TESTS.md](docs/TESTS.md) for test scope, execution, probe containment
-  and bounded failure diagnostics. `tests/_departments.py` owns exact primary
-  module assignment; do not duplicate its catalogs in prose. Departments do not
+  and bounded failure diagnostics. `tests/_departments.py` owns department
+  names and derives primary module assignment from test paths. Departments do not
   prove blast radius: add direct consumer departments for public contracts and
   use the ordinary suite when impact is broad or uncertain. Routine tests need
   no one watching memory; inspect resource evidence for failures or a named

@@ -19,7 +19,7 @@ import sqlite3
 import pytest
 
 
-FIXTURE = Path(__file__).parent / "assets" / "v0_1_0"
+FIXTURE = Path(__file__).parents[1] / "assets" / "v0_1_0"
 PROVENANCE = json.loads((FIXTURE / "PROVENANCE.json").read_text(encoding="utf-8"))
 RELEASED = {
     "ledger": ("ledger.db", "4", "m1-ledger-v4-event-v5-evidence-v2"),

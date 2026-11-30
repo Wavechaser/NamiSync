@@ -40,7 +40,7 @@ def test_generate_replaces_owned_contents_deterministically(tmp_path: Path) -> N
 def test_claim_refuses_the_whole_repository_from_any_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repository = Path(__file__).resolve().parents[1]
+    repository = Path(__file__).resolve().parents[2]
     probe = repository / "build" / "corpus-repository-guard-probe"
     monkeypatch.chdir(tmp_path)
 

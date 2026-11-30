@@ -132,7 +132,7 @@ from namisync.workflows.runtime import (
     LocalWorkflowRuntime,
 )
 from namisync.workflows.views import operation_result_view
-from tests.modules._verifier_fixtures import (
+from tests.verifier._verifier_fixtures import (
     _FakeReader,
     _Recorder as _VerifierRecorder,
     _StreamSpec,

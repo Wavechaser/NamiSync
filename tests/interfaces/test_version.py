@@ -12,7 +12,7 @@ from namisync.version import NICKNAME, VERSION
 from conftest import InstalledWheel
 
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = Path(__file__).parents[2]
 
 
 def test_product_version_is_the_dynamic_distribution_source() -> None:

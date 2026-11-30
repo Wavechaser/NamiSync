@@ -26,6 +26,15 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Test department organization (2026-11-30)
+
+- M2-A12 groups collected tests under their existing primary department and
+  derives ownership from the directory, removing the per-module catalog.
+  Department filters and the ordinary/headed split retain their meanings.
+- The placement guide explains where new cases and shared helpers belong.
+  Current commands and locators follow the moved files; historical evidence
+  retains its recorded paths. Existing behavior cases and assertions remain.
+
 #### Post-A6 review corrections (2026-11-30)
 
 - Plan and Inventory preserve the keyboard target at fractional display

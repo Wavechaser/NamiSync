@@ -452,7 +452,7 @@ python -m tools performance table-loading inventory-base --installed-root SITE_P
 ```
 
 Reports and raw child/asset evidence use fresh paths under ignored `build/`.
-`tests/test_table_loading_performance.py` supplies independent fixture/action,
+`tests/tools/test_table_loading_performance.py` supplies independent fixture/action,
 encoding/budget and failure/restoration controls without timing acceptance.
 Keep baseline and candidate inputs explicit when remeasuring. Historical
 coalescing/prefetch results below do not prescribe another product change.

@@ -45,7 +45,7 @@ It reads the databases only from copies, writes and prints
 `OUTPUT/provenance.json`, and exits 1 if a step's exit code differs from the
 one v0.1.0 returned for the fixture. The saved bytes are the fixture and the
 producer is the method: a rerun never reproduces them, and promotion is a
-manual copy. `tests/test_tools_fixture_producer.py` covers the refusals and the
+manual copy. `tests/tools/test_tools_fixture_producer.py` covers the refusals and the
 child containment with a stub executable; it never runs the release.
 
 ```powershell

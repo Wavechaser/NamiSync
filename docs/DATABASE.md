@@ -285,7 +285,7 @@ normalization or deduplication, and returned rows before first-excess typed
 projection.
 
 The retained fixture is `test_repeated_runtime_reads_admit_once_per_owned_handle`
-in `tests/test_runtime_readers.py`. Its admission-count matrix
+in `tests/workflows/test_runtime_readers.py`. Its admission-count matrix
 uses the shipped role DDL with two SQLite page sizes (1,024 and 8,192 bytes), an
 empty ledger or a five-event history run, and initially absent sidecars or a live
 WAL writer with a benign committed `user_version` change. It executes each role's
@@ -301,7 +301,7 @@ admission, or SQLite/Python behavior. The I/O algebra must also be re-derived wh
 the admission stream/copy sequence changes. Quantitative classification remains
 owned by `DEFENSE.md` §7.
 
-`tests/test_database_contracts.py` separately exercises both roles with a
+`tests/workflows/test_database_contracts.py` separately exercises both roles with a
 redirected ambient temp directory, exact private main/WAL bytes, absent copied
 SHM, failed child creation without fallback, cleanup faults, and an immutable
 no-scratch control. These functional placement and no-mutation witnesses do not
@@ -726,8 +726,8 @@ only a guarded positive evidence transaction can make the row current again.
 
 Status: implemented by M2-A3 (2026-11-25): classification in `schema.py`, the
 migrator in `namisync/db/migration.py`, pair admission in
-`namisync/workflows/database_pair.py`. Tests: `tests/test_db_migration.py`,
-`tests/test_database_pair_migration.py`, `tests/test_cli_migration.py` and the
+`namisync/workflows/database_pair.py`. Tests: `tests/database/test_db_migration.py`,
+`tests/workflows/test_database_pair_migration.py`, `tests/interfaces/test_cli_migration.py` and the
 desktop startup cases in `tests/interfaces/web/test_host.py`.
 v0.1.0 “Gertrud” released ledger v4 and history v8. From M2 on, a released
 database migrates forward or is refused: never reset, never half-migrated and
@@ -869,8 +869,8 @@ own database, and the pair operation supplies anything that needs both.
 - A schema-5 ledger made by a source-tree run before the table existed fails
   the exact topology check and is refused with the reset direction, like any
   other unsupported topology (user decision, 2026-11-25). Tests for lineage,
-  the read rule and these refusals: `tests/test_ledger_lineage.py`, the
-  history and backup cases in `tests/test_cli.py`, and the startup case in
+  the read rule and these refusals: `tests/workflows/test_ledger_lineage.py`, the
+  history and backup cases in `tests/interfaces/test_cli.py`, and the startup case in
   `tests/interfaces/web/test_host.py`.
 - An id referenced from outside its own database is never reused (user
   decision, 2026-11-21). A plain `INTEGER PRIMARY KEY` hands a new row the
@@ -896,7 +896,7 @@ own database, and the pair operation supplies anything that needs both.
   is caught too. A fresh pair gives none, and a plan with none reads no ledger:
   it plans against empty correspondence even when another process creates the
   pair before its correspondence step, so a plan never reads a ledger it does
-  not record (`tests/test_workflows.py`). Commitment copies it into the core `Commitment`, which every held,
+  not record (`tests/workflows/test_workflows.py`). Commitment copies it into the core `Commitment`, which every held,
   queued or paused execution carries in its checkpoint; nothing re-reads it.
   - **At start and every resume**, before observation, preflight, any
     filesystem change or ledger write, a different current instance is a
@@ -932,12 +932,12 @@ own database, and the pair operation supplies anything that needs both.
     refusals and wording as above.
   - Inventory review's row-id actions (acknowledge, restore) are not plans and
     are not covered here.
-  - The CLI case in `tests/test_cli.py` runs a real in-place restore while the
+  - The CLI case in `tests/interfaces/test_cli.py` runs a real in-place restore while the
     plan waits at the prompt. The other replaced-ledger cases stand in for
     restore by rewriting the id under the ledger's exclusive claim:
-    `tests/test_bridge_resume.py` (start, paused execute and verify resumes of
+    `tests/workflows/test_bridge_resume.py` (start, paused execute and verify resumes of
     a run admitted without an observer, the under-claim check) and `tests/interfaces/web/test_drain.py`.
-    The first-use resume refusal in `tests/test_bridge_resume.py` restores a real pre-execution backup
+    The first-use resume refusal in `tests/workflows/test_bridge_resume.py` restores a real pre-execution backup
     while the run is paused.
 - A paused integrity session (baseline, verify, rebaseline) records the ledger
   instance its saved progress belongs to (user decision, 2026-11-26). Each
@@ -959,7 +959,7 @@ own database, and the pair operation supplies anything that needs both.
   what it did, and the message says they belong to the replaced ledger. A
   view that presents one as the current ledger's attestation is defective. Inventory does not pause. Tests:
   the restored-ledger, audit-failed, placement and under-claim cases in
-  `tests/test_inventory_runtime.py`, with a real in-place restore.
+  `tests/workflows/test_inventory_runtime.py`, with a real in-place restore.
 
 ### Migration
 
@@ -1178,10 +1178,10 @@ the incomplete branch of `upgrade_database_pair`
 a History, tell the user, create a ledger with a new instance id and record a
 durable lineage boundary. The old History is kept and never treated as
 describing the new ledger, and ledger records are never rebuilt from History.
-Tests: `tests/test_database_pair_completion.py` (real child processes: kills
-per stage, claims and open handles), `tests/test_cli_completion.py`, the
+Tests: `tests/workflows/test_database_pair_completion.py` (real child processes: kills
+per stage, claims and open handles), `tests/interfaces/test_cli_completion.py`, the
 startup case in `tests/interfaces/web/test_host.py` and the backup and restore
-cases in `tests/test_database_maintenance.py`.
+cases in `tests/workflows/test_database_maintenance.py`.
 
 - **Classification.** With exactly one main present, no `-wal`, `-shm` or
   `-journal` of the missing one and no journal anywhere, the present database
@@ -1334,7 +1334,7 @@ records are still being written to either database, in any process.
   opens the session's observer: the ledger's first, in maintenance's order,
   then History's, and both before either database is opened for it, so a
   restore that began after preparation refuses the session instead of
-  failing the History open as an audit failure (`tests/test_inventory_runtime.py`,
+  failing the History open as an audit failure (`tests/workflows/test_inventory_runtime.py`,
   a child-process History restore stopped mid-copy, naming the run's ledger
   and another). The ledger instance the observer stamps on the History run
   is read once, under the ledger's claim. A `DatabaseMaintenanceActive` on
@@ -1346,7 +1346,7 @@ records are still being written to either database, in any process.
   maintenance attempt naming its ledger, whichever History it names, is
   refused (`DatabaseInUse`, `database-in-use`), so no restore replaces the
   ledger a run's stamp names while the observer is open
-  (`tests/test_inventory_runtime.py`, for execution, inventory and integrity,
+  (`tests/workflows/test_inventory_runtime.py`, for execution, inventory and integrity,
   with maintenance naming another History). Sessions without an audit observer
   (planning) write neither database and are not refused. A session whose
   audit is degraded holds neither claim until its ledger recorder opens, and
@@ -1415,17 +1415,17 @@ records are still being written to either database, in any process.
   exits 4, still beside the generic recording-degraded lines; the desktop shows
   it as the task's terminal detail, while a visibility batch reports unresolved
   rows without the reason.
-- **Tests.** `tests/test_db_claims.py` (real child processes: shared
+- **Tests.** `tests/database/test_db_claims.py` (real child processes: shared
   coexistence, bounded no-wait refusal, release, killed holders, handle
   inheritance, in-process conflict, path resolution, open and lock failures
   that are not refusals, recorder and observer lifetimes including failed
   closes, schema creation and the pair helper); the live-data guard's view of
-  claim creation in `tests/test_live_data_guard.py`; the workflow and
+  claim creation in `tests/tools/test_live_data_guard.py`; the workflow and
   dispatcher seam, admission refusals on either database, the observer's
   ledger claim against maintenance naming another History and its release,
   and the degraded-audit recorder refusal included, in
-  `tests/test_inventory_runtime.py`; the dispatcher's refusal contract in
-  `tests/dispatcher/test_dispatcher.py`; the CLI in `tests/test_cli.py`; the
+  `tests/workflows/test_inventory_runtime.py`; the dispatcher's refusal contract in
+  `tests/dispatcher/test_dispatcher.py`; the CLI in `tests/interfaces/test_cli.py`; the
   desktop task starts and fixed bridge error in
   `tests/interfaces/web/test_drain.py` and `tests/interfaces/web/test_transport.py`,
   with the page's handling in the frontend probes.
@@ -1456,11 +1456,11 @@ outcome 4 (2026-11-25) in `namisync/db/maintenance.py`, met for the pair in
 `namisync backup` and `namisync restore` are their first consumer (M2-A4
 outcome 6; [COMMANDLINE](COMMANDLINE.md#maintenance-commands)); the Data page
 follows in M2-B3. Tests:
-`tests/test_db_maintenance.py`, `tests/test_database_maintenance.py` (real
+`tests/database/test_db_maintenance.py`, `tests/workflows/test_database_maintenance.py` (real
 child processes: kills per stage, readers, writers, an idle desktop),
-`tests/test_cli_maintenance.py` (the commands' output and exit codes, pairs
+`tests/interfaces/test_cli_maintenance.py` (the commands' output and exit codes, pairs
 as found, and the row's closing conditions through the real entry point) and
-the restored-at-the-prompt case in `tests/test_cli.py`.
+the restored-at-the-prompt case in `tests/interfaces/test_cli.py`.
 
 - **The CLI** calls the pair operations below through the service, before any
   database is opened, on the pair as found: it never migrates, completes or

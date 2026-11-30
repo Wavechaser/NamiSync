@@ -269,7 +269,7 @@ def expected_refusals(*expected: tuple[str, object]):
     Only matching entries recorded on the calling thread inside the block are
     acknowledged; any other refusal stays recorded and fails the test. When the
     block completes normally, every expected refusal must have been recorded.
-    Only ``tests/test_live_data_guard.py`` may use this.
+    Only ``tests/tools/test_live_data_guard.py`` may use this.
     """
 
     if not expected:

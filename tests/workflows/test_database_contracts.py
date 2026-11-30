@@ -492,7 +492,7 @@ def test_fresh_pair_reopens_with_exact_current_markers(
 
 def _captured_epoch_five_markers(role: str) -> dict[str, str]:
     captured = json.loads(
-        (Path(__file__).parent / "assets" / "identity_epoch5_vectors.json").read_text(
+        (Path(__file__).parents[1] / "assets" / "identity_epoch5_vectors.json").read_text(
             encoding="utf-8"
         )
     )["markers"]

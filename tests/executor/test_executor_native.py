@@ -2301,7 +2301,7 @@ def test_published_copy_metadata_survives_process_exit_after_record(
         import runpy
         import sys
 
-        sys.path.insert(0, str(Path(sys.argv[1]).parent))
+        sys.path.insert(0, str(Path(sys.argv[1]).parents[1]))
         ns = runpy.run_path(sys.argv[1])
         source = Path(sys.argv[2])
         target = Path(sys.argv[3])

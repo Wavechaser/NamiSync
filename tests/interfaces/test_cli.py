@@ -87,7 +87,7 @@ from _db_fixtures import (
 
 
 _FILESYSTEM_TEXT_CASES = json.loads(
-    (Path(__file__).parent / "assets" / "filesystem_text_cases.json").read_text(
+    (Path(__file__).parents[1] / "assets" / "filesystem_text_cases.json").read_text(
         encoding="utf-8"
     )
 )
@@ -2561,9 +2561,9 @@ raise SystemExit(main(['inventory', sys.argv[2]]))
             script,
             "frozen" if frozen else "source",
             str(library),
-            str(Path(__file__).parent),
+            str(Path(__file__).parents[1]),
         ],
-        cwd=Path(__file__).parents[1],
+        cwd=Path(__file__).parents[2],
         env=dict(os.environ, LOCALAPPDATA=str(local)),
         text=True,
         capture_output=True,
@@ -2582,7 +2582,7 @@ raise SystemExit(main(['inventory', sys.argv[2]]))
 def test_real_module_and_console_entry_points_use_process_argv(tmp_path: Path) -> None:
     module = subprocess.run(
         [sys.executable, "-m", "namisync"],
-        cwd=Path(__file__).parents[1],
+        cwd=Path(__file__).parents[2],
         text=True,
         capture_output=True,
         check=False,
@@ -2591,7 +2591,7 @@ def test_real_module_and_console_entry_points_use_process_argv(tmp_path: Path) -
     assert console.exists(), "editable/install build must provide namisync.exe"
     executable = subprocess.run(
         [str(console)],
-        cwd=Path(__file__).parents[1],
+        cwd=Path(__file__).parents[2],
         text=True,
         capture_output=True,
         check=False,
@@ -2621,7 +2621,7 @@ def test_real_process_entry_points_run_sync_and_history(tmp_path: Path) -> None:
 
         sync = subprocess.run(
             [*prefix, *_arguments(source, target, ledger, history)],
-            cwd=Path(__file__).parents[1],
+            cwd=Path(__file__).parents[2],
             input="execute\n",
             text=True,
             capture_output=True,
@@ -2629,7 +2629,7 @@ def test_real_process_entry_points_run_sync_and_history(tmp_path: Path) -> None:
         )
         browsed = subprocess.run(
             [*prefix, "history", "--history-database", str(history)],
-            cwd=Path(__file__).parents[1],
+            cwd=Path(__file__).parents[2],
             text=True,
             capture_output=True,
             check=False,
@@ -2666,14 +2666,14 @@ def test_real_process_entry_points_run_location_commands(
 
         inventory = subprocess.run(
             [*prefix, "inventory", str(root), *databases],
-            cwd=Path(__file__).parents[1],
+            cwd=Path(__file__).parents[2],
             text=True,
             capture_output=True,
             check=False,
         )
         baseline = subprocess.run(
             [*prefix, "baseline", str(root), *databases],
-            cwd=Path(__file__).parents[1],
+            cwd=Path(__file__).parents[2],
             text=True,
             capture_output=True,
             check=False,
@@ -2689,14 +2689,14 @@ def test_real_process_entry_points_run_location_commands(
                 "--accept-current-evidence",
                 *databases,
             ],
-            cwd=Path(__file__).parents[1],
+            cwd=Path(__file__).parents[2],
             text=True,
             capture_output=True,
             check=False,
         )
         verify = subprocess.run(
             [*prefix, "verify", str(root), *databases],
-            cwd=Path(__file__).parents[1],
+            cwd=Path(__file__).parents[2],
             text=True,
             capture_output=True,
             check=False,

@@ -26,7 +26,7 @@ from _wheel_identity import (
 from conftest import BuiltWheel, InstalledWheel
 
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = Path(__file__).parents[2]
 SAMPLE_PACKAGE = {
     "namisync/__init__.py": b"value = 1\n",
     "namisync/data.txt": b"data\n",

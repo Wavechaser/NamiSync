@@ -28,7 +28,7 @@ def test_canonical_package_imports() -> None:
 
 
 def test_entry_points_route_through_the_lazy_launcher() -> None:
-    project_root = Path(__file__).parents[1]
+    project_root = Path(__file__).parents[2]
     project = tomllib.loads(
         (project_root / "pyproject.toml").read_text(encoding="utf-8")
     )
@@ -48,7 +48,7 @@ def test_entry_points_route_through_the_lazy_launcher() -> None:
 
 def test_declared_xxhash_dependency_is_importable() -> None:
     project = tomllib.loads(
-        (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+        (Path(__file__).parents[2] / "pyproject.toml").read_text(encoding="utf-8")
     )
     assert "xxhash>=4.1.0,<5" in project["project"]["dependencies"]
     assert len(xxhash.xxh3_128().digest()) == 16
