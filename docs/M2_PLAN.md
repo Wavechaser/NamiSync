@@ -56,6 +56,10 @@ casually change the live production databases (M2-A1).
   becomes a register as M2 proceeds, without separate compaction passes.
 - **Deferred work.** Recorded in the row that will own it and reviewed when that
   row is expanded, under [SCOPE](procedures/SCOPE.md#deferred-work).
+- **Workspace holds.** Worktrees, fixtures, scratch and external folders kept
+  across sessions until a user decision or a named closeout are listed under
+  [Workspace Holds](#workspace-holds), not only in HANDOFF, which each session
+  replaces. An entry leaves when its resource is released or the user decides.
 - **Ride-alongs.** Items outside the thesis become rows only when the user
   accepts them; until then each keeps the ordering constraint listed for it.
 
@@ -656,7 +660,9 @@ Checkpoints:
   real v0.1.0 data, proven on the fixture and rehearsed on a copy of the user's
   live databases, never on the live files, plus release evidence under
   [TOOLS](TOOLS.md). Depends on every accepted row that does not ride along.
-  Closes on: the release gates and the migration rehearsal.
+  Closes on: the release gates and the migration rehearsal. Its release notes
+  carry the warning that a v0.1.0 binary pointed at a migrated database shows
+  its own reset guidance ([DATABASE](DATABASE.md#migration-limits)).
 
 ### Unowned
 
@@ -714,6 +720,44 @@ Deferred work that fits no row yet, under
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
   items. This wording remains a low-priority nuisance.
+- **Test-suite residuals** (carried from the A11 handoff and found at the
+  post-A12 review, 2026-11-30):
+  - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
+    (`tests/interfaces/web/test_drain.py`) is a pre-existing timing flake
+    under load.
+  - Two URI spellings in `tests/tools/test_live_data_guard.py`'s
+    `test_sqlite_uri_and_path_spellings_resolve_to_the_root` build `file:`
+    URIs without percent-encoding, so a temporary path containing `#` or `?`
+    fails them ([EV-0048](../evidence/EV-0048/failure.md)).
+  - Test modules are imported by file name (no `__init__.py`), so two
+    collected modules with one name in different department directories stop
+    collection with "import file mismatch". TESTS does not state this rule.
+  - A12 kept filenames that mislead under their new owners:
+    `tests/workflows/test_bridge_*.py` (workflows has no bridge module) and
+    the composition module `tests/core/test_plan_review_limits.py`.
+
+### Workspace Holds
+
+Kept outside Git until the user decides or the named closeout releases them:
+
+- Builder worktrees `.claude/worktrees/agent-a1f6a0231379effb8` (at
+  `609056c3`) and `agent-acdf006a8287be5d8` (at `1a782d8b`). Both commits are
+  on `milestone2`; their uncommitted files are builder copies of the parity
+  probe and A6a work, which reached `milestone2` through reviewed commits.
+  Compare them before removing at final closeout.
+- Fixtures awaiting the user: `M:\NamiSyncA8` (384 files, 52 MB, seed
+  20261127) and `J:\NamiSyncSpike\stop-latency` (read only; M2-A2).
+- `build\venv-cp313-old`, the old 3.13 venv, until the user clears it.
+- The M2-A2 prototype may still be open from `build/m2-a2-maximized/probe.py`.
+  Close it normally before clearing that workspace.
+- Codex-sandbox `build/` residue needs elevated cleanup. A3 review scratch is
+  under `build/a3-review-25/` and `build/a3-fix-review/`. The read-only
+  assessment's witnesses before A11 are under `build/checkpoint-review-9042449b/`;
+  `build/history/` holds two pre-existing HTML files.
+- Keep: the frozen `tests/interfaces/web/sh_g_8_*` artifacts and
+  `tests/bridge_transport_custody.py` in place, `F:\NamiSyncExecutorBenchSource`,
+  `H:\test_dir`, `dist/v0.1.0/` and `build/inventory-cold/`.
+- `evidence/EV-0045` scripts run only at their recorded revision (`880c3ad7`).
 
 ### Ride-Alongs And Later
 

@@ -5,33 +5,52 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-A12 test organization — 2026-11-30, against `23a8f48e`
+## Post-A12 review — 2026-11-30, against `c0d0403f`
 
-Delivered the department-directory reorganization in `23a8f48e`, after the
-opening plan and preserved incoming assessment in `b35b7152`. All 139 collected
-modules retain their owners and behavioral tests. Placement rules and current
-commands are in [TESTS](TESTS.md#placing-and-finding-tests); scope and exclusions
-are in [M2-A12](M2_PLAN.md).
+A read-only review of M2-A12 (`b35b7152`–`c0d0403f`) found the relocation
+correct and in scope. This documentation commit records its findings and
+restores the open items the A12 handoffs dropped.
 
-Verified 7680 ordinary passes, four privilege skips and 36 headed deselections;
-13 import contracts; bounded xdist 1459 passes and one skip. Fresh outcome and
-integrated reviews passed. [EV-0048](../evidence/EV-0048/README.md) records
-reconciliation, entry-point checks, native/helper seams and the initial sandbox
-URI fixture failure, reproduced against baseline source and avoided using
-normal host temporary storage without changing the tests.
+- **Relocation verified independently.** A baseline collection from
+  `6beed806` mapped through the 80 renames matches HEAD node for node except
+  the intended department-policy cases (7719 → 7720); path-derived ownership
+  equals the old catalog for all 139 modules; every in-file edit is a
+  `__file__` depth, locator or import repair. No active document references an
+  old path. A parallel ordinary run at HEAD passed 7680 with four privilege
+  skips (compatibility evidence, not acceptance).
+- **Dropped open items.** `b35b7152` replaced the A11 handoff's carried-over
+  list and `c0d0403f` did not restore it. Items without another owner now live
+  in [M2_PLAN](M2_PLAN.md): [Workspace Holds](M2_PLAN.md#workspace-holds) (new,
+  with a register rule), the known `test_drain.py` flake under
+  [Unowned](M2_PLAN.md#unowned), and the v0.1.0 reset-guidance release note in
+  M2-R1. CLOSEOUT's handoff rule now moves lasting open items to their owner
+  before a replacement.
+- **Review findings**, recorded as Unowned test-suite residuals: the
+  unescaped-URI fixtures in `test_live_data_guard.py` (EV-0048's sandbox
+  failure is a test defect, not only an environment quirk); file-name
+  collisions across department directories, confirmed with a temporary
+  fixture to stop collection; and filenames A12 kept that mislead under their
+  new owners.
+- **TESTS wording.** The helper-sharing sentence no longer reads as ruling out
+  shared constructors; it now requires real constructors and visible
+  scenario values. Shared builders remain an unaccepted study option.
 
-The user explicitly requested no advance to other planned items. Await their
-next direction; A7 remains at its prior boundary. Broader study recommendations
-were not implemented or accepted by this checkpoint.
+Next: the user chooses the next step. The recommendation is a small row
+before M2-A7 that splits A7's own test population, `setup_probe.mjs` and
+`setup_app_probe.mjs`, into per-scenario pytest nodes on the shared
+`fake_dom.mjs`, without changing assertions. Both probes are
+`supplemental_node` and skip without Node.js, although A7's gate relies on
+them; whether they become required is a decision for that row. A7 remains
+accepted and not started.
 
 ## In flight
 
-None after this closeout. No task worktrees or branches were created. The
-pre-existing untracked `.claude/worktrees/` remains untouched. Task-owned
-`build/m2-a12/` scratch output is removed after compacting the validated record.
+None. The working tree holds only this commit's documentation; nothing was
+pushed. Review scripts and the extracted baseline stayed in the session
+scratchpad outside the repository.
 
 ## Not verified
 
-Headed execution was not rerun; its harnesses and dependencies are unchanged
-and all 36 headed cases remain collected. The four privilege-dependent cases
-remain skipped. Parallel verification was bounded, not a full parallel suite.
+Headed tests were not run. The serial ordinary suite was not rerun; this
+commit changes documentation only. The Codex-sandbox `build/` residue was not
+re-inventoried, so its Workspace Holds entry names no exact paths.

@@ -41,7 +41,9 @@ unchanged reviews or gates without a dependency reason.
 
 [HANDOFF](../HANDOFF.md) is how the next session resumes. Write it for a
 reader who has none of this session's conversation. At each session or stop
-boundary, replace everything after its header.
+boundary, replace everything after its header. Before replacing it, move each
+open item that must outlive the session to its owner: a register row, Unowned,
+Workspace Holds or BUGS.
 
 - **Title and header.** Keep them verbatim; change them only together with this
   section. Replace the contents under them. 

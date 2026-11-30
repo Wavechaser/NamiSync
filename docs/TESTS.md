@@ -22,8 +22,10 @@ and assertions. Do not create a chronological batch or milestone directory.
 Remove a helper only when its last consumer is removed in the same change.
 
 Uncollected support stays in underscore-prefixed modules. Keep scenario setup
-local when it explains the guarantee; share a helper when consumers need the
-same semantics, not merely similar constructor spellings. Existing shared
+local when it explains the guarantee. Share a helper when its consumers rely
+on the same meaning, not merely because their code looks alike. A shared
+helper that builds values uses the real constructors and leaves the values a
+scenario depends on visible at its call site. Existing shared
 support and `assets/` stay at their current paths, including the frozen custody
 helper. Never import a collected test module for its helpers. Update active
 commands and source locators when moving tests; historical evidence keeps the
