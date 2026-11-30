@@ -389,6 +389,64 @@ Checkpoints:
     Ordinary suite: 7679 passed, 4 privilege-related skips. Import
     contracts: 13 kept. Parity: zero drift, 191 differences covered by
     the same 44 allowed entries in 13 scenarios.
+- **M2-A12 Test organization** (active, accepted 2026-11-30).
+  User-authorized follow-up to the read-only maintainability study at
+  `6beed806`. Maintainers can locate and run tests by their existing primary
+  department without maintaining a second per-module catalog. This checkpoint
+  alone is active; do not advance A7 or any other planned item at closeout.
+  - **Population and ownership:** relocate the 77 collected root modules and
+    the two verifier modules under `tests/modules/` to
+    `tests/<existing-department>/`, retaining filenames and primary owners.
+    The other 60 collected modules stay in place. Update `_departments.py`,
+    its policy tests and only the path-dependent test/tool/config consumers
+    found by a repository reference and `__file__` audit. Root support modules,
+    assets, fixtures and the frozen `tests/bridge_transport_custody.py` stay
+    in place. The verifier-local `_verifier_fixtures.py` moves from `modules/`
+    beside its two tests, with its workflow importer updated. No product source
+    changes. Documentation is AGENTS, TESTS,
+    current path locators in DATABASE/TOOLS/PERFORMANCE and this register,
+    CHANGELOG and HANDOFF. Historical evidence and obsolete documents retain
+    their original paths.
+  - **Conventions first:** TESTS owns placement, naming and support rules.
+    `_departments.py` owns the finite department names and derives membership
+    from the first directory below `tests/`; misplaced collected modules
+    fail with actionable guidance. Preserve current owners even for mixed
+    contract/composition modules such as `test_plan_review_limits.py`.
+  - **Preserved guarantees:** every existing behavioral test, assertion,
+    parameter, marker and helper meaning; department unions and explicit-node
+    filtering; ordinary/headed separation, live-data guard, bounded child
+    probes, optional xdist mode and all existing safety/evidence authorities.
+    Collection order may follow the new paths; node IDs change only by the
+    declared relocations, apart from policy cases revised for path ownership.
+  - **Gate and commit boundary:** one coherent relocation/routing outcome with
+    matching guide and independent diff review. Reconcile complete collection
+    and department membership against the baseline, accounting explicitly for
+    infrastructure-policy changes. Exercise moved path-sensitive tests early,
+    run the full serial ordinary suite and import contracts, and check a
+    bounded xdist selection. A fresh integrated reviewer then exercises normal
+    file/node, directory, department, union, conflicting-filter and invalid
+    selection entry points, plus headed collection. No headed execution is
+    required unless a headed harness or its dependency changes. Closeout is a
+    separate reviewed documentation commit after that integrated review.
+  - **Assumptions to challenge:** relocation preserves fixtures/imports and
+    child working directories (inspect depth-sensitive references and run their
+    consumers); path ownership preserves existing membership (compare the
+    baseline map); no detector disappears (compare node IDs and actual diffs).
+    The earlier ablation/refinement records do not authorize test retirement
+    here, including their distinct selection and accessibility witnesses.
+  - **Non-goals and stops:** no browser scenario or fake-DOM redesign, shared
+    constructor factory, large-module split, test reduction, internal product
+    hook, collection-speed optimization or wholesale contract-document move.
+    Those study recommendations remain unaccepted follow-up options. Stop for
+    a lost detector that cannot be preserved within relocation, a changed
+    product/safety authority, or the ordinary SCOPE/AGENTS stop conditions.
+    Predeclared path-consumer migrations are one finite mechanism.
+  - **Execution:** use the current `milestone2` checkout, base `6beed806`, with
+    one builder and fresh read-only outcome/integrated reviewers. Preserve the
+    pre-existing HANDOFF assessment verbatim in the opening commit before its
+    normal closeout replacement. Leave `.claude/worktrees/` untouched. Working
+    scripts, inventories and logs live only in `build/m2-a12/`; compact gate
+    results and provenance at closeout, then remove task-owned scratch files.
 - **M2-A7 One table component** (accepted 2026-11-28).
   Recent pairs and the batch table move onto `data_table.js` as flat
   instances, so no native table remains. A flat instance publishes its local

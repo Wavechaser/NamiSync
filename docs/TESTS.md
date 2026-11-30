@@ -2,8 +2,37 @@
 
 NamiSync uses pytest for behavioral verification and import-linter for package
 boundaries. Test modules have one primary architectural owner recorded in
-`tests/_departments.py`. That executable manifest, not this document, is the
-authority for exact module membership.
+`tests/_departments.py`. M2-A12 is migrating the existing membership to
+department directories; until that migration lands, the executable manifest
+remains the authority for exact module membership.
+
+## Placing and finding tests
+
+Collected modules belong in `tests/<department>/`, with focused subdirectories
+where an existing family needs them (for example `interfaces/web/`). Use the
+department names and responsibilities in [Departments](#departments). Keep
+`test_<behavior-or-component>.py` names meaningful within their owner. Choose
+the owner of the guarantee being tested, including workflow composition,
+rather than inferring ownership from an imported type or an old filename.
+Existing mixed modules retain their primary owner during the A12 migration.
+
+Put a new case with the behavior it exercises. Split a module when a coherent
+behavior family can be understood and run independently, preserving its setup
+and assertions. Do not create a chronological batch or milestone directory.
+Remove a helper only when its last consumer is removed in the same change.
+
+Uncollected support stays in underscore-prefixed modules. Keep scenario setup
+local when it explains the guarantee; share a helper when consumers need the
+same semantics, not merely similar constructor spellings. Existing shared
+support and `assets/` stay at their current paths, including the frozen custody
+helper. Never import a collected test module for its helpers. Update active
+commands and source locators when moving tests; historical evidence keeps the
+paths of its recorded revision.
+
+Start with a file or node for diagnosis, a department for local verification,
+and explicit consumer departments for shared contracts. The ordinary suite is
+the integration gate. [Run levels](#run-levels), [Markers and skips](#markers-and-skips)
+and [Diagnostics](#diagnostics) provide the commands and failure guidance.
 
 Departments route routine verification. They do not claim that a change can
 affect only its primary owner. Changes to public contracts add the affected
