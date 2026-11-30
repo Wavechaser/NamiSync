@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 48,
+  "next_id": 49,
   "records": [
     {
       "id": "EV-0001",
@@ -1395,6 +1395,24 @@
           "path": "run5-forced-loaded-summary.json",
           "bytes": 3017,
           "sha256": "c8d2716b07942a34567493fb9d4f7749c1e1de8c8cc723fdb917ea34048a1872"
+        }
+      ]
+    },
+    {
+      "id": "EV-0048",
+      "title": "M2-A12 test department reorganization verification",
+      "date": "2026-11-30",
+      "origin": "build/m2-a12; baseline 6beed806, integrated outcome 23a8f48e",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 8339,
+          "sha256": "1a83d5b44b6edf0abf0b5a1ad3b5281ba4b5dd6f9c54c045e6a3f5bb34262323"
+        },
+        {
+          "path": "failure.md",
+          "bytes": 2107,
+          "sha256": "434df6a479624377f5a4d5f84d4f72873a0dd2c96a55dc2273892b3e7d0f447b"
         }
       ]
     }

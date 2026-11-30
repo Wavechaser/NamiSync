@@ -34,6 +34,9 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
 - The placement guide explains where new cases and shared helpers belong.
   Current commands and locators follow the moved files; historical evidence
   retains its recorded paths. Existing behavior cases and assertions remain.
+- Independent outcome and integrated entry-point reviews passed, with 7680
+  ordinary passes, four privilege skips and 13 import contracts kept.
+  [EV-0048](evidence/EV-0048/README.md) records the reconciliation and checks.
 
 #### Post-A6 review corrections (2026-11-30)
 
