@@ -27,7 +27,7 @@ from _headed_native import (
     wait_for_process,
     wait_for_window,
 )
-from conftest import HeadedInstalledWheel
+from tests.conftest import HeadedInstalledWheel
 from _plan_again_trace import (
     installed_plan_again_trace, validate_trace_snapshot, verify_restored_assets,
 )

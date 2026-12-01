@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import ast
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -141,6 +144,48 @@ def test_department_manifest_discovers_new_modules_by_department_path(
         "tests/core/test_owned.py": "core",
         "tests/interfaces/web/test_nested.py": "interfaces",
     }
+
+
+@pytest.mark.parametrize(
+    ("selected", "expected"),
+    [
+        ((), ("core", "workflows")),
+        (("core",), ("core",)),
+        (("workflows",), ("workflows",)),
+        (("core", "workflows"), ("core", "workflows")),
+    ],
+)
+@pytest.mark.parametrize("clear_addopts", (False, True))
+def test_same_named_modules_collect_and_route_independently(
+    tmp_path: Path, selected: tuple[str, ...], expected: tuple[str, ...],
+    clear_addopts: bool,
+) -> None:
+    tests_root = tmp_path / "tests"
+    tests_root.mkdir()
+    for relative in (
+        "pyproject.toml", "conftest.py", "tests/conftest.py",
+        "tests/_departments.py", "tests/_live_data_guard.py", "tests/_wheel_identity.py",
+    ):
+        shutil.copyfile(PROJECT_ROOT / relative, tmp_path / relative)
+    for department in ("core", "workflows"):
+        _test_module(tmp_path, f"tests/{department}/test_same_name.py")
+
+    completed = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", "-v", "--tb=short",
+            *(("-o", "addopts=") if clear_addopts else ()),
+            *(argument for department in selected for argument in ("--dept", department)),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    for department in ("core", "workflows"):
+        node = f"tests/{department}/test_same_name.py::test_placeholder PASSED"
+        assert (node in completed.stdout) == (department in expected), completed.stdout
 
 
 def test_department_manifest_owns_pytest_suffix_form_modules(

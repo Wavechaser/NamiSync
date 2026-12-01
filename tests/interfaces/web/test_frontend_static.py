@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import BuiltWheel
+from tests.conftest import BuiltWheel
 
 import _frontend_test_support as frontend_support
 from _command_catalog import assert_browser_command_policy

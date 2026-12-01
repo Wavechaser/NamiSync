@@ -19,7 +19,7 @@ from _tree_window_fixture import (
     TREE_WINDOW_FIXTURE_SCHEMA,
     TreeWindowFixture,
 )
-from conftest import HeadedInstalledWheel
+from tests.conftest import HeadedInstalledWheel
 from namisync.version import VERSION
 from _headed_native import (
     clean_child_environment,

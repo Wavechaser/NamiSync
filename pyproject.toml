@@ -42,6 +42,7 @@ version = {attr = "namisync.version.VERSION"}
 
 [tool.pytest.ini_options]
 addopts = '-m "not headed"'
+pythonpath = ["tests", "tests/interfaces/web", "tests/verifier"]
 testpaths = ["tests"]
 filterwarnings = ["error::pytest.PytestUnhandledThreadExceptionWarning"]
 markers = [

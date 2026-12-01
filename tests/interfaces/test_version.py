@@ -9,7 +9,7 @@ from pathlib import Path
 
 from namisync.version import NICKNAME, VERSION
 
-from conftest import InstalledWheel
+from tests.conftest import InstalledWheel
 
 
 PROJECT_ROOT = Path(__file__).parents[2]

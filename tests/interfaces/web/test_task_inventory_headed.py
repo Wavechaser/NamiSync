@@ -14,7 +14,7 @@ from _headed_native import (
     scenario_deadline, start_headed_process, terminate_process_tree,
     wait_for_initial_evidence, wait_for_process, wait_for_window,
 )
-from conftest import HeadedInstalledWheel
+from tests.conftest import HeadedInstalledWheel
 
 
 _CHILD = Path(__file__).with_name("_task_inventory_headed_child.py")

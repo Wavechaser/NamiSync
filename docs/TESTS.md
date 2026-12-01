@@ -16,6 +16,18 @@ rather than inferring ownership from an imported type or an old filename.
 Existing mixed contract/composition modules retain their primary owner until
 their behavior families are deliberately separated.
 
+Pytest uses importlib module identities so equal filenames
+in different department directories can coexist. Root `conftest.py` enforces
+this repository policy, including when release commands clear `addopts`;
+`--import-mode` does not override it. The explicit helper import
+roots are `tests`, `tests/interfaces/web` and `tests/verifier`, preserving the
+existing unqualified support imports. Use qualified imports for new support
+where its department matters; never import another collected test module.
+Name files for the behavior within their directory, without obsolete layer
+prefixes. When splitting a family, move its cases and setup together and share
+only the unchanged helpers that still have multiple consumers. Reconcile all
+old test identities, fixtures, parameters and assertions across a split.
+
 Put a new case with the behavior it exercises. Split a module when a coherent
 behavior family can be understood and run independently, preserving its setup
 and assertions. Do not create a chronological batch or milestone directory.

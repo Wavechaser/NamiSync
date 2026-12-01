@@ -27,7 +27,7 @@ from _frontend_test_support import (
     ASSET_ROOT, ICON_GLYPHS, ICON_MASK_FILES, REVIEW_SURFACE_PARTS, _node_executable, shared_part_classes,
 )
 from _headed_evidence import EvidencePaths, EvidenceReader, require_host_final
-from conftest import HeadedInstalledWheel
+from tests.conftest import HeadedInstalledWheel
 from namisync.interfaces.web.commands import CommandPayloadError
 from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
 from namisync.version import VERSION

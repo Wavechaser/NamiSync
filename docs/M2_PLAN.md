@@ -393,7 +393,7 @@ Checkpoints:
     Ordinary suite: 7679 passed, 4 privilege-related skips. Import
     contracts: 13 kept. Parity: zero drift, 191 differences covered by
     the same 44 allowed entries in 13 scenarios.
-- **M2-A12 Test organization** (complete, closed 2026-11-30;
+- **M2-A12 Test organization** (reopened, active 2026-12-01;
   opening `b35b7152`, outcome `23a8f48e`). All 139 collected modules now live
   under their existing primary department. Seventy-seven root modules and two
   verifier modules moved, together with one verifier-local helper. Ownership
@@ -405,19 +405,172 @@ Checkpoints:
     assets, live-data protection and frozen custody authority. Product and
     tooling behavior are unchanged. Only ownership-policy cases changed,
     adding one net case; no behavioral tests were retired.
-  - **Gate met:** 7680 ordinary passes, four privilege-related skips and 36
+  - **First-delivery gate met:** 7680 ordinary passes, four privilege-related skips and 36
     headed deselections; 13 import contracts kept; bounded xdist 1459 passes
     and one privilege skip. Opening, outcome and fresh integrated reviews
     passed. The integrated review exercised documented commands, every
     department, unions/intersections, invalid selections, complete/headed
     collection and native/helper seams. Evidence and the separate initial
     sandbox URI fixture failure are in [EV-0048](../evidence/EV-0048/README.md).
-  - **Limits and exclusions:** headed execution was not repeated because its
-    dependencies did not change. Browser/fake-DOM refactoring, generic builders,
-    large-module splits, test reduction, product hooks, early collection and
-    wholesale document redistribution remain unaccepted study options. The
-    incoming assessment is preserved at `b35b7152`. User direction remains to
-    stop here; A7 and other planned items were not advanced.
+  - **First-delivery limits:** headed execution was not repeated because its
+    dependencies did not change. The incoming assessment is preserved at
+    `b35b7152`; EV-0048 remains evidence only for that delivered population.
+  - **Reopened authority (user, 2026-12-01):** fix the two review defects first,
+    then deliver meaningful names and coherent module splits, followed by
+    determined maintenance work including probe consolidation. Investigate
+    executor private access and database overlap; their implementation is
+    optional this round. A7 and other product checkpoints remain outside scope.
+    Preserve Workspace Holds, the Unowned drain flake and R1's release note.
+  - **F1 — collection and fixture repairs (complete, 2026-12-01):** the URI-spelling fixture
+    in `tests/tools/test_live_data_guard.py`, pytest import configuration,
+    existing helper import roots and focused collection-policy witnesses.
+    Percent-encode URI paths while retaining the distinct URI spellings;
+    prove ordinary paths containing `#` work. Permit equal test basenames
+    across departments through pytest's module identity, with a temporary
+    two-department collection/execution witness. Preserve department filtering,
+    helper imports, live-data refusal and ordinary/headed separation.
+    Gate: focused reproducer before/after, complete collection reconciliation,
+    tools department and ordinary serial suite, plus independent review.
+    One coherent repair commit before naming/splitting implementation.
+    Root `conftest.py` enforces importlib independently of cleared `addopts`.
+    Its direct import-consumer migration qualifies `tests.conftest` in the
+    existing interface version/wheel-metadata tests and web component-gallery,
+    frontend-static, icons, materials-headed, native-host-gates, shell-headed,
+    slice1-headed, setup-headed, task-execution-review, task-inventory,
+    task-rail-bulk, task-shell, transport-headed and wheel-assets tests.
+    These 16 imports must resolve the existing fixture types, never the root
+    command-line plugin. Fixture implementations and headed assertions stay
+    unchanged; complete collection and installed-fixture consumer checks gate
+    the migration.
+    Verified 7694 ordinary passes, four privilege skips and 36 headed
+    deselections; tools 600 passes/three skips; complete collection 7734.
+    The 14 additional cases are six reserved-path variants and eight duplicate
+    filename routing cases, including cleared release options. Fault controls
+    failed at the original URI assertions and actual import-file mismatch.
+    Native sandbox failures and superseded configuration runs are retained
+    separately; final acceptance uses the frozen candidate in the host environment.
+  - **F2 — names and Python behavior families:** audit collected Python
+    modules and their direct consumers, beginning with misleading workflow
+    `bridge_*`, database `db_*` and tools `tools_*` names and the large
+    dispatcher, core admission/composition, executor and workflow modules.
+    Record the finite rename/split map before editing each family. Move
+    existing cases intact and share only helpers needed across the resulting
+    families, with real constructors and visible scenario values. Preserve
+    test bodies, parameter sets, fixtures and detector meaning; reconcile node
+    identities, validate direct helper/native seams and run affected departments.
+    - **Finite rename population:** eight database `test_db_*` modules, nine
+      tools `test_tools_*` modules, six executor `test_executor_*` modules and
+      two verifier `test_verifier_*` modules lose their redundant department
+      prefix. Core `test_core_scanplan` becomes `test_scan_plan_contracts`.
+      Workflow `bridge_resume`, `bridge_scan_scope`, `bridge_selection` and
+      `bridge_tree` become `execution_resume`, `scan_scope`, `selection` and
+      `tree`; `inventory_workflow`, `workflow_domain_checkpoints`,
+      `workflow_views`, `post_execution_workflow` become `inventory`,
+      `domain_checkpoints`, `views`, `post_execution` (all keep `test_`).
+      Workflow `database_*` names retain their meaningful coordination domain.
+    - **Finite split population:** 660 existing test functions across six
+      source modules, with parametrization preserved. Dispatcher (109) splits
+      admission, audit, bulk controls and shutdown from the remaining lifecycle
+      cases. Mixed core plan-review limits (46) separates core admission (12),
+      planner (8), preflight (8), scanner (1) and workflow composition (17),
+      each in its owning department's `test_plan_review_limits.py`.
+      Post-execution (130) splits authority, recording, post-copy verification
+      and real-runtime composition from remaining coordination.
+      Executor runtime (103) splits nonbyte operations, progress and root
+      authority; settlement (106) splits capacity policy, composite settlement,
+      effect-journal/reducer and nonbyte settlement. Web drain (166) splits
+      drain collection/timing, execution tasks and inventory tasks from event
+      delivery. Existing shared helpers move unchanged into narrowly named
+      department support modules; runtime's autouse root-hold fixture remains
+      active in every resulting runtime-family module. New support imports
+      are qualified, with no extra global import roots. Preserve method bodies,
+      decorators, module marks and helper dependencies by AST and node inventory.
+      Gallery stays intact: its largest blocks are one report-parser parameter
+      matrix and one installed acceptance case sharing cached fixture state;
+      a line-count split would separate assertions from their inputs.
+  - **F3 — independently runnable browser scenarios:** inspect the Node probes,
+    frontend pytest drivers and shared fake DOM/loading support. Expand the
+    finite migration after F2's naming choices settle. Separate scenario
+    failures into pytest nodes, retain all assertions and required/optional
+    marker meanings, and consolidate only semantically equivalent fake behavior.
+    Check focus, capture/bubble ordering and timer differences before sharing.
+    Source-loading repairs must tolerate harmless import spelling changes.
+    Gate: scenario inventory reconciliation, sentinel failures in the intended
+    seams, affected ordinary frontend/department checks and any affected native
+    witnesses. No product asset changes or automatic detector retirement.
+    - **Finite migration:** `setup_probe`, `setup_app_probe`, `task_shell_probe`,
+      `plan_review_probe`, `inventory_review_probe`, `tree_probe` and shared
+      `fake_dom` under `tests/assets/`; existing frontend pytest driver and
+      `_frontend_test_support.py`, plus focused Setup/bulk frontend drivers.
+      First replace duplicated import-rewriting graphs with a shared native
+      ESM fixture loader using original asset bytes and explicit named stubs.
+      The parent probe runner owns disposable graphs and cleanup on failure
+      or timeout, retaining its current Windows Job and output bounds.
+      Then separate Setup's 36 app families (56 parameter-expanded cases)
+      and coherent form groups, retaining the aggregate callback witness.
+      Extract task-shell bulk rail and app blocks into two fresh required
+      scenarios, with the exact existing DOM/bridge doubles shared narrowly.
+      Keep larger probes' distinct focus, bubbling, scrolling and timer models.
+      Native ESM must preserve both real and stub render graphs where the
+      current harness intentionally uses each. Verify successful quote variation,
+      a missing collaboration that fails a retained assertion, and graph cleanup
+      after successful, failed and timeout-controlled child runs.
+      Existing `importAsset` callers in review-status and review-parity probes
+      retain their API and cache/module identity through the same loader;
+      verify both direct consumers rather than retaining a second regex loader.
+      Retire only task-shell's regex-based missing-import harness check in favor
+      of native module linking and the retained negative bulk control; preserve
+      every behavioral assertion. The recorded baseline has 108/178/692/703/
+      613/488 static assertion sites in Setup form/app, task shell, Plan,
+      Inventory and tree respectively (not runtime assertion counts). Eight
+      Setup form scenarios retain its 108 sites; bulk rail/app relocate 29/8
+      sites. Reconcile these against code, including any replaced harness check.
+  - **F4 — remaining maintenance decisions:** reconcile helper reuse, guide
+    organization and focused department collection against current consumers;
+    implement determined improvements with finite populations before their
+    edits. Inspect executor fixture/runtime/settlement private accesses and
+    database/workflow/CLI maintenance cases guarantee by guarantee. Record
+    findings and retained witnesses; counts alone authorize neither public
+    test hooks nor coverage deletion. Product architecture changes remain
+    outside this maintenance round.
+    - **Research disposition at `f3231b91`:** retain executor native patches,
+      effect-journal unit cases, pending-settlement identity/lifetime witnesses
+      and reducer/real-execution matrices. They observe distinct obligations
+      already owned by EXECUTOR; no public test hook or equivalent replacement
+      detector was established. The private progress-tracker assertion remains
+      a possible narrow rewrite, not an accepted deletion. Retain database
+      primitive rotation/denied-unlink tests, workflow pair ordering and live-peer
+      protection, and CLI output/exit tests. The CLI history-failure case is a
+      renderer case, not duplicated failure execution. No coverage reduction
+      is required to close this investigation.
+    - **Determined helper population:** database/workflow maintenance private
+      main-plus-WAL snapshot queries and ledger-instance readers, and the
+      database/workflow/CLI claim-excluding file-byte census. Consolidate in
+      existing database test support after F2 names settle, retaining bound SQL
+      parameters, private-copy reading and exact census exclusions. Keep pair
+      and executor/database plan constructors separate because their recorded
+      runs, volume evidence and operation defaults differ. Verify all three
+      maintenance modules and inspect every changed call site's semantics.
+    - **Guide and focused collection:** put execution commands and placement
+      rules before detailed witness/reference prose in TESTS, preserving every
+      normative clause and existing link anchor. Move packaging and browser/
+      headed witness detail into clearly linked reference sections in the same
+      document; keep native-input safety instructions beside headed commands.
+      Document direct department-directory selection (and multiple directories)
+      to obtain pytest's existing early collection. Compare its node sets with
+      `--dept` selection; keep the latter's filter semantics without introducing
+      another pruning mechanism. Historical incident details stay identifiable
+      as historical evidence, separate from current execution instructions.
+  - **Shared gate and execution:** source/test/doc populations are elaborated
+    here just in time; serialize dependent writers and preserve every detector
+    except explicitly reviewed infrastructure replacements. Review each outcome
+    independently before its atomic commit. Finish with ordinary serial tests,
+    import contracts, bounded xdist and a fresh integrated review of the final
+    maintainer entry points and changed probe seams. Current checkout base
+    `f3231b91`; no unrelated dirty work may be absorbed. Scratch lives only in
+    `build/a12-followup/`, named by outcome and purpose, with compact validated
+    evidence promoted and task-owned scratch removed at closeout. SCOPE stops
+    remain binding; predeclared finite migrations are not new defect fixes.
 - **M2-A7 One table component** (accepted 2026-11-28).
   Recent pairs and the batch table move onto `data_table.js` as flat
   instances, so no native table remains. A flat instance publishes its local
@@ -725,16 +878,8 @@ Deferred work that fits no row yet, under
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
     (`tests/interfaces/web/test_drain.py`) is a pre-existing timing flake
     under load.
-  - Two URI spellings in `tests/tools/test_live_data_guard.py`'s
-    `test_sqlite_uri_and_path_spellings_resolve_to_the_root` build `file:`
-    URIs without percent-encoding, so a temporary path containing `#` or `?`
-    fails them ([EV-0048](../evidence/EV-0048/failure.md)).
-  - Test modules are imported by file name (no `__init__.py`), so two
-    collected modules with one name in different department directories stop
-    collection with "import file mismatch". TESTS does not state this rule.
-  - A12 kept filenames that mislead under their new owners:
-    `tests/workflows/test_bridge_*.py` (workflows has no bridge module) and
-    the composition module `tests/core/test_plan_review_limits.py`.
+  - URI fixture encoding, cross-department filename collisions and misleading
+    filenames moved into reopened M2-A12 F1/F2 by user direction, 2026-12-01.
 
 ### Workspace Holds
 

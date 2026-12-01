@@ -17,7 +17,7 @@ import pytest
 
 import _materials_gate_child as materials_gate_child
 from _headed_evidence import EvidencePaths, EvidenceReader, require_host_final
-from conftest import HeadedInstalledWheel
+from tests.conftest import HeadedInstalledWheel
 from namisync.version import VERSION
 from _headed_native import (
     clean_child_environment,

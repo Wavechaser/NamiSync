@@ -26,7 +26,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
-#### Test department organization (2026-11-30)
+#### Test organization and maintainability (2026-11-30 – 2026-12-01)
+
+- Reopened M2-A12 to continue beyond directory placement. URI-spelling
+  fixtures now encode reserved path characters, and collection supports equal
+  filenames across departments even when release commands clear `addopts`.
+  Fixture-type imports name their owning conftest explicitly.
 
 - M2-A12 groups collected tests under their existing primary department and
   derives ownership from the directory, removing the per-module catalog.

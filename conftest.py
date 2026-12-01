@@ -5,6 +5,12 @@ from __future__ import annotations
 import pytest
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Keep department-qualified module identities for every repository run."""
+
+    config.option.importmode = "importlib"
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("namisync")
     group.addoption(

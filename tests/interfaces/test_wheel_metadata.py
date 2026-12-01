@@ -23,7 +23,7 @@ from _wheel_identity import (
     stage_source_inputs,
     write_identity_record,
 )
-from conftest import BuiltWheel, InstalledWheel
+from tests.conftest import BuiltWheel, InstalledWheel
 
 
 PROJECT_ROOT = Path(__file__).parents[2]

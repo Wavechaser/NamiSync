@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 
-from conftest import HeadedInstalledWheel
+from tests.conftest import HeadedInstalledWheel
 from _desktop_mutexes import watched_desktop_mutexes
 from _headed_evidence import EvidencePaths, EvidenceReader
 from _headed_native import (

@@ -16,7 +16,7 @@ import pytest
 from _command_catalog import COMMAND_NAMES, SORTED_COMMAND_NAMES
 import _headed_host_child as headed_host_child
 import _transport_gate_child as transport_gate_child
-from conftest import HeadedInstalledWheel
+from tests.conftest import HeadedInstalledWheel
 from namisync.version import NICKNAME, VERSION
 from _headed_evidence import EvidencePaths, EvidencePublisher, EvidenceReader
 from _startup_test_support import headed_command_extension

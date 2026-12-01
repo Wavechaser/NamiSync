@@ -21,7 +21,7 @@ from _headed_native import (
     wait_for_accessible_text, wait_for_initial_evidence, wait_for_process,
     wait_for_window,
 )
-from conftest import HeadedInstalledWheel
+from tests.conftest import HeadedInstalledWheel
 
 
 _CHILD = Path(__file__).with_name("_task_execution_review_headed_child.py")

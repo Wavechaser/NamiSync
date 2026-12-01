@@ -14,7 +14,7 @@ import pytest
 
 from _command_catalog import SORTED_COMMAND_NAMES
 import _native_gate_child as native_gate_child
-from conftest import HeadedInstalledWheel
+from tests.conftest import HeadedInstalledWheel
 from _headed_evidence import (
     EvidencePaths,
     EvidenceProtocolError,

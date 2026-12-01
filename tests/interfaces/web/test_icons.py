@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import BuiltWheel
+from tests.conftest import BuiltWheel
 
 from _frontend_test_support import (
     ASSET_ROOT, ICON_CATALOG, ICON_CATALOG_PATH, ICON_FILES, ICON_GLYPHS,

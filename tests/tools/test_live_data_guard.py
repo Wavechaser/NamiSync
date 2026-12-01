@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import threading
 from pathlib import Path
+from urllib.parse import quote
 
 import _winapi
 import pytest
@@ -314,14 +315,17 @@ def test_winapi_create_file_is_refused_only_for_writing_access(
         lambda root: str(root / "history.db"),
         lambda root: root / "history.db",
         lambda root: root.as_uri() + "/history.db",
-        lambda root: "file:" + str(root / "history.db").replace("\\", "/") + "?mode=ro",
-        lambda root: "FILE:///" + str(root / "history.db").replace("\\", "/"),
+        lambda root: "file:" + quote((root / "history.db").as_posix(), safe="/:") + "?mode=ro",
+        lambda root: "FILE:///" + quote((root / "history.db").as_posix(), safe="/:"),
         lambda root: root.as_uri().replace("NamiSync", "Nami%53ync") + "/history.db",
     ],
 )
+@pytest.mark.parametrize("reserved_ancestor", (False, True))
 def test_sqlite_uri_and_path_spellings_resolve_to_the_root(
-    fake_root: Path, database
+    fake_root: Path, database, reserved_ancestor: bool
 ) -> None:
+    if reserved_ancestor:
+        fake_root = fake_root.parent / "#uri" / fake_root.name
     assert _refused("sqlite3.connect", (database(fake_root),), fake_root)
 
 

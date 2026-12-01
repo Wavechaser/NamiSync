@@ -9,7 +9,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-from conftest import BuiltWheel, InstalledWheel
+from tests.conftest import BuiltWheel, InstalledWheel
 from _frontend_test_support import ASSET_ROOT, INITIAL_ASSETS
 
 
