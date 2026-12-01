@@ -22,12 +22,12 @@ function element(tag, className) {
   return value;
 }
 
-function iconButton(className, label, action, icon) {
+function iconButton(className, label, action, ...icons) {
   const value = element("button", className);
   value.type = "button";
   value.ariaLabel = label;
   value.dataset.action = action;
-  value.append(createIcon(document, icon, "sm"));
+  value.append(...icons.map((icon) => createIcon(document, icon, "sm")));
   return value;
 }
 
@@ -62,9 +62,12 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
   const goToCurrent = element("div", "nami-plan-review__floating-controls");
   const go = iconButton("nami-button nami-button--secondary nami-button--icon",
     `Go to current ${subject}`, `go-current-${subject}`, "navigation-location-target");
-  // A toggle: accent while off, offering to turn on; neutral while on.
+  // A toggle: accent with Filled artwork while off, offering to turn on;
+  // neutral with Regular artwork while on.
   const followToggle = iconButton("nami-button nami-button--primary nami-button--icon",
-    "Autoscroll", `toggle-${subject}-follow`, "location-arrow");
+    "Autoscroll", `toggle-${subject}-follow`, "location-arrow", "location-arrow-filled");
+  const [followIcon, filledFollowIcon] = followToggle.children;
+  followIcon.hidden = true;
   followToggle.ariaPressed = "false";
   go.title = go.ariaLabel;
   followToggle.title = "Turn on autoscroll";
@@ -217,6 +220,8 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
     followToggle.ariaPressed = String(on);
     followToggle.classList.toggle("nami-button--primary", !on);
     followToggle.classList.toggle("nami-button--secondary", on);
+    followIcon.hidden = !on;
+    filledFollowIcon.hidden = on;
     followToggle.title = on ? "Turn off autoscroll" : eligible ? "Turn on autoscroll" : FOLLOW_INELIGIBLE;
   }
 

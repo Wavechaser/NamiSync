@@ -360,6 +360,14 @@ The glyph itself is decorative. A badge already carrying status gets no duplicat
 status icon. Use one consistent glyph per contextual action, never similar variants
 as decoration. Preserve fixed local artwork rather than substitute font glyphs.
 
+Every icon on a control whose role is accented uses Filled artwork, kept while
+a pending request disables the control; elsewhere icons are Regular unless
+named. A control that switches between an accented and a neutral role switches
+its artwork with it: Resume's Play, an armed Cancel's Stop, Autoscroll's
+location arrow while off, and an active Filter trigger's filter and chevron.
+Hover, press and forced-colors fills are states, not roles, and change no
+artwork.
+
 | Action | Glyph | Meaning boundary |
 | --- | --- | --- |
 | New item/task | `add` | Creation in the current context; retain text when the kind is unclear. |
@@ -631,7 +639,7 @@ changes hierarchy, IDs, selection, collapse, execution scope/order or durable se
 Ordinary sort/reset starts at zero. No status/progress/global-flat sorting in M1.
 
 Plan and Inventory build the toolbar from `review_toolbar.js`: a Filters group
-labelled "Filters", search, and the floating Go/Enable controls.
+labelled "Filters", search, and the floating Go and Autoscroll controls.
 Search is narrower/right-aligned with inset submit/Clear; Clear restores focus and
 clears immediately. Typing uses a fixed 150 ms trailing debounce; Enter and submit
 share a 150 ms repeat guard. Search remains editable during a view read:
@@ -650,18 +658,20 @@ Search/filter do not mutate selection; stale success/failure cannot replace curr
 Each toolbar control is unavailable while its request would be refused, or, for
 Inventory filters, while an Inventory action is pending or accepted: a start is bound
 to the reviewed view. Plan's control requests hold the review request and Inventory's
-actions do not, so Inventory Go, Enable and search stay usable during them. A view
+actions do not, so Inventory Go, Autoscroll and search stay usable during them. A view
 read keeps search editable but holds filters. Every control waits while the page
-closes (Plan's close holds the review request). Go and Enable also wait while the
+closes (Plan's close holds the review request), except turning Autoscroll off.
+Go and turning Autoscroll on also wait while the
 page loads, as do Inventory search and filters; Plan's do not. Linked Verify
 keeps Plan filters fixed.
 
-Both panes use one ordinary Filters button with regular Filter/chevron and caption
+Both panes use one ordinary Filters button with Filter/chevron and caption
 Filters · matching/total, or Filters until accepted counts. Counter uses All's
 population: search changes numerator, scrolling/folding do not. Inventory All
 excludes acknowledged rows but denominator includes them. All clears categories;
 all thirteen Plan categories stay independent with counts including zero.
-Trigger stays neutral at All and accent for active categories.
+Trigger stays neutral with Regular icons at All, and accent with Filled icons
+for active categories.
 
 Checkbox-menu items/counts stay stable/focused during updates; pending refuses
 gestures without adding a query queue. Scrollable popup clamps to work panel and
@@ -692,8 +702,9 @@ guidance, never fabricated row. Go changes neither filters/sort nor Follow choic
 Float Go to current operation/item and the Autoscroll toggle at lower-right 32 px
 insets: square icon-only targets, accessible names/tooltips, navigation-location-target
 and location-arrow. Go is ordinary neutral. Autoscroll is a pressed-state toggle
-named Autoscroll: primary accent while off, with the tooltip Turn on autoscroll,
-and ordinary neutral while on, with Turn off autoscroll. Each has an opaque neutral
+named Autoscroll: primary accent with Filled artwork while off, with the tooltip
+Turn on autoscroll, and ordinary neutral while on, with Turn off autoscroll.
+Each has an opaque neutral
 wrapper in every interaction state, without blur/Acrylic. Rows remain scrollable
 clear. Both show whenever there is a current target; no active target means no
 jump. Outside the eligible view the toggle stays, disabled, and its tooltip names

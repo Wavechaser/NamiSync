@@ -48,6 +48,9 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   to disappear once on, so only scrolling away or changing the view turned it
   off. Outside path order with no search or filters it now shows disabled,
   with a tooltip naming the view it needs, instead of hiding.
+- Icons on accented controls use Filled artwork, as Resume and an armed Cancel
+  already did: Autoscroll's arrow while off, and an active Filters button's
+  filter and chevron.
 
 #### Test organization and maintainability (2026-11-30 – 2026-12-01)
 

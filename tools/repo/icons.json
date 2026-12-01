@@ -19,6 +19,7 @@
     "checkmark",
     "checkmark-circle",
     "chevron-down",
+    "chevron-down-filled",
     "chevron-left",
     "chevron-right",
     "chevron-up",
@@ -34,6 +35,7 @@
     "error-circle",
     "eye",
     "filter",
+    "filter-filled",
     "folder",
     "folder-holder",
     "folder-open",
@@ -41,6 +43,7 @@
     "info",
     "location",
     "location-arrow",
+    "location-arrow-filled",
     "location-ripple",
     "more-horizontal",
     "more-vertical",
@@ -70,6 +73,9 @@
     "warning"
   ],
   "filled": {
+    "chevron-down-filled": "chevron-down",
+    "filter-filled": "filter",
+    "location-arrow-filled": "location-arrow",
     "play-filled": "play",
     "stop-filled": "stop"
   },

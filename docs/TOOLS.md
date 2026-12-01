@@ -313,8 +313,10 @@ Edit `tools/repo/icons.json` to select glyph names and declare missing-size fall
 then synchronize and review the generated diff:
 
 Catalog schema 2 keeps existing glyph names Regular by default. Its `filled`
-map explicitly binds selected aliases to upstream glyphs: `play-filled` to
-`play` and `stop-filled` to `stop`. This generates fixed local Filled artwork
+map explicitly binds selected aliases to upstream glyphs, each `<name>-filled`
+to `<name>`: `chevron-down`, `filter`, `location-arrow`, `play` and `stop`, for
+the accented controls in [DESKTOP_UI](DESKTOP_UI.md#icon-placement-and-meaning).
+This generates fixed local Filled artwork
 without a runtime style selector. Remove an alias from both `glyphs` and
 `filled` when retiring it. Package provenance retains its existing schema.
 

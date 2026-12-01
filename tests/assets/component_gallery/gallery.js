@@ -23,6 +23,14 @@ let galleryWatchdog = null;
 const PSEUDO_STATE_SETTLE_MS = 350;
 const CONTROL_REPORT_CHUNK_ROWS = 10;
 
+// The glyph names of a control's icons the browser actually displays.
+function shownGlyphs(control) {
+  return [...control.querySelectorAll(".nami-icon")]
+    .filter((icon) => getComputedStyle(icon).display !== "none")
+    .map((icon) => [...icon.classList].find((name) => name.startsWith("nami-icon--")
+      && !["nami-icon--sm", "nami-icon--md", "nami-icon--lg"].includes(name)));
+}
+
 function validAccepted(value) {
   return value !== null &&
     typeof value === "object" &&
@@ -1424,8 +1432,8 @@ window.addEventListener("unhandledrejection", (event) => {
   }
   galleryMeasurementStep = "plan_review_filter_menu";
   const filterTrigger = planReviewPanel.element.querySelector('[data-action="filter-menu"]');
-  if (filterTrigger.children[1].textContent !== "Filters ·"
-      || filterTrigger.children[2].textContent !== "3/21" || filterTrigger.dataset.active !== "true") {
+  if (filterTrigger.children[2].textContent !== "Filters ·"
+      || filterTrigger.children[3].textContent !== "3/21" || filterTrigger.dataset.active !== "true") {
     throw new Error("Filter trigger must show matching and total items");
   }
   filterTrigger.scrollIntoView({block: "center"});
@@ -1463,6 +1471,9 @@ window.addEventListener("unhandledrejection", (event) => {
   const filterAccentPair = activeFilterStyle.backgroundColor === primaryFilterStyle.backgroundColor
     && activeFilterStyle.color === primaryFilterStyle.color;
   const activeFilterFill = activeFilterStyle.backgroundColor;
+  if (shownGlyphs(filterTrigger).join() !== "nami-icon--filter-filled,nami-icon--chevron-down-filled") {
+    throw new Error(`an active Filter trigger must display only Filled icons: ${shownGlyphs(filterTrigger)}`);
+  }
   const popup = planReviewPanel.element.querySelector(".nami-filter-menu__popup");
   const selectedFilter = popup.querySelector('[data-filter="update"]');
   selectedFilter.focus();
@@ -1478,9 +1489,12 @@ window.addEventListener("unhandledrejection", (event) => {
   planReviewTask.review.summary.filters = [];
   planReviewTask.review.summary.matched_item_count = 21;
   planReviewPanel.render(planReviewTask);
-  if (filterTrigger.children[1].textContent !== "Filters ·"
-      || filterTrigger.children[2].textContent !== "21/21" || filterTrigger.dataset.active !== "false") {
+  if (filterTrigger.children[2].textContent !== "Filters ·"
+      || filterTrigger.children[3].textContent !== "21/21" || filterTrigger.dataset.active !== "false") {
     throw new Error("All must retain a neutral Filter item counter");
+  }
+  if (shownGlyphs(filterTrigger).join() !== "nami-icon--filter,nami-icon--chevron-down") {
+    throw new Error(`a neutral Filter trigger must display only Regular icons: ${shownGlyphs(filterTrigger)}`);
   }
   await settleFilterTransition();
   filterColorReference.style.backgroundColor = "var(--color-button-fill)";
@@ -2078,7 +2092,7 @@ window.addEventListener("unhandledrejection", (event) => {
       const itemFilter = root.querySelector('[data-action="filter-menu"]');
       const searchBounds = root.querySelector('.nami-plan-review__search').getBoundingClientRect();
       const filterBounds = itemFilter.getBoundingClientRect();
-      if (itemFilter.children[2].textContent !== "300/300"
+      if (itemFilter.children[3].textContent !== "300/300"
           || !(filterBounds.right <= searchBounds.left + 1 || filterBounds.bottom <= searchBounds.top + 1)) {
         throw new Error("Inventory Filter item count or Search separation is invalid");
       }
@@ -2694,12 +2708,23 @@ window.addEventListener("unhandledrejection", (event) => {
       const control = review.element.querySelector(`[data-action="${action}"]`);
       control.id = `gallery-navigation-${action}-${state}`;
       const ordinary = control.cloneNode(true);
+      // The clone sits outside the review root whose rule hides [hidden] icons.
+      for (const icon of ordinary.querySelectorAll(".nami-icon[hidden]")) icon.remove();
       ordinary.id = `gallery-navigation-${action}-${state}-ordinary`;
       navigationPreview.append(ordinary);
       return { state, control, surface: control.parentElement, ordinary };
     });
   }
   document.body.append(navigationPreview);
+  for (const [action, states] of Object.entries(navigationStates)) {
+    const expected = action === "go-current-operation"
+      ? "nami-icon--navigation-location-target" : "nami-icon--location-arrow-filled";
+    for (const { control, ordinary } of states) {
+      if (shownGlyphs(control).join() !== expected || shownGlyphs(ordinary).join() !== expected) {
+        throw new Error(`${action} must display only ${expected}: ${shownGlyphs(control)} / ${shownGlyphs(ordinary)}`);
+      }
+    }
+  }
 
   const pseudoTargets = CONTROL_CASES.flatMap((definition) => [
     { selector: `#gallery-control-${definition.key}-hover`, classes: ["hover"] },
@@ -3811,8 +3836,8 @@ window.addEventListener("unhandledrejection", (event) => {
   const minimumSearchBounds = planReviewPanel.element.querySelector('.nami-plan-review__search').getBoundingClientRect();
   const minimumFilterBounds = minimumFilterTrigger.getBoundingClientRect();
   const minimumFilterCaption = document.createRange();
-  minimumFilterCaption.selectNodeContents(minimumFilterTrigger.children[1]);
-  if (minimumFilterTrigger.children[2].textContent !== "3/21"
+  minimumFilterCaption.selectNodeContents(minimumFilterTrigger.children[2]);
+  if (minimumFilterTrigger.children[3].textContent !== "3/21"
       || minimumFilterCaption.getClientRects().length !== 1
       || Math.abs(minimumFilterBounds.bottom - minimumSearchBounds.bottom) > 1
       || minimumFilterBounds.right > minimumSearchBounds.left + 1) {

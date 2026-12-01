@@ -14,8 +14,11 @@ export function createFilterMenu(categories, onChange) {
   renderText(caption, "Filters");
   const activeCount = document.createElement("span");
   activeCount.className = "nami-filter-count";
-  trigger.append(createIcon(document, "filter", "sm"), caption, activeCount,
-    createIcon(document, "chevron-down", "sm"));
+  const filterIcon = createIcon(document, "filter", "sm");
+  const filledFilterIcon = createIcon(document, "filter-filled", "sm");
+  const chevron = createIcon(document, "chevron-down", "sm");
+  const filledChevron = createIcon(document, "chevron-down-filled", "sm");
+  trigger.append(filterIcon, filledFilterIcon, caption, activeCount, chevron, filledChevron);
   const menu = document.createElement("div");
   menu.className = "nami-menu nami-filter-menu__popup";
   menu.setAttribute("role", "menu");
@@ -114,6 +117,11 @@ export function createFilterMenu(categories, onChange) {
     disabled = pending;
     trigger.ariaDisabled = String(disabled);
     trigger.dataset.active = String(selected.size > 0);
+    // An active trigger is accented, so its icons are Filled, as on Resume
+    // even while a pending request disables it.
+    const accented = selected.size > 0;
+    filterIcon.hidden = chevron.hidden = accented;
+    filledFilterIcon.hidden = filledChevron.hidden = !accented;
     trigger.ariaLabel = matched === null ? "Filters" : `Filters ${matched} of ${total} items`;
     renderText(caption, matched === null ? "Filters" : "Filters ·");
     renderText(activeCount, matched === null ? "" : `${matched}/${total}`);

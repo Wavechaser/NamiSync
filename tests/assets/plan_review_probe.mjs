@@ -260,8 +260,8 @@ callbacks.taskFunctions = taskFunctions;
 const sharedDetailsState = {expanded:false};
 const panel = createPlanReviewPanel(callbacks, sharedDetailsState);
 const initialFilterTrigger = findAction(panel.element, "filter-menu");
-assert.equal(initialFilterTrigger.children[1].textContent, "Filters");
-assert.equal(initialFilterTrigger.children[2].textContent, "");
+assert.equal(initialFilterTrigger.children[2].textContent, "Filters");
+assert.equal(initialFilterTrigger.children[3].textContent, "");
 assert.equal(initialFilterTrigger.ariaLabel, "Filters");
 const planAgainButton = findAction(panel.element, "plan-again");
 const planAgainIcon = planAgainButton.children[0];
@@ -772,11 +772,18 @@ assert.equal(allFilter.ariaChecked, "true");
 assert.equal(allFilter.ariaLabel, "All 180");
 assert.equal(filterItem("copy").ariaLabel, "Copy 100");
 assert.equal(filterItem("mkdir").ariaLabel, "Create folder 0");
-assert.equal(filterTrigger.children[2].textContent, "180/180");
-assert.equal(filterTrigger.children[1].textContent, "Filters ·");
+assert.equal(filterTrigger.children[3].textContent, "180/180");
+assert.equal(filterTrigger.children[2].textContent, "Filters ·");
 assert.equal(filterTrigger.ariaLabel, "Filters 180 of 180 items");
 assert.ok(filterTrigger.children[0].classList.contains("nami-icon--filter"));
-assert.ok(filterTrigger.children[3].classList.contains("nami-icon--chevron-down"));
+assert.ok(filterTrigger.children[1].classList.contains("nami-icon--filter-filled"));
+assert.ok(filterTrigger.children[4].classList.contains("nami-icon--chevron-down"));
+assert.ok(filterTrigger.children[5].classList.contains("nami-icon--chevron-down-filled"));
+// Shown trigger icons as [filter, chevron] glyph names.
+const triggerGlyphs = ["filter", "filter-filled", "chevron-down", "chevron-down-filled"].map((name) => `nami-icon--${name}`);
+const triggerIcons = () => [0, 1, 4, 5].filter((index) => !filterTrigger.children[index].hidden)
+  .map((index) => triggerGlyphs.find((name) => filterTrigger.children[index].classList.contains(name)));
+assert.deepEqual(triggerIcons(), ["nami-icon--filter", "nami-icon--chevron-down"], "a neutral trigger shows Regular icons");
 assert.equal(filterTrigger.dataset.active, "false");
 assert.equal(filterPopup.children.length, 15);
 const beforeOpen = calls.length;
@@ -803,8 +810,16 @@ for (const key of ["copy", "mkdir", "move", "rename", "update", "move_update", "
   assert.equal(item.ariaChecked, "true");
   assertSameNode(document.activeElement, item, "settlement retains category focus");
 }
-assert.equal(filterTrigger.children[2].textContent, "180/180", "category count never replaces item count");
+assert.equal(filterTrigger.children[3].textContent, "180/180", "category count never replaces item count");
 assert.equal(filterTrigger.dataset.active, "true");
+assert.deepEqual(triggerIcons(), ["nami-icon--filter-filled", "nami-icon--chevron-down-filled"],
+  "an active trigger is accented and shows Filled icons");
+review.pending = "view";
+panel.render(task);
+assert.deepEqual(triggerIcons(), ["nami-icon--filter-filled", "nami-icon--chevron-down-filled"],
+  "a pending request keeps the active trigger's Filled icons");
+review.pending = null;
+panel.render(task);
 filterItem("copy").dispatch("click");
 assert.deepEqual(calls.at(-1)[2].filters, new Set(review.summary.filters.filter((key) => key !== "copy")));
 allFilter.dispatch("click");
@@ -812,7 +827,7 @@ assert.deepEqual(calls.at(-1)[2].filters, new Set());
 assert.equal(filterPopup.hidden, false, "All also keeps the menu open");
 review.summary = { ...summary, search_query: "literal search", filters: [] };
 panel.render(task);
-assert.equal(filterTrigger.children[2].textContent, "180/180", "the accepted summary owns item count");
+assert.equal(filterTrigger.children[3].textContent, "180/180", "the accepted summary owns item count");
 filterPopup.dispatch("keydown", { key: "End" });
 assertSameNode(document.activeElement, filterItem("recall"));
 filterPopup.dispatch("keydown", { key: "Home" });
@@ -1398,8 +1413,11 @@ for (const [action, label, title, glyph] of [
   assert.equal(findByClass(control, `nami-icon--${glyph}`).ariaHidden, "true");
 }
 const followToggle = () => findAction(panel.element, "toggle-operation-follow");
+const followGlyph = () => [...followToggle().children].filter((icon) => !icon.hidden)
+  .map((icon) => ["nami-icon--location-arrow", "nami-icon--location-arrow-filled"].find((name) => icon.classList.contains(name)));
 assert.equal(followToggle().ariaPressed, "true");
 assert.ok(followToggle().classList.contains("nami-button--secondary"));
+assert.deepEqual(followGlyph(), ["nami-icon--location-arrow"], "neutral while on shows Regular artwork");
 for (const reason of ["close", "loading", "view"]) {
   review.pending = reason === "view" ? "view" : null;
   panel.render({...task, closePending:reason === "close", reviewLoading:reason === "loading"});
@@ -1422,6 +1440,7 @@ assert.deepEqual([followToggle().hidden, followToggle().ariaPressed, followToggl
   [false, "false", "Turn on autoscroll"], "the toggle stays, offering to turn on");
 assert.ok(followToggle().classList.contains("nami-button--primary"));
 assert.equal(followToggle().classList.contains("nami-button--secondary"), false);
+assert.deepEqual(followGlyph(), ["nami-icon--location-arrow-filled"], "accented while off shows Filled artwork");
 followToggle().dispatch("click");
 assert.deepEqual(calls.at(-1), ["onNavigateCurrent", review, true]);
 review.pending = "view";
@@ -1432,6 +1451,7 @@ review.follow.eligible = false;
 panel.render(task);
 assert.deepEqual([followToggle().hidden, followToggle().disabled, followToggle().title],
   [false, true, "Autoscroll needs path order with no search or filters"]);
+assert.deepEqual(followGlyph(), ["nami-icon--location-arrow-filled"], "a disabled toggle keeps its Filled artwork while off");
 review.follow.eligible = true;
 for (const interrupted of [false, true]) {
   review.follow.enabled = true;
