@@ -5,62 +5,60 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## A6 GUI review corrections — 2026-12-02, against `9bb5028c`
+## M2-A9a and M2-A9b planner scaling — 2026-12-02, against `e88cd24d`
 
-The user's GUI review of M2-A6 led to six product commits. Each has a CHANGELOG
-bullet under "GUI review corrections":
+The planner's three quadratic searches are gone, and every plan is
+byte-identical to before. [M2_PLAN](M2_PLAN.md) records both rows as complete,
+with their commits, gates and the whole-checkpoint review.
 
-- `36072953`: Tab through a review's header controls no longer scrolls the
-  list up. Older than M2.
-- `69ad3799`: Plan returns focus to a row checkbox, pill or select-all
-  checkbox once the request that disabled it finishes.
-- `7cd508d2`: Inventory search keeps the typed text while a search is sent.
-  The user confirmed it no longer misbehaves.
-- `f039a6a7`: keyboard travel that scrolls the followed target out of view
-  turns autoscroll off; autoscroll is a pressed-state toggle shown whenever
-  there is a target.
-- `b7f288ad`: every icon on an accented control uses Filled artwork (user
-  rule, 2026-12-02, in DESKTOP_UI). Only Resume, armed Cancel, Autoscroll
-  while off and the active Filter trigger are accented icon controls; Filled
-  filter and chevron were imported for consistency.
-- `9bb5028c`: a held arrow paints each step the server accepts and repaints
-  the highlight in place, and an arrow during a pending click with the same
-  Shift state continues from the clicked row, so Inventory no longer loses
-  held presses (user decision, 2026-12-02).
+- **A9a**: directory cleanup and the rename pair search are indexed by
+  ancestor key and source identity. Commits `f654c6a2` (vectors), `470800a0`
+  and `4b25873f`.
+- **A9b**: quarantine walks each operation's ancestors. Commits `e0e28571`
+  and `c46c5f9b`. The second one is the checkpoint review's fix: with nothing
+  blocked, quarantine walks no ancestors, which matters because preflight
+  calls it on every plan.
+- **Remeasurement** (diagnostic): native 100k/30k files went from 275 to
+  83 s scan-to-review, and the planner from 194 to 12.3 s. Details are in
+  [PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02) and
+  [EV-0051](../evidence/EV-0051/README.md). Review observation (50.5 s) is
+  now the largest cost and stays Unowned.
+- **User decision (2026-12-02):** the remaining linear planner and adoption
+  costs get no row; they are recorded in Unowned.
 
-Each commit passed a fresh adversarial review, and the reviewers' corrections
-were applied. Verification for `9bb5028c`:
+Verification on the rebased branch: planner, core, workflows and preflight
+3158 passed, 1 skipped; `lint-imports` 13 kept; evidence check clean. The
+evidence summaries are byte-exact CRLF (`/evidence/** -text`), so they are
+the only `git diff --check` hits.
 
-- `tests/interfaces/web`: 1999 passed.
-- `lint-imports`: 13 kept.
-- The headed background suite: 12 passed.
-- Mutants on scratch copies confirmed each new probe assertion.
+**Awaiting the user:** classify the pre-existing planner quirks under
+[Unowned](M2_PLAN.md#unowned) "Pre-existing planner quirks". The fold-vs-NTFS
+`target_drift` refusal is the one users can hit: it fails safe, but its
+direction misleads.
 
-**Measurements**, promoted to [EV-0050](../evidence/EV-0050/README.md) and
-summarized in PERFORMANCE: window loading under fast scroll is unchanged from
-v0.1.0, which the user accepted; Plan at 33 ms repeat now paints one row per
-press about every 34 ms (was 99 ms), and Inventory at 50 ms loses no presses
-(was 4–29 of 60).
+**Next, by the user's direction:** M2-A9's capacity work, starting with task
+rail size measurements, then choosing the bounds and notices (the M2-A9 row).
 
-The user closed M2-A6 on 2026-12-02. Deferred under
-[Unowned](M2_PLAN.md#unowned) "A6 GUI review residuals": high contrast
-(unreviewed), the stripe swap at odd offsets, Inventory search resetting
-scroll and Details, one Details read per painted step, Inventory's `replace`
-arrow after a click, and mixed-Shift arrows after a pending click.
-
-Next, by the user's direction: review the delivered M2-A11 and fix what it
-needs, then begin M2-A7 unless the review finds something big. The user is
-working on M2-A9 in parallel; its commits may land on `milestone2`.
+A parallel session was reviewing M2-A11 and starting M2-A7 on `milestone2`
+(`6c8d9dea`, `196dd6ac`). Its deferred A6 items are in Unowned "A6 GUI review
+residuals"; its earlier handoff is at `196dd6ac:docs/HANDOFF.md`.
 
 ## In flight
 
-None. Everything is committed on `milestone2` and nothing was pushed.
-Pre-existing `.claude/worktrees/` remains under Workspace Holds.
+- The branch `claude/m2-a9-planner-optimization-709ffe` and its worktree stay
+  until the user confirms integration into `milestone2`. Nothing was pushed.
+- The ignored `build/a9-planner-investigation/` in the main checkout still
+  holds the investigation's raw samples and possibly its native fixtures.
+  EV-0051 holds what lasts, so it can be deleted. The worktree's
+  `build/a9-remeasure/` was deleted.
 
 ## Not verified
 
-- The full ordinary suite was not rerun; only `tests/interfaces/web` was.
-- The hold was measured with synthetic keydowns in WebView2; native key
-  repeat, compositor presentation, Shift+Arrow holds and an expanded Details
-  pane were not measured.
-- `9bb5028c` was not checked by hand in the real app.
+- The full ordinary suite was not run, only the four affected departments.
+  The milestone2 commits this branch was rebased onto touch only desktop and
+  web assets and their tests.
+- Timings are single-machine diagnostics: medians of three runs, and one run
+  at 100k. The remeasurement predates `c46c5f9b`, which can only lower cost.
+- The CLI cases the checkpoint review could not reach (filters, ambiguous
+  pairs, user deselection) are covered only by the in-memory differential.
+- Native-scanner listing of every ancestor directory is assumed, not tested.
