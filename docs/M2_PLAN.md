@@ -525,6 +525,10 @@ Checkpoints:
       Inventory and tree respectively (not runtime assertion counts). Eight
       Setup form scenarios retain its 108 sites; bulk rail/app relocate 29/8
       sites. Reconcile these against code, including any replaced harness check.
+      Six new loader-regression nodes in the existing frontend test owner cover
+      quote-only imports, missing bulk collaboration, shared module identity,
+      and parent cleanup after success, failure and timeout. They supplement
+      the migrated scenarios; existing resource controls retain their meaning.
   - **F4 — remaining maintenance decisions:** reconcile helper reuse, guide
     organization and focused department collection against current consumers;
     implement determined improvements with finite populations before their

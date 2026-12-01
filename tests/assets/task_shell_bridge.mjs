@@ -1,0 +1,62 @@
+// Shared exact bridge double for task-shell and isolated bulk-control witnesses.
+export const taskShellBridgeSource = `
+  export class BridgeTransportError extends Error {}
+  export class OutcomeUnavailableError extends BridgeTransportError {
+    constructor(retry, checkable = true) { super(); this.retry = retry; this.checkable = checkable; }
+  }
+  export class StartPlanUncertainError extends BridgeTransportError {
+    constructor(retry, checkable = true) { super(); this.retry = retry; this.checkable = checkable; }
+  }
+  export class TaskCreateUncertainError extends BridgeTransportError {
+    constructor(retry, checkable = true) { super(); this.retry = retry; this.checkable = checkable; }
+  }
+  export class TaskCloseUncertainError extends BridgeTransportError {
+    constructor(retry, checkable = true) { super(); this.retry = retry; this.checkable = checkable; }
+  }
+  export class TerminalPresentationError extends BridgeTransportError {}
+  export class TerminalSessionReleaseError extends BridgeTransportError {}
+  export const acknowledgeShellReady = () => Promise.resolve({ acknowledged: true });
+  export const echoReadiness = () => Promise.resolve({ acknowledged: true });
+  export const whenBridgeApiReady = () => Promise.resolve();
+  export const markBridgeOperational = () => {};
+  export const createTask = (...args) => globalThis.taskHarness.createTask(...args);
+  export const closeTask = (...args) => globalThis.taskHarness.closeTask(...args);
+  export const listTasks = () => globalThis.taskHarness.listTasks();
+  export const controlAllTasks = (...args) => globalThis.taskHarness.controlAllTasks(...args);
+  export const controlExecution = (...args) => globalThis.taskHarness.controlExecution(...args);
+  export const getPlanAnchor = (...args) => globalThis.taskHarness.getPlanAnchor(...args);
+  export const revealPlanMove = (...args) => globalThis.taskHarness.revealPlanMove(...args);
+  export const getPlanOperationAnchor = (...args) => globalThis.taskHarness.getPlanOperationAnchor(...args);
+  export const getPlanWindow = (...args) => globalThis.taskHarness.getPlanWindow(...args);
+  export const getExecutionDetail = (...args) => globalThis.taskHarness.getExecutionDetail(...args);
+  export const getPlanDetail = (...args) => globalThis.taskHarness.getPlanDetail(...args);
+  export const mutateInventoryHighlight = () => Promise.reject(new Error("unused inventory highlight"));
+  export const setInventoryHighlightedSelection = () => Promise.reject(new Error("unused inventory selection"));
+  export const openInventoryView = () => Promise.reject(new Error("unused inventory read"));
+  export const updateInventoryView = () => Promise.reject(new Error("unused inventory read"));
+  export const getInventoryWindow = () => Promise.reject(new Error("unused inventory read"));
+  export const getInventoryDetail = () => Promise.reject(new Error("unused inventory read"));
+  export const getInventoryItemAnchor = () => Promise.reject(new Error("unused inventory anchor"));
+  export const refreshInventory = () => Promise.reject(new Error("unused inventory action"));
+  export const acknowledgeInventory = () => Promise.reject(new Error("unused inventory action"));
+  export const restoreInventory = () => Promise.reject(new Error("unused inventory action"));
+  export const mutatePlanSelection = (...args) => globalThis.taskHarness.mutatePlanSelection(...args);
+  export const mutatePlanHighlightedSelection = (...args) => globalThis.taskHarness.mutatePlanHighlightedSelection(...args);
+  export const openPlanView = (...args) => globalThis.taskHarness.openPlanView(...args);
+  export const readSetup = (...args) => globalThis.taskHarness.readSetup(...args);
+  export const admitLocation = () => Promise.reject(new BridgeTransportError());
+  export const pickFolder = () => Promise.reject(new BridgeTransportError());
+  export const prepareSetup = () => Promise.reject(new BridgeTransportError());
+  export const startPlan = () => Promise.reject(new BridgeTransportError());
+  export const startInventory = () => Promise.reject(new BridgeTransportError());
+  export const startExecution = (...args) => globalThis.taskHarness.startExecution(...args);
+  export const planAgain = (...args) => globalThis.taskHarness.planAgain(...args);
+  export const startTaskDrain = (...args) => globalThis.taskHarness.startTaskDrain(...args);
+  export const updatePlanView = (...args) => globalThis.taskHarness.updatePlanView(...args);
+  export const mutatePlanHighlight = (...args) => globalThis.taskHarness.mutatePlanHighlight(...args);
+  export const controlIntegrity = () => { throw new Error("unused controlIntegrity"); };
+  export const mutatePlanScope = () => { throw new Error("unused mutatePlanScope"); };
+  export const probeRecentPairs = () => { throw new Error("unused probeRecentPairs"); };
+  export const startInventoryIntegrity = () => { throw new Error("unused startInventoryIntegrity"); };
+  export const setInventorySelection = () => { throw new Error("unused setInventorySelection"); };
+`;

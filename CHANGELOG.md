@@ -36,6 +36,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   dispatcher, plan-admission, post-execution, executor and web-drain modules
   split into independently runnable families, retaining case bodies and setup
   semantics. Mixed plan-admission coverage follows its component owner.
+- Setup form and application probes expose independent scenarios, and bulk
+  rail/application controls run separately. Frontend probes share native ESM
+  loading with explicit collaborators and parent-owned temporary cleanup.
+  Existing assertions and required/optional markers retain their meanings.
 - Maintenance tests share private-copy database reads and file-byte census
   helpers where their semantics agree. Primitive, workflow and CLI guarantees
   remain distinct; executor private seams retain their existing witnesses.

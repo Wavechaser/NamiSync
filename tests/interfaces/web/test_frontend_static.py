@@ -741,6 +741,11 @@ def test_fake_dom_identity_failure_keeps_bounded_diagnostics(
     (tmp_path / "fake_recovery_handle.mjs").write_bytes(
         (PROJECT_ROOT / "tests" / "assets" / "fake_recovery_handle.mjs").read_bytes()
     )
+    for name in (
+        "asset_modules.mjs", "task_shell_dom.mjs", "task_shell_bridge.mjs",
+        "viewport_bridge.mjs",
+    ):
+        (tmp_path / name).write_bytes((PROJECT_ROOT / "tests/assets" / name).read_bytes())
     if probe_name == "task_shell_probe.mjs":
         graph, label = "app", "ElementFake<MAIN>"
         mismatch = (
@@ -798,6 +803,99 @@ def test_node_probe_binds_output_and_timeout() -> None:
         )
     with pytest.raises(subprocess.TimeoutExpired):
         run_node_probe((str(node), "-e", "setTimeout(() => {}, 60000)"), timeout=2)
+
+
+@pytest.mark.parametrize("variation", ("quotes", "missing-collaborator"))
+def test_native_asset_imports_preserve_real_app_collaboration(
+    tmp_path: Path, variation: str,
+) -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the native asset import control"
+    assets = PROJECT_ROOT / ASSET_ROOT
+    for asset in assets.glob("*.js"):
+        (tmp_path / asset.name).write_bytes(asset.read_bytes())
+    original = (tmp_path / "app.js").read_text(encoding="utf-8")
+    changed = (
+        original.replace('from "./bridge.js"', "from './bridge.js'")
+        if variation == "quotes" else original.replace("  controlAllTasks,", "")
+    )
+    assert changed != original
+    (tmp_path / "app.js").write_text(changed, encoding="utf-8")
+    completed = run_node_probe([
+        str(node), str(PROJECT_ROOT / "tests/assets/bulk_controls_probe.mjs"),
+        str(tmp_path), "app",
+    ], timeout=10)
+    if variation == "quotes":
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        assert completed.stdout == "ok\n"
+    else:
+        assert completed.returncode != 0
+        assert "AssertionError" in completed.stderr
+        assert "0 !== 1" in completed.stderr
+
+
+def test_shared_asset_cache_keeps_dependency_module_identity(tmp_path: Path) -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the asset cache witness"
+    helper = (PROJECT_ROOT / "tests/assets/fake_dom.mjs").as_uri()
+    probe = tmp_path / "cache.mjs"
+    probe.write_text(
+        'import assert from "node:assert/strict";\n'
+        + f'import {{ importAsset }} from {json.dumps(helper)};\n'
+        + 'const cache = new Map();\n'
+        + 'const status = await importAsset(process.argv[2], "review_status.js", cache);\n'
+        + 'const task = await importAsset(process.argv[2], "task_status.js", cache);\n'
+        + 'assert.equal(status.sessionSubject, task.sessionSubject);\n'
+        + 'assert.equal(status, await importAsset(process.argv[2], "review_status.js", cache));\n'
+        + 'console.log("ok");\n',
+        encoding="utf-8",
+    )
+    completed = run_node_probe([
+        str(node), str(probe), str(PROJECT_ROOT / ASSET_ROOT),
+    ], timeout=10)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stdout == "ok\n"
+
+
+@pytest.mark.parametrize("outcome", ("success", "failure", "timeout"))
+def test_node_probe_parent_removes_asset_graphs_after_child_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str,
+) -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the graph cleanup control"
+    directories = []
+    temporary_directory = frontend_support.tempfile.TemporaryDirectory
+
+    def capture_directory(**kwargs):
+        directory = temporary_directory(dir=tmp_path, **kwargs)
+        directories.append(Path(directory.name))
+        return directory
+
+    monkeypatch.setattr(frontend_support.tempfile, "TemporaryDirectory", capture_directory)
+    helper = (PROJECT_ROOT / "tests/assets/asset_modules.mjs").as_uri()
+    reached = tmp_path / "graph-created.txt"
+    probe = tmp_path / "cleanup.mjs"
+    probe.write_text(
+        f'import {{ assetModules }} from {json.dumps(helper)};\n'
+        + 'import { writeFile } from "node:fs/promises";\n'
+        + 'const graph = await assetModules(process.argv[2]);\n'
+        + 'await writeFile(process.argv[3], graph.url("render.js"));\n'
+        + 'if (process.argv[4] === "failure") throw new Error("graph-failure-sentinel");\n'
+        + 'if (process.argv[4] === "timeout") setTimeout(() => {}, 60000);\n',
+        encoding="utf-8",
+    )
+    command = [str(node), str(probe), str(PROJECT_ROOT / ASSET_ROOT), str(reached), outcome]
+    if outcome == "timeout":
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_node_probe(command, timeout=2)
+    else:
+        completed = run_node_probe(command, timeout=10)
+        assert completed.returncode == (0 if outcome == "success" else 1)
+        if outcome == "failure":
+            assert "graph-failure-sentinel" in completed.stderr
+    assert "modules-" in reached.read_text(encoding="utf-8")
+    assert len(directories) == 1
+    assert not directories[0].exists()
 
 
 def test_execution_review_projects_independent_terminal_and_row_axes() -> None:
@@ -1230,40 +1328,8 @@ def test_supplemental_node_tree_probe_uses_production_modules(
     }
 
 
-@pytest.mark.supplemental_node
-def test_setup_form_keeps_stable_controls_and_raw_filter_text() -> None:
-    node = _node_executable()
-    if node is None:
-        pytest.skip("Node.js is unavailable for the Setup probe")
-    completed = run_node_probe(
-        [
-            str(node),
-            str(PROJECT_ROOT / "tests" / "assets" / "setup_probe.mjs"),
-            str(PROJECT_ROOT / "namisync" / "interfaces" / "web" / "assets" / "setup.js"),
-        ],
-        timeout=10,
-    )
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert completed.stdout == "ok\n"
-    assert completed.stderr == ""
 
 
-@pytest.mark.supplemental_node
-def test_setup_app_guards_gestures_retries_and_serial_batch_ownership() -> None:
-    node = _node_executable()
-    if node is None:
-        pytest.skip("Node.js is unavailable for the Setup app probe")
-    completed = run_node_probe(
-        [
-            str(node),
-            str(PROJECT_ROOT / "tests" / "assets" / "setup_app_probe.mjs"),
-            str(PROJECT_ROOT / "namisync" / "interfaces" / "web" / "assets" / "app.js"),
-        ],
-        timeout=20,
-    )
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert completed.stdout == "ok\n"
-    assert completed.stderr == ""
 
 
 @pytest.mark.supplemental_node

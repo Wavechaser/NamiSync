@@ -1,7 +1,6 @@
-// Minimal fake DOM and asset loader for new Node probes. Older probes keep
-// their own fakes (M2-A6a non-goal); add only what a new probe exercises.
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+// Shared basic DOM semantics. Probes with measured focus, capture, scrolling
+// or clock behavior retain their specialized doubles.
+import { assetModules } from "./asset_modules.mjs";
 
 class Style {
   constructor() { this.values = new Map(); }
@@ -24,6 +23,7 @@ class ClassList {
 
 // Supports the selectors product code uses: ".class", "[data-name]" and "[data-name=value]".
 function matches(element, selector) {
+  if (selector === "[role=option]") return element.getAttribute("role") === "option";
   if (selector.startsWith(".")) return element.classList.contains(selector.slice(1));
   const data = /^\[data-([a-z-]+)(?:="?([^"\]]*)"?)?\]$/.exec(selector);
   if (data === null) throw new Error(`fake DOM selector unsupported: ${selector}`);
@@ -106,7 +106,16 @@ export class FakeElement {
   }
   querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
-  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  getAttribute(name) {
+    const reflected = { "aria-expanded": "ariaExpanded", "aria-disabled": "ariaDisabled", "aria-checked": "ariaChecked" }[name];
+    return (reflected === undefined ? undefined : this[reflected]) ?? this.attributes.get(name) ?? null;
+  }
+  toggleAttribute(name, force) {
+    if (force) this.attributes.set(name, ""); else this.attributes.delete(name);
+  }
+  dispatch(name, event = {}) {
+    for (const listener of this.listeners.get(name) ?? []) listener({ preventDefault() {}, target: this, ...event });
+  }
   hasAttribute(name) { return this.attributes.has(name); }
   removeAttribute(name) { this.attributes.delete(name); }
   addEventListener(name, callback, options) {
@@ -122,7 +131,7 @@ export class FakeElement {
   getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 24, width: 100, height: 24 }; }
 }
 
-class FakeDocument {
+export class FakeDocument {
   constructor() {
     this.activeElement = null;
     this.hidden = false;
@@ -161,25 +170,10 @@ export function installFakeDom() {
   return document;
 }
 
-const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-
-// Data URLs cannot resolve relative imports, so each packaged asset's
-// "./name.js" imports are rewritten to the dependency's own data URL. One
-// cache per probe keeps a single instance of every shared module.
-function assetUrl(assetRoot, name, cache) {
-  if (!cache.has(name)) {
-    cache.set(name, (async () => {
-      let source = await readFile(join(assetRoot, name), "utf8");
-      for (const dependency of new Set([...source.matchAll(/from\s+"\.\/([a-z_]+\.js)"/g)].map((match) => match[1]))) {
-        source = source.replaceAll(`"./${dependency}"`, `"${await assetUrl(assetRoot, dependency, cache)}"`);
-      }
-      return moduleUrl(source);
-    })());
-  }
-  return cache.get(name);
-}
+const graphKey = Symbol("asset graph");
 
 export async function importAsset(assetRoot, name, cache = new Map()) {
-  return import(await assetUrl(assetRoot, name, cache));
+  if (!cache.has(graphKey)) cache.set(graphKey, assetModules(assetRoot));
+  return (await cache.get(graphKey)).load(name);
 }
 

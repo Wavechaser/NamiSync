@@ -33,7 +33,7 @@ behavior family can be understood and run independently, preserving its setup
 and assertions. Do not create a chronological batch or milestone directory.
 Remove a helper only when its last consumer is removed in the same change.
 
-Uncollected support stays in underscore-prefixed modules. Keep scenario setup
+Uncollected Python support stays in underscore-prefixed modules. Keep scenario setup
 local when it explains the guarantee. Share a helper when its consumers rely
 on the same meaning, not merely because their code looks alike. A shared
 helper that builds values uses the real constructors and leaves the values a
@@ -68,6 +68,18 @@ Use an exact node or file while editing and diagnosing a failure.
 
 Run focused verification after each local change. It is not handoff evidence
 when the change affects a wider component.
+
+Setup form/application scenarios and rail/application bulk controls have
+individual pytest parameter IDs. Select one directly when diagnosing it:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q "tests/interfaces/web/test_setup_frontend.py::test_setup_app[create-from-null-selection]"
+.\.venv\Scripts\python.exe -m pytest -q "tests/interfaces/web/test_bulk_controls_frontend.py::test_bulk_controls[rail]"
+```
+
+Setup remains `supplemental_node`; the bulk-control cases are required ordinary
+tests. Scenario selection starts fresh state rather than replaying an unrelated
+aggregate prefix.
 
 ### 2. Department
 
@@ -277,6 +289,15 @@ Verify populations at build/install boundaries and revalidate recorded artifacts
 on reuse; identity-record serialization does not require a second population scan.
 
 ### Browser witnesses
+
+Frontend probes load original sibling JavaScript assets through the shared
+native ESM fixture loader in `tests/assets/asset_modules.mjs`. Collaborator
+stubs are explicit module overrides; do not rewrite production import spelling.
+`run_node_probe` owns the temporary graphs and removes them after child exit,
+including failure and timeout. Shared fake DOM behavior belongs in
+`fake_dom.mjs` only when focus, event and timer semantics agree; specialized
+models remain local. Keep scenario setup and expected values visible, and
+reconcile assertions when extracting another independently runnable family.
 
 Mutation transport cases use controlled delay, admission/completion loss and
 cleanup failure. Verify one original submission/effect, bounded read-only result

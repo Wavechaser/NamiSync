@@ -3,67 +3,9 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { assertSameNode, assertSameNodes } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
-
-class ClassList {
-  constructor() { this.values = new Set(); }
-  add(...values) { for (const value of values) this.values.add(value); }
-}
-
-class ElementFake {
-  [Symbol.for("nodejs.util.inspect.custom")]() {
-    return `ElementFake<${this.tagName.slice(0, 24)}>`;
-  }
-  constructor(tagName, textContent = "") {
-    this.tagName = tagName.toUpperCase();
-    this.textContent = textContent;
-    this.children = [];
-    this.parentNode = null;
-    this.classList = new ClassList();
-    this.listeners = new Map();
-    this.disabled = false;
-  }
-
-  append(...values) {
-    for (const value of values) {
-      value.remove?.();
-      value.parentNode = this;
-      this.children.push(value);
-    }
-  }
-
-  insertBefore(value, next) {
-    value.remove();
-    const index = next === null ? this.children.length : this.children.indexOf(next);
-    assert.ok(index >= 0, "insertion reference is a child");
-    value.parentNode = this;
-    this.children.splice(index, 0, value);
-  }
-
-  replaceChildren(...values) {
-    for (const child of this.children) child.parentNode = null;
-    this.children = [];
-    this.append(...values);
-  }
-
-  remove() {
-    if (this.parentNode === null) return;
-    this.parentNode.children = this.parentNode.children.filter((item) => item !== this);
-    this.parentNode = null;
-  }
-
-  addEventListener(name, callback) {
-    const callbacks = this.listeners.get(name) ?? [];
-    callbacks.push(callback);
-    this.listeners.set(name, callbacks);
-  }
-
-  click() {
-    if (this.disabled) return;
-    for (const callback of this.listeners.get("click") ?? []) callback();
-  }
-
-  setAttribute(name, value) { this[name] = value; }
-}
+import { ElementFake } from "./task_shell_dom.mjs";
+import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
+import { assetModules } from "./asset_modules.mjs";
 
 globalThis.HTMLElement = ElementFake;
 globalThis.HTMLSelectElement = ElementFake;
@@ -316,19 +258,14 @@ globalThis.planReviewHarness = { callbacks: null, reviewRenders, disposeCount: 0
 globalThis.inventoryReviewHarness = { callbacks: null, reviewRenders: [], disposeCount: 0 };
 globalThis.executionConfirmationHarness = { confirmationRequests, roots: null };
 
-function moduleUrl(source) {
-  return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-}
 
-const renderUrl = moduleUrl(
-  'export const renderText = (element, text) => { element.textContent = text; }; export const renderFilesystemText = (element, text) => { element.textContent = text; };',
-);
-const iconsUrl = moduleUrl(`
+const renderSource = 'export const renderText = (element, text) => { element.textContent = text; }; export const renderFilesystemText = (element, text) => { element.textContent = text; };';
+const iconsSource = `
   export const createIcon = (document) => document.createElement("svg");
-`);
-const digestRenderUrl = moduleUrl(await readFile(join(dirname(process.argv[3]), "render.js"), "utf8"));
-const taskStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[3]), "task_status.js"), "utf8"))
-  .replace("./render.js", digestRenderUrl));
+`;
+const assetRoot = dirname(process.argv[2]);
+const realModules = await assetModules(assetRoot);
+const taskStatusUrl = realModules.url("task_status.js");
 const { selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
 assert.equal(taskStatusDigest({}).title, "New task");
 assert.equal(taskStatusDigest({}).progress.indeterminate, false);
@@ -461,11 +398,11 @@ assert.equal(taskStatusDigest({
       eta_seconds: null }, phase: null, progress_inconsistent: false },
   review: { window: { execution: { ...capacityRailWindow, session_id: "8".repeat(32) } } },
 }).title, "Execution failed", "the snapshot's independent failure axis remains decisive");
-const railSource = (await readFile(process.argv[3], "utf8"))
-  .replace("./icons.js", iconsUrl)
-  .replace("./render.js", renderUrl)
-  .replace("./task_status.js", taskStatusUrl);
-const {createTaskRail} = await import(moduleUrl(railSource));
+const railModules = await assetModules(assetRoot, {
+  "icons.js": iconsSource, "render.js": renderSource,
+  "task_status.js": `export * from ${JSON.stringify(taskStatusUrl)};`,
+});
+const {createTaskRail} = await railModules.load("rail.js");
 {
   const rail = createTaskRail(Object.fromEntries(
     ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
@@ -539,99 +476,12 @@ for (const [patch, expected] of [
     ?? value.review.window.execution.result.error, longError,
     "compact rail text preserves the task's full explanatory state");
 }
-{
-  // Pause all and Resume all: enablement comes from live capabilities, one
-  // request at a time, and the result stays readable in the header notice.
-  const bulkCalls = [];
-  const bulkRail = createTaskRail({ ...Object.fromEntries(
-    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings"].map(name => [name, () => {}])),
-  onPauseAll: () => bulkCalls.push("pause"), onResumeAll: () => bulkCalls.push("resume") });
-  const header = walk(bulkRail.element).find(element => element.classList.values.has("nami-task-rail__header"));
-  const [pauseAll, resumeAll] = walk(header).filter(element => element.classList.values.has("nami-task-rail__bulk"));
-  const notice = walk(header).find(element => element.classList.values.has("nami-task-rail__notice"));
-  assert.equal(notice.role, "status", "bulk results are announced");
-  assert.deepEqual([pauseAll.ariaLabel, pauseAll.title, resumeAll.ariaLabel, resumeAll.title],
-    ["Pause all", "Pause all", "Resume all", "Resume all"]);
-  assert.equal(pauseAll.classList.values.has("nami-button"), false, "bulk buttons stay distinct from New task");
-  const session = "6".repeat(32);
-  const live = (patch, label = "Bulk") => ({ taskId: `task-${label}`, label, sessionId: session,
-    sessionKind: "sync-execution", sessionState: "active", executionStarted: true, error: null,
-    snapshot: pageSnapshot(`task-${label}`, session, patch) });
-  const renderBulk = (tasks, bulk = null) => bulkRail.render(tasks, null, null, false, bulk);
-  renderBulk([]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, true], "an empty rail enables nothing");
-  // Model focus only for the header buttons so the handoff can be observed.
-  const createTask = walk(header).find(element => element.ariaLabel === "New task");
-  for (const button of [pauseAll, resumeAll, createTask]) button.focus = () => { document.activeElement = button; };
-  renderBulk([live({})]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true], "a queued session can be held");
-  const cardTexts = () => walk(walk(bulkRail.element).find(element => element.dataset?.taskLabel === "Bulk"))
-    .map(element => element.textContent);
-  assert.ok(cardTexts().includes("Waiting to start"), "a queued task reads as waiting, not running");
-  for (const sessionKind of ["inventory", "sync-plan"]) {
-    const queued = { ...live({}), sessionKind, taskKind: sessionKind === "inventory" ? "inventory" : "sync",
-      executionStarted: false };
-    assert.equal(taskStatusDigest(queued).title, "Waiting to start", `a queued ${sessionKind} does not read as active`);
-    assert.equal(taskStatusDigest(queued).progress.indeterminate, false, "a waiting task shows no activity");
-  }
-  renderBulk([live({ lifecycle_state: "running" })]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, true],
-    "a running kind that cannot pause enables nothing");
-  const held = live({ lifecycle_state: "paused", session_progress: "none" });
-  renderBulk([held]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [true, false]);
-  const heldCard = walk(bulkRail.element).find(element => element.dataset?.taskLabel === "Bulk");
-  assert.ok(walk(heldCard).some(element => element.textContent === "Paused, not started"),
-    "a held task reads as not started in the rail");
-  renderBulk([live({ lifecycle_state: "pending", session_progress: "continuation" })]);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true],
-    "a released run waiting to start can be held again");
-  assert.ok(!walk(heldCard).some(element => /paused/i.test(element.textContent ?? "")),
-    "a resumed task drops its paused label before it runs");
-  assert.ok(cardTexts().includes("Waiting to start"), "a resumed task waiting its turn reads as waiting");
-  renderBulk([live({ lifecycle_state: "running" })]);
-  assert.ok(!cardTexts().includes("Waiting to start"), "a running task does not read as waiting");
-  // A released start swallowed by a Gap reads running once recovery reports it.
-  renderBulk([live({ lifecycle_state: "running", can_pause: true })]);
-  assert.ok(!cardTexts().includes("Waiting to start"), "a recovered start does not read as waiting");
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, true]);
-  const both = [live({ lifecycle_state: "paused" }, "Paused"), live({ lifecycle_state: "running",
-    can_pause: true }, "Running")];
-  renderBulk(both);
-  assert.deepEqual([pauseAll.disabled, resumeAll.disabled], [false, false]);
-  pauseAll.click();
-  assert.deepEqual(bulkCalls, ["pause"]);
-  const attempt = { action: "pause", running: true, recovery: null, message: null };
-  resumeAll.focus();
-  renderBulk(both, attempt);
-  assert.equal(document.activeElement, pauseAll, "focus leaves a bulk button that becomes disabled");
-  assert.deepEqual([pauseAll.disabled, pauseAll.ariaDisabled, resumeAll.disabled], [false, "true", true],
-    "the invoked button keeps focus but reports itself unavailable; the other is disabled");
-  assert.equal(notice.textContent, "Pausing all tasks…");
-  attempt.recovery = { canCheck: true, checking: false, message: "Original Pause all outcome is pending." };
-  renderBulk(both, attempt);
-  assert.deepEqual([pauseAll.disabled, pauseAll.ariaDisabled, pauseAll.ariaLabel, pauseAll.title],
-    [false, null, "Check Pause all outcome", "Check Pause all outcome"]);
-  assert.equal(notice.textContent, "Original Pause all outcome is pending.");
-  assert.equal(resumeAll.disabled, true, "the other bulk action waits for the pending one");
-  attempt.recovery.checking = true;
-  renderBulk(both, attempt);
-  assert.equal(pauseAll.ariaDisabled, "true", "a check in progress cannot be repeated");
-  Object.assign(attempt, { running: false, recovery: null, message: "Paused 1." });
-  renderBulk([], attempt);
-  assert.deepEqual([pauseAll.disabled, pauseAll.ariaDisabled, pauseAll.ariaLabel], [true, null, "Pause all"]);
-  assert.equal(document.activeElement, createTask, "with both bulk buttons disabled, focus moves to New task");
-  assert.equal(notice.textContent, "Paused 1.", "the result stays until the next bulk request");
-  delete document.activeElement;
-}
-const panelSource = (await readFile(process.argv[4], "utf8"))
-  .replace("./render.js", renderUrl);
-const setupUrl = moduleUrl(`
+const setupSource = `
   export function createSetupPanel() {
     const element = new HTMLElement("div");
     return { element, render() {} };
   }
-`);
+`;
 // Each page's task function selector: focusing it stands in for focus inside it.
 const taskFunctionStub = `
   function taskFunctionStub() {
@@ -640,7 +490,7 @@ const taskFunctionStub = `
     return { element, focus() { document.activeElement = element; } };
   }
 `;
-const planReviewUrl = moduleUrl(`${taskFunctionStub}
+const planReviewSource = `${taskFunctionStub}
   export function createPlanReviewPanel(callbacks) {
     globalThis.planReviewHarness.callbacks = {...callbacks,
       onWindow(review, offset, overlaps = (window) => window.offset === offset, settled) {
@@ -666,11 +516,8 @@ const planReviewUrl = moduleUrl(`${taskFunctionStub}
       suspend() {},
     };
   }
-`);
-const preparedPanelSource = panelSource
-  .replace("./setup.js", setupUrl)
-  .replace("./plan_review.js", planReviewUrl)
-  .replace("./inventory_review.js", moduleUrl(`${taskFunctionStub}
+`;
+const inventoryReviewSource = `${taskFunctionStub}
     export function createInventoryReviewPanel(callbacks) {
       globalThis.inventoryReviewHarness.callbacks = callbacks;
       const element = new HTMLElement("div");
@@ -688,8 +535,12 @@ const preparedPanelSource = panelSource
         suspend() {},
       };
     }
-  `));
-const executionConfirmationUrl = moduleUrl(`
+  `;
+const panelModules = await assetModules(assetRoot, {
+  "render.js": renderSource, "setup.js": setupSource,
+  "plan_review.js": planReviewSource, "inventory_review.js": inventoryReviewSource,
+});
+const executionConfirmationSource = `
   export function createExecutionConfirmation(roots) {
     globalThis.executionConfirmationHarness.roots = roots;
     return {
@@ -697,112 +548,44 @@ const executionConfirmationUrl = moduleUrl(`
       show(request) { globalThis.executionConfirmationHarness.confirmationRequests.push(request); },
     };
   }
-`);
-const bridgeUrl = moduleUrl(`
-  export class BridgeTransportError extends Error {}
-  export class OutcomeUnavailableError extends BridgeTransportError {
-    constructor(retry, checkable = true) { super(); this.retry = retry; this.checkable = checkable; }
-  }
-  export class StartPlanUncertainError extends BridgeTransportError {
-    constructor(retry, checkable = true) { super(); this.retry = retry; this.checkable = checkable; }
-  }
-  export class TaskCreateUncertainError extends BridgeTransportError {
-    constructor(retry, checkable = true) { super(); this.retry = retry; this.checkable = checkable; }
-  }
-  export class TaskCloseUncertainError extends BridgeTransportError {
-    constructor(retry, checkable = true) { super(); this.retry = retry; this.checkable = checkable; }
-  }
-  export class TerminalPresentationError extends BridgeTransportError {}
-  export class TerminalSessionReleaseError extends BridgeTransportError {}
-  export const acknowledgeShellReady = () => Promise.resolve({ acknowledged: true });
-  export const echoReadiness = () => Promise.resolve({ acknowledged: true });
-  export const whenBridgeApiReady = () => Promise.resolve();
-  export const markBridgeOperational = () => {};
-  export const createTask = (...args) => globalThis.taskHarness.createTask(...args);
-  export const closeTask = (...args) => globalThis.taskHarness.closeTask(...args);
-  export const listTasks = () => globalThis.taskHarness.listTasks();
-  export const controlAllTasks = (...args) => globalThis.taskHarness.controlAllTasks(...args);
-  export const controlExecution = (...args) => globalThis.taskHarness.controlExecution(...args);
-  export const getPlanAnchor = (...args) => globalThis.taskHarness.getPlanAnchor(...args);
-  export const revealPlanMove = (...args) => globalThis.taskHarness.revealPlanMove(...args);
-  export const getPlanOperationAnchor = (...args) => globalThis.taskHarness.getPlanOperationAnchor(...args);
-  export const getPlanWindow = (...args) => globalThis.taskHarness.getPlanWindow(...args);
-  export const getExecutionDetail = (...args) => globalThis.taskHarness.getExecutionDetail(...args);
-  export const getPlanDetail = (...args) => globalThis.taskHarness.getPlanDetail(...args);
-  export const mutateInventoryHighlight = () => Promise.reject(new Error("unused inventory highlight"));
-  export const setInventoryHighlightedSelection = () => Promise.reject(new Error("unused inventory selection"));
-  export const openInventoryView = () => Promise.reject(new Error("unused inventory read"));
-  export const updateInventoryView = () => Promise.reject(new Error("unused inventory read"));
-  export const getInventoryWindow = () => Promise.reject(new Error("unused inventory read"));
-  export const getInventoryDetail = () => Promise.reject(new Error("unused inventory read"));
-  export const getInventoryItemAnchor = () => Promise.reject(new Error("unused inventory anchor"));
-  export const refreshInventory = () => Promise.reject(new Error("unused inventory action"));
-  export const acknowledgeInventory = () => Promise.reject(new Error("unused inventory action"));
-  export const restoreInventory = () => Promise.reject(new Error("unused inventory action"));
-  export const mutatePlanSelection = (...args) => globalThis.taskHarness.mutatePlanSelection(...args);
-  export const mutatePlanHighlightedSelection = (...args) => globalThis.taskHarness.mutatePlanHighlightedSelection(...args);
-  export const openPlanView = (...args) => globalThis.taskHarness.openPlanView(...args);
-  export const readSetup = (...args) => globalThis.taskHarness.readSetup(...args);
-  export const admitLocation = () => Promise.reject(new BridgeTransportError());
-  export const pickFolder = () => Promise.reject(new BridgeTransportError());
-  export const prepareSetup = () => Promise.reject(new BridgeTransportError());
-  export const startPlan = () => Promise.reject(new BridgeTransportError());
-  export const startInventory = () => Promise.reject(new BridgeTransportError());
-  export const startExecution = (...args) => globalThis.taskHarness.startExecution(...args);
-  export const planAgain = (...args) => globalThis.taskHarness.planAgain(...args);
-  export const startTaskDrain = (...args) => globalThis.taskHarness.startTaskDrain(...args);
-  export const updatePlanView = (...args) => globalThis.taskHarness.updatePlanView(...args);
-  export const mutatePlanHighlight = (...args) => globalThis.taskHarness.mutatePlanHighlight(...args);
-`);
+`;
+const bridgeModules = await assetModules(assetRoot, { "bridge.js": taskShellBridgeSource });
+const bridgeUrl = bridgeModules.url("bridge.js");
 StartPlanUncertainErrorType = (await import(bridgeUrl)).StartPlanUncertainError;
 OutcomeUnavailableErrorType = (await import(bridgeUrl)).OutcomeUnavailableError;
-const readinessUrl = moduleUrl(`
+const readinessSource = `
   export const installReadinessReceiver = () => ({
     revision: () => 0,
     whenReceivedAfter: () => Promise.resolve("0".repeat(32)),
   });
-`);
-const appearanceUrl = moduleUrl("export const installAppearanceReceiver = () => ({});");
-const themeUrl = moduleUrl(`
+`;
+const appearanceSource = "export const installAppearanceReceiver = () => ({});";
+const themeSource = `
   export const installThemeCombobox = (root) => root;
   export const installThemeSelector = () => ({
     invalidate() {}, refresh() { return Promise.resolve(); }, open() {},
   });
-`);
+`;
 let appSource = await readFile(process.argv[2], "utf8");
-{
-  // The fixed mock import below must not hide a bridge function the app uses
-  // without importing it.
-  const bridgeImport = /import \{([\s\S]*?)\} from "\.\/bridge\.js";/.exec(appSource);
-  const imported = new Set(bridgeImport[1].split(",").map(name => name.trim()).filter(Boolean));
-  const body = appSource.slice(bridgeImport.index + bridgeImport[0].length);
-  const exported = Object.keys(await import(bridgeUrl));
-  const missing = exported.filter(name => !imported.has(name) && new RegExp(`\\b${name}\\b`).test(body));
-  assert.deepEqual(missing, [], "app.js uses bridge functions it does not import");
-}
-appSource = appSource.replace(
-  /import \{[\s\S]*?\} from "\.\/bridge\.js";/,
-  `import { acknowledgeShellReady, acknowledgeInventory, admitLocation, BridgeTransportError, closeTask, controlAllTasks, controlExecution, createTask, echoReadiness, getExecutionDetail, getPlanDetail, getInventoryDetail, getInventoryItemAnchor, getInventoryWindow, openInventoryView, refreshInventory, restoreInventory, updateInventoryView, getPlanAnchor, getPlanOperationAnchor, getPlanWindow, revealPlanMove, listTasks, markBridgeOperational, mutatePlanHighlight, mutatePlanSelection, mutatePlanHighlightedSelection, openPlanView, OutcomeUnavailableError, pickFolder, planAgain, prepareSetup, readSetup, StartPlanUncertainError, startExecution, startInventory, startPlan, startTaskDrain, TaskCloseUncertainError, TaskCreateUncertainError, TerminalPresentationError, TerminalSessionReleaseError, updatePlanView, whenBridgeApiReady } from "${bridgeUrl}";`,
-);
-appSource = appSource
-  .replace("./readiness.js", readinessUrl)
-  .replace("./appearance.js", appearanceUrl)
-  .replace("./theme.js", themeUrl)
-  .replace("./settings.js", moduleUrl("export const installSetupDefaults = () => ({ open() {} });"))
-  .replace("./about.js", moduleUrl("export const installAboutNotices = () => ({ element: document.createElement('dialog') });"))
-  .replace("./execution_confirmation.js", executionConfirmationUrl)
-  .replace("./task_status.js", taskStatusUrl)
-  .replace("./review_status.js", moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
-    .replaceAll("./task_status.js", taskStatusUrl).replace("./icons.js", iconsUrl).replace("./render.js", renderUrl)))
-  .replace("./rail.js", moduleUrl(railSource))
-  .replace("./panels.js", moduleUrl(preparedPanelSource))
-  .replace("./render.js", renderUrl);
 appSource += "\nglobalThis.taskHarness.forceReview = loadPlanReview;\n"
   + "globalThis.taskHarness.queuePlanFollow = queuePlanFollow;\n"
   + "globalThis.taskHarness.followInSettings = (review) => { settingsVisible = true; try { queuePlanFollow(review); } finally { settingsVisible = false; } };\n"
   + "globalThis.taskHarness.adoptTask = adoptTask;\n"
   + "globalThis.taskHarness.closeRetainedTask = closeRetainedTask;\n"
   + "globalThis.taskHarness.refreshTasks = refreshTasks;\n";
+
+const appModules = await assetModules(assetRoot, {
+  "app.js": appSource,
+  "bridge.js": `export * from ${JSON.stringify(bridgeUrl)};`,
+  "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
+  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
+  "execution_confirmation.js": executionConfirmationSource,
+  "task_status.js": `export * from ${JSON.stringify(taskStatusUrl)};`,
+  "icons.js": iconsSource, "render.js": renderSource,
+  "rail.js": `export * from ${JSON.stringify(railModules.url("rail.js"))};`,
+  "panels.js": `export * from ${JSON.stringify(panelModules.url("panels.js"))};`,
+});
 
 function walk(root) {
   return [root, ...root.children.flatMap(walk)];
@@ -951,7 +734,7 @@ function planWindow(summary, offset = 0) {
   };
 }
 
-const imported = import(moduleUrl(appSource));
+const imported = appModules.load("app.js");
 await until(() => lists.length === 1);
 const startupScenario = process.argv[5];
 if (startupScenario !== undefined) {
@@ -4073,57 +3856,10 @@ assert.equal(taskStatusDigest(limitTask).title, "Plan limit exceeded");
 assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
 
 {
-  // The app owns one bulk request at a time and turns its counts or failure
-  // into a notice that names the next step.
-  const appHeader = walk(app).find(element => element.classList.values.has("nami-task-rail__header"));
-  const [appPauseAll, appResumeAll] = walk(appHeader)
-    .filter(element => element.classList.values.has("nami-task-rail__bulk"));
-  const appNotice = walk(appHeader).find(element => element.classList.values.has("nami-task-rail__notice"));
-  // Invoke listeners directly so the handler's own guard is tested even if
-  // the button state were stale.
-  const press = (button) => { for (const callback of button.listeners.get("click")) callback(); };
-  const bulkCallCount = () => calls.filter(call => call[0] === "control-all").length;
-  for (const [action, button, counts, expected] of [
-    ["pause", appPauseAll, {paused: 2, held: 3, already_pausing: 0, still_running: 1},
-      "Paused 2, held 3; 1 cannot pause and keeps running."],
-    ["pause", appPauseAll, {paused: 0, held: 1, already_pausing: 2, still_running: 2},
-      "Held 1; 2 already pausing; 2 cannot pause and keep running."],
-    ["pause", appPauseAll, {paused: 0, held: 0, already_pausing: 0, still_running: 0}, "Nothing to pause."],
-    ["resume", appResumeAll, {resumed: 4}, "Resumed 4."],
-    ["resume", appResumeAll, {resumed: 0}, "Nothing to resume."],
-  ]) {
-    const before = bulkCallCount();
-    press(button);
-    await turns();
-    assert.equal(bulkCallCount(), before + 1);
-    assert.deepEqual(calls.filter(call => call[0] === "control-all").at(-1), ["control-all", action]);
-    assert.equal(appPauseAll.disabled || appPauseAll.ariaDisabled === "true", true, "in flight blocks Pause all");
-    assert.equal(appResumeAll.disabled || appResumeAll.ariaDisabled === "true", true, "in flight blocks Resume all");
-    press(appPauseAll);
-    press(appResumeAll);
-    await turns();
-    assert.equal(bulkCallCount(), before + 1, "a second press cannot submit a duplicate bulk request");
-    bulkControls.at(-1).resolve(counts);
-    await turns();
-    assert.equal(appNotice.textContent, expected);
-  }
-  press(appPauseAll);
-  await turns();
-  bulkControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
-  await turns();
-  assert.equal(appNotice.textContent,
-    "Pause all could not be confirmed. Check the task statuses, then use Pause all again if needed.");
-  press(appResumeAll);
-  await turns();
-  bulkControls.at(-1).reject(new Error("bridge_busy"));
-  await turns();
-  assert.equal(appNotice.textContent, "Resume all did not run. Try again in a moment.");
-}
-{
   // Every routing branch: the selector's current function is the function the
   // shown page displays, and it is available. Uses the real panels.js routing
   // and app.js view model in a separate work panel.
-  const { createWorkPanel } = await import(moduleUrl(preparedPanelSource));
+  const { createWorkPanel } = await panelModules.load("panels.js");
   const taskFunctions = globalThis.planReviewHarness.callbacks.taskFunctions;
   const work = createWorkPanel({}, { onWindow() {}, taskFunctions }, new HTMLElement("div"), { taskFunctions });
   const plan = globalThis.planReviewHarness;

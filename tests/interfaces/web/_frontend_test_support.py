@@ -111,11 +111,17 @@ def run_node_probe(
 
     actual_command = tuple(os.fspath(part) for part in command)
     deadline = scenario_deadline(timeout)
-    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+    environment = os.environ.copy()
+    with (
+        tempfile.TemporaryDirectory(prefix="namisync-node-") as asset_work,
+        tempfile.TemporaryFile() as stdout,
+        tempfile.TemporaryFile() as stderr,
+    ):
+        environment["NAMISYNC_TEST_ASSET_WORK"] = asset_work
         child = start_headed_process(
             actual_command,
             cwd=Path.cwd(),
-            environment=os.environ.copy(),
+            environment=environment,
             deadline=deadline,
             job_memory_limit_bytes=_NODE_JOB_MEMORY_BYTES,
             stdout=stdout,

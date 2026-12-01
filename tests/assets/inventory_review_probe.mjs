@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { assetModules } from "./asset_modules.mjs";
+import { viewportBridgeSource } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 
 process.env.TZ = "UTC";
@@ -145,44 +147,10 @@ const timers = new Map();
 let timerId = 0;
 globalThis.setTimeout = (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; };
 globalThis.clearTimeout = (id) => { timers.delete(id); };
-const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const assetRoot = process.argv[2];
-const renderUrl = moduleUrl(await readFile(join(assetRoot, "render.js"), "utf8"));
-const highlightUrl = moduleUrl(await readFile(join(assetRoot, "row_highlight.js"), "utf8"));
-const tableControllerUrl = moduleUrl(await readFile(join(assetRoot, "table_controller.js"), "utf8"));
-const tableColumnsUrl = moduleUrl(await readFile(join(assetRoot, "table_columns.js"), "utf8"));
-const iconsUrl = moduleUrl(await readFile(join(assetRoot, "icons.js"), "utf8"));
-const treeUrl = moduleUrl((await readFile(join(assetRoot, "data_table.js"), "utf8")).replace("./render.js", renderUrl)
-  .replace("./row_highlight.js", highlightUrl).replace("./table_controller.js", tableControllerUrl)
-  .replace("./table_columns.js", tableColumnsUrl).replace("./icons.js", iconsUrl));
-const fileRowUrl = moduleUrl((await readFile(join(assetRoot, "file_row.js"), "utf8")).replace("./render.js", renderUrl));
-const integrityUrl = moduleUrl((await readFile(join(assetRoot, "integrity.js"), "utf8"))
-  .replace("./file_row.js", fileRowUrl).replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
-const filterUrl = moduleUrl((await readFile(join(assetRoot, "filter_menu.js"), "utf8"))
-  .replace("./render.js", renderUrl).replace("./icons.js", iconsUrl));
-const rowMenuUrl = moduleUrl((await readFile(join(assetRoot, "row_menu.js"), "utf8"))
-  .replace("./render.js", renderUrl));
-const inventoryTaskStatusUrl = moduleUrl((await readFile(join(assetRoot, "task_status.js"), "utf8")).replace("./render.js", renderUrl));
-const viewSelectorUrl = moduleUrl((await readFile(join(assetRoot, "view_selector.js"), "utf8")).replace("./render.js", renderUrl));
-const reviewDetailsUrl = moduleUrl((await readFile(join(assetRoot, "review_details.js"), "utf8")).replace("./render.js", renderUrl));
-const reviewToolbarUrl = moduleUrl((await readFile(join(assetRoot, "review_toolbar.js"), "utf8"))
-  .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
-const reviewStatusUrl = moduleUrl((await readFile(join(assetRoot, "review_status.js"), "utf8"))
-  .replaceAll("./task_status.js", inventoryTaskStatusUrl)
-  .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
-const reviewSurfaceUrl = moduleUrl((await readFile(join(assetRoot, "review_surface.js"), "utf8"))
-  .replace("./view_selector.js", viewSelectorUrl)
-  .replace("./review_status.js", reviewStatusUrl)
-  .replace("./review_toolbar.js", reviewToolbarUrl)
-  .replace("./review_details.js", reviewDetailsUrl)
-  .replace("./row_menu.js", rowMenuUrl)
-  .replace("./render.js", renderUrl));
-const source =(await readFile(join(assetRoot, "inventory_review.js"), "utf8"))
-  .replace("./review_surface.js", reviewSurfaceUrl)
-  .replace("./task_status.js", inventoryTaskStatusUrl)
-  .replace("./integrity.js", integrityUrl)
-  .replace("./render.js", renderUrl).replace("./data_table.js", treeUrl).replace("./icons.js", iconsUrl);
-const { createInventoryReviewPanel: createPanel } = await import(moduleUrl(source));
+const modules = await assetModules(assetRoot);
+const reviewStatusUrl = modules.url("review_status.js");
+const { createInventoryReviewPanel: createPanel } = await modules.load("inventory_review.js");
 // app.js builds the real task function view model (task_shell_probe); the page
 // renders the one it receives. This fixture copies its Integrity-page shapes.
 const inventoryTaskFunctions = (value, shown) => [
@@ -989,14 +957,15 @@ pane.render(task);
 assert.deepEqual([statusSummary.hidden, statusSummary.textContent], [false, "3 of 10 items."]);
 Object.assign(task, beforeLoading);
 pane.dispose();
-const setupUrl = moduleUrl("export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });");
-const planUrl = moduleUrl("export const createPlanReviewPanel = (callbacks, detailsState) => { globalThis.workDetailsState = detailsState; return { element: document.createElement('div'), taskFunction: {element: document.createElement('div'), focus() {}}, render() {}, suspend() {}, dispose() {} }; };");
-const panelSource = (await readFile(join(assetRoot, "panels.js"), "utf8"))
-  .replace("./render.js", renderUrl).replace("./inventory_review.js", moduleUrl(source))
-  .replace("./setup.js", setupUrl).replace("./plan_review.js", planUrl);
-const { createWorkPanel } = await import(moduleUrl(panelSource));
+const panelModules = await assetModules(assetRoot, {
+  "setup.js": "export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });",
+  "plan_review.js": "export const createPlanReviewPanel = (callbacks, detailsState) => { globalThis.workDetailsState = detailsState; return { element: document.createElement('div'), taskFunction: {element: document.createElement('div'), focus() {}}, render() {}, suspend() {}, dispose() {} }; };",
+  "inventory_review.js": `export * from ${JSON.stringify(modules.url("inventory_review.js"))};`,
+});
+const { createWorkPanel } = await panelModules.load("panels.js");
 let startChecks = 0;
 const workSearches = [], workControls = [];
+
 const work = createWorkPanel({onStartInventory: () => { startChecks += 1; }}, {}, document.createElement("div"), {
   onViewChange: (...args) => workSearches.push(args), onControl: (...args) => workControls.push(args),
   onDetail() {}, onWindow() {}, onReload() {}, taskFunctions: inventoryTaskFunctions,
@@ -1152,32 +1121,22 @@ appSource = appSource.replace("onWindow: loadInventoryWindow,", `onWindow: (revi
   globalThis.inventoryViewportPromises.push(promise);
   return promise;
 },`);
-const bridgeNames = appSource.match(/import \{([\s\S]*?)\} from "\.\/bridge\.js";/)[1]
-  .split(",").map((value) => value.trim()).filter(Boolean);
-const bridgeFunctions = {
-  whenBridgeApiReady: "() => new Promise(() => {})",
-  readSetup: "() => new Promise(() => {})",
-  startTaskDrain: "() => () => {}",
+const appOverrides = {
+  "bridge.js": viewportBridgeSource("inventoryViewportHarness"),
+  "panels.js": `export * from ${JSON.stringify(panelModules.url("panels.js"))};`,
+  "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0 });",
+  "appearance.js": "export const installAppearanceReceiver = () => {};",
+  "theme.js": "export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });",
+  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
+  "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",
+  "rail.js": "export const createTaskRail = () => ({ element: document.createElement('nav'), render() {} });",
+  "task_status.js": `export * from ${JSON.stringify(modules.url("task_status.js"))};`,
+  "review_status.js": `export * from ${JSON.stringify(reviewStatusUrl)};`,
 };
-const viewportBridge = moduleUrl(bridgeNames.map((name) => /^[A-Z]/.test(name)
-  ? `export class ${name} extends Error {}`
-  : `export const ${name} = ${bridgeFunctions[name] ?? (name in globalThis.inventoryViewportHarness
-    ? `(...args) => globalThis.inventoryViewportHarness.${name}(...args)` : "() => Promise.reject(new Error('unused bridge command'))")};`).join("\n"));
-const taskStatusUrl = moduleUrl((await readFile(join(assetRoot, "task_status.js"), "utf8")).replace("./render.js", renderUrl));
-for (const [key, value] of Object.entries({
-  "./bridge.js": viewportBridge, "./render.js": renderUrl, "./task_status.js": taskStatusUrl,
-  "./review_status.js": reviewStatusUrl,
-  "./panels.js": moduleUrl(panelSource),
-  "./readiness.js": moduleUrl("export const installReadinessReceiver = () => ({ revision: () => 0 });"),
-  "./appearance.js": moduleUrl("export const installAppearanceReceiver = () => {};"),
-  "./theme.js": moduleUrl("export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });"),
-  "./settings.js": moduleUrl("export const installSetupDefaults = () => ({ open() {} });"),
-  "./about.js": moduleUrl("export const installAboutNotices = () => ({ element: document.createElement('dialog') });"),
-  "./execution_confirmation.js": moduleUrl("export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });"),
-  "./rail.js": moduleUrl("export const createTaskRail = () => ({ element: document.createElement('nav'), render() {} });"),
-})) appSource = appSource.replace(key, value);
 appSource += "\nexport { adoptTask, selectTask, panel, startCurrentInventory, loadInventoryReview, acceptTaskUpdate, runInventoryAction };";
-const app = await import(moduleUrl(appSource));
+const appModules = await assetModules(assetRoot, { ...appOverrides, "app.js": appSource });
+const app = await appModules.load("app.js");
 const initialTask = app.adoptTask({task_id: "task-" + "9".repeat(32), session_id: null,
   session_state: null, session_released: false, task_kind: null, request_id: null,
   plan_request_id: null, session_kind: null});

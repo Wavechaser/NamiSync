@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { assetModules } from "./asset_modules.mjs";
+import { viewportBridgeSource } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 
@@ -230,59 +232,10 @@ globalThis.document = new DocumentFake();
 globalThis.window = document.defaultView;
 globalThis.getComputedStyle = () => ({ fontSize: "16px" });
 
-function moduleUrl(source) {
-  return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-}
-
-const renderSource = await readFile(process.argv[3], "utf8");
-const renderUrl = moduleUrl(renderSource);
-const iconsUrl = moduleUrl(await readFile(process.argv[4], "utf8"));
-const taskStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "task_status.js"), "utf8"))
-  .replace("./render.js", renderUrl));
-const fileRowUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "file_row.js"), "utf8"))
-  .replace("./render.js", renderUrl));
-const reviewDetailsUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_details.js"), "utf8"))
-  .replace("./render.js", renderUrl));
-const integrityUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "integrity.js"), "utf8"))
-  .replace("./file_row.js", fileRowUrl).replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
-const planUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "plan.js"), "utf8"))
-  .replace("./file_row.js", fileRowUrl).replace("./integrity.js", integrityUrl).replace("./render.js", renderUrl)
-  .replace("./review_details.js", reviewDetailsUrl));
-const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filter_menu.js"), "utf8"))
-  .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
-const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_toolbar.js"), "utf8"))
-  .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
-const reviewStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
-  .replaceAll("./task_status.js", taskStatusUrl)
-  .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
-const rowMenuUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "row_menu.js"), "utf8"))
-  .replace("./render.js", renderUrl));
-const tableColumnsUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_columns.js"), "utf8"));
-const tableControllerUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "table_controller.js"), "utf8"));
-const highlightUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "row_highlight.js"), "utf8"));
-const viewSelectorUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "view_selector.js"), "utf8"))
-  .replace("./render.js", renderUrl));
-const reviewSurfaceUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_surface.js"), "utf8"))
-  .replace("./view_selector.js", viewSelectorUrl)
-  .replace("./review_status.js", reviewStatusUrl)
-  .replace("./review_toolbar.js", reviewToolbarUrl)
-  .replace("./review_details.js", reviewDetailsUrl)
-  .replace("./row_menu.js", rowMenuUrl)
-  .replace("./render.js", renderUrl));
-const dataTableUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "data_table.js"), "utf8"))
-  .replace("./icons.js", iconsUrl)
-  .replace("./render.js", renderUrl)
-  .replace("./row_highlight.js", highlightUrl)
-  .replace("./table_columns.js", tableColumnsUrl)
-  .replace("./table_controller.js", tableControllerUrl));
-const source = (await readFile(process.argv[2], "utf8"))
-  .replace("./data_table.js", dataTableUrl)
-  .replace("./review_surface.js", reviewSurfaceUrl)
-  .replace("./plan.js", planUrl)
-  .replace("./icons.js", iconsUrl)
-  .replace("./task_status.js", taskStatusUrl)
-  .replace("./render.js", renderUrl);
-const { createPlanReviewPanel: rawReviewPanel } = await import(moduleUrl(source));
+const assetRoot = dirname(process.argv[2]);
+const modules = await assetModules(assetRoot);
+const rowMenuUrl = modules.url("row_menu.js");
+const { createPlanReviewPanel: rawReviewPanel } = await modules.load("plan_review.js");
 const createPlanReviewPanel = (...args) => {
   const panel = rawReviewPanel(...args);
   return { ...panel, render(task) { panel.render(task); assertReviewDirections(panel.element, task.bulkResumeAvailable === true); } };
@@ -3014,32 +2967,24 @@ globalThis.planScrollHarness = {
   },
 };
 let scrollAppSource = await readFile(join(dirname(process.argv[2]), "app.js"), "utf8");
-const bridgeNames = scrollAppSource.match(/import \{([\s\S]*?)\} from "\.\/bridge\.js";/)[1]
-  .split(",").map((name) => name.trim()).filter(Boolean);
-const bridgeFunctions = {whenBridgeApiReady: "() => new Promise(() => {})",
-  readSetup: "() => new Promise(() => {})", startTaskDrain: "() => () => {}"};
-const scrollBridgeUrl = moduleUrl(bridgeNames.map((name) => /^[A-Z]/.test(name)
-  ? `export class ${name} extends Error {}`
-  : `export const ${name} = ${bridgeFunctions[name] ?? (name in globalThis.planScrollHarness
-    ? `(...args) => globalThis.planScrollHarness.${name}(...args)`
-    : "() => Promise.reject(new Error('unused bridge command'))")};`).join("\n"));
-const unusedPanelUrl = moduleUrl("export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} }); export const createInventoryReviewPanel = () => ({ element: document.createElement('div'), dispose() {} });");
-const scrollPanelsUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "panels.js"), "utf8"))
-  .replace("./render.js", renderUrl).replace("./plan_review.js", moduleUrl(source))
-  .replace("./setup.js", unusedPanelUrl).replace("./inventory_review.js", unusedPanelUrl));
-for (const [key, value] of Object.entries({
-  "./bridge.js": scrollBridgeUrl, "./render.js": renderUrl, "./panels.js": scrollPanelsUrl,
-  "./task_status.js": taskStatusUrl, "./review_status.js": reviewStatusUrl,
-  "./readiness.js": moduleUrl("export const installReadinessReceiver = () => ({ revision: () => 0 });"),
-  "./appearance.js": moduleUrl("export const installAppearanceReceiver = () => {};"),
-  "./theme.js": moduleUrl("export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });"),
-  "./settings.js": moduleUrl("export const installSetupDefaults = () => ({ open() {} });"),
-  "./about.js": moduleUrl("export const installAboutNotices = () => ({ element: document.createElement('dialog') });"),
-  "./execution_confirmation.js": moduleUrl("export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });"),
-  "./rail.js": moduleUrl("export const createTaskRail = () => ({ element: document.createElement('nav'), render() {} });"),
-})) scrollAppSource = scrollAppSource.replace(key, value);
+const scrollOverrides = {
+  "bridge.js": viewportBridgeSource("planScrollHarness"),
+  "plan_review.js": `export * from ${JSON.stringify(modules.url("plan_review.js"))};`,
+  "setup.js": "export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });",
+  "inventory_review.js": "export const createInventoryReviewPanel = () => ({ element: document.createElement('div'), dispose() {} });",
+  "task_status.js": `export * from ${JSON.stringify(modules.url("task_status.js"))};`,
+  "review_status.js": `export * from ${JSON.stringify(modules.url("review_status.js"))};`,
+  "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0 });",
+  "appearance.js": "export const installAppearanceReceiver = () => {};",
+  "theme.js": "export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });",
+  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
+  "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",
+  "rail.js": "export const createTaskRail = () => ({ element: document.createElement('nav'), render() {} });",
+};
 scrollAppSource += "\nexport { adoptTask, selectTask, panel, startCurrentPlan, changePlanSelection };";
-const scrollApp = await import(moduleUrl(scrollAppSource));
+const scrollModules = await assetModules(assetRoot, { ...scrollOverrides, "app.js": scrollAppSource });
+const scrollApp = await scrollModules.load("app.js");
 // Hold the real start path at setup admission, then at the original start
 // receipt. The packaged router and renderer must show the same blank shell.
 const loadingTask = scrollApp.adoptTask({task_id: "task-" + "9".repeat(32), session_id: null,

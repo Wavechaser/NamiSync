@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
+import {dirname} from "node:path";
+import {assetModules} from "./asset_modules.mjs";
 
 
 class TestClassList {
@@ -275,21 +277,11 @@ assertTreeFixture(fixture);
 const fixtureViews = fixture.views;
 const fixtureNodeIds = fixture.node_ids;
 
-const renderSource = await readFile(renderPath, "utf8");
-const renderUrl = dataModuleUrl(renderSource);
 const treeSource = await readFile(treePath, "utf8");
-const renderSpecifier = '"./render.js"';
-assert.equal(treeSource.split(renderSpecifier).length - 1, 1);
-const highlightUrl = dataModuleUrl(await readFile(new URL("row_highlight.js", `file:///${treePath.replaceAll("\\", "/")}`), "utf8"));
-const tableControllerUrl = dataModuleUrl(await readFile(new URL("table_controller.js", `file:///${treePath.replaceAll("\\", "/")}`), "utf8"));
-const tableColumnsUrl = dataModuleUrl(await readFile(new URL("table_columns.js", `file:///${treePath.replaceAll("\\", "/")}`), "utf8"));
-const iconsUrl = dataModuleUrl(await readFile(new URL("icons.js", `file:///${treePath.replaceAll("\\", "/")}`), "utf8"));
-const linkedTreeSource = treeSource.replace(
-  renderSpecifier,
-  JSON.stringify(renderUrl),
-).replace("./row_highlight.js", highlightUrl).replace("./table_controller.js", tableControllerUrl)
-  .replace("./table_columns.js", tableColumnsUrl).replace("./icons.js", iconsUrl);
-const {ROW_H, createTableHeader, createTree} = await import(dataModuleUrl(linkedTreeSource));
+assert.equal(treeSource.split("./render.js").length - 1, 1);
+const modules = await assetModules(dirname(treePath));
+const tableControllerUrl = modules.url("table_controller.js");
+const {ROW_H, createTableHeader, createTree} = await modules.load("data_table.js");
 
 assert.equal(ROW_H, 28);
 for (const height of [0, -1, 24.5, null]) {
@@ -2528,8 +2520,4 @@ function fingerprint(element) {
     text: child.children.at(-1)?.textContent ?? null,
     blockSize: child.style.blockSize,
   }));
-}
-
-function dataModuleUrl(source) {
-  return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 }

@@ -1,3 +1,6 @@
+import { assetModules } from "./asset_modules.mjs";
+import { FakeElement } from "./fake_dom.mjs";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
@@ -16,20 +19,13 @@ const DEFAULT_OPTIONS = Object.freeze({
 });
 const EMPTY_RECENTS = Object.freeze({ sources: [], targets: [], pairs: [] });
 
-class ElementFake {
-  constructor(textContent = "") {
-    this.textContent = textContent;
-    this.children = [];
-  }
-  append(...values) { this.children.push(...values); }
+class ElementFake extends FakeElement {
+  constructor(textContent = "") { super("div", globalThis.document); this.textContent = textContent; }
 }
 
-globalThis.HTMLElement = ElementFake;
-globalThis.HTMLSelectElement = ElementFake;
+globalThis.HTMLElement = FakeElement;
+globalThis.HTMLSelectElement = FakeElement;
 
-function moduleUrl(source) {
-  return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-}
 
 function turns(count = 12) {
   return Promise.all(Array.from({ length: count }, async () => Promise.resolve()));
@@ -191,11 +187,11 @@ async function loadScenario({
   };
   globalThis.setupAppHarness = harness;
 
-  const renderUrl = moduleUrl(`
+  const renderSource = `
     export const renderText = (element, value) => { element.textContent = value; };
     export const formatByteCount = (value) => String(value);
-  `);
-  const bridgeUrl = moduleUrl(`
+  `;
+  const bridgeBaseSource = `
     const harness = globalThis.setupAppHarness;
     export class BridgeTransportError extends Error {}
     export class OutcomeUnavailableError extends BridgeTransportError {}
@@ -241,25 +237,25 @@ async function loadScenario({
     };
     export const whenBridgeApiReady = () => Promise.resolve();
     // scenario ${scenarioId}
-  `);
-  const panelUrl = moduleUrl(`
+  `;
+  const panelSource = `
     const harness = globalThis.setupAppHarness;
     export function createWorkPanel(callbacks) {
       harness.callbacks = callbacks;
       return {
-        element: {},
+        element: new HTMLElement("div", document),
         render(task) { harness.task = task; harness.model = task?.form ?? null; harness.settingsVisible = false; },
         renderSettings() { harness.settingsVisible = true; },
       };
     }
     // scenario ${scenarioId}
-  `);
-  const railUrl = moduleUrl(`
+  `;
+  const railSource = `
     const harness = globalThis.setupAppHarness;
     export function createTaskRail(callbacks) {
       harness.railCallbacks = callbacks;
       return {
-        element: {},
+        element: new HTMLElement("div", document),
         render(tasks, _selected, creating) {
           harness.createStates.push(creating);
           harness.railTasks = tasks;
@@ -270,58 +266,62 @@ async function loadScenario({
       };
     }
     // scenario ${scenarioId}
-  `);
-  const readinessUrl = moduleUrl(`
+  `;
+  const readinessSource = `
     export const installReadinessReceiver = () => ({
       revision: () => 0,
       whenReceivedAfter: () => Promise.resolve("0".repeat(32)),
     });
-  `);
-  const appearanceUrl = moduleUrl("export const installAppearanceReceiver = () => ({});");
-  const themeUrl = moduleUrl(`
+  `;
+  const appearanceSource = "export const installAppearanceReceiver = () => ({});";
+  const themeSource = `
     export const installThemeCombobox = (root) => root;
     export const installThemeSelector = () => ({
       invalidate() {}, refresh() { return Promise.resolve(); }, open() {},
     });
-  `);
-  const executionConfirmationUrl = moduleUrl(`
-    export const createExecutionConfirmation = () => ({ element: {}, show() {} });
-  `);
-  let taskStatusSource = await readFile(
-    process.argv[2].replace(/app\.js$/, "task_status.js"),
-    "utf8",
-  );
-  const taskStatusRender = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "render.js"), "utf8"));
-  taskStatusSource = taskStatusSource.replace("./render.js", taskStatusRender);
-  const taskStatusUrl = moduleUrl(taskStatusSource);
-  const reviewStatusUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "review_status.js"), "utf8"))
-  .replaceAll("./task_status.js", taskStatusUrl)
-    .replace("./icons.js", moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "icons.js"), "utf8")))
-    .replace("./render.js", taskStatusRender));
-  let source = await readFile(process.argv[2], "utf8");
-  source = source.replace(
-    /import \{[\s\S]*?\} from "\.\/bridge\.js";/,
-    `import { acknowledgeShellReady, acknowledgeInventory, admitLocation, BridgeTransportError, closeTask, createTask, echoReadiness, getExecutionDetail, getInventoryDetail, getInventoryItemAnchor, getInventoryWindow, getPlanOperationAnchor, getPlanWindow, openInventoryView, refreshInventory, restoreInventory, updateInventoryView, listTasks, markBridgeOperational, OutcomeUnavailableError, pickFolder, planAgain, prepareSetup, probeRecentPairs, readSetup, StartPlanUncertainError, startInventory, startPlan, startTaskDrain, TaskCloseUncertainError, TaskCreateUncertainError, whenBridgeApiReady } from "${bridgeUrl}";`,
-  );
-  source = source
-    .replace("./readiness.js", readinessUrl)
-    .replace("./appearance.js", appearanceUrl)
-    .replace("./theme.js", themeUrl)
-    .replace("./settings.js", `data:text/javascript,${encodeURIComponent("export const installSetupDefaults = () => ({ open() {} });")}`)
-    .replace("./about.js", `data:text/javascript,${encodeURIComponent("export const installAboutNotices = () => ({ element: {} });")}`)
-    .replace("./execution_confirmation.js", executionConfirmationUrl)
-    .replace("./panels.js", panelUrl)
-    .replace("./rail.js", railUrl)
-    .replace("./render.js", renderUrl)
-    .replace("./task_status.js", taskStatusUrl)
-    .replace("./review_status.js", reviewStatusUrl);
-  source += "\nObject.assign(globalThis.setupAppHarness, { refreshTasks, dispatchFormAttempt, adoptTask, tasks, startPlanAgain, startPairBatch });";
-  await import(moduleUrl(`${source}\n// scenario ${scenarioId}`));
+  `;
+  const executionConfirmationSource = `
+    export const createExecutionConfirmation = () => ({ element: new HTMLElement("div", document), show() {} });
+  `;
+  const real = await assetModules(process.argv[2]);
+  const bridgeSource = bridgeBaseSource + `
+    export const controlAllTasks = () => { throw new Error("unused controlAllTasks"); };
+    export const controlIntegrity = () => { throw new Error("unused controlIntegrity"); };
+    export const controlExecution = () => { throw new Error("unused controlExecution"); };
+    export const getPlanAnchor = () => { throw new Error("unused getPlanAnchor"); };
+    export const getPlanDetail = () => { throw new Error("unused getPlanDetail"); };
+    export const revealPlanMove = () => { throw new Error("unused revealPlanMove"); };
+    export const mutatePlanSelection = () => { throw new Error("unused mutatePlanSelection"); };
+    export const mutatePlanScope = () => { throw new Error("unused mutatePlanScope"); };
+    export const mutatePlanHighlight = () => { throw new Error("unused mutatePlanHighlight"); };
+    export const mutatePlanHighlightedSelection = () => { throw new Error("unused mutatePlanHighlightedSelection"); };
+    export const openPlanView = () => { throw new Error("unused openPlanView"); };
+    export const updatePlanView = () => { throw new Error("unused updatePlanView"); };
+    export const startExecution = () => { throw new Error("unused startExecution"); };
+    export const startInventoryIntegrity = () => { throw new Error("unused startInventoryIntegrity"); };
+    export const setInventorySelection = () => { throw new Error("unused setInventorySelection"); };
+    export class TerminalPresentationError extends BridgeTransportError {};
+    export class TerminalSessionReleaseError extends BridgeTransportError {};
+  `;
+  const source = (await readFile(join(process.argv[2], "app.js"), "utf8"))
+    + "\nObject.assign(globalThis.setupAppHarness, { refreshTasks, dispatchFormAttempt, adoptTask, tasks, startPlanAgain, startPairBatch });";
+  const modules = await assetModules(process.argv[2], {
+    "app.js": source, "bridge.js": bridgeSource, "panels.js": panelSource, "rail.js": railSource,
+    "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
+    "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
+    "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
+    "about.js": 'export const installAboutNotices = () => ({element:new HTMLElement("div",document)});',
+    "task_status.js": `export * from ${JSON.stringify(real.url("task_status.js"))};`,
+    "review_status.js": `export * from ${JSON.stringify(real.url("review_status.js"))};`,
+  });
+  await modules.load("app.js");
   await until(() => harness.model !== null, "initial Setup read");
   return harness;
 }
 
-{
+const cases = new Map();
+
+cases.set("navigation-retains-draft", async () => {
   const harness = await loadScenario();
   harness.callbacks.onEdit("source", "C:\\settings-draft");
   const retained = harness.model;
@@ -350,9 +350,9 @@ async function loadScenario({
   assert.equal(retained.source.text, "");
   assert.equal(retained.source.candidate, null);
   assert.equal(retained.source.location, null, "late admission cannot restore a cleared field");
-}
+});
 
-{
+cases.set("create-from-null-selection", async () => {
   const harness = await loadScenario();
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.railTasks.length === 0, "close sole selected task");
@@ -366,9 +366,9 @@ async function loadScenario({
   harness.railCallbacks.onSelect(TASK_B);
   await until(() => harness.settingsVisible === false && harness.task?.taskId === TASK_B,
     "first task selection from a null prior selection");
-}
+});
 
-{
+cases.set("recent-pair-probe-coalescing", async () => {
   const pair = {
     mapping_id: "91", source: { location_id: "92", display: "S:\\source", last_used_at: "2026-09-11T00:00:00+00:00" },
     target: { location_id: "93", display: "T:\\target", last_used_at: "2026-09-11T00:00:00+00:00" },
@@ -415,9 +415,9 @@ async function loadScenario({
   await until(() => harness.model.recentPairAvailability["91"]?.source === "unknown" &&
     harness.model.recentPairAvailability["91"]?.target === "unknown", "failed probe stays unknown");
   assert.equal(admissions(), before, "status probing never admits a UI choice");
-}
+});
 
-{
+cases.set("create-check-original", async () => {
   const harness = await loadScenario();
   let createRetries = 0;
   harness.createTask = (onDelayed) => {
@@ -446,9 +446,9 @@ async function loadScenario({
   await until(() => createRetries >= 1, "new-task Check reaches the original owner");
   await until(() => harness.task?.taskId === TASK_B, "original create owner adopts the result");
   assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1);
-}
+});
 
-{
+cases.set("create-fixed-unknown", async () => {
   const harness = await loadScenario();
   harness.createTask = (onDelayed) => {
     harness.calls.push(["create"]);
@@ -464,9 +464,9 @@ async function loadScenario({
   await turns();
   assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1,
     "repeated New task gestures cannot create another task after a fixed unknown");
-}
+});
 
-{
+cases.set("clear-own-batch", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\first-source");
@@ -484,9 +484,9 @@ async function loadScenario({
   assert.deepEqual(harness.model.batch, [], "Clear results removes this origin's terminal rows");
   harness.railCallbacks.onSelect(TASK_A);
   assert.equal(harness.model.batch[0], firstOriginResult, "Clear results retains terminal rows from other origins");
-}
+});
 
-{
+cases.set("close-pending-fence", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\closing-source");
@@ -505,9 +505,9 @@ async function loadScenario({
   assert.equal(harness.model.batch[0].state, "queued", "a pending close cannot launch queued batch work");
   closing.resolve({ task_id: TASK_A, session_id: null, disposition: "closed" });
   await until(() => !harness.railTasks.some((task) => task.taskId === TASK_A), "origin close completion");
-}
+});
 
-{
+cases.set("close-fixed-unknown", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\closing-source");
@@ -533,9 +533,9 @@ async function loadScenario({
   assert.equal(harness.calls.some((call) => ["prepare", "admit", "start-plan", "start-inventory"].includes(call[0])),
     false, "unresolved Close fences every start and batch replacement");
   assert.equal(harness.model.batch.length, 1);
-}
+});
 
-{
+cases.set("page-wide-batch-cap", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\capacity-source");
@@ -549,9 +549,9 @@ async function loadScenario({
   callbacks.onAddPair();
   assert.equal(harness.model.batchCount, 48, "the 48-pair cap is page-wide across origins");
   assert.deepEqual(harness.model.batch, []);
-}
+});
 
-{
+cases.set("batch-origin-ownership", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\origin-source");
@@ -571,9 +571,9 @@ async function loadScenario({
   await until(() => harness.calls.some((call) => call[0] === "close"), "origin close");
   await until(() => harness.task?.taskId === TASK_B && harness.model !== null, "closed origin selection");
   assert.deepEqual(harness.model.batch, [], "confirmed origin close discards its queued rows");
-}
+});
 
-{
+cases.set("sync-batch-retained-in-inventory", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\sync-source");
@@ -589,12 +589,11 @@ async function loadScenario({
   await until(() => harness.calls.some((call) => call[0] === "start-inventory"), "inventory start with queued sync row");
   callbacks.onMode("sync-plan");
   assert.equal(harness.model.batch.length, 1, "returning to Sync restores the retained row");
-}
+});
 
-// Blur admission and the following activation share one check, including a
-// recheck of an already-resolved row. A second activation never starts twice.
 for (const mode of ["sync-plan", "inventory"]) {
   for (const outcome of ["resolved", "unresolved", "missing", "rejected", "edited"]) {
+  cases.set(`blur-admission-${mode}-${outcome}`, async () => {
     const harness = await loadScenario();
     const callbacks = harness.callbacks;
     callbacks.onMode(mode);
@@ -641,10 +640,11 @@ for (const mode of ["sync-plan", "inventory"]) {
       assert.equal(harness.model[rowName].admissionPromise, null);
     }
     assert.equal(harness.calls.filter((call) => call[0] === "shared-check").length, 1);
+  });
   }
 }
 
-{
+cases.set("pair-refusal-no-recheck", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\slow-source");
@@ -665,9 +665,9 @@ for (const mode of ["sync-plan", "inventory"]) {
   assert.equal(harness.calls.filter((call) => call[0] === "admit").length, 2,
     "a target check settling during the source wait is not repeated");
   assert.equal(harness.calls.some((call) => call[0] === "start-plan"), false);
-}
+});
 
-{
+cases.set("sync-admission-refusal", async () => {
   const harness = await loadScenario();
   harness.callbacks.onEdit("source", "C:\\refused-source");
   const originalAdmit = harness.admitLocation;
@@ -678,9 +678,9 @@ for (const mode of ["sync-plan", "inventory"]) {
   harness.admitLocation = originalAdmit;
   harness.callbacks.onValidate("source");
   await until(() => harness.model.source.location?.state === "resolved", "fresh check after refusal");
-}
+});
 
-{
+cases.set("queued-snapshot-drops-live-admission", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\queued-source");
@@ -698,11 +698,10 @@ for (const mode of ["sync-plan", "inventory"]) {
   assert.equal(queued.target.pending, false);
   assert.equal(queued.target.admissionPromise, null, "queue snapshots never retain live admission");
   assert.equal(queued.target.location, null, "late admission cannot rewrite captured input");
-}
+});
 
-// Leaving an editable path must not swallow Create batch: queued rows own
-// their saved candidates/options independently of the live form's check.
 for (const rowName of ["source", "target"]) {
+  cases.set(`batch-ignores-live-blur-${rowName}`, async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\queued-source");
@@ -739,9 +738,10 @@ for (const rowName of ["source", "target"]) {
   liveCheck.resolve({ ...choice(rowName, "8"), state: "missing", choice_id: null });
   await until(() => !form[rowName].pending, "unrelated live check settles");
   assert.equal(queued.state, "created", "live refusal does not rewrite the saved pair result");
+  });
 }
 
-{
+cases.set("gesture-and-retry-owner", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\source");
@@ -871,9 +871,9 @@ for (const rowName of ["source", "target"]) {
     ["source", { kind: "remembered_location", location_id: "22", selected_mount: null }],
     ["target", { kind: "remembered_location", location_id: "23", selected_mount: null }],
   ]);
-}
+});
 
-{
+cases.set("picker-cancel-preserves-choice", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\source");
@@ -913,9 +913,9 @@ for (const rowName of ["source", "target"]) {
   assert.deepEqual(harness.model.source.candidate, {
     kind: "literal_path", path: "C:\\replacement", selected_mount: null,
   });
-}
+});
 
-{
+cases.set("plan-fixed-unknown", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\source");
@@ -940,9 +940,9 @@ for (const rowName of ["source", "target"]) {
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1,
     "unknown plan cannot submit another effect");
   assert.equal(harness.calls.some((call) => call[0] === "start-inventory"), false);
-}
+});
 
-{
+cases.set("stale-edit-reply", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\original");
@@ -966,9 +966,9 @@ for (const rowName of ["source", "target"]) {
   callbacks.onStartPlan();
   await until(() => harness.calls.some((call) => call[0] === "start-plan"), "latest choice feeds Start");
   assert.equal(harness.calls.find((call) => call[0] === "start-plan")[2], CHOICE("4"));
-}
+});
 
-{
+cases.set("frozen-inventory", async () => {
   const inventorySnapshot = {
     setup_state: "frozen", task_kind: "inventory", source: null, target: null,
     root: { display: "R:\\library", location_id: "31" }, options: null, plan_again: null,
@@ -978,9 +978,9 @@ for (const rowName of ["source", "target"]) {
   assert.equal(harness.model.source.text, "R:\\library");
   assert.equal(harness.model.source.candidate.location_id, "31");
   assert.equal(harness.model.target.text, "");
-}
+});
 
-{
+cases.set("frozen-plan", async () => {
   const planSnapshot = {
     setup_state: "frozen", task_kind: "sync-plan",
     source: { display: "C:\\source", location_id: "41" },
@@ -1003,9 +1003,10 @@ for (const rowName of ["source", "target"]) {
   await until(() => retries === 1, "same Plan-again retry closure");
   assert.equal(harness.calls.filter((call) => call[0] === "plan-again").length, 1);
   assert.equal(harness.model.artifactReady, true);
-}
+});
 
 for (const sessionState of ["active", "failed"]) {
+  cases.set(`frozen-plan-session-${sessionState}`, async () => {
   const planSnapshot = {
     setup_state: "frozen", task_kind: "sync-plan",
     source: { display: "C:\\source", location_id: "51" },
@@ -1025,9 +1026,10 @@ for (const sessionState of ["active", "failed"]) {
   assert.equal(harness.model.sessionState, sessionState);
   assert.equal(harness.model.artifactReady, false, `${sessionState} start snapshot has no plan artifact`);
   assert.equal(harness.model.canPlanAgain, false);
+  });
 }
 
-{
+cases.set("serial-batch", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   harness.pickFolder = (purpose) => Promise.resolve(choice(purpose, purpose === "source" ? "6" : "7"));
@@ -1102,9 +1104,9 @@ for (const sessionState of ["active", "failed"]) {
   await until(() => startRetries === 1 && harness.model.batch[0].state === "created", "batch start retry");
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
   assert.equal(harness.calls.filter((call) => call[0] === "admit").length, 0, "resolved picker rows need no candidate");
-}
+});
 
-{
+cases.set("form-owner", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   harness.pickFolder = (purpose) => Promise.resolve(choice(purpose, purpose === "source" ? "6" : "7"));
@@ -1130,9 +1132,9 @@ for (const sessionState of ["active", "failed"]) {
   await until(() => prepareCalls === 1, "form starts after queued batch removal");
   formPrepare.resolve(structuredClone(DEFAULT_OPTIONS));
   await until(() => harness.model.attempt === null, "form owner released");
-}
+});
 
-{
+cases.set("batch-owner", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   harness.pickFolder = (purpose) => Promise.resolve(choice(purpose, purpose === "source" ? "8" : "9"));
@@ -1160,9 +1162,9 @@ for (const sessionState of ["active", "failed"]) {
   callbacks.onStartPlan();
   await until(() => harness.calls.some((call) => call[0] === "start-plan" && call[1] === TASK_A),
     "form start resumes after batch owner");
-}
+});
 
-{
+cases.set("removed-later-row", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   harness.pickFolder = (purpose) => Promise.resolve(choice(purpose, purpose === "source" ? "8" : "9"));
@@ -1186,9 +1188,9 @@ for (const sessionState of ["active", "failed"]) {
   await until(() => harness.model.batch.every((row) => row.state === "created"), "retained row completes after create");
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
   assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1);
-}
+});
 
-{
+cases.set("option-snapshot-canonicalization", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   harness.pickFolder = (purpose) => Promise.resolve(choice(purpose, purpose === "source" ? "4" : "5"));
@@ -1264,12 +1266,10 @@ for (const sessionState of ["active", "failed"]) {
   await until(() => exactRetries === 1, "uncertain row exact retry");
   assert.equal(harness.calls.filter((call) => call[0] === "prepare").length, preparesBeforeRetry,
     "an uncertain request retries without canonicalizing its options again");
-}
+});
 
-// Pending folder admission is local, removable work, not a reason to retain a
-// batch effect fence. Neither deliberate removal nor origin Close can permit a
-// late folder reply to continue into task creation.
 for (const action of ["remove", "close"]) {
+  cases.set(`abandoned-batch-admission-${action}`, async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
   callbacks.onEdit("source", "C:\\pending-batch-source");
@@ -1302,11 +1302,10 @@ for (const action of ["remove", "close"]) {
   await turns();
   assert.equal(harness.calls.some((call) => ["create", "start-plan"].includes(call[0])), false,
     "the late folder reply cannot continue a discarded batch row");
+  });
 }
 
-// An unrelated option edit can make the picker result stale, but cannot keep
-// its row pending after the native picker itself has settled.
-{
+cases.set("stale-picker-option-edit", async () => {
   const harness = await loadScenario();
   const picker = deferred();
   harness.pickFolder = () => picker.promise;
@@ -1317,13 +1316,13 @@ for (const action of ["remove", "close"]) {
   await until(() => !harness.model.source.pending, "picker releases row after unrelated option edit");
   assert.equal(harness.model.source.location, null, "the stale result remains unadopted");
   assert.equal(harness.model.options.deletion_policy, "additive");
-}
+});
 
-// A maintenance refusal retains setup and routes the bridge's fixed guidance.
 for (const [kind, code] of [
   ["inventory", "maintenance_pending"], ["sync-plan", "maintenance_pending"],
   ["plan-again", "maintenance_pending"], ["inventory", "database_maintenance"],
 ]) {
+  cases.set(`maintenance-refusal-${kind}-${code}`, async () => {
   const harness = await loadScenario();
   const task = harness.task;
   const form = task.form;
@@ -1339,14 +1338,12 @@ for (const [kind, code] of [
   assert.equal(form.attempt, null);
   assert.equal(form.actionMessage, "maintenance-guidance-sentinel");
   assert.equal(reloads, 0, "a refused admission cannot erase its feedback through setup reload");
+  });
 }
 
-// An admitted start is authoritative even when the subsequent task-list read
-// fails or a read launched before admission finishes afterward.
-const lifecycleScenario = process.argv[3] ?? "all";
 for (const kind of ["inventory", "sync-plan"]) {
   for (const observation of ["failed", "stale"]) {
-    if (lifecycleScenario !== "all" && lifecycleScenario !== `${kind}-${observation}`) continue;
+  cases.set(`admitted-start-${kind}-${observation}`, async () => {
     const harness = await loadScenario();
     const task = harness.task;
     const form = task.form;
@@ -1382,12 +1379,11 @@ for (const kind of ["inventory", "sync-plan"]) {
       assert.equal(task.sessionId, start.session_id, "an older task list cannot restore the pre-start shell");
       assert.equal(harness.drains.at(-1).args[1], start.session_id);
     }
+  });
   }
 }
 
-// Plan again adopts its newly admitted task without modifying the original
-// review. A fresh request must never be inferred to be execution.
-if (lifecycleScenario === "all" || lifecycleScenario === "plan-again") {
+cases.set("plan-again", async () => {
   const snapshot = {
     setup_state: "frozen", task_kind: "sync-plan",
     source: { display: "C:\\source", location_id: "41" },
@@ -1430,10 +1426,10 @@ if (lifecycleScenario === "all" || lifecycleScenario === "plan-again") {
     session_kind: "sync-execution", task_kind: "sync-plan", session_state: "active", session_released: false });
   assert.equal(shell.executionStarted, true, "execution's same-request transition remains intact");
   assert.equal(shell.executionWindowDirty, true);
-}
+});
 
-// Delayed Plan again admits the task without overriding newer navigation.
 for (const destination of ["settings", "task"]) {
+  cases.set(`delayed-plan-again-${destination}`, async () => {
   const snapshot = {
     setup_state: "frozen", task_kind: "sync-plan",
     source: { display: "C:\\source", location_id: "41" },
@@ -1458,10 +1454,11 @@ for (const destination of ["settings", "task"]) {
   assert.equal(harness.tasks.has(TASK_B), true);
   assert.equal(harness.settingsVisible, destination === "settings");
   if (destination === "task") assert.equal(harness.task.taskId, TASK_A);
+  });
 }
 
 for (const observation of ["failed", "stale"]) {
-  if (lifecycleScenario !== "all" && lifecycleScenario !== `batch-${observation}`) continue;
+  cases.set(`batch-start-${observation}`, async () => {
   const harness = await loadScenario();
   harness.pickFolder = (purpose) => Promise.resolve(choice(purpose, purpose === "source" ? "6" : "7"));
   harness.callbacks.onPick("source");
@@ -1506,9 +1503,10 @@ for (const observation of ["failed", "stale"]) {
   assert.equal(harness.model.batch[0].state, "created");
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
   assert.equal(dispatchError, undefined, "batch observation failure cannot reject an admitted start");
+  });
 }
 
-{
+cases.set("batch-maintenance-refusal", async () => {
   const harness = await loadScenario();
   harness.callbacks.onEdit("source", "C:\\batch-source");
   harness.callbacks.onEdit("target", "D:\\batch-target");
@@ -1519,7 +1517,10 @@ for (const observation of ["failed", "stale"]) {
   assert.equal(harness.model.batch[0].state, "refused");
   assert.equal(harness.model.batch[0].message,
     "maintenance-guidance-sentinel");
-}
+});
 
+const scenario = process.argv[3];
+assert.ok(cases.has(scenario), `unknown Setup app scenario: ${scenario}`);
+await cases.get(scenario)();
 await turns();
 console.log("ok");

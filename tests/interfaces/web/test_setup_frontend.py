@@ -1,0 +1,99 @@
+"""Independently runnable Setup form and application behavior scenarios."""
+from pathlib import Path
+
+import pytest
+
+from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
+
+PROJECT_ROOT = Path(__file__).parents[3]
+
+
+def _run(probe: str, scenario: str, *, timeout: float) -> None:
+    node = _node_executable()
+    if node is None:
+        pytest.skip("Node.js is unavailable for the Setup probe")
+    completed = run_node_probe([
+        str(node), str(PROJECT_ROOT / "tests/assets" / probe),
+        str(PROJECT_ROOT / ASSET_ROOT), scenario,
+    ], timeout=timeout)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stdout == "ok\n"
+    assert completed.stderr == ""
+
+
+@pytest.mark.supplemental_node
+@pytest.mark.parametrize("scenario", (
+    "feedback-and-mount",
+    "recent-pairs",
+    "recent-navigation",
+    "options",
+    "admission-controls",
+    "batch-controls",
+    "edit-and-freeze",
+    "callback-sequence",
+))
+def test_setup_form(scenario: str) -> None:
+    _run("setup_probe.mjs", scenario, timeout=10)
+
+
+@pytest.mark.supplemental_node
+@pytest.mark.parametrize("scenario", (
+    "navigation-retains-draft",
+    "create-from-null-selection",
+    "recent-pair-probe-coalescing",
+    "create-check-original",
+    "create-fixed-unknown",
+    "clear-own-batch",
+    "close-pending-fence",
+    "close-fixed-unknown",
+    "page-wide-batch-cap",
+    "batch-origin-ownership",
+    "sync-batch-retained-in-inventory",
+    "blur-admission-sync-plan-resolved",
+    "blur-admission-sync-plan-unresolved",
+    "blur-admission-sync-plan-missing",
+    "blur-admission-sync-plan-rejected",
+    "blur-admission-sync-plan-edited",
+    "blur-admission-inventory-resolved",
+    "blur-admission-inventory-unresolved",
+    "blur-admission-inventory-missing",
+    "blur-admission-inventory-rejected",
+    "blur-admission-inventory-edited",
+    "pair-refusal-no-recheck",
+    "sync-admission-refusal",
+    "queued-snapshot-drops-live-admission",
+    "batch-ignores-live-blur-source",
+    "batch-ignores-live-blur-target",
+    "gesture-and-retry-owner",
+    "picker-cancel-preserves-choice",
+    "plan-fixed-unknown",
+    "stale-edit-reply",
+    "frozen-inventory",
+    "frozen-plan",
+    "frozen-plan-session-active",
+    "frozen-plan-session-failed",
+    "serial-batch",
+    "form-owner",
+    "batch-owner",
+    "removed-later-row",
+    "option-snapshot-canonicalization",
+    "abandoned-batch-admission-remove",
+    "abandoned-batch-admission-close",
+    "stale-picker-option-edit",
+    "maintenance-refusal-inventory-maintenance_pending",
+    "maintenance-refusal-sync-plan-maintenance_pending",
+    "maintenance-refusal-plan-again-maintenance_pending",
+    "maintenance-refusal-inventory-database_maintenance",
+    "admitted-start-inventory-failed",
+    "admitted-start-inventory-stale",
+    "admitted-start-sync-plan-failed",
+    "admitted-start-sync-plan-stale",
+    "plan-again",
+    "delayed-plan-again-settings",
+    "delayed-plan-again-task",
+    "batch-start-failed",
+    "batch-start-stale",
+    "batch-maintenance-refusal",
+))
+def test_setup_app(scenario: str) -> None:
+    _run("setup_app_probe.mjs", scenario, timeout=20)
