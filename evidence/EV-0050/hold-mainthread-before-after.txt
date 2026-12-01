@@ -1,0 +1,8 @@
+hold-before\hold-plan-base-c1.json 33 press lateness 7.2 (-0.7-47.9) n=180 | adoption->next due key dispatched 40.3 (25.1-49.1) n=29
+hold-before\hold-plan-base-c1.json 50 press lateness 18.1 (-0.8-44.6) n=180 | adoption->next due key dispatched 40.3 (38.1-44.1) n=26
+hold-after\hold-plan-base-c1.json 33 press lateness 1.5 (-0.9-11.1) n=180 | adoption->next due key dispatched 8.9 (2.7-11.6) n=31
+hold-after\hold-plan-base-c1.json 50 press lateness 2.2 (-0.8-8.4) n=180 | adoption->next due key dispatched 3.3 (3.3-3.3) n=1
+hold-before\hold-inventory-base-c1.json 33 press lateness 8.6 (-0.8-47.3) n=180 | adoption->next due key dispatched 38.9 (24.8-47.9) n=52
+hold-before\hold-inventory-base-c1.json 50 press lateness 17.7 (-0.7-41.3) n=180 | adoption->next due key dispatched 38.1 (25.5-41.4) n=19
+hold-after\hold-inventory-base-c1.json 33 press lateness 1.5 (-0.8-43.1) n=180 | adoption->next due key dispatched 9.1 (3.0-43.2) n=38
+hold-after\hold-inventory-base-c1.json 50 press lateness 0.8 (-0.6-33.3) n=180 | adoption->next due key dispatched 3.1 (2.8-3.4) n=2

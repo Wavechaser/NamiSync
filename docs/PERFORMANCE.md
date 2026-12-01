@@ -491,6 +491,23 @@ The separate key-cache experiment uses cold bounded per-capture caches, exact
 byte/error/partial-budget comparisons and unwrapped real-window captures;
 profile separately. Row-schema and renderer changes remain deferred.
 
+### Down-hold diagnostic method — 2026-12-02
+
+A scratch probe, kept with its driver and analyzers in
+[EV-0050](../evidence/EV-0050/README.md), reuses this collector's installed
+runner, base fixtures, asset hooks and restoration and replaces only the
+browser driver. Two fresh children per component and build each run six holds
+alternating 33 and 50 ms cadences: settle at index 20,032, click that row and
+wait for its authoritative highlight and focus, then dispatch 60 synthetic
+ArrowDown `keydown` events on the focused element from a fixed timer schedule.
+Every animation frame samples the highlighted, active and focused rows and the
+first visible row; every bridge command is recorded. A paint is a frame whose
+marker row changed. Report paint intervals, rows per paint, adopted window
+reads, keydown-to-painted and last-key-to-final-row times, lost presses and
+command counts per hold, without a latency threshold. Frame samples are not
+compositor presentation and synthetic keys are not native key repeat;
+Shift+Arrow holds and expanded Details are not covered.
+
 ## Selected Plan and execution UI observations
 
 Run an optional case through `python -m tools performance --list`, then
@@ -1272,6 +1289,7 @@ remedy instructions; original raw measurements retain their endpoints.
 | BC2–5 / SW | Remaining capture/row-field/DOM/scroll stages were investigated without treating different Plan/Inventory endpoints as equivalent. | Correctness and per-stage summaries survive in [EV-0008](../evidence/EV-0008/README.md) and [EV-0036](../evidence/EV-0036/README.md); raw intervals were not retained. Partial controls do not authorize speculative payload or renderer redesign. |
 | Continuous-scroll adoption / SN2 | Bounded compatible response adoption and directional prefetch retain one outstanding read, current owner and exact keyboard target. | [EV-0036](../evidence/EV-0036/README.md), [EV-0035](../evidence/EV-0035/README.md) (per-workload statistics, not frame vectors); no artificial-delay performance evidence. |
 | GUI-C5 coalescing/keyboard | Installed six-child before/after method retains fixture/actions, full coverage, asset restoration and request accounting. | Method summary and reviews in [EV-0019](../evidence/EV-0019/README.md); baseline/variants remain diagnostic, not a new SLO. |
+| GUI-C5 against v0.1.0 / Down-hold | Table loading is unchanged in mechanism since v0.1.0. Held-arrow paint starvation (present since v0.1.0) and Inventory's lost presses end at `9bb5028c`, which adds one Details read per step. | [EV-0050](../evidence/EV-0050/README.md) (statistics and event change points, not frame vectors); synthetic keys only. See the dated summary below. |
 
 PO3/PO5's two 8,000-file mixes used one excluded warmup, three fresh-process
 light samples and one separately counted sample per mix; 90% and 10% NOOP
@@ -1294,6 +1312,33 @@ presentation is not measured. Different sampled frame populations, nested
 durations and independent process clocks cannot be summed or subtracted into a
 new latency. Intermediate starved/canceled/failed responses remain failures;
 later success does not establish their earlier suspected cause.
+
+### Table loading and Down-hold — 2026-12-02
+
+GUI-C5 at `86d925d3` against v0.1.0 (`b0a3fe13`), each build with its own
+tree's collector, keeps the same request counts, discards and single
+outstanding read. Plan paint opportunity is 4–7 ms later on warm gestures
+(covered return unchanged) and about 10 ms later initially, alongside a larger
+DOM span whose hook moved with the shared data table. Inventory stays within
+the ±2–4 ms per-child spread.
+
+The Down-hold method above compares `b7f288ad` with `9bb5028c`. Values are
+medians over six holds, with p95 in parentheses:
+
+| Hold | Paint interval ms | Rows per paint | Keydown → painted ms | Lost presses per hold | Details reads per hold |
+| --- | --- | --- | --- | --- | --- |
+| Plan 33 ms | 99.2 (169.3) → 33.9 (39.6) | 3, up to 5 → 1 | 80.8 (153.1) → 51.2 (62.8) | 0 → 0 | 16–20 → 59–60 |
+| Inventory 50 ms | 100.0 (108.4) → 50.0 (57.7) | 1–3 → 1 | 397.8 (1,287.7; 104 never reached) → 33.6 (40.0) | 4–29 → 0 | 30–32 → 60 |
+
+Before the fix, a newer press retired completed window reads, so only 37–51% of
+reads painted, and each painted read rebuilt the window (about 23 ms of DOM
+work). v0.1.0 shows the same starvation. After the fix every read paints, a
+highlight step repaints in place (0.7–0.9 ms of DOM work) and Inventory no
+longer drops presses as highlight conflicts. After the fix, Plan at 50 ms and
+Inventory at 33 ms also follow their cadence (median intervals 50.0 and 38.1 ms).
+The fix issues one Details read per painted step even with Details hidden. Their
+browser round trips (median 6.4 ms Plan, 1.5 ms Inventory) include queueing and
+do not isolate host CPU, which was not measured.
 
 ### Plan string-sharing diagnostics — 2026-11-09
 

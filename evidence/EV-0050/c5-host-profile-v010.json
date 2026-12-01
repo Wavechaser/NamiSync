@@ -1,0 +1,28 @@
+{
+  "build": "v0.1.0",
+  "commit": "b0a3fe133745b2212b8c7d1254c317879e980f90",
+  "install_source": "pip install --no-deps --no-build-isolation --no-index --target site-v010 wt-v010 (git worktree, detached)",
+  "installed_root": "F:\\GitHubRepositories\\NamiSync\\build\\m2-loading-20261201\\site-v010",
+  "installed_distribution": "namisync 0.1.0 (version string identical for both builds)",
+  "interpreter": "F:\\GitHubRepositories\\NamiSync\\.venv\\Scripts\\python.exe",
+  "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026) MSC v.1951 64 bit",
+  "dependencies": {
+    "pywebview": "6.2.1",
+    "pythonnet": "3.2.1",
+    "clr_loader": "0.3.1",
+    "bottle": "0.13.5",
+    "proxy_tools": "0.1.0"
+  },
+  "webview2_runtime": "158.0.4370.45 (EdgeUpdate client pv)",
+  "os": "Windows 11 Pro 10.0.26300",
+  "cpu": "13th Gen Intel Core i7-13700K",
+  "memory_gb": 63.7,
+  "gpu": "NVIDIA GeForce RTX 3090 (3840x2160 @59Hz reported)",
+  "displays": "DISPLAY2 primary 2194x1234 logical, DISPLAY1 1234x2194 logical (portrait), plus a Virtual Desktop Monitor adapter",
+  "unobserved": [
+    "power plan",
+    "unrelated workload",
+    "actual compositor presentation"
+  ],
+  "study": "build/m2-loading-20261201"
+}

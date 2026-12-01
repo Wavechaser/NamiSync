@@ -1,0 +1,84 @@
+## plan-33ms-before marker=highlight holds=6
+  settled 6/6; final rows [20092, 20092, 20092, 20092, 20092, 20092]; presses lost per hold [0, 0, 0, 0, 0, 0]
+  paint interval ms: all median 99.2, p95 169.3, max 172.8 (n=101)
+    mid-list median 99.1, p95 168.2, max 168.6 (n=21); scrolling median 99.2, p95 169.5, max 172.8 (n=80)
+  rows per paint: median 3.0, p95 5.0, max 5.0 (n=107); histogram {1: 7, 2: 6, 3: 60, 4: 9, 5: 25}
+  paints per press 0.30 (107/360); window reads adopted 107/290
+  keydown->painted ms: median 80.8, p95 153.1, max 156.9 (n=360); unreached 0
+  last key -> final row painted ms: median 59.7, p95 74.3, max 74.3 (n=6)
+  highlight mutations per hold [50, 58, 58, 48, 55, 58]; conflicts per hold [0, 0, 0, 0, 0, 0]
+  DOM ms per adopted window median 22.9, p95 27.1, max 30.4 (n=107)
+  Details reads per hold [20, 18, 17, 19, 17, 16]
+  round trip ms get_plan_detail: median 15.4, p95 17.3, max 23.3 (n=107)
+  round trip ms get_plan_window: median 23.0, p95 24.7, max 27.5 (n=290)
+  round trip ms mutate_plan_highlight: median 1.9, p95 6.5, max 18.3 (n=327)
+## plan-33ms-after marker=highlight holds=6
+  settled 6/6; final rows [20092, 20092, 20092, 20092, 20092, 20092]; presses lost per hold [0, 0, 0, 0, 0, 0]
+  paint interval ms: all median 33.9, p95 39.6, max 44.2 (n=351)
+    mid-list median 33.8, p95 40.7, max 44.2 (n=72); scrolling median 34.0, p95 38.7, max 41.5 (n=279)
+  rows per paint: median 1.0, p95 1.0, max 2.0 (n=357); histogram {1: 354, 2: 3}
+  paints per press 0.99 (357/360); window reads adopted 357/357
+  keydown->painted ms: median 51.2, p95 62.8, max 76.2 (n=360); unreached 0
+  last key -> final row painted ms: median 63.3, p95 76.2, max 76.2 (n=6)
+  highlight mutations per hold [59, 59, 60, 59, 60, 60]; conflicts per hold [0, 0, 0, 0, 0, 0]
+  DOM ms per adopted window median 0.7, p95 0.8, max 1.1 (n=357)
+  Details reads per hold [59, 59, 60, 59, 60, 60]
+  round trip ms get_plan_detail: median 6.4, p95 7.7, max 9.0 (n=357)
+  round trip ms get_plan_window: median 23.2, p95 24.6, max 33.5 (n=357)
+  round trip ms mutate_plan_highlight: median 7.7, p95 9.0, max 10.3 (n=357)
+## inventory-50ms-before marker=highlight holds=6
+  settled 0/6; final rows [20063, 20064, 20063, 20086, 20084, 20088]; presses lost per hold [29, 28, 29, 6, 8, 4]
+  paint interval ms: all median 100.0, p95 108.4, max 159.9 (n=178)
+    mid-list median 99.5, p95 129.5, max 159.9 (n=57); scrolling median 100.4, p95 108.1, max 137.0 (n=121)
+  rows per paint: median 1.0, p95 2.0, max 3.0 (n=184); histogram {1: 116, 2: 64, 3: 4}
+  paints per press 0.51 (184/360); window reads adopted 184/360
+  keydown->painted ms: median 397.8, p95 1287.7, max 1490.8 (n=256); unreached 104
+  last key -> final row painted ms: median 64.6, p95 79.6, max 79.6 (n=6)
+  highlight mutations per hold [60, 60, 60, 60, 60, 60]; conflicts per hold [29, 28, 29, 6, 8, 4]
+  DOM ms per adopted window median 23.1, p95 26.0, max 32.7 (n=184)
+  Details reads per hold [31, 32, 31, 30, 30, 30]
+  round trip ms get_inventory_detail: median 14.0, p95 15.6, max 18.8 (n=184)
+  round trip ms get_inventory_window: median 26.1, p95 28.3, max 39.7 (n=360)
+  round trip ms mutate_inventory_highlight: median 5.5, p95 7.0, max 16.7 (n=360)
+## inventory-50ms-before marker=active holds=6
+  settled 0/6; final rows [20063, 20064, 20063, 20086, 20084, 20088]; presses lost per hold [29, 28, 29, 6, 8, 4]
+  paint interval ms: all median 100.0, p95 108.6, max 144.9 (n=181)
+    mid-list median 99.6, p95 107.6, max 144.9 (n=60); scrolling median 100.1, p95 108.6, max 137.0 (n=121)
+  rows per paint: median 1.0, p95 2.0, max 3.0 (n=187); histogram {1: 122, 2: 61, 3: 4}
+  paints per press 0.52 (187/360); window reads adopted 184/360
+  keydown->painted ms: median 389.8, p95 1204.0, max 1405.5 (n=256); unreached 104
+  last key -> final row painted ms: median 32.7, p95 79.6, max 79.6 (n=6)
+  highlight mutations per hold [60, 60, 60, 60, 60, 60]; conflicts per hold [29, 28, 29, 6, 8, 4]
+  DOM ms per adopted window median 23.1, p95 26.0, max 32.7 (n=184)
+  Details reads per hold [31, 32, 31, 30, 30, 30]
+  round trip ms get_inventory_detail: median 14.0, p95 15.6, max 18.8 (n=184)
+  round trip ms get_inventory_window: median 26.1, p95 28.3, max 39.7 (n=360)
+  round trip ms mutate_inventory_highlight: median 5.5, p95 7.0, max 16.7 (n=360)
+## inventory-50ms-after marker=highlight holds=6
+  settled 6/6; final rows [20092, 20092, 20092, 20092, 20092, 20092]; presses lost per hold [0, 0, 0, 0, 0, 0]
+  paint interval ms: all median 50.0, p95 57.7, max 59.4 (n=354)
+    mid-list median 49.7, p95 55.5, max 56.8 (n=66); scrolling median 50.0, p95 58.0, max 59.4 (n=288)
+  rows per paint: median 1.0, p95 1.0, max 1.0 (n=360); histogram {1: 360}
+  paints per press 1.00 (360/360); window reads adopted 360/360
+  keydown->painted ms: median 33.6, p95 40.0, max 71.9 (n=360); unreached 0
+  last key -> final row painted ms: median 33.4, p95 34.0, max 34.0 (n=6)
+  highlight mutations per hold [60, 60, 60, 60, 60, 60]; conflicts per hold [0, 0, 0, 0, 0, 0]
+  DOM ms per adopted window median 0.9, p95 1.2, max 26.5 (n=360)
+  Details reads per hold [60, 60, 60, 60, 60, 60]
+  round trip ms get_inventory_detail: median 1.5, p95 7.2, max 15.7 (n=360)
+  round trip ms get_inventory_window: median 26.1, p95 29.3, max 39.0 (n=360)
+  round trip ms mutate_inventory_highlight: median 1.5, p95 4.2, max 8.6 (n=360)
+## inventory-50ms-after marker=active holds=6
+  settled 6/6; final rows [20092, 20092, 20092, 20092, 20092, 20092]; presses lost per hold [0, 0, 0, 0, 0, 0]
+  paint interval ms: all median 50.0, p95 58.5, max 78.6 (n=354)
+    mid-list median 50.0, p95 74.1, max 78.6 (n=66); scrolling median 50.0, p95 58.0, max 59.4 (n=288)
+  rows per paint: median 1.0, p95 1.0, max 1.0 (n=360); histogram {1: 360}
+  paints per press 1.00 (360/360); window reads adopted 360/360
+  keydown->painted ms: median 33.6, p95 36.0, max 62.5 (n=360); unreached 0
+  last key -> final row painted ms: median 33.4, p95 34.0, max 34.0 (n=6)
+  highlight mutations per hold [60, 60, 60, 60, 60, 60]; conflicts per hold [0, 0, 0, 0, 0, 0]
+  DOM ms per adopted window median 0.9, p95 1.2, max 26.5 (n=360)
+  Details reads per hold [60, 60, 60, 60, 60, 60]
+  round trip ms get_inventory_detail: median 1.5, p95 7.2, max 15.7 (n=360)
+  round trip ms get_inventory_window: median 26.1, p95 29.3, max 39.0 (n=360)
+  round trip ms mutate_inventory_highlight: median 1.5, p95 4.2, max 8.6 (n=360)

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 50,
+  "next_id": 51,
   "records": [
     {
       "id": "EV-0001",
@@ -1431,6 +1431,124 @@
           "path": "failure.md",
           "bytes": 7294,
           "sha256": "c62821f9a8396bfd59c8f26bf6787af57a9ae67d0ff732ece9840be36b1b525f"
+        }
+      ]
+    },
+    {
+      "id": "EV-0050",
+      "title": "Table loading against v0.1.0 and Down-hold before/after 9bb5028c",
+      "date": "2026-12-02",
+      "origin": "build/m2-loading-20261201: GUI-C5 b0a3fe13 vs 86d925d3; scratch Down-hold probe b7f288ad vs 9bb5028c",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 12166,
+          "sha256": "f16f1f40f16fc7a72fb7be3b178299af536651304c4154f99e0eba07fa535fed"
+        },
+        {
+          "path": "analyze_hold.py",
+          "bytes": 7510,
+          "sha256": "02a40c5b7376dd2de512d87990c93025cd7706d456ab66358f1cae7802d5364c"
+        },
+        {
+          "path": "c5-comparison.txt",
+          "bytes": 7225,
+          "sha256": "bb8bd2a39b65e0f5f4b96f230a0c8194a48e4d0002356b9ddcf6cb2044657af7"
+        },
+        {
+          "path": "c5-host-profile-head.json",
+          "bytes": 1242,
+          "sha256": "90bbaf5bc6890d5b23b4da5f902514ae050df9142628462f44daa8da97ff4aa3"
+        },
+        {
+          "path": "c5-host-profile-v010.json",
+          "bytes": 1233,
+          "sha256": "6f50ee72ea93e702344e26d54ef757c67f62430ebd1079505b2e52f580ac89d3"
+        },
+        {
+          "path": "c5-summary.json",
+          "bytes": 69804,
+          "sha256": "a5ca926898c0fd5bd5be631bdc2f0bdc6a319373e0048b28b12bbd44dc8eda99"
+        },
+        {
+          "path": "compare_hold.py",
+          "bytes": 6448,
+          "sha256": "3144096ed7bb52c2833188f537e043f1253ea8499daaefd89c50baaa112216b9"
+        },
+        {
+          "path": "headlines-recomputed.txt",
+          "bytes": 6538,
+          "sha256": "b275a360bca3f9f53570657010c8f5163dd44975f0a84b9db2e583e0b718ff51"
+        },
+        {
+          "path": "hold-analysis-before-after.txt",
+          "bytes": 10687,
+          "sha256": "c9fbb3ef6aac2252feef7a98f9922324617f1e199ca19153f1a24daf855dd134"
+        },
+        {
+          "path": "hold-analysis-v010-head.txt",
+          "bytes": 15069,
+          "sha256": "c0929020e3c9777dff1b603ff3a62b441d3a2b1d5ad355a8a97953047ae7a774"
+        },
+        {
+          "path": "hold-events-inventory-50ms-after.json",
+          "bytes": 91729,
+          "sha256": "4f2589443faaa6ff16bfb534821325ac09be5c6ef2dab10c3331b6749a97df00"
+        },
+        {
+          "path": "hold-events-inventory-50ms-before.json",
+          "bytes": 78067,
+          "sha256": "dda5f779af631a79772d4b4148a37d15a3cb83658ec5b6078f001bb39e68ed67"
+        },
+        {
+          "path": "hold-events-plan-33ms-after.json",
+          "bytes": 83292,
+          "sha256": "06e0109a92c2b6feec4abe40f00838e5fd8b7eb90ed47391e3595c42865f65be"
+        },
+        {
+          "path": "hold-events-plan-33ms-before.json",
+          "bytes": 55675,
+          "sha256": "a4559f10f8e17a9d101cebf73e781572182fb43cf0fd37c5e31934f887335eca"
+        },
+        {
+          "path": "hold-mainthread-before-after.txt",
+          "bytes": 1077,
+          "sha256": "8e3a8f713720b8fa22103c21596ee8268f6fd7ecb892c4f248559ac706552c89"
+        },
+        {
+          "path": "hold-receipts.json",
+          "bytes": 10841,
+          "sha256": "7370ef94fd529f4561bc425de8f6e2fea26a80407e5f063695f3a81fd80c7ef3"
+        },
+        {
+          "path": "hold_driver.mjs",
+          "bytes": 11091,
+          "sha256": "86242dba02fdc4634ee8e08eddb7adacebdaaf18c5aad8f36045c2ea023d24d9"
+        },
+        {
+          "path": "hold_probe.py",
+          "bytes": 2350,
+          "sha256": "1c2d54e86eaa30e81bf4309fad68f68aadc94f62c31d9150b1581365e91b2c92"
+        },
+        {
+          "path": "mainthread.py",
+          "bytes": 976,
+          "sha256": "d8c06d40857de0092ae9bb646e7e5e70531215fd259bc5dd01c76081276bb589"
+        },
+        {
+          "path": "promote.py",
+          "bytes": 6256,
+          "sha256": "9b051a3e4c34e58be2e36a09b06d2cd2aa38bf37e97cd00a45beb45a3ca4e7dd"
+        },
+        {
+          "path": "recompute_headlines.py",
+          "bytes": 5210,
+          "sha256": "4cb9276cec9d8643e4098b3854e0ea337e1e90ae4ddb94ef303fa4c75a82e41d"
+        },
+        {
+          "path": "summarize_c5.py",
+          "bytes": 2840,
+          "sha256": "f46f55aca51b12956a7817306263630cd1e4628d923132fc5503d4ec9f0cb8db"
         }
       ]
     }

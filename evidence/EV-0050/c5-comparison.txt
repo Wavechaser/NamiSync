@@ -1,0 +1,52 @@
+
+## plan-base  (ms: median (min-max); counts: median (min-max) per gesture)
+
+### initial
+- v010: n=3 req=3 covered=82.3 (81.1-85.5); paint_opportunity=96.1 (93.4-98.1); settlement=106.5 (104.2-109.3); uncovered=0.0 (0.0-0.0); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=24.4 (23.6-24.6); dom=23.4 (22.6-23.6); child_paint_medians=98.1/93.4/96.1
+- head: n=3 req=3 covered=91.1 (89.7-93.5); paint_opportunity=106.5 (103.9-109.3); settlement=114.5 (111.2-117.5); uncovered=0.0 (0.0-0.0); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=23.6 (23.1-24.9); dom=33.1 (32.6-33.1); child_paint_medians=103.9/109.3/106.5
+
+### sequential
+- v010: n=9 req=9 covered=52.3 (49.0-58.5); paint_opportunity=64.5 (61.4-70.3); settlement=68.9 (64.1-71.4); uncovered=45.5 (43.0-48.1); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=22.5 (21.3-22.9); dom=21.2 (19.6-24.0); child_paint_medians=64.1/64.5/65.4
+- head: n=9 req=9 covered=57.0 (54.7-204.7); paint_opportunity=71.2 (68.3-220.4); settlement=76.4 (69.0-222.6); uncovered=48.2 (46.9-51.8); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=22.3 (21.9-24.1); dom=24.3 (22.9-26.4); child_paint_medians=68.7/73.3/71.2
+
+### jump
+- v010: n=9 req=9 covered=48.9 (44.1-52.0); paint_opportunity=61.8 (56.4-64.2); settlement=64.5 (60.2-72.0); uncovered=45.3 (42.1-46.7); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=22.4 (21.5-24.2); dom=20.9 (18.7-22.6); child_paint_medians=61.8/63.1/61.3
+- head: n=9 req=9 covered=54.8 (50.8-58.9); paint_opportunity=68.8 (63.8-74.3); settlement=71.0 (67.3-81.2); uncovered=50.3 (44.9-52.7); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=23.1 (21.7-24.0); dom=25.2 (21.4-27.5); child_paint_medians=70.0/69.2/66.6
+
+### covered-return
+- v010: n=9 req=9 covered=16.5 (13.1-16.6); paint_opportunity=24.8 (21.4-25.0); settlement=41.6 (38.1-41.8); uncovered=8.3 (8.2-8.4); requests=1 (1-1); discarded=1 (1-1); max_outstanding=1 (1-1); round_trip=21.9 (21.4-23.2); dom=-; child_paint_medians=24.7/24.9/24.9
+- head: n=9 req=9 covered=16.4 (10.1-16.8); paint_opportunity=24.7 (18.4-24.9); settlement=41.7 (35.2-43.4); uncovered=8.2 (8.1-8.4); requests=1 (1-1); discarded=1 (1-1); max_outstanding=1 (1-1); round_trip=22.5 (21.7-24.2); dom=-; child_paint_medians=24.7/24.8/24.3
+
+### burst
+- v010: n=9 req=36 covered=123.4 (120.1-126.2); paint_opportunity=136.4 (131.9-138.5); settlement=140.2 (136.6-141.8); uncovered=117.3 (115.6-118.7); requests=4 (4-4); discarded=3 (3-3); max_outstanding=1 (1-1); round_trip=21.6 (20.6-25.2); dom=19.7 (18.2-20.7); child_paint_medians=138.1/135.9/136.4
+- head: n=9 req=36 covered=129.4 (126.2-134.8); paint_opportunity=142.7 (140.0-148.6); settlement=149.6 (144.4-150.4); uncovered=122.7 (120.9-126.3); requests=4 (4-4); discarded=3 (3-3); max_outstanding=1 (1-1); round_trip=21.9 (21.1-24.7); dom=24.7 (22.1-25.6); child_paint_medians=141.7/141.7/143.3
+
+### keyboard
+- v010: n=9 req=9 covered=50.3 (48.2-55.8); paint_opportunity=63.0 (60.5-70.5); settlement=68.8 (66.8-74.4); uncovered=0.0 (0.0-0.0); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=22.3 (21.7-24.0); dom=19.9 (19.1-23.8); child_paint_medians=63.0/65.0/63.0
+- head: n=9 req=9 covered=51.9 (50.2-59.4); paint_opportunity=67.1 (65.4-75.3); settlement=73.7 (70.1-81.4); uncovered=0.0 (0.0-0.0); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=22.7 (22.0-26.8); dom=22.6 (21.5-25.2); child_paint_medians=65.9/67.1/71.4
+
+## inventory-base  (ms: median (min-max); counts: median (min-max) per gesture)
+
+### initial
+- v010: n=3 req=3 covered=84.8 (84.8-86.3); paint_opportunity=98.5 (98.4-100.3); settlement=105.6 (105.6-108.7); uncovered=0.0 (0.0-0.0); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=26.1 (25.7-26.7); dom=29.0 (28.8-29.4); child_paint_medians=98.4/100.3/98.5
+- head: n=3 req=3 covered=88.4 (87.9-92.1); paint_opportunity=102.2 (101.7-106.2); settlement=110.7 (109.6-110.8); uncovered=0.0 (0.0-90.5); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=26.4 (25.6-28.5); dom=30.9 (30.5-31.7); child_paint_medians=102.2/101.7/106.2
+
+### sequential
+- v010: n=9 req=9 covered=57.5 (54.6-62.9); paint_opportunity=70.4 (68.4-78.0); settlement=76.1 (73.2-81.8); uncovered=49.6 (48.6-56.2); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=24.7 (24.4-25.2); dom=23.8 (22.9-30.5); child_paint_medians=70.4/74.0/70.0
+- head: n=9 req=9 covered=58.6 (55.8-70.4); paint_opportunity=71.5 (68.4-84.2); settlement=76.0 (72.0-85.8); uncovered=51.8 (47.5-58.7); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=25.1 (24.3-28.4); dom=24.5 (22.1-29.2); child_paint_medians=72.3/71.6/69.1
+
+### jump
+- v010: n=9 req=9 covered=55.5 (53.0-58.8); paint_opportunity=68.4 (66.0-72.7); settlement=72.9 (69.9-76.4); uncovered=49.6 (47.2-51.9); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=24.9 (24.2-25.6); dom=23.6 (22.4-26.0); child_paint_medians=69.4/68.4/66.8
+- head: n=9 req=9 covered=55.0 (52.5-58.6); paint_opportunity=67.9 (65.4-72.8); settlement=72.3 (69.9-81.7); uncovered=49.1 (47.6-53.9); requests=1 (1-1); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=25.1 (24.5-26.0); dom=23.0 (21.7-27.3); child_paint_medians=67.6/68.6/67.9
+
+### covered-return
+- v010: n=9 req=9 covered=15.9 (14.4-16.5); paint_opportunity=24.1 (22.7-24.8); settlement=41.5 (39.4-43.9); uncovered=8.1 (8.0-8.2); requests=1 (1-1); discarded=1 (1-1); max_outstanding=1 (1-1); round_trip=24.6 (24.4-25.8); dom=-; child_paint_medians=24.0/24.1/24.7
+- head: n=9 req=9 covered=16.6 (16.4-20.7); paint_opportunity=24.9 (24.2-26.9); settlement=41.7 (40.0-51.5); uncovered=8.1 (8.0-12.1); requests=1 (1-1); discarded=1 (1-1); max_outstanding=1 (1-1); round_trip=24.7 (24.4-26.1); dom=-; child_paint_medians=24.9/25.0/24.9
+
+### burst
+- v010: n=9 req=30 covered=113.9 (105.2-139.4); paint_opportunity=126.7 (117.8-153.5); settlement=133.2 (118.3-158.4); uncovered=106.3 (100.6-130.9); requests=3 (3-4); discarded=2 (2-3); max_outstanding=1 (1-1); round_trip=24.9 (23.6-27.5); dom=21.7 (21.0-23.7); child_paint_medians=125.8/129.0/142.3
+- head: n=9 req=30 covered=113.8 (106.7-139.5); paint_opportunity=126.7 (119.5-152.2); settlement=132.7 (125.3-157.5); uncovered=105.7 (104.9-131.9); requests=3 (3-4); discarded=2 (2-3); max_outstanding=1 (1-1); round_trip=24.9 (23.9-27.6); dom=22.5 (21.9-24.2); child_paint_medians=147.4/125.5/126.4
+
+### keyboard
+- v010: n=9 req=18 covered=47.8 (45.5-70.1); paint_opportunity=61.4 (57.7-108.1); settlement=122.0 (112.5-127.1); uncovered=0.0 (0.0-0.0); requests=2 (2-2); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=24.9 (24.0-36.1); dom=20.9 (20.1-22.7); child_paint_medians=58.5/62.5/61.4
+- head: n=9 req=18 covered=48.3 (46.9-50.4); paint_opportunity=61.2 (59.0-63.5); settlement=130.5 (124.4-134.8); uncovered=0.0 (0.0-0.0); requests=2 (2-2); discarded=0 (0-0); max_outstanding=1 (1-1); round_trip=25.1 (24.2-26.2); dom=23.8 (21.8-28.3); child_paint_medians=60.2/62.3/61.1

@@ -1,0 +1,176 @@
+
+## hold-head inventory-base cadence=33ms holds=3
+  settled: False, False, False; final/expected: 20091/20092, 20091/20092, 20091/20092; handled: 60, 60, 60; key target: {'tree': 60}, {'tree': 60}, {'tree': 60}
+  actual input cadence ms: 25.6 (5.3-76.2) n=177; presses end ms: 1947.4 (1946.8-1949.1) n=3; first scroll ms: 548.7 (489.0-552.0) n=3
+  [mid] presses=36 visible_moves=12 (moves/press=0.33)
+    jump rows: 2.5 (1.0-3.0) n=12; jump histogram: {1: 3, 2: 3, 3: 6}
+    interval between visible moves ms: 98.3 (70.3-129.3) n=9
+    keydown->visible latency ms: 91.9 (55.4-287.5) n=36; unreached=0
+    commands (all holds): {'mutate_inventory_highlight': 44, 'get_inventory_window': 36, 'get_inventory_detail': 15}; per press: mutate_inventory_highlight=1.22, get_inventory_window=1.00, get_inventory_detail=0.42
+    round trip get_inventory_detail ms: 13.2 (12.0-15.0) n=15
+    round trip get_inventory_window ms: 25.3 (24.4-31.0) n=36
+    round trip mutate_inventory_highlight ms: 2.0 (1.1-14.4) n=44
+  [scroll] presses=144 visible_moves=44 (moves/press=0.31)
+    jump rows: 3.0 (3.0-7.0) n=44; jump histogram: {3: 37, 4: 1, 5: 2, 6: 3, 7: 1}
+    interval between visible moves ms: 99.0 (92.6-205.1) n=41
+    keydown->visible latency ms: 91.1 (73.7-257.6) n=141; unreached=3
+    commands (all holds): {'mutate_inventory_highlight': 111, 'get_inventory_window': 97, 'get_inventory_detail': 41}; per press: mutate_inventory_highlight=0.77, get_inventory_window=0.67, get_inventory_detail=0.28
+    round trip get_inventory_detail ms: 13.9 (12.8-17.2) n=41
+    round trip get_inventory_window ms: 25.4 (24.2-28.4) n=97
+    round trip mutate_inventory_highlight ms: 1.6 (1.1-15.8) n=111
+  window reads adopted/total: 56/133; dom ms per adopted window: 22.9 (21.6-28.5) n=56
+  long tasks (>50ms) per hold: [0, 0, 0]; durations: -
+
+## hold-head inventory-base cadence=50ms holds=3
+  settled: False, False, False; final/expected: 20064/20092, 20078/20092, 20064/20092; handled: 60, 60, 60; key target: {'tree': 60}, {'tree': 60}, {'tree': 60}
+  actual input cadence ms: 67.3 (7.6-92.3) n=177; presses end ms: 2950.5 (2949.9-2971.3) n=3; first scroll ms: 1087.5 (1084.8-1121.5) n=3
+  [mid] presses=36 visible_moves=36 (moves/press=1.00)
+    jump rows: 1.0 (1.0-1.0) n=36; jump histogram: {1: 36}
+    interval between visible moves ms: 97.2 (68.6-101.2) n=33
+    keydown->visible latency ms: 271.2 (56.0-558.3) n=36; unreached=0
+    commands (all holds): {'mutate_inventory_highlight': 67, 'get_inventory_window': 64, 'get_inventory_detail': 36}; per press: mutate_inventory_highlight=1.86, get_inventory_window=1.78, get_inventory_detail=1.00
+    round trip get_inventory_detail ms: 12.9 (12.4-15.7) n=36
+    round trip get_inventory_window ms: 25.5 (23.8-27.7) n=64
+    round trip mutate_inventory_highlight ms: 5.7 (1.2-13.7) n=67
+  [scroll] presses=144 visible_moves=61 (moves/press=0.42)
+    jump rows: 1.0 (1.0-2.0) n=61; jump histogram: {1: 48, 2: 13}
+    interval between visible moves ms: 97.6 (66.9-134.8) n=58
+    keydown->visible latency ms: 788.6 (541.8-1450.5) n=74; unreached=70
+    commands (all holds): {'get_inventory_window': 116, 'mutate_inventory_highlight': 113, 'get_inventory_detail': 61}; per press: get_inventory_window=0.81, mutate_inventory_highlight=0.78, get_inventory_detail=0.42
+    round trip get_inventory_detail ms: 13.4 (12.6-14.6) n=61
+    round trip get_inventory_window ms: 25.5 (24.3-30.8) n=116
+    round trip mutate_inventory_highlight ms: 5.1 (1.2-14.9) n=113
+  window reads adopted/total: 97/180; dom ms per adopted window: 22.8 (21.5-28.3) n=97
+  long tasks (>50ms) per hold: [0, 0, 0]; durations: -
+
+## hold-head plan-base cadence=33ms holds=6
+  settled: True, True, True, True, True, True; final/expected: 20092/20092, 20092/20092, 20092/20092, 20092/20092, 20092/20092, 20092/20092; handled: 60, 60, 60, 60, 60, 60; key target: {'tree': 60}, {'tree': 60}, {'tree': 60}, {'tree': 60}, {'tree': 60}, {'tree': 60}
+  actual input cadence ms: 26.7 (4.9-81.7) n=354; presses end ms: 1947.9 (1946.6-1987.1) n=6; first scroll ms: 522.1 (481.2-618.2) n=6
+  [mid] presses=78 visible_moves=28 (moves/press=0.36)
+    jump rows: 2.0 (1.0-5.0) n=28; jump histogram: {1: 6, 2: 9, 3: 8, 4: 4, 5: 1}
+    interval between visible moves ms: 92.6 (65.4-160.9) n=22
+    keydown->visible latency ms: 74.3 (48.1-148.4) n=78; unreached=0
+    commands (all holds): {'mutate_plan_highlight': 87, 'get_plan_window': 71, 'get_plan_detail': 34}; per press: mutate_plan_highlight=1.12, get_plan_window=0.91, get_plan_detail=0.44
+    round trip get_plan_detail ms: 14.0 (13.1-18.6) n=34
+    round trip get_plan_window ms: 22.4 (21.5-30.1) n=71
+    round trip mutate_plan_highlight ms: 2.1 (1.2-18.8) n=87
+  [scroll] presses=282 visible_moves=84 (moves/press=0.30)
+    jump rows: 3.0 (1.0-6.0) n=84; jump histogram: {1: 1, 2: 1, 3: 51, 4: 21, 5: 9, 6: 1}
+    interval between visible moves ms: 100.2 (79.1-195.5) n=78
+    keydown->visible latency ms: 81.1 (48.2-179.1) n=282; unreached=0
+    commands (all holds): {'mutate_plan_highlight': 235, 'get_plan_window': 216, 'get_plan_detail': 78}; per press: mutate_plan_highlight=0.83, get_plan_window=0.77, get_plan_detail=0.28
+    round trip get_plan_detail ms: 15.3 (13.9-23.2) n=78
+    round trip get_plan_window ms: 22.5 (21.1-31.6) n=216
+    round trip mutate_plan_highlight ms: 1.8 (1.1-97.4) n=235
+  window reads adopted/total: 112/287; dom ms per adopted window: 22.4 (21.3-32.9) n=112
+  long tasks (>50ms) per hold: [0, 0, 0, 0, 0, 0]; durations: -
+
+## hold-head plan-base cadence=50ms holds=6
+  settled: True, True, True, True, True, True; final/expected: 20092/20092, 20092/20092, 20092/20092, 20092/20092, 20092/20092, 20092/20092; handled: 60, 60, 60, 60, 60, 60; key target: {'tree': 60}, {'tree': 60}, {'tree': 60}, {'tree': 60}, {'tree': 60}, {'tree': 60}
+  actual input cadence ms: 66.0 (7.1-91.0) n=354; presses end ms: 2975.5 (2950.1-2988.0) n=6; first scroll ms: 713.1 (705.0-754.8) n=6
+  [mid] presses=78 visible_moves=49 (moves/press=0.63)
+    jump rows: 1.0 (1.0-2.0) n=49; jump histogram: {1: 25, 2: 24}
+    interval between visible moves ms: 88.5 (64.3-101.8) n=43
+    keydown->visible latency ms: 61.2 (47.9-92.0) n=78; unreached=0
+    commands (all holds): {'mutate_plan_highlight': 85, 'get_plan_window': 85, 'get_plan_detail': 55}; per press: mutate_plan_highlight=1.09, get_plan_window=1.09, get_plan_detail=0.71
+    round trip get_plan_detail ms: 13.6 (12.7-16.4) n=55
+    round trip get_plan_window ms: 22.8 (21.4-28.5) n=85
+    round trip mutate_plan_highlight ms: 5.0 (1.2-8.8) n=85
+  [scroll] presses=282 visible_moves=167 (moves/press=0.59)
+    jump rows: 2.0 (1.0-3.0) n=167; jump histogram: {1: 48, 2: 118, 3: 1}
+    interval between visible moves ms: 91.6 (65.3-127.9) n=161
+    keydown->visible latency ms: 66.0 (49.9-116.0) n=282; unreached=0
+    commands (all holds): {'mutate_plan_highlight': 275, 'get_plan_window': 275, 'get_plan_detail': 161}; per press: mutate_plan_highlight=0.98, get_plan_window=0.98, get_plan_detail=0.57
+    round trip get_plan_detail ms: 15.1 (13.3-18.1) n=161
+    round trip get_plan_window ms: 22.8 (21.3-30.1) n=275
+    round trip mutate_plan_highlight ms: 5.5 (1.2-16.7) n=275
+  window reads adopted/total: 216/360; dom ms per adopted window: 22.1 (21.2-29.8) n=216
+  long tasks (>50ms) per hold: [0, 0, 0, 0, 0, 0]; durations: -
+
+## hold-v010 inventory-base cadence=33ms holds=3
+  settled: False, False, False; final/expected: 20091/20092, 20091/20092, 20091/20092; handled: 60, 60, 60; key target: {'tree': 60}, {'tree': 60}, {'tree': 60}
+  actual input cadence ms: 32.1 (4.4-90.1) n=177; presses end ms: 1947.7 (1947.1-1987.9) n=3; first scroll ms: 590.7 (514.5-622.4) n=3
+  [mid] presses=36 visible_moves=9 (moves/press=0.25)
+    jump rows: 3.0 (1.0-9.0) n=9; jump histogram: {1: 2, 2: 2, 3: 3, 8: 1, 9: 1}
+    interval between visible moves ms: 96.7 (70.8-338.0) n=6
+    keydown->visible latency ms: 150.9 (55.8-324.3) n=36; unreached=0
+    commands (all holds): {'mutate_inventory_highlight': 44, 'get_inventory_window': 37, 'get_inventory_detail': 12}; per press: mutate_inventory_highlight=1.22, get_inventory_window=1.03, get_inventory_detail=0.33
+    round trip get_inventory_detail ms: 14.4 (13.2-24.6) n=12
+    round trip get_inventory_window ms: 28.3 (24.9-46.3) n=37
+    round trip mutate_inventory_highlight ms: 2.0 (1.1-25.1) n=44
+  [scroll] presses=144 visible_moves=29 (moves/press=0.20)
+    jump rows: 3.0 (1.0-13.0) n=29; jump histogram: {1: 1, 3: 15, 4: 3, 5: 1, 6: 3, 7: 1, 9: 1, 11: 1, 12: 2, 13: 1}
+    interval between visible moves ms: 103.4 (71.6-430.3) n=26
+    keydown->visible latency ms: 155.1 (76.0-498.3) n=141; unreached=3
+    commands (all holds): {'mutate_inventory_highlight': 107, 'get_inventory_window': 100, 'get_inventory_detail': 26}; per press: mutate_inventory_highlight=0.74, get_inventory_window=0.69, get_inventory_detail=0.18
+    round trip get_inventory_detail ms: 15.7 (13.8-30.1) n=26
+    round trip get_inventory_window ms: 27.5 (24.4-52.3) n=100
+    round trip mutate_inventory_highlight ms: 1.8 (1.2-22.0) n=107
+  window reads adopted/total: 38/137; dom ms per adopted window: 22.4 (20.6-42.0) n=38
+  long tasks (>50ms) per hold: [0, 0, 0]; durations: -
+
+## hold-v010 inventory-base cadence=50ms holds=3
+  settled: False, False, False; final/expected: 20091/20092, 20089/20092, 20089/20092; handled: 60, 60, 60; key target: {'tree': 60}, {'tree': 60}, {'tree': 60}
+  actual input cadence ms: 49.7 (5.5-121.3) n=177; presses end ms: 2997.4 (2949.8-3002.9) n=3; first scroll ms: 933.5 (883.0-1046.0) n=3
+  [mid] presses=36 visible_moves=16 (moves/press=0.44)
+    jump rows: 2.0 (1.0-6.0) n=16; jump histogram: {1: 7, 2: 3, 3: 5, 6: 1}
+    interval between visible moves ms: 134.5 (89.2-335.0) n=13
+    keydown->visible latency ms: 215.8 (55.5-494.9) n=36; unreached=0
+    commands (all holds): {'mutate_inventory_highlight': 54, 'get_inventory_window': 48, 'get_inventory_detail': 19}; per press: mutate_inventory_highlight=1.50, get_inventory_window=1.33, get_inventory_detail=0.53
+    round trip get_inventory_detail ms: 16.2 (13.1-26.2) n=19
+    round trip get_inventory_window ms: 33.1 (25.5-50.7) n=48
+    round trip mutate_inventory_highlight ms: 2.8 (1.5-24.8) n=54
+  [scroll] presses=144 visible_moves=40 (moves/press=0.28)
+    jump rows: 3.5 (1.0-7.0) n=40; jump histogram: {1: 2, 2: 7, 3: 11, 4: 13, 5: 5, 6: 1, 7: 1}
+    interval between visible moves ms: 175.4 (83.4-275.3) n=37
+    keydown->visible latency ms: 262.6 (92.1-445.4) n=137; unreached=7
+    commands (all holds): {'get_inventory_window': 119, 'mutate_inventory_highlight': 119, 'get_inventory_detail': 37}; per press: get_inventory_window=0.83, mutate_inventory_highlight=0.83, get_inventory_detail=0.26
+    round trip get_inventory_detail ms: 17.4 (14.5-30.7) n=37
+    round trip get_inventory_window ms: 31.5 (24.9-54.3) n=119
+    round trip mutate_inventory_highlight ms: 2.4 (1.3-29.2) n=119
+  window reads adopted/total: 56/167; dom ms per adopted window: 29.5 (20.6-48.8) n=56
+  long tasks (>50ms) per hold: [0, 0, 0]; durations: -
+
+## hold-v010 plan-base cadence=33ms holds=6
+  settled: True, True, True, True, True, True; final/expected: 20092/20092, 20092/20092, 20092/20092, 20092/20092, 20092/20092, 20092/20092; handled: 60, 60, 60, 60, 60, 60; key target: {'row': 60}, {'row': 60}, {'row': 60}, {'row': 60}, {'row': 60}, {'row': 60}
+  actual input cadence ms: 32.3 (4.5-79.0) n=354; presses end ms: 1948.0 (1947.4-1975.6) n=6; first scroll ms: 582.7 (510.5-919.0) n=6
+  [mid] presses=78 visible_moves=20 (moves/press=0.26)
+    jump rows: 3.0 (1.0-12.0) n=20; jump histogram: {1: 6, 3: 5, 4: 6, 7: 1, 9: 1, 12: 1}
+    interval between visible moves ms: 133.5 (85.4-394.8) n=14
+    keydown->visible latency ms: 105.3 (46.3-519.5) n=78; unreached=0
+    commands (all holds): {'mutate_plan_highlight': 107, 'get_plan_window': 100, 'get_plan_detail': 26}; per press: mutate_plan_highlight=1.37, get_plan_window=1.28, get_plan_detail=0.33
+    round trip get_plan_detail ms: 12.5 (11.2-27.7) n=26
+    round trip get_plan_window ms: 23.0 (21.5-42.7) n=100
+    round trip mutate_plan_highlight ms: 2.0 (1.4-29.4) n=107
+  [scroll] presses=282 visible_moves=60 (moves/press=0.21)
+    jump rows: 4.0 (1.0-21.0) n=60; jump histogram: {1: 1, 2: 2, 3: 18, 4: 20, 5: 11, 6: 3, 7: 1, 12: 1, 16: 1, 19: 1, 21: 1}
+    interval between visible moves ms: 133.9 (65.5-684.5) n=54
+    keydown->visible latency ms: 114.1 (44.2-685.4) n=282; unreached=0
+    commands (all holds): {'mutate_plan_highlight': 231, 'get_plan_window': 221, 'get_plan_detail': 54}; per press: mutate_plan_highlight=0.82, get_plan_window=0.78, get_plan_detail=0.19
+    round trip get_plan_detail ms: 13.8 (11.5-24.8) n=54
+    round trip get_plan_window ms: 22.9 (21.1-52.1) n=221
+    round trip mutate_plan_highlight ms: 1.8 (1.1-15.4) n=231
+  window reads adopted/total: 80/321; dom ms per adopted window: 20.1 (18.8-36.9) n=80
+  long tasks (>50ms) per hold: [0, 0, 0, 0, 0, 0]; durations: -
+
+## hold-v010 plan-base cadence=50ms holds=6
+  settled: True, True, True, True, True, True; final/expected: 20092/20092, 20092/20092, 20092/20092, 20092/20092, 20092/20092, 20092/20092; handled: 60, 60, 60, 60, 60, 60; key target: {'row': 60}, {'row': 60}, {'row': 60}, {'row': 60}, {'row': 60}, {'row': 60}
+  actual input cadence ms: 61.1 (5.4-121.4) n=354; presses end ms: 2958.4 (2950.0-3007.5) n=6; first scroll ms: 719.3 (701.2-829.3) n=6
+  [mid] presses=78 visible_moves=49 (moves/press=0.63)
+    jump rows: 1.0 (1.0-2.0) n=49; jump histogram: {1: 26, 2: 23}
+    interval between visible moves ms: 81.3 (60.8-120.0) n=43
+    keydown->visible latency ms: 60.1 (46.0-188.9) n=78; unreached=0
+    commands (all holds): {'mutate_plan_highlight': 87, 'get_plan_window': 86, 'get_plan_detail': 55}; per press: mutate_plan_highlight=1.12, get_plan_window=1.10, get_plan_detail=0.71
+    round trip get_plan_detail ms: 12.2 (11.6-22.3) n=55
+    round trip get_plan_window ms: 23.1 (21.2-38.1) n=86
+    round trip mutate_plan_highlight ms: 4.5 (1.3-16.8) n=87
+  [scroll] presses=282 visible_moves=146 (moves/press=0.52)
+    jump rows: 2.0 (1.0-6.0) n=146; jump histogram: {1: 45, 2: 72, 3: 20, 4: 7, 5: 1, 6: 1}
+    interval between visible moves ms: 88.8 (60.1-293.3) n=140
+    keydown->visible latency ms: 75.1 (46.7-248.5) n=282; unreached=0
+    commands (all holds): {'mutate_plan_highlight': 270, 'get_plan_window': 269, 'get_plan_detail': 140}; per press: mutate_plan_highlight=0.96, get_plan_window=0.95, get_plan_detail=0.50
+    round trip get_plan_detail ms: 13.8 (3.8-46.2) n=140
+    round trip get_plan_window ms: 23.6 (21.3-61.5) n=269
+    round trip mutate_plan_highlight ms: 4.6 (1.3-27.4) n=270
+  window reads adopted/total: 195/355; dom ms per adopted window: 20.6 (18.8-45.5) n=195
+  long tasks (>50ms) per hold: [0, 1, 0, 0, 0, 0]; durations: 52.0 (52.0-52.0) n=1
