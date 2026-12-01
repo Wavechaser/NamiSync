@@ -46,6 +46,7 @@ from namisync.workflows.views import operation_result_view
 
 from _child_process import PROJECT_ROOT, WAIT_SECONDS, Child
 from _db_fixtures import NOW, seed_history_run, stored_ledger_instance
+from _db_fixtures import maintenance_file_bytes as _listing
 from _maintenance_children import DESKTOP, HOLD, RESTORE
 from _released_fixture import copy_released_pair
 
@@ -386,15 +387,6 @@ def _damage(main_file: Path) -> None:
     data = bytearray(main_file.read_bytes())
     data[100:612] = b"\xa5" * 512
     main_file.write_bytes(bytes(data))
-
-
-def _listing(directory: Path) -> dict[str, bytes]:
-    """Every file but the claim files, which maintenance creates and never deletes."""
-
-    return {
-        path.name: path.read_bytes() for path in directory.iterdir()
-        if path.is_file() and not path.name.endswith(".claim")
-    }
 
 
 def _backup(ledger: Path, history: Path) -> dict[str, Path]:

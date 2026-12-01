@@ -36,7 +36,11 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   dispatcher, plan-admission, post-execution, executor and web-drain modules
   split into independently runnable families, retaining case bodies and setup
   semantics. Mixed plan-admission coverage follows its component owner.
-
+- Maintenance tests share private-copy database reads and file-byte census
+  helpers where their semantics agree. Primitive, workflow and CLI guarantees
+  remain distinct; executor private seams retain their existing witnesses.
+- The test guide puts routine commands before detailed witness references and
+  documents direct department-directory collection alongside department filters.
 - M2-A12 groups collected tests under their existing primary department and
   derives ownership from the directory, removing the per-module catalog.
   Department filters and the ordinary/headed split retain their meanings.

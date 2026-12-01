@@ -13,9 +13,7 @@ import io
 import os
 from pathlib import Path
 import re
-import shutil
 import sqlite3
-from tempfile import TemporaryDirectory
 from threading import Thread
 from time import monotonic, sleep
 
@@ -45,6 +43,11 @@ from namisync.workflows.runtime import LocalWorkflowRuntime
 
 from _child_process import WAIT_SECONDS, Child, run_child
 from _db_fixtures import NOW, file_stat, operation, plan, seed_history_run, setup_recorder
+from _db_fixtures import (
+    maintenance_file_bytes as _files,
+    snapshot_ledger_instance as _instance,
+    snapshot_query as _query,
+)
 from _maintenance_children import DESKTOP as _DESKTOP, HOLD as _HOLD, RESTORE as _RESTORE
 from _released_fixture import copy_released_pair
 
@@ -84,22 +87,6 @@ def _add_run(ledger: Path) -> None:
     setup_recorder(ledger, plan((copy,)), run_token="b" * 32).recorder.close()
 
 
-def _query(main: Path, sql: str) -> list[tuple]:
-    """Read a private copy of the main and its -wal; nothing beside them changes."""
-
-    with TemporaryDirectory(dir=main.parent.parent) as scratch:
-        copy = Path(scratch) / "copy.db"
-        for suffix in ("", "-wal"):
-            if Path(f"{main}{suffix}").exists():
-                shutil.copyfile(f"{main}{suffix}", f"{copy}{suffix}")
-        with closing(sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True)) as connection:
-            return connection.execute(sql).fetchall()
-
-
-def _instance(ledger: Path) -> str:
-    return _query(ledger, "SELECT value FROM schema_metadata WHERE key = 'instance_id'")[0][0]
-
-
 def _bytes(*mains: Path) -> dict[str, bytes | None]:
     return {
         f"{main.name}{suffix}": (
@@ -107,13 +94,6 @@ def _bytes(*mains: Path) -> dict[str, bytes | None]:
         )
         for main in mains
         for suffix in ("", "-wal")
-    }
-
-
-def _files(directory: Path) -> dict[str, bytes]:
-    return {
-        path.name: path.read_bytes() for path in directory.iterdir()
-        if path.is_file() and not path.name.endswith(".claim")
     }
 
 

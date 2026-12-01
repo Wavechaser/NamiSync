@@ -49,19 +49,9 @@ prove blast radius; broad or uncertain changes use the ordinary suite.
 [Run levels](#run-levels), [Markers and skips](#markers-and-skips) and
 [Diagnostics](#diagnostics) provide the commands and failure guidance.
 
-Packaging tests cover clean-commit admission (including untracked inputs),
-canonical source bytes across checkout newline policies, exact build dependency
-versions and stable archive order/timestamps. Actual isolated builds and hosted
-CI provide composition evidence; these unit cases do not certify a portable
-release or the serviced Windows runner image.
-Wheel identity and license declarations are checked in METADATA headers;
-the README description may contain the product's display nickname.
-Packaging checks also preserve exact notice bytes through source archives,
-export existing About attribution, and reject unexpected native origins or
-collected bytes that differ from their inputs. An actual ZIP census and isolated
-native launch verify the integrated distribution; R4 owns candidate acceptance.
-
 ## Run levels
+
+Detailed witness obligations are collected under [Reference](#reference).
 
 ### 1. Focused
 
@@ -82,12 +72,15 @@ when the change affects a wider component.
 ### 2. Department
 
 Run the primary owning department before handing off or committing a local
-change.
+change. Select its directory to let pytest collect only that department.
 
 ```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests\executor
 .\.venv\Scripts\python.exe -m pytest -q --dept executor
 ```
 
+Directory selection and the department filter select the same owning tests;
+`--dept` filters after collection and is useful with explicit files or nodes.
 `--department` is the equivalent long spelling of `--dept`.
 When combined with explicit files or nodes, the department remains a filter;
 items owned by other departments are deselected.
@@ -98,6 +91,7 @@ Name both producers and consumers when a public contract crosses ownership
 boundaries. Repeated department options form a union.
 
 ```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests\executor tests\workflows
 .\.venv\Scripts\python.exe -m pytest -q --dept executor --dept workflows
 .\.venv\Scripts\python.exe -m pytest -q --dept workflows --dept interfaces
 ```
@@ -146,6 +140,131 @@ A failure that appears only in parallel is a test-isolation defect, fixed in
 the test. The serial run decides the product's behavior. Making parallel runs
 the default needs a new benchmark and collision review.
 
+Required ordinary JavaScript tests are unmarked and non-skippable. They execute
+the packaged public event consumers, original-command result observation and interactive
+bridge wrappers, and the production drain-manager live-event
+transport/replay and task-snapshot adoption. Node.js must be available through
+`NAMISYNC_TEST_NODE` or `PATH`; the explicit environment setting takes
+precedence. A missing or unusable executable fails these gates rather than
+silently reducing the ordinary suite to source-text inspection.
+
+```powershell
+$env:NAMISYNC_TEST_NODE = 'C:\path\to\node.exe'
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+### 5. Complete and headed release
+
+Headed acceptance requires an interactive supported Windows desktop and the
+real WebView2 host. Run the interface-owned headed gate when desktop behavior,
+packaging, or headed harnesses change.
+For checks that send native keyboard/mouse input, announce the brief input
+interval and leave the owned test window in front until it ends. Verify the
+foreground/focused window and mouse hit target belong to the test process tree
+before sending input. A user focus change makes that attempt incomplete; it is
+not evidence that a gesture is disabled. Keep the failed receipt, restore any
+temporary window/cursor state and rerun after the interference ends. This does
+not require attendance for ordinary tests or probes that do not send input.
+
+#### Running installed journeys
+
+For unattended page journeys, run the following from the Windows workspace:
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.desktop.headed_background
+```
+
+The launcher creates a uniquely named private Win32 desktop in the current
+interactive session. It starts pytest suspended, admits it to a kill-on-close
+Job before resuming, and returns its exit code. The user's input desktop stays
+selected. The `background_headed` marker selects both task-shell and execution
+review sizes, Inventory, the rail's Pause all and Resume all, Setup, the keyboard
+tree, and the component gallery.
+Invoking pytest with the marker alone still creates windows on the caller's
+desktop. This route was exercised in a signed-in interactive session. The
+ordinary non-headed default is unchanged.
+
+Reserve the input desktop for `-m native_desktop` (real activation, native
+dialogs and the shared picker scenario). The complete headed command also runs
+material, startup, transport and host checks outside those targeted selections:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q --dept interfaces -o "addopts=" -m headed
+```
+
+Release evidence clears the configured ordinary-only default and runs every
+collected test without a department filter.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -o "addopts="
+.\.venv\Scripts\lint-imports.exe
+```
+
+Use a checkout with complete Git history for the SH-G-8 authority and drift
+checks. The ordinary suite authenticates the original v1 holdout and the active
+v2 verifier blobs. Run the live custody child with the selected release Python
+and a temporary directory outside the source tree. A new verifier authority
+must be committed in its isolated candidate before these checks can pass.
+
+## Markers and skips
+
+- `headed` requires the real interactive desktop host. It is excluded by the
+  configured `-m "not headed"` ordinary default. A filename containing
+  `headed` does not determine marker behavior; some headed-harness modules also
+  contain ordinary contract tests.
+- `supplemental_node` identifies optional deterministic
+  JavaScript probes. They may skip when Node.js is unavailable and do not
+  replace native or headed acceptance evidence. They use the same
+  `NAMISYNC_TEST_NODE`-then-`PATH` resolution as the required ordinary tests,
+  which are deliberately unmarked and cannot skip.
+- Other skips must name a concrete unavailable platform capability. Review
+  skip reasons in verification output; a skipped required gate cannot sign off
+  that gate.
+
+## Diagnostics
+
+Rerun prior failures first:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q --lf
+.\.venv\Scripts\python.exe -m pytest -q --ff
+```
+
+Inspect collection or collect timing evidence without turning it into an
+acceptance threshold:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest --collect-only -q
+.\.venv\Scripts\python.exe -m pytest -q --durations=25 --durations-min=0.05
+```
+
+Show skip reasons for a selected run:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -rs --dept tools
+```
+
+## Reference
+
+The sections below retain the detailed contracts behind the commands above:
+[packaging](#packaging-witnesses), [browser probes](#browser-witnesses),
+[headed journeys](#headed-witnesses), and
+[historical incidents](#historical-headed-evidence).
+
+### Packaging witnesses
+
+Packaging tests cover clean-commit admission (including untracked inputs),
+canonical source bytes across checkout newline policies, exact build dependency
+versions and stable archive order/timestamps. Actual isolated builds and hosted
+CI provide composition evidence; these unit cases do not certify a portable
+release or the serviced Windows runner image.
+Wheel identity and license declarations are checked in METADATA headers;
+the README description may contain the product's display nickname.
+Packaging checks also preserve exact notice bytes through source archives,
+export existing About attribution, and reject unexpected native origins or
+collected bytes that differ from their inputs. An actual ZIP census and isolated
+native launch verify the integrated distribution; R4 owns candidate acceptance.
+
 The session-scoped wheel fixture enumerates Git tracked and nonignored `namisync`
 paths plus `pyproject.toml`, `README.md`, and `LICENSE`, copies their physical
 bytes into a clean staging tree, and builds from that tree. It rejects source
@@ -157,13 +276,7 @@ hash without making generated build or cache files package inputs.
 Verify populations at build/install boundaries and revalidate recorded artifacts
 on reuse; identity-record serialization does not require a second population scan.
 
-Required ordinary JavaScript tests are unmarked and non-skippable. They execute
-the packaged public event consumers, original-command result observation and interactive
-bridge wrappers, and the production drain-manager live-event
-transport/replay and task-snapshot adoption. Node.js must be available through
-`NAMISYNC_TEST_NODE` or `PATH`; the explicit environment setting takes
-precedence. A missing or unusable executable fails these gates rather than
-silently reducing the ordinary suite to source-text inspection.
+### Browser witnesses
 
 Mutation transport cases use controlled delay, admission/completion loss and
 cleanup failure. Verify one original submission/effect, bounded read-only result
@@ -239,16 +352,8 @@ event-body certifier; retained core guards pin prior, future, and coercive
 version rejection through the public validator/decoder and require the exact
 persisted shape. Private helper names are not test authority.
 
-```powershell
-$env:NAMISYNC_TEST_NODE = 'C:\path\to\node.exe'
-.\.venv\Scripts\python.exe -m pytest -q
-```
+### Headed witnesses
 
-### 5. Complete and headed release
-
-Headed acceptance requires an interactive supported Windows desktop and the
-real WebView2 host. Run the interface-owned headed gate when desktop behavior,
-packaging, or headed harnesses change.
 The shell tree's native Tab witness mounts its production-rendered fixture in
 the exclusive work body and enters from the rail's Settings control. The
 separate Theme witness tabs through Settings until the exact Theme control
@@ -259,13 +364,7 @@ allowing correlated native completion to arrive after cancellation is observed.
 Its waits are test containment, not a product latency criterion; cancellation,
 completion identity, event ordering and post-cancellation transport assertions
 remain required.
-For checks that send native keyboard/mouse input, announce the brief input
-interval and leave the owned test window in front until it ends. Verify the
-foreground/focused window and mouse hit target belong to the test process tree
-before sending input. A user focus change makes that attempt incomplete; it is
-not evidence that a gesture is disabled. Keep the failed receipt, restore any
-temporary window/cursor state and rerun after the interference ends. This does
-not require attendance for ordinary tests or probes that do not send input.
+
 The execution review, task shell and Inventory journeys direct their mouse and
 key events to the owned WebView2 page through its native CDP interface. CDP
 focus emulation lets the page process keyboard gestures. Each journey checks
@@ -363,6 +462,39 @@ and cannot satisfy a headed gate. A normal preview removes only its
 ownership-marked, exact ready/final diagnostic set after revalidation; abnormal,
 changed, or unknown output is retained for operator inspection.
 
+The reviewed app ICO is checked for valid Windows decoding and its declared
+frame sizes in host tests. Do not render the SVG during tests or compare the
+ICO with newly generated bytes. Renderer-dependent antialiasing is artwork
+review, not regression authority. Portable builds additionally check x64 PE
+GUI/console subsystem classification and run the frozen console entry point;
+native packaged startup/close evidence remains distinct from wheel tests.
+The Setup journey samples Plan-again visibility before its click. Successful
+launch can select a new task and hide the original button; inspecting that
+retired surface afterward is not evidence that the action was unavailable.
+The existing readiness, new-task identity and frozen-option assertions remain.
+
+#### Execution review completion trace
+
+When the installed execution review fails its final host receipt check,
+retain `completion-receipt-trace.json` alongside `completion-checks.json`,
+`execution-review-driver.json` and the failure/final milestones from the
+same scenario's `evidence/` directory. The summary identifies the branch
+(`exact` exercises Verify copied files, `blocked` exercises Verify selected
+after Refresh). The trace identifies individual host conditions at the final
+decision. Both window sizes use the same trace.
+
+The latest current Inventory slice must attach one verified result per returned
+eligible row and no others, with the ordinary Verify request and session IDs.
+A complete verification session can serve a partial page. Separately, the
+ordinary release receipt captures the retained terminal result before Close
+retires it. The result must name the exact task, request and session and contain
+one verified outcome for each fixture path, including paths outside the page.
+The trace distinguishes slice coverage and retained fixture coverage failures.
+For an ordering or release mismatch, inspect the corresponding command and
+release receipts. Preserve the first failure before retrying.
+
+### Historical headed evidence
+
 A green headed result proves only its declared NamiSync/page contract; it is not
 evidence that the surrounding Windows compositor remained healthy. External
 focus changes and DWM failures are environmental limitations, not NamiSync bug
@@ -395,66 +527,6 @@ installed receipt counts; per-test receipts were not retained) and
 `native_trace.py` in [EV-0021](../evidence/EV-0021/README.md). AB-7's later larger-shell failure
 is not a proven second reproduction: its intermediate script was not preserved,
 preventing exact line attribution.
-
-#### Execution review completion trace
-
-When the installed execution review fails its final host receipt check,
-retain `completion-receipt-trace.json` alongside `completion-checks.json`,
-`execution-review-driver.json` and the failure/final milestones from the
-same scenario's `evidence/` directory. The summary identifies the branch
-(`exact` exercises Verify copied files, `blocked` exercises Verify selected
-after Refresh). The trace identifies individual host conditions at the final
-decision. Both window sizes use the same trace.
-
-The latest current Inventory slice must attach one verified result per returned
-eligible row and no others, with the ordinary Verify request and session IDs.
-A complete verification session can serve a partial page. Separately, the
-ordinary release receipt captures the retained terminal result before Close
-retires it. The result must name the exact task, request and session and contain
-one verified outcome for each fixture path, including paths outside the page.
-The trace distinguishes slice coverage and retained fixture coverage failures.
-For an ordering or release mismatch, inspect the corresponding command and
-release receipts. Preserve the first failure before retrying.
-
-#### Running installed journeys
-
-For unattended page journeys, run the following from the Windows workspace:
-
-```powershell
-.\.venv\Scripts\python.exe -m tools.desktop.headed_background
-```
-
-The launcher creates a uniquely named private Win32 desktop in the current
-interactive session. It starts pytest suspended, admits it to a kill-on-close
-Job before resuming, and returns its exit code. The user's input desktop stays
-selected. The `background_headed` marker selects both task-shell and execution
-review sizes, Inventory, the rail's Pause all and Resume all, Setup, the keyboard
-tree, and the component gallery.
-Invoking pytest with the marker alone still creates windows on the caller's
-desktop. This route was exercised in a signed-in interactive session. The
-ordinary non-headed default is unchanged.
-
-Reserve the input desktop for `-m native_desktop` (real activation, native
-dialogs and the shared picker scenario). The complete headed command also runs
-material, startup, transport and host checks outside those targeted selections:
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q --dept interfaces -o "addopts=" -m headed
-```
-
-Release evidence clears the configured ordinary-only default and runs every
-collected test without a department filter.
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q -o "addopts="
-.\.venv\Scripts\lint-imports.exe
-```
-
-Use a checkout with complete Git history for the SH-G-8 authority and drift
-checks. The ordinary suite authenticates the original v1 holdout and the active
-v2 verifier blobs. Run the live custody child with the selected release Python
-and a temporary directory outside the source tree. A new verifier authority
-must be committed in its isolated candidate before these checks can pass.
 
 ## Accepted-target verification
 
@@ -606,52 +678,3 @@ fresh `build/` folder, review its provenance, then copy its `data/` files and
 `provenance.json` (as `PROVENANCE.json`) over the fixture by hand. A rerun has
 new tokens, timestamps, ids and paths, so tests that depend on fixture values
 must be rechecked.
-
-## Markers and skips
-
-- `headed` requires the real interactive desktop host. It is excluded by the
-  configured `-m "not headed"` ordinary default. A filename containing
-  `headed` does not determine marker behavior; some headed-harness modules also
-  contain ordinary contract tests.
-- `supplemental_node` identifies optional deterministic
-  JavaScript probes. They may skip when Node.js is unavailable and do not
-  replace native or headed acceptance evidence. They use the same
-  `NAMISYNC_TEST_NODE`-then-`PATH` resolution as the required ordinary tests,
-  which are deliberately unmarked and cannot skip.
-- Other skips must name a concrete unavailable platform capability. Review
-  skip reasons in verification output; a skipped required gate cannot sign off
-  that gate.
-
-## Diagnostics
-
-The reviewed app ICO is checked for valid Windows decoding and its declared
-frame sizes in host tests. Do not render the SVG during tests or compare the
-ICO with newly generated bytes. Renderer-dependent antialiasing is artwork
-review, not regression authority. Portable builds additionally check x64 PE
-GUI/console subsystem classification and run the frozen console entry point;
-native packaged startup/close evidence remains distinct from wheel tests.
-The Setup journey samples Plan-again visibility before its click. Successful
-launch can select a new task and hide the original button; inspecting that
-retired surface afterward is not evidence that the action was unavailable.
-The existing readiness, new-task identity and frozen-option assertions remain.
-
-Rerun prior failures first:
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q --lf
-.\.venv\Scripts\python.exe -m pytest -q --ff
-```
-
-Inspect collection or collect timing evidence without turning it into an
-acceptance threshold:
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest --collect-only -q
-.\.venv\Scripts\python.exe -m pytest -q --durations=25 --durations-min=0.05
-```
-
-Show skip reasons for a selected run:
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q -rs --dept tools
-```

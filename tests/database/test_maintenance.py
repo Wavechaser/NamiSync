@@ -14,7 +14,6 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
-from tempfile import TemporaryDirectory
 
 import pytest
 
@@ -46,6 +45,11 @@ from namisync.workflows.database_pair import (
 )
 
 from _db_fixtures import NOW, file_stat, operation, plan, seed_history_run, setup_recorder
+from _db_fixtures import (
+    maintenance_file_bytes as _files,
+    snapshot_ledger_instance as _instance,
+    snapshot_query as _query,
+)
 from _released_fixture import copy_released_pair
 
 
@@ -73,34 +77,11 @@ def _pair(directory: Path, *, recorded: bool = True) -> tuple[Path, Path]:
     return ledger, history
 
 
-def _query(main: Path, sql: str, parameters: tuple = ()) -> list[tuple]:
-    """Read through a private copy of the main and its -wal, writing nothing beside it."""
-
-    with TemporaryDirectory(dir=main.parent.parent) as scratch:
-        copy = Path(scratch) / "copy.db"
-        for suffix in ("", "-wal"):
-            if Path(f"{main}{suffix}").exists():
-                shutil.copyfile(f"{main}{suffix}", f"{copy}{suffix}")
-        with closing(sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True)) as connection:
-            return connection.execute(sql, parameters).fetchall()
-
-
-def _instance(ledger: Path) -> str:
-    return _query(ledger, "SELECT value FROM schema_metadata WHERE key = 'instance_id'")[0][0]
-
-
 def _counts(main: Path) -> dict[str, int]:
     tables = [row[0] for row in _query(
         main, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
     )]
     return {table: _query(main, f"SELECT count(*) FROM {table}")[0][0] for table in tables}
-
-
-def _files(directory: Path) -> dict[str, bytes]:
-    return {
-        path.name: path.read_bytes() for path in directory.iterdir()
-        if path.is_file() and not path.name.endswith(".claim")
-    }
 
 
 def _immutable(path: Path) -> sqlite3.Connection:

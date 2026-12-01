@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 from pathlib import Path
+import shutil
 import sqlite3
+from tempfile import TemporaryDirectory
 
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, PhaseChanged
 from namisync.core.evidence import Attestation, ContentEvidence, Provenance
@@ -88,6 +90,33 @@ def add_ledger_lineage(
             "INSERT INTO ledger_lineage(kind, instance_id, at) VALUES (?, ?, ?)",
             (kind, instance_id, encode_utc(at)),
         )
+
+
+def snapshot_query(main: Path, sql: str, parameters: tuple = ()) -> list[tuple]:
+    """Read a private copy of the main and its -wal, writing nothing beside it."""
+
+    with TemporaryDirectory(dir=main.parent.parent) as scratch:
+        copy = Path(scratch) / "copy.db"
+        for suffix in ("", "-wal"):
+            if Path(f"{main}{suffix}").exists():
+                shutil.copyfile(f"{main}{suffix}", f"{copy}{suffix}")
+        with closing(sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True)) as connection:
+            return connection.execute(sql, parameters).fetchall()
+
+
+def snapshot_ledger_instance(ledger: Path) -> str:
+    return snapshot_query(
+        ledger, "SELECT value FROM schema_metadata WHERE key = 'instance_id'",
+    )[0][0]
+
+
+def maintenance_file_bytes(directory: Path) -> dict[str, bytes]:
+    """Read immediate files except the persistent maintenance claim files."""
+
+    return {
+        path.name: path.read_bytes() for path in directory.iterdir()
+        if path.is_file() and not path.name.endswith(".claim")
+    }
 
 
 def stored_ledger_instance(ledger: Path) -> str:
