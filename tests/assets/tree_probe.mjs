@@ -281,11 +281,19 @@ const treeSource = await readFile(treePath, "utf8");
 assert.equal(treeSource.split("./render.js").length - 1, 1);
 const modules = await assetModules(dirname(treePath));
 const tableControllerUrl = modules.url("table_controller.js");
-const {ROW_H, createTableHeader, createTree} = await modules.load("data_table.js");
+const dataTable = await modules.load("data_table.js");
+const {createTableHeader} = dataTable;
+// The component has no row-height default. This probe's geometry is drawn at
+// 28 px, so its instances pass that height unless a case names another.
+const ROW_H = 28;
+const createTree = (root, callbacks, rowHeight = ROW_H, ...rest) =>
+  dataTable.createTree(root, callbacks, rowHeight, ...rest);
 
-assert.equal(ROW_H, 28);
-for (const height of [0, -1, 24.5, null]) {
-  assert.throws(() => createTree(new TestDocument().createElement("div"), {}, height), /tree row height/);
+assert.equal("ROW_H" in dataTable, false, "the component exports no row-height default");
+assert.throws(() => dataTable.createTree(new TestDocument().createElement("div")), /tree row height/);
+assert.throws(() => dataTable.createTree(new TestDocument().createElement("div"), {}), /tree row height/);
+for (const height of [undefined, 0, -1, 24.5, null, "28"]) {
+  assert.throws(() => dataTable.createTree(new TestDocument().createElement("div"), {}, height), /tree row height/);
 }
 assert.throws(() => createTree({}), /tree root must be an Element/);
 assert.throws(

@@ -4,8 +4,6 @@ import { keyboardHighlightGesture, pointerHighlightGesture } from "./row_highlig
 import { createTableColumns } from "./table_columns.js";
 import { createTableController } from "./table_controller.js";
 
-export const ROW_H = 28;
-
 let nextTreeId = 1;
 
 // The header row: one cell per column, given as {name, label, minimum} plus
@@ -116,7 +114,9 @@ export function createTableHeader(header, grid, columns, onSort, disabledFocus =
   return Object.freeze({render, refresh, dispose});
 }
 
-export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = root, topInset = 0) {
+// Each instance names its row height; it sizes the rows (--row-h) and drives
+// the spacer, viewport and keyboard arithmetic, and there is no default.
+export function createTree(root, callbacks = {}, rowHeight, viewport = root, topInset = 0) {
   if (!(root instanceof Element)) {
     throw new TypeError("tree root must be an Element");
   }

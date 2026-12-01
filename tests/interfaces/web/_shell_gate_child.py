@@ -289,7 +289,8 @@ _KEYBOARD_TREE_PROBE = r"""
     throw new Error("tree fixture schema is unavailable");
   }
   globalThis.__namiTreeFixtureEvidence = {fixture, fixtureText};
-  const {ROW_H, createTree} = await import("/data_table.js");
+  const {createTree} = await import("/data_table.js");
+  const ROW_H = 28;
   const root = document.createElement("div");
   root.ariaLabel = "Keyboard tree evidence";
   root.style.boxSizing = "content-box";
@@ -300,7 +301,7 @@ _KEYBOARD_TREE_PROBE = r"""
   const controller = createTree(root, {
     toggle: (...value) => interactions.toggles.push(value),
     activate: (nodeId) => interactions.activations.push(nodeId),
-  });
+  }, ROW_H);
   const generation = controller.beginWindowRequest();
   controller.commitWindow(generation, fixture.views.pointer_collapsed);
   const activeDescendant = root.getAttribute("aria-activedescendant");
@@ -381,7 +382,8 @@ _SCROLL_TREE_SETUP = r"""
   if (!(work instanceof HTMLElement)) {
     throw new Error("production work panel is unavailable");
   }
-  const {ROW_H, createTree} = await import("/data_table.js");
+  const {createTree} = await import("/data_table.js");
+  const ROW_H = 28;
   const root = document.createElement("div");
   root.ariaLabel = "Scroll paging evidence";
   root.style.boxSizing = "content-box";
@@ -419,7 +421,7 @@ _SCROLL_TREE_SETUP = r"""
       }
       state.commits.push({accepted, generation, offset});
     },
-  });
+  }, ROW_H);
   state.controller = controller;
   const generation = controller.beginWindowRequest();
   const accepted = controller.commitWindow(generation, {
@@ -617,6 +619,7 @@ _FINAL_PROBE = r"""
   const focusedRect = focused.getBoundingClientRect();
   const focusStyle = getComputedStyle(focused);
   const treeModule = await import("/data_table.js");
+  const ROW_H = 28;
   const renderModule = await import("/render.js");
   const fixtureState = globalThis.__namiTreeFixtureEvidence;
   if (fixtureState?.fixture?.schema !==
@@ -634,7 +637,7 @@ _FINAL_PROBE = r"""
   const controller = treeModule.createTree(treeRoot, {
     toggle: (...value) => interactions.toggles.push(value),
     activate: (nodeId) => interactions.activations.push(nodeId),
-  });
+  }, ROW_H);
   const supplementalLayoutSource = __LAYOUT_SOURCE__;
   const supplementalLayoutRendered = __LAYOUT_RENDERED__;
   const supplementalHostile = __HOSTILE__;
@@ -695,7 +698,7 @@ _FINAL_PROBE = r"""
   const sinkRoot = document.createElement("div");
   sinkRoot.ariaLabel = "Renderer sink coverage evidence";
   work.append(sinkRoot);
-  const sinkController = treeModule.createTree(sinkRoot);
+  const sinkController = treeModule.createTree(sinkRoot, {}, ROW_H);
   const sinkGeneration = sinkController.beginWindowRequest();
   sinkController.commitWindow(sinkGeneration, {
     offset: 0,
@@ -783,7 +786,7 @@ _FINAL_PROBE = r"""
       outline_width: focusStyle.outlineWidth,
     },
     tree: {
-      row_h: treeModule.ROW_H,
+      row_h: ROW_H,
       role: treeRoot.getAttribute("role"),
       row_count: renderedRows.length,
       spacer_count: spacers.length,

@@ -1230,19 +1230,31 @@ def test_sh_g_7_tree_row_height_and_accessibility_ownership(
     )
     tree = assets["data_table.js"]
 
-    css_row_heights = re.findall(r"--row-h:\s*(\d+)px;", css)
-    javascript_row_heights = re.findall(
-        r"export const ROW_H\s*=\s*(\d+);",
-        tree,
+    # Row height is the instance's: no stylesheet or default declares it, so
+    # the one value an instance passes sizes its rows through the inline
+    # --row-h on its root and drives the controller's arithmetic.
+    assert re.findall(r"--row-h\s*:", css) == []
+    assert "ROW_H" not in tree
+    assert (
+        "export function createTree(root, callbacks = {}, rowHeight, " in tree
     )
-    assert css_row_heights == ["28"]
-    assert javascript_row_heights == ["28"]
-    assert int(css_row_heights[0]) == int(javascript_row_heights[0])
+    assert [
+        name
+        for name, text in assets.items()
+        if name.endswith(".js") and "--row-h" in text
+    ] == ["data_table.js"]
+    assert (
+        tree.count('root.style.setProperty("--row-h", `${rowHeight}px`);')
+        == 1
+    )
+    assert "createTableController(viewport, rowHeight, topInset, {" in tree
 
     app_css = assets["app.css"]
     row_rule = re.search(r"\.nami-tree-row\s*\{([^}]+)\}", app_css)
     assert row_rule is not None
     declarations = row_rule.group(1)
+    # Only rows, which the component builds inside its root, read the height.
+    assert css.count("var(--row-h)") == declarations.count("var(--row-h)")
     for required in (
         "animation: none;",
         "block-size: var(--row-h);",

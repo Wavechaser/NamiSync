@@ -407,8 +407,8 @@ may publish its original target's current ledger with an initially empty file
 selection, while retaining Plan review. Actual scan provenance is independent
 of this publication identity and is coherently absent when no scan exists;
 view/selection gestures preserve it. Its browser tree
-uses an explicit 24 px geometry; the generic tree default remains
-28 px. Spacer, viewport and keyboard calculations share the invocation's height,
+uses an explicit 24 px geometry; the generic tree has no default
+height. Spacer, viewport and keyboard calculations share the invocation's height,
 while the same generation and active-node ownership rules remain authoritative.
 Every Inventory callback owns its own promise and tree generation; retiring a
 queued intent resolves it with null, never a newer result. Same-direction scroll positions share an in-flight scroll
@@ -679,7 +679,7 @@ Focused checks must catch the failures that small fixtures conceal: scope-qualif
 
 ## Implemented Plan and accepted future outcomes
 
-The implemented Plan review surface lets users inspect a complete stable view of immutable review facts, inert notices, current server-owned selection and destructive intent without letting stale UI actions acquire authority. It preserves prior-path ancestry and paired move annotations, while operation groups remain non-folder membership containers. Its renderer retains only the current `1..256` row window and uses exact 24 px rows and matching virtual spacers. The inventory renderer retains the same bounded window with an explicit 24 px invocation of the generic `data_table.js` foundation, whose default remains 28 px. Its Refresh and visibility controls pass server-owned node identities, never visible-row or browser-derived path scope. Refresh selected retains the active file or folder's node target across passive off-window publication; accepted arrow navigation updates highlighting and reads current item details, including a bounded off-window row lookup when needed. Actual removal from the current view clears the target and disables the action. Item-card visibility actions retain the card's displayed row independently.
+The implemented Plan review surface lets users inspect a complete stable view of immutable review facts, inert notices, current server-owned selection and destructive intent without letting stale UI actions acquire authority. It preserves prior-path ancestry and paired move annotations, while operation groups remain non-folder membership containers. Its renderer retains only the current `1..256` row window and uses exact 24 px rows and matching virtual spacers. The inventory renderer retains the same bounded window with an explicit 24 px invocation of the generic `data_table.js` foundation, which has no default height. Its Refresh and visibility controls pass server-owned node identities, never visible-row or browser-derived path scope. Refresh selected retains the active file or folder's node target across passive off-window publication; accepted arrow navigation updates highlighting and reads current item details, including a bounded off-window row lookup when needed. Actual removal from the current view clears the target and disables the action. Item-card visibility actions retain the card's displayed row independently.
 
 Both review summaries expose `matched_item_count`, cached during the existing
 query-scope pass independently of folding and windowing. Plan counts direct

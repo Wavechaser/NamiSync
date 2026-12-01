@@ -305,7 +305,7 @@ Unknown progress remains text/indeterminate. Terminal text never disappears.
 
 | Shared geometry | Contract |
 | --- | --- |
-| Production Plan/Inventory | 24 CSS px rows; generic tree renderer independently remains 28 px. Two fixed virtual spacers; no zebra fill on spacers. |
+| Production Plan/Inventory | 24 CSS px rows; every table instance passes its own row height, with no renderer default. Two fixed virtual spacers; no zebra fill on spacers. |
 | Typography/checkboxes | 12 px/16 px caption text; 16 px boxes, semibold folders/state labels, monospace checksums. |
 | Headers/columns | Same tracks for header/body; Name absorbs passive growth. Freeze fitted non-Name widths at first visible loaded layout; hidden/disconnected waits, reuse retains widths. |
 | Resize | Constrained pointer/keyboard parity; Notes yields width until its minimum. A positive fixed-column resize cannot exceed remaining Notes reserve. |

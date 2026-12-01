@@ -895,6 +895,8 @@ window.addEventListener("unhandledrejection", (event) => {
       element.setAttribute("aria-selected", "false");
       renderText(element, "List row");
     } else if (definition.key === "tree_row") {
+      // A tree row outside an instance names its own height.
+      element.style.setProperty("--row-h", "28px");
       element.setAttribute("role", "treeitem");
       element.setAttribute("aria-selected", "false");
       renderText(element, "Tree row");
