@@ -4,7 +4,8 @@
 // kind, and the bridge.js and app.js tables it mirrors. Pages are covered by
 // plan_review_probe and inventory_review_probe.
 //
-// Usage: node review_status_probe.mjs <asset root>
+// Run through test_frontend_static.py::test_review_status_card_arms_cancel_by_pause_support_and_words_lifecycles
+// in tests/interfaces/web; run_node_probe owns the temporary module graph.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

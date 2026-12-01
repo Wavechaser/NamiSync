@@ -4,7 +4,8 @@
 // review_parity_allowed.json and every entry must match a difference; a part
 // selector that finds nothing on a page in every scenario also fails.
 //
-// Usage: node review_parity_probe.mjs <asset root> <paired fixture> <allowlist>
+// Run through tests/interfaces/web/test_review_parity.py;
+// run_node_probe owns the temporary module graph and supplies the fixture arguments.
 //
 // Extraction rules, applied identically to both pages:
 // - present: whether the part's selector finds an element. When one side lacks

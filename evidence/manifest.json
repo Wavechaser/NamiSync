@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 49,
+  "next_id": 50,
   "records": [
     {
       "id": "EV-0001",
@@ -1413,6 +1413,24 @@
           "path": "failure.md",
           "bytes": 2107,
           "sha256": "434df6a479624377f5a4d5f84d4f72873a0dd2c96a55dc2273892b3e7d0f447b"
+        }
+      ]
+    },
+    {
+      "id": "EV-0049",
+      "title": "M2-A12 maintainability follow-up verification",
+      "date": "2026-12-01",
+      "origin": "build/a12-followup from f3231b91 through b5a6d346; F1-F4 and fresh integrated review",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 14594,
+          "sha256": "984d0518abbe97030b381bcc5cae58b00ec102a75400273708db7bbbe8a1e554"
+        },
+        {
+          "path": "failure.md",
+          "bytes": 7294,
+          "sha256": "c62821f9a8396bfd59c8f26bf6787af57a9ae67d0ff732ece9840be36b1b525f"
         }
       ]
     }

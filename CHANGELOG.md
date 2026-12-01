@@ -28,32 +28,25 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
 
 #### Test organization and maintainability (2026-11-30 – 2026-12-01)
 
-- Reopened M2-A12 to continue beyond directory placement. URI-spelling
-  fixtures now encode reserved path characters, and collection supports equal
-  filenames across departments even when release commands clear `addopts`.
-  Fixture-type imports name their owning conftest explicitly.
-- Tests now use behavior-oriented names within their departments. Large
-  dispatcher, plan-admission, post-execution, executor and web-drain modules
-  split into independently runnable families, retaining case bodies and setup
-  semantics. Mixed plan-admission coverage follows its component owner.
-- Setup form and application probes expose independent scenarios, and bulk
-  rail/application controls run separately. Frontend probes share native ESM
-  loading with explicit collaborators and parent-owned temporary cleanup.
-  Existing assertions and required/optional markers retain their meanings.
-- Maintenance tests share private-copy database reads and file-byte census
-  helpers where their semantics agree. Primitive, workflow and CLI guarantees
-  remain distinct; executor private seams retain their existing witnesses.
-- The test guide puts routine commands before detailed witness references and
-  documents direct department-directory collection alongside department filters.
-- M2-A12 groups collected tests under their existing primary department and
-  derives ownership from the directory, removing the per-module catalog.
-  Department filters and the ordinary/headed split retain their meanings.
-- The placement guide explains where new cases and shared helpers belong.
-  Current commands and locators follow the moved files; historical evidence
-  retains its recorded paths. Existing behavior cases and assertions remain.
-- Independent outcome and integrated entry-point reviews passed, with 7680
-  ordinary passes, four privilege skips and 13 import contracts kept.
-  [EV-0048](evidence/EV-0048/README.md) records the reconciliation and checks.
+- M2-A12 groups tests by primary department and derives ownership from paths.
+  Thirty-four filenames now describe behavior within their owners; six large
+  Python modules split into coherent families, preserving all 660 moved test
+  functions and their setup. Mixed plan-admission cases follow their owners.
+- URI fixtures encode reserved path characters. Equal filenames collect across
+  departments even when release commands clear `addopts`; fixture-type imports
+  name their test owner explicitly.
+- Setup exposes 64 independent form/application scenarios, with two separate
+  required bulk-control scenarios. Frontend probes share native ESM loading
+  and parent-owned cleanup. Behavioral assertions and marker meanings remain.
+- Maintenance tests share equivalent snapshot/census helpers. The guide puts
+  routine commands before detailed references and documents direct department
+  collection. Executor private witnesses and database layer coverage were
+  investigated and retained where they observe distinct guarantees.
+- Fresh outcome and integrated reviews passed. Final serial acceptance: 7764
+  passed, four existing privilege skips; 13 import contracts kept. Bounded
+  xdist and normal maintainer entry points also passed. Reconciliation and
+  limits are in [EV-0049](evidence/EV-0049/README.md); the initial placement
+  delivery remains recorded in [EV-0048](evidence/EV-0048/README.md).
 
 #### Post-A6 review corrections (2026-11-30)
 
