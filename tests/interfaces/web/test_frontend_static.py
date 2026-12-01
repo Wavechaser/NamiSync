@@ -1733,3 +1733,30 @@ def test_gui_s9_scrollbars_and_table_overflow_stay_css_owned(
     assert "--nami-table-columns: var(--setup-recent-columns);" in app_css
     assert "--nami-table-columns: var(--setup-batch-columns);" in app_css
     assert "grid-template-columns: var(--nami-table-columns);" in app_css
+
+
+_NATIVE_TABLE_TAGS = "table|thead|tbody|tfoot|tr|th|td|caption|colgroup|col"
+
+
+def _native_table_uses(assets: dict[str, str]) -> list[str]:
+    """Native table elements built in JS or HTML, or selected by CSS type."""
+    created = re.compile(rf"""createElement\(\s*["'`]({_NATIVE_TABLE_TAGS})["'`]""", re.IGNORECASE)
+    markup = re.compile(rf"<({_NATIVE_TABLE_TAGS})[\s>/]", re.IGNORECASE)
+    selected = re.compile(rf"(?<![\w.#-])({_NATIVE_TABLE_TAGS})(?![\w-])", re.IGNORECASE)
+    uses = []
+    for name, source in assets.items():
+        if name.endswith((".js", ".html")):
+            uses += [f"{name}: {match.group(0)}" for pattern in (created, markup)
+                     for match in pattern.finditer(source)]
+        if name.endswith(".css"):
+            for prelude in re.findall(r"([^{};]+)\{", re.sub(r"(?s)/\*.*?\*/", "", source)):
+                if not prelude.strip().startswith("@"):
+                    selector = re.sub(r"\[[^\]]*\]", "", prelude)
+                    uses += [f"{name}: {prelude.strip()}" for _ in selected.finditer(selector)]
+    return uses
+
+
+def test_m2_a7_shipped_assets_build_no_native_tables(built_wheel: BuiltWheel) -> None:
+    # Every desktop table is the shared div data table; a native table element
+    # or a type selector for one would sidestep its rows, roles and geometry.
+    assert _native_table_uses(_wheel_assets(built_wheel)) == []

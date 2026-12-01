@@ -1270,12 +1270,9 @@ body {
 .nami-setup__pair-table {
   --nami-table-columns: var(--setup-recent-columns);
   border: 0;
-  border-collapse: separate;
-  border-spacing: 0;
   block-size: 19.25rem;
   inline-size: 100%;
   min-inline-size: 32rem;
-  table-layout: fixed;
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
 }
@@ -1286,20 +1283,17 @@ body {
 
 /* Recent pairs and the batch build their tables from divs whose body rows,
    cells and fillers come from the shared data table, which paints their zebra. */
-.nami-setup__pair-table :is(thead, tbody) > tr,
 .nami-setup__pair-table .nami-setup__pair-header-row {
   display: grid;
   grid-template-columns: var(--nami-table-columns);
 }
 
-.nami-setup__pair-table thead,
 .nami-setup__pair-table .nami-setup__pair-head {
   background: var(--color-neutral-surface-selected);
   color: var(--color-neutral-foreground-secondary);
   z-index: 1;
 }
 
-.nami-setup__pair-table :is(th, td),
 .nami-setup__pair-table :is(.nami-setup__pair-heading, .nami-data-table__cell) {
   background: var(--color-semantic-transparent);
   border: 0;
@@ -1309,41 +1303,24 @@ body {
   text-align: start;
 }
 
-.nami-setup__pair-table th,
 .nami-setup__pair-table .nami-setup__pair-heading {
   align-items: center;
 }
 
-.nami-setup__pair-table td,
 .nami-setup__pair-table .nami-data-table__cell {
   align-items: stretch;
   flex-direction: column;
   justify-content: center;
 }
 
-.nami-setup__pair-placeholder > td {
-  grid-column: 1 / -1;
-}
-
-.nami-setup__pair-table th,
 .nami-setup__pair-table .nami-setup__pair-heading {
   block-size: 1.75rem;
   font-weight: var(--font-weight-semibold);
   padding-block: 0;
 }
 
-.nami-setup__pair-table th:first-child,
 .nami-setup__pair-table .nami-setup__pair-heading:first-child {
   padding-inline-start: var(--space-4);
-}
-
-.nami-setup__pair-placeholder {
-  background: var(--color-neutral-surface);
-  block-size: 3.5rem;
-}
-
-.nami-setup__pair-placeholder:nth-child(even) {
-  background: var(--color-neutral-surface-subtle);
 }
 
 .nami-setup__pair-folders {

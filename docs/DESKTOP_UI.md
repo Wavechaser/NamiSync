@@ -525,11 +525,19 @@ fresh checks—not first-match or cached authorization.
 
 #### Recent pairs and batches
 
-Recent/batch tables share caption/header/zebra surfaces, 56 px two-line rows,
-28 px headers, 12 px folder-column insets and five reserved slots; excess scrolls
-below a fixed header. Empty slots are inert/inaccessible. Source:/Target: share
-label width, paths tail-elide with full tooltip. Full-row hover/press/focus, never
-cell-only. Online has a green dot, Offline red, neutral text and 1 px lowered dots.
+Recent pairs and the batch are instances of the shared data table
+(`data_table.js`), not native tables. Recent pairs is a row-action instance
+that keeps each pair's row, and its focus, by mapping; the batch is a flat
+instance rebuilt on every render. Each page owns its `role="table"` wrapper,
+header row and column template; each instance sets its own row height. Both
+share caption/header/zebra surfaces, 56 px two-line rows, 28 px headers, 12 px
+folder-column insets and five reserved slots; excess scrolls below a fixed
+header. Empty slots are inert/inaccessible fillers after the rows. Source:/Target:
+share label width, paths tail-elide with full tooltip. A Recent pair row paints
+hover/press/focus whole, never per cell, from its one select button, and a click
+anywhere on it selects through that button. Batch rows have zebra only; their
+remove button owns its clicks. Online has a green dot, Offline red, neutral text
+and 1 px lowered dots.
 Missing root/volume is Offline; other refusals Unavailable; incomplete probes show
 Checking/Could not check. All rows remain visible; only both-Online pairs select.
 The current recent query returns at most five. Refresh is ephemeral probing, not
