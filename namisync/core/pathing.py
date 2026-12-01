@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path, PureWindowsPath
 
 from .scalars import require_utf16_path
@@ -125,6 +126,21 @@ def is_relative_path_descendant(path: str, directory: str) -> bool:
     path_key = normalize_relative_path(path)
     directory_key = normalize_relative_path(directory)
     return path_key.startswith(directory_key + "\\")
+
+
+def relative_key_ancestors(key: str) -> Iterator[str]:
+    """Yield a comparison key's proper ancestor keys, nearest first.
+
+    ``key`` must already be a key from ``normalize_relative_path`` (such as a
+    validated record's ``rel_path_key``); it is not validated again. Folding
+    maps each code point to exactly one code point and nothing but ``\\`` to
+    ``\\``, so each prefix ending before a separator is its ancestor's key.
+    """
+
+    end = key.rfind("\\")
+    while end != -1:
+        yield key[:end]
+        end = key.rfind("\\", 0, end)
 
 
 def is_path_below(candidate: str, root: str) -> bool:

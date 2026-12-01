@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import random
 
 import pytest
 
@@ -21,10 +22,13 @@ from namisync.core.pathing import (
     PathValidationError,
     fold_validated_path,
     from_extended_length_path,
+    is_relative_path_descendant,
     lexical_absolute_path,
     lexical_path_chain,
     logical_error_text,
     normalize_relative_path,
+    relative_key_ancestors,
+    relative_path_parent,
     to_extended_length_path,
     validate_relative_path,
 )
@@ -182,6 +186,54 @@ def test_validated_path_fold_matches_normalizing_entry_point(
         value,
         allow_root=allow_root,
     )
+
+
+def test_relative_key_ancestors_are_the_parent_chain_keys_nearest_first() -> None:
+    assert list(relative_key_ancestors("A\\B\\C")) == ["A\\B", "A"]
+    assert list(relative_key_ancestors("A")) == []
+    assert list(relative_key_ancestors("")) == []
+
+    # Each letter group spells one key several ways, including code points
+    # whose uppercase expands (kept verbatim) or maps across scripts.
+    groups = (
+        "aA", "bB", "ß", "ẞ", "ŉ", "ﬁ", "σςΣ",
+        "sſS", "iıI", "µμΜ", "Ǆǅǆ", "İ",
+    )
+    rng = random.Random(0xA9A1)
+
+    def spell(names: list[list[str]]) -> str:
+        spelled = ["".join(rng.choice(group) for group in name) for name in names]
+        path = spelled[0]
+        for name in spelled[1:]:
+            path += rng.choice("\\/") + name
+        return path
+
+    outcomes = {True: 0, False: 0}
+    for _ in range(3_000):
+        names = [
+            [rng.choice(groups) for _ in range(rng.randint(1, 3))]
+            for _ in range(rng.randint(1, 6))
+        ]
+        path = spell(names)
+        parent_keys: list[str] = []
+        parent = relative_path_parent(path)
+        while parent is not None:
+            parent_keys.append(normalize_relative_path(parent))
+            parent = relative_path_parent(parent)
+        key = normalize_relative_path(path)
+        assert list(relative_key_ancestors(key)) == parent_keys
+
+        # A respelled prefix of the same names, or one with a changed name.
+        directory_names = names[: rng.randint(1, len(names))]
+        if rng.random() < 0.3:
+            directory_names[-1] = [rng.choice(groups)]
+        directory = spell(directory_names)
+        expected = is_relative_path_descendant(path, directory)
+        outcomes[expected] += 1
+        assert (
+            normalize_relative_path(directory) in relative_key_ancestors(key)
+        ) is expected
+    assert min(outcomes.values()) > 300
 
 
 def test_source_records_and_mapping_pair_validate_each_path_once(

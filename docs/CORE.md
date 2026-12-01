@@ -707,7 +707,12 @@ rewrites either spelling.
 Relative hierarchy uses `relative_path_depth()`, `relative_path_parent()`, and
 strict `is_relative_path_descendant()`. They operate on relative Windows path
 segments and remain distinct from `is_path_below()`, which checks resolved
-absolute-root containment.
+absolute-root containment. `relative_key_ancestors()` yields an
+already-normalized key's proper ancestor keys, nearest first, without
+validating it again. Folding maps each code point to exactly one code point
+and only `\` to `\`, so each key prefix that ends before a separator is its
+ancestor's key: a directory's key is among a path's ancestor keys exactly when
+`is_relative_path_descendant()` holds.
 
 Filesystem enumeration may observe names outside this lexical contract. Those
 names never enter `FileRecord`, `DirRecord`, `UnsupportedRecord`, or operation

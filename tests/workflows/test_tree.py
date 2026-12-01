@@ -6,8 +6,8 @@ import pytest
 
 import namisync.workflows.node_tree as node_tree_module
 from namisync.core.pathing import (
-    is_relative_path_descendant,
     normalize_relative_path,
+    relative_key_ancestors,
     relative_path_depth,
     relative_path_parent,
 )
@@ -341,4 +341,4 @@ def test_br_g_3_planner_uses_the_promoted_helpers_without_private_copies() -> No
     assert "def _is_descendant(" not in source
     assert planner.relative_path_depth is relative_path_depth
     assert planner.relative_path_parent is relative_path_parent
-    assert planner.is_relative_path_descendant is is_relative_path_descendant
+    assert planner.relative_key_ancestors is relative_key_ancestors

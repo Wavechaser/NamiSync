@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import random
+import sys
 from dataclasses import dataclass, replace
 from weakref import ref
 
@@ -207,6 +208,98 @@ def test_same_plan_removals_enable_dependency_ordered_directory_cleanup() -> Non
         if operation.kind is OperationKind.DELETE and operation.target_expected.kind is EntryKind.DIRECTORY
     )
     assert trash.op_id in cleanup.dependencies
+
+
+def test_cleanup_blocker_blocks_only_its_ancestors_not_a_same_key_directory() -> None:
+    # An entry blocks the directories above it, never a directory whose key
+    # equals its own: x\D is cleaned beside unsupported x\d, while x is kept.
+    target = _scan(
+        "target",
+        TARGET_VOLUME,
+        directories=(_dir("x"), _dir(r"x\D")),
+        unsupported=(_unsupported(r"x\d"),),
+    )
+    result = _plan(_scan("source", SOURCE_VOLUME), target)
+    cleaned = [
+        operation.target_rel_path
+        for operation in result.operations
+        if operation.reason is OperationReason.DIRECTORY_CLEANUP
+    ]
+    assert cleaned == [r"x\D"]
+
+
+def _plan_call_events(source: ScanResult, target: ScanResult) -> tuple[int, int]:
+    """Count Python call events and directory cleanups in one removing plan."""
+
+    correspondence = MappingSnapshot.empty(source.volume_id, target.volume_id)
+    options = SyncOptions(deletion_policy=DeletionPolicy.TRASH)
+    calls = 0
+
+    def count(frame, event, arg) -> None:
+        nonlocal calls
+        if event == "call":
+            calls += 1
+
+    previous = sys.getprofile()
+    sys.setprofile(count)
+    try:
+        result = plan(source, target, correspondence, options)
+    finally:
+        sys.setprofile(previous)
+    cleanups = sum(
+        operation.reason is OperationReason.DIRECTORY_CLEANUP
+        for operation in result.operations
+    )
+    return calls, cleanups
+
+
+def _empty_directory_trees(families: int) -> tuple[ScanResult, ScanResult]:
+    """Target-only nested and sibling directories under one shared parent."""
+
+    directories = [_dir("all")]
+    for index in range(families):
+        top = rf"all\e{index:05d}"
+        directories += [_dir(top), _dir(rf"{top}\a"), _dir(rf"{top}\a\b"), _dir(rf"{top}\c")]
+    return (
+        _scan("source", SOURCE_VOLUME),
+        _scan("target", TARGET_VOLUME, directories=tuple(directories)),
+    )
+
+
+def _grouped_disjoint_trees(files: int) -> tuple[ScanResult, ScanResult]:
+    """Disjoint source and target files, one directory per 50 files, nested."""
+
+    def side(tag: str, volume: VolumeId) -> ScanResult:
+        groups = [rf"level00\{tag}dir{index:05d}" for index in range(files // 50)]
+        return _scan(
+            tag,
+            volume,
+            files=tuple(
+                _file(rf"{groups[index % len(groups)]}\{tag}{index:06d}.dat")
+                for index in range(files)
+            ),
+            directories=tuple(_dir(path) for path in ("level00", *groups)),
+        )
+
+    return side("s", SOURCE_VOLUME), side("t", TARGET_VOLUME)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "size", "cleanups"),
+    (
+        (_empty_directory_trees, 50, lambda size: 4 * size + 1),
+        (_grouped_disjoint_trees, 500, lambda size: size // 50),
+    ),
+    ids=("empty-directories", "grouped-disjoint"),
+)
+def test_directory_cleanup_call_events_grow_linearly(fixture, size: int, cleanups) -> None:
+    # Cleanup once rescanned every target record per directory: quadratic
+    # growth multiplies these counts by about 16 at four times the size.
+    small, small_cleanups = _plan_call_events(*fixture(size))
+    large, large_cleanups = _plan_call_events(*fixture(4 * size))
+
+    assert (small_cleanups, large_cleanups) == (cleanups(size), cleanups(4 * size))
+    assert large <= 5 * small, (small, large)
 
 
 def test_additive_keeps_target_only_entries_and_mirror_requires_internal_authorization() -> None:

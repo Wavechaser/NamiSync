@@ -24,8 +24,8 @@ from namisync.core.models import (
 )
 from namisync.core.pathing import (
     fold_validated_path,
-    is_relative_path_descendant,
     normalize_relative_path,
+    relative_key_ancestors,
     relative_path_depth,
     relative_path_parent,
     validate_relative_path,
@@ -379,6 +379,56 @@ def _cleanup_operation_dependencies(
     for dependency in candidates:
         dependency_ids.add(dependency)
     return tuple(sorted(dependency_ids, key=str))
+
+
+def _cleanup_indexes(
+    target: ScanResult,
+    target_dirs: Sequence[DirRecord],
+    filters: FilterSet,
+    removed_file_keys: set[str],
+    removal_by_path: Mapping[str, PlanOperation],
+) -> tuple[set[str], dict[str | None, list[DirRecord]], dict[str, list[str]]]:
+    """Index directory cleanup's blockers, children and descendant removals.
+
+    A directory key is blocked when an unsupported target entry, a
+    filter-excluded target record or an unremoved target file lies below it.
+    Marking stops at the first marked ancestor because the set stays
+    ancestor-closed. Children are indexed by their exact parent spelling and
+    removal ids by every ancestor key of the removed path.
+    """
+
+    blocked_keys: set[str] = set()
+
+    def block_ancestors(key: str) -> None:
+        for ancestor in relative_key_ancestors(key):
+            if ancestor in blocked_keys:
+                return
+            blocked_keys.add(ancestor)
+
+    for record in target.unsupported:
+        block_ancestors(record.rel_path_key)
+    for record in target.files:
+        if record.rel_path_key not in removed_file_keys or filters.excludes(
+            record.rel_path
+        ):
+            block_ancestors(record.rel_path_key)
+    for record in target.directories:
+        if record.rel_path and filters.excludes(record.rel_path):
+            block_ancestors(record.rel_path_key)
+
+    children_by_parent: dict[str | None, list[DirRecord]] = {}
+    for child in target_dirs:
+        children_by_parent.setdefault(
+            relative_path_parent(child.rel_path), []
+        ).append(child)
+
+    removal_ids_by_ancestor: dict[str, list[str]] = {}
+    for path, operation in removal_by_path.items():
+        for ancestor in relative_key_ancestors(normalize_relative_path(path)):
+            removal_ids_by_ancestor.setdefault(ancestor, []).append(
+                operation.op_id
+            )
+    return blocked_keys, children_by_parent, removal_ids_by_ancestor
 
 
 def _metadata_equal(source: FileStat, target: FileStat, granularity_ns: int) -> bool:
@@ -926,6 +976,10 @@ def _plan(
             removal_by_path[operation.target_rel_path] = operation
         elif operation.kind in {OperationKind.MOVE, OperationKind.MOVE_UPDATE} and operation.prior_target_rel_path:
             removal_by_path[operation.prior_target_rel_path] = operation
+    cleanup_indexes: (
+        tuple[set[str], dict[str | None, list[DirRecord]], dict[str, list[str]]]
+        | None
+    ) = None
     for directory in sorted(target_dirs, key=lambda item: (-relative_path_depth(item.rel_path), item.rel_path_key, item.rel_path)):
         if (
             options.deletion_policy is DeletionPolicy.ADDITIVE
@@ -933,38 +987,37 @@ def _plan(
             or options.filters.excludes(directory.rel_path)
         ):
             continue
-        excluded_child = any(
-            bool(record.rel_path)
-            and is_relative_path_descendant(record.rel_path, directory.rel_path)
-            and options.filters.excludes(record.rel_path)
-            for record in (*target.files, *target.directories)
-            if record.rel_path != directory.rel_path
-        )
-        unsupported_child = any(is_relative_path_descendant(record.rel_path, directory.rel_path) for record in target.unsupported)
-        remaining_file = any(
-            is_relative_path_descendant(record.rel_path, directory.rel_path) and record.rel_path_key not in removed_file_keys
-            for record in target.files
-        )
-        remaining_directory = any(
-            relative_path_parent(child.rel_path) == directory.rel_path
-            and child.rel_path_key not in cleanup_by_key
-            and child.rel_path_key not in desired_directory_keys
-            for child in target_dirs
-        )
-        if excluded_child or unsupported_child or remaining_file or remaining_directory:
+        if cleanup_indexes is None:
+            cleanup_indexes = _cleanup_indexes(
+                target,
+                target_dirs,
+                options.filters,
+                removed_file_keys,
+                removal_by_path,
+            )
+        blocked_keys, children_by_parent, removal_ids_by_ancestor = cleanup_indexes
+        if directory.rel_path_key in blocked_keys:
             continue
+        children = children_by_parent.get(directory.rel_path, ())
+        remaining_directory = any(
+            child.rel_path_key not in cleanup_by_key
+            and child.rel_path_key not in desired_directory_keys
+            for child in children
+        )
+        if remaining_directory:
+            continue
+        exact_removal = removal_by_path.get(directory.rel_path)
         dependencies = _cleanup_operation_dependencies(
             chain(
+                () if exact_removal is None else (exact_removal.op_id,),
+                removal_ids_by_ancestor.get(directory.rel_path_key, ()),
                 (
-                    operation.op_id
-                    for path, operation in removal_by_path.items()
-                    if path == directory.rel_path
-                    or is_relative_path_descendant(path, directory.rel_path)
-                ),
-                (
-                    operation.op_id
-                    for operation in cleanup_by_key.values()
-                    if relative_path_parent(operation.target_rel_path)
+                    cleanup_by_key[child.rel_path_key].op_id
+                    for child in children
+                    if child.rel_path_key in cleanup_by_key
+                    and relative_path_parent(
+                        cleanup_by_key[child.rel_path_key].target_rel_path
+                    )
                     == directory.rel_path
                 ),
             ),

@@ -262,7 +262,18 @@ intent but can execute only the derived safe selection; they must not treat raw
   their parent mkdir. Executor never creates an implicit parent.
 - Target-only files/directories follow additive/trash/internal-mirror policy.
 - Directory cleanup reasons about removals planned in this same plan, not only
-  the pre-scan tree.
+  the pre-scan tree. It visits target directories deepest first and skips one
+  with an unsupported target entry, a filter-excluded target record or an
+  unremoved target file below it by key, or a direct child (by exact parent
+  spelling) that is neither desired nor already cleaned. A cleanup depends on
+  the removals at its exact path and below it by key, and on its direct children's current cleanups. Blockers
+  mark each record's ancestor keys once, stopping at an already marked key;
+  children and descendant removals are indexed once. Cleanup therefore costs
+  O((F + D + U + R) · h + Σ dependencies) for F target files, D target
+  directories, U unsupported target entries, R planned removals and path
+  depth h, instead of rescanning every target record for each directory. The
+  child term assumes each directory spelling is listed once, as the scanner
+  lists it; a repeated record rereads its children.
 - Same-side case collisions and file/directory collisions become blocked
   operations with no guessed winner.
 - A single source and target file that share a Windows path key but differ in
