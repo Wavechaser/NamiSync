@@ -35,7 +35,7 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   pairs select. Row height is now set per table instance, so the 24 px review
   rows and 56 px Setup rows come from one component, which also paints a
   Recent pair row's hover, press and focus. A static check fails if a shipped
-  asset builds or styles a native table again.
+  asset creates a table element, writes table markup or styles table tags.
 
 #### Planner scaling (2026-12-02)
 

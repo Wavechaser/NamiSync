@@ -470,70 +470,42 @@ Checkpoints:
     and R1's release note remain with their owners. A7 and other product
     checkpoints were not advanced. Task-owned scratch is compacted into the
     evidence record and removed at closeout.
-- **M2-A7 One table component** (accepted 2026-11-28; active 2026-12-02).
-  Recent pairs and the batch table move onto `data_table.js` as flat
-  instances, so no native table remains. A flat instance publishes its local
-  rows as one window (at most 256, so the substrate never asks for another),
-  uses `role="table"` with row and cell elements, sets its row height and line
-  count (24 px for review, 56 px two-line for Setup) and keeps fixed slots
-  with inert filler rows. Its row-action mode paints hover, press, focus and
-  disabled on the whole row from one rule set, while the row's own button
-  stays the accessible action. The native-table CSS goes, and so does the
-  28 px default: row height always comes from the instance.
-  - **Owners and population:** `setup.js` (both tables), `data_table.js`,
-    the Setup table rules in `app.css` and their tokens. Tests: the component
-    probe, `setup_probe`, `setup_app_probe`, `_setup_headed_child.py`
-    (pointer states against tokens, five slots, the 308 px batch viewport),
-    the SH-G-7 static test and the Setup column-variable check. Docs:
-    DESKTOP_UI recent pairs and geometry.
-  - **Preserved:** recent rows keyed by mapping and keeping focus across
-    renders; only both-Online pairs select; batch rows' frozen values,
-    receipts and remove rules; full-row hover and press, never cell-only;
-    inert empty slots.
-  - **Gate:** a static check finds no table element created in the assets;
-    row-action pointer states are tested once in the component probe and
-    once headed through Recent pairs; Setup headed geometry passes;
-    adversarial review.
-  - **Commit boundary:** the flat and row-action modes with component tests;
-    Recent pairs; the batch table; removal of the native-table CSS with the
-    static check.
-  - **Depends on** M2-A6b.
-  - **Assumptions to break:** a window covering every row never triggers a
-    read; one row-level rule set reproduces the token backgrounds the Setup
-    headed test checks.
-  - **Non-goals:** sorting the Setup tables (the component supports it);
-    D1–D4 tables; the volume overview.
-  - **Expansion** (2026-12-02, at `60ec3f57`; defaults kept, so no new user
-    decision):
-    - Flat and row-action tables are static: no list Tab stop, active row
-      or arrow travel; each row's button stays its own Tab stop. Setup's two
-      forced-colors rules move verbatim; nothing new is claimed for high
-      contrast.
-    - Flat rows and root use their own classes, never `.nami-tree-row` or
-      `.nami-tree`; zebra, hover, press and focus are one ordered block.
-      Batch rows keep zebra only, rebuild per render and have no ids.
-    - "Tested once in the component probe" means behavior and the
-      attributes the CSS keys on, with a static test pinning the rule
-      block; headed Recent pairs is the computed-token witness.
-    - Removing the 28 px default reaches `tree_probe.mjs`,
-      `_shell_gate_child.py`, `test_shell_headed.py`, the SH-G-7 static
-      test and `--row-h` in `tokens.css` as direct consumers.
-    - Commits: (1) row height from the instance with those consumers;
-      (2) flat and row-action modes, their rule block and component tests;
-      (3) Recent pairs; (4) the batch table; (5) native-table CSS removal,
-      the static check, docs and CHANGELOG.
-    - Gate additions: shell headed and the review parity probe (zero
-      drift) pass, Node probes run unskipped, and the ordinary suite and
-      all background headed journeys pass after the last product change.
-    - More assumptions to break: fillers never shift zebra, become
-      hoverable or tabbable, enter the accessibility tree or count toward
-      `total`; ARIA table roles on div rows are exposed in WebView2; a
-      commit while Setup is detached paints correctly on return;
-      same-index reuse keeps focus across renders.
-    - Stops: parity drift, or a needed change to `table_controller.js`,
-      review behavior, `app.js` or the Setup model.
-    - Inherited Unowned items (treegrid roles, high-contrast states,
-      stripe phase, focus residuals) stay non-goals.
+- **M2-A7 One table component** (complete, closed 2026-12-02; `196dd6ac`,
+  `0b2104c0`, `b955e000`, `ea3ed126`, `15e401f4`). Setup's Recent pairs and
+  batch are instances of `data_table.js`, so no native table remains, and every
+  instance supplies its row height (the 28 px default and the `--row-h` token
+  are gone). A flat instance publishes its rows as one window of at most 256
+  with inert fillers after them; its row-action mode paints hover, press, focus
+  and disabled on the whole row from one rule block, keeps rows by key and
+  forwards a row click to the row's one button. Recent pairs is a row-action
+  instance keyed by mapping; the batch is flat and rebuilt per render.
+  - **Interpretations at first use:** the component root is a `rowgroup` and
+    the page owns the `role="table"` wrapper, header row and column template;
+    there is no line-count option, since two lines are page content in a
+    56 px row. The Expansion's same-index reuse became keyed reuse at review,
+    restoring Setup's move-only-when-out-of-place order.
+  - **Preserved:** only both-Online pairs select; batch frozen values,
+    receipts and remove rules; full-row pointer states; inert slots; tree
+    mode, `table_controller.js`, review behavior, `app.js` and the Setup model
+    unchanged; every Setup headed expected value unchanged.
+  - **Gate:** met.
+    - The static check `test_m2_a7_shipped_assets_build_no_native_tables`
+      finds no table element, markup or table type selector; it does not see
+      dynamic tag names, `insertRow` or `display: table`.
+    - The component probe covers both modes, keyed placement and the rule
+      block; Setup headed is the token witness and passed its geometry.
+    - 8121 ordinary tests passed (four privilege skips; Node probes and the
+      review parity probe ran); 13 import contracts kept; all 12 background
+      headed journeys, including Setup and shell, passed after `15e401f4`.
+    - Each commit had a fresh review. The checkpoint review ran eight scratch
+      headed checks in WebView2: no page errors (48-row scroll included),
+      exact accessibility counts with no filler nodes, full-row hover and
+      press over the select, no list Tab stop or arrow travel, fillers not
+      hit, and an unclipped remove focus ring. Focus lost on an availability
+      refresh is older than A7.
+  - **Residuals:** [Unowned](#unowned) "A7 review residuals". Sorting, D1–D4
+    tables, the volume overview and the inherited Unowned items stay
+    non-goals.
 - **M2-A8 Physical-disk scheduling** (complete, closed 2026-11-27;
   `4e80056d` to `7da7af2e`, review fixes to `35bf01d2`). Sessions whose roots
   sit on one spinning disk run one at a time in the process; NVMe and other
@@ -898,6 +870,30 @@ Deferred work that fits no row yet, under
     and reports a KeyboardInterrupt after a child failure as an
     AssertionError. `controlInventoryIntegrity`'s `drainUnavailable` guard
     has no witness; the bridge refusal covers it.
+- **A7 review residuals** (found at M2-A7's outcome and checkpoint reviews,
+  2026-12-02; all older than A7 unless marked):
+  - An availability refresh sets every pair to Checking, which disables the
+    focused Recent pair's select and drops focus to the document (seen
+    headed; `setup.js` with `app.js`).
+  - Keyed placement moves a row only when it is out of place, as before A7,
+    but a reorder can move a row whose index did not change, which drops its
+    focus (`data_table.js`).
+  - The batch remove button's tooltip reads "Remove queued pair" on a pending
+    row whose label reads "Remove pending folder pair" (`setup.js`).
+  - The Recent pairs table has no accessible name; the batch is "Pair
+    creation results".
+  - In the dark theme the pressed row color equals the zebra stripe, so
+    pressing an even Recent row shows no change.
+  - Setup rows are 56 px from the instance while the select and the table
+    keep rem sizes; they agree only at a 16 px root font.
+  - Chromium may make a Setup scroller a Tab stop when it holds no focusable
+    row (all batch rows settled, or every recent pair disabled at a narrow
+    width). Unverified.
+  - New in A7: a duplicate `mapping_id` throws in the component and stops the
+    Setup render; the recent query groups by mapping, so no trigger is known.
+  - Setup tests do not catch stale text on a kept Recent row (paths, titles,
+    label, availability marks), and one probe focus assertion cannot fail in
+    the fake DOM.
 - **Review chrome residual** (M2-A6a, user decision 2026-11-29). Plan
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
