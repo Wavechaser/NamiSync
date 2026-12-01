@@ -370,8 +370,9 @@ Checkpoints:
     harness retains the primary check or published child failure across
     native close and termination. A cleanup-only failure still fails.
   - **Review rows** — `8a4b1431`. Both tables account for device-pixel
-    rounding on reveal and travel from the visible active row after manual
-    scrolling. Plan preserves highlight on an off-range checkbox click.
+    rounding on reveal. Its visible-row travel origin after a manual scroll
+    was reversed by the review corrections below. Plan preserves highlight
+    on an off-range checkbox click.
     Disabled focused controls have a list fallback and cross-view moves
     retain the prior active identity.
   - **Page lifetime and search** — `246efff6`. Returning to a review or
@@ -398,6 +399,22 @@ Checkpoints:
     Ordinary suite: 7679 passed, 4 privilege-related skips. Import
     contracts: 13 kept. Parity: zero drift, 191 differences covered by
     the same 44 allowed entries in 13 scenarios.
+  - **Review corrections** (2026-12-02, after a whole-checkpoint review that
+    found nothing blocking). `c3c70af1`: an accepted control reply no
+    longer leaves "… requested…" once the lifecycle has moved past it, and
+    Inventory's page again prints a refused scan's Refresh inventory
+    direction while that control is usable. `ae890575` (user decisions,
+    2026-12-02): a manual scroll leaves the active row on its node,
+    detached outside the rendered window; Up/Down continue from the server
+    highlight and Shift+arrow from the anchor; Enter, Right/Left and the
+    context-menu key reveal the active row before acting; a published
+    window ends the manual-scroll travel; a focused Inventory checkbox whose
+    row pages out returns focus to the list. BUG-0330's device-pixel half
+    is unchanged. The installed Inventory journey and SH-G-7's scroll
+    evidence are restated to this behavior. Each was independently
+    reviewed with corrections applied; `tests/interfaces/web` 1999 passed,
+    13 import contracts kept, and all 12 background headed journeys plus
+    the installed Inventory journey passed.
 - **M2-A12 Test organization** (complete, reopened follow-up delivered
   2026-12-01). The first delivery moved 139 collected modules under their
   primary departments and derived ownership from paths (`b35b7152`,
@@ -453,7 +470,7 @@ Checkpoints:
     and R1's release note remain with their owners. A7 and other product
     checkpoints were not advanced. Task-owned scratch is compacted into the
     evidence record and removed at closeout.
-- **M2-A7 One table component** (accepted 2026-11-28).
+- **M2-A7 One table component** (accepted 2026-11-28; active 2026-12-02).
   Recent pairs and the batch table move onto `data_table.js` as flat
   instances, so no native table remains. A flat instance publishes its local
   rows as one window (at most 256, so the substrate never asks for another),
@@ -486,6 +503,37 @@ Checkpoints:
     headed test checks.
   - **Non-goals:** sorting the Setup tables (the component supports it);
     D1–D4 tables; the volume overview.
+  - **Expansion** (2026-12-02, at `60ec3f57`; defaults kept, so no new user
+    decision):
+    - Flat and row-action tables are static: no list Tab stop, active row
+      or arrow travel; each row's button stays its own Tab stop. Setup's two
+      forced-colors rules move verbatim; nothing new is claimed for high
+      contrast.
+    - Flat rows and root use their own classes, never `.nami-tree-row` or
+      `.nami-tree`; zebra, hover, press and focus are one ordered block.
+      Batch rows keep zebra only, rebuild per render and have no ids.
+    - "Tested once in the component probe" means behavior and the
+      attributes the CSS keys on, with a static test pinning the rule
+      block; headed Recent pairs is the computed-token witness.
+    - Removing the 28 px default reaches `tree_probe.mjs`,
+      `_shell_gate_child.py`, `test_shell_headed.py`, the SH-G-7 static
+      test and `--row-h` in `tokens.css` as direct consumers.
+    - Commits: (1) row height from the instance with those consumers;
+      (2) flat and row-action modes, their rule block and component tests;
+      (3) Recent pairs; (4) the batch table; (5) native-table CSS removal,
+      the static check, docs and CHANGELOG.
+    - Gate additions: shell headed and the review parity probe (zero
+      drift) pass, Node probes run unskipped, and the ordinary suite and
+      all background headed journeys pass after the last product change.
+    - More assumptions to break: fillers never shift zebra, become
+      hoverable or tabbable, enter the accessibility tree or count toward
+      `total`; ARIA table roles on div rows are exposed in WebView2; a
+      commit while Setup is detached paints correctly on return;
+      same-index reuse keeps focus across renders.
+    - Stops: parity drift, or a needed change to `table_controller.js`,
+      review behavior, `app.js` or the Setup model.
+    - Inherited Unowned items (treegrid roles, high-contrast states,
+      stripe phase, focus residuals) stay non-goals.
 - **M2-A8 Physical-disk scheduling** (complete, closed 2026-11-27;
   `4e80056d` to `7da7af2e`, review fixes to `35bf01d2`). Sessions whose roots
   sit on one spinning disk run one at a time in the process; NVMe and other
@@ -767,6 +815,26 @@ Deferred work that fits no row yet, under
   - An arrow whose Shift state differs from a pending click (plain click then
     Shift+arrow, Shift-click then arrow, an arrow after Ctrl-click) still
     interrupts it and can be refused as a conflict. Older than M2-A6.
+- **A11 review residuals** (found at the 2026-12-02 review and its
+  corrections; none blocking):
+  - The rail prints `inventoryError` without checking that the named
+    control is usable (`rail.js`), so "…then select Refresh inventory." can
+    show while a pending action disables Refresh.
+  - While observation is lost, Plan and Inventory status lines show the
+    recovery message instead of Check/Reload guidance; with no retry
+    available it reads "Task updates stopped." with no next step.
+  - A held task's "Use Resume all" follows the global bulk availability,
+    which may not resume that task.
+  - An arrow whose reveal does not scroll leaves the keydown's manual-scroll
+    mark set, so a later programmatic scroll counts as manual. Older than
+    A11.
+  - Inventory's app-published row replacement does not return focus to the
+    list if a focused checkbox's row is gone (inferred unreachable while
+    selection is blocked).
+  - The execution-review harness keeps only the cleanup error's type name,
+    and reports a KeyboardInterrupt after a child failure as an
+    AssertionError. `controlInventoryIntegrity`'s `drainUnavailable` guard
+    has no witness; the bridge refusal covers it.
 - **Review chrome residual** (M2-A6a, user decision 2026-11-29). Plan
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
