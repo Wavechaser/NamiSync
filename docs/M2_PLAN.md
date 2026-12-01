@@ -739,13 +739,30 @@ Deferred work that fits no row yet, under
     decision covers travel within a live table; restoring a disposed view
     remains a separate interaction decision.
 - **Waiting for the user's GUI review** (found at M2-A6b's checkpoint
-  review, 2026-11-29):
+  review, 2026-11-29). The user's 2026-12-01 review covered the normal theme
+  only; high contrast is still unreviewed:
   - In high contrast, highlighted, active and hovered review rows look alike
     and their text renders as boxes on Highlight (both pages; seen under
     emulated forced colors, unconfirmed under a real Windows theme). Owners
     are the tokens and the review CSS.
   - Review row stripes swap when the window offset is odd, because they
     follow DOM order. Older than M2-A6b.
+- **A6 GUI review findings** (user's GUI review, 2026-12-01). The header Tab
+  scroll, Plan control focus return and Inventory search draft were fixed
+  under GUI review corrections in CHANGELOG. Open:
+  - Inventory's status card and task-rail tab show no throughput or ETA.
+    Older than M2; the user wants it fixed soon, row not yet chosen.
+  - Arrow travel during Follow moves the view without turning Follow off;
+    only manual scrolling that takes the target out of view does, as since
+    M1. Whether keyboard travel away should count is a pending decision.
+  - Holding Down stutters while the highlight is mid-list and smooths once
+    the list scrolls. Inferred older than M2-A6b, since each step round-trips
+    through the server; not measured.
+  - Each applied Inventory search returns the list to the top and clears
+    Details (`changeInventoryView`, `app.js`); Plan keeps its anchor.
+  - Fast scrolling through large plans shows blank rows until the next
+    256-row window arrives. The user found it acceptable; not compared with
+    M1.
 - **Review chrome residual** (M2-A6a, user decision 2026-11-29). Plan
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
