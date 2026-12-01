@@ -827,6 +827,8 @@ def quarantined_operation_ids(
 
 
 def _inside_any_region(path: str, regions: set[str]) -> bool:
+    if not regions:
+        return False
     return path in regions or any(
         ancestor in regions for ancestor in relative_key_ancestors(path)
     )

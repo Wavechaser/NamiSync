@@ -245,8 +245,9 @@ intent but can execute only the derived safe selection; they must not treat raw
 checks each operation path's ancestor keys against the blocked source and
 target sets, and a destructive path against the blocked targets' ancestor-key
 closure, so the quarantine check in each derivation, selection change and
-preflight check costs O((N + B) · h) for N operations, B blocked paths and path depth h, not
-O(N · B).
+preflight check costs O((N + B) · h) ancestor steps for N operations, B
+blocked paths and path depth h, not O(N · B). With nothing blocked it walks
+no ancestors.
 
 ## Diffing And Operation Rules
 
@@ -277,8 +278,11 @@ O(N · B).
   O((F + D + U + R) · h + Σ dependencies) for F target files, D target
   directories, U unsupported target entries, R planned removals and path
   depth h, instead of rescanning every target record for each directory. The
-  child term assumes each directory spelling is listed once, as the scanner
-  lists it; a repeated record rereads its children.
+  bound counts ancestor steps; each step slices and hashes a key, and each
+  record's filter evaluation also walks its ancestors, so very deep paths cost
+  more than the bound suggests. A target-only chain h deep still lists Θ(h²) dependencies, as the plan
+  shape requires. The child term assumes each directory spelling is listed
+  once, as the scanner lists it; a repeated record rereads its children.
 - Same-side case collisions and file/directory collisions become blocked
   operations with no guessed winner.
 - A single source and target file that share a Windows path key but differ in
