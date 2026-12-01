@@ -596,6 +596,36 @@ assert.equal(Boolean(review.reload), true);
 delayedView = null;
 await app.changeInventoryView(review, {searchQuery:"two"});
 assert.equal(Boolean(review.reload), false);
+{
+  // Every render while a search is sent or queued shows that query pending or
+  // queued; the search field otherwise takes the old query back mid-typing.
+  const savedFollow = review.follow;
+  review.follow = {enabled:true, programmatic:false, anchorIndex:null, generation:0};
+  const seen = [];
+  globalThis.inventoryRenders = {push: () => seen.push([review.pending, review.queuedSearchQuery])};
+  delayedView = defer();
+  const typedView = delayedView;
+  const typed = app.changeInventoryView(review, {searchQuery:"three"});
+  assert.ok(seen.length > 0 && seen.every(([pending]) => pending === "view"),
+    `a typed search renders only as pending: ${JSON.stringify(seen)}`);
+  await app.changeInventoryView(review, {searchQuery:"four"});
+  assert.equal(review.queuedSearchQuery, "four");
+  review.follow = {enabled:true, programmatic:false, anchorIndex:null, generation:0};
+  seen.length = 0;
+  delayedView = defer();
+  const flushedView = delayedView;
+  viewRevision += 1; query = "three";
+  typedView.resolve(summary()); await typed; await tick();
+  assert.ok(seen.length > 0 && seen.every(([pending, queued]) => pending === "view" || queued !== null),
+    `the queued search renders only as queued or pending: ${JSON.stringify(seen)}`);
+  assert.equal(review.pending, "view", "the queued search was sent");
+  globalThis.inventoryRenders = renders;
+  delayedView = null; viewRevision += 1; query = "four";
+  flushedView.resolve(summary()); await tick(); await tick();
+  assert.equal(review.summary.search_query, "four");
+  assert.equal(review.pending, null);
+  review.follow = savedFollow;
+}
 delayedDetail = defer();
 const sessionDetail = app.readInventoryDetail(review, real.node_id);
 const retainedDetail = delayedDetail;

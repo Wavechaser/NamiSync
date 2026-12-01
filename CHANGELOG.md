@@ -36,6 +36,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   back once the request that disabled it finishes, so a second Space toggles
   the checkbox again instead of paging the list. Focus used to stay on the
   list, or on the page for select-all; an A11 probe had pinned the row case.
+- Typing in Inventory search no longer puts the previous query back in the
+  field while a search is sent, which could drop keystrokes on a slow reply.
+  The page drew once before marking the search pending, and A6a's toolbar
+  takes such a draw as the server's answer.
 
 #### Test organization and maintainability (2026-11-30 – 2026-12-01)
 

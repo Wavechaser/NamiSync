@@ -2449,6 +2449,10 @@ async function changeInventoryView(review, patch) {
         && typeof patch.searchQuery === "string") review.queuedSearchQuery = patch.searchQuery;
     return;
   }
+  // Pending before anything that can render: a render that shows neither the
+  // query pending nor queued lets the search field take the old query back.
+  review.pending = "view";
+  review.message = VIEW_PENDING_MESSAGE;
   interruptPlanHighlight(review);
   if (["searchQuery", "filters", "sortColumn", "sortDirection"]
       .some(key => Object.prototype.hasOwnProperty.call(patch, key))) {
@@ -2469,10 +2473,8 @@ async function changeInventoryView(review, patch) {
   };
   cancelInventoryWindow(review);
   retireInventoryDetail(review);
-  review.pending = "view";
   const invalidation = invalidateInventoryReview(task);
   review.inventoryForeground = {sessionId, navigation, invalidation};
-  review.message = VIEW_PENDING_MESSAGE;
   renderTasks();
   const stillCurrent = () => currentInventoryTask(review) === task && review.actionRevision === action
     && task.sessionId === sessionId && review.summary.request_id === publication
