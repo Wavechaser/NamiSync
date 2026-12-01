@@ -1243,18 +1243,24 @@ def test_sh_g_7_tree_row_height_and_accessibility_ownership(
         for name, text in assets.items()
         if name.endswith(".js") and "--row-h" in text
     ] == ["data_table.js"]
-    assert (
-        tree.count('root.style.setProperty("--row-h", `${rowHeight}px`);')
-        == 1
-    )
-    assert "createTableController(viewport, rowHeight, topInset, {" in tree
+    # Each mode, tree and flat, writes it once from the same value.
+    assert [
+        line.strip() for line in tree.splitlines() if '"--row-h"' in line
+    ] == ['root.style.setProperty("--row-h", `${rowHeight}px`);'] * 2
+    assert tree.count("createTableController(viewport, rowHeight, topInset, {") == 2
+    assert tree.count("createTableController(") == 2
 
     app_css = assets["app.css"]
     row_rule = re.search(r"\.nami-tree-row\s*\{([^}]+)\}", app_css)
     assert row_rule is not None
     declarations = row_rule.group(1)
+    flat_row_rule = re.search(r"\.nami-data-table__row\s*\{([^}]+)\}", app_css)
+    assert flat_row_rule is not None
     # Only rows, which the component builds inside its root, read the height.
-    assert css.count("var(--row-h)") == declarations.count("var(--row-h)")
+    assert css.count("var(--row-h)") == declarations.count(
+        "var(--row-h)"
+    ) + flat_row_rule.group(1).count("var(--row-h)")
+    assert "block-size: var(--row-h);" in flat_row_rule.group(1)
     for required in (
         "animation: none;",
         "block-size: var(--row-h);",
@@ -1300,6 +1306,88 @@ def test_sh_g_7_tree_row_height_and_accessibility_ownership(
         in tree
     )
     assert 'root.removeAttribute("aria-activedescendant");' in tree
+
+
+def test_flat_table_rule_block_paints_zebra_then_row_action_states(
+    built_wheel: BuiltWheel,
+) -> None:
+    assets = _wheel_assets(built_wheel)
+    app_css = assets["app.css"]
+    tree = assets["data_table.js"]
+    flat = tree[tree.index("function createFlatTable("):tree.index("function optionalCallback(")]
+
+    # Flat rows and root carry their own classes and table roles, and take no
+    # Tab stop, active row or key handling.
+    assert "nami-tree" not in flat
+    for required in (
+        'root.classList.add("nami-data-table");',
+        'root.classList.add("nami-data-table--row-action");',
+        'root.setAttribute("role", "rowgroup");',
+        'element.classList.add("nami-data-table__row");',
+        'element.setAttribute("role", "row");',
+        'cell.setAttribute("role", "cell");',
+        'filler.classList.add("nami-data-table__row", "nami-data-table__row--filler");',
+        'filler.ariaHidden = "true";',
+        "filler.inert = true;",
+    ):
+        assert required in flat
+    for forbidden in ("tabIndex", "keydown", '"focus"', ".focus(", "aria-activedescendant", ".id ="):
+        assert forbidden not in flat
+
+    # One ordered block: zebra, then hover, press and focus, each on the whole
+    # row and only in row-action mode.
+    row = ".nami-data-table--row-action .nami-data-table__row"
+    enabled = ":has([data-row-action]:not(:disabled))"
+    ordered = (
+        (".nami-data-table__row:nth-child(even)", "background: var(--color-neutral-surface-subtle);"),
+        (f"{row}{enabled}:hover", "background: var(--color-neutral-surface-hover);"),
+        (f"{row}{enabled}:active", "background: var(--color-neutral-surface-pressed);"),
+        (
+            f"{row}:has([data-row-action]:not(:disabled):focus-visible)",
+            "inset 0 0 0 3px var(--color-focus-ring);",
+        ),
+    )
+    positions = []
+    for selector, declaration in ordered:
+        rules = list(re.finditer(rf"^{re.escape(selector)} \{{([^}}]+)\}}", app_css, re.M))
+        assert len(rules) == 1, selector
+        assert declaration in rules[0].group(1), selector
+        positions.append(rules[0].start())
+    assert positions == sorted(positions)
+    flat_selectors = [
+        selector
+        for selector in re.findall(r"^\s*([^{}@/]+?)\s*\{", app_css, re.M)
+        if "nami-data-table" in selector
+    ]
+    assert all(".nami-tree" not in selector for selector in flat_selectors)
+    assert all(
+        selector.startswith(".nami-data-table--row-action ")
+        for selector in flat_selectors
+        if re.search(r":(hover|active|focus-visible)", selector)
+    )
+
+    # Only the base rule clears the action button's paint, so in high contrast
+    # the forced-colors .nami-button:not(:disabled) hover and press rule wins.
+    base = re.search(r"^\.nami-data-table--row-action \[data-row-action\] \{([^}]+)\}", app_css, re.M)
+    assert base is not None
+    for side in ("background", "border-color"):
+        assert f"{side}: var(--color-semantic-transparent);" in base.group(1)
+    rules = re.sub(r":has\((?:[^()]|\([^()]*\))*\)", "", re.sub(r"/\*.*?\*/", "", app_css, flags=re.S))
+    assert not [
+        selector
+        for selector in re.findall(r"[^{},]*\[data-row-action\][^{},]*(?=[,{])", rules)
+        if re.search(r":(hover|active)", selector) and "[data-row-action]:disabled" not in selector
+    ]
+
+    # Setup's two forced-colors rules, carried over verbatim.
+    forced = re.search(
+        r"@media \(forced-colors: active\) \{\s*"
+        r"\.nami-data-table--row-action \[data-row-action\]:focus-visible \{\s*outline: none;\s*\}\s*"
+        rf"{re.escape(row)}:has\(\[data-row-action\]:not\(:disabled\):focus-visible\) \{{\s*"
+        r"outline: 2px solid var\(--color-focus-ring\);\s*outline-offset: -2px;\s*\}\s*\}",
+        app_css,
+    )
+    assert forced is not None
 
 
 @pytest.mark.supplemental_node

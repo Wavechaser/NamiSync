@@ -130,6 +130,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   if (document === null || typeof document?.createElement !== "function") {
     throw new TypeError("tree root must belong to a document");
   }
+  if (callbacks?.mode !== undefined) return createFlatTable(root, callbacks, rowHeight, viewport, topInset, document);
   const requestIndex = optionalCallback(callbacks, "requestIndex");
   const requestCancelled = optionalCallback(callbacks, "requestCancelled");
   const toggle = optionalCallback(callbacks, "toggle");
@@ -737,6 +738,139 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
 }
 
 const INTERRUPT_EVENTS = Object.freeze(["pointerdown", "wheel", "touchstart", "input", "contextmenu", "keydown"]);
+const FLAT_MODES = Object.freeze(["flat", "row-action"]);
+const FLAT_OPTIONS = Object.freeze(["mode", "slots", "rowKey", "decorateRow"]);
+const MAX_FLAT_ROWS = 256;
+
+// A flat table ({mode: "flat"} or {mode: "row-action"}) is static: its root is
+// a row group of instance-height rows with no Tab stop, active row or arrow
+// travel, so each row's own controls are its Tab stops. The page owns the
+// role="table" element around the root and its header row. setRows publishes
+// the page's rows as one window of at most 256, so the controller never asks
+// for another. decorateRow(element, row, kept) fills a new row with its cells,
+// or updates a kept one. Without rowKey every render rebuilds every row; with
+// it a row is kept by its key and moved only when out of place, so a row that
+// only shifts keeps its element and focus. Inert fillers keep slots rows tall.
+// In row-action mode a row paints hover, press, focus and disabled from its one
+// data-row-action button, which stays the accessible action; a click elsewhere
+// on the row clicks that button.
+function createFlatTable(root, options, rowHeight, viewport, topInset, document) {
+  if (!FLAT_MODES.includes(options.mode)) throw new TypeError("table mode must be flat or row-action");
+  for (const name of Object.keys(options)) {
+    if (!FLAT_OPTIONS.includes(name)) throw new TypeError(`flat table option ${name} is not supported`);
+  }
+  const slots = options.slots ?? 0;
+  if (!Number.isSafeInteger(slots) || slots < 0) throw new TypeError("table slots must be a non-negative integer");
+  const keyed = options.rowKey !== undefined;
+  const rowKey = optionalCallback(options, "rowKey");
+  const decorateRow = optionalCallback(options, "decorateRow");
+  const rowAction = options.mode === "row-action";
+
+  root.classList.add("nami-data-table");
+  if (rowAction) root.classList.add("nami-data-table--row-action");
+  root.style.setProperty("--row-h", `${rowHeight}px`);
+  root.setAttribute("role", "rowgroup");
+  root.replaceChildren();
+
+  let painted = [];
+  let byKey = new Map();
+  const fillers = [];
+  const table = createTableController(viewport, rowHeight, topInset, {
+    requestIndex: () => { throw new Error("a flat table never asks for another window"); },
+  });
+
+  function createFlatRow() {
+    const element = document.createElement("div");
+    element.classList.add("nami-data-table__row");
+    element.setAttribute("role", "row");
+    if (rowAction) {
+      // As Setup's select.contains(target): the action's own clicks are not
+      // forwarded, and a disabled button's click() does nothing.
+      element.addEventListener("click", (event) => {
+        const [action] = rowActions(element);
+        if (!action.contains(event.target)) action.click();
+      });
+    }
+    return element;
+  }
+
+  // Runs after every decorate, so an update that replaces cells keeps them.
+  function settleRow(element) {
+    for (const cell of element.children) {
+      cell.classList.add("nami-data-table__cell");
+      cell.setAttribute("role", "cell");
+    }
+    if (rowAction) {
+      const actions = rowActions(element);
+      if (actions.length !== 1 || actions[0].tagName !== "BUTTON") {
+        throw new TypeError("a row-action row needs one data-row-action button");
+      }
+    }
+  }
+
+  function createFiller() {
+    const filler = document.createElement("div");
+    filler.classList.add("nami-data-table__row", "nami-data-table__row--filler");
+    filler.ariaHidden = "true";
+    filler.inert = true;
+    return filler;
+  }
+
+  function paint(rows, keys) {
+    const nextByKey = new Map();
+    const elements = rows.map((row, index) => {
+      const keptElement = keyed ? byKey.get(keys[index]) : undefined;
+      const element = keptElement ?? createFlatRow();
+      decorateRow(element, row, keptElement !== undefined);
+      settleRow(element);
+      if (keyed) nextByKey.set(keys[index], element);
+      return element;
+    });
+    const current = new Set(elements);
+    for (const element of painted) {
+      if (!current.has(element)) element.remove();
+    }
+    // Move a row only when it is out of place, as Setup's recent pairs do.
+    for (const [index, element] of elements.entries()) {
+      if (root.children[index] !== element) root.insertBefore(element, root.children[index] ?? null);
+    }
+    // Fillers follow the rows, so they never shift the rows' zebra.
+    const fillerCount = Math.max(0, slots - rows.length);
+    while (fillers.length > fillerCount) fillers.pop().remove();
+    while (fillers.length < fillerCount) {
+      const filler = createFiller();
+      fillers.push(filler);
+      root.insertBefore(filler, null);
+    }
+    painted = elements;
+    byKey = nextByKey;
+  }
+
+  function setRows(rows) {
+    if (!Array.isArray(rows) || rows.length > MAX_FLAT_ROWS) {
+      throw new TypeError("table rows must be an array of at most 256 rows");
+    }
+    const keys = keyed ? rows.map((row) => rowKey(row)) : [];
+    if (new Set(keys).size !== keys.length) throw new TypeError("table row keys must be unique");
+    const generation = table.beginWindowRequest();
+    table.commitWindow(generation, {offset: 0, total: rows.length, rows}, (_request, restoreScroll) => {
+      paint(rows, keys);
+      restoreScroll();
+    }, false);
+  }
+
+  return Object.freeze({setRows, dispose: table.dispose});
+}
+
+// A flat row's data-row-action controls, in document order.
+function rowActions(element) {
+  const actions = [];
+  for (const child of element.children) {
+    if (child.dataset?.rowAction !== undefined) actions.push(child);
+    actions.push(...rowActions(child));
+  }
+  return actions;
+}
 
 function optionalCallback(callbacks, name) {
   if (callbacks === null || typeof callbacks !== "object") {

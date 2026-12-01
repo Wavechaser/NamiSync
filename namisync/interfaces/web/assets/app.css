@@ -1540,6 +1540,80 @@ body {
   white-space: nowrap;
 }
 
+/* Flat tables: instance-height rows whose cells follow the page's
+   --nami-table-columns. One ordered block paints zebra, then, in row-action
+   mode only, hover, press and focus on the whole row from its
+   [data-row-action] button, which keeps no paint of its own. Fillers share the
+   zebra but hold no action, so they never take hover or press. */
+.nami-data-table__row {
+  align-items: stretch;
+  background: var(--color-neutral-surface);
+  block-size: var(--row-h);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--nami-table-columns);
+  overflow: hidden;
+}
+
+.nami-data-table__cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-inline-size: 0;
+}
+
+.nami-data-table__row:nth-child(even) {
+  background: var(--color-neutral-surface-subtle);
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled)) {
+  cursor: pointer;
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled)):hover {
+  background: var(--color-neutral-surface-hover);
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled)):active {
+  background: var(--color-neutral-surface-pressed);
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):focus-visible) {
+  background: var(--color-neutral-surface-hover);
+  box-shadow:
+    inset 0 0 0 1px var(--color-focus-inner),
+    inset 0 0 0 3px var(--color-focus-ring);
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:disabled) {
+  color: var(--color-neutral-foreground-disabled);
+}
+
+.nami-data-table--row-action [data-row-action] {
+  background: var(--color-semantic-transparent);
+  border-color: var(--color-semantic-transparent);
+}
+
+.nami-data-table--row-action [data-row-action]:disabled {
+  background: var(--color-semantic-transparent);
+  border-color: var(--color-semantic-transparent);
+}
+
+.nami-data-table--row-action [data-row-action]:focus-visible {
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  .nami-data-table--row-action [data-row-action]:focus-visible {
+    outline: none;
+  }
+
+  .nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):focus-visible) {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+}
+
 .nami-file-list {
   background: var(--color-neutral-surface);
   border-radius: var(--radius-medium);
