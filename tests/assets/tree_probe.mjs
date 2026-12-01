@@ -2251,6 +2251,53 @@ assert.equal(moveRoot.scrollTop, 42 * ROW_H);
 assert.deepEqual([moveRequests, moveOverrides], [[], []]);
 moveTree.dispose();
 
+// Keyboard travel that scrolls is the user's scroll: its scroll event reports
+// manualScroll with the bounds it reached, as the page's Follow rule needs.
+// Travel that stays in view, a keyboard request's own window and a page's
+// keyboard reveal report the same way; a plain window commit does not.
+const travelDocument = new TestDocument();
+const travelRoot = travelDocument.createElement("div");
+travelRoot.clientHeight = 4 * ROW_H;
+const travelOverrides = [];
+let travelGeneration = null;
+const travelTree = createTree(travelRoot, {
+  requestIndex: (index, generation) => { travelGeneration = generation; },
+  manualScroll: (...bounds) => travelOverrides.push(bounds),
+});
+travelTree.commitWindow(travelTree.beginWindowRequest(), fixtureWindow(0, 8));
+travelRoot.focus();
+for (let step = 0; step < 3; step += 1) dispatchKey(travelRoot, "ArrowDown");
+travelDocument.defaultView.flushAnimationFrame();
+assert.deepEqual([travelRoot.scrollTop, travelOverrides], [0, []], "travel within view is not a scroll");
+dispatchKey(travelRoot, "ArrowDown");
+assert.equal(travelRoot.scrollTop, ROW_H);
+assert.deepEqual(travelOverrides, [], "the report waits for the scroll event");
+travelRoot.dispatch("scroll");
+assert.deepEqual(travelOverrides, [[1, 4]], "keyboard travel's scroll reports its bounds");
+dispatchKey(travelRoot, "End");
+assert.equal(travelTree.commitWindow(travelGeneration, fixtureViews.tail), true);
+travelRoot.dispatch("scroll");
+assert.equal(travelOverrides.length, 2, "a keyboard request's reveal is travel");
+assert.equal(travelOverrides[1][1], fixtureViews.tail.total - 1);
+const travelRow = fixtureWindow(40, 8).rows[6];
+travelTree.commitWindow(travelTree.beginWindowRequest(), fixtureWindow(40, 8), travelRow.node_id, true);
+travelRoot.dispatch("scroll");
+assert.equal(travelOverrides.length, 3, "a page's keyboard reveal is travel");
+assert.deepEqual(travelOverrides[2], [travelRow.visible_index, travelRow.visible_index + 3]);
+travelRoot.scrollTop = 40 * ROW_H;
+travelRoot.dispatch("scroll");
+travelRoot.focus();
+assert.equal(travelRoot.scrollTop, (travelRow.visible_index + 1) * ROW_H - travelRoot.clientHeight);
+travelRoot.dispatch("scroll");
+assert.equal(travelOverrides.length, 3, "a reveal that follows focus is not travel");
+travelRoot.scrollTop = 0;
+travelRoot.dispatch("scroll");
+travelTree.commitWindow(travelTree.beginWindowRequest(), fixtureWindow(40, 8), null, true);
+assert.notEqual(travelRoot.scrollTop, 0, "the plain commit reveals the active row");
+travelRoot.dispatch("scroll");
+assert.equal(travelOverrides.length, 3, "a plain window commit's reveal is not travel");
+travelTree.dispose();
+
 // The page can change its empty text after creation, shown or not.
 const changingRoot = new TestDocument().createElement("div");
 const changingTree = createTree(changingRoot, {emptyText: "No items match this view."});

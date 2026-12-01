@@ -74,7 +74,7 @@ def test_inventory_custody_failure_diagnostic_excludes_dom_and_unbounded_values(
     assert child._bounded_integrity_custody_diagnostic(None) is None
     follow = {"active_retained": False, "old_active_represented": False,
         "active_cleared": True, "active_allowed": True, "selection_preserved": True,
-        "query_preserved": True, "focus_preserved": True, "enable_hidden": True}
+        "query_preserved": True, "focus_preserved": True, "follow_unavailable": True}
     assert child._bounded_follow_custody_diagnostic(follow) == follow
     assert child._bounded_follow_custody_diagnostic({**follow, "path": r"C:\private"}) is None
     assert child._bounded_follow_custody_diagnostic({**follow, "active_allowed": 1}) is None

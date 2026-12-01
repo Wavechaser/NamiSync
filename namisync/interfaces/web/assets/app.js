@@ -539,8 +539,11 @@ function followEligible(review) {
     && review.summary.sort_direction === "ascending";
 }
 
+// The page's manual scroll, keyboard travel that scrolls, or Turn off. Already
+// off with no Follow read to retire, there is nothing to change or repaint.
 function disableReviewFollow(review, first = null, last = null) {
   if (review?.follow == null || review.follow.programmatic === true) return;
+  if (!review.follow.enabled && review.followRead == null) return;
   const target = review.follow.anchorIndex;
   if (first !== null && Number.isSafeInteger(target) && target >= first && target <= last) return;
   review.follow.enabled = false;

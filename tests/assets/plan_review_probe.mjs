@@ -1384,35 +1384,74 @@ assert.equal(
 
 review.follow = { anchorIndex: 10, hasTarget: true, eligible: true, enabled: true };
 panel.render(task);
-for (const [action, label, glyph] of [
-  ["go-current-operation", "Go to current operation", "navigation-location-target"],
-  ["enable-operation-follow", "Turn on autoscroll", "location-arrow"],
+for (const [action, label, title, glyph] of [
+  ["go-current-operation", "Go to current operation", "Go to current operation", "navigation-location-target"],
+  ["toggle-operation-follow", "Autoscroll", "Turn off autoscroll", "location-arrow"],
 ]) {
   const control = findAction(panel.element, action);
   assert.equal(control.textContent, "");
   assert.equal(control.ariaLabel, label);
-  assert.equal(control.title, label);
+  assert.equal(control.title, title);
   assert.ok(control.parentElement.classList.contains("nami-plan-review__floating-control"));
-  assert.equal(control.parentElement.hidden, control.hidden);
-  assert.equal(control.classList.contains("nami-button--primary"), action === "enable-operation-follow");
+  assert.equal(control.hidden, false, "both show while autoscroll is on");
+  assert.equal(control.classList.contains("nami-button--primary"), false, "Go, and Autoscroll while on, are neutral");
   assert.equal(findByClass(control, `nami-icon--${glyph}`).ariaHidden, "true");
 }
-const overrideCount = calls.filter(([name]) => name === "onFollowOverride").length;
+const followToggle = () => findAction(panel.element, "toggle-operation-follow");
+assert.equal(followToggle().ariaPressed, "true");
+assert.ok(followToggle().classList.contains("nami-button--secondary"));
 for (const reason of ["close", "loading", "view"]) {
   review.pending = reason === "view" ? "view" : null;
   panel.render({...task, closePending:reason === "close", reviewLoading:reason === "loading"});
   const beforeBlocked = calls.filter(([name]) => name === "onNavigateCurrent").length;
-  for (const action of ["go-current-operation", "enable-operation-follow"]) {
-    const control = findAction(panel.element, action);
-    assert.equal(control.disabled, true);
-    control.dispatch("click");
-  }
+  const control = findAction(panel.element, "go-current-operation");
+  assert.equal(control.disabled, true);
+  control.dispatch("click");
   assert.equal(calls.filter(([name]) => name === "onNavigateCurrent").length, beforeBlocked,
     `${reason} keeps current-operation navigation fenced`);
+  assert.equal(followToggle().disabled, false, `${reason} never fences turning autoscroll off`);
 }
 review.pending = null;
 panel.render(task);
 assert.equal(findAction(panel.element, "go-current-operation").disabled, false);
+followToggle().dispatch("click");
+assert.deepEqual(calls.at(-1), ["onFollowOverride", review], "the toggle turns autoscroll off through the Follow override");
+review.follow.enabled = false;
+panel.render(task);
+assert.deepEqual([followToggle().hidden, followToggle().ariaPressed, followToggle().title],
+  [false, "false", "Turn on autoscroll"], "the toggle stays, offering to turn on");
+assert.ok(followToggle().classList.contains("nami-button--primary"));
+assert.equal(followToggle().classList.contains("nami-button--secondary"), false);
+followToggle().dispatch("click");
+assert.deepEqual(calls.at(-1), ["onNavigateCurrent", review, true]);
+review.pending = "view";
+panel.render(task);
+assert.equal(followToggle().disabled, true, "turning on is fenced like Go");
+review.pending = null;
+review.follow.eligible = false;
+panel.render(task);
+assert.deepEqual([followToggle().hidden, followToggle().disabled, followToggle().title],
+  [false, true, "Autoscroll needs path order with no search or filters"]);
+review.follow.eligible = true;
+for (const interrupted of [false, true]) {
+  review.follow.enabled = true;
+  review.pending = "view";
+  panel.render(task);
+  followToggle().focus({ preventScroll: true });
+  followToggle().dispatch("click");
+  review.follow.enabled = false;
+  panel.render(task);
+  assert.equal(followToggle().disabled, true);
+  assertSameNode(document.activeElement, planRows, "turning autoscroll off during a request lends focus to the tree");
+  if (interrupted) planRows.dispatch("pointerdown", { target: planRows });
+  review.pending = null;
+  panel.render(task);
+  assertSameNode(document.activeElement, interrupted ? planRows : followToggle(),
+    interrupted ? "a table interaction meanwhile keeps focus in the tree" : "focus returns once the toggle is usable");
+}
+review.follow.enabled = true;
+panel.render(task);
+const overrideCount = calls.filter(([name]) => name === "onFollowOverride").length;
 viewport.dispatch("wheel");
 viewport.scrollTop = ROW_HEIGHT * 10 + 1;
 viewport.dispatch("scroll");

@@ -127,12 +127,17 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     if (pending?.kind === "keyboard" || pending?.kind === "scroll") invalidate();
   }
   function cancelNavigation() { if (pending?.kind === "keyboard") invalidate(); }
-  function setScrollTop(value, reconcile = true) {
+  // travel: the scroll answers keyboard travel, and its scroll event reports
+  // travelScroll with the bounds it reached. A later programmatic scroll before
+  // that event keeps the mark; the page rechecks the bounds it reports.
+  function setScrollTop(value, reconcile = true, travel = false) {
     pendingFollowTop = null;
     const previous = viewport.scrollTop;
     viewport.scrollTop = value;
     if (reconcile) resetTravel();
-    if (viewport.scrollTop !== previous) expectedScroll = {reconcile, scrollTop: viewport.scrollTop};
+    if (viewport.scrollTop !== previous) {
+      expectedScroll = {reconcile, travel: travel || expectedScroll?.travel === true, scrollTop: viewport.scrollTop};
+    }
   }
   function boundedFollowTop(value, visibleHeight) {
     if (visibleHeight > 0 && (end - offset) * rowHeight >= visibleHeight) {
@@ -145,11 +150,11 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     pendingFollowTop = value;
     schedule();
   }
-  function revealRow(index) {
+  function revealRow(index, travel = false) {
     if (height() <= 0) return;
     const top = index * rowHeight;
-    if (top < viewport.scrollTop) setScrollTop(top);
-    else if (top + rowHeight > viewport.scrollTop + height()) setScrollTop(Math.max(0, top + rowHeight - height()));
+    if (top < viewport.scrollTop) setScrollTop(top, true, travel);
+    else if (top + rowHeight > viewport.scrollTop + height()) setScrollTop(Math.max(0, top + rowHeight - height()), true, travel);
   }
   function markManualScroll() { pendingFollowTop = null; manualScroll = true; cancelNavigation(); }
   // A scroll that brings newly focused content into view is the focus's, not
@@ -163,10 +168,11 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   }
   function onScroll() {
     if (expectedScroll !== null && viewport.scrollTop === expectedScroll.scrollTop) {
-      const reconcile = expectedScroll.reconcile;
+      const {reconcile, travel} = expectedScroll;
       expectedScroll = null;
       observedTop = viewport.scrollTop;
       manualScroll = false;
+      if (travel) callbacks.travelScroll?.(...bounds());
       if (!reconcile) return;
     } else {
       pendingFollowTop = null;

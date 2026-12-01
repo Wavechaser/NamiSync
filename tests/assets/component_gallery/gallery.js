@@ -2665,7 +2665,7 @@ window.addEventListener("unhandledrejection", (event) => {
   document.body.append(optionStatePopup);
 
   // Each pseudo-state specimen is a real composed review surface showing Go
-  // to current and Turn on autoscroll; the ordinary twin is the same button
+  // to current and the Autoscroll toggle while off; the ordinary twin is the same button
   // outside its floating surface.
   const { createReviewSurface } = await import("/review_surface.js");
   const navigationPreview = document.createElement("div");
@@ -2679,7 +2679,7 @@ window.addEventListener("unhandledrejection", (event) => {
         onControl() {}, onOutcome() {} },
       detailsAction: "toggle-execution-details",
       toolbar: { filters: [], action: "plan", subject: "operation", searchLabel: "Search this plan",
-        onSearch() {}, onFilters() {}, onNavigateCurrent() {} },
+        onSearch() {}, onFilters() {}, onNavigateCurrent() {}, fallbackFocus: document.createElement("div") },
       contentClass: "nami-plan-review__content",
     }, galleryDetailsState);
     surface.toolbar.render({ scope: `gallery-navigation-${state}`, owner: {}, query: "",
@@ -2689,7 +2689,7 @@ window.addEventListener("unhandledrejection", (event) => {
     return [state, surface];
   });
   const navigationStates = {};
-  for (const action of ["go-current-operation", "enable-operation-follow"]) {
+  for (const action of ["go-current-operation", "toggle-operation-follow"]) {
     navigationStates[action] = navigationSurfaces.map(([state, review]) => {
       const control = review.element.querySelector(`[data-action="${action}"]`);
       control.id = `gallery-navigation-${action}-${state}`;

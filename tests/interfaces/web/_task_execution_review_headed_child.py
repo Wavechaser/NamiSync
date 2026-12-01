@@ -1210,8 +1210,8 @@ _PAGE = r"""
     nodeId: focusedNodeId, scrollTop: rows.scrollTop, treeRoot, tabIndex: treeRoot.tabIndex,
     detailFacts: executionFacts(detail),
     rowText: adoptedRow.querySelector('.nami-file-row__name-text')?.textContent ?? '',
-    follow: [...review.querySelectorAll('[data-action="go-current-operation"], [data-action="enable-operation-follow"]')]
-      .map((value) => [value.dataset.action, value.hidden, value.disabled, value.textContent]),
+    follow: [...review.querySelectorAll('[data-action="go-current-operation"], [data-action="toggle-operation-follow"]')]
+      .map((value) => [value.dataset.action, value.hidden, value.disabled, value.ariaPressed, value.textContent]),
   };
   const scrollFact = (value) => ({
     scrollTop:value instanceof HTMLElement ? value.scrollTop : null,
@@ -1311,8 +1311,8 @@ _PAGE = r"""
   const returnedRows = returnedReview.querySelector('.nami-plan-review__list');
   const returnedRow = returnedReview.querySelector(`[data-node-id="${retained.nodeId}"]`);
   const returnedDetail = returnedReview.querySelector('.nami-plan-review__detail');
-  const follow = [...returnedReview.querySelectorAll('[data-action="go-current-operation"], [data-action="enable-operation-follow"]')]
-    .map((value) => [value.dataset.action, value.hidden, value.disabled, value.textContent]);
+  const follow = [...returnedReview.querySelectorAll('[data-action="go-current-operation"], [data-action="toggle-operation-follow"]')]
+    .map((value) => [value.dataset.action, value.hidden, value.disabled, value.ariaPressed, value.textContent]);
   const retention = {
     sameRenderer: returnedReview === retained.review,
     sameList: returnedRows === retained.rows,

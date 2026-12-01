@@ -137,6 +137,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       onSearch: (query) => callbacks.onViewChange(current, { searchQuery: query }),
       onFilters: (selected) => callbacks.onViewChange(current, { filters: [...selected] }),
       onNavigateCurrent: (follow) => callbacks.onNavigateCurrent?.(current, follow),
+      onDisableFollow: () => callbacks.onFollowOverride?.(current),
+      fallbackFocus: rows,
     },
     contentClass: "nami-inventory-review__content", tableClass: "nami-inventory-review__table",
     table: [list],

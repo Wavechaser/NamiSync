@@ -357,7 +357,7 @@ def _expected_pseudo_targets(mode: str) -> list[dict[str, object]]:
         *_EXPECTED_PSEUDO_TARGETS,
         *(
             {"selector": f"#gallery-navigation-{action}-{state}{suffix}", "classes": classes}
-            for action in ("go-current-operation", "enable-operation-follow")
+            for action in ("go-current-operation", "toggle-operation-follow")
             for suffix in ("", "-ordinary")
             for state, classes in (("hover", ["hover"]), ("pressed", ["hover", "active"]))
         ),

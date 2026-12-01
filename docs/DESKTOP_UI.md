@@ -583,7 +583,8 @@ still makes its row active and opens that row's menu. A page can repaint the
 shown window with newer cell data, the same offset, total and rows, without
 cancelling a pending read or moving the active row; any other window comes
 through a request. A scroll position the page sets to follow a moving item is passive and
-never counts as the user's scroll. While the active row was placed passively,
+never counts as the user's scroll; a scroll that reveals the row keyboard travel
+reached does. While the active row was placed passively,
 by such a follow, an external reveal or an anchored reply, the first Up or Down
 moves from that row's retained position even when it is scrolled out of the
 window.
@@ -676,9 +677,10 @@ Follow is eligible only in canonical order without search/filter, initially on f
 new eligible execution/ordinary integrity. It follows active or last-settled
 nominal subject/visible collapsed ancestor; linked Verify ends navigation at terminal
 and opens Inventory on release. It never changes selection or keyboard focus.
-Manual scroll-away or changed sort/search/filter disables it, even while pending;
-only explicit Enable resumes. Programmatic scroll, pause and task navigation do
-not silently change the choice. Repeated loaded-target progress does not reposition;
+It turns off, even while pending, when a manual scroll or keyboard travel takes
+its target out of view, when the user turns it off, or when sort/search/filter
+changes; only turning it on resumes. Travel that keeps the target in view leaves it on. Programmatic
+scroll, pause and task navigation do not silently change the choice. Repeated loaded-target progress does not reposition;
 explicit Go does.
 
 Go/Follow/move jumps use four leading rows, max(0, target index − 4), applied after
@@ -687,11 +689,17 @@ not the next item. Retain last target between files; Gap, pane/phase/session cha
 or terminal retirement invalidates stale intent. Excluded target/ancestors gets
 guidance, never fabricated row. Go changes neither filters/sort nor Follow choice.
 
-Float Go to current operation/item and Turn on autoscroll at lower-right 32 px
+Float Go to current operation/item and the Autoscroll toggle at lower-right 32 px
 insets: square icon-only targets, accessible names/tooltips, navigation-location-target
-and location-arrow. Go is ordinary neutral; Enable primary accent. Each has an
-opaque neutral wrapper in every interaction state, without blur/Acrylic. Rows remain
-scrollable clear. Enable appears only eligible/off; no active target means no jump.
+and location-arrow. Go is ordinary neutral. Autoscroll is a pressed-state toggle
+named Autoscroll: primary accent while off, with the tooltip Turn on autoscroll,
+and ordinary neutral while on, with Turn off autoscroll. Each has an opaque neutral
+wrapper in every interaction state, without blur/Acrylic. Rows remain scrollable
+clear. Both show whenever there is a current target; no active target means no
+jump. Outside the eligible view the toggle stays, disabled, and its tooltip names
+the view it needs. Turning it on is fenced like Go; turning it off never is. When
+turning it off during a pending request disables it, the tree root holds focus
+until it is usable again, as for other review controls.
 
 Inventory Follow leaves highlights, checkboxes, Details and Refresh selected alone.
 Off-window active identity stays retained while ARIA detaches; render restores it.

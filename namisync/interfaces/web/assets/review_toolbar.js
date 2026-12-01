@@ -3,16 +3,18 @@ import { createIcon } from "./icons.js";
 
 // The review toolbar shared by the Plan and Inventory reviews: the labelled
 // filter group, search with its Clear and submit, and the floating Go to
-// current and Turn on autoscroll controls. Pages supply filter definitions,
-// names and callbacks; each render supplies the server's accepted view and
-// the page's busy facts. Sorting lives in the table header, not here.
+// current and Autoscroll toggle. Pages supply filter definitions, names and
+// callbacks; each render supplies the server's accepted view and the page's
+// busy facts. Sorting lives in the table header, not here.
 //
 // One disable rule for every control: it is unavailable exactly while the app
 // would refuse its request. Each page supplies that admission from app.js:
 // - search, Clear and submit: admits.search (a view read queues the newest query);
 // - filters: admits.filters;
-// - Go to current and Turn on autoscroll: admits.navigation.
+// - Go to current, and Autoscroll while off: admits.navigation; Autoscroll
+//   also needs an eligible view. Turning it off is never refused.
 const SEARCH_DELAY_MS = 150; // typing debounce and explicit-submit throttle
+const FOLLOW_INELIGIBLE = "Autoscroll needs path order with no search or filters";
 
 function element(tag, className) {
   const value = document.createElement(tag);
@@ -31,9 +33,11 @@ function iconButton(className, label, action, icon) {
 
 // filters: [[key, label]] categories after All. action names the search data
 // actions (`${action}-search`); subject names the current-target controls
-// ("operation" or "item"). onSearch(query), onFilters(selected) and
-// onNavigateCurrent(enableFollow) act on the review last rendered.
-export function createReviewToolbar({ filters, action, subject, searchLabel, onSearch, onFilters, onNavigateCurrent }) {
+// ("operation" or "item"). onSearch(query), onFilters(selected),
+// onNavigateCurrent(enableFollow) and onDisableFollow() act on the review last
+// rendered. fallbackFocus is the page's tree root: it holds focus while a
+// pending request disables the focused Autoscroll toggle.
+export function createReviewToolbar({ filters, action, subject, searchLabel, onSearch, onFilters, onNavigateCurrent, onDisableFollow, fallbackFocus }) {
   const toolbar = element("div", "nami-plan-review__toolbar");
   const filterGroup = element("div", "nami-plan-review__filters");
   filterGroup.setAttribute("role", "group");
@@ -58,10 +62,13 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
   const goToCurrent = element("div", "nami-plan-review__floating-controls");
   const go = iconButton("nami-button nami-button--secondary nami-button--icon",
     `Go to current ${subject}`, `go-current-${subject}`, "navigation-location-target");
-  const enableFollow = iconButton("nami-button nami-button--primary nami-button--icon",
-    "Turn on autoscroll", `enable-${subject}-follow`, "location-arrow");
-  const surfaces = [go, enableFollow].map((control) => {
-    control.title = control.ariaLabel;
+  // A toggle: accent while off, offering to turn on; neutral while on.
+  const followToggle = iconButton("nami-button nami-button--primary nami-button--icon",
+    "Autoscroll", `toggle-${subject}-follow`, "location-arrow");
+  followToggle.ariaPressed = "false";
+  go.title = go.ariaLabel;
+  followToggle.title = "Turn on autoscroll";
+  const surfaces = [go, followToggle].map((control) => {
     const surface = element("div", "nami-plan-review__floating-control");
     surface.append(control);
     return surface;
@@ -77,6 +84,10 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
   let deferred = false; // a typed search waiting until search is admitted
   let timer = null;
   let lastSubmit = -Infinity;
+  let toggleFocusReturn = false; // the toggle lent focus to fallbackFocus
+  for (const type of ["keydown", "pointerdown"]) {
+    fallbackFocus.addEventListener(type, () => { toggleFocusReturn = false; });
+  }
   function setSearchLabel(text) { field.placeholder = field.ariaLabel = text; }
   setSearchLabel(searchLabel);
   function cancelTimer() {
@@ -130,11 +141,14 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
     field.focus();
     onSearch("");
   });
-  for (const [control, follow] of [[go, false], [enableFollow, true]]) {
-    control.addEventListener("click", () => {
-      if (owner !== null && !control.disabled) onNavigateCurrent(follow);
-    });
-  }
+  go.addEventListener("click", () => {
+    if (owner !== null && !go.disabled) onNavigateCurrent(false);
+  });
+  followToggle.addEventListener("click", () => {
+    if (owner === null || followToggle.disabled) return;
+    if (followToggle.ariaPressed === "true") onDisableFollow();
+    else onNavigateCurrent(true);
+  });
 
   // view is { scope } without a review, else { scope, owner, query, queued,
   // viewPending, admits: { search, filters, navigation }, selected, counts,
@@ -165,6 +179,7 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
       filtersDisabled = true;
       filterMenu.render([], {}, true);
       goToCurrent.hidden = true;
+      toggleFocusReturn = false;
       return;
     }
     if (view.searchLabel !== undefined) setSearchLabel(view.searchLabel);
@@ -179,13 +194,30 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
     clear.hidden = field.value === "";
     filtersDisabled = view.admits.filters !== true;
     filterMenu.render(view.selected, view.counts, filtersDisabled, view.matched, view.total);
+    // Both show while there is a current target to go to or follow.
     const follow = view.follow ?? null;
-    go.hidden = follow?.hasTarget !== true;
-    enableFollow.hidden = go.hidden || follow.eligible !== true || follow.enabled === true;
-    go.disabled = enableFollow.disabled = view.admits.navigation !== true;
-    surfaces[0].hidden = go.hidden;
-    surfaces[1].hidden = enableFollow.hidden;
-    goToCurrent.hidden = go.hidden && enableFollow.hidden;
+    const eligible = follow?.eligible === true;
+    const on = eligible && follow.enabled === true;
+    const toggleFocused = document.activeElement === followToggle;
+    goToCurrent.hidden = go.hidden = followToggle.hidden = follow?.hasTarget !== true;
+    go.disabled = view.admits.navigation !== true;
+    followToggle.disabled = !on && (go.disabled || !eligible);
+    // Turning Autoscroll off during a pending request disables the toggle under
+    // focus: the tree root holds focus until the toggle is usable again, unless
+    // focus moved on meanwhile.
+    if (toggleFocused && followToggle.disabled && !followToggle.hidden) {
+      toggleFocusReturn = true;
+      fallbackFocus.focus({ preventScroll: true });
+    } else if (toggleFocusReturn && (followToggle.hidden || document.activeElement !== fallbackFocus)) {
+      toggleFocusReturn = false;
+    } else if (toggleFocusReturn && !followToggle.disabled) {
+      toggleFocusReturn = false;
+      followToggle.focus({ preventScroll: true });
+    }
+    followToggle.ariaPressed = String(on);
+    followToggle.classList.toggle("nami-button--primary", !on);
+    followToggle.classList.toggle("nami-button--secondary", on);
+    followToggle.title = on ? "Turn off autoscroll" : eligible ? "Turn on autoscroll" : FOLLOW_INELIGIBLE;
   }
 
   function dispose() {

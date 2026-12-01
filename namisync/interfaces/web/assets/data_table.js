@@ -185,6 +185,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
       }
       callbacks.manualScroll?.(first, last);
     },
+    travelScroll: (first, last) => callbacks.manualScroll?.(first, last),
   });
   root.addEventListener("keydown", onKeyDown);
   root.addEventListener("focus", onFocus);
@@ -343,13 +344,16 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
       } else {
         if (preferredNodeId !== null || requestKind === "keyboard") manualNavigation = false;
         if (requestKind === "keyboard" || preferredNodeId !== null) passiveReveal = false;
-        setActive(target, reveal && requestKind !== "scroll");
+        setActive(target, reveal && requestKind !== "scroll", requestKind === "keyboard" || preferredNodeId !== null);
         if (requestKind === "keyboard" && callbacks.highlight !== undefined) highlight(keyboardGesture, target.row.node_id);
       }
     }, reveal);
   }
 
-  function setActive(entry, reveal = true) {
+  // travel marks a reveal that answers keyboard travel: the scroll it causes
+  // reaches the page's manualScroll as the user's, so Follow turns off when
+  // the travel takes its row out of view.
+  function setActive(entry, reveal = true, travel = false) {
     const changed = activeNodeId !== entry.row.node_id;
     if (activeElement !== null) {
       delete activeElement.dataset.active;
@@ -363,13 +367,13 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
     initializedActive = true;
     root.setAttribute("aria-activedescendant", activeElement.id);
     if (reveal) {
-      revealActiveRow();
+      revealActiveRow(travel);
     }
     if (changed) activeChanged(activeNodeId);
   }
 
-  function revealActiveRow() {
-    if (activeVisibleIndex !== null) table.revealRow(activeVisibleIndex);
+  function revealActiveRow(travel = false) {
+    if (activeVisibleIndex !== null) table.revealRow(activeVisibleIndex, travel);
   }
 
   function clearActive(suppressFocusInitialization = false) {
@@ -397,7 +401,7 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
     }
     const rendered = renderedByIndex.get(visibleIndex);
     if (rendered !== undefined) {
-      acceptRenderedIntent(rendered);
+      acceptRenderedIntent(rendered, true, true);
       if (callbacks.highlight !== undefined) highlight(gesture, rendered.row.node_id);
       return;
     }
@@ -450,11 +454,11 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
     return active ?? nearest;
   }
 
-  function acceptRenderedIntent(entry, reveal = true) {
+  function acceptRenderedIntent(entry, reveal = true, travel = false) {
     passiveReveal = false;
     manualNavigation = false;
     table.invalidateInternalRequest();
-    setActive(entry, reveal);
+    setActive(entry, reveal, travel);
   }
 
   // Only the active row's in-row controls are Tab stops, so Tab from the root

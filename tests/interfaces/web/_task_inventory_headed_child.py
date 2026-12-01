@@ -106,7 +106,7 @@ def _bounded_integrity_custody_diagnostic(value: object) -> dict[str, object] | 
 
 def _bounded_follow_custody_diagnostic(value: object) -> dict[str, bool] | None:
     keys = {"active_retained", "old_active_represented", "active_cleared", "active_allowed",
-            "selection_preserved", "query_preserved", "focus_preserved", "enable_hidden"}
+            "selection_preserved", "query_preserved", "focus_preserved", "follow_unavailable"}
     if type(value) is not dict or set(value) != keys or any(type(value[key]) is not bool for key in keys):
         return None
     return {key: value[key] for key in sorted(keys)}
@@ -1094,10 +1094,11 @@ _PAGE = r"""
     active_allowed:followBefore.activeNode !== null && (oldActiveRepresented ? activeRetained : activeAfter === null),
     selection_preserved:selectionText() === followBefore.selection,
     query_preserved:search.value === followBefore.query, focus_preserved:document.activeElement === go,
-    enable_hidden:review.querySelector('[data-action="enable-item-follow"]').hidden};
+    follow_unavailable:(() => { const toggle = review.querySelector('[data-action="toggle-item-follow"]');
+      return !toggle.hidden && toggle.disabled && toggle.ariaPressed === 'false'; })()};
   window.__inventoryFollowCustodyFailure = followCustody;
   const followClickCustody = followCustody.active_allowed && followCustody.selection_preserved
-    && followCustody.query_preserved && followCustody.focus_preserved && followCustody.enable_hidden;
+    && followCustody.query_preserved && followCustody.focus_preserved && followCustody.follow_unavailable;
   if (!followClickCustody) throw new Error('native integrity Follow identity differs');
   await stage('pause');
   // Pause and Resume share one toggle, which offers Resume once paused.

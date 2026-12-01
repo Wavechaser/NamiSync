@@ -1267,7 +1267,8 @@ window.addEventListener("error", (event) => {
   await control('release_follow_progress');
   await until(followTargetVisible, 'automatic current-operation movement');
   const goCurrent = live.querySelector('[data-action="go-current-operation"]');
-  const enableFollow = live.querySelector('[data-action="enable-operation-follow"]');
+  const followToggle = live.querySelector('[data-action="toggle-operation-follow"]');
+  const followOn = () => !followToggle.hidden && followToggle.ariaPressed === 'true';
   await until(() => !goCurrent.hidden, 'current-operation navigation');
   const automaticPreservesFocus = document.activeElement === focusBeforeFollow;
   const automaticOffset = liveViewport.scrollTop;
@@ -1276,18 +1277,18 @@ window.addEventListener("error", (event) => {
   const followBounds = liveViewport.getBoundingClientRect();
   window.__namiFollowWheelPoint = {x: followBounds.left + followBounds.width / 2, y: followBounds.top + 30};
   await until(() => window.__namiFollowWheelDone === true && liveViewport.scrollTop > 24
-    && !enableFollow.hidden, 'native scroll override');
+    && !followOn(), 'native scroll override');
   const manualOffset = liveViewport.scrollTop;
   goCurrent.click();
   await until(followTargetVisible, 'one-shot current-operation jump');
-  const goStayedManual = !enableFollow.hidden;
-  enableFollow.click();
-  await until(() => enableFollow.hidden, 'explicit follow enable');
+  const goStayedManual = !followOn();
+  followToggle.click();
+  await until(followOn, 'explicit follow enable');
   const followNavigation = {
     automaticMoved: Math.abs(automaticOffset - followContextTop) <= pixelTolerance
       && offWindowOffset > automaticOffset + 24,
     nativeOverride: manualOffset > 24 && trustedFollowWheels > 0,
-    goStayedManual, explicitEnable: enableFollow.hidden,
+    goStayedManual, explicitEnable: followOn(),
     focusPreserved: automaticPreservesFocus && document.activeElement === focusBeforeFollow,
     selectionPreserved: JSON.stringify(await control('follow_snapshot')) === JSON.stringify(selectionBeforeFollow)
       && selectedTitle() === titleBeforeFollow,

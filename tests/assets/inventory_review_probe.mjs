@@ -2243,7 +2243,7 @@ assert.equal(settledPresence.querySelector(".nami-file-state-label").textContent
 tailPane.dispose();
 
 // A passive selection receipt keeps the live outer viewport and focused checkbox.
-const highlightCalls = [], highlightedSelections = [], followCalls = [];
+const highlightCalls = [], highlightedSelections = [], followCalls = [], followOverrides = [];
 const alignedDetails = [], alignedSelections = [], alignedRefreshes = [];
 const alignedReview = {...fixture.views.maximum, pending:null, message:null, detail:null,
   queuedSearchQuery:null, scrollTop:0};
@@ -2254,6 +2254,7 @@ const alignedPane = createInventoryReviewPanel({
   onHighlight:(...args) => highlightCalls.push(args),
   onHighlightedSelect:(...args) => highlightedSelections.push(args),
   onNavigateCurrent:(...args) => followCalls.push(args),
+  onFollowOverride:(...args) => followOverrides.push(args),
   onDetail:(...args) => alignedDetails.push(args), onWindow:async () => fixture.tail,
   onSelect:(...args) => alignedSelections.push(args),
   onRefresh:(...args) => alignedRefreshes.push(args),
@@ -2386,30 +2387,29 @@ assert.equal(alignedAction("inventory-refresh").classList.contains("nami-button-
 alignedReview.follow = {hasTarget:true, eligible:true, enabled:false};
 alignedPane.render(alignedTask);
 assert.equal(alignedAction("go-current-item").hidden, false);
-assert.equal(alignedAction("enable-item-follow").hidden, false);
-for (const [action, label, glyph] of [
-  ["go-current-item", "Go to current item", "navigation-location-target"],
-  ["enable-item-follow", "Turn on autoscroll", "location-arrow"],
+assert.equal(alignedAction("toggle-item-follow").hidden, false);
+for (const [action, label, title, glyph] of [
+  ["go-current-item", "Go to current item", "Go to current item", "navigation-location-target"],
+  ["toggle-item-follow", "Autoscroll", "Turn on autoscroll", "location-arrow"],
 ]) {
   const control = alignedAction(action);
   assert.equal(control.textContent, "");
   assert.equal(control.ariaLabel, label);
-  assert.equal(control.title, label);
+  assert.equal(control.title, title);
   assert.ok(control.parentElement.classList.contains("nami-plan-review__floating-control"));
-  assert.equal(control.parentElement.hidden, control.hidden);
-  assert.equal(control.classList.contains("nami-button--primary"), action === "enable-item-follow");
+  assert.equal(control.classList.contains("nami-button--primary"), action === "toggle-item-follow");
   assert.equal(walk(control).find(value => value.classList.contains(`nami-icon--${glyph}`)).ariaHidden, "true");
 }
-assert.equal(alignedAction("enable-item-follow").classList.contains("nami-button--primary"), true);
+assert.equal(alignedAction("toggle-item-follow").ariaPressed, "false");
 alignedAction("go-current-item").click();
-alignedAction("enable-item-follow").click();
+alignedAction("toggle-item-follow").click();
 assert.deepEqual(followCalls, [[alignedReview, false], [alignedReview, true]]);
 for (const actionState of [{pending:true}, {accepted:true}]) {
   alignedTask.inventoryAction = actionState;
   alignedPane.render(alignedTask);
   assert.equal(alignedAction("go-current-item").disabled, false,
     "unrelated integrity action feedback leaves current-item navigation usable");
-  assert.equal(alignedAction("enable-item-follow").disabled, false);
+  assert.equal(alignedAction("toggle-item-follow").disabled, false);
 }
 alignedTask.inventoryAction = null;
 for (const reason of ["close", "loading", "view"]) {
@@ -2419,9 +2419,9 @@ for (const reason of ["close", "loading", "view"]) {
   alignedPane.render(alignedTask);
   const beforeBlocked = followCalls.length;
   alignedAction("go-current-item").click();
-  alignedAction("enable-item-follow").click();
+  alignedAction("toggle-item-follow").click();
   assert.equal(alignedAction("go-current-item").disabled, true);
-  assert.equal(alignedAction("enable-item-follow").disabled, true);
+  assert.equal(alignedAction("toggle-item-follow").disabled, true);
   assert.equal(followCalls.length, beforeBlocked, `${reason} keeps navigation fenced`);
 }
 alignedTask.closePending = false;
@@ -2429,12 +2429,18 @@ alignedTask.inventoryLoading = false;
 alignedReview.pending = null;
 alignedReview.follow.enabled = true;
 alignedPane.render(alignedTask);
-assert.equal(alignedAction("enable-item-follow").hidden, true);
-assert.equal(alignedAction("enable-item-follow").parentElement.hidden, true);
+assert.deepEqual([alignedAction("toggle-item-follow").hidden, alignedAction("toggle-item-follow").ariaPressed,
+  alignedAction("toggle-item-follow").title], [false, "true", "Turn off autoscroll"],
+"the toggle stays while autoscroll is on, offering to turn it off");
+assert.equal(alignedAction("toggle-item-follow").classList.contains("nami-button--primary"), false);
+alignedAction("toggle-item-follow").click();
+assert.deepEqual(followOverrides.at(-1), [alignedReview], "turning off goes through the Follow override");
 alignedReview.follow.hasTarget = false;
 alignedPane.render(alignedTask);
 assert.equal(alignedAction("go-current-item").hidden, true);
-assert.equal(alignedAction("go-current-item").parentElement.hidden, true);
+assert.equal(alignedAction("toggle-item-follow").hidden, true);
+assert.equal(alignedAction("go-current-item").parentElement.parentElement.hidden, true,
+  "with no target the floating controls hide together");
 
 // The production Inventory panel routes passive publication and reveal through
 // its real tree, including the next programmatic frame and ordinary overlay.

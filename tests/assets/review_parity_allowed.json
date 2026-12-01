@@ -252,7 +252,7 @@
     "reason": "Disable rule (M2-A6a): unavailable exactly while app.js refuses the request. A Plan control request holds the review request slot, so Plan refuses here; an Inventory action does not. Inventory navigation stays usable as 6c39313e kept it."
   },
   {
-    "part": "enable-follow",
+    "part": "follow-toggle",
     "field": "disabled",
     "scenario": ["recovery"],
     "plan": true,

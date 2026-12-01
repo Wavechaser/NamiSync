@@ -334,6 +334,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       onSearch: (query) => viewChange({ searchQuery: query }),
       onFilters: (selected) => viewChange({ filters: selected }),
       onNavigateCurrent: (follow) => callbacks.onNavigateCurrent(current, follow),
+      onDisableFollow: () => callbacks.onFollowOverride(current),
+      fallbackFocus: body,
     },
     contentClass: "nami-plan-review__content",
     table: [list],

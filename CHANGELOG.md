@@ -40,6 +40,14 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   field while a search is sent, which could drop keystrokes on a slow reply.
   The page drew once before marking the search pending, and A6a's toolbar
   takes such a draw as the server's answer.
+- Keyboard travel that scrolls the followed operation or item out of view now
+  turns autoscroll off, as a manual scroll does; travel that keeps it in view
+  leaves autoscroll on.
+- Autoscroll is a toggle that stays beside Go to current: accented while off,
+  offering to turn it on, and plain while on, offering to turn it off. It used
+  to disappear once on, so only scrolling away or changing the view turned it
+  off. Outside path order with no search or filters it now shows disabled,
+  with a tooltip naming the view it needs, instead of hiding.
 
 #### Test organization and maintainability (2026-11-30 – 2026-12-01)
 

@@ -1823,6 +1823,10 @@ globalThis.inventoryCallbacks.onFollowOverride(followReview, 300, 310);
 assert.equal(followReview.follow.enabled, true);
 globalThis.inventoryCallbacks.onFollowOverride(followReview, 0, 10);
 assert.equal(followReview.follow.enabled, false);
+const offGeneration = followReview.follow.generation;
+globalThis.inventoryCallbacks.onFollowOverride(followReview, 0, 10);
+assert.equal(followReview.follow.generation, offGeneration,
+  "an override while Follow is off with no read in flight changes nothing");
 followReview.summary = {...followReview.summary, sort_column:"filename", view_revision:1};
 const beforeGo = followAnchors.length;
 globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false); await tick();
