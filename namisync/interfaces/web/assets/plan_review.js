@@ -361,6 +361,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   let reuse = "none";
   let rowState = null;
   const rowControls = new WeakMap();
+  let retainedFocus = null;
+  document.addEventListener("focusin", (event) => {
+    if (event.target !== body) retainedFocus = null;
+  }, true);
   let controlTaskId = null;
   let controlSessionId = null;
   function disableActions() {
@@ -484,7 +488,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     tree = createTree(body, {
       emptyText: NO_MATCH_MESSAGE,
       resized: () => { if (current === review) header?.refresh(); },
-      interrupt: () => { if (current === review) callbacks.onNavigationInterrupt?.(review); },
+      interrupt: () => {
+        retainedFocus = null;
+        if (current === review) callbacks.onNavigationInterrupt?.(review);
+      },
       manualScroll: (first, last) => {
         if (current === review) callbacks.onFollowOverride(review, first, last);
       },
@@ -537,6 +544,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     treeOwner = null;
     committedWindow = null;
     admitted = null;
+    retainedFocus = null;
     painted = null;
   }
 
@@ -763,13 +771,38 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     return null;
   }
 
+  function rowControl({ nodeId, kind }) {
+    const rowElement = [...body.children].find((child) => child.dataset?.nodeId === nodeId);
+    return { rowElement, control: rowElement === undefined ? null : rowControls.get(rowElement)?.[kind] ?? null };
+  }
+
+  // A control that a pending request disables hands focus to the tree root;
+  // once it is usable again, focus returns to it, as on Inventory, unless the
+  // user has interacted or moved focus meanwhile. A row control returns only
+  // while its row is still the active one. nodeId null is the header's
+  // select-all checkbox.
   function restoreControlFocus(focused) {
-    if (focused === null || (body.contains(focused.element) && !focused.element.disabled
-        && !focused.element.hidden)) return;
-    const rowElement = [...body.children].find((child) => child.dataset?.nodeId === focused.nodeId);
-    const control = rowElement === undefined ? null : rowControls.get(rowElement)?.[focused.kind] ?? null;
+    if (focused === null) {
+      const retained = retainedFocus;
+      if (retained === null) return;
+      const { rowElement, control } = retained.nodeId === null
+        ? { rowElement: null, control: scopeCheckbox } : rowControl(retained);
+      if (document.activeElement !== body || control === null || control.hidden
+          || (rowElement !== null && rowElement.dataset.active !== "true")) retainedFocus = null;
+      else if (!control.disabled) {
+        retainedFocus = null;
+        control.focus({ preventScroll: true });
+      }
+      return;
+    }
+    retainedFocus = null;
+    if (body.contains(focused.element) && !focused.element.disabled && !focused.element.hidden) return;
+    const { control } = rowControl(focused);
     if (control !== null && !control.disabled && !control.hidden) control.focus({ preventScroll: true });
-    else body.focus({ preventScroll: true });
+    else {
+      if (control !== null && !control.hidden) retainedFocus = { nodeId: focused.nodeId, kind: focused.kind };
+      body.focus({ preventScroll: true });
+    }
   }
 
   // Commits the review's window to the table, in this order: a keyboard
@@ -1029,9 +1062,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const scopeAvailable = Number.isSafeInteger(scopeSelectable)
       && Number.isSafeInteger(scopeSelected)
       && scopeSelectable > 0;
+    const scopeFocused = document.activeElement === scopeCheckbox;
     scopeCheckbox.disabled = review.pending !== null
       || review.summary.selection_state !== "reviewing"
       || !scopeAvailable;
+    if (scopeFocused && scopeCheckbox.disabled) {
+      retainedFocus = { nodeId: null, kind: "scope" };
+      body.focus({ preventScroll: true });
+    }
     scopeCheckbox.checked = scopeAvailable && scopeSelected === scopeSelectable;
     scopeCheckbox.indeterminate = scopeAvailable
       && scopeSelected > 0 && scopeSelected < scopeSelectable;

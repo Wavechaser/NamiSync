@@ -601,8 +601,13 @@ domain activation. Keyboard/external targets reveal the whole row below the head
 The next Up or Down after a manual scroll starts at the visible active row.
 At fractional display scales, rounding a reveal to a device pixel leaves that
 row active and its controls reachable by Tab.
-If repaint disables a focused Plan row control or either review's focused
-sort button, focus returns to the list without scrolling. Focus on a header
+If repaint disables a focused Plan row control, Plan's select-all checkbox or
+either review's focused sort button, focus returns to the list without
+scrolling. When a pending request re-enables that checkbox or row control,
+focus goes back to it, as Inventory does for its selection checkboxes, unless
+the user interacted with the page or moved focus meanwhile. A row control also
+needs its row to be the active row still.
+Focus on a header
 control never scrolls the list vertically.
 
 Scroll/resizes coalesce; compatible overlapping replies may adopt while preserving

@@ -32,6 +32,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   scroll the list up. The list's scroll padding, which keeps revealed rows
   below the sticky header, made Chromium scroll whenever focus landed in the
   header; older than M2.
+- On Plan, a focused row checkbox, move pill or select-all checkbox gets focus
+  back once the request that disabled it finishes, so a second Space toggles
+  the checkbox again instead of paging the list. Focus used to stay on the
+  list, or on the page for select-all; an A11 probe had pinned the row case.
 
 #### Test organization and maintainability (2026-11-30 – 2026-12-01)
 
