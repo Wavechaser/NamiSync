@@ -5,61 +5,60 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-A9a and M2-A9b planner scaling — 2026-12-02, against `e88cd24d`
+## M2-A11 review and M2-A7 one table component — 2026-12-02, against `54e35fe3`
 
-The planner's three quadratic searches are gone, and every plan is
-byte-identical to before. [M2_PLAN](M2_PLAN.md) records both rows as complete,
-with their commits, gates and the whole-checkpoint review.
+This session reviewed A11 and delivered A7 on `milestone2`. The A9a/A9b
+planner work from a parallel session was fast-forwarded in between
+(`fd5149c6`..`4df739ce`); its own handoff is at `4df739ce:docs/HANDOFF.md`.
 
-- **A9a**: directory cleanup and the rename pair search are indexed by
-  ancestor key and source identity. Commits `f654c6a2` (vectors), `470800a0`
-  and `4b25873f`.
-- **A9b**: quarantine walks each operation's ancestors. Commits `e0e28571`
-  and `c46c5f9b`. The second one is the checkpoint review's fix: with nothing
-  blocked, quarantine walks no ancestors, which matters because preflight
-  calls it on every plan.
-- **Remeasurement** (diagnostic): native 100k/30k files went from 275 to
-  83 s scan-to-review, and the planner from 194 to 12.3 s. Details are in
-  [PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02) and
-  [EV-0051](../evidence/EV-0051/README.md). Review observation (50.5 s) is
-  now the largest cost and stays Unowned.
-- **User decision (2026-12-02):** the remaining linear planner and adoption
-  costs get no row; they are recorded in Unowned.
+- **A11 review** (`c3c70af1`, `ae890575`, `6c8d9dea`): stale control requests
+  are dropped and refused scans show their directions. By user decision, a
+  manual scroll no longer moves the active row (the A6b travel half of
+  BUG-0330 is reversed), and off-screen row keys reveal the row and then act.
+  Corrections and residuals are on the A11 row and in Unowned "A11 review
+  residuals".
+- **A7** (`196dd6ac`, `0b2104c0`, `b955e000`, `ea3ed126`, `15e401f4`; closed
+  in `54e35fe3`): Setup's Recent pairs and batch run on `data_table.js` in new
+  flat and row-action modes, no native table remains, and every instance
+  supplies its row height. The A7 row in [M2_PLAN](M2_PLAN.md) records the
+  two first-use interpretations, the gate and the residuals.
+- **Gate:** ordinary suite 8121 passed, 4 privilege skips, 36 deselected;
+  `lint-imports` 13 kept; background headed 12/12 after `15e401f4`; the
+  checkpoint review's eight scratch WebView2 checks passed except focus loss
+  on an availability refresh, which is older than A7.
+- **Trap:** `python -m tools.desktop.headed_background` ignores its
+  arguments and always runs every background headed test.
+- **Intermittent:** one web-suite run in eight reported "1 failed" without a
+  name and did not recur under `-rf`. The likely source is the Unowned
+  inventory-task timing flake; keep `-rf` on suite runs to name it.
+- **A9 records:** the A9a and A9b rows in M2_PLAN cite commits from before
+  the A9 branch was rebased (`7d08bf30`, `aed8438a`, `48b13c1c`, `03e6c7c3`,
+  `6dbb7c9a`). The landed commits are `470800a0`, `4b25873f`, `e0e28571` and
+  `c46c5f9b`. The user has not decided whether to correct them.
 
-Verification on the rebased branch: planner, core, workflows and preflight
-3158 passed, 1 skipped; `lint-imports` 13 kept; evidence check clean. The
-evidence summaries are byte-exact CRLF (`/evidence/** -text`), so they are
-the only `git diff --check` hits.
+**Awaiting the user:**
+- Classify Unowned "A7 review residuals", "A11 review residuals" and "A6 GUI
+  review residuals".
+- From the A9 session: classify Unowned "Pre-existing planner quirks".
 
-**Awaiting the user:** classify the pre-existing planner quirks under
-[Unowned](M2_PLAN.md#unowned) "Pre-existing planner quirks". The fold-vs-NTFS
-`target_drift` refusal is the one users can hit: it fails safe, but its
-direction misleads.
-
-**Next, by the user's direction:** M2-A9's capacity work, starting with task
-rail size measurements, then choosing the bounds and notices (the M2-A9 row).
-
-A parallel session was reviewing M2-A11 and starting M2-A7 on `milestone2`
-(`6c8d9dea`, `196dd6ac`). Its deferred A6 items are in Unowned "A6 GUI review
-residuals"; its earlier handoff is at `196dd6ac:docs/HANDOFF.md`.
+**Next, by the user's direction:** M2-A9's capacity work, starting with
+task rail size measurements (the M2-A9 row).
 
 ## In flight
 
-- `milestone2` was fast-forwarded to the A9 branch at the user's request
-  (2026-12-02). The branch `claude/m2-a9-planner-optimization-709ffe` and its
-  worktree hold nothing else and can be removed. Nothing was pushed.
-- The ignored `build/a9-planner-investigation/` in the main checkout still
-  holds the investigation's raw samples and possibly its native fixtures.
-  EV-0051 holds what lasts, so it can be deleted. The worktree's
-  `build/a9-remeasure/` was deleted.
+- None from this session; nothing is uncommitted or pushed.
+- From the A9 session, unverified here: the branch
+  `claude/m2-a9-planner-optimization-709ffe` and its worktree hold nothing
+  else, and the ignored `build/a9-planner-investigation/` can be deleted once
+  the user agrees.
 
 ## Not verified
 
-- The full ordinary suite was not run, only the four affected departments.
-  The milestone2 commits this branch was rebased onto touch only desktop and
-  web assets and their tests.
-- Timings are single-machine diagnostics: medians of three runs, and one run
-  at 100k. The remeasurement predates `c46c5f9b`, which can only lower cost.
-- The CLI cases the checkpoint review could not reach (filters, ambiguous
-  pairs, user deselection) are covered only by the in-memory differential.
-- Native-scanner listing of every ancestor directory is assumed, not tested.
+- No real Windows high-contrast theme, 200% zoom, non-16 px root font, UIA
+  tree or Narrator run was made on the Setup tables. The checkpoint review
+  used Chromium accessibility counts only.
+- Whether Chromium makes an empty Setup scroller a Tab stop is unknown.
+- The checkpoint review's headed checks ran from a scratch harness that is not
+  committed; only the existing Setup headed test guards those states.
+- The reveal-then-act context menu's one-frame wait in real Chromium is
+  inferred, not observed.
