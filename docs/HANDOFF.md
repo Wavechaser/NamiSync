@@ -45,8 +45,9 @@ residuals"; its earlier handoff is at `196dd6ac:docs/HANDOFF.md`.
 
 ## In flight
 
-- The branch `claude/m2-a9-planner-optimization-709ffe` and its worktree stay
-  until the user confirms integration into `milestone2`. Nothing was pushed.
+- `milestone2` was fast-forwarded to the A9 branch at the user's request
+  (2026-12-02). The branch `claude/m2-a9-planner-optimization-709ffe` and its
+  worktree hold nothing else and can be removed. Nothing was pushed.
 - The ignored `build/a9-planner-investigation/` in the main checkout still
   holds the investigation's raw samples and possibly its native fixtures.
   EV-0051 holds what lasts, so it can be deleted. The worktree's
