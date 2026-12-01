@@ -1284,8 +1284,8 @@ body {
   --nami-table-columns: var(--setup-batch-columns);
 }
 
-/* Recent pairs builds its table from divs whose body rows and cells come from
-   the shared data table; the batch table is still native until it moves too. */
+/* Recent pairs and the batch build their tables from divs whose body rows,
+   cells and fillers come from the shared data table, which paints their zebra. */
 .nami-setup__pair-table :is(thead, tbody) > tr,
 .nami-setup__pair-table .nami-setup__pair-header-row {
   display: grid;
@@ -1337,13 +1337,11 @@ body {
   padding-inline-start: var(--space-4);
 }
 
-.nami-setup__batch-row,
 .nami-setup__pair-placeholder {
   background: var(--color-neutral-surface);
   block-size: 3.5rem;
 }
 
-.nami-setup__batch-row:nth-child(even),
 .nami-setup__pair-placeholder:nth-child(even) {
   background: var(--color-neutral-surface-subtle);
 }

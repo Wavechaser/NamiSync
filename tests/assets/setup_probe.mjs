@@ -329,7 +329,7 @@ function admissionControls(harness) {
 }
 
 function batchControls(harness) {
-  const { model, panel, options, startPlan, startBatch, addPair } = harness;
+  const { model, panel, options, startPlan, startBatch, addPair, events } = harness;
   const queuedBatchRow = {
     source: { text: "C:\\batch-source" }, target: { text: "D:\\batch-target" },
     state: "queued", options: structuredClone(options), message: "Ready to create.",
@@ -342,6 +342,27 @@ function batchControls(harness) {
   assert.deepEqual(batchTable.children[0].children[0].children.map((item) => item.children[0]?.textContent ?? item.ariaLabel),
     ["Folders", "Settings", "Status", "Actions"]);
   assert.equal(batchTable.children[1].children.length, 5, "batch table retains five row slots");
+  // The batch is a flat data table: the page owns the table and its header,
+  // the shared table owns rows, cells and inert fillers, and a row click
+  // forwards nothing, so the remove button stays the row's only control.
+  const [batchHead, batchBody] = batchTable.children;
+  assert.equal(batchTable.getAttribute("role"), "table");
+  assert.equal(batchTable.ariaLabel, "Pair creation results");
+  assert.equal(batchHead.getAttribute("role"), "rowgroup");
+  assert.equal(batchHead.children[0].getAttribute("role"), "row");
+  assert.ok(batchHead.children[0].children.every((cell) => cell.getAttribute("role") === "columnheader"));
+  assert.equal(batchBody.getAttribute("role"), "rowgroup");
+  assert.ok(batchBody.classList.contains("nami-data-table"));
+  assert.ok(!batchBody.classList.contains("nami-data-table--row-action"));
+  assert.equal(batchBody.style.getPropertyValue("--row-h"), "56px");
+  assert.equal(batchBody.children[0], renderedBatch);
+  assert.equal(renderedBatch.getAttribute("role"), "row");
+  assert.deepEqual(renderedBatch.children.map((cell) => cell.getAttribute("role")), ["cell", "cell", "cell", "cell"]);
+  assert.ok(batchBody.children.slice(1).every((row) => row.classList.contains("nami-data-table__row--filler") &&
+    row.ariaHidden === "true" && row.inert === true), "four inert fillers follow one row");
+  const beforeRowClick = events.length;
+  renderedBatch.dispatch("click", { target: byClass(renderedBatch, "nami-setup__batch-status") });
+  assert.equal(events.length, beforeRowClick, "a batch row click forwards nothing");
   assert.deepEqual(byClass(renderedBatch, "nami-setup__batch-settings").children.map((item) => item.textContent),
     ["Verify: Off", "Deletion: Trash"]);
   assert.deepEqual(allByClass(renderedBatch, "nami-setup__batch-path").map((item) =>
@@ -357,8 +378,14 @@ function batchControls(harness) {
   assert.equal(byClass(panel.element, "nami-setup__clear-batch").disabled, true,
     "Clear results stays visible but disabled for queued-only rows");
   byClass(renderedBatch, "nami-setup__batch-remove").dispatch("click");
+  assert.equal(events.at(-1)[1], queuedBatchRow, "remove carries the rendered batch row");
+  panel.render(model);
+  assert.notEqual(batchBody.children[0], renderedBatch, "every render rebuilds each batch row");
+  assert.equal(batchBody.children.length, 5);
   model.batch = [{ ...queuedBatchRow, state: "created", options: { ...options, deletion_policy: "additive", verify_after_execute: true }, message: "Plan task created." }];
   panel.render(model);
+  const createdRemove = byClass(byClass(panel.element, "nami-setup__batch-row"), "nami-setup__batch-remove");
+  assert.ok(createdRemove.hidden && createdRemove.disabled, "a settled row offers no remove");
   assert.deepEqual(byClass(byClass(panel.element, "nami-setup__batch-row"), "nami-setup__batch-settings").children.map((item) => item.textContent),
     ["Verify: On", "Deletion: Additive"], "terminal rows retain their attempted settings");
   assert.equal(startPlan.hidden, false, "single Create stays visible after the batch settles");
@@ -367,6 +394,15 @@ function batchControls(harness) {
   assert.equal(byClass(panel.element, "nami-setup__clear-batch").hidden, false);
   assert.equal(byClass(panel.element, "nami-setup__clear-batch").disabled, false);
   byClass(panel.element, "nami-setup__clear-batch").dispatch("click");
+  model.batch = Array.from({ length: 6 }, () => queuedBatchRow);
+  panel.render(model);
+  assert.equal(allByClass(batchBody, "nami-setup__batch-row").length, 6);
+  assert.equal(allByClass(batchBody, "nami-data-table__row--filler").length, 0, "rows past five slots leave no filler");
+  model.batch = [{ ...queuedBatchRow, state: "submitting", stage: "admitting-source", message: "Checking folders." }];
+  panel.render(model);
+  const pendingRemove = byClass(byClass(panel.element, "nami-setup__batch-row"), "nami-setup__batch-remove");
+  assert.ok(!pendingRemove.hidden && !pendingRemove.disabled);
+  assert.equal(pendingRemove.ariaLabel, "Remove pending folder pair");
   model.batch = [queuedBatchRow];
   panel.render(model);
   assert.equal(startPlan.disabled, true, "active batch disables form start");

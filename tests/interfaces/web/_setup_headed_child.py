@@ -934,8 +934,8 @@ _INDEPENDENT_SCRIPT = r"""
   add.click();
   const queuedRows = Array.from(document.querySelectorAll(".nami-setup__batch-row"));
   const batchViewport = document.querySelector(".nami-setup__batch-viewport");
-  const batchHeader = batchViewport?.querySelector("thead");
-  const batchBody = batchViewport?.querySelector("tbody");
+  const batchHeader = batchViewport?.querySelector(".nami-table__header");
+  const batchBody = batchViewport?.querySelector(".nami-table__body");
   const queuedPathsVisible = queuedRows.length === 7 && queuedRows.every((row) => {
     const paths = Array.from(row.querySelectorAll(".nami-setup__batch-path"));
     return paths.length === 2 && paths.every((path, index) =>
@@ -965,12 +965,12 @@ _INDEPENDENT_SCRIPT = r"""
   const narrowBatchPathsAlign = batchPathsAlign();
   batchViewport.style.removeProperty("inline-size");
   const batchHeaderTop = batchHeader?.getBoundingClientRect().top;
-  if (batchBody instanceof HTMLTableSectionElement) batchBody.scrollTop = 56;
-  const batchHeaderFixed = batchHeader instanceof HTMLTableSectionElement &&
+  if (batchBody?.getAttribute("role") === "rowgroup") batchBody.scrollTop = 56;
+  const batchHeaderFixed = batchHeader?.getAttribute("role") === "rowgroup" &&
     Math.abs(batchHeader.getBoundingClientRect().top - batchHeaderTop) <= 0.5;
-  if (batchBody instanceof HTMLTableSectionElement) batchBody.scrollTop = 0;
-  const batchSlotsBounded = batchViewport instanceof HTMLElement && batchHeader instanceof HTMLTableSectionElement &&
-    batchBody instanceof HTMLTableSectionElement &&
+  if (batchBody?.getAttribute("role") === "rowgroup") batchBody.scrollTop = 0;
+  const batchSlotsBounded = batchViewport instanceof HTMLElement && batchHeader?.getAttribute("role") === "rowgroup" &&
+    batchBody?.getAttribute("role") === "rowgroup" &&
     Math.abs(batchViewport.getBoundingClientRect().height - 308) <= 1 &&
     Math.abs(batchHeader.getBoundingClientRect().height - 28) <= 1 && batchHeaderFixed &&
     batchBody.scrollHeight > batchBody.clientHeight && batchViewport.scrollWidth === batchViewport.clientWidth;
@@ -978,7 +978,7 @@ _INDEPENDENT_SCRIPT = r"""
     batchCells[0].getBoundingClientRect().width > batchCells[1].getBoundingClientRect().width &&
     Math.abs(batchCells[3].getBoundingClientRect().width - 48) <= 1 &&
     parseFloat(getComputedStyle(batchCells[0]).paddingInlineStart) ===
-      parseFloat(getComputedStyle(batchHeader.querySelector("th")).paddingInlineStart);
+      parseFloat(getComputedStyle(batchHeader.querySelector('[role="columnheader"]')).paddingInlineStart);
   const createPlan = Array.from(document.querySelectorAll(".nami-setup__actions button"))
     .find((button) => button.textContent === "Create plan");
   const batchFooter = document.querySelector(".nami-setup__batch-actions");
@@ -996,7 +996,7 @@ _INDEPENDENT_SCRIPT = r"""
   }
   removable.click();
   await until(() => document.querySelectorAll(".nami-setup__batch-row").length === 6 &&
-    document.querySelectorAll(".nami-setup__batch-viewport .nami-setup__pair-placeholder").length === 0, "queued batch removal");
+    document.querySelectorAll(".nami-setup__batch-viewport .nami-data-table__row--filler").length === 0, "queued batch removal");
   const batch = Array.from(document.querySelectorAll(".nami-setup__batch-actions button"))
     .find((button) => button.textContent === "Create batch");
   if (!(batch instanceof HTMLButtonElement)) throw new Error("batch action is unavailable");

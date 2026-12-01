@@ -200,19 +200,6 @@ function availabilityLabel(state) {
     : state === "unavailable" ? "Unavailable" : state === "checking" ? "Checking…" : "Could not check";
 }
 
-function fillPairPlaceholders(body, count, columns) {
-  body.querySelectorAll(".nami-setup__pair-placeholder").forEach((row) => row.remove());
-  for (let index = count; index < 5; index += 1) {
-    const row = document.createElement("tr");
-    const cell = document.createElement("td");
-    row.classList.add("nami-setup__pair-placeholder");
-    row.ariaHidden = "true";
-    cell.colSpan = columns;
-    row.append(cell);
-    body.append(row);
-  }
-}
-
 function batchStatus(row) {
   if (row.state === "queued") return "Ready";
   if (row.state === "created") return "Created";
@@ -266,8 +253,8 @@ export function createSetupPanel(callbacks) {
   const planAgainChoices = document.createElement("div");
   const batch = document.createElement("div");
   const batchViewport = document.createElement("div");
-  const batchTable = document.createElement("table");
-  const batchBody = document.createElement("tbody");
+  const batchTable = document.createElement("div");
+  const batchBody = document.createElement("div");
   const batchActions = document.createElement("div");
   const clearBatch = createButton("Clear results", "nami-button nami-button--subtle nami-setup__clear-batch");
   const recentHeader = document.createElement("div");
@@ -378,33 +365,40 @@ export function createSetupPanel(callbacks) {
   planAgainChoices.classList.add("nami-setup__plan-again-mounts");
   batch.classList.add("nami-setup__batch");
   batchViewport.classList.add("nami-table-scroll", "nami-setup__pair-viewport", "nami-setup__batch-viewport");
+  // The page owns the table and its header; the shared data table owns the
+  // body's rows, cells and fillers, rebuilding every row on each render.
   batchTable.classList.add("nami-table", "nami-table-layout", "nami-setup__pair-table", "nami-setup__batch-table");
+  batchTable.setAttribute("role", "table");
   batchTable.ariaLabel = "Pair creation results";
-  const batchHead = document.createElement("thead");
-  batchHead.classList.add("nami-table__header");
-  const batchHeaderRow = document.createElement("tr");
+  const batchHead = document.createElement("div");
+  batchHead.classList.add("nami-table__header", "nami-setup__pair-head");
+  batchHead.setAttribute("role", "rowgroup");
+  const batchHeaderRow = document.createElement("div");
+  batchHeaderRow.classList.add("nami-setup__pair-header-row");
+  batchHeaderRow.setAttribute("role", "row");
   ["Folders", "Settings", "Status", "Actions"].forEach((text, index) => {
-    const th = document.createElement("th");
+    const heading = document.createElement("div");
     const label = document.createElement("span");
-    th.scope = "col";
-    th.classList.add([
+    heading.classList.add("nami-setup__pair-heading", [
       "nami-setup__batch-folders",
       "nami-setup__batch-settings",
       "nami-setup__batch-status-cell",
       "nami-setup__batch-action-cell",
     ][index]);
+    heading.setAttribute("role", "columnheader");
     if (index === 3) {
-      th.ariaLabel = text;
+      heading.ariaLabel = text;
     } else {
       renderText(label, text);
-      th.append(label);
+      heading.append(label);
     }
-    batchHeaderRow.append(th);
+    batchHeaderRow.append(heading);
   });
   batchHead.append(batchHeaderRow);
   batchBody.classList.add("nami-table__body");
   batchTable.append(batchHead, batchBody);
   batchViewport.append(batchTable);
+  const batchRows = createTree(batchBody, { mode: "flat", slots: 5, decorateRow: decorateBatchRow }, 56);
   batchActions.classList.add("nami-setup__batch-actions");
   batchActions.append(clearBatch, startBatch);
   batch.append(batchViewport, batchActions);
@@ -563,66 +557,65 @@ export function createSetupPanel(callbacks) {
     addFilter.disabled = !editable;
   }
 
+  // Unkeyed, so every render builds each row afresh, as the native body did.
+  function decorateBatchRow(item, value) {
+    const folders = document.createElement("div");
+    const settings = document.createElement("div");
+    const statusCell = document.createElement("div");
+    const actionCell = document.createElement("div");
+    const sourcePath = document.createElement("span");
+    const targetPath = document.createElement("span");
+    const message = document.createElement("span");
+    const remove = createButton("");
+    remove.ariaLabel = "Remove queued pair";
+    remove.title = "Remove queued pair";
+    remove.append(createIcon(document, "dismiss", "sm"));
+    item.classList.add("nami-setup__batch-row");
+    item.dataset.state = value.state;
+    folders.classList.add("nami-setup__batch-folders");
+    settings.classList.add("nami-setup__batch-settings");
+    statusCell.classList.add("nami-setup__batch-status-cell");
+    actionCell.classList.add("nami-setup__batch-action-cell");
+    sourcePath.classList.add("nami-setup__batch-path");
+    targetPath.classList.add("nami-setup__batch-path");
+    message.classList.add("nami-setup__batch-status");
+    remove.classList.add("nami-setup__batch-remove");
+    for (const [path, labelText, text] of [
+      [sourcePath, "Source", value.source.text], [targetPath, "Target", value.target.text],
+    ]) {
+      const label = document.createElement("span");
+      const pathValue = document.createElement("span");
+      label.classList.add("nami-setup__batch-path-label");
+      pathValue.classList.add("nami-setup__batch-path-value");
+      renderText(label, `${labelText}: `);
+      renderFilesystemText(pathValue, text);
+      path.append(label, pathValue);
+    }
+    sourcePath.title = value.source.text;
+    targetPath.title = value.target.text;
+    const displayedOptions = value.options;
+    const verifySetting = document.createElement("span");
+    const deletionSetting = document.createElement("span");
+    renderText(verifySetting, `Verify: ${displayedOptions?.verify_after_execute ? "On" : "Off"}`);
+    renderText(deletionSetting, `Deletion: ${displayedOptions?.deletion_policy === "additive" ? "Additive" : "Trash"}`);
+    settings.append(verifySetting, deletionSetting);
+    renderText(message, batchStatus(value));
+    message.title = value.recovery?.message ?? value.message;
+    statusCell.ariaDescription = value.recovery?.message ?? value.message;
+    const removable = value.state === "queued" || (value.state === "submitting"
+      && value.stage?.startsWith("admitting-"));
+    remove.disabled = !removable;
+    remove.hidden = !removable;
+    remove.ariaLabel = value.state === "queued" ? "Remove queued pair" : "Remove pending folder pair";
+    remove.addEventListener("click", () => handlers.onRemoveBatchRow(value));
+    folders.append(sourcePath, targetPath);
+    statusCell.append(message);
+    actionCell.append(remove);
+    item.append(folders, settings, statusCell, actionCell);
+  }
+
   function renderBatch(rows) {
-    batchBody.replaceChildren();
-    rows.forEach((value) => {
-      const item = document.createElement("tr");
-      const folders = document.createElement("td");
-      const settings = document.createElement("td");
-      const statusCell = document.createElement("td");
-      const actionCell = document.createElement("td");
-      const sourcePath = document.createElement("span");
-      const targetPath = document.createElement("span");
-      const message = document.createElement("span");
-      const remove = createButton("");
-      remove.ariaLabel = "Remove queued pair";
-      remove.title = "Remove queued pair";
-      remove.append(createIcon(document, "dismiss", "sm"));
-      item.classList.add("nami-setup__batch-row");
-      item.dataset.state = value.state;
-      folders.classList.add("nami-setup__batch-folders");
-      settings.classList.add("nami-setup__batch-settings");
-      statusCell.classList.add("nami-setup__batch-status-cell");
-      actionCell.classList.add("nami-setup__batch-action-cell");
-      sourcePath.classList.add("nami-setup__batch-path");
-      targetPath.classList.add("nami-setup__batch-path");
-      message.classList.add("nami-setup__batch-status");
-      remove.classList.add("nami-setup__batch-remove");
-      for (const [path, labelText, text] of [
-        [sourcePath, "Source", value.source.text], [targetPath, "Target", value.target.text],
-      ]) {
-        const label = document.createElement("span");
-        const pathValue = document.createElement("span");
-        label.classList.add("nami-setup__batch-path-label");
-        pathValue.classList.add("nami-setup__batch-path-value");
-        renderText(label, `${labelText}: `);
-        renderFilesystemText(pathValue, text);
-        path.append(label, pathValue);
-      }
-      sourcePath.title = value.source.text;
-      targetPath.title = value.target.text;
-      const displayedOptions = value.options;
-      const verifySetting = document.createElement("span");
-      const deletionSetting = document.createElement("span");
-      renderText(verifySetting, `Verify: ${displayedOptions?.verify_after_execute ? "On" : "Off"}`);
-      renderText(deletionSetting, `Deletion: ${displayedOptions?.deletion_policy === "additive" ? "Additive" : "Trash"}`);
-      settings.append(verifySetting, deletionSetting);
-      renderText(message, batchStatus(value));
-      message.title = value.recovery?.message ?? value.message;
-      statusCell.ariaDescription = value.recovery?.message ?? value.message;
-      const removable = value.state === "queued" || (value.state === "submitting"
-        && value.stage?.startsWith("admitting-"));
-      remove.disabled = !removable;
-      remove.hidden = !removable;
-      remove.ariaLabel = value.state === "queued" ? "Remove queued pair" : "Remove pending folder pair";
-      remove.addEventListener("click", () => handlers.onRemoveBatchRow(value));
-      folders.append(sourcePath, targetPath);
-      statusCell.append(message);
-      actionCell.append(remove);
-      item.append(folders, settings, statusCell, actionCell);
-      batchBody.append(item);
-    });
-    fillPairPlaceholders(batchBody, rows.length, 4);
+    batchRows.setRows(rows);
     batch.hidden = rows.length === 0;
     const hasRetryable = rows.some((row) => row.state === "queued"
       || (row.state === "submitting" && row.recovery?.canCheck && !row.recovery.checking));
