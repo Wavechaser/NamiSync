@@ -612,7 +612,10 @@ Checkpoints:
     strings; child-cleanup dependencies still read the live `cleanup_by_key`
     and `removal_by_path` keeps last-writer-wins; the root record is skipped
     before `excludes`; blockers read the unfiltered target populations; the
-    exactly-one-pair rule holds.
+    exactly-one-pair rule holds. Equivalence covers the planner's typed
+    inputs: correspondence identities are exact `FileIdentity` values, as
+    `snapshot_mapping_snapshot` enforces on the only production path
+    (decided at commit 2's review, 2026-12-02).
   - **Gate:** plan fingerprint vectors from a seeded corpus (case-colliding
     and `/`-spelled records, filters, unsupported entries, moves, paired
     no-ops) committed on the unchanged product and untouched by the

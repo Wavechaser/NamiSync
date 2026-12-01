@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass, replace
+from functools import cache
 from itertools import chain
 from pathlib import PureWindowsPath
 from typing import Callable, Iterable, Mapping, Sequence
@@ -563,6 +564,7 @@ def _move_pair(
     source_record: FileRecord,
     desired_key: str,
     correspondence: MappingSnapshot,
+    pairs_by_source_identity: Callable[[], dict[FileIdentity, list[MappingPair]]],
     source: ScanResult,
     target: ScanResult,
     target_files_by_key: dict[str, list[object]],
@@ -586,7 +588,7 @@ def _move_pair(
         or source_record.rel_path_key in correspondence.ambiguous_source_keys
     ):
         return None
-    candidates = [pair for pair in correspondence.pairs if pair.source_identity == identity]
+    candidates = pairs_by_source_identity().get(identity, ())
     if len(candidates) != 1:
         return None
     pair = candidates[0]
@@ -749,6 +751,16 @@ def _plan(
     claimed_target_keys: set[str] = set()
     moved_from_keys: set[str] = set()
 
+    @cache
+    def pairs_by_source_identity() -> dict[FileIdentity, list[MappingPair]]:
+        # Built on first use. Pair identities are exact FileIdentity values by
+        # the planner's input contract, which snapshot_mapping_snapshot
+        # enforces on the production path.
+        index: dict[FileIdentity, list[MappingPair]] = {}
+        for pair in correspondence.pairs:
+            index.setdefault(pair.source_identity, []).append(pair)
+        return index
+
     for item in sorted(assignment.items, key=lambda value: (value.target_rel_path_key, value.target_rel_path, value.source_rel_path)):
         source_values = source_files_by_key[item.source_rel_path_key]
         source_record = source_values[0]
@@ -876,6 +888,7 @@ def _plan(
             source_record,
             item.target_rel_path_key,
             correspondence,
+            pairs_by_source_identity,
             source,
             target,
             target_files_by_key,

@@ -295,7 +295,12 @@ intent but can execute only the derived safe selection; they must not treat raw
   paired heuristically.
 - Move detection requires unambiguous prior source correspondence, stable
   identity, link count one, unique identity occurrence, and a safe target-side
-  move. It never equates source and target filesystem IDs.
+  move. It never equates source and target filesystem IDs. The stored pairs
+  are indexed by source identity once per plan, on the first search that
+  reaches them, so the search costs O(P + U) for P stored pairs and U
+  unmatched sources instead of scanning every pair per source. The index
+  relies on exact `FileIdentity` pair identities, which mapping snapshot
+  admission enforces.
 - A rename plus content change is one composite move-update intent with one
   final ledger result, even if execution uses recoverable internal stages.
 - A directory rename always decomposes into per-file identity moves, the full

@@ -228,10 +228,16 @@ def test_cleanup_blocker_blocks_only_its_ancestors_not_a_same_key_directory() ->
     assert cleaned == [r"x\D"]
 
 
-def _plan_call_events(source: ScanResult, target: ScanResult) -> tuple[int, int]:
-    """Count Python call events and directory cleanups in one removing plan."""
+def _plan_call_events(
+    source: ScanResult,
+    target: ScanResult,
+    correspondence: MappingSnapshot | None = None,
+    reason: OperationReason = OperationReason.DIRECTORY_CLEANUP,
+) -> tuple[int, int]:
+    """Count Python call events and operations of one reason in one plan."""
 
-    correspondence = MappingSnapshot.empty(source.volume_id, target.volume_id)
+    if correspondence is None:
+        correspondence = MappingSnapshot.empty(source.volume_id, target.volume_id)
     options = SyncOptions(deletion_policy=DeletionPolicy.TRASH)
     calls = 0
 
@@ -246,11 +252,8 @@ def _plan_call_events(source: ScanResult, target: ScanResult) -> tuple[int, int]
         result = plan(source, target, correspondence, options)
     finally:
         sys.setprofile(previous)
-    cleanups = sum(
-        operation.reason is OperationReason.DIRECTORY_CLEANUP
-        for operation in result.operations
-    )
-    return calls, cleanups
+    counted = sum(operation.reason is reason for operation in result.operations)
+    return calls, counted
 
 
 def _empty_directory_trees(families: int) -> tuple[ScanResult, ScanResult]:
@@ -299,6 +302,58 @@ def test_directory_cleanup_call_events_grow_linearly(fixture, size: int, cleanup
     large, large_cleanups = _plan_call_events(*fixture(4 * size))
 
     assert (small_cleanups, large_cleanups) == (cleanups(size), cleanups(4 * size))
+    assert large <= 5 * small, (small, large)
+
+
+def _renamed_trees(size: int, noops_per_rename: int = 0):
+    """Each of ``size`` source files is unmatched at its desired name and has
+    one stored pair to an existing target file; ``noops_per_rename`` paired
+    no-ops per rename grow the stored pairs beyond the unmatched sources."""
+
+    pairs = []
+    source_files = []
+    target_files = []
+    for index in range(size * (1 + noops_per_rename)):
+        renamed = index < size
+        name = f"{'n' if renamed else 'k'}{index:06d}.dat"
+        old_name = f"o{index:06d}.dat" if renamed else name
+        source_identity = FileIdentity("SRC", index + 1)
+        target_identity = FileIdentity("DST", index + 1)
+        source_files.append(_file(name, identity=source_identity))
+        target_files.append(_file(old_name, identity=target_identity))
+        pairs.append(
+            MappingPair(
+                normalize_relative_path(name),
+                old_name,
+                normalize_relative_path(old_name),
+                source_identity,
+                target_identity,
+            )
+        )
+    return (
+        _scan("source", SOURCE_VOLUME, files=tuple(source_files)),
+        _scan("target", TARGET_VOLUME, files=tuple(target_files)),
+        MappingSnapshot(SOURCE_VOLUME, TARGET_VOLUME, tuple(pairs)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("size", "noops_per_rename"),
+    ((300, 0), (100, 9)),
+    ids=("pairs-equal-unmatched", "paired-noops"),
+)
+def test_rename_search_call_events_grow_linearly(size: int, noops_per_rename: int) -> None:
+    # The pair search once scanned every stored pair per unmatched source:
+    # quadratic growth multiplies these counts by about 16 at four times the
+    # size, diluted by the linear planning cost at these sizes to above 6.
+    small, small_moves = _plan_call_events(
+        *_renamed_trees(size, noops_per_rename), reason=OperationReason.IDENTITY_RENAME
+    )
+    large, large_moves = _plan_call_events(
+        *_renamed_trees(4 * size, noops_per_rename), reason=OperationReason.IDENTITY_RENAME
+    )
+
+    assert (small_moves, large_moves) == (size, 4 * size)
     assert large <= 5 * small, (small, large)
 
 
