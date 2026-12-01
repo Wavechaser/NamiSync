@@ -578,6 +578,73 @@ Checkpoints:
   source on a loaded machine (user direction, 2026-11-24: investigate, then
   optimize). Optimizations the profile justifies become rows of their own. Closes on: the profile in
   PERFORMANCE, the bounds and notices shipped, and a decision on optimization rows.
+  - **Investigation** (2026-12-02, at `3336a991`, diagnostic only). On disjoint
+    NTFS roots the pure planner took 2.8 / 19.9 / 194 s at 10k/3k, 30k/9k and
+    100k/30k files, against 1.0 / 3.0 / 10.1 s for both scans. Review
+    observation took 6.3 / 18.1 / 59.4 s, so A2's "planning time" included it.
+    Three searches are quadratic: directory cleanup, the rename pair search and
+    blocked-correspondence quarantine. Rename cost is U×P for U new files
+    against P stored pairs, and stored pairs include paired no-ops, so adding
+    files to an established mirror triggers it. Filter, validation and adoption
+    costs grow with the trees. Raw samples stay in the ignored
+    `build/a9-planner-investigation/` until closeout.
+  - **User decision (2026-12-02).** Two optimization rows, A9a then A9b, both
+    implemented before the capacity profile and bounds; the secondary costs are
+    decided after remeasurement; observation caching is not A9's
+    ([Unowned](#unowned)).
+- **M2-A9a Plan derivation scaling** (accepted 2026-12-02). Directory cleanup
+  and the rename pair search stop rescanning whole populations. A new core
+  helper, `relative_key_ancestors`, yields a folded key's proper ancestor keys
+  nearest first. Cleanup marks blocking descendants (unsupported, unremoved
+  and filter-excluded records) up each record's ancestor chain, stopping at a
+  marked ancestor; indexes direct children by exact parent spelling; and
+  collects descendant removals by ancestor key plus the exact path. The rename
+  search indexes stored pairs by source identity once per plan.
+  - **Owners and population:** `core/pathing.py`, `modules/planner.py`;
+    `tests/planner/test_planner.py` and a new vector module there,
+    `tests/core` for the helper, the pin in `tests/workflows/test_tree.py`.
+    Docs: PLANNER (algorithm and bound), CORE (the helper beside
+    `is_relative_path_descendant`), PERFORMANCE (method and fixtures),
+    CHANGELOG.
+  - **Preserved:** every plan byte-identical (operations, order, dependency
+    tuples, ids, fingerprint), and the same exception where planning raises
+    today. Key-descendant tests stay key-based and parent tests stay exact
+    strings; child-cleanup dependencies still read the live `cleanup_by_key`
+    and `removal_by_path` keeps last-writer-wins; the root record is skipped
+    before `excludes`; blockers read the unfiltered target populations; the
+    exactly-one-pair rule holds.
+  - **Gate:** plan fingerprint vectors from a seeded corpus (case-colliding
+    and `/`-spelled records, filters, unsupported entries, moves, paired
+    no-ops) committed on the unchanged product and untouched by the
+    optimization; a property test of the helper; counted call events for
+    `plan()` at n and 4n on empty-directory and rename (P = U) fixtures
+    stay within 5× (quadratic gives 16×); the bound written in PLANNER; a
+    one-off old-versus-new differential over many seeds and the
+    investigation fixtures; planner, workflow and selection departments;
+    adversarial review. Wall-clock remeasurement is diagnostic.
+  - **Commit boundary:** vectors on the unchanged product; helper and
+    cleanup; rename index.
+  - **Assumptions to break:** case folding is per code point and length
+    preserving, so key prefixes at `\` equal each parent's key; scan records
+    are validated at construction, so eager indexing raises nowhere new;
+    dependency volume (each cleanup lists every descendant removal, Θ(R·h))
+    stays affordable at 100k.
+  - **Non-goals:** plan shape, including direct-child-only cleanup
+    dependencies; `FilterSet.excludes` and `_nearest_created_parent`;
+    adoption revalidation; cancellation checkpoints (B6).
+- **M2-A9b Quarantine scaling** (accepted 2026-12-02). `quarantined_operation_ids`
+  answers each region test by walking the operation path's ancestors against
+  the blocked sets, and the destructive test by membership in the ancestor
+  closure of blocked targets. Selection mutation and preflight inherit it.
+  - **Owners and population:** `core/planning.py`; a naive-oracle comparison
+    and counted witness in `tests/core`; selection and preflight departments.
+    Docs: the quarantine owner's bound, PERFORMANCE, CHANGELOG.
+  - **Preserved:** the same quarantined set, including overlap in both
+    directions and the per-operation test order.
+  - **Gate:** randomized comparison with the naive oracle; counted call
+    events at n and 4n blocked within 5×; adversarial review.
+  - **Commit boundary:** one commit. **Depends on** A9a's helper commit.
+  - **Non-goals:** selection closure and preflight subject derivation.
 
 ### Segment B — See And Act On What Happened
 
@@ -839,6 +906,17 @@ Deferred work that fits no row yet, under
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
   items. This wording remains a low-priority nuisance.
+- **Review observation cost** (found at M2-A9's investigation, user decision
+  2026-12-02 to keep it out of A9). Plan review observation is linear but took
+  59 s at 100k/30k files, more than the other phases after A9a. Each subject
+  re-admits its ancestor chain with native `lstat` calls
+  (`admit_existing_relative_chain`, `core/root_authority.py`). Caching that
+  admission within a pass contradicts the per-subject contract
+  (ARCHITECTURE §3.3, DEFENSE §5.4): the root hold does not cover directories
+  inside the root, so a cached intermediate could become a junction and yield
+  out-of-root evidence. Any change needs a contract decision and a residual
+  entry. Python revalidation of admitted root spellings
+  (`to_extended_length_path`) is a cheaper first look, unmeasured.
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
