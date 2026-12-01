@@ -1576,6 +1576,24 @@ def test_shell_styles_use_semantic_tokens(built_wheel: BuiltWheel) -> None:
     assert "--palette-" not in _wheel_assets(built_wheel)["app.css"]
 
 
+def test_sticky_table_header_focus_does_not_scroll_its_list(
+    built_wheel: BuiltWheel,
+) -> None:
+    # Chromium scrolls a list when focus lands inside its start scroll
+    # padding, which the sticky header occupies; the header's controls offset
+    # it so Tab between them leaves the rows where they are.
+    components_css = _wheel_assets(built_wheel)["components.css"]
+    single = re.search(r"\.nami-table-scroll--single \{([^}]*)\}", components_css)
+    assert single is not None
+    assert "scroll-padding-block-start: var(--file-row-h);" in single.group(1)
+    header = re.search(
+        r"\.nami-table-scroll--single \.nami-table__header \* \{([^}]*)\}",
+        components_css,
+    )
+    assert header is not None
+    assert "scroll-margin-block-start: calc(-1 * var(--file-row-h));" in header.group(1)
+
+
 def test_gui_s9_scrollbars_and_table_overflow_stay_css_owned(
     built_wheel: BuiltWheel,
 ) -> None:

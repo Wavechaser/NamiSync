@@ -196,6 +196,12 @@ body {
   z-index: 2;
 }
 
+/* The scroll padding keeps revealed rows below the sticky header; header
+   controls sit inside that padding, so focusing one would scroll the list. */
+.nami-table-scroll--single .nami-table__header * {
+  scroll-margin-block-start: calc(-1 * var(--file-row-h));
+}
+
 .nami-table-scroll--single :is(.nami-table__header, .nami-table__body) {
   overflow: visible;
   scrollbar-gutter: auto;

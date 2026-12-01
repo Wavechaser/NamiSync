@@ -26,6 +26,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### GUI review corrections (2026-12-01)
+
+- Tab and Shift+Tab between a review's column header controls no longer
+  scroll the list up. The list's scroll padding, which keeps revealed rows
+  below the sticky header, made Chromium scroll whenever focus landed in the
+  header; older than M2.
+
 #### Test organization and maintainability (2026-11-30 – 2026-12-01)
 
 - M2-A12 groups tests by primary department and derives ownership from paths.
