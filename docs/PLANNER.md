@@ -241,7 +241,12 @@ would otherwise request. `derive_execution_selection()` quarantines the
 same-correspondence removal and blocked dependencies before preflight/execution,
 while unrelated safe work remains selectable. Interfaces therefore show full
 intent but can execute only the derived safe selection; they must not treat raw
-`Plan.operations` as executable authority.
+`Plan.operations` as executable authority. `quarantined_operation_ids()`
+checks each operation path's ancestor keys against the blocked source and
+target sets, and a destructive path against the blocked targets' ancestor-key
+closure, so the quarantine check in each derivation, selection change and
+preflight check costs O((N + B) · h) for N operations, B blocked paths and path depth h, not
+O(N · B).
 
 ## Diffing And Operation Rules
 

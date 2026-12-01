@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import random
+import sys
 
 import pytest
 
@@ -33,10 +34,15 @@ from namisync.core.pathing import (
     validate_relative_path,
 )
 from namisync.core.planning import (
+    BlockedReason,
+    OperationKind,
+    OpId,
+    PlanOperation,
     canonical_json_bytes,
     plan_fingerprint,
     plan_projection,
     policy_fingerprint,
+    quarantined_operation_ids,
 )
 
 from _identity_epoch5 import frozen_vector
@@ -234,6 +240,121 @@ def test_relative_key_ancestors_are_the_parent_chain_keys_nearest_first() -> Non
             normalize_relative_path(directory) in relative_key_ancestors(key)
         ) is expected
     assert min(outcomes.values()) > 300
+
+
+def _naive_quarantine(operations: list[PlanOperation]) -> set[OpId]:
+    def within(path: str, region: str) -> bool:
+        path, region = normalize_relative_path(path), normalize_relative_path(region)
+        return path == region or path.startswith(region + "\\")
+
+    blocked = [operation for operation in operations if operation.blocked]
+    sources = [op.source_rel_path for op in blocked if op.source_rel_path]
+    targets = [
+        path for op in blocked
+        for path in (op.target_rel_path, op.prior_target_rel_path) if path
+    ]
+    quarantined: set[OpId] = set()
+    for op in operations:
+        own = [path for path in (op.target_rel_path, op.prior_target_rel_path) if path]
+        destructive = (
+            op.target_rel_path if op.kind in (OperationKind.TRASH, OperationKind.DELETE)
+            else op.prior_target_rel_path
+            if op.kind in (OperationKind.MOVE, OperationKind.MOVE_UPDATE) else None
+        )
+        if not op.blocked and (
+            (op.source_rel_path and any(within(op.source_rel_path, s) for s in sources))
+            or any(within(path, target) for path in own for target in targets)
+            or (destructive and any(within(target, destructive) for target in targets))
+        ):
+            quarantined.add(op.op_id)
+    return quarantined
+
+
+def _operation(
+    index: int,
+    kind: OperationKind,
+    source: str | None,
+    target: str,
+    prior: str | None = None,
+    blocked: bool = False,
+) -> PlanOperation:
+    return PlanOperation(
+        OpId(f"{index:032x}"), kind, source, target, None, None, None,
+        prior_target_rel_path=prior,
+        blocked_reason=BlockedReason.UNSUPPORTED if blocked else None,
+    )
+
+
+def test_quarantine_matches_naive_region_overlap_in_both_directions() -> None:
+    rng = random.Random(0xA9B)
+    names = ("a", "A", "b", "B", "c")
+
+    def path() -> str:
+        spelled = [rng.choice(names) for _ in range(rng.randint(1, 4))]
+        result = spelled[0]
+        for name in spelled[1:]:
+            result += rng.choice("\\/") + name
+        return result
+
+    kinds = tuple(OperationKind)
+    outcomes = {True: 0, False: 0}
+    for _ in range(400):
+        operations = [
+            _operation(
+                index, kind,
+                path() if rng.random() < 0.7 else None,
+                path(),
+                path() if rng.random() < (0.8 if "move" in kind.value else 0.2) else None,
+                rng.random() < 0.15,
+            )
+            for index, kind in enumerate(
+                rng.choice(kinds) for _ in range(rng.randint(1, 30))
+            )
+        ]
+        expected = _naive_quarantine(operations)
+        assert quarantined_operation_ids(operations) == expected
+        for operation in operations:
+            if not operation.blocked:
+                outcomes[operation.op_id in expected] += 1
+    assert min(outcomes.values()) > 1_000, outcomes
+
+
+def _quarantine_call_events(size: int) -> int:
+    operations = [
+        _operation(index, OperationKind.COPY, rf"blocked{index}", rf"blocked{index}", blocked=True)
+        for index in range(size)
+    ] + [
+        _operation(
+            size + index, kind, None if kind is OperationKind.TRASH else rf"d{index}\f",
+            rf"d{index}\f", rf"old{index}\f" if kind is OperationKind.MOVE else None,
+        )
+        for index, kind in enumerate(
+            (OperationKind.COPY, OperationKind.TRASH, OperationKind.MOVE) * (size // 3)
+        )
+    ]
+    calls = 0
+
+    def count(frame, event, arg) -> None:
+        nonlocal calls
+        if event == "call":
+            calls += 1
+
+    previous = sys.getprofile()
+    sys.setprofile(count)
+    try:
+        quarantined = quarantined_operation_ids(operations)
+    finally:
+        sys.setprofile(previous)
+    assert not quarantined
+    return calls
+
+
+def test_quarantine_call_events_grow_linearly_with_blocked_operations() -> None:
+    # Each operation once scanned every blocked region: quadratic growth
+    # multiplies these counts by about 16 at four times the size.
+    small = _quarantine_call_events(99)
+    large = _quarantine_call_events(4 * 99)
+    assert large <= 5 * small, (small, large)
 
 
 def test_source_records_and_mapping_pair_validate_each_path_once(

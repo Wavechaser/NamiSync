@@ -31,6 +31,7 @@ from .models import (
 from .pathing import (
     fold_validated_path,
     normalize_relative_path,
+    relative_key_ancestors,
     validate_relative_path,
 )
 from .review import (
@@ -784,6 +785,10 @@ def quarantined_operation_ids(
         for path in (operation.target_rel_path, operation.prior_target_rel_path)
         if path is not None
     }
+    # A destructive path removes every blocked target at or below it.
+    blocked_target_closure = set(blocked_target_paths)
+    for path in blocked_target_paths:
+        blocked_target_closure.update(relative_key_ancestors(path))
     quarantined: set[OpId] = set()
     for operation in operations:
         if operation.blocked:
@@ -814,17 +819,14 @@ def quarantined_operation_ids(
                 normalize_relative_path(operation.prior_target_rel_path)
             )
         if any(
-            _same_or_descendant(blocked, destructive)
+            destructive in blocked_target_closure
             for destructive in destructive_paths
-            for blocked in blocked_target_paths
         ):
             quarantined.add(operation.op_id)
     return frozenset(quarantined)
 
 
 def _inside_any_region(path: str, regions: set[str]) -> bool:
-    return any(_same_or_descendant(path, region) for region in regions)
-
-
-def _same_or_descendant(path: str, ancestor: str) -> bool:
-    return path == ancestor or path.startswith(ancestor + "\\")
+    return path in regions or any(
+        ancestor in regions for ancestor in relative_key_ancestors(path)
+    )
