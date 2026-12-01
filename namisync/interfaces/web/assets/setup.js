@@ -1,5 +1,6 @@
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
+import { createTree } from "./data_table.js";
 
 const MAX_BATCH_PAIRS = 48;
 const CALLBACKS = ["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair", "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount", "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch", "onPlanAgain"];
@@ -272,10 +273,11 @@ export function createSetupPanel(callbacks) {
   const recentHeader = document.createElement("div");
   const recentHeading = document.createElement("h2");
   const refreshRecents = createButton("", "nami-button nami-button--subtle nami-button--icon nami-setup__refresh-recents");
-  const recentTable = document.createElement("table");
+  const recentTable = document.createElement("div");
   const recentViewport = document.createElement("div");
-  const recentBody = document.createElement("tbody");
-  const recentRows = new Map();
+  const recentHead = document.createElement("div");
+  const recentBody = document.createElement("div");
+  const recentParts = new WeakMap();
   let locationContext = null;
   let renderedModel = null;
   let moreExpanded = false;
@@ -412,21 +414,32 @@ export function createSetupPanel(callbacks) {
   refreshRecents.ariaLabel = "Refresh recent pairs";
   refreshRecents.append(createIcon(document, "arrow-clockwise", "sm"));
   recentHeader.append(recentHeading, refreshRecents);
+  // The page owns the table and its header; the shared data table owns the
+  // body's rows, cells, fillers and row click, keeping each pair's row by key.
   recentTable.classList.add("nami-table", "nami-table-layout", "nami-setup__pair-table", "nami-setup__recent-pair-table");
+  recentTable.setAttribute("role", "table");
   recentViewport.classList.add("nami-table-scroll", "nami-setup__pair-viewport", "nami-setup__recent-pair-viewport");
-  const thead = document.createElement("thead");
-  thead.classList.add("nami-table__header");
-  const headerRow = document.createElement("tr");
+  recentHead.classList.add("nami-table__header", "nami-setup__pair-head");
+  recentHead.setAttribute("role", "rowgroup");
+  const headerRow = document.createElement("div");
+  headerRow.classList.add("nami-setup__pair-header-row");
+  headerRow.setAttribute("role", "row");
   ["Folders", "Availability"].forEach((text) => {
-    const th = document.createElement("th");
-    th.scope = "col";
-    renderText(th, text);
-    headerRow.append(th);
+    const heading = document.createElement("div");
+    heading.classList.add("nami-setup__pair-heading");
+    heading.setAttribute("role", "columnheader");
+    renderText(heading, text);
+    headerRow.append(heading);
   });
-  thead.append(headerRow);
+  recentHead.append(headerRow);
   recentBody.classList.add("nami-table__body");
-  recentTable.append(thead, recentBody);
+  recentTable.append(recentHead, recentBody);
   recentViewport.append(recentTable);
+  const recentPairs = createTree(recentBody, {
+    mode: "row-action", slots: 5,
+    rowKey: ({ pair }) => pair.mapping_id,
+    decorateRow: decorateRecentPair,
+  }, 56);
   setupCard.append(heading, modeGroup, source.field, target.field, options, actions, batch, planAgainChoices);
   recentCard.append(recentHeader, recentViewport);
   root.append(setupCard, recentCard);
@@ -464,87 +477,75 @@ export function createSetupPanel(callbacks) {
     row.picker.disabled = !editable;
     if (!editable) row.setOpen(false);
   }
-  function renderRecentPairs(values, availability, editable) {
-    recentBody.querySelectorAll(".nami-setup__pair-placeholder").forEach((row) => row.remove());
-    const retainedIds = new Set(values.map((pair) => pair.mapping_id));
-    for (const [mappingId, retained] of recentRows) {
-      if (!retainedIds.has(mappingId)) {
-        retained.row.remove();
-        recentRows.delete(mappingId);
-      }
-    }
-    values.forEach((pair, index) => {
-      const states = availability?.[pair.mapping_id] ?? { source: "unknown", target: "unknown" };
-      const online = states.source === "online" && states.target === "online";
-      let retained = recentRows.get(pair.mapping_id);
-      if (retained === undefined) {
-        const row = document.createElement("tr");
-        const paths = document.createElement("td");
-        const select = createButton("", "nami-button nami-setup__pair-select");
-        const sourcePath = document.createElement("span");
-        const targetPath = document.createElement("span");
-        const sourceLabel = document.createElement("span");
-        const targetLabel = document.createElement("span");
-        const sourceValue = document.createElement("span");
-        const targetValue = document.createElement("span");
-        const statuses = {};
-        row.classList.add("nami-setup__recent-pair");
-        row.dataset.mappingId = pair.mapping_id;
-        paths.classList.add("nami-setup__pair-folders");
-        select.dataset.mappingId = pair.mapping_id;
-        sourcePath.classList.add("nami-setup__pair-path");
-        targetPath.classList.add("nami-setup__pair-path");
-        sourceLabel.classList.add("nami-setup__pair-path-label");
-        targetLabel.classList.add("nami-setup__pair-path-label");
-        sourceValue.classList.add("nami-setup__pair-path-value");
-        targetValue.classList.add("nami-setup__pair-path-value");
-        renderText(sourceLabel, "Source: ");
-        renderText(targetLabel, "Target: ");
-        sourcePath.append(sourceLabel, sourceValue);
-        targetPath.append(targetLabel, targetValue);
-        select.append(sourcePath, targetPath);
-        paths.append(select);
-        const statusCell = document.createElement("td");
-        statusCell.classList.add("nami-setup__availability-cell");
-        for (const endpoint of ["source", "target"]) {
-          const statusLayout = document.createElement("span");
-          const dot = document.createElement("span");
-          const statusText = document.createElement("span");
-          statusLayout.classList.add("nami-setup__availability");
-          statusLayout.dataset.endpoint = endpoint;
-          dot.classList.add("nami-setup__availability-dot");
-          dot.ariaHidden = "true";
-          statusLayout.append(dot, statusText);
-          statusCell.append(statusLayout);
-          statuses[endpoint] = { layout: statusLayout, text: statusText };
-        }
-        row.append(paths, statusCell);
-        select.addEventListener("click", () => handlers.onRecentPair(retained.pair));
-        row.addEventListener("click", (event) => {
-          if (event.target !== select && !select.contains(event.target) && !select.disabled) select.click();
-        });
-        retained = { row, select, sourcePath, targetPath, sourceValue, targetValue, statuses, pair };
-        recentRows.set(pair.mapping_id, retained);
-      }
-      retained.pair = pair;
-      retained.row.dataset.sourceAvailability = states.source;
-      retained.row.dataset.targetAvailability = states.target;
-      retained.row.ariaDisabled = String(!editable || !online);
-      retained.select.disabled = !editable || !online;
-      renderFilesystemText(retained.sourceValue, pair.source.display);
-      retained.sourcePath.title = pair.source.display;
-      renderFilesystemText(retained.targetValue, pair.target.display);
-      retained.targetPath.title = pair.target.display;
-      retained.select.ariaLabel = `Select recent pair ${pair.source.display} to ${pair.target.display}`;
+  // Builds a new pair row's cells, or updates a kept row's in place, so its
+  // select button and focus survive renders.
+  function decorateRecentPair(row, { pair, states, editable }, kept) {
+    if (!kept) {
+      const paths = document.createElement("div");
+      const select = createButton("", "nami-button nami-setup__pair-select");
+      const sourcePath = document.createElement("span");
+      const targetPath = document.createElement("span");
+      const sourceLabel = document.createElement("span");
+      const targetLabel = document.createElement("span");
+      const sourceValue = document.createElement("span");
+      const targetValue = document.createElement("span");
+      const statuses = {};
+      row.classList.add("nami-setup__recent-pair");
+      row.dataset.mappingId = pair.mapping_id;
+      paths.classList.add("nami-setup__pair-folders");
+      select.dataset.mappingId = pair.mapping_id;
+      select.dataset.rowAction = "";
+      sourcePath.classList.add("nami-setup__pair-path");
+      targetPath.classList.add("nami-setup__pair-path");
+      sourceLabel.classList.add("nami-setup__pair-path-label");
+      targetLabel.classList.add("nami-setup__pair-path-label");
+      sourceValue.classList.add("nami-setup__pair-path-value");
+      targetValue.classList.add("nami-setup__pair-path-value");
+      renderText(sourceLabel, "Source: ");
+      renderText(targetLabel, "Target: ");
+      sourcePath.append(sourceLabel, sourceValue);
+      targetPath.append(targetLabel, targetValue);
+      select.append(sourcePath, targetPath);
+      paths.append(select);
+      const statusCell = document.createElement("div");
+      statusCell.classList.add("nami-setup__availability-cell");
       for (const endpoint of ["source", "target"]) {
-        retained.statuses[endpoint].layout.dataset.availability = states[endpoint];
-        renderText(retained.statuses[endpoint].text, availabilityLabel(states[endpoint]));
+        const statusLayout = document.createElement("span");
+        const dot = document.createElement("span");
+        const statusText = document.createElement("span");
+        statusLayout.classList.add("nami-setup__availability");
+        statusLayout.dataset.endpoint = endpoint;
+        dot.classList.add("nami-setup__availability-dot");
+        dot.ariaHidden = "true";
+        statusLayout.append(dot, statusText);
+        statusCell.append(statusLayout);
+        statuses[endpoint] = { layout: statusLayout, text: statusText };
       }
-      if (recentBody.children[index] !== retained.row) {
-        recentBody.insertBefore(retained.row, recentBody.children[index] ?? null);
-      }
-    });
-    fillPairPlaceholders(recentBody, values.length, 2);
+      row.append(paths, statusCell);
+      select.addEventListener("click", () => handlers.onRecentPair(recentParts.get(row).pair));
+      recentParts.set(row, { select, sourcePath, targetPath, sourceValue, targetValue, statuses, pair });
+    }
+    const retained = recentParts.get(row);
+    const online = states.source === "online" && states.target === "online";
+    retained.pair = pair;
+    row.dataset.sourceAvailability = states.source;
+    row.dataset.targetAvailability = states.target;
+    row.ariaDisabled = String(!editable || !online);
+    retained.select.disabled = !editable || !online;
+    renderFilesystemText(retained.sourceValue, pair.source.display);
+    retained.sourcePath.title = pair.source.display;
+    renderFilesystemText(retained.targetValue, pair.target.display);
+    retained.targetPath.title = pair.target.display;
+    retained.select.ariaLabel = `Select recent pair ${pair.source.display} to ${pair.target.display}`;
+    for (const endpoint of ["source", "target"]) {
+      retained.statuses[endpoint].layout.dataset.availability = states[endpoint];
+      renderText(retained.statuses[endpoint].text, availabilityLabel(states[endpoint]));
+    }
+  }
+  function renderRecentPairs(values, availability, editable) {
+    recentPairs.setRows(values.map((pair) => ({
+      pair, editable, states: availability?.[pair.mapping_id] ?? { source: "unknown", target: "unknown" },
+    })));
   }
   function renderFilters(values, editable) {
     filterList.replaceChildren();

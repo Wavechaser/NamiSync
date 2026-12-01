@@ -1284,18 +1284,23 @@ body {
   --nami-table-columns: var(--setup-batch-columns);
 }
 
-.nami-setup__pair-table :is(thead, tbody) > tr {
+/* Recent pairs builds its table from divs whose body rows and cells come from
+   the shared data table; the batch table is still native until it moves too. */
+.nami-setup__pair-table :is(thead, tbody) > tr,
+.nami-setup__pair-table .nami-setup__pair-header-row {
   display: grid;
   grid-template-columns: var(--nami-table-columns);
 }
 
-.nami-setup__pair-table thead {
+.nami-setup__pair-table thead,
+.nami-setup__pair-table .nami-setup__pair-head {
   background: var(--color-neutral-surface-selected);
   color: var(--color-neutral-foreground-secondary);
   z-index: 1;
 }
 
-.nami-setup__pair-table :is(th, td) {
+.nami-setup__pair-table :is(th, td),
+.nami-setup__pair-table :is(.nami-setup__pair-heading, .nami-data-table__cell) {
   background: var(--color-semantic-transparent);
   border: 0;
   display: flex;
@@ -1304,11 +1309,13 @@ body {
   text-align: start;
 }
 
-.nami-setup__pair-table th {
+.nami-setup__pair-table th,
+.nami-setup__pair-table .nami-setup__pair-heading {
   align-items: center;
 }
 
-.nami-setup__pair-table td {
+.nami-setup__pair-table td,
+.nami-setup__pair-table .nami-data-table__cell {
   align-items: stretch;
   flex-direction: column;
   justify-content: center;
@@ -1318,50 +1325,27 @@ body {
   grid-column: 1 / -1;
 }
 
-.nami-setup__pair-table th {
+.nami-setup__pair-table th,
+.nami-setup__pair-table .nami-setup__pair-heading {
   block-size: 1.75rem;
   font-weight: var(--font-weight-semibold);
   padding-block: 0;
 }
 
-.nami-setup__pair-table th:first-child {
+.nami-setup__pair-table th:first-child,
+.nami-setup__pair-table .nami-setup__pair-heading:first-child {
   padding-inline-start: var(--space-4);
 }
 
-.nami-setup__recent-pair,
 .nami-setup__batch-row,
 .nami-setup__pair-placeholder {
   background: var(--color-neutral-surface);
   block-size: 3.5rem;
 }
 
-.nami-setup__recent-pair[aria-disabled="false"] {
-  cursor: pointer;
-}
-
-.nami-setup__recent-pair[aria-disabled="false"]:hover {
-  background: var(--color-neutral-surface-hover);
-}
-
-.nami-setup__recent-pair[aria-disabled="false"]:active {
-  background: var(--color-neutral-surface-pressed);
-}
-
-.nami-setup__recent-pair[aria-disabled="false"]:has(.nami-setup__pair-select:focus-visible) {
-  background: var(--color-neutral-surface-hover);
-  box-shadow:
-    inset 0 0 0 1px var(--color-focus-inner),
-    inset 0 0 0 3px var(--color-focus-ring);
-}
-
-.nami-setup__recent-pair:nth-child(even),
 .nami-setup__batch-row:nth-child(even),
 .nami-setup__pair-placeholder:nth-child(even) {
   background: var(--color-neutral-surface-subtle);
-}
-
-.nami-setup__recent-pair[aria-disabled="true"] {
-  color: var(--color-neutral-foreground-disabled);
 }
 
 .nami-setup__pair-folders {
@@ -1379,22 +1363,6 @@ body {
   padding-inline-start: var(--space-4);
   font: inherit;
   text-align: start;
-}
-
-.nami-setup__pair-select:focus-visible {
-  box-shadow: none;
-}
-
-.nami-setup__pair-select:hover,
-.nami-setup__pair-select:active {
-  background: var(--color-semantic-transparent);
-}
-
-.nami-setup__pair-select:disabled,
-.nami-setup__pair-select:disabled:hover,
-.nami-setup__pair-select:disabled:active {
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
 }
 
 .nami-setup__pair-path,
@@ -1440,15 +1408,6 @@ body {
 }
 
 @media (forced-colors: active) {
-  .nami-setup__pair-select:focus-visible {
-    outline: none;
-  }
-
-  .nami-setup__recent-pair[aria-disabled="false"]:has(.nami-setup__pair-select:focus-visible) {
-    outline: 2px solid var(--color-focus-ring);
-    outline-offset: -2px;
-  }
-
   .nami-setup__availability-dot,
   .nami-setup__availability[data-availability] .nami-setup__availability-dot {
     background: var(--color-neutral-foreground);
