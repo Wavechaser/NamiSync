@@ -32,6 +32,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   fixtures now encode reserved path characters, and collection supports equal
   filenames across departments even when release commands clear `addopts`.
   Fixture-type imports name their owning conftest explicitly.
+- Tests now use behavior-oriented names within their departments. Large
+  dispatcher, plan-admission, post-execution, executor and web-drain modules
+  split into independently runnable families, retaining case bodies and setup
+  semantics. Mixed plan-admission coverage follows its component owner.
 
 - M2-A12 groups collected tests under their existing primary department and
   derives ownership from the directory, removing the per-module catalog.

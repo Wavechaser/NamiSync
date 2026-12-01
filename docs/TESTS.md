@@ -72,8 +72,8 @@ and subsequent delivery assertions remain required.
 Use an exact node or file while editing and diagnosing a failure.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q tests\executor\test_executor_runtime.py::test_executor_rejects_a_nonpositive_maximum_chunk
-.\.venv\Scripts\python.exe -m pytest -q tests\executor\test_executor_runtime.py
+.\.venv\Scripts\python.exe -m pytest -q tests\executor\test_runtime.py::test_executor_rejects_a_nonpositive_maximum_chunk
+.\.venv\Scripts\python.exe -m pytest -q tests\executor\test_runtime.py
 ```
 
 Run focused verification after each local change. It is not handoff evidence
@@ -586,11 +586,11 @@ its exit code, each file's size and SHA-256, `schema_metadata`, row counts with
 and without the WAL, and the production time. `tests/database/test_v0_1_0_fixture.py`
 checks those facts. Tests read the tracked files only to copy them; open and
 migrate the copies under `tmp_path`. `tests/_released_fixture.py` makes those
-copies for the migration tests (`tests/database/test_db_migration.py`,
+copies for the migration tests (`tests/database/test_migration.py`,
 `tests/workflows/test_database_pair_migration.py`, `tests/interfaces/test_cli_migration.py` and the
 desktop startup cases in `tests/interfaces/web/test_host.py`), for the
 migrated-topology case in `tests/workflows/test_ledger_lineage.py`, for the older and
-migration-backup cases of `tests/database/test_db_maintenance.py` and
+migration-backup cases of `tests/database/test_maintenance.py` and
 `tests/workflows/test_database_maintenance.py`, for the lone-database cases of
 `tests/workflows/test_database_pair_completion.py`, `tests/interfaces/test_cli_completion.py` and
 the desktop startup, and for the

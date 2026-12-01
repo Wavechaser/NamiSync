@@ -36,8 +36,8 @@ construction, including selected-root and opened-handle volume policy.
 and final-path-by-handle checks. Engine may import native;
 native imports only core contracts and the standard library and never imports
 engine. Tests patch the submodule that owns each collaborator; direct reader,
-handle, and cache-honesty cases live in `test_verifier_native.py`, separately
-from the engine policy tests in `test_verifier_engine.py`.
+handle, and cache-honesty cases live in `tests/verifier/test_native.py`, separately
+from the engine policy tests in `tests/verifier/test_engine.py`.
 
 ## Entry Contracts
 

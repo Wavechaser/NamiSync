@@ -1,0 +1,544 @@
+from __future__ import annotations
+
+from threading import Event, Thread
+from time import monotonic, sleep
+from weakref import ref
+
+import pytest
+
+from namisync.core.events import PhaseChanged, Terminal, TerminalSummary
+from namisync.core.session import (
+    Disposition,
+    FailureDetail,
+    OperationResult,
+    ResourceId,
+    SessionState,
+)
+from namisync.dispatcher import ControlCode, Dispatcher, SessionCleanupPending
+from tests.dispatcher._dispatcher_fixtures import (
+    GatedAcquireProvider,
+    completed,
+    registration,
+    wait_for,
+)
+
+
+def test_shutdown_deadline_does_not_wait_for_a_blocked_publication_lock() -> None:
+    entered = Event()
+    release_work = Event()
+
+    def run(context):
+        del context
+        entered.set()
+        assert release_work.wait(2)
+        return OperationResult(SessionState.COMPLETED)
+
+    dispatcher = Dispatcher({"blocked": registration(lambda payload: run)})
+    session_id = dispatcher.submit("blocked", b"payload")
+    assert entered.wait(2)
+    publication_lock = dispatcher._state_publication_locks[session_id]
+    assert publication_lock.acquire(timeout=1)
+    results = []
+    failures = []
+    stopped = Event()
+
+    def shutdown() -> None:
+        try:
+            results.append(dispatcher.shutdown(timeout=0.05))
+        except BaseException as error:
+            failures.append(error)
+        finally:
+            stopped.set()
+
+    thread = Thread(target=shutdown)
+    thread.start()
+    try:
+        assert stopped.wait(0.5)
+    finally:
+        publication_lock.release()
+        release_work.set()
+        thread.join(2)
+
+    assert not thread.is_alive()
+    assert failures == []
+    assert len(results) == 1
+    assert not results[0].complete
+    assert results[0].unfinished == (session_id,)
+    wait_for(dispatcher, session_id, SessionState.COMPLETED)
+    assert dispatcher.shutdown(timeout=2).complete
+
+
+def test_shutdown_deadline_includes_a_hub_blocked_on_audit_delivery() -> None:
+    audit_entered = Event()
+    release_audit = Event()
+    workflow_emit_started = Event()
+
+    class BlockingAudit:
+        def on_event(self, envelope) -> None:
+            del envelope
+            audit_entered.set()
+            assert release_audit.wait(2)
+
+        def flush(self) -> None:
+            pass
+
+        def finalize(self, result) -> None:
+            del result
+
+        def close(self) -> None:
+            pass
+
+    def run(context):
+        workflow_emit_started.set()
+        context.emit(PhaseChanged("blocked-offer"))
+        return OperationResult(SessionState.COMPLETED)
+
+    dispatcher = Dispatcher(
+        {"blocked-audit": registration(lambda payload: run)},
+        audit_observer_factory=lambda record: BlockingAudit(),
+        audit_capacity=1,
+        audit_offer_timeout=1.0,
+    )
+    session_id = dispatcher.submit("blocked-audit", b"payload")
+    assert audit_entered.wait(2)
+    assert workflow_emit_started.wait(2)
+    hub = dispatcher._hubs[session_id]
+    unexpectedly_reserved = hub._reserve_publication(0.05)
+    if unexpectedly_reserved:
+        hub._release_publication()
+    assert not unexpectedly_reserved
+
+    started = monotonic()
+    result = dispatcher.shutdown(timeout=0.05)
+    elapsed = monotonic() - started
+
+    assert not result.complete
+    assert result.unfinished == (session_id,)
+    assert elapsed < 0.5
+
+    release_audit.set()
+    wait_for(dispatcher, session_id, SessionState.COMPLETED)
+    assert dispatcher.shutdown(timeout=2).complete
+
+
+def test_shutdown_cancels_other_sessions_before_waiting_on_a_blocked_hub() -> None:
+    first_entered = Event()
+    second_entered = Event()
+    release_first = Event()
+
+    def run_first(context):
+        del context
+        first_entered.set()
+        assert release_first.wait(2)
+        return OperationResult(SessionState.COMPLETED)
+
+    def run_second(context):
+        second_entered.set()
+        while True:
+            context.checkpoint()
+            sleep(0.005)
+
+    dispatcher = Dispatcher(
+        {
+            "first": registration(lambda payload: run_first),
+            "second": registration(lambda payload: run_second),
+        }
+    )
+    first = dispatcher.submit("first", b"first")
+    second = dispatcher.submit("second", b"second")
+    assert first_entered.wait(2)
+    assert second_entered.wait(2)
+    first_hub = dispatcher._hubs[first]
+    assert first_hub._reserve_publication(1.0)
+    try:
+        started = monotonic()
+        result = dispatcher.shutdown(timeout=0.1)
+        assert monotonic() - started < 0.5
+    finally:
+        first_hub._release_publication()
+
+    assert not result.complete
+    wait_for(dispatcher, second, SessionState.CANCELED)
+    release_first.set()
+    wait_for(dispatcher, first, SessionState.COMPLETED)
+    assert dispatcher.shutdown(timeout=2).complete
+
+
+def test_shutdown_gates_subscriptions_before_terminal_hub_cleanup(
+    monkeypatch,
+) -> None:
+    dispatcher = Dispatcher({"short": registration(lambda payload: completed)})
+    session_id = dispatcher.submit("short", b"payload")
+    wait_for(dispatcher, session_id, SessionState.COMPLETED)
+    hub = dispatcher._hubs[session_id]
+    original_close = hub.close
+    close_entered = Event()
+    release_close = Event()
+    stopped = Event()
+    results = []
+    failures = []
+
+    def blocking_close(timeout: float):
+        close_entered.set()
+        assert release_close.wait(2)
+        return original_close(timeout)
+
+    def shutdown() -> None:
+        try:
+            results.append(dispatcher.shutdown(timeout=1.0))
+        except BaseException as error:
+            failures.append(error)
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(hub, "close", blocking_close)
+    thread = Thread(target=shutdown)
+    thread.start()
+    assert close_entered.wait(2)
+    try:
+        with pytest.raises(SessionCleanupPending):
+            dispatcher.subscribe(session_id)
+        assert hub._subscribers == []
+    finally:
+        release_close.set()
+        thread.join(2)
+
+    assert not thread.is_alive()
+    assert stopped.is_set()
+    assert failures == []
+    assert len(results) == 1
+    assert results[0].complete
+
+
+def test_orderly_shutdown_cancels_and_releases() -> None:
+    entered = Event()
+
+    def run(context):
+        entered.set()
+        while True:
+            context.checkpoint()
+            sleep(0.005)
+
+    dispatcher = Dispatcher(
+        {
+            "long": registration(
+                lambda payload: run,
+                resources=(ResourceId("volume", "one"),),
+            )
+        }
+    )
+    dispatcher.submit("long", b"payload")
+    assert entered.wait(2)
+    result = dispatcher.shutdown(timeout=2)
+    assert result.complete
+    assert result.custody_released
+    assert not result.unfinished
+
+
+def test_shutdown_deadline_reports_noncooperative_session_then_recovers() -> None:
+    entered = Event()
+    release = Event()
+
+    def run(context):
+        entered.set()
+        release.wait(2)
+        return OperationResult(SessionState.COMPLETED)
+
+    dispatcher = Dispatcher(
+        {
+            "blocked": registration(
+                lambda payload: run,
+                resources=(ResourceId("volume", "noncooperative"),),
+            )
+        }
+    )
+    session_id = dispatcher.submit("blocked", b"payload")
+    assert entered.wait(2)
+    incomplete = dispatcher.shutdown(timeout=0.05)
+    assert not incomplete.complete
+    assert incomplete.unfinished == (session_id,)
+    assert not incomplete.custody_released
+    release.set()
+    wait_for(dispatcher, session_id, SessionState.COMPLETED)
+    assert dispatcher.shutdown(timeout=2).complete
+
+
+def test_shutdown_reports_canceled_acquisition_until_owner_retires() -> None:
+    provider = GatedAcquireProvider()
+    dispatcher = Dispatcher(
+        {
+            "blocked-acquire": registration(
+                lambda payload: completed,
+                resources=(ResourceId("volume", "blocked-acquire"),),
+            )
+        },
+        lock_provider=provider,
+    )
+    session_id = dispatcher.submit("blocked-acquire", b"payload")
+    assert provider.entered.wait(2)
+
+    incomplete = dispatcher.shutdown(timeout=0.05)
+    assert not incomplete.complete
+    assert incomplete.unfinished == (session_id,)
+    assert not incomplete.custody_released
+
+    provider.release.set()
+    wait_for(dispatcher, session_id, SessionState.CANCELED)
+    complete = dispatcher.shutdown(timeout=2)
+    assert complete.complete
+    assert complete.custody_released
+    assert complete.unfinished == ()
+
+
+@pytest.mark.parametrize("accepted_before_failure", (False, True))
+def test_worker_thread_start_failure_settles_or_preserves_actual_ownership(
+    monkeypatch,
+    accepted_before_failure: bool,
+) -> None:
+    class PrivateGraph:
+        pass
+
+    retained = []
+    errors = []
+    error_references = []
+    thread_graph_references = []
+    opened = []
+    first_entered = Event()
+    follower_entered = Event()
+    release_first = Event()
+    original_start = Thread.start
+    start_failed = False
+    resource = ResourceId("volume", "thread-start-retirement")
+
+    def fail_start() -> None:
+        graph = PrivateGraph()
+        retained.append(ref(graph))
+        try:
+            cause = LookupError("private worker-start cause")
+            cause.graph = graph
+            raise cause
+        except LookupError as cause:
+            error = OSError("worker thread start failed")
+            if accepted_before_failure:
+                errors.append(error)
+            else:
+                error_graph = PrivateGraph()
+                error.private_graph = error_graph
+                error_references.append(ref(error_graph))
+            raise error from cause
+
+    def start(thread) -> None:
+        nonlocal start_failed
+        if thread.name.startswith("namisync-session-") and not start_failed:
+            start_failed = True
+            thread_graph = PrivateGraph()
+            thread.private_graph = thread_graph
+            thread_graph_references.append(ref(thread_graph))
+            if accepted_before_failure:
+                original_start(thread)
+            fail_start()
+        original_start(thread)
+
+    def run_for(payload):
+        opened.append(payload)
+        if payload == b"first":
+            def hold(context):
+                del context
+                first_entered.set()
+                assert release_first.wait(2)
+                return OperationResult(SessionState.COMPLETED)
+
+            return hold
+
+        def follow(context):
+            del context
+            follower_entered.set()
+            return OperationResult(SessionState.COMPLETED)
+
+        return follow
+
+    monkeypatch.setattr(Thread, "start", start)
+    dispatcher = Dispatcher(
+        {"work": registration(run_for, resources=(resource,))}
+    )
+    first = dispatcher.submit("work", b"first")
+    first_closed = False
+
+    try:
+        if accepted_before_failure:
+            assert first_entered.wait(2)
+            follower = dispatcher.submit("work", b"follower")
+            assert not follower_entered.wait(0.05)
+            release_first.set()
+            first_record = wait_for(
+                dispatcher,
+                first,
+                SessionState.COMPLETED,
+            )
+        else:
+            first_record = wait_for(dispatcher, first, SessionState.FAILED)
+            assert not first_entered.is_set()
+            assert b"first" not in opened
+            assert first_record.started_at is None
+            assert first_record.result is not None
+            assert first_record.result.disposition is Disposition.UNRUN
+            assert first_record.result.error == FailureDetail(
+                "RuntimeError",
+                "session worker could not start",
+            )
+            dispatcher.close(first)
+            first_closed = True
+            assert error_references[0]() is None
+            assert thread_graph_references[0]() is None
+            follower = dispatcher.submit("work", b"follower")
+            assert follower_entered.wait(2)
+
+        assert first_record.result is not None
+        follower_record = wait_for(
+            dispatcher,
+            follower,
+            SessionState.COMPLETED,
+        )
+        assert follower_record.result is not None
+        if not first_closed:
+            dispatcher.close(first)
+        dispatcher.close(follower)
+        shutdown = dispatcher.shutdown(2)
+        assert shutdown.complete
+        assert shutdown.custody_released
+        assert shutdown.unfinished == ()
+    finally:
+        release_first.set()
+        dispatcher.shutdown(2)
+
+    if accepted_before_failure:
+        assert len(errors) == 1
+        assert errors[0].__traceback__ is None
+        assert errors[0].__cause__ is None
+        assert errors[0].__context__ is None
+    else:
+        assert len(error_references) == 1
+        assert error_references[0]() is None
+    assert retained[0]() is None
+    assert thread_graph_references[0]() is None
+
+
+def test_canceling_a_provably_unstarted_worker_settles_canceled_unrun(
+    monkeypatch,
+) -> None:
+    start_entered = Event()
+    release_start = Event()
+    opened = []
+    original_start = Thread.start
+    failed = False
+
+    def start(thread) -> None:
+        nonlocal failed
+        if thread.name.startswith("namisync-session-") and not failed:
+            failed = True
+            start_entered.set()
+            assert release_start.wait(2)
+            raise OSError("worker thread start failed")
+        original_start(thread)
+
+    def open_work(payload):
+        opened.append(payload)
+        return completed
+
+    monkeypatch.setattr(Thread, "start", start)
+    dispatcher = Dispatcher({"work": registration(open_work)})
+    session_id = dispatcher.submit("work", b"payload")
+    stream = dispatcher.subscribe(session_id, from_seq=1)
+    try:
+        assert start_entered.wait(2)
+        assert dispatcher.cancel(session_id).code is ControlCode.ACCEPTED
+        release_start.set()
+        record = wait_for(dispatcher, session_id, SessionState.CANCELED)
+
+        assert opened == []
+        assert record.started_at is None
+        assert record.result is not None
+        assert record.result.disposition is Disposition.UNRUN
+        assert record.result.canceled
+        terminals = []
+        while True:
+            try:
+                envelope = stream.next(0.05)
+            except (TimeoutError, StopIteration):
+                break
+            if isinstance(envelope.body, Terminal):
+                terminals.append(envelope.body)
+        assert len(terminals) == 1
+        assert terminals[0].result == TerminalSummary.from_result(record.result)
+        dispatcher.close(session_id)
+        assert dispatcher.shutdown(2).complete
+    finally:
+        release_start.set()
+        dispatcher.shutdown(2)
+
+
+def test_canceling_a_resumed_unstarted_worker_preserves_ran_settlement(
+    monkeypatch,
+) -> None:
+    first_entered = Event()
+    start_entered = Event()
+    release_start = Event()
+    settled = []
+
+    def pauseable(context):
+        first_entered.set()
+        while True:
+            context.checkpoint()
+            sleep(0.005)
+
+    def settle_canceled(payload, disposition):
+        settled.append((payload, disposition))
+        return OperationResult(
+            SessionState.CANCELED,
+            disposition=disposition,
+            canceled=True,
+        )
+
+    dispatcher = Dispatcher(
+        {
+            "work": registration(
+                lambda _payload: pauseable,
+                supports_pause=True,
+                settle_canceled=settle_canceled,
+            )
+        }
+    )
+    session_id = dispatcher.submit("work", b"payload")
+    try:
+        assert first_entered.wait(2)
+        assert dispatcher.pause(session_id).code is ControlCode.ACCEPTED
+        wait_for(dispatcher, session_id, SessionState.PAUSED)
+
+        original_start = Thread.start
+        failed = False
+
+        def start(thread) -> None:
+            nonlocal failed
+            if thread.name.startswith("namisync-session-") and not failed:
+                failed = True
+                start_entered.set()
+                assert release_start.wait(2)
+                raise OSError("resumed worker thread start failed")
+            original_start(thread)
+
+        monkeypatch.setattr(Thread, "start", start)
+        assert dispatcher.resume(session_id).code is ControlCode.ACCEPTED
+        assert start_entered.wait(2)
+        assert dispatcher.cancel(session_id).code is ControlCode.ACCEPTED
+        release_start.set()
+        record = wait_for(dispatcher, session_id, SessionState.CANCELED)
+
+        assert settled == [(b"continued", Disposition.RAN)]
+        assert record.result is not None
+        assert record.result.disposition is Disposition.RAN
+        assert record.result.canceled
+        dispatcher.close(session_id)
+        assert dispatcher.shutdown(2).complete
+    finally:
+        release_start.set()
+        dispatcher.shutdown(2)

@@ -2,7 +2,7 @@
 
 The release and development names come from the host's identity constructors,
 and the development launcher's plan is asserted against them in
-``test_tools_gui``; the gallery names are owned by ``tools/desktop/gui.ps1`` and
+``test_gui``; the gallery names are owned by ``tools/desktop/gui.ps1`` and
 asserted there too.
 """
 

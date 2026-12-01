@@ -1,0 +1,1626 @@
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import replace
+from threading import Event, Thread
+from time import monotonic, sleep
+
+import pytest
+
+from namisync.core.session import SessionState
+from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.web import drain as drain_module
+from namisync.interfaces.web.drain import ObservationConflictError
+from namisync.interfaces.task_port import (
+    TaskIntentConflictError,
+    TaskStartView,
+    TaskUnavailableError,
+)
+from namisync.workflows import PlanSortColumn, SortDirection
+from namisync.workflows.views import SessionEventView
+from tests.interfaces.web._drain_fixtures import (
+    _drain_until_record,
+    _event,
+    _inventory_read_registry,
+    _make_registry,
+    _mark_terminal_drained,
+    _record,
+    _wait_terminal,
+)
+
+
+@pytest.mark.parametrize(("paths", "roots", "kind", "path"), [
+    ((), (), "location", None),
+    (("one.txt",), (), "item", "one.txt"),
+    ((), ("folder",), "folder", "folder"),
+    (("one.txt", "two.txt"), (), "selection", None),
+    ((), ("folder", "other"), "selection", None),
+    (("one.txt",), ("folder",), "selection", None),
+])
+def test_inventory_summary_carries_bounded_producing_scope(paths, roots, kind, path):
+    registry, service, start, projection = _inventory_read_registry(
+        selected_paths=paths, subtree_roots=roots)
+    registry.release_terminal_session(start.task_id, start.session_id)
+    assert registry.open_inventory_view(start.task_id)["scan_scope"] == {"kind": kind, "path": path}
+
+
+@pytest.mark.parametrize("copied", [False, True])
+def test_inventory_anchor_admits_only_current_ordinary_scope_without_reads_or_binding(copied):
+    from namisync.interfaces.web.drain import _InventoryIntegrityState
+    from namisync.workflows import CopiedSubjectScope
+    registry, service, start, projection = _inventory_read_registry(path=r"folder\one.txt")
+    registry.release_terminal_session(start.task_id, start.session_id)
+    view = registry.open_inventory_view(start.task_id)
+    task = registry._tasks[start.task_id]
+    task.session_id, task.request_id, task.session_kind = "8" * 32, "9" * 32, "verify"
+    task.session_released = False
+    ordinary = _InventoryIntegrityState("verify", 1, frozenset({"1"}),
+        request_id=task.request_id, session_id=task.session_id,
+        copied_scope=CopiedSubjectScope((r"FOLDER\ONE.TXT",)) if copied else None)
+    task.ordinary_integrity = ordinary
+    before = (service.projection_calls, list(service.detail_calls), dict(ordinary.path_rows), dict(ordinary.row_paths))
+    payload = dict(session_id=task.session_id, expected_revision=view["view_revision"], item_id="1:1")
+    assert registry.get_inventory_anchor(start.task_id, **payload)["node_id"] == projection.node_id_by_row_id["1"]
+    assert registry.get_inventory_anchor(start.task_id, **{**payload, "session_id": start.session_id})["disposition"] == "conflict"
+    assert registry.get_inventory_anchor(start.task_id, **{**payload, "expected_revision": 99})["disposition"] == "conflict"
+    with pytest.raises(ValueError, match="location"):
+        registry.get_inventory_anchor(start.task_id, **{**payload, "item_id": "2:1"})
+    if copied:
+        assert registry.get_inventory_anchor(start.task_id, **{**payload, "item_id": "1:2"})["index"] is None
+        ordinary.path_rows["FOLDER\\ONE.TXT"] = "2"
+        with pytest.raises(ValueError, match="copied scope"):
+            registry.get_inventory_anchor(start.task_id, **payload)
+        ordinary.path_rows.clear()
+    else:
+        with pytest.raises(ValueError, match="selected scope"):
+            registry.get_inventory_anchor(start.task_id, **{**payload, "item_id": "1:2"})
+    assert (service.projection_calls, service.detail_calls, ordinary.path_rows, ordinary.row_paths) == before
+
+
+def test_inventory_read_open_waits_for_release_then_windows_need_no_full_reread():
+    registry, service, start, projection = _inventory_read_registry()
+    with pytest.raises(TaskUnavailableError):
+        registry.open_inventory_view(start.task_id)
+    assert service.projection_calls == 0
+    registry.release_terminal_session(start.task_id, start.session_id)
+    summary = registry.open_inventory_view(start.task_id)
+    assert not summary["scan_complete"] and summary["warning_count"] == 1
+    assert registry.open_inventory_view(start.task_id) == {**summary, "disposition": "current"}
+    for offset in range(3):
+        assert len(registry.get_inventory_window(start.task_id, expected_revision=0, offset=offset, limit=1)["rows"]) <= 1
+    node = projection.node_id_by_row_id["1"]
+    nominated = registry.get_inventory_window(start.task_id, expected_revision=0, offset=2,
+                                              limit=1, anchor_node_id=node)
+    full = registry.get_inventory_window(start.task_id, expected_revision=0, offset=0, limit=256)
+    assert nominated["anchor_node_id"] == node
+    assert nominated["anchor_visible_index"] == next(
+        row["visible_index"] for row in full["rows"] if row["node_id"] == node)
+    detail = registry.get_inventory_detail(start.task_id, expected_revision=0, node_id=node)
+    assert detail["detail"]["attestation"]["content"]["provenance"] == "copy"
+    assert service.detail_calls == [(1, "1")] and service.projection_calls == 1
+    warning = next(node for node in projection.nodes if node.warning)
+    warning_detail = registry.get_inventory_detail(start.task_id, expected_revision=0, node_id=warning.node_id)
+    assert warning_detail["detail"] is None
+    assert warning_detail["snapshot"] == {"path": warning.warning.rel_path,
+        "warning": {"code": warning.warning.code.value, "detail": warning.warning.detail}}
+    stale = registry.get_inventory_detail(start.task_id, expected_revision=1, node_id=warning.node_id)
+    assert stale["disposition"] == "conflict" and stale["snapshot"] is None
+    with pytest.raises(ValueError, match="synthetic inventory root"):
+        registry.get_inventory_detail(start.task_id, expected_revision=0, node_id=projection.nodes[0].node_id)
+    assert service.detail_calls == [(1, "1")]
+    registry.close_task(start.task_id, start.session_id)
+    assert registry._inventory_views == {}
+
+
+@pytest.mark.parametrize("blocked", ["dirty", "loading", "unreleased", "prior-publication"])
+def test_inventory_selection_requires_current_settled_publication(blocked):
+    registry, service, start, projection = _inventory_read_registry()
+    registry.release_terminal_session(start.task_id, start.session_id)
+    registry.open_inventory_view(start.task_id)
+    task = registry._tasks[start.task_id]
+    if blocked == "dirty":
+        task.inventory_view_dirty = True
+    elif blocked == "loading":
+        task.inventory_view_loading = True
+    elif blocked == "unreleased":
+        task.session_released = False
+    else:
+        task.request_id = "f" * 32
+    with pytest.raises(TaskUnavailableError):
+        registry.set_inventory_selection(start.task_id, start.request_id,
+            expected_revision=0, node_id=None, selected=True)
+    with pytest.raises(TaskUnavailableError):
+        registry.set_inventory_highlighted_selection(start.task_id, start.request_id,
+            expected_revision=0, expected_highlight_revision=0, selected=True)
+    assert registry._inventory_views[start.task_id].selected_row_ids == frozenset()
+
+
+@pytest.mark.parametrize(("activity", "new_scan", "current_scan"), [
+    ("inventory", True, True),
+    ("inventory", False, True),
+    ("inventory", True, False),
+    ("verify", True, True),
+    ("baseline", True, True),
+    ("rebaseline", True, True),
+])
+def test_inventory_selection_initializes_once_and_preserves_empty_choices(activity, new_scan, current_scan):
+    registry, service, start, projection = _inventory_read_registry()
+    task = registry._tasks[start.task_id]
+    task.session_kind = "inventory"
+    registry.release_terminal_session(start.task_id, start.session_id)
+    initial = registry.open_inventory_view(start.task_id)
+    assert initial["selected_file_count"] == 1
+    cleared = registry.set_inventory_selection(start.task_id, start.request_id,
+        expected_revision=0, node_id=None, selected=False)
+    original = service.get_task_inventory_projection
+    _, details = original(start.task_id, start.request_id)
+    request_id = "f" * 32 if new_scan else start.request_id
+    scan_id = request_id if current_scan else start.request_id
+    service.get_task_inventory_projection = lambda *args: (projection, replace(details, request_id=scan_id))
+    task.session_kind, task.request_id = activity, request_id
+    task.generation += 1
+    task.inventory_view_dirty = True
+    published = registry.open_inventory_view(start.task_id)
+    assert published["selected_file_count"] == 0
+    assert published["view_revision"] == cleared["view_revision"] + 1
+    assert registry.open_inventory_view(start.task_id)["selected_file_count"] == 0
+
+
+def test_inventory_real_integrity_and_refresh_preserve_subset_missing_and_new_files(tmp_path):
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.workflows import LocationCandidate
+    root = tmp_path / "files"
+    root.mkdir()
+    (root / "one.bin").write_bytes(b"one")
+    (root / "two.bin").write_bytes(b"two")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        ids = iter(f"{index:032x}" for index in range(100, 200))
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            _drain_until_record(registry, start.task_id, start.session_id, ids)
+            registry.release_terminal_session(start.task_id, start.session_id)
+            return registry.open_inventory_view(start.task_id)
+        shell = registry.create_task_shell("1" * 32)
+        scan = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
+            command_id="2" * 32, wire_intent=("inventory", str(root)))
+        summary = finish(scan)
+        assert summary["selected_file_count"] == 2
+        rows = registry.get_inventory_window(scan.task_id, expected_revision=0, offset=0, limit=256)["rows"]
+        subset = registry.set_inventory_selection(scan.task_id, scan.request_id,
+            expected_revision=0, node_id=rows[0]["node_id"], selected=False)
+        assert subset["selected_file_count"] == 1
+        baseline = registry.start_inventory_integrity(scan.task_id, scan.request_id,
+            expected_revision=subset["view_revision"], mode="baseline", accept_current_evidence=False,
+            command_id="3" * 32, wire_intent=("baseline",))
+        baselined = finish(baseline)
+        assert baselined["scan_request_id"] != summary["scan_request_id"]
+        assert baselined["selected_file_count"] == 1
+        (root / "one.bin").unlink()
+        (root / "two.bin").unlink()
+        (root / "new.bin").write_bytes(b"new")
+        refresh = registry.refresh_inventory(scan.task_id, baseline.request_id,
+            expected_revision=baselined["view_revision"], node_id=None,
+            command_id="4" * 32, wire_intent=("refresh",))
+        refreshed = finish(refresh)
+        assert refreshed["selected_file_count"] == 1
+        assert refreshed["scan_request_id"] == refresh.request_id
+        fresh_rows = registry.get_inventory_window(scan.task_id,
+            expected_revision=refreshed["view_revision"], offset=0, limit=256)["rows"]
+        assert {row["display"]: (row["presence"], row["selection"]) for row in fresh_rows} == {
+            "one.bin": ("missing", "none"), "two.bin": ("missing", "all"),
+            "new.bin": ("present", "none"),
+        }
+        registry.close_task(scan.task_id, refresh.session_id)
+
+
+def test_inventory_selection_real_scan_release_view_and_close(tmp_path):
+    from namisync.interfaces.service import SessionObserver, _dispatcher
+    from namisync.workflows import LocationCandidate
+    from _inventory_fixtures import _Resolver, _Scanner, _file, _runtime
+    from _service_fixtures import make_service
+
+    mount = tmp_path / "mount"
+    (mount / "managed" / "folder").mkdir(parents=True)
+    scanner = _Scanner(mount, (_file(r"folder\one.bin", 1), _file("outside.bin", 2)))
+    runtime, location_id = _runtime(tmp_path, _Resolver(mount), scanner, {})
+    dispatcher = _dispatcher(runtime)
+    service = make_service(runtime=runtime, dispatcher=dispatcher, observer=SessionObserver(dispatcher))
+    registry = _make_registry(service, drain_wait=0.1)
+    try:
+        shell = registry.create_task_shell("1" * 32)
+        start = registry.start_setup_inventory(shell.task_id,
+            LocationCandidate.remembered(location_id, selected_mount=str(mount)),
+            command_id="2" * 32, wire_intent=("inventory", "root"))
+        _wait_terminal(dispatcher, start.session_id)
+        for value in range(100, 150):
+            registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
+            if registry._tasks[start.task_id].delivered_terminal_record is not None:
+                break
+        registry.release_terminal_session(start.task_id, start.session_id)
+        assert registry.open_inventory_view(start.task_id)["selected_file_count"] == 2
+        cleared = registry.set_inventory_selection(start.task_id, start.request_id,
+            expected_revision=0, node_id=None, selected=False)
+        assert cleared["selected_file_count"] == 0
+        result = registry.set_inventory_selection(start.task_id, start.request_id,
+            expected_revision=1, node_id=None, selected=True)
+        assert result["selected_file_count"] == 2 and result["selection"] == "all"
+        assert len(scanner.calls) == 1
+        assert registry.get_inventory_window(start.task_id,
+            expected_revision=0, offset=0, limit=256)["disposition"] == "conflict"
+        rows = registry.get_inventory_window(start.task_id,
+            expected_revision=2, offset=0, limit=256)["rows"]
+        assert all(row["selection"] == "all" for row in rows)
+        assert registry.set_inventory_selection(start.task_id, start.request_id,
+            expected_revision=0, node_id=None, selected=False)["disposition"] == "conflict"
+        folder = next(row for row in rows if row["is_container"])
+        highlighted = registry.mutate_inventory_highlight(start.task_id,
+            expected_view_revision=2, expected_highlight_revision=0,
+            gesture="replace", node_id=folder["node_id"])
+        assert highlighted["highlighted_count"] == 1 and highlighted["selected_file_count"] == 2
+        assert registry.set_inventory_highlighted_selection(start.task_id, start.request_id,
+            expected_revision=2, expected_highlight_revision=0, selected=False)["disposition"] == "conflict"
+        selected = registry.set_inventory_highlighted_selection(start.task_id, start.request_id,
+            expected_revision=2, expected_highlight_revision=1, selected=False)
+        assert selected["selected_file_count"] == 1 and selected["highlighted_count"] == 1
+        assert registry.get_inventory_window(start.task_id,
+            expected_revision=3, offset=0, limit=256)["rows"][0]["highlighted"]
+        registry.close_task(start.task_id, start.session_id)
+        assert registry._inventory_views == {}
+    finally:
+        service.close()
+
+
+def test_inventory_structural_folder_detail_uses_guarded_snapshot_without_ledger_read():
+    registry, service, start, projection = _inventory_read_registry(path=r"Parent\Nested\file.txt")
+    registry.release_terminal_session(start.task_id, start.session_id)
+    registry.open_inventory_view(start.task_id)
+    folder = next(node for node in projection.nodes if node.rel_path == r"Parent\Nested")
+    value = registry.get_inventory_detail(start.task_id, expected_revision=0, node_id=folder.node_id)
+    assert value["detail"] is None and value["snapshot"] == {"path": r"Parent\Nested", "warning": None}
+    stale = registry.get_inventory_detail(start.task_id, expected_revision=1, node_id=folder.node_id)
+    assert stale["disposition"] == "conflict" and stale["snapshot"] is None and stale["detail"] is None
+    assert service.detail_calls == []
+
+
+@pytest.mark.parametrize("change", ["removed", "renamed", "generation", "view", "close"])
+def test_inventory_current_detail_refuses_stale_location_path_and_view(change):
+    registry, service, start, projection = _inventory_read_registry()
+    registry.release_terminal_session(start.task_id, start.session_id)
+    registry.open_inventory_view(start.task_id)
+    node_id = projection.node_id_by_row_id["1"]
+    if change == "removed":
+        service.detail = None
+    elif change == "renamed":
+        service.detail["row"]["path_key"] = "MOVED.TXT"
+    elif change == "generation":
+        service.before_detail = lambda: setattr(registry._tasks[start.task_id], "generation", 10)
+    elif change == "view":
+        service.before_detail = lambda: registry.update_inventory_view(start.task_id,
+            expected_revision=0, search_query="one", filters=frozenset(),
+            sort_column=PlanSortColumn.PATH, sort_direction=SortDirection.ASCENDING,
+            collapse_node_id=None, collapsed=None)
+    else:
+        service.before_detail = lambda: registry.close_task(start.task_id, start.session_id)
+    if change == "close":
+        with pytest.raises(TaskUnavailableError):
+            registry.get_inventory_detail(start.task_id, expected_revision=0, node_id=node_id)
+    else:
+        result = registry.get_inventory_detail(start.task_id, expected_revision=0, node_id=node_id)
+        assert result["detail"] is None
+        assert result["snapshot"] is None
+        assert result["disposition"] == ("unavailable" if change in {"removed", "renamed"} else "conflict")
+
+
+def test_inventory_projection_failure_leaves_released_task_and_no_partial_view():
+    registry, service, start, projection = _inventory_read_registry()
+    registry.release_terminal_session(start.task_id, start.session_id)
+    def refuse(*args):
+        raise ValueError("projection refused")
+    service.get_task_inventory_projection = refuse
+    with pytest.raises(ValueError, match="refused"):
+        registry.open_inventory_view(start.task_id)
+    assert registry._tasks[start.task_id].session_released
+    assert registry._inventory_views == {}
+    registry.close_task(start.task_id, start.session_id)
+
+
+@pytest.mark.parametrize("close_during_build", [False, True])
+def test_inventory_open_serializes_construction_and_fences_close(close_during_build):
+    registry, service, start, projection = _inventory_read_registry()
+    registry.release_terminal_session(start.task_id, start.session_id)
+    entered, release = Event(), Event()
+    original = service.get_task_inventory_projection
+    def blocked(*args):
+        entered.set()
+        assert release.wait(2)
+        return original(*args)
+    service.get_task_inventory_projection = blocked
+    results, errors = [], []
+    def open_view():
+        try:
+            results.append(registry.open_inventory_view(start.task_id))
+        except BaseException as error:
+            errors.append(error)
+    first = Thread(target=open_view)
+    first.start()
+    assert entered.wait(2)
+    second = Thread(target=open_view)
+    second.start()
+    try:
+        if close_during_build:
+            registry.close_task(start.task_id, start.session_id)
+    finally:
+        release.set()
+        first.join(2)
+        second.join(2)
+    assert not first.is_alive() and not second.is_alive()
+    assert service.projection_calls == 1
+    if close_during_build:
+        assert results == [] and len(errors) == 2
+        assert all(isinstance(error, TaskUnavailableError) for error in errors)
+        assert registry._inventory_views == {}
+    else:
+        assert errors == [] and len(results) == 2
+        assert sorted(result["disposition"] for result in results) == ["current", "opened"]
+
+
+@pytest.mark.parametrize("failure_phase", ["none", "pre-admission", "invocation"])
+@pytest.mark.parametrize("scope", ["location", "item", "folder"])
+def test_inventory_refresh_real_service_releases_replaces_and_replays_old_starts(tmp_path, failure_phase, scope):
+    from namisync.core.pathing import normalize_relative_path
+    from namisync.interfaces.service import SessionObserver, _dispatcher
+    from namisync.workflows import LocationCandidate
+    from _inventory_fixtures import _Resolver, _Scanner, _file, _runtime
+    from _service_fixtures import make_service
+
+    mount = tmp_path / "mount"
+    (mount / "managed" / "folder").mkdir(parents=True)
+    scanner = _Scanner(mount, (_file(r"folder\one.bin", 1), _file("outside.bin", 2)))
+    class Resolver(_Resolver):
+        probe_calls = 0
+        refuse_probe = None
+        def probe_root(self, root_path):
+            self.probe_calls += 1
+            if self.probe_calls == self.refuse_probe:
+                raise PermissionError("root temporarily unavailable")
+            return super().probe_root(root_path)
+    resolver = Resolver(mount)
+    runtime, location_id = _runtime(tmp_path, resolver, scanner, {})
+    dispatcher = _dispatcher(runtime)
+    service = make_service(runtime=runtime, dispatcher=dispatcher,
+                           observer=SessionObserver(dispatcher))
+    registry = _make_registry(service, drain_wait=0.1)
+    def finish(start):
+        _wait_terminal(dispatcher, start.session_id)
+        for value in range(100, 150):
+            registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
+            if registry._tasks[start.task_id].delivered_terminal_record is not None:
+                break
+        registry.release_terminal_session(start.task_id, start.session_id)
+    try:
+        shell = registry.create_task_shell("1" * 32)
+        first = registry.start_setup_inventory(shell.task_id,
+            LocationCandidate.remembered(location_id, selected_mount=str(mount)),
+            command_id="2" * 32, wire_intent=("inventory", "root"))
+        finish(first)
+        summary = registry.open_inventory_view(first.task_id)
+        assert summary["rollup"]["domain_count"] == 2
+        assert summary["scan_scope"] == {"kind": "location", "path": None}
+        projection = registry._inventory_views[first.task_id].projection
+        scope_path = {"location": None, "item": r"folder\one.bin", "folder": "folder"}[scope]
+        node_id = None if scope_path is None else projection.nodes[
+            projection.position_by_path_key[normalize_relative_path(scope_path)]].node_id
+        expected_scope = {"kind": scope, "path": scope_path}
+        offline = failure_phase == "invocation"
+        refresh_command = "3" * 32
+        if failure_phase != "none":
+            resolver.refuse_probe = resolver.probe_calls + (2 if offline else 1)
+        if failure_phase == "pre-admission":
+            with pytest.raises(RuntimeError):
+                registry.refresh_inventory(first.task_id, first.request_id,
+                    expected_revision=0, node_id=None, command_id=refresh_command,
+                    wire_intent=("refresh", first.request_id))
+            assert registry._tasks[first.task_id].session_id == first.session_id
+            assert registry._tasks[first.task_id].request_id == first.request_id
+            assert registry._tasks[first.task_id].session_released
+            assert len(scanner.calls) == 1
+            resolver.refuse_probe = None
+            with pytest.raises(RuntimeError):
+                registry.refresh_inventory(first.task_id, first.request_id,
+                    expected_revision=0, node_id=None, command_id=refresh_command,
+                    wire_intent=("refresh", first.request_id))
+            refresh_command = "d" * 32
+        second = registry.refresh_inventory(first.task_id, first.request_id,
+            expected_revision=0, node_id=node_id, command_id=refresh_command,
+            wire_intent=("refresh", first.request_id))
+        assert registry.open_inventory_view(first.task_id)["request_id"] == first.request_id
+        assert registry._inventory_views[first.task_id].summary()["scan_scope"] == summary["scan_scope"]
+        assert registry.get_inventory_window(first.task_id, expected_revision=0, offset=0, limit=1)["rows"]
+        finish(second)
+        if offline:
+            assert registry._tasks[first.task_id].delivered_terminal_record.state == "refused"
+            with pytest.raises(TaskUnavailableError):
+                registry.open_inventory_view(first.task_id)
+            assert service._task_inventory_details[first.task_id][0] == first.request_id
+            assert registry._inventory_views[first.task_id].summary()["scan_scope"] == summary["scan_scope"]
+            assert registry.get_inventory_window(first.task_id, expected_revision=0, offset=0, limit=1)["rows"]
+            with pytest.raises(TaskUnavailableError):
+                _refresh(registry, first, command_id="e" * 32)
+            resolver.refuse_probe = None
+        else:
+            replacement = registry.open_inventory_view(first.task_id)
+            assert replacement["request_id"] == second.request_id and replacement["view_revision"] == 1
+            assert replacement["scan_scope"] == expected_scope
+        third = registry.refresh_inventory(first.task_id, second.request_id,
+            expected_revision=0 if offline else 1, node_id=None, command_id="4" * 32,
+            wire_intent=("refresh", second.request_id))
+        finish(third)
+        assert registry.open_inventory_view(first.task_id)["view_revision"] == (1 if offline else 2)
+        assert registry.open_inventory_view(first.task_id)["scan_scope"] == {"kind": "location", "path": None}
+        assert service._task_inventory_details[first.task_id][1].resolution.selected_mount == str(mount)
+        assert registry.refresh_inventory(first.task_id, first.request_id,
+            expected_revision=0, node_id=node_id, command_id=refresh_command,
+            wire_intent=("refresh", first.request_id)) == second
+        assert service._lifecycle.replay_start(refresh_command, "task-inventory",
+            ("refresh", first.request_id)).session_id == second.session_id
+        assert set(service._lifecycle._sessions) == {third.session_id}
+        assert len(scanner.calls) == (2 if offline else 3)
+        registry.close_task(first.task_id, third.session_id)
+        assert registry._start_responses == {}
+        assert service._lifecycle._start_receipts == {}
+        assert service._task_inventory_details == {}
+    finally:
+        service.close()
+
+
+@pytest.mark.parametrize("failure_phase", ["none", "before", "after", "reappeared", "close"])
+def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_close_cleanup(tmp_path, failure_phase):
+    from datetime import timedelta
+    from namisync.interfaces.service import SessionObserver, _dispatcher
+    from namisync.workflows import LocationCandidate
+    from _inventory_fixtures import _Resolver, _Scanner, _file, _runtime
+    from _service_fixtures import make_service
+    mount = tmp_path / "mount"
+    (mount / "managed" / "folder").mkdir(parents=True)
+    scanner = _Scanner(mount, (_file(r"folder\one.bin", 1), _file(r"folder\two.bin", 2), _file("outside.bin", 3)))
+    runtime, location_id = _runtime(tmp_path, _Resolver(mount), scanner, {})
+    dispatcher = _dispatcher(runtime)
+    service = make_service(runtime=runtime, dispatcher=dispatcher, observer=SessionObserver(dispatcher))
+    registry = _make_registry(service, drain_wait=0.1)
+    def finish(start):
+        _wait_terminal(dispatcher, start.session_id)
+        for value in range(100, 150):
+            registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
+            if registry._tasks[start.task_id].delivered_terminal_record is not None:
+                break
+        registry.release_terminal_session(start.task_id, start.session_id)
+        registry.open_inventory_view(start.task_id)
+    try:
+        shell = registry.create_task_shell("1" * 32)
+        first = registry.start_setup_inventory(shell.task_id,
+            LocationCandidate.remembered(location_id, selected_mount=str(mount)),
+            command_id="2" * 32, wire_intent=("inventory", "root"))
+        finish(first)
+        scanner.records = ()
+        current = _refresh(registry, first)
+        finish(current)
+        view = registry._inventory_views[first.task_id]
+        folder = view.projection.nodes[view.projection.position_by_path_key["FOLDER"]].node_id
+        if failure_phase == "reappeared":
+            scanner.records = (_file(r"folder\one.bin", 1),)
+            independent = service.start_inventory(location_id=location_id)
+            _wait_terminal(dispatcher, independent.session_id)
+            service.close_session(independent.session_id)
+        calls = []
+        closers = []
+        closed = Event()
+        original = runtime.acknowledge_inventory
+        def change(command_id, location_id, row_id, *, changed_at):
+            calls.append((command_id, row_id, changed_at))
+            runtime.clock.value += timedelta(days=1)
+            if len(calls) == 1 and failure_phase == "close":
+                task = registry._tasks[current.task_id]
+                with task.condition:
+                    delivery = registry._terminal_delivery_locked(task)
+                def close():
+                    service.close_task(current.task_id, current.session_id, delivery)
+                    closed.set()
+                closer = Thread(target=close)
+                closers.append(closer)
+                closer.start()
+                deadline = monotonic() + 1
+                while service._lifecycle._sessions[current.session_id].settlement_claim is None and monotonic() < deadline:
+                    sleep(0.001)
+                assert service._lifecycle._sessions[current.session_id].settlement_claim is not None
+                assert not closed.is_set(), "Close waits for the invocation-owned visibility claim"
+            if len(calls) == 2 and failure_phase == "before":
+                raise RuntimeError("write refused before commit")
+            result = original(command_id, location_id, row_id, changed_at=changed_at)
+            if len(calls) == 2 and failure_phase == "after":
+                raise RuntimeError("write response lost after commit")
+            return result
+        runtime.acknowledge_inventory = change
+        result = _visibility(registry, current, revision=1, node_id=folder)
+        assert result["total"] == 2
+        partial = failure_phase in {"before", "after"}
+        assert result["applied"] == (1 if partial or failure_phase == "reappeared" else 2)
+        assert result["stale"] == (1 if failure_phase == "reappeared" else 0)
+        assert result["unresolved_count"] == (1 if partial else 0)
+        assert result["disposition"] == ("partial" if partial else "completed")
+        assert calls[0][2] == calls[1][2]
+        if failure_phase == "close":
+            closers[0].join(2)
+            assert closed.is_set() and not closers[0].is_alive()
+            assert service._visibility_receipts == {}
+            assert _visibility(registry, current, revision=1, node_id=folder) == result
+            assert current.task_id not in service._lifecycle._tasks
+            return
+        assert _visibility(registry, current, revision=1, node_id=folder) == result
+        assert len(calls) == 2
+        rows = runtime.list_inventory(location_id)
+        assert sum(row.acknowledged_at is not None for row in rows) == (1 if failure_phase in {"before", "reappeared"} else 2)
+        assert registry._inventory_views[current.task_id].view_revision == 2
+        restored = _visibility(registry, current, action="restore", revision=2, node_id=folder, command_id="7" * 32)
+        assert restored["applied"] == (1 if failure_phase in {"before", "reappeared"} else 2)
+        assert restored["noop"] == (1 if failure_phase == "before" else 0)
+        assert restored["unresolved_count"] == 0
+        assert all(row.acknowledged_at is None for row in runtime.list_inventory(location_id))
+        newer = _refresh(registry, current, revision=3, command_id="8" * 32)
+        finish(newer)
+        assert _visibility(registry, current, revision=1, node_id=folder) == result
+        receipt = service._visibility_receipts["6" * 32]
+        assert service.change_task_inventory_visibility(current.task_id, current.request_id,
+            action="acknowledge", location_id=location_id, row_ids=tuple(item[1] for item in calls),
+            expected_revision=1, command_id="6" * 32, signature=receipt.signature[-1]) == result
+        service._visibility_receipts["independent-cli"] = ("retained",)
+        registry.close_task(current.task_id, newer.session_id)
+        assert registry._start_responses == {}
+        assert service._visibility_receipts == {"independent-cli": ("retained",)}
+    finally:
+        service.close()
+
+
+def _visibility(registry, start, *, action="acknowledge", revision=0, node_id=None, command_id="6" * 32):
+    return registry.change_inventory_visibility(start.task_id, start.request_id,
+        action=action, expected_revision=revision, node_id=node_id, command_id=command_id,
+        wire_intent=("inventory-visibility", action, start.task_id, start.request_id, revision, node_id))
+
+
+def _inventory_visibility_registry(count=3):
+    from namisync.db.repositories import InventoryPresence
+    from namisync.workflows import build_inventory_projection
+    from _db_fixtures import NOW
+    registry, service, start, previous = _inventory_refresh_registry()
+    _, details = service.get_task_inventory_projection(start.task_id, start.request_id)
+    template = previous.row_for_id("1")
+    rows = tuple(replace(template, row_id=str(index + 1), presence=InventoryPresence.MISSING,
+        rel_path=f"folder\\member{index}.txt", rel_path_key=f"FOLDER\\MEMBER{index}.TXT", missing_since=NOW)
+        for index in range(count)) + (replace(template, row_id=str(count + 1),
+        presence=InventoryPresence.MISSING, rel_path="outside.txt", rel_path_key="OUTSIDE.TXT", missing_since=NOW),)
+    projection = build_inventory_projection(1, rows, tuple(node.warning for node in previous.nodes if node.warning))
+    service.get_task_inventory_projection = lambda task_id, request_id: (projection, replace(details, request_id=request_id))
+    registry._inventory_views.pop(start.task_id)
+    registry.open_inventory_view(start.task_id)
+    service.visibility_calls = []
+    def change(task_id, request_id, **kwargs):
+        service.visibility_calls.append((task_id, request_id, kwargs))
+        return {"task_id": task_id, "request_id": request_id, "action": kwargs["action"],
+            "expected_revision": kwargs["expected_revision"], "total": len(kwargs["row_ids"]),
+            "applied": len(kwargs["row_ids"]), "noop": 0, "stale": 0, "conflict": 0,
+            "unresolved_count": 0, "disposition": "completed"}
+    service.change_task_inventory_visibility = change
+    return registry, service, start, projection
+
+
+@pytest.mark.parametrize("scope", ["full", "folder", "leaf", "warning"])
+def test_inventory_visibility_complete_scope_is_independent_of_filter_collapse_and_window(scope):
+    registry, service, start, projection = _inventory_visibility_registry(300)
+    folder = projection.nodes[projection.position_by_path_key["FOLDER"]].node_id
+    registry.update_inventory_view(start.task_id, expected_revision=0, search_query="outside",
+        filters=frozenset({"missing"}), sort_column=PlanSortColumn.PATH,
+        sort_direction=SortDirection.ASCENDING, collapse_node_id=folder, collapsed=True)
+    assert registry.get_inventory_window(start.task_id, expected_revision=1, offset=0, limit=256)["total"] < 256
+    node = (None if scope == "full" else folder if scope == "folder"
+        else projection.node_id_by_row_id["1"] if scope == "leaf" else projection.nodes[-1].node_id)
+    if scope == "warning":
+        with pytest.raises(ValueError, match="warnings"):
+            _visibility(registry, start, revision=1, node_id=node)
+        assert service.visibility_calls == []
+        return
+    result = _visibility(registry, start, revision=1, node_id=node)
+    assert result["total"] == {"full": 301, "folder": 300, "leaf": 1}[scope]
+    assert len(service.visibility_calls[0][2]["row_ids"]) == result["total"]
+    assert registry._inventory_views[start.task_id].view_revision == 2
+
+
+def test_inventory_visibility_failed_rebuild_keeps_reads_but_blocks_effect_until_whole_reload():
+    registry, service, start, projection = _inventory_visibility_registry()
+    original = service.get_task_inventory_projection
+    def refused(*args):
+        assert registry._start_responses["6" * 32].result["applied"] == 4
+        raise ValueError("post-effect rebuild refused")
+    service.get_task_inventory_projection = refused
+    result = _visibility(registry, start)
+    assert result["applied"] == 4 and result["disposition"] == "completed"
+    assert registry.get_inventory_window(start.task_id, expected_revision=0, offset=0, limit=1)["rows"]
+    with pytest.raises(TaskUnavailableError):
+        _visibility(registry, start, command_id="7" * 32)
+    assert _visibility(registry, start) == result and len(service.visibility_calls) == 1
+    service.get_task_inventory_projection = original
+    assert registry.open_inventory_view(start.task_id)["view_revision"] == 1
+    assert not registry._tasks[start.task_id].inventory_view_dirty
+    _visibility(registry, start, revision=1, command_id="7" * 32)
+    assert len(service.visibility_calls) == 2
+
+
+def test_inventory_visibility_replay_waits_for_rebuild_and_preserves_concurrent_view_gesture():
+    registry, service, start, projection = _inventory_visibility_registry()
+    entered, release, rebuilding, publish = Event(), Event(), Event(), Event()
+    original_change, original_projection = service.change_task_inventory_visibility, service.get_task_inventory_projection
+    def change(*args, **kwargs):
+        entered.set()
+        assert release.wait(2)
+        return original_change(*args, **kwargs)
+    def build(*args):
+        rebuilding.set()
+        assert publish.wait(2)
+        return original_projection(*args)
+    service.change_task_inventory_visibility = change
+    service.get_task_inventory_projection = build
+    results = []
+    first = Thread(target=lambda: results.append(_visibility(registry, start)))
+    first.start()
+    assert entered.wait(1)
+    assert registry.get_inventory_window(start.task_id, expected_revision=0, offset=0, limit=1)["rows"]
+    registry.update_inventory_view(start.task_id, expected_revision=0, search_query="outside",
+        filters=frozenset(), sort_column=PlanSortColumn.PATH, sort_direction=SortDirection.ASCENDING,
+        collapse_node_id=None, collapsed=None)
+    with pytest.raises(TaskUnavailableError):
+        _refresh(registry, start, revision=1, command_id="7" * 32)
+    with pytest.raises(TaskUnavailableError):
+        _visibility(registry, start, revision=1, command_id="8" * 32)
+    replay = Thread(target=lambda: results.append(_visibility(registry, start)))
+    replay.start()
+    release.set()
+    assert rebuilding.wait(1)
+    assert registry._start_responses["6" * 32].result is not None
+    assert results == [] and not registry._start_responses["6" * 32].complete
+    publish.set()
+    first.join(2)
+    replay.join(2)
+    assert not first.is_alive() and not replay.is_alive()
+    assert len(results) == 2 and results[0] == results[1]
+    assert len(service.visibility_calls) == 1
+    assert registry._inventory_views[start.task_id].search_query == "outside"
+    assert registry._inventory_views[start.task_id].view_revision == 2
+
+
+def test_inventory_visibility_uses_shared_capacity_and_close_prunes_original_results():
+    registry, service, start, projection = _inventory_visibility_registry()
+    available = drain_module._START_RESPONSE_CAPACITY - len(registry._start_responses)
+    for index in range(available):
+        _visibility(registry, start, revision=index, command_id=f"{index + 6000:032x}")
+    assert len(registry._start_responses) == drain_module._START_RESPONSE_CAPACITY
+    with pytest.raises(drain_module.InventoryCommandCapacityError):
+        _visibility(registry, start, revision=available, command_id="f" * 32)
+    with pytest.raises(drain_module.InventoryCommandCapacityError):
+        _refresh(registry, start, revision=available, command_id="e" * 32)
+    assert len(service.visibility_calls) == available
+    registry.close_task(start.task_id, start.session_id)
+    assert registry._start_responses == {}
+
+
+def test_inventory_visibility_refuses_prior_publication_for_new_scan_even_after_release():
+    registry, service, start, projection = _inventory_visibility_registry()
+    current = _refresh(registry, start)
+    _mark_terminal_drained(registry, current, replace(_record(kind="inventory", supports_pause=False), session_id=current.session_id))
+    registry.release_terminal_session(start.task_id, current.session_id)
+    with pytest.raises(TaskUnavailableError):
+        _visibility(registry, current)
+    assert service.visibility_calls == []
+    registry.open_inventory_view(start.task_id)
+    _visibility(registry, current, revision=1)
+    assert len(service.visibility_calls) == 1
+
+
+def _inventory_refresh_registry():
+    from namisync.core.models import EntryKind, ScanWarning, ScanWarningCode
+    from namisync.workflows import build_inventory_projection
+    registry, service, start, previous = _inventory_read_registry()
+    _, details = service.get_task_inventory_projection(start.task_id, start.request_id)
+    row = replace(previous.row_for_id("1"), rel_path=r"folder\one.txt", rel_path_key=r"FOLDER\ONE.TXT")
+    projection = build_inventory_projection(1, (row,), (
+        ScanWarning(ScanWarningCode.ACCESS_DENIED, "warning", "unreadable"),))
+    service.get_task_inventory_projection = lambda task_id, request_id: (
+        projection, replace(details, request_id=request_id))
+    service.refresh_calls = []
+    service.refresh_sinks = []
+    def refresh(task_id, request_id, **kwargs):
+        service.refresh_calls.append((task_id, request_id, kwargs))
+        sink = kwargs["delivery_factory"](task_id)
+        service.refresh_sinks.append(sink)
+        index = len(service.refresh_calls) + 1000
+        return TaskStartView(task_id, f"{index:032x}", f"{index + 1000:032x}")
+    service.start_task_inventory_refresh = refresh
+    registry.release_terminal_session(start.task_id, start.session_id)
+    registry.open_inventory_view(start.task_id)
+    return registry, service, start, projection
+
+
+def _refresh(registry, start, *, revision=0, node_id=None, command_id="5" * 32):
+    return registry.refresh_inventory(start.task_id, start.request_id,
+        expected_revision=revision, node_id=node_id, command_id=command_id,
+        wire_intent=("inventory-refresh", start.task_id, start.request_id, revision, node_id))
+
+
+@pytest.mark.parametrize("scope", ["full", "exact", "recursive", "warning"])
+def test_inventory_refresh_resolves_only_server_domain_scope(scope):
+    registry, service, start, projection = _inventory_refresh_registry()
+    node_id = (None if scope == "full" else projection.node_id_by_row_id["1"] if scope == "exact"
+        else projection.nodes[projection.position_by_path_key["FOLDER"]].node_id if scope == "recursive"
+        else next(node.node_id for node in projection.nodes if node.warning))
+    if scope == "warning":
+        with pytest.raises(ValueError, match="warnings"):
+            _refresh(registry, start, node_id=node_id)
+        assert service.refresh_calls == []
+        assert "5" * 32 not in registry._start_responses
+    else:
+        fresh = _refresh(registry, start, node_id=node_id)
+        request = service.refresh_calls[0][2]
+        assert request["selected_paths"] == ((r"folder\one.txt",) if scope == "exact" else ())
+        assert request["subtree_roots"] == (("folder",) if scope == "recursive" else ())
+        assert request["location_id"] == 1
+        assert registry.open_inventory_view(start.task_id)["request_id"] == start.request_id
+        assert registry._tasks[start.task_id].session_id == fresh.session_id
+
+
+@pytest.mark.parametrize("call_factory", [False, True])
+def test_inventory_refresh_failed_admission_restores_prior_delivery_and_retains_failure(call_factory):
+    registry, service, start, projection = _inventory_refresh_registry()
+    prior = registry._inventory_views[start.task_id]
+    calls = []
+    def refuse(task_id, request_id, **kwargs):
+        calls.append(request_id)
+        if call_factory:
+            kwargs["delivery_factory"](task_id)
+        raise ValueError("refresh admission refused")
+    service.start_task_inventory_refresh = refuse
+    for attempt in range(2):
+        with pytest.raises(Exception):
+            _refresh(registry, start)
+        task = registry._tasks[start.task_id]
+        assert task.request_id == start.request_id and task.session_id == start.session_id
+        assert task.session_released and task.delivered_terminal_record is not None
+        assert not task.transition and task.prior_delivery is None
+        assert registry._inventory_views[start.task_id] is prior
+    assert calls == [start.request_id]
+    registry.close_task(start.task_id, start.session_id)
+    assert registry._start_responses == {}
+
+
+def test_inventory_refresh_failed_originals_use_shared_capacity_and_close_prunes_them():
+    registry, service, start, projection = _inventory_refresh_registry()
+    calls = []
+    def refuse(task_id, request_id, **kwargs):
+        calls.append(request_id)
+        raise ValueError("refresh admission refused")
+    service.start_task_inventory_refresh = refuse
+    available = drain_module._START_RESPONSE_CAPACITY - len(registry._start_responses)
+    for index in range(available):
+        with pytest.raises(Exception):
+            _refresh(registry, start, command_id=f"{index + 4000:032x}")
+    assert len(calls) == available
+    assert len(registry._start_responses) == drain_module._START_RESPONSE_CAPACITY
+    with pytest.raises(RuntimeError, match="close a task"):
+        _refresh(registry, start, command_id="f" * 32)
+    assert len(calls) == available
+    registry.close_task(start.task_id, start.session_id)
+    assert registry._start_responses == {}
+
+
+def test_inventory_refresh_failed_replacement_keeps_readable_view_and_preserves_gestures():
+    registry, service, start, projection = _inventory_refresh_registry()
+    folder_id = projection.nodes[projection.position_by_path_key["FOLDER"]].node_id
+    registry.update_inventory_view(start.task_id, expected_revision=0, search_query="one",
+        filters=frozenset({"present"}), sort_column=PlanSortColumn.SIZE,
+        sort_direction=SortDirection.DESCENDING, collapse_node_id=folder_id, collapsed=True)
+    prior = registry._inventory_views[start.task_id]
+    fresh = _refresh(registry, start, revision=1)
+    _mark_terminal_drained(registry, fresh, replace(_record(kind="inventory", supports_pause=False), session_id=fresh.session_id))
+    registry.release_terminal_session(start.task_id, fresh.session_id)
+    original = service.get_task_inventory_projection
+    def refuse(*args):
+        raise ValueError("replacement refused")
+    service.get_task_inventory_projection = refuse
+    with pytest.raises(ValueError, match="refused"):
+        registry.open_inventory_view(start.task_id)
+    assert registry._inventory_views[start.task_id] is prior
+    assert registry.get_inventory_window(start.task_id, expected_revision=1, offset=0, limit=1)["rows"]
+    service.get_task_inventory_projection = original
+    current = registry.open_inventory_view(start.task_id)
+    assert current["view_revision"] == 2 and current["request_id"] == fresh.request_id
+    assert current["search_query"] == "one" and current["filters"] == ["present"]
+    assert current["sort_column"] == "size" and current["sort_direction"] == "descending"
+    assert registry._inventory_views[start.task_id].collapsed_node_ids == {folder_id}
+    assert registry.get_inventory_window(start.task_id, expected_revision=1, offset=0, limit=1)["disposition"] == "conflict"
+
+
+def test_inventory_refresh_shared_capacity_refuses_before_scan_and_close_prunes_originals():
+    registry, service, start, projection = _inventory_refresh_registry()
+    first = start
+    for index in range(drain_module._START_RESPONSE_CAPACITY - len(registry._start_responses)):
+        start = _refresh(registry, start, revision=index, command_id=f"{index + 3000:032x}")
+        _mark_terminal_drained(registry, start, replace(_record(kind="inventory", supports_pause=False), session_id=start.session_id))
+        registry.release_terminal_session(start.task_id, start.session_id)
+        registry.open_inventory_view(start.task_id)
+    assert len(registry._start_responses) == drain_module._START_RESPONSE_CAPACITY
+    calls = len(service.refresh_calls)
+    with pytest.raises(RuntimeError, match="close a task"):
+        _refresh(registry, start, revision=calls, command_id="f" * 32)
+    assert len(service.refresh_calls) == calls
+    registry.close_task(first.task_id, start.session_id)
+    assert registry._start_responses == {} and registry._inventory_views == {}
+
+
+def test_inventory_refresh_concurrent_identical_original_has_one_scan_and_late_sink_is_inert():
+    registry, service, start, projection = _inventory_refresh_registry()
+    original = service.start_task_inventory_refresh
+    entered, release = Event(), Event()
+    def blocked(*args, **kwargs):
+        entered.set()
+        assert release.wait(2)
+        return original(*args, **kwargs)
+    service.start_task_inventory_refresh = blocked
+    prior_generation = registry._tasks[start.task_id].generation
+    old_sink = registry._tasks[start.task_id].sink(prior_generation)
+    results, errors = [], []
+    def refresh():
+        try:
+            results.append(_refresh(registry, start))
+        except BaseException as error:
+            errors.append(error)
+    first, second = Thread(target=refresh), Thread(target=refresh)
+    first.start()
+    assert entered.wait(2)
+    second.start()
+    release.set()
+    first.join(2)
+    second.join(2)
+    assert not first.is_alive() and not second.is_alive()
+    assert errors == [] and len(results) == 2 and results[0] == results[1]
+    assert len(service.refresh_calls) == 1
+    old_sink(replace(_record(kind="inventory", supports_pause=False), session_id=start.session_id))
+    assert registry._tasks[start.task_id].queue == deque()
+    with pytest.raises(TaskIntentConflictError):
+        registry.refresh_inventory(start.task_id, start.request_id, expected_revision=0,
+            node_id=None, command_id="5" * 32, wire_intent=("different",))
+
+
+def test_inventory_refresh_replacement_does_not_lose_a_concurrent_view_gesture():
+    registry, service, start, projection = _inventory_refresh_registry()
+    fresh = _refresh(registry, start)
+    _mark_terminal_drained(registry, fresh, replace(_record(kind="inventory", supports_pause=False), session_id=fresh.session_id))
+    registry.release_terminal_session(start.task_id, fresh.session_id)
+    original = service.get_task_inventory_projection
+    def changing(*args):
+        registry.update_inventory_view(start.task_id, expected_revision=0, search_query="one",
+            filters=frozenset(), sort_column=PlanSortColumn.PATH,
+            sort_direction=SortDirection.ASCENDING, collapse_node_id=None, collapsed=None)
+        return original(*args)
+    service.get_task_inventory_projection = changing
+    assert registry.open_inventory_view(start.task_id)["disposition"] == "conflict"
+    assert registry._inventory_views[start.task_id].request_id == start.request_id
+    service.get_task_inventory_projection = original
+    summary = registry.open_inventory_view(start.task_id)
+    assert summary["view_revision"] == 2 and summary["search_query"] == "one"
+
+
+@pytest.mark.parametrize("mode", ["baseline", "rebaseline", "mixed"])
+def test_inventory_ordinary_native_selection_results_refresh_and_close(tmp_path, mode):
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.workflows import LocationCandidate
+    root = tmp_path / "files"
+    root.mkdir()
+    (root / "one.bin").write_bytes(b"ordinary bytes")
+    (root / "two.bin").write_bytes(b"more bytes")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            for value in range(100, 160):
+                registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
+                if registry._tasks[start.task_id].delivered_terminal_record is not None:
+                    break
+            state = registry._tasks[start.task_id].ordinary_integrity
+            if state is not None and state.session_id == start.session_id and not state.complete:
+                assert state.gap == (mode != "baseline")
+                assert len(state.items) == (2 if mode == "baseline" else 0)
+            registry.release_terminal_session(start.task_id, start.session_id)
+        shell = registry.create_task_shell("1" * 32)
+        first = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
+            command_id="2" * 32, wire_intent=("inventory", str(root)))
+        finish(first)
+        registry.open_inventory_view(first.task_id)
+        if mode == "mixed":
+            seed = service.start_baseline(root_path=str(root), selected_paths=("one.bin",))
+            _wait_terminal(service._dispatcher, seed.session_id)
+            service.close_session(seed.session_id)
+            assert [row.has_baseline for row in service.list_inventory(int(registry.open_inventory_view(first.task_id)["location_id"]))].count(True) == 1
+            mode = "rebaseline"
+        original_start = service.start_task_inventory_integrity
+        offered = []
+        def observed_start(task_id, request_id, **kwargs):
+            factory = kwargs["delivery_factory"]
+            def delivery(task_id):
+                sink = factory(task_id)
+                def accept(update):
+                    if type(update) is SessionEventView and update.body_type == "IntegrityOutcome":
+                        offered.append(update)
+                        if mode == "baseline":
+                            # Same selected row and location remain authoritative if display casing changes.
+                            sink(replace(update, body={**update.body, "path": update.body["path"].upper()}))
+                        else:
+                            # Model a lossy subscriber: only its Gap survives until terminal repair.
+                            sink(replace(update, body_type="Gap", body={"first_missed_seq": update.sequence}))
+                        return
+                    sink(update)
+                return accept
+            return original_start(task_id, request_id, **{**kwargs, "delivery_factory": delivery})
+        service.start_task_inventory_integrity = observed_start
+        assert registry.open_inventory_view(first.task_id)["selected_file_count"] == 2
+        cleared = registry.set_inventory_selection(first.task_id, first.request_id,
+            expected_revision=0, node_id=None, selected=False)
+        assert cleared["selected_file_count"] == 0
+        with pytest.raises(ValueError, match="selected"):
+            registry.start_inventory_integrity(first.task_id, first.request_id, expected_revision=1,
+                mode=mode, accept_current_evidence=True, command_id="3" * 32, wire_intent=(mode,))
+        selected = registry.set_inventory_selection(first.task_id, first.request_id,
+            expected_revision=1, node_id=None, selected=True)
+        assert selected["selected_file_count"] == 2
+        if mode == "rebaseline":
+            with pytest.raises(ValueError, match="acceptance"):
+                registry.start_inventory_integrity(first.task_id, first.request_id, expected_revision=2,
+                    mode=mode, accept_current_evidence=False, command_id="3" * 32, wire_intent=(mode,))
+        second = registry.start_inventory_integrity(first.task_id, first.request_id, expected_revision=2,
+            mode=mode, accept_current_evidence=True, command_id="3" * 32, wire_intent=(mode,))
+        finish(second)
+        summary = registry.open_inventory_view(first.task_id)
+        assert summary["scan_scope"]["kind"] == "selection"
+        assert summary["rollup"]["unverified"] == 2
+        assert len(offered) == 2
+        window = registry.get_inventory_window(first.task_id, expected_revision=summary["view_revision"], offset=0, limit=256)
+        ordinary = window["integrity"]
+        assert ordinary["session_id"] == second.session_id and ordinary["request_id"] == second.request_id
+        assert ordinary["complete"] and not ordinary["gap"] and len(ordinary["items"]) == 2
+        assert ordinary["outcome"] == "completed"
+        assert {item["result"] for item in ordinary["items"]} == {"baselined"}
+        assert registry.start_inventory_integrity(first.task_id, first.request_id, expected_revision=2,
+            mode=mode, accept_current_evidence=True, command_id="3" * 32, wire_intent=(mode,)) == second
+        third = registry.refresh_inventory(first.task_id, second.request_id, expected_revision=summary["view_revision"],
+            node_id=None, command_id="4" * 32, wire_intent=("refresh",))
+        finish(third)
+        summary = registry.open_inventory_view(first.task_id)
+        assert registry.get_inventory_window(first.task_id, expected_revision=summary["view_revision"], offset=0, limit=256)["integrity"] == ordinary
+        registry.close_task(first.task_id, third.session_id)
+        assert service._runtime._retained_inventory_integrity == {}
+        assert service._lifecycle._start_receipts == {}
+        assert registry._start_responses == {}
+
+
+def test_inventory_refresh_publishes_modified_evidence_and_retains_prior_verified_result(tmp_path):
+    import os
+    from namisync.workflows import LocationCandidate
+
+    root = tmp_path / "files"
+    root.mkdir()
+    path = root / "one.bin"
+    path.write_bytes(b"unchanged bytes")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        ids = iter(f"{index:032x}" for index in range(100, 200))
+
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            _drain_until_record(registry, start.task_id, start.session_id, ids)
+            registry.release_terminal_session(start.task_id, start.session_id)
+            summary = registry.open_inventory_view(start.task_id)
+            window = registry.get_inventory_window(start.task_id,
+                expected_revision=summary["view_revision"], offset=0, limit=256)
+            return summary, window
+
+        shell = registry.create_task_shell(next(ids))
+        first = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
+            command_id=next(ids), wire_intent=("inventory", str(root)))
+        summary, _ = finish(first)
+        current = first
+        for mode in ("baseline", "verify"):
+            current = registry.start_inventory_integrity(first.task_id, current.request_id,
+                expected_revision=summary["view_revision"], mode=mode,
+                accept_current_evidence=False, command_id=next(ids), wire_intent=(mode,))
+            summary, window = finish(current)
+        assert summary["scan_request_id"] == current.request_id
+        assert window["rows"][0]["verification_state"] == "verified"
+        prior_result = window["integrity"]
+        assert prior_result["items"][0]["result"] == "verified"
+        before = path.stat()
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+        refreshed = registry.refresh_inventory(first.task_id, current.request_id,
+            expected_revision=summary["view_revision"], node_id=None,
+            command_id=next(ids), wire_intent=("refresh",))
+        summary, window = finish(refreshed)
+        assert summary["scan_request_id"] == refreshed.request_id
+        assert window["rows"][0]["verification_state"] == "modified"
+        assert window["integrity"] == prior_result
+        assert service.list_inventory(int(summary["location_id"]))[0].verification_state == "modified"
+        fresh_shell = registry.create_task_shell(next(ids))
+        fresh = registry.start_setup_inventory(fresh_shell.task_id, LocationCandidate.literal(str(root)),
+            command_id=next(ids), wire_intent=("fresh-inventory", str(root)))
+        _, fresh_window = finish(fresh)
+        assert fresh_window["rows"][0]["verification_state"] == "modified"
+        assert "integrity" not in fresh_window
+        registry.close_task(first.task_id, refreshed.session_id)
+        registry.close_task(fresh.task_id, fresh.session_id)
+
+
+@pytest.mark.parametrize("available", [True, False, "close"])
+def test_execution_inventory_real_ledger_read_selection_and_close(tmp_path, monkeypatch, available):
+    from namisync.interfaces.service import NamiSyncService
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_text("execution bytes", encoding="utf-8")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        ids = iter(f"{index:032x}" for index in range(100, 200))
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            _drain_until_record(registry, start.task_id, start.session_id, ids)
+            registry.release_terminal_session(start.task_id, start.session_id)
+        planned = registry.start_plan(str(source), str(target), deletion_policy=None,
+            command_id="1" * 32)
+        finish(planned)
+        with pytest.raises(TaskUnavailableError):
+            registry.open_inventory_view(planned.task_id)
+        execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
+            expected_revision=0, destructive_acknowledged=False, command_id="2" * 32,
+            wire_intent=("execute",))
+        with pytest.raises(TaskUnavailableError):
+            registry.open_inventory_view(planned.task_id)
+        finish(execution)
+        def refuse(*args, **kwargs):
+            raise AssertionError("ledger browsing must not admit, scan or hash")
+        monkeypatch.setattr(service._runtime, "prepare_inventory", refuse)
+        monkeypatch.setattr(service._runtime._scanner, "scan", refuse)
+        monkeypatch.setattr(service._runtime, "prepare_verify", refuse)
+        if not available:
+            from namisync.db.repositories import LedgerRepository
+            from namisync.db.recorder import LedgerRecorder
+            monkeypatch.setattr(LedgerRepository, "find_location", lambda *args: None)
+            monkeypatch.setattr(LedgerRecorder, "ensure_location", refuse)
+        before_locations = service.remembered_locations()
+        if available == "close":
+            original = service.get_task_execution_inventory
+            def close_during_read(*args):
+                publication = original(*args)
+                registry.close_task(planned.task_id, execution.session_id)
+                return publication
+            monkeypatch.setattr(service, "get_task_execution_inventory", close_during_read)
+            with pytest.raises(TaskUnavailableError):
+                registry.open_inventory_view(planned.task_id)
+            with pytest.raises(TaskUnavailableError):
+                registry.open_plan_view(planned.task_id)
+            with pytest.raises(TaskUnavailableError):
+                original(planned.task_id, planned.request_id, execution.session_id)
+            return
+        if not available:
+            with pytest.raises(TaskUnavailableError, match="unavailable"):
+                registry.open_inventory_view(planned.task_id)
+            assert service.remembered_locations() == before_locations
+        else:
+            publication = service.get_task_execution_inventory(planned.task_id, planned.request_id, execution.session_id)
+            assert publication.scan_details is None
+            for task_id, request_id, session_id in [
+                ("task-" + "f" * 32, planned.request_id, execution.session_id),
+                (planned.task_id, "f" * 32, execution.session_id),
+                (planned.task_id, planned.request_id, "f" * 32),
+            ]:
+                with pytest.raises((TaskUnavailableError, ValueError)):
+                    service.get_task_execution_inventory(task_id, request_id, session_id)
+            summary = registry.open_inventory_view(planned.task_id)
+            assert all(summary[key] is None for key in (
+                "scan_request_id", "scan_complete", "scan_scope", "observed_count", "missing_count"))
+            assert summary["warning_count"] == 0
+            selected = registry.set_inventory_selection(planned.task_id, execution.request_id,
+                expected_revision=0, node_id=None, selected=True)
+            assert selected["selected_file_count"] == 1
+            hidden = registry.update_inventory_view(planned.task_id, expected_revision=1,
+                search_query="hidden", filters=frozenset(), sort_column=PlanSortColumn.PATH,
+                sort_direction=SortDirection.ASCENDING, collapse_node_id=None, collapsed=None)
+            assert hidden["hidden_selected_file_count"] == 1
+            shown = registry.update_inventory_view(planned.task_id, expected_revision=2,
+                search_query="", filters=frozenset(), sort_column=PlanSortColumn.PATH,
+                sort_direction=SortDirection.ASCENDING, collapse_node_id=None, collapsed=None)
+            window = registry.get_inventory_window(planned.task_id, expected_revision=3, offset=0, limit=256)
+            node_id = next(row["node_id"] for row in window["rows"] if row["row_id"] is not None)
+            assert registry.get_inventory_detail(planned.task_id, expected_revision=3, node_id=node_id)["disposition"] == "current"
+            assert registry.open_inventory_view(planned.task_id) == {**shown, "disposition": "current"}
+            assert service.remembered_locations() == before_locations
+        plan = registry.open_plan_view(planned.task_id)
+        plan_window = registry.get_plan_window(planned.task_id, expected_revision=plan["view_revision"], offset=0, limit=256)
+        if available:
+            assert registry.get_plan_detail(planned.task_id, expected_revision=plan["view_revision"],
+                node_id=plan_window["rows"][0]["node_id"])["disposition"] == "current"
+        registry.close_task(planned.task_id, execution.session_id)
+        with pytest.raises(TaskUnavailableError):
+            registry.open_inventory_view(planned.task_id)
+
+
+@pytest.mark.parametrize("refresh_before", [False, True])
+def test_execution_inventory_visibility_preserves_original_review(tmp_path, refresh_before):
+    from namisync.interfaces.service import NamiSyncService
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_text("execution bytes", encoding="utf-8")
+    stale = target / "stale.txt"
+    stale.write_text("missing later", encoding="utf-8")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        seeded = service.start_inventory(root_path=str(target))
+        _wait_terminal(service._dispatcher, seeded.session_id)
+        service.close_session(seeded.session_id)
+        stale.unlink()
+        missing_scan = service.start_inventory(root_path=str(target))
+        _wait_terminal(service._dispatcher, missing_scan.session_id)
+        service.close_session(missing_scan.session_id)
+        registry = _make_registry(service, drain_wait=0.1)
+        ids = iter(f"{index:032x}" for index in range(100, 300))
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            _drain_until_record(registry, start.task_id, start.session_id, ids)
+            registry.release_terminal_session(start.task_id, start.session_id)
+        planned = registry.start_plan(str(source), str(target), deletion_policy=None,
+            command_id="1" * 32)
+        finish(planned)
+        execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
+            expected_revision=0, destructive_acknowledged=False, command_id="2" * 32,
+            wire_intent=("execute",))
+        finish(execution)
+        original = registry._execution_summary_locked(registry._tasks[planned.task_id])
+        current = execution
+        view = registry.open_inventory_view(planned.task_id)
+        assert view["scan_request_id"] is None
+        if refresh_before:
+            current = registry.refresh_inventory(planned.task_id, execution.request_id,
+                expected_revision=view["view_revision"], node_id=None,
+                command_id="8" * 32, wire_intent=("refresh",))
+            finish(current)
+            view = registry.open_inventory_view(planned.task_id)
+            assert view["scan_request_id"] == current.request_id
+        projection = registry._inventory_views[planned.task_id].projection
+        location_id = projection.location_id
+        missing = next(row for row in service._runtime.list_inventory(location_id)
+            if row.rel_path == "stale.txt")
+        node_id = projection.node_id_by_row_id[missing.row_id]
+        result = _visibility(registry, current, revision=view["view_revision"], node_id=node_id)
+        assert result["applied"] == 1 and result["unresolved_count"] == 0
+        assert _visibility(registry, current, revision=view["view_revision"], node_id=node_id) == result
+        assert next(row for row in service._runtime.list_inventory(location_id)
+            if row.row_id == missing.row_id).acknowledged_at is not None
+        restored = _visibility(registry, current, action="restore",
+            revision=view["view_revision"] + 1, node_id=node_id, command_id="7" * 32)
+        assert restored["applied"] == 1 and restored["unresolved_count"] == 0
+        assert next(row for row in service._runtime.list_inventory(location_id)
+            if row.row_id == missing.row_id).acknowledged_at is None
+        assert registry._execution_summary_locked(registry._tasks[planned.task_id]) == original
+        assert registry.open_plan_view(planned.task_id)["request_id"] == planned.request_id
+        registry.close_task(planned.task_id, current.session_id)
+        assert service._visibility_receipts == {}
+        assert service._runtime._retained_execution_reviews == {}
+
+
+@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize("state,expected", [
+    ("unchanged", ["verified"]), ("changed", ["modified"]),
+    ("missing", ["missing"]), ("rowless", ["baselined"]),
+    ("rowless-missing", []), ("uncopied", []),
+])
+def test_execution_copied_verify_uses_ordinary_current_state_and_repeats(tmp_path, monkeypatch, linked, state, expected):
+    from namisync.db.connections import connect_ledger_writer
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.workflows import LocationCandidate
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    if state != "uncopied":
+        (source / "one.txt").write_bytes(b"copied bytes")
+    else:
+        (source / "folder").mkdir()
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        ids = iter(f"{index:032x}" for index in range(100, 400))
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            updates = _drain_until_record(registry, start.task_id, start.session_id, ids)
+            items = [update.event.body["item_id"] for update in updates
+                     if update.update_type == "event" and update.event.body_type == "IntegrityOutcome"]
+            snapshot = registry._tasks[start.task_id].presentation_state.snapshot()
+            assert snapshot["last_settled_integrity_item_id"] == (items[-1] if items else None)
+            assert snapshot["active_item"] is None
+            registry.release_terminal_session(start.task_id, start.session_id)
+            return registry.open_inventory_view(start.task_id)
+        shell = registry.create_task_shell("1" * 32)
+        planned = registry.start_setup_plan(shell.task_id,
+            LocationCandidate.literal(str(source)), LocationCandidate.literal(str(target)),
+            replace(service.read_setup_options(), verify_after_execute=linked),
+            command_id="2" * 32, wire_intent=("plan", linked))
+        _wait_terminal(service._dispatcher, planned.session_id)
+        _drain_until_record(registry, planned.task_id, planned.session_id, ids)
+        registry.release_terminal_session(planned.task_id, planned.session_id)
+        execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
+            expected_revision=0, destructive_acknowledged=False, command_id="3" * 32,
+            wire_intent=("execute",))
+        view = finish(execution)
+        original = registry._execution_summary_locked(registry._tasks[planned.task_id])
+        if state == "uncopied":
+            assert original["has_successful_copied_files"] is False
+            before_starts = dict(registry._start_responses)
+            with pytest.raises(ValueError, match="selected files"):
+                registry.start_inventory_integrity(planned.task_id, execution.request_id,
+                    expected_revision=view["view_revision"], mode="verify", scope="copied",
+                    accept_current_evidence=False, command_id="6" * 32, wire_intent=("empty-copied",))
+            assert registry._start_responses == before_starts
+            assert registry._tasks[planned.task_id].session_id == execution.session_id
+            assert registry._tasks[planned.task_id].ordinary_integrity is None
+            registry.close_task(planned.task_id, execution.session_id)
+            return
+        assert original["has_successful_copied_files"] is True
+        if state == "unchanged":
+            (target / "outside.bin").write_bytes(b"outside copied scope")
+            refreshed = registry.refresh_inventory(planned.task_id, execution.request_id,
+                expected_revision=view["view_revision"], node_id=None,
+                command_id="8" * 32, wire_intent=("refresh-before-copied",))
+            view = finish(refreshed)
+            projection = registry._inventory_views[planned.task_id].projection
+            outside = next(node.node_id for node in projection.nodes if node.rel_path == "outside.bin")
+            assert view["selected_file_count"] == 0
+            view = registry.set_inventory_selection(planned.task_id, refreshed.request_id,
+                expected_revision=view["view_revision"], node_id=outside, selected=True)
+            assert view["selected_file_count"] == 1
+        if state.startswith("rowless"):
+            writer = connect_ledger_writer(tmp_path / "ledger.db")
+            try:
+                writer.execute("DELETE FROM inventory")
+                writer.commit()
+            finally:
+                writer.close()
+        if "missing" in state:
+            (target / "one.txt").unlink()
+        elif state == "changed":
+            (target / "one.txt").write_bytes(b"changed bytes with different length")
+        for index in range(2):
+            command_id = f"{index + 4:032x}"
+            current_request = registry._tasks[planned.task_id].request_id
+            started = registry.start_inventory_integrity(planned.task_id, current_request,
+                expected_revision=view["view_revision"], mode="verify", scope="copied",
+                accept_current_evidence=False, command_id=command_id,
+                wire_intent=("copied", index))
+            prior_revision = view["view_revision"]
+            view = finish(started)
+            assert registry.start_inventory_integrity(planned.task_id, current_request,
+                expected_revision=prior_revision, mode="verify", scope="copied",
+                accept_current_evidence=False, command_id=command_id,
+                wire_intent=("copied", index)) == started
+            overlay = registry.get_inventory_window(planned.task_id,
+                expected_revision=view["view_revision"], offset=0, limit=256)["integrity"]
+            assert overlay["complete"] and overlay["session_id"] == started.session_id
+            assert [item["result"] for item in overlay["items"]] == (
+                ["verified"] if state == "rowless" and index else expected)
+            assert view["scan_request_id"] == started.request_id
+            assert registry._execution_summary_locked(registry._tasks[planned.task_id]) == original
+            if state == "unchanged" and index == 0:
+                before_tasks = registry.list_tasks()
+                plan_view = registry.open_plan_view(planned.task_id)
+                before_plan = registry.get_plan_window(planned.task_id,
+                    expected_revision=plan_view["view_revision"], offset=0, limit=256)
+                failed_sinks, transition_summaries = [], []
+                def refuse_replacement(task_id, request_id, **kwargs):
+                    sink = kwargs["delivery_factory"](task_id)
+                    failed_sinks.append(sink)
+                    sink(replace(_event(1), session_id="f" * 32))
+                    transition_summaries.append(registry.list_tasks())
+                    raise RuntimeError("ordinary replacement refused")
+                with monkeypatch.context() as failure:
+                    failure.setattr(service, "start_task_inventory_integrity", refuse_replacement)
+                    with pytest.raises(RuntimeError, match="task start failed"):
+                        registry.start_inventory_integrity(planned.task_id, started.request_id,
+                            expected_revision=view["view_revision"], mode="baseline", scope="selected",
+                            accept_current_evidence=False, command_id="a" * 32,
+                            wire_intent=("failed-replacement",))
+                assert transition_summaries == [before_tasks]
+                failed_sinks[0](replace(_event(2), session_id="f" * 32))
+                assert registry.list_tasks() == before_tasks
+                assert registry._tasks[planned.task_id].queue == deque()
+                assert registry.get_inventory_window(planned.task_id,
+                    expected_revision=view["view_revision"], offset=0, limit=256)["integrity"] == overlay
+                assert registry.get_plan_window(planned.task_id,
+                    expected_revision=plan_view["view_revision"], offset=0, limit=256) == before_plan
+                assert registry._execution_summary_locked(registry._tasks[planned.task_id]) == original
+            if state == "unchanged":
+                review = service._runtime._retained_execution_reviews[planned.task_id]
+                operation_ids = tuple(review.operation_items)
+                evidence = service.read_task_execution_evidence(planned.task_id, operation_ids)
+                assert [item.state.value for item in evidence.results] == ["superseded"]
+            if state == "rowless" and index == 0:
+                result = service.read_task_inventory_integrity(planned.task_id).result
+                assert result.integrity == "baselined"
+                assert result.headline == "verification-incomplete"
+        assert registry.open_plan_view(planned.task_id)["request_id"] == planned.request_id
+        if state == "unchanged":
+            service.read_task_copied_paths = lambda task_id: ()
+            with pytest.raises(ValueError, match="selected files"):
+                registry.start_inventory_integrity(planned.task_id, started.request_id,
+                    expected_revision=view["view_revision"], mode="verify", scope="copied",
+                    accept_current_evidence=False, command_id="6" * 32, wire_intent=("empty-copied",))
+            assert "6" * 32 not in registry._start_responses
+            assert registry._tasks[planned.task_id].session_id == started.session_id
+        registry.close_task(planned.task_id, started.session_id)
+        assert service._runtime._retained_inventory_integrity == {}
+        assert service._runtime._retained_execution_reviews == {}
+
+
+def test_copied_overlay_admits_new_rows_but_keeps_path_row_bijection():
+    from namisync.interfaces.web.drain import _InventoryIntegrityState, ObservationConflictError
+    from namisync.workflows import CopiedSubjectScope
+    owner = _InventoryIntegrityState("verify", 7, frozenset(), copied_scope=CopiedSubjectScope(("one.bin", "two.bin")))
+    item = {"row_id": "1", "location_id": "7", "path": "one.bin", "phase": "verify",
+        "result": "verified", "reason": None, "recording": "ok", "record_disposition": None,
+        "detail_omitted_count": 0}
+    owner.add(item)
+    owner.add({**item, "path": "ONE.BIN"})
+    bindings = (dict(owner.path_rows), dict(owner.row_paths))
+    for variation in ({"row_id": "2"}, {"path": "two.bin"}, {"path": "outside.bin"},
+                      {"path": "..\\one.bin"}, {"location_id": "8"}, {"phase": "baseline"}):
+        with pytest.raises(ValueError if variation.get("path") == "..\\one.bin" else ObservationConflictError):
+            owner.add({**item, **variation})
+        assert (owner.path_rows, owner.row_paths) == bindings
+    with pytest.raises(ObservationConflictError, match="changed its outcome"):
+        owner.add({**item, "result": "mismatch"})
+    assert (owner.path_rows, owner.row_paths) == bindings
+    assert len(owner.items) == 1
+
+
+@pytest.mark.parametrize("action", ["resume", "cancel"])
+@pytest.mark.parametrize("completed_before_pause", [0, 1])
+def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, monkeypatch, action, completed_before_pause):
+    from namisync.core.session import RunContext, SessionState
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.core.integrity import IntegrityMode
+    from namisync.workflows.runtime import LocalWorkflowRuntime
+    from _inventory_fixtures import _wait_for
+    started, release = Event(), Event()
+    calls = []
+    original = None
+    def gated(selection, context, recorder):
+        calls.append(tuple(item.item_id for item in selection.pending))
+        def pause_after_first():
+            context.run.checkpoint()
+            if selection.completed_count == completed_before_pause and len(calls) == 1:
+                started.set()
+                assert release.wait(5)
+                context.run.checkpoint()
+        return original(selection,
+            replace(context, run=RunContext(context.run.emit, pause_after_first)), recorder)
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    for index in range(2):
+        (source / f"{index}.txt").write_text(f"bytes {index}", encoding="utf-8")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        ids = iter(f"{index:032x}" for index in range(100, 300))
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            _drain_until_record(registry, start.task_id, start.session_id, ids)
+            manual_state = registry._tasks[start.task_id].ordinary_integrity
+            if manual_state is not None:
+                assert manual_state.gap and not manual_state.complete
+                assert manual_state.items == {}
+            registry.release_terminal_session(start.task_id, start.session_id)
+        planned = registry.start_plan(str(source), str(target), deletion_policy=None,
+            command_id="1" * 32)
+        finish(planned)
+        execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
+            expected_revision=0, destructive_acknowledged=False,
+            command_id="2" * 32, wire_intent=("execute",))
+        finish(execution)
+        original = service._runtime._integrity_deps.runners[IntegrityMode.VERIFY]
+        service._runtime._integrity_deps.runners[IntegrityMode.VERIFY] = gated
+        original_start = service.start_task_inventory_integrity
+        def lossy_start(task_id, execution_session_id, **kwargs):
+            factory = kwargs["delivery_factory"]
+            def delivery(task_id):
+                sink = factory(task_id)
+                def accept(update):
+                    if type(update) is SessionEventView and update.body_type in {"PhaseChanged", "IntegrityOutcome"}:
+                        update = replace(update, body_type="Gap", body={"first_missed_seq": update.sequence})
+                    sink(update)
+                return accept
+            return original_start(task_id, execution_session_id, **{**kwargs, "delivery_factory": delivery})
+        monkeypatch.setattr(service, "start_task_inventory_integrity", lossy_start)
+        view = registry.open_inventory_view(planned.task_id)
+        manual = registry.start_inventory_integrity(planned.task_id, execution.request_id,
+            expected_revision=view["view_revision"], mode="verify", scope="copied",
+            accept_current_evidence=False, command_id="3" * 32, wire_intent=("copied",))
+        owner = registry._tasks[planned.task_id].ordinary_integrity
+        assert owner is not None and len(owner.copied_scope.path_keys) == 2
+        subject_index = owner.copied_scope
+
+        def browse_live(search_query):
+            view = registry.open_inventory_view(planned.task_id)
+            view = registry.update_inventory_view(planned.task_id,
+                expected_revision=view["view_revision"], search_query=search_query, filters=frozenset(),
+                sort_column=PlanSortColumn.PATH, sort_direction=SortDirection.ASCENDING,
+                collapse_node_id=None, collapsed=None)
+            window = registry.get_inventory_window(planned.task_id,
+                expected_revision=view["view_revision"], offset=0, limit=256)
+            overlay = window["integrity"]
+            assert overlay["session_id"] == manual.session_id
+            assert overlay["gap"] and not overlay["complete"] and overlay["items"] == []
+            assert overlay["outcome"] is None
+            node_id = next(row["node_id"] for row in window["rows"] if row["row_id"] is not None)
+            detail = registry.get_inventory_detail(planned.task_id,
+                expected_revision=view["view_revision"], node_id=node_id)
+            assert detail["disposition"] == "current"
+            detail_overlay = detail["integrity"]
+            assert detail_overlay["revision"] >= overlay["revision"]
+            assert detail_overlay == {**overlay, "revision": detail_overlay["revision"]}
+            with pytest.raises(TaskUnavailableError):
+                registry.set_inventory_selection(planned.task_id, manual.request_id,
+                    expected_revision=view["view_revision"], node_id=None, selected=True)
+            with pytest.raises(TaskUnavailableError):
+                registry.refresh_inventory(planned.task_id, manual.request_id,
+                    expected_revision=view["view_revision"], node_id=None,
+                    command_id="4" * 32, wire_intent=("refresh-live",))
+            with pytest.raises(TaskUnavailableError):
+                registry.start_inventory_integrity(planned.task_id, manual.request_id,
+                    expected_revision=view["view_revision"], mode="verify",
+                    accept_current_evidence=False, command_id="5" * 32,
+                    wire_intent=("verify-live",))
+
+        try:
+            assert started.wait(5)
+            browse_live("txt")
+            assert registry.control_integrity(planned.task_id, manual.session_id, "pause").accepted
+            release.set()
+            _wait_for(service._dispatcher, manual.session_id, SessionState.PAUSED)
+            browse_live("")
+            assert registry.control_integrity(planned.task_id, manual.session_id, action).accepted
+            finish(manual)
+            view = registry.open_inventory_view(planned.task_id)
+            overlay = registry.get_inventory_window(planned.task_id,
+                expected_revision=view["view_revision"], offset=0, limit=256)["integrity"]
+            assert overlay["complete"] and not overlay["gap"]
+            assert len(overlay["items"]) == (2 if action == "resume" else completed_before_pause)
+            assert overlay["outcome"] == ("completed" if action == "resume" else "canceled")
+            assert all(item["result"] == "verified" for item in overlay["items"])
+            assert owner.copied_scope is subject_index
+            assert len(calls) == (2 if action == "resume" else 1)
+            assert registry._tasks[planned.task_id].execution_session_id == execution.session_id
+            registry.close_task(planned.task_id, manual.session_id)
+            with pytest.raises(TaskUnavailableError):
+                registry.open_inventory_view(planned.task_id)
+            assert service._runtime._retained_execution_reviews == {}
+            assert service._runtime._retained_inventory_integrity == {}
+        finally:
+            release.set()
+
+
+@pytest.mark.parametrize("action", ["resume", "cancel"])
+def test_inventory_ordinary_live_control_terminal_repair_and_zero_replacement(tmp_path, action):
+    from threading import Event
+    from namisync.core.integrity import IntegrityMode
+    from namisync.core.session import SessionState
+    from namisync.interfaces.service import NamiSyncService
+    from namisync.workflows import LocationCandidate
+    from _inventory_fixtures import _wait_for
+    root = tmp_path / "files"
+    root.mkdir()
+    (root / "one.bin").write_bytes(b"ordinary bytes")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        def finish(start):
+            _wait_terminal(service._dispatcher, start.session_id)
+            for value in range(100, 160):
+                registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
+                if registry._tasks[start.task_id].delivered_terminal_record is not None:
+                    break
+            registry.release_terminal_session(start.task_id, start.session_id)
+            return registry.open_inventory_view(start.task_id)
+        shell = registry.create_task_shell("1" * 32)
+        first = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
+            command_id="2" * 32, wire_intent=("inventory", str(root)))
+        finish(first)
+        selected = registry.set_inventory_selection(first.task_id, first.request_id, expected_revision=0, node_id=None, selected=True)
+        assert selected["disposition"] == "noop" and selected["selected_file_count"] == 1
+        baseline = registry.start_inventory_integrity(first.task_id, first.request_id, expected_revision=selected["view_revision"],
+            mode="baseline", accept_current_evidence=False, command_id="3" * 32, wire_intent=("baseline",))
+        summary = finish(baseline)
+        started, release = Event(), Event()
+        original = service._runtime._integrity_deps.runners[IntegrityMode.VERIFY]
+        calls = []
+        def gated(selection, context, recorder):
+            calls.append(tuple(item.row_id for item in selection.pending))
+            if len(calls) == 1:
+                started.set()
+                assert release.wait(5)
+                context.run.checkpoint()
+                pytest.fail("pause must leave the first invocation")
+            return original(selection, context, recorder)
+        service._runtime._integrity_deps.runners[IntegrityMode.VERIFY] = gated
+        current = registry.start_inventory_integrity(first.task_id, baseline.request_id,
+            expected_revision=summary["view_revision"], mode="verify", accept_current_evidence=False,
+            command_id="4" * 32, wire_intent=("verify",))
+        try:
+            assert started.wait(5)
+            before = registry.get_inventory_window(first.task_id, expected_revision=summary["view_revision"], offset=0, limit=256)["integrity"]
+            assert before["session_id"] == current.session_id and before["items"] == [] and not before["complete"]
+            assert before["outcome"] is None
+            with pytest.raises(TaskUnavailableError):
+                registry.control_integrity(first.task_id, baseline.session_id, "cancel")
+            assert registry.control_integrity(first.task_id, current.session_id, "pause").accepted
+            release.set()
+            _wait_for(service._dispatcher, current.session_id, SessionState.PAUSED)
+            assert registry.control_integrity(first.task_id, current.session_id, action).accepted
+            summary = finish(current)
+            result = registry.get_inventory_window(first.task_id, expected_revision=summary["view_revision"], offset=0, limit=256)["integrity"]
+            assert result["complete"] and not result["gap"]
+            assert [item["result"] for item in result["items"]] == (["verified"] if action == "resume" else [])
+            assert result["outcome"] == ("completed" if action == "resume" else "canceled")
+            assert len(calls) == (2 if action == "resume" else 1)
+            # An admitted baseline with no eligible unbaselined members replaces all previous outcomes.
+            empty = registry.start_inventory_integrity(first.task_id, current.request_id,
+                expected_revision=summary["view_revision"], mode="baseline", accept_current_evidence=False,
+                command_id="5" * 32, wire_intent=("baseline-again",))
+            summary = finish(empty)
+            result = registry.get_inventory_window(first.task_id, expected_revision=summary["view_revision"], offset=0, limit=256)["integrity"]
+            assert result["session_id"] == empty.session_id and result["items"] == [] and result["complete"]
+            registry.close_task(first.task_id, empty.session_id)
+        finally:
+            release.set()
+
+
+@pytest.mark.parametrize("after_factory", [False, True])
+def test_inventory_ordinary_failed_admission_preserves_publication_and_exact_original(after_factory):
+    registry, service, start, projection = _inventory_refresh_registry()
+    registry.set_inventory_selection(start.task_id, start.request_id, expected_revision=0, node_id=None, selected=True)
+    calls = []
+    def refuse(task_id, request_id, **kwargs):
+        calls.append(kwargs)
+        if after_factory:
+            kwargs["delivery_factory"](task_id)
+        raise RuntimeError("admission unavailable")
+    service.start_task_inventory_integrity = refuse
+    def attempt(revision=1, intent=("ordinary",)):
+        return registry.start_inventory_integrity(start.task_id, start.request_id, expected_revision=revision,
+            mode="verify", accept_current_evidence=False, command_id="a" * 32, wire_intent=intent)
+    with pytest.raises(RuntimeError):
+        attempt()
+    assert len(calls) == 1 and calls[0]["selected_paths"] == (r"folder\one.txt",)
+    assert registry._tasks[start.task_id].session_id == start.session_id
+    assert registry._tasks[start.task_id].session_released
+    assert registry._inventory_views[start.task_id].projection is projection
+    registry.set_inventory_selection(start.task_id, start.request_id, expected_revision=1, node_id=None, selected=False)
+    with pytest.raises(RuntimeError):
+        attempt()
+    assert len(calls) == 1
+    with pytest.raises(TaskIntentConflictError):
+        attempt(intent=("changed",))

@@ -108,10 +108,12 @@ and `CopyDigest` production.
 Runtime may import both leaves. Native and pipeline are mutually independent,
 never import runtime, and do not import sibling domain components. Code outside
 the executor imports this package facade; tests that patch an internal detail
-patch the file that owns it. Acceptance tests mirror the boundary in
-`test_executor_runtime.py`, `test_executor_native.py`,
-`test_executor_pipeline.py`, and `test_executor_settlement.py`; the focused ACL
-contract remains in `test_executor_acl.py`.
+patch the file that owns it. Tests under `tests/executor/` separate native,
+pipeline and ACL contracts from runtime behavior families: root authority,
+progress, nonbyte operations, capacity policy, composite/nonbyte settlement
+and effect-journal/reducer behavior. Shared setup belongs in that department's
+underscore-prefixed support modules; the split does not change the public
+facade or the owner of internal patch points.
 
 ## Entry Contract
 

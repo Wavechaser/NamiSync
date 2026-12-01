@@ -1,0 +1,1344 @@
+from __future__ import annotations
+
+import gc
+from collections.abc import Iterator, Mapping
+from dataclasses import replace
+from datetime import datetime
+from types import SimpleNamespace
+from weakref import ref
+
+import pytest
+
+import namisync.core.review as review_module
+import namisync.workflows.inventory as inventory_workflow_module
+import namisync.workflows.sync as sync_workflow_module
+from namisync.core.evidence import Outcome
+from namisync.core.execution import ExecutionReview
+from namisync.core.models import (
+    IgnoreSet,
+    Root,
+    ScanResult,
+    ScanWarning,
+    ScanWarningCode,
+)
+from namisync.core.planning import (
+    Assignment,
+    FilterSet,
+    MappingSnapshot,
+    OperationKind,
+    Plan,
+    SyncOptions,
+)
+from namisync.core.preflight import (
+    ObservedWorld,
+    Refusal,
+    RefusalCode,
+    StatObservation,
+    Subject,
+    Verdict,
+)
+from namisync.core.review import (
+    MAX_PLAN_REVIEW_ROWS,
+    PlanReviewAdmission,
+    PlanReviewProducerAdmission,
+    ReviewFactLimitExceeded,
+    ReviewLimitAxis,
+    ReviewPopulation,
+    ReviewTreeKind,
+    _PlanReviewLimitSignal,
+)
+from namisync.core.session import Disposition, RunContext, SessionState
+from namisync.core.scalars import MAX_SIGNED_64
+from namisync.modules.planner import plan
+from namisync.modules.preflight import observe, preflight
+from namisync.modules.scanner import WalkingScanner
+from namisync.workflows.models import PlanArtifact, PlanRequest
+from namisync.workflows.sync import run_plan
+from tests._plan_review_fixtures import (
+    SOURCE_ROOT,
+    TARGET_ROOT,
+    _ObservationFileSystem,
+    _PrivatePlanFrameValue,
+    _ScannerBackend,
+    _file,
+    _mapping,
+    _parity_case,
+    _raise_with_private_plan_frame,
+    _scan,
+    _two_mapping_items,
+    _xset,
+)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ("representative", "identity", "unsupported", "incomplete", "cleanup"),
+)
+def test_protected_planner_observer_and_preflight_match_ordinary_semantics(
+    name: str,
+) -> None:
+    source, target, mapping, marker = _parity_case(name)
+    ordinary_plan = plan(
+        source,
+        target,
+        mapping,
+        SyncOptions(),
+    )
+    protected_plan = plan(
+        source,
+        target,
+        mapping,
+        SyncOptions(),
+        review_admission=PlanReviewProducerAdmission(),
+    )
+    assert protected_plan == ordinary_plan
+    assert protected_plan.fingerprint == ordinary_plan.fingerprint
+
+    fs = _ObservationFileSystem(source, target)
+    ordinary_xset = _xset(ordinary_plan)
+    protected_xset = _xset(protected_plan)
+    ordinary_world = observe(ordinary_xset, fs)
+    protected_world = observe(
+        protected_xset,
+        fs,
+        review_admission=PlanReviewProducerAdmission(),
+    )
+    assert protected_world == ordinary_world
+
+    ordinary_verdict = preflight(ordinary_xset, ordinary_world)
+    protected_verdict = preflight(
+        protected_xset,
+        protected_world,
+        review_admission=PlanReviewProducerAdmission(),
+    )
+    assert protected_verdict == ordinary_verdict
+    assert marker(protected_plan, protected_verdict)
+
+
+@pytest.mark.parametrize("mode", ("noop", "excluded"))
+def test_scan_wide_logical_sum_does_not_refuse_noncopy_work(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    files = (
+        _file("one.bin", size=MAX_SIGNED_64),
+        _file("two.bin", size=MAX_SIGNED_64),
+    )
+    source = _scan(SOURCE_ROOT, files=files)
+    target = _scan(TARGET_ROOT, files=files if mode == "noop" else ())
+    options = (
+        SyncOptions()
+        if mode == "noop"
+        else SyncOptions(filters=FilterSet(("*.bin",)))
+    )
+    saved: list[PlanArtifact] = []
+
+    def scanner(root, ignores, ctx, *, population_admission=None):
+        del ignores, ctx, population_admission
+        return source if root.root_id == "source" else target
+
+    deps = _workflow_dependencies(saved, scanner=scanner)
+    deps.observation_fs = _ObservationFileSystem(source, target)
+    result = run_plan(
+        _workflow_request(options),
+        RunContext(lambda event: None, lambda: None),
+        deps,
+    )
+    assert result.status is SessionState.COMPLETED
+    kinds = {operation.kind for operation in saved[0].plan.operations}
+    assert kinds == ({OperationKind.NOOP} if mode == "noop" else set())
+
+
+def _patch_workflow_roots(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        sync_workflow_module,
+        "_validated_roots",
+        lambda source, target: (
+            Root(source, "source"),
+            Root(target, "target"),
+        ),
+    )
+
+
+def _workflow_request(options: SyncOptions = SyncOptions()) -> PlanRequest:
+    # Prepared against an existing ledger, so planning reads its correspondence.
+    return PlanRequest(
+        "a" * 32, SOURCE_ROOT.path, TARGET_ROOT.path, options, ledger_instance_id="c" * 32,
+    )
+
+
+def _workflow_scanner(
+    root: Root,
+    ignores: IgnoreSet,
+    ctx: RunContext,
+    *,
+    population_admission: PlanReviewProducerAdmission | None = None,
+) -> ScanResult:
+    del ignores, ctx, population_admission
+    return _scan(
+        root,
+        files=(_file("source.bin"),) if root.root_id == "source" else (),
+    )
+
+
+def _workflow_correspondence(
+    source: ScanResult,
+    target: ScanResult,
+) -> MappingSnapshot:
+    return _mapping(source, target)
+
+
+def _workflow_dependencies(
+    saved: list[PlanArtifact],
+    *,
+    scanner: object = _workflow_scanner,
+    correspondence: object = _workflow_correspondence,
+) -> SimpleNamespace:
+    source = _scan(SOURCE_ROOT, files=(_file("source.bin"),))
+    target = _scan(TARGET_ROOT)
+    return SimpleNamespace(
+        scanner=scanner,
+        ignores=IgnoreSet(),
+        correspondence=correspondence,
+        planner=plan,
+        observer=observe,
+        observation_fs=_ObservationFileSystem(source, target),
+        preflight=preflight,
+        save_plan=saved.append,
+    )
+
+
+def _run(deps: object) -> object:
+    return run_plan(
+        _workflow_request(),
+        RunContext(lambda event: None, lambda: None),
+        deps,  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.parametrize(
+    "owner",
+    (
+        "event",
+        "scanner",
+        "correspondence",
+        "planner",
+        "observer",
+        "preflight",
+        "save",
+    ),
+)
+def test_run_plan_retires_phase_failure_frames_without_changing_identity(
+    monkeypatch: pytest.MonkeyPatch,
+    owner: str,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    deps = _workflow_dependencies(saved)
+    failure = RuntimeError(f"{owner} failed")
+    references: list[ref[_PrivatePlanFrameValue]] = []
+
+    def fail(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        _raise_with_private_plan_frame(failure, references)
+
+    if owner != "event":
+        attribute = "save_plan" if owner == "save" else owner
+        setattr(deps, attribute, fail)
+    emit = fail if owner == "event" else lambda event: None
+
+    with pytest.raises(RuntimeError) as raised:
+        run_plan(
+            _workflow_request(),
+            RunContext(emit, lambda: None),
+            deps,
+        )
+
+    assert raised.value is failure
+    assert saved == []
+    gc.collect()
+    assert references and all(reference() is None for reference in references)
+
+
+@pytest.mark.parametrize(
+    ("population", "limit"),
+    (
+        ("scan-domain", 1),
+        ("scan-warnings", 1),
+        ("mapping-pairs", 1),
+        ("mapping-ambiguous", 1),
+        ("mapping-disqualified-source", 1),
+        ("mapping-disqualified-target", 1),
+        ("plan-assignment", 1),
+        ("plan-operations", 1),
+        ("verdict-refusals", 2),
+    ),
+)
+def test_each_raw_population_refuses_first_excess_before_save(
+    monkeypatch: pytest.MonkeyPatch,
+    population: str,
+    limit: int,
+) -> None:
+    monkeypatch.setattr(review_module, "MAX_PLAN_REVIEW_ROWS", limit)
+    _patch_workflow_roots(monkeypatch)
+    calls: list[str] = []
+    saved: list[PlanArtifact] = []
+    original_plan_adoption = sync_workflow_module.adopt_plan_candidate
+
+    def track_plan_adoption(
+        value: object,
+        source: ScanResult,
+        target: ScanResult,
+        options: SyncOptions,
+        *,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Plan:
+        calls.append("plan-adoption")
+        return original_plan_adoption(
+            value,
+            source,
+            target,
+            options,
+            review_admission=review_admission,
+        )
+
+    monkeypatch.setattr(
+        sync_workflow_module,
+        "adopt_plan_candidate",
+        track_plan_adoption,
+    )
+
+    def scanner(
+        root: Root,
+        ignores: IgnoreSet,
+        ctx: RunContext,
+        *,
+        population_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ScanResult:
+        del ignores, ctx, population_admission
+        calls.append(f"scan-{root.root_id}")
+        if root.root_id == "source" and population == "scan-domain":
+            return _scan(
+                root,
+                files=(_file("one.bin"), _file("two.bin")),
+            )
+        if root.root_id == "source" and population == "scan-warnings":
+            return _scan(
+                root,
+                warnings=(
+                    ScanWarning(ScanWarningCode.DISAPPEARED, "one.bin"),
+                    ScanWarning(ScanWarningCode.DISAPPEARED, "two.bin"),
+                ),
+            )
+        if population == "verdict-refusals":
+            return _scan(
+                root,
+                files=(_file("obsolete.bin"),)
+                if root.root_id == "target"
+                else (),
+            )
+        if population == "plan-assignment":
+            return _scan(
+                root,
+                files=(_file("one.bin"),)
+                if root.root_id == "source"
+                else (),
+            )
+        if population == "plan-operations":
+            return _scan(
+                root,
+                files=(
+                    _file(
+                        "new.bin" if root.root_id == "source" else "old.bin"
+                    ),
+                ),
+            )
+        return _scan(root)
+
+    def correspondence(
+        source: ScanResult,
+        target: ScanResult,
+    ) -> MappingSnapshot:
+        calls.append("correspondence")
+        values = _two_mapping_items()
+        mapping_fields = {
+            "mapping-pairs": "pairs",
+            "mapping-ambiguous": "ambiguous_source_keys",
+            "mapping-disqualified-source": "disqualified_source_identities",
+            "mapping-disqualified-target": "disqualified_target_identities",
+        }
+        if population in mapping_fields:
+            field_name = mapping_fields[population]
+            return replace(
+                _mapping(source, target),
+                **{field_name: values[field_name]},
+            )
+        return _mapping(source, target)
+
+    def planner(
+        source: ScanResult,
+        target: ScanResult,
+        mapping: MappingSnapshot,
+        options: SyncOptions,
+        *,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Plan:
+        calls.append("planner")
+        value = plan(
+            source,
+            target,
+            mapping,
+            options,
+        )
+        if population == "plan-assignment":
+            item = value.assignment.items[0]
+            assignment = replace(value.assignment, items=(item, item))
+            return replace(value, assignment=assignment)
+        if population == "plan-operations":
+            assert len(value.operations) == 2
+            calls.append("planner-return")
+        del review_admission
+        return value
+
+    def observer(
+        execution_set: ExecutionReview,
+        fs: object,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ObservedWorld:
+        del review_admission
+        calls.append("observer")
+        return observe(execution_set, fs, plan_review=plan_review)  # type: ignore[arg-type]
+
+    def preflight_callback(
+        execution_set: ExecutionReview,
+        world: ObservedWorld,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Verdict:
+        del execution_set, review_admission
+        calls.append("preflight")
+        if population == "verdict-refusals":
+            return Verdict(
+                False,
+                tuple(
+                    Refusal(RefusalCode.ROOTS_OVERLAP, detail=str(index))
+                    for index in range(3)
+                ),
+                world,
+            )
+        raise AssertionError("preflight should not be reached")
+
+    deps = _workflow_dependencies(
+        saved,
+        scanner=scanner,
+        correspondence=correspondence,
+    )
+    deps.planner = planner
+    deps.observer = observer
+    deps.preflight = preflight_callback
+    result = _run(deps)
+
+    assert result.status is SessionState.REFUSED
+    assert result.disposition is Disposition.UNRUN
+    expected_fact = (
+        ReviewFactLimitExceeded.plan_informational_rows()
+        if population in {"scan-warnings", "verdict-refusals"}
+        else ReviewFactLimitExceeded.plan_domain_rows()
+    )
+    assert result.review_fact_limit == expected_fact
+    if population.startswith("scan-"):
+        assert "scan-source" in calls and "scan-target" not in calls
+    elif population.startswith("mapping-"):
+        assert "correspondence" in calls and "planner" not in calls
+    elif population.startswith("plan-"):
+        assert "planner" in calls
+        assert "plan-adoption" in calls
+        assert "observer" not in calls
+        if population == "plan-operations":
+            assert "planner-return" in calls
+    else:
+        assert "preflight" in calls
+    assert saved == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_fact"),
+    (
+        ("producer", ReviewFactLimitExceeded.plan_domain_rows()),
+        (
+            "retained",
+            ReviewFactLimitExceeded.plan_domain_retained_bytes(),
+        ),
+        ("logical-overflow", ReviewFactLimitExceeded.plan_logical_bytes()),
+    ),
+)
+def test_workflow_copies_and_retires_authorized_review_limits(
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    expected_fact: ReviewFactLimitExceeded,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    retained_errors: list[_PlanReviewLimitSignal] = []
+    graph_references: list[ref[_PrivatePlanFrameValue]] = []
+
+    def reraising(error: _PlanReviewLimitSignal) -> None:
+        retained_errors.append(error)
+        _raise_with_private_plan_frame(error, graph_references)
+
+    def scanner(
+        root: Root,
+        ignores: IgnoreSet,
+        ctx: RunContext,
+        *,
+        population_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ScanResult:
+        assert population_admission is not None
+        if source == "producer":
+            try:
+                population_admission.require_source_rows(
+                    MAX_PLAN_REVIEW_ROWS + 1
+                )
+            except _PlanReviewLimitSignal as error:
+                reraising(error)
+        if root.root_id == "source" and source == "logical-overflow":
+            return _scan(
+                root,
+                files=(
+                    _file("maximum.bin", size=MAX_SIGNED_64),
+                    _file("extra.bin", size=1),
+                ),
+            )
+        return _workflow_scanner(
+            root,
+            ignores,
+            ctx,
+            population_admission=population_admission,
+        )
+
+    deps = _workflow_dependencies(saved, scanner=scanner)
+    if source == "retained":
+        monkeypatch.setattr(
+            review_module,
+            "MAX_PLAN_DOMAIN_RETAINED_BYTES",
+            0,
+        )
+        original_admit = sync_workflow_module.admit_retained_plan_scan
+
+        def admit_retained(
+            value: ScanResult,
+            admission: PlanReviewAdmission,
+        ) -> None:
+            try:
+                original_admit(value, admission)
+            except _PlanReviewLimitSignal as error:
+                reraising(error)
+
+        monkeypatch.setattr(
+            sync_workflow_module,
+            "admit_retained_plan_scan",
+            admit_retained,
+        )
+    elif source == "logical-overflow":
+        original_plan = deps.planner
+
+        def planner(*args: object, **kwargs: object) -> Plan:
+            try:
+                return original_plan(*args, **kwargs)
+            except _PlanReviewLimitSignal as error:
+                reraising(error)
+
+        deps.planner = planner
+
+    result = _run(deps)
+
+    assert result.status is SessionState.REFUSED
+    assert result.disposition is Disposition.UNRUN
+    assert result.review_fact_limit == expected_fact
+    assert saved == []
+    assert retained_errors
+    assert type(retained_errors[0]) is _PlanReviewLimitSignal
+    assert result.review_fact_limit is not retained_errors[0].fact
+    assert all(
+        BaseException.__dict__["__traceback__"].__get__(error, type(error))
+        is None
+        and BaseException.__dict__["__cause__"].__get__(error, type(error))
+        is None
+        and BaseException.__dict__["__context__"].__get__(error, type(error))
+        is None
+        for error in retained_errors
+    )
+    gc.collect()
+    assert graph_references
+    assert all(reference() is None for reference in graph_references)
+
+
+@pytest.mark.parametrize("source", ("event", "correspondence", "policy", "scanner"))
+def test_ordinary_review_limit_lookalike_keeps_failure_identity(
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+) -> None:
+    class ReviewLimitLookalike(ValueError):
+        def __init__(self) -> None:
+            super().__init__("review_fact_limit_exceeded")
+            self.fact = ReviewFactLimitExceeded.plan_domain_rows()
+
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    raw_error = ReviewLimitLookalike()
+
+    def raise_spoof(*_args, **_kwargs):
+        raise raw_error
+
+    deps = _workflow_dependencies(
+        saved,
+        scanner=(
+            raise_spoof
+            if source == "scanner"
+            else _workflow_scanner
+        ),
+        correspondence=(
+            raise_spoof
+            if source == "correspondence"
+            else _workflow_correspondence
+        ),
+    )
+    options = SyncOptions()
+    if source == "policy":
+        class SpoofingPolicy:
+            name = "spoof"
+            version = "1"
+
+            def assign(self, *_args):
+                raise raw_error
+
+        options = SyncOptions(
+            destination_policy=SpoofingPolicy(),  # type: ignore[arg-type]
+        )
+    emit = raise_spoof if source == "event" else lambda event: None
+
+    with pytest.raises(ReviewLimitLookalike) as raised:
+        run_plan(
+            _workflow_request(options),
+            RunContext(emit, lambda: None),
+            deps,
+        )
+
+    assert raised.value is raw_error
+    assert raised.value.__cause__ is raised.value.__context__ is None
+    assert saved == []
+
+
+@pytest.mark.parametrize(
+    ("provenance", "source"),
+    [
+        *(("untagged", source) for source in (
+            "phase-delivery", "scanner", "correspondence", "planner",
+            "observer", "preflight", "destination-policy", "nested-scanner",
+            "nested-observer-clock", "nested-world-mapping",
+        )),
+        ("different-run", "scanner"),
+    ],
+)
+def test_unadmitted_exact_plan_signal_cannot_become_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    provenance: str,
+    source: str,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    if provenance == "untagged":
+        raw_error = _PlanReviewLimitSignal(
+            ReviewFactLimitExceeded.plan_domain_rows()
+        )
+    else:
+        different_run = PlanReviewProducerAdmission()
+        try:
+            different_run.require_source_rows(MAX_PLAN_REVIEW_ROWS + 1)
+        except _PlanReviewLimitSignal as error:
+            raw_error = error
+        else:
+            raise AssertionError("different-run first excess was admitted")
+    graph_references: list[ref[_PrivatePlanFrameValue]] = []
+
+    def fail(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        _raise_with_private_plan_frame(raw_error, graph_references)
+
+    deps = _workflow_dependencies(saved)
+    options = SyncOptions()
+    emit = fail if source == "phase-delivery" else lambda _event: None
+    if source in {
+        "scanner",
+        "correspondence",
+        "planner",
+        "observer",
+        "preflight",
+    }:
+        setattr(deps, source, fail)
+    elif source == "destination-policy":
+        class FailingPolicy:
+            name = "unadmitted"
+            version = "1"
+
+            def assign(self, *_args: object) -> object:
+                fail()
+
+        options = SyncOptions(
+            destination_policy=FailingPolicy(),  # type: ignore[arg-type]
+        )
+    elif source == "nested-scanner":
+        class FailingBackend(_ScannerBackend):
+            def resolve_root(self, path: str) -> str:
+                del path
+                fail()
+
+        deps.scanner = WalkingScanner(FailingBackend()).scan
+    elif source == "nested-observer-clock":
+        class FailingClock(_ObservationFileSystem):
+            def now_utc(self) -> datetime:
+                fail()
+
+        deps.observation_fs = FailingClock(
+            _scan(SOURCE_ROOT, files=(_file("source.bin"),)),
+            _scan(TARGET_ROOT),
+        )
+    elif source == "nested-world-mapping":
+        class FailingMapping(Mapping[Subject, StatObservation]):
+            def __len__(self) -> int:
+                return 0
+
+            def __iter__(self) -> Iterator[Subject]:
+                fail()
+
+            def __getitem__(self, key: Subject) -> StatObservation:
+                raise KeyError(key)
+
+        def observer(
+            execution_set: ExecutionReview,
+            fs: object,
+            *,
+            plan_review: bool = False,
+            review_admission: PlanReviewProducerAdmission | None = None,
+        ) -> ObservedWorld:
+            world = observe(
+                execution_set,
+                fs,  # type: ignore[arg-type]
+                plan_review=plan_review,
+                review_admission=review_admission,
+            )
+            return replace(world, stats=FailingMapping())
+
+        deps.observer = observer
+
+    with pytest.raises(
+        RuntimeError,
+        match="^unadmitted collaborator raised a review fact limit$",
+    ) as raised:
+        run_plan(
+            _workflow_request(options),
+            RunContext(emit, lambda: None),
+            deps,
+        )
+
+    assert raised.value.__cause__ is raised.value.__context__ is None
+    assert saved == []
+    assert BaseException.__dict__["__traceback__"].__get__(
+        raw_error,
+        type(raw_error),
+    ) is None
+    assert BaseException.__dict__["__cause__"].__get__(
+        raw_error,
+        type(raw_error),
+    ) is None
+    assert BaseException.__dict__["__context__"].__get__(
+        raw_error,
+        type(raw_error),
+    ) is None
+    gc.collect()
+    assert graph_references
+    assert all(reference() is None for reference in graph_references)
+
+
+def test_exact_plan_signal_with_inventory_fact_is_invalid_and_never_saved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    graph_references: list[ref[_PrivatePlanFrameValue]] = []
+    raw_error = _PlanReviewLimitSignal(
+        ReviewFactLimitExceeded(
+            "review_fact_limit_exceeded",
+            ReviewTreeKind.INVENTORY,
+            ReviewPopulation.DOMAIN,
+            ReviewLimitAxis.ROWS,
+            MAX_PLAN_REVIEW_ROWS,
+            None,
+        )
+    )
+
+    def scanner(
+        *_args,
+        population_admission: PlanReviewProducerAdmission | None = None,
+        **_kwargs,
+    ) -> ScanResult:
+        assert population_admission is not None
+        _raise_with_private_plan_frame(raw_error, graph_references)
+
+    with pytest.raises(
+        RuntimeError,
+        match="^plan review limit failure is invalid$",
+    ):
+        _run(_workflow_dependencies(saved, scanner=scanner))
+
+    assert saved == []
+    assert BaseException.__dict__["__traceback__"].__get__(
+        raw_error,
+        type(raw_error),
+    ) is None
+    gc.collect()
+    assert graph_references
+    assert all(reference() is None for reference in graph_references)
+
+
+def test_inventory_signal_keeps_identity_across_plan_domain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    raw_error = inventory_workflow_module._InventoryReviewLimitSignal(
+        ReviewFactLimitExceeded(
+            "review_fact_limit_exceeded",
+            ReviewTreeKind.INVENTORY,
+            ReviewPopulation.DOMAIN,
+            ReviewLimitAxis.ROWS,
+            MAX_PLAN_REVIEW_ROWS,
+            None,
+        )
+    )
+
+    def scanner(*_args: object, **_kwargs: object) -> ScanResult:
+        raise raw_error
+
+    with pytest.raises(
+        inventory_workflow_module._InventoryReviewLimitSignal
+    ) as raised:
+        _run(_workflow_dependencies(saved, scanner=scanner))
+
+    assert raised.value is raw_error
+    assert saved == []
+
+
+def test_exact_plan_signal_from_save_callback_is_not_demoted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    raw_error = _PlanReviewLimitSignal(
+        ReviewFactLimitExceeded.plan_domain_rows()
+    )
+    deps = _workflow_dependencies([])
+
+    def save_plan(_artifact: PlanArtifact) -> None:
+        raise raw_error
+
+    deps.save_plan = save_plan
+    with pytest.raises(_PlanReviewLimitSignal) as raised:
+        _run(deps)
+
+    assert raised.value is raw_error
+
+
+def test_workflow_accepts_planner_issued_logical_byte_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    source = _scan(
+        SOURCE_ROOT,
+        files=(
+            _file("maximum.bin", size=MAX_SIGNED_64),
+            _file("extra.bin", size=1),
+        ),
+    )
+    target = _scan(TARGET_ROOT)
+
+    def scanner(
+        root: Root,
+        ignores: IgnoreSet,
+        ctx: RunContext,
+        *,
+        population_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ScanResult:
+        del ignores, ctx, population_admission
+        return source if root.root_id == "source" else target
+
+    deps = _workflow_dependencies(saved, scanner=scanner)
+    deps.observation_fs = _ObservationFileSystem(source, target)
+    result = _run(deps)
+
+    assert result.status is SessionState.REFUSED
+    assert result.disposition is Disposition.UNRUN
+    assert result.review_fact_limit == (
+        ReviewFactLimitExceeded.plan_logical_bytes()
+    )
+    assert saved == []
+
+
+def test_workflow_producers_receive_only_counter_free_admission_capability(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    admissions: list[PlanReviewProducerAdmission] = []
+
+    def capture(admission: PlanReviewProducerAdmission | None) -> None:
+        assert type(admission) is PlanReviewProducerAdmission
+        assert not hasattr(admission, "admit")
+        assert not hasattr(admission, "fresh")
+        admissions.append(admission)
+
+    def scanner(
+        root: Root,
+        ignores: IgnoreSet,
+        ctx: RunContext,
+        *,
+        population_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ScanResult:
+        del ignores, ctx
+        capture(population_admission)
+        return _scan(
+            root,
+            files=(_file("source.bin"),)
+            if root.root_id == "source"
+            else (),
+        )
+
+    def correspondence(
+        source: ScanResult,
+        target: ScanResult,
+    ) -> MappingSnapshot:
+        return _mapping(source, target)
+
+    def planner(
+        source: ScanResult,
+        target: ScanResult,
+        mapping: MappingSnapshot,
+        options: SyncOptions,
+        *,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Plan:
+        capture(review_admission)
+        return plan(source, target, mapping, options)
+
+    def observer(
+        execution_set: ExecutionReview,
+        fs: object,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ObservedWorld:
+        capture(review_admission)
+        return observe(execution_set, fs, plan_review=plan_review)  # type: ignore[arg-type]
+
+    def preflight_callback(
+        execution_set: ExecutionReview,
+        world: ObservedWorld,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Verdict:
+        capture(review_admission)
+        return preflight(execution_set, world, plan_review=plan_review)
+
+    deps = _workflow_dependencies(
+        saved,
+        scanner=scanner,
+        correspondence=correspondence,
+    )
+    deps.planner = planner
+    deps.observer = observer
+    deps.preflight = preflight_callback
+    result = _run(deps)
+    assert result.status is SessionState.COMPLETED
+    assert len(saved) == 1
+    assert len(admissions) == 5
+    assert len({id(admission) for admission in admissions}) == 1
+
+
+def test_workflow_adopts_immutable_results_once_and_detaches_mapping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    raw: dict[str, object] = {}
+    adoption_calls: list[ScanResult] = []
+    original_adopt = sync_workflow_module.adopt_plan_scan_result
+    plan_adoption_calls: list[object] = []
+    original_plan_adoption = sync_workflow_module.adopt_plan_candidate
+
+    def track_adoption(
+        value: ScanResult,
+        admission: PlanReviewProducerAdmission,
+    ) -> ScanResult:
+        adoption_calls.append(value)
+        return original_adopt(value, admission)
+
+    monkeypatch.setattr(
+        sync_workflow_module,
+        "adopt_plan_scan_result",
+        track_adoption,
+    )
+
+    def track_plan_adoption(
+        value: object,
+        source: ScanResult,
+        target: ScanResult,
+        options: SyncOptions,
+        *,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Plan:
+        plan_adoption_calls.append(value)
+        return original_plan_adoption(
+            value,
+            source,
+            target,
+            options,
+            review_admission=review_admission,
+        )
+
+    monkeypatch.setattr(
+        sync_workflow_module,
+        "adopt_plan_candidate",
+        track_plan_adoption,
+    )
+
+    def scanner(
+        root: Root,
+        ignores: IgnoreSet,
+        ctx: RunContext,
+        *,
+        population_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ScanResult:
+        del ignores, ctx, population_admission
+        value = _scan(
+            root,
+            files=(
+                (_file("source.bin"),)
+                if root.root_id == "source"
+                else ()
+            ),
+        )
+        raw[root.root_id] = value
+        return value
+
+    def correspondence(
+        source: ScanResult,
+        target: ScanResult,
+    ) -> MappingSnapshot:
+        assert source is raw["source"]
+        assert target is raw["target"]
+        assert [record.rel_path for record in source.files] == ["source.bin"]
+        value = _mapping(source, target)
+        raw["mapping"] = value
+        return value
+
+    def planner(
+        source: ScanResult,
+        target: ScanResult,
+        mapping: MappingSnapshot,
+        options: SyncOptions,
+        *,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Plan:
+        del review_admission
+        assert source is raw["source"]
+        assert target is raw["target"]
+        assert mapping is not raw["mapping"]
+        assert mapping.ambiguous_source_keys == frozenset()
+        value = plan(source, target, mapping, options)
+        raw["plan"] = value
+        return value
+
+    def observer(
+        review: ExecutionReview,
+        fs: object,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ObservedWorld:
+        del review_admission
+        assert type(review) is ExecutionReview
+        assert review.plan is raw["plan"]
+        assert len(review.plan.operations) == 1
+        with pytest.raises(TypeError):
+            review.status[review.plan.operations[0].op_id] = Outcome.SUCCEEDED
+        raw["review"] = review
+        value = observe(review, fs, plan_review=plan_review)  # type: ignore[arg-type]
+        raw["world"] = value
+        return value
+
+    def preflight_callback(
+        review: ExecutionReview,
+        world: ObservedWorld,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Verdict:
+        del review_admission
+        assert review is raw["review"]
+        assert world is raw["world"]
+        assert world.stats
+        subject = next(iter(world.stats))
+        with pytest.raises(TypeError):
+            world.stats[subject] = StatObservation(None)
+        raw["adopted_world"] = world
+        value = preflight(review, world, plan_review=plan_review)
+        raw["verdict"] = value
+        return value
+
+    deps = _workflow_dependencies(
+        saved,
+        scanner=scanner,
+        correspondence=correspondence,
+    )
+    deps.planner = planner
+    deps.observer = observer
+    deps.preflight = preflight_callback
+    result = _run(deps)
+    assert result.status is SessionState.COMPLETED
+    artifact = saved[0]
+    assert len(adoption_calls) == 2
+    assert plan_adoption_calls == [raw["plan"]]
+    assert adoption_calls[0] is raw["source"]
+    assert adoption_calls[1] is raw["target"]
+    assert artifact.source_scan is raw["source"]
+    assert artifact.target_scan is raw["target"]
+    assert [record.rel_path for record in artifact.source_scan.files] == [
+        "source.bin"
+    ]
+    assert len(artifact.plan.operations) == 1
+    assert artifact.verdict.observed.stats
+    assert artifact.plan is raw["plan"]
+    assert artifact.plan is raw["review"].plan
+    assert artifact.verdict.observed is raw["world"]
+    assert artifact.verdict.observed is raw["adopted_world"]
+    assert artifact.verdict is raw["verdict"]
+    assert artifact.verdict.refusals == ()
+
+
+def test_workflow_admitted_world_refuses_ordinary_mapping_mutation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    deps = _workflow_dependencies(saved)
+
+    def read_only_preflight(
+        review: ExecutionReview,
+        world: ObservedWorld,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Verdict:
+        del review_admission
+        subject = next(iter(world.stats))
+        with pytest.raises(TypeError):
+            world.stats[subject] = StatObservation(None)
+        return preflight(review, world, plan_review=plan_review)
+
+    deps.preflight = read_only_preflight
+    assert _run(deps).status is SessionState.COMPLETED
+    assert len(saved) == 1
+
+
+def test_preflight_equal_replacement_world_is_ordinary_identity_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(review_module, "MAX_PLAN_REVIEW_ROWS", 4)
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+    deps = _workflow_dependencies(saved)
+
+    def replacing_preflight(
+        execution_set: ExecutionReview,
+        world: ObservedWorld,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Verdict:
+        del execution_set, review_admission
+        replacement = replace(world)
+        assert replacement == world and replacement is not world
+        return Verdict(True, (), replacement)
+
+    deps.preflight = replacing_preflight
+    with pytest.raises(ValueError, match="observed a different world"):
+        _run(deps)
+    assert saved == []
+
+
+def test_run_plan_freezes_request_fields_before_policy_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original_id = "a" * 32
+    drifted_id = "b" * 32
+    saved: list[PlanArtifact] = []
+    observed_run_ids: list[str] = []
+
+    class MutatingPolicy:
+        request: PlanRequest
+
+        @property
+        def name(self) -> str:
+            object.__setattr__(self.request, "request_id", drifted_id)
+            object.__setattr__(self.request, "source_path", r"E:\drift")
+            object.__setattr__(self.request, "target_path", r"F:\drift")
+            return "identity"
+
+        version = "1"
+
+        def assign(
+            self,
+            records: object,
+            meta: object,
+            target: object,
+        ) -> Assignment:
+            return SyncOptions().destination_policy.assign(  # type: ignore[arg-type]
+                records,
+                meta,
+                target,
+            )
+
+    policy = MutatingPolicy()
+    request = PlanRequest(
+        original_id,
+        SOURCE_ROOT.path,
+        TARGET_ROOT.path,
+        SyncOptions(destination_policy=policy),  # type: ignore[arg-type]
+    )
+    policy.request = request
+    _patch_workflow_roots(monkeypatch)
+    deps = _workflow_dependencies(saved)
+    real_observer = deps.observer
+
+    def recording_observer(
+        execution_set: ExecutionReview,
+        fs: object,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ObservedWorld:
+        observed_run_ids.append(str(execution_set.run_id))
+        return real_observer(
+            execution_set,
+            fs,
+            plan_review=plan_review,
+            review_admission=review_admission,
+        )
+
+    deps.observer = recording_observer
+    result = run_plan(
+        request,
+        RunContext(lambda event: None, lambda: None),
+        deps,
+    )
+    assert result.status is SessionState.COMPLETED
+    assert observed_run_ids == [original_id]
+    artifact = saved[0]
+    assert artifact.request.request_id == original_id
+    assert artifact.request.source_path == SOURCE_ROOT.path
+    assert artifact.request.target_path == TARGET_ROOT.path
+    assert request.request_id == drifted_id
+
+
+@pytest.mark.parametrize(
+    ("axis", "expected_fact"),
+    (
+        ("domain", ReviewFactLimitExceeded.plan_domain_retained_bytes()),
+        (
+            "informational",
+            ReviewFactLimitExceeded.plan_informational_retained_bytes(),
+        ),
+    ),
+)
+def test_workflow_accepts_exact_final_retention_and_refuses_first_extra(
+    monkeypatch: pytest.MonkeyPatch,
+    axis: str,
+    expected_fact: ReviewFactLimitExceeded,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+
+    def refusing_preflight(
+        execution_set: ExecutionReview,
+        world: ObservedWorld,
+        *,
+        plan_review: bool = False,
+        review_admission: PlanReviewProducerAdmission | None = None,
+    ) -> Verdict:
+        del execution_set, review_admission
+        return Verdict(
+            False,
+            (Refusal(RefusalCode.ROOTS_OVERLAP),),
+            world,
+        )
+
+    baseline_saved: list[PlanArtifact] = []
+    baseline = _workflow_dependencies(baseline_saved)
+    if axis == "informational":
+        baseline.preflight = refusing_preflight
+    assert _run(baseline).status is SessionState.COMPLETED
+    artifact = baseline_saved[0]
+    scan_domain_slots = sum(
+        len(scan.files) + len(scan.directories) + len(scan.unsupported)
+        for scan in (artifact.source_scan, artifact.target_scan)
+    )
+    plan_slots = (
+        sum(1 + len(op.dependencies) for op in artifact.plan.operations)
+        + len(artifact.plan.assignment.items)
+        + len(artifact.plan.required_volumes)
+    )
+    world = artifact.verdict.observed
+    world_slots = (
+        2 * len(world.stats)
+        + 2 * len(world.paths)
+        + len(world.target_parent_paths)
+        + 2 * len(world.roots)
+    )
+    informational_slots = (
+        len(artifact.source_scan.warnings)
+        + len(artifact.target_scan.warnings)
+        + len(artifact.verdict.refusals)
+    )
+    exact = review_module.PLAN_SOURCE_REFERENCE_BYTES * (
+        scan_domain_slots + plan_slots + world_slots
+        if axis == "domain"
+        else informational_slots
+    )
+    limit_name = (
+        "MAX_PLAN_DOMAIN_RETAINED_BYTES"
+        if axis == "domain"
+        else "MAX_PLAN_INFORMATIONAL_RETAINED_BYTES"
+    )
+
+    exact_saved: list[PlanArtifact] = []
+    exact_deps = _workflow_dependencies(exact_saved)
+    if axis == "informational":
+        exact_deps.preflight = refusing_preflight
+    monkeypatch.setattr(review_module, limit_name, exact)
+    assert _run(exact_deps).status is SessionState.COMPLETED
+    assert len(exact_saved) == 1
+
+    refused_saved: list[PlanArtifact] = []
+    refused_deps = _workflow_dependencies(refused_saved)
+    if axis == "informational":
+        refused_deps.preflight = refusing_preflight
+    monkeypatch.setattr(review_module, limit_name, exact - 1)
+    refused = _run(refused_deps)
+    assert refused.status is SessionState.REFUSED
+    assert refused.disposition is Disposition.UNRUN
+    assert refused.review_fact_limit == expected_fact
+    assert refused_saved == []

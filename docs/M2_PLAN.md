@@ -144,7 +144,7 @@ Checkpoints:
     migration: path keys follow the release interpreter's Unicode case tables;
     no vector can detect a change there ([CORE](CORE.md)).
   - **Found outside scope, not fixed:** the copied-dispatcher pause, resume and
-    cancel cases in `tests/interfaces/web/test_drain.py` miss their fixed
+    cancel cases in `tests/interfaces/web/test_inventory_tasks.py` miss their fixed
     deadlines under heavy parallel load, also on the commit before this row's
     work (EV-0045).
   - **Handed to A4:** refusal at admission when maintenance holds the claim
@@ -481,8 +481,8 @@ Checkpoints:
       effect-journal/reducer and nonbyte settlement. Web drain (166) splits
       drain collection/timing, execution tasks and inventory tasks from event
       delivery. Existing shared helpers move unchanged into narrowly named
-      department support modules; runtime's autouse root-hold fixture remains
-      active in every resulting runtime-family module. New support imports
+      department support modules; runtime's existing root-hold fixture remains
+      available to its cases, with opt-in use unchanged. New support imports
       are qualified, with no extra global import roots. Preserve method bodies,
       decorators, module marks and helper dependencies by AST and node inventory.
       Gallery stays intact: its largest blocks are one report-parser parameter
@@ -876,7 +876,7 @@ Deferred work that fits no row yet, under
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
-    (`tests/interfaces/web/test_drain.py`) is a pre-existing timing flake
+    (`tests/interfaces/web/test_inventory_tasks.py`) is a pre-existing timing flake
     under load.
   - URI fixture encoding, cross-department filename collisions and misleading
     filenames moved into reopened M2-A12 F1/F2 by user direction, 2026-12-01.

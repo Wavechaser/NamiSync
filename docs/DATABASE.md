@@ -726,7 +726,7 @@ only a guarded positive evidence transaction can make the row current again.
 
 Status: implemented by M2-A3 (2026-11-25): classification in `schema.py`, the
 migrator in `namisync/db/migration.py`, pair admission in
-`namisync/workflows/database_pair.py`. Tests: `tests/database/test_db_migration.py`,
+`namisync/workflows/database_pair.py`. Tests: `tests/database/test_migration.py`,
 `tests/workflows/test_database_pair_migration.py`, `tests/interfaces/test_cli_migration.py` and the
 desktop startup cases in `tests/interfaces/web/test_host.py`.
 v0.1.0 “Gertrud” released ledger v4 and history v8. From M2 on, a released
@@ -935,9 +935,9 @@ own database, and the pair operation supplies anything that needs both.
   - The CLI case in `tests/interfaces/test_cli.py` runs a real in-place restore while the
     plan waits at the prompt. The other replaced-ledger cases stand in for
     restore by rewriting the id under the ledger's exclusive claim:
-    `tests/workflows/test_bridge_resume.py` (start, paused execute and verify resumes of
+    `tests/workflows/test_execution_resume.py` (start, paused execute and verify resumes of
     a run admitted without an observer, the under-claim check) and `tests/interfaces/web/test_drain.py`.
-    The first-use resume refusal in `tests/workflows/test_bridge_resume.py` restores a real pre-execution backup
+    The first-use resume refusal in `tests/workflows/test_execution_resume.py` restores a real pre-execution backup
     while the run is paused.
 - A paused integrity session (baseline, verify, rebaseline) records the ledger
   instance its saved progress belongs to (user decision, 2026-11-26). Each
@@ -1415,7 +1415,7 @@ records are still being written to either database, in any process.
   exits 4, still beside the generic recording-degraded lines; the desktop shows
   it as the task's terminal detail, while a visibility batch reports unresolved
   rows without the reason.
-- **Tests.** `tests/database/test_db_claims.py` (real child processes: shared
+- **Tests.** `tests/database/test_claims.py` (real child processes: shared
   coexistence, bounded no-wait refusal, release, killed holders, handle
   inheritance, in-process conflict, path resolution, open and lock failures
   that are not refusals, recorder and observer lifetimes including failed
@@ -1456,7 +1456,7 @@ outcome 4 (2026-11-25) in `namisync/db/maintenance.py`, met for the pair in
 `namisync backup` and `namisync restore` are their first consumer (M2-A4
 outcome 6; [COMMANDLINE](COMMANDLINE.md#maintenance-commands)); the Data page
 follows in M2-B3. Tests:
-`tests/database/test_db_maintenance.py`, `tests/workflows/test_database_maintenance.py` (real
+`tests/database/test_maintenance.py`, `tests/workflows/test_database_maintenance.py` (real
 child processes: kills per stage, readers, writers, an idle desktop),
 `tests/interfaces/test_cli_maintenance.py` (the commands' output and exit codes, pairs
 as found, and the row's closing conditions through the real entry point) and
