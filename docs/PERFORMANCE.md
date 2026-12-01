@@ -1340,6 +1340,63 @@ The fix issues one Details read per painted step even with Details hidden. Their
 browser round trips (median 6.4 ms Plan, 1.5 ms Inventory) include queueing and
 do not isolate host CPU, which was not measured.
 
+### Planner scaling — 2026-12-02
+
+M2-A9's investigation at `3336a991` and the remeasurement after A9a/A9b at
+`03e6c7c3` ran the same drivers on CPython 3.15.2 on the reference machine.
+They are diagnostic: they set no bound and make no p95 claim.
+
+- **In-memory matrices** build typed scans directly, with no filesystem
+  access. They run `plan()`, adoption and `derive_execution_selection()` in
+  fresh child processes, giving three samples per case up to 30k and one at
+  100k. Source trees hold n files and target trees 0.3·n.
+  - Geometries: `grouped` places 50 files per directory; `random` uses a
+    seeded random directory tree up to 7 levels deep; `flat` has no
+    directories.
+  - Scenarios: disjoint, `source-only`, `noop`, `rename` (n stored pairs, all
+    renamed), `mapping-miss` (half the pairs stale), `blocked` (n unsupported
+    source rows) and `empty-dirs` (n empty target directories).
+  - Each run checks its operation counts against the fixture's expected
+    shape, and its fingerprint must be stable across samples.
+- **Native runs** write fresh disjoint random trees on NTFS (10k/3k, 30k/9k and
+  100k/30k files). They run `run_plan` with scanner, planner, observation and
+  preflight, and every execution and persistence collaborator replaced by a
+  refusal. They give three samples each at 10k and 30k and one at 100k, and
+  check the fixture is unchanged afterwards.
+- **Profiles** run one cProfile sample per scenario to attribute the remaining
+  cost. Profiled times are inflated and are compared only within one profile.
+
+Medians in seconds, before → after:
+
+| Case | Planner | Selection |
+| --- | --- | --- |
+| Disjoint random 10k / 30k | 2.81 → 1.15 / 19.98 → 3.60 | unchanged (0.01 / 0.04) |
+| Disjoint grouped, trash policy, 30k | 11.79 → 2.31 | unchanged |
+| Rename 3k / 10k | 0.65 → 0.19 / 5.73 → 0.65 | unchanged |
+| Empty directories 1k | 3.73 → 0.02 | unchanged |
+| Blocked 3k / 10k | unchanged (0.19 / 0.65) | 1.02 → 0.02 / 11.62 → 0.07 |
+| Additive, source-only, noop (to 10k), flat | unchanged (6.1–6.9 at 100k) | unchanged |
+
+| Native random | Total | Planner | Review observation | Scanner | Adoption |
+| --- | --- | --- | --- | --- | --- |
+| 10k | 11.1 → 8.2 | 2.78 → 1.12 | 6.3 → 5.1 | 1.0 → 0.9 | 0.9 → 0.9 |
+| 30k | 44.4 → 24.5 | 19.9 → 3.5 | 18.1 → 15.3 | 3.0 → 2.5 | 2.8 → 2.8 |
+| 100k | 275 → 83 | 194 → 12.3 | 59.4 → 50.5 | 10.1 → 8.6 | 10.0 → 10.1 |
+
+Adoption is the sum of the candidate, observed-world and verdict adoption
+calls. Scanner and observation moved 15–18% with no code change, which shows
+the run-to-run variation. After A9 the planner grows about linearly at these
+depths: 1.1, 3.5 and 12.3 s at 10k, 30k and 100k. Review observation is now the largest cost
+([M2_PLAN Unowned](M2_PLAN.md#unowned)).
+
+The profiles attribute the remaining planner cost to linear secondary work:
+about ten destination-assignment field checks per file, two plan fingerprints,
+`FilterSet.excludes` and parent walks. The user decided on 2026-12-02 not to
+open a row for these costs. The complexity claims themselves rest on the
+counted call-event witnesses and bounds in [PLANNER](PLANNER.md), not on these
+timings. [EV-0051](../evidence/EV-0051/README.md) holds both summaries and the
+drivers.
+
 ### Plan string-sharing diagnostics — 2026-11-09
 
 Projection attribution corrected the 17.9 MiB bucket to existing node IDs rather

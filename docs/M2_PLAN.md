@@ -586,68 +586,61 @@ Checkpoints:
     blocked-correspondence quarantine. Rename cost is U×P for U new files
     against P stored pairs, and stored pairs include paired no-ops, so adding
     files to an established mirror triggers it. Filter, validation and adoption
-    costs grow with the trees. Raw samples stay in the ignored
-    `build/a9-planner-investigation/` until closeout.
+    costs grow with the trees. Summaries and drivers are in
+    [EV-0051](../evidence/EV-0051/README.md).
   - **User decision (2026-12-02).** Two optimization rows, A9a then A9b, both
     implemented before the capacity profile and bounds; the secondary costs are
     decided after remeasurement; observation caching is not A9's
     ([Unowned](#unowned)).
-- **M2-A9a Plan derivation scaling** (accepted 2026-12-02). Directory cleanup
-  and the rename pair search stop rescanning whole populations. A new core
-  helper, `relative_key_ancestors`, yields a folded key's proper ancestor keys
-  nearest first. Cleanup marks blocking descendants (unsupported, unremoved
-  and filter-excluded records) up each record's ancestor chain, stopping at a
-  marked ancestor; indexes direct children by exact parent spelling; and
-  collects descendant removals by ancestor key plus the exact path. The rename
-  search indexes stored pairs by source identity once per plan.
-  - **Owners and population:** `core/pathing.py`, `modules/planner.py`;
-    `tests/planner/test_planner.py` and a new vector module there,
-    `tests/core` for the helper, the pin in `tests/workflows/test_tree.py`.
-    Docs: PLANNER (algorithm and bound), CORE (the helper beside
-    `is_relative_path_descendant`), PERFORMANCE (method and fixtures),
-    CHANGELOG.
-  - **Preserved:** every plan byte-identical (operations, order, dependency
-    tuples, ids, fingerprint), and the same exception where planning raises
-    today. Key-descendant tests stay key-based and parent tests stay exact
-    strings; child-cleanup dependencies still read the live `cleanup_by_key`
-    and `removal_by_path` keeps last-writer-wins; the root record is skipped
-    before `excludes`; blockers read the unfiltered target populations; the
-    exactly-one-pair rule holds. Equivalence covers the planner's typed
-    inputs: correspondence identities are exact `FileIdentity` values, as
-    `snapshot_mapping_snapshot` enforces on the only production path
-    (decided at commit 2's review, 2026-12-02).
-  - **Gate:** plan fingerprint vectors from a seeded corpus (case-colliding
-    and `/`-spelled records, filters, unsupported entries, moves, paired
-    no-ops) committed on the unchanged product and untouched by the
-    optimization; a property test of the helper; counted call events for
-    `plan()` at n and 4n on empty-directory and rename (P = U) fixtures
-    stay within 5× (quadratic gives 16×); the bound written in PLANNER; a
-    one-off old-versus-new differential over many seeds and the
-    investigation fixtures; planner, workflow and selection departments;
-    adversarial review. Wall-clock remeasurement is diagnostic.
-  - **Commit boundary:** vectors on the unchanged product; helper and
-    cleanup; rename index.
-  - **Assumptions to break:** case folding is per code point and length
-    preserving, so key prefixes at `\` equal each parent's key; scan records
-    are validated at construction, so eager indexing raises nowhere new;
-    dependency volume (each cleanup lists every descendant removal, Θ(R·h))
-    stays affordable at 100k.
-  - **Non-goals:** plan shape, including direct-child-only cleanup
-    dependencies; `FilterSet.excludes` and `_nearest_created_parent`;
-    adoption revalidation; cancellation checkpoints (B6).
-- **M2-A9b Quarantine scaling** (accepted 2026-12-02). `quarantined_operation_ids`
-  answers each region test by walking the operation path's ancestors against
-  the blocked sets, and the destructive test by membership in the ancestor
-  closure of blocked targets. Selection mutation and preflight inherit it.
-  - **Owners and population:** `core/planning.py`; a naive-oracle comparison
-    and counted witness in `tests/core`; selection and preflight departments.
-    Docs: the quarantine owner's bound, PERFORMANCE, CHANGELOG.
-  - **Preserved:** the same quarantined set, including overlap in both
-    directions and the per-operation test order.
-  - **Gate:** randomized comparison with the naive oracle; counted call
-    events at n and 4n blocked within 5×; adversarial review.
-  - **Commit boundary:** one commit. **Depends on** A9a's helper commit.
-  - **Non-goals:** selection closure and preflight subject derivation.
+  - **User decision (2026-12-02, after remeasurement).** The remaining planner
+    and adoption costs grow about linearly at the fixtures' depth (up to
+    seven levels) and get no row; they are recorded in
+    [Unowned](#unowned). The planner took 12.3 s and the whole review 83 s at
+    100k/30k files ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)).
+- **M2-A9a Plan derivation scaling** (complete, closed 2026-12-02;
+  `7d08bf30`, `aed8438a`, `48b13c1c`). Directory cleanup indexes blockers,
+  direct children and removals once by ancestor key through the new core
+  helper `relative_key_ancestors`. The rename search indexes stored pairs by
+  source identity once per plan. Bounds are in [PLANNER](PLANNER.md).
+  - **Preserved:** every plan is byte-identical and raises the same
+    exceptions, for the planner's typed inputs. Pair identities are exact
+    `FileIdentity` values, as `snapshot_mapping_snapshot` enforces on the only
+    production path (decided at the rename commit's review).
+  - **Gate:** met.
+    - 340 fingerprint vectors (`tests/planner/test_plan_vectors.py`) were
+      committed on the unchanged product and are untouched since.
+    - The helper has a property test, and counted call events at n and 4n
+      stay within 5× on empty-directory and rename fixtures.
+    - A one-off differential over many seeds matched.
+    - A fresh reviewer per commit ran mutants and controls.
+- **M2-A9b Quarantine scaling** (complete, closed 2026-12-02; `03e6c7c3`,
+  `6dbb7c9a`). `quarantined_operation_ids` walks each operation path's
+  ancestors against the blocked sets and tests a destructive path against
+  the blocked targets' ancestor closure. With nothing blocked it walks no
+  ancestors (`6dbb7c9a`, fixing a preflight slowdown that the checkpoint
+  review found).
+  - **Gate:** met. The result agrees with a naive oracle in both overlap
+    directions. Counted call events at n and 4n blocked grow 4.04× (the base
+    grows 14.96×), and seven of eight mutants were killed; the survivor is
+    provably redundant.
+- **A9a/A9b checkpoint review** (2026-12-02). A fresh whole-checkpoint review
+  found no correctness, safety or equivalence regression.
+  - **Differentials:** base and candidate differed nowhere across 7,000
+    Unicode-heavy and duplicate-record cases, comparing fingerprints,
+    projections, exceptions, quarantine and selection.
+  - **CLI runs:** child-process `sync` runs (junctions, deep and Unicode
+    trees, renames from stored correspondence, additive runs, immediate
+    reruns) printed identical fingerprints to the base, and reruns were
+    no-ops.
+  - **Assumptions:** folding maps every code point to exactly one code point
+    (checked over all code points).
+  - **Verification:** planner, core, workflows and preflight departments:
+    3158 passed, 1 skipped; 13 import contracts kept.
+  - **Remeasurement:** results are in
+    [PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02) and
+    [EV-0051](../evidence/EV-0051/README.md).
+  - Pre-existing findings await classification in
+    [Unowned](#unowned).
 
 ### Segment B — See And Act On What Happened
 
@@ -910,8 +903,9 @@ Deferred work that fits no row yet, under
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
   items. This wording remains a low-priority nuisance.
 - **Review observation cost** (found at M2-A9's investigation, user decision
-  2026-12-02 to keep it out of A9). Plan review observation is linear but took
-  59 s at 100k/30k files, more than the other phases after A9a. Each subject
+  2026-12-02 to keep it out of A9). Plan review observation is linear but,
+  after A9a and A9b, took 50.5 of 83 s at 100k/30k files
+  ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)). Each subject
   re-admits its ancestor chain with native `lstat` calls
   (`admit_existing_relative_chain`, `core/root_authority.py`). Caching that
   admission within a pass contradicts the per-subject contract
@@ -920,6 +914,34 @@ Deferred work that fits no row yet, under
   out-of-root evidence. Any change needs a contract decision and a residual
   entry. Python revalidation of admitted root spellings
   (`to_extended_length_path`) is a cheaper first look, unmeasured.
+- **Planner secondary costs** (user decision 2026-12-02: recorded, no row).
+  After A9a and A9b the planner took 12.3 s and adoption 10 s at 100k/30k
+  files, both about linear at that depth; per-step key and filter work grows
+  with path depth, which deep target-only chains expose (Θ(h²) cleanup
+  dependencies, unchanged from before A9). Profiles attribute the planner's remainder to
+  about ten destination-assignment field checks per file, two plan
+  fingerprints, `FilterSet.excludes` and parent walks
+  ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)).
+- **Pre-existing planner quirks** (found at M2-A9, 2026-12-02; awaiting user
+  classification). Each is identical on `60ec3f57` and after A9, and the
+  plan fingerprint vectors pin the planner ones.
+  - The fold treats ı (U+0131) as I, ς as Σ and ǅ as Ǆ, but NTFS keeps each
+    pair distinct. Source `Iz\f.txt` with target `ız\g.txt` makes review
+    refuse with `target_drift at Iz: required parent is absent` and tell the
+    user to re-plan, which repeats the refusal. This fails safe, but the
+    direction misleads, and the sync stays blocked until one directory is
+    renamed. No opposite case (the fold says distinct while NTFS says same)
+    was found.
+  - `a/b.txt` alongside `a\b.txt` raises "duplicate operation id".
+  - A `/`-spelled child directory misses one child-cleanup dependency. Case-colliding sibling
+    directories leave a dependency gap, because `cleanup_by_key` keeps the
+    last writer.
+  - A source-side unsupported entry does not block target cleanup, while a
+    filtered target unsupported entry does.
+  - A source directory `a\b` listed without `a` can make the plan clean up `a`.
+    Real scans list ancestors, and `rmdir` is not recursive.
+  - A source case collision shows the first record's spelling on the other
+    record's row (`copy cs\Q.txt -> cs\q.txt [case_collision]`).
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`

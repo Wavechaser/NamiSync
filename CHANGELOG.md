@@ -26,6 +26,20 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Planner scaling (2026-12-02)
+
+- Planning large trees of ordinary depth no longer slows down quadratically. Directory cleanup
+  used to search the whole target for every directory; it now indexes blockers,
+  children and removals once by ancestor key (M2-A9a). The rename search used
+  to scan every stored correspondence pair for each new file; it now indexes
+  pairs by source identity (M2-A9a). Quarantining operations around blocked
+  items used to compare every operation with every blocked path; it now walks
+  each path's ancestors (M2-A9b). Plans are unchanged byte for byte. Committed
+  fingerprint vectors and call-count tests pin the plans and the scaling.
+- On 100k source and 30k target files, planning fell from 194 to 12 s and
+  scan-to-review from 275 to 83 s. Most of the remainder is review observation,
+  which stays as it is ([EV-0051](evidence/EV-0051/README.md)).
+
 #### GUI review corrections (2026-12-01)
 
 - Tab and Shift+Tab between a review's column header controls no longer

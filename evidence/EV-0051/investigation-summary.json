@@ -1,0 +1,2509 @@
+{
+  "classification": "diagnostic only; no acceptance bounds or p95",
+  "validated_sample_files": [
+    "additive-10000.json",
+    "additive-100000.json",
+    "additive-30000.json",
+    "blocked-1000-r0.json",
+    "blocked-1000-r1.json",
+    "blocked-1000-r2.json",
+    "blocked-10000-r0.json",
+    "blocked-10000-r1.json",
+    "blocked-10000-r2.json",
+    "blocked-3000-r0.json",
+    "blocked-3000-r1.json",
+    "blocked-3000-r2.json",
+    "calibration-1000.json",
+    "depth-axis-1.json",
+    "depth-axis-32.json",
+    "depth-axis-8.json",
+    "directory-axis-1.json",
+    "directory-axis-10.json",
+    "directory-axis-100.json",
+    "directory-axis-600.json",
+    "empty-dirs-1000-r0.json",
+    "empty-dirs-1000-r1.json",
+    "empty-dirs-1000-r2.json",
+    "empty-dirs-250-r0.json",
+    "empty-dirs-250-r1.json",
+    "empty-dirs-250-r2.json",
+    "empty-dirs-500-r0.json",
+    "empty-dirs-500-r1.json",
+    "empty-dirs-500-r2.json",
+    "filter-axis-1.json",
+    "filter-axis-64.json",
+    "flat-10000.json",
+    "flat-100000.json",
+    "flat-30000.json",
+    "grouped-1000-r0.json",
+    "grouped-1000-r1.json",
+    "grouped-1000-r2.json",
+    "grouped-10000-r0.json",
+    "grouped-10000-r1.json",
+    "grouped-10000-r2.json",
+    "grouped-3000-r0.json",
+    "grouped-3000-r1.json",
+    "grouped-3000-r2.json",
+    "grouped-30000-r0.json",
+    "grouped-30000-r1.json",
+    "grouped-30000-r2.json",
+    "mapping-miss-1000-r0.json",
+    "mapping-miss-1000-r1.json",
+    "mapping-miss-1000-r2.json",
+    "mapping-miss-10000-r0.json",
+    "mapping-miss-10000-r1.json",
+    "mapping-miss-10000-r2.json",
+    "mapping-miss-3000-r0.json",
+    "mapping-miss-3000-r1.json",
+    "mapping-miss-3000-r2.json",
+    "noop-1000-r0.json",
+    "noop-1000-r1.json",
+    "noop-1000-r2.json",
+    "noop-10000-r0.json",
+    "noop-10000-r1.json",
+    "noop-10000-r2.json",
+    "noop-3000-r0.json",
+    "noop-3000-r1.json",
+    "noop-3000-r2.json",
+    "profile-blocked-3000.json",
+    "profile-count-disjoint-1000.json",
+    "profile-count-disjoint-3000.json",
+    "profile-disjoint-10000-random.json",
+    "profile-disjoint-10000.json",
+    "profile-empty-dirs-1000.json",
+    "profile-mapping-miss-3000-valid.json",
+    "profile-rename-3000.json",
+    "profile-source-only-10000.json",
+    "random-1000-r0.json",
+    "random-1000-r1.json",
+    "random-1000-r2.json",
+    "random-10000-r0.json",
+    "random-10000-r1.json",
+    "random-10000-r2.json",
+    "random-3000-r0.json",
+    "random-3000-r1.json",
+    "random-3000-r2.json",
+    "random-30000-r0.json",
+    "random-30000-r1.json",
+    "random-30000-r2.json",
+    "rename-1000-r0.json",
+    "rename-1000-r1.json",
+    "rename-1000-r2.json",
+    "rename-10000-r0.json",
+    "rename-10000-r1.json",
+    "rename-10000-r2.json",
+    "rename-3000-r0.json",
+    "rename-3000-r1.json",
+    "rename-3000-r2.json",
+    "source-only-1000-r0.json",
+    "source-only-1000-r1.json",
+    "source-only-1000-r2.json",
+    "source-only-10000-r0.json",
+    "source-only-10000-r1.json",
+    "source-only-10000-r2.json",
+    "source-only-3000-r0.json",
+    "source-only-3000-r1.json",
+    "source-only-3000-r2.json",
+    "source-only-large-10000.json",
+    "source-only-large-100000.json",
+    "source-only-large-30000.json"
+  ],
+  "excluded_impossible_mapping_control": [
+    "profile-mapping-miss-3000.json"
+  ],
+  "timings": [
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "additive",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "additive-10000.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.6365839000009146,
+          "min_s": 0.6365839000009146,
+          "max_s": 0.6365839000009146
+        },
+        "adoption": {
+          "median_s": 0.3250727000013285,
+          "min_s": 0.3250727000013285,
+          "max_s": 0.3250727000013285
+        },
+        "selection": {
+          "median_s": 0.010030600000391132,
+          "min_s": 0.010030600000391132,
+          "max_s": 0.010030600000391132
+        },
+        "mapping_snapshot": {
+          "median_s": 4.0299999454873614e-05,
+          "min_s": 4.0299999454873614e-05,
+          "max_s": 4.0299999454873614e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 100000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "additive",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "additive-100000.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 6.927227400001357,
+          "min_s": 6.927227400001357,
+          "max_s": 6.927227400001357
+        },
+        "adoption": {
+          "median_s": 3.4465481999995973,
+          "min_s": 3.4465481999995973,
+          "max_s": 3.4465481999995973
+        },
+        "selection": {
+          "median_s": 0.11738580000019283,
+          "min_s": 0.11738580000019283,
+          "max_s": 0.11738580000019283
+        },
+        "mapping_snapshot": {
+          "median_s": 6.650000068475492e-05,
+          "min_s": 6.650000068475492e-05,
+          "max_s": 6.650000068475492e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 30000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "additive",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "additive-30000.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 1.9851837000005617,
+          "min_s": 1.9851837000005617,
+          "max_s": 1.9851837000005617
+        },
+        "adoption": {
+          "median_s": 1.0123187999997754,
+          "min_s": 1.0123187999997754,
+          "max_s": 1.0123187999997754
+        },
+        "selection": {
+          "median_s": 0.02953709999928833,
+          "min_s": 0.02953709999928833,
+          "max_s": 0.02953709999928833
+        },
+        "mapping_snapshot": {
+          "median_s": 4.079999962414149e-05,
+          "min_s": 4.079999962414149e-05,
+          "max_s": 4.079999962414149e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "blocked",
+        "geometry": "grouped",
+        "n": 1000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "blocked-1000-r0.json",
+        "blocked-1000-r1.json",
+        "blocked-1000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.06295940000018163,
+          "min_s": 0.06233550000069954,
+          "max_s": 0.06413439999960246
+        },
+        "adoption": {
+          "median_s": 0.033148000000437605,
+          "min_s": 0.032465500000398606,
+          "max_s": 0.033689700001559686
+        },
+        "selection": {
+          "median_s": 0.11452029999963997,
+          "min_s": 0.11343140000099083,
+          "max_s": 0.11500049999995099
+        },
+        "mapping_snapshot": {
+          "median_s": 3.470000046945643e-05,
+          "min_s": 2.910000148403924e-05,
+          "max_s": 3.5200000638724305e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "blocked",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "blocked-10000-r0.json",
+        "blocked-10000-r1.json",
+        "blocked-10000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.6493856999986747,
+          "min_s": 0.6473565999986022,
+          "max_s": 0.6541751999993721
+        },
+        "adoption": {
+          "median_s": 0.3347905999999057,
+          "min_s": 0.33427450000090175,
+          "max_s": 0.33542320000015025
+        },
+        "selection": {
+          "median_s": 11.619648300000335,
+          "min_s": 11.51540820000082,
+          "max_s": 11.742013500001121
+        },
+        "mapping_snapshot": {
+          "median_s": 3.690000085043721e-05,
+          "min_s": 3.6899999031447805e-05,
+          "max_s": 4.0699998862692155e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "blocked",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "blocked-3000-r0.json",
+        "blocked-3000-r1.json",
+        "blocked-3000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.1872878000012861,
+          "min_s": 0.18675940000139235,
+          "max_s": 0.18980000000010477
+        },
+        "adoption": {
+          "median_s": 0.09899450000011711,
+          "min_s": 0.09813000000031025,
+          "max_s": 0.10071919999973034
+        },
+        "selection": {
+          "median_s": 1.016011100000469,
+          "min_s": 1.0081958000009763,
+          "max_s": 1.0334524999998393
+        },
+        "mapping_snapshot": {
+          "median_s": 3.719999949680641e-05,
+          "min_s": 3.2899999496294186e-05,
+          "max_s": 3.859999924316071e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "source-only",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 4,
+      "files": [
+        "depth-axis-1.json",
+        "source-only-3000-r0.json",
+        "source-only-3000-r1.json",
+        "source-only-3000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.18358605000048556,
+          "min_s": 0.18127409999942756,
+          "max_s": 0.18643019999944954
+        },
+        "adoption": {
+          "median_s": 0.09384365000005346,
+          "min_s": 0.09312780000072962,
+          "max_s": 0.09481640000012703
+        },
+        "selection": {
+          "median_s": 0.002723399999922549,
+          "min_s": 0.0026364999994257232,
+          "max_s": 0.002810500000123284
+        },
+        "mapping_snapshot": {
+          "median_s": 3.0950000109442044e-05,
+          "min_s": 2.8300000849412754e-05,
+          "max_s": 3.4800001230905764e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "source-only",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 32,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "depth-axis-32.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 1.4903200999997352,
+          "min_s": 1.4903200999997352,
+          "max_s": 1.4903200999997352
+        },
+        "adoption": {
+          "median_s": 0.8978972000004433,
+          "min_s": 0.8978972000004433,
+          "max_s": 0.8978972000004433
+        },
+        "selection": {
+          "median_s": 0.0033161999999720138,
+          "min_s": 0.0033161999999720138,
+          "max_s": 0.0033161999999720138
+        },
+        "mapping_snapshot": {
+          "median_s": 3.3399999665562063e-05,
+          "min_s": 3.3399999665562063e-05,
+          "max_s": 3.3399999665562063e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "source-only",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 8,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "depth-axis-8.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.40711430000010296,
+          "min_s": 0.40711430000010296,
+          "max_s": 0.40711430000010296
+        },
+        "adoption": {
+          "median_s": 0.2155679000006785,
+          "min_s": 0.2155679000006785,
+          "max_s": 0.2155679000006785
+        },
+        "selection": {
+          "median_s": 0.0026966000004904345,
+          "min_s": 0.0026966000004904345,
+          "max_s": 0.0026966000004904345
+        },
+        "mapping_snapshot": {
+          "median_s": 3.219999962311704e-05,
+          "min_s": 3.219999962311704e-05,
+          "max_s": 3.219999962311704e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": 1,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "directory-axis-1.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.7302950999983295,
+          "min_s": 0.7302950999983295,
+          "max_s": 0.7302950999983295
+        },
+        "adoption": {
+          "median_s": 0.3555952000006073,
+          "min_s": 0.3555952000006073,
+          "max_s": 0.3555952000006073
+        },
+        "selection": {
+          "median_s": 0.011436400000093272,
+          "min_s": 0.011436400000093272,
+          "max_s": 0.011436400000093272
+        },
+        "mapping_snapshot": {
+          "median_s": 3.640000068116933e-05,
+          "min_s": 3.640000068116933e-05,
+          "max_s": 3.640000068116933e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": 10,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "directory-axis-10.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.8955088000002434,
+          "min_s": 0.8955088000002434,
+          "max_s": 0.8955088000002434
+        },
+        "adoption": {
+          "median_s": 0.3540508999994927,
+          "min_s": 0.3540508999994927,
+          "max_s": 0.3540508999994927
+        },
+        "selection": {
+          "median_s": 0.011719300000549993,
+          "min_s": 0.011719300000549993,
+          "max_s": 0.011719300000549993
+        },
+        "mapping_snapshot": {
+          "median_s": 4.129999979340937e-05,
+          "min_s": 4.129999979340937e-05,
+          "max_s": 4.129999979340937e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": 100,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "directory-axis-100.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 2.6320780999994895,
+          "min_s": 2.6320780999994895,
+          "max_s": 2.6320780999994895
+        },
+        "adoption": {
+          "median_s": 0.47435009999935573,
+          "min_s": 0.47435009999935573,
+          "max_s": 0.47435009999935573
+        },
+        "selection": {
+          "median_s": 0.013064400000075693,
+          "min_s": 0.013064400000075693,
+          "max_s": 0.013064400000075693
+        },
+        "mapping_snapshot": {
+          "median_s": 3.640000068116933e-05,
+          "min_s": 3.640000068116933e-05,
+          "max_s": 3.640000068116933e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": 600,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "directory-axis-600.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 14.971704600000521,
+          "min_s": 14.971704600000521,
+          "max_s": 14.971704600000521
+        },
+        "adoption": {
+          "median_s": 0.4545436999997037,
+          "min_s": 0.4545436999997037,
+          "max_s": 0.4545436999997037
+        },
+        "selection": {
+          "median_s": 0.012482800000725547,
+          "min_s": 0.012482800000725547,
+          "max_s": 0.012482800000725547
+        },
+        "mapping_snapshot": {
+          "median_s": 3.5400000342633575e-05,
+          "min_s": 3.5400000342633575e-05,
+          "max_s": 3.5400000342633575e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "empty-dirs",
+        "geometry": "grouped",
+        "n": 1000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "empty-dirs-1000-r0.json",
+        "empty-dirs-1000-r1.json",
+        "empty-dirs-1000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 3.7319931000001816,
+          "min_s": 3.7258089000006294,
+          "max_s": 3.732259399999748
+        },
+        "adoption": {
+          "median_s": 0.008945399998992798,
+          "min_s": 0.008707099999810453,
+          "max_s": 0.009340200000224286
+        },
+        "selection": {
+          "median_s": 0.0007590000004711328,
+          "min_s": 0.0007394999993266538,
+          "max_s": 0.0007779999996273546
+        },
+        "mapping_snapshot": {
+          "median_s": 3.1400000807479955e-05,
+          "min_s": 2.769999991869554e-05,
+          "max_s": 3.189999915775843e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "empty-dirs",
+        "geometry": "grouped",
+        "n": 250,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "empty-dirs-250-r0.json",
+        "empty-dirs-250-r1.json",
+        "empty-dirs-250-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.23987570000099367,
+          "min_s": 0.2391066000000137,
+          "max_s": 0.2407961000008072
+        },
+        "adoption": {
+          "median_s": 0.0022117999997135485,
+          "min_s": 0.0022021000004315283,
+          "max_s": 0.0022877999999764143
+        },
+        "selection": {
+          "median_s": 0.00020659999972849619,
+          "min_s": 0.00020450000010896474,
+          "max_s": 0.00021360000027925707
+        },
+        "mapping_snapshot": {
+          "median_s": 3.0899998819222674e-05,
+          "min_s": 2.990000029967632e-05,
+          "max_s": 3.20999988616677e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "empty-dirs",
+        "geometry": "grouped",
+        "n": 500,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "empty-dirs-500-r0.json",
+        "empty-dirs-500-r1.json",
+        "empty-dirs-500-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.9423365000002377,
+          "min_s": 0.9348919999993086,
+          "max_s": 0.9478648000003886
+        },
+        "adoption": {
+          "median_s": 0.00432609999916167,
+          "min_s": 0.004275499999494059,
+          "max_s": 0.004362800000308198
+        },
+        "selection": {
+          "median_s": 0.00038720000156899914,
+          "min_s": 0.00038440000025730114,
+          "max_s": 0.00039570000080857426
+        },
+        "mapping_snapshot": {
+          "median_s": 2.9200000426499173e-05,
+          "min_s": 2.8000000384054147e-05,
+          "max_s": 3.199999991920777e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "source-only",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 8,
+        "policy": "trash",
+        "filters": 1
+      },
+      "samples": 1,
+      "files": [
+        "filter-axis-1.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.4155527000002621,
+          "min_s": 0.4155527000002621,
+          "max_s": 0.4155527000002621
+        },
+        "adoption": {
+          "median_s": 0.22380109999903652,
+          "min_s": 0.22380109999903652,
+          "max_s": 0.22380109999903652
+        },
+        "selection": {
+          "median_s": 0.002730100000917446,
+          "min_s": 0.002730100000917446,
+          "max_s": 0.002730100000917446
+        },
+        "mapping_snapshot": {
+          "median_s": 3.119999928458128e-05,
+          "min_s": 3.119999928458128e-05,
+          "max_s": 3.119999928458128e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "source-only",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 8,
+        "policy": "trash",
+        "filters": 64
+      },
+      "samples": 1,
+      "files": [
+        "filter-axis-64.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 1.0332783999983803,
+          "min_s": 1.0332783999983803,
+          "max_s": 1.0332783999983803
+        },
+        "adoption": {
+          "median_s": 0.828567499998826,
+          "min_s": 0.828567499998826,
+          "max_s": 0.828567499998826
+        },
+        "selection": {
+          "median_s": 0.0027857000004587462,
+          "min_s": 0.0027857000004587462,
+          "max_s": 0.0027857000004587462
+        },
+        "mapping_snapshot": {
+          "median_s": 3.449999894655775e-05,
+          "min_s": 3.449999894655775e-05,
+          "max_s": 3.449999894655775e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "flat",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "flat-10000.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.5440416999990703,
+          "min_s": 0.5440416999990703,
+          "max_s": 0.5440416999990703
+        },
+        "adoption": {
+          "median_s": 0.29972969999835186,
+          "min_s": 0.29972969999835186,
+          "max_s": 0.29972969999835186
+        },
+        "selection": {
+          "median_s": 0.010786500000904198,
+          "min_s": 0.010786500000904198,
+          "max_s": 0.010786500000904198
+        },
+        "mapping_snapshot": {
+          "median_s": 3.4800001230905764e-05,
+          "min_s": 3.4800001230905764e-05,
+          "max_s": 3.4800001230905764e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "flat",
+        "n": 100000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "flat-100000.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 6.069939099999829,
+          "min_s": 6.069939099999829,
+          "max_s": 6.069939099999829
+        },
+        "adoption": {
+          "median_s": 3.212295200000881,
+          "min_s": 3.212295200000881,
+          "max_s": 3.212295200000881
+        },
+        "selection": {
+          "median_s": 0.1310061999993195,
+          "min_s": 0.1310061999993195,
+          "max_s": 0.1310061999993195
+        },
+        "mapping_snapshot": {
+          "median_s": 4.5500000851461664e-05,
+          "min_s": 4.5500000851461664e-05,
+          "max_s": 4.5500000851461664e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "flat",
+        "n": 30000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "flat-30000.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 1.7545161999987613,
+          "min_s": 1.7545161999987613,
+          "max_s": 1.7545161999987613
+        },
+        "adoption": {
+          "median_s": 0.9061407999997755,
+          "min_s": 0.9061407999997755,
+          "max_s": 0.9061407999997755
+        },
+        "selection": {
+          "median_s": 0.03569509999942966,
+          "min_s": 0.03569509999942966,
+          "max_s": 0.03569509999942966
+        },
+        "mapping_snapshot": {
+          "median_s": 4.149999949731864e-05,
+          "min_s": 4.149999949731864e-05,
+          "max_s": 4.149999949731864e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 1000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "grouped-1000-r0.json",
+        "grouped-1000-r1.json",
+        "grouped-1000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.0802624999996624,
+          "min_s": 0.07876789999863831,
+          "max_s": 0.08069289999912144
+        },
+        "adoption": {
+          "median_s": 0.03438280000045779,
+          "min_s": 0.03382960000089952,
+          "max_s": 0.03443669999978738
+        },
+        "selection": {
+          "median_s": 0.001162099999419297,
+          "min_s": 0.0011457999989943346,
+          "max_s": 0.0011859999995067483
+        },
+        "mapping_snapshot": {
+          "median_s": 3.280000055383425e-05,
+          "min_s": 3.130000004603062e-05,
+          "max_s": 3.8100000892882235e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "grouped-10000-r0.json",
+        "grouped-10000-r1.json",
+        "grouped-10000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 1.7718737999985024,
+          "min_s": 1.7699240000001737,
+          "max_s": 1.7818179999994754
+        },
+        "adoption": {
+          "median_s": 0.3550056999993103,
+          "min_s": 0.3537439000010636,
+          "max_s": 0.3567965999991429
+        },
+        "selection": {
+          "median_s": 0.011808300001575844,
+          "min_s": 0.011690299999827403,
+          "max_s": 0.013557300000684336
+        },
+        "mapping_snapshot": {
+          "median_s": 3.5799999750452116e-05,
+          "min_s": 3.49000001733657e-05,
+          "max_s": 3.8100000892882235e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "grouped-3000-r0.json",
+        "grouped-3000-r1.json",
+        "grouped-3000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.30667820000053325,
+          "min_s": 0.30401639999945473,
+          "max_s": 0.31165599999985716
+        },
+        "adoption": {
+          "median_s": 0.10402710000016668,
+          "min_s": 0.10319820000040636,
+          "max_s": 0.10570679999909771
+        },
+        "selection": {
+          "median_s": 0.0033874999990075594,
+          "min_s": 0.0033677000010357006,
+          "max_s": 0.004048599999805447
+        },
+        "mapping_snapshot": {
+          "median_s": 3.0199998946045525e-05,
+          "min_s": 2.950000089185778e-05,
+          "max_s": 3.2100000680657104e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "grouped",
+        "n": 30000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "grouped-30000-r0.json",
+        "grouped-30000-r1.json",
+        "grouped-30000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 11.785044199999902,
+          "min_s": 11.660041099999944,
+          "max_s": 11.863530900000114
+        },
+        "adoption": {
+          "median_s": 1.111799099999189,
+          "min_s": 1.1071064999996452,
+          "max_s": 1.122579200000473
+        },
+        "selection": {
+          "median_s": 0.03701629999886791,
+          "min_s": 0.036869200001092395,
+          "max_s": 0.0383588000004238
+        },
+        "mapping_snapshot": {
+          "median_s": 3.989999822806567e-05,
+          "min_s": 3.889999970851932e-05,
+          "max_s": 0.00022119999994174577
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "mapping-miss",
+        "geometry": "grouped",
+        "n": 1000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "mapping-miss-1000-r0.json",
+        "mapping-miss-1000-r1.json",
+        "mapping-miss-1000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.07620069999939005,
+          "min_s": 0.07401469999967958,
+          "max_s": 0.07979820000036852
+        },
+        "adoption": {
+          "median_s": 0.031795400000191876,
+          "min_s": 0.031052899999849615,
+          "max_s": 0.03267999999843596
+        },
+        "selection": {
+          "median_s": 0.0012215999995532911,
+          "min_s": 0.0011876000007760013,
+          "max_s": 0.0012292999999772292
+        },
+        "mapping_snapshot": {
+          "median_s": 0.0016240000004472677,
+          "min_s": 0.001616499999727239,
+          "max_s": 0.0016750000013416866
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "mapping-miss",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "mapping-miss-10000-r0.json",
+        "mapping-miss-10000-r1.json",
+        "mapping-miss-10000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 1.894345999999132,
+          "min_s": 1.8911309000013716,
+          "max_s": 1.9109540000008565
+        },
+        "adoption": {
+          "median_s": 0.32934170000044105,
+          "min_s": 0.32428360000085377,
+          "max_s": 0.33215580000069167
+        },
+        "selection": {
+          "median_s": 0.01233680000041204,
+          "min_s": 0.011952599999858649,
+          "max_s": 0.012389499999699183
+        },
+        "mapping_snapshot": {
+          "median_s": 0.015978800000084448,
+          "min_s": 0.01588360000096145,
+          "max_s": 0.01621260000138136
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "mapping-miss",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "mapping-miss-3000-r0.json",
+        "mapping-miss-3000-r1.json",
+        "mapping-miss-3000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.30492169999888574,
+          "min_s": 0.3000095000006695,
+          "max_s": 0.305050899998605
+        },
+        "adoption": {
+          "median_s": 0.09712089999993623,
+          "min_s": 0.09607929999947373,
+          "max_s": 0.09751490000053309
+        },
+        "selection": {
+          "median_s": 0.003592499999285792,
+          "min_s": 0.003440700000282959,
+          "max_s": 0.003610800000387826
+        },
+        "mapping_snapshot": {
+          "median_s": 0.0048397999998996966,
+          "min_s": 0.004802800000106799,
+          "max_s": 0.004894200001217541
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "noop",
+        "geometry": "grouped",
+        "n": 1000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "noop-1000-r0.json",
+        "noop-1000-r1.json",
+        "noop-1000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.06989940000130446,
+          "min_s": 0.06962430000021413,
+          "max_s": 0.07234259999859205
+        },
+        "adoption": {
+          "median_s": 0.03188380000028701,
+          "min_s": 0.03175130000090576,
+          "max_s": 0.03331599999910395
+        },
+        "selection": {
+          "median_s": 0.0007831999992049532,
+          "min_s": 0.0007685999989917036,
+          "max_s": 0.0008592000012868084
+        },
+        "mapping_snapshot": {
+          "median_s": 3.459999970800709e-05,
+          "min_s": 3.300000025774352e-05,
+          "max_s": 3.5400000342633575e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "noop",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "noop-10000-r0.json",
+        "noop-10000-r1.json",
+        "noop-10000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.737321399999928,
+          "min_s": 0.7317858999995224,
+          "max_s": 0.7824797999983275
+        },
+        "adoption": {
+          "median_s": 0.3388336000007257,
+          "min_s": 0.3353446000000986,
+          "max_s": 0.35025820000009844
+        },
+        "selection": {
+          "median_s": 0.008082399999693735,
+          "min_s": 0.007744000000457163,
+          "max_s": 0.008207500000935397
+        },
+        "mapping_snapshot": {
+          "median_s": 3.859999924316071e-05,
+          "min_s": 3.6699999327538535e-05,
+          "max_s": 3.9000000469968654e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "noop",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "noop-3000-r0.json",
+        "noop-3000-r1.json",
+        "noop-3000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.2140679000003729,
+          "min_s": 0.2106106000010186,
+          "max_s": 0.21487180000076478
+        },
+        "adoption": {
+          "median_s": 0.09886759999972128,
+          "min_s": 0.09880519999933313,
+          "max_s": 0.10198429999945802
+        },
+        "selection": {
+          "median_s": 0.0022736999999324325,
+          "min_s": 0.002265099999931408,
+          "max_s": 0.0023342999993474223
+        },
+        "mapping_snapshot": {
+          "median_s": 3.600000127335079e-05,
+          "min_s": 3.06999991153134e-05,
+          "max_s": 3.619999915827066e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "random",
+        "n": 1000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "random-1000-r0.json",
+        "random-1000-r1.json",
+        "random-1000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.10201969999980065,
+          "min_s": 0.09973189999982424,
+          "max_s": 0.10295220000080008
+        },
+        "adoption": {
+          "median_s": 0.04624590000094031,
+          "min_s": 0.04549760000008973,
+          "max_s": 0.04778450000048906
+        },
+        "selection": {
+          "median_s": 0.0011965999983658548,
+          "min_s": 0.0011623999998846557,
+          "max_s": 0.0012069000003975816
+        },
+        "mapping_snapshot": {
+          "median_s": 3.2100000680657104e-05,
+          "min_s": 3.090000063821208e-05,
+          "max_s": 3.730000025825575e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "random",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "random-10000-r0.json",
+        "random-10000-r1.json",
+        "random-10000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 2.808769899998879,
+          "min_s": 2.8073674999996,
+          "max_s": 2.835642000000007
+        },
+        "adoption": {
+          "median_s": 0.532595599999695,
+          "min_s": 0.532340199999453,
+          "max_s": 0.5386665999994875
+        },
+        "selection": {
+          "median_s": 0.011623599999438738,
+          "min_s": 0.011541899999429006,
+          "max_s": 0.011870199999975739
+        },
+        "mapping_snapshot": {
+          "median_s": 3.5200000638724305e-05,
+          "min_s": 3.470000046945643e-05,
+          "max_s": 3.749999996216502e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "random",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "random-3000-r0.json",
+        "random-3000-r1.json",
+        "random-3000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.43476469999950496,
+          "min_s": 0.4339466999990691,
+          "max_s": 0.43999479999911273
+        },
+        "adoption": {
+          "median_s": 0.1537278999985574,
+          "min_s": 0.1519233000017266,
+          "max_s": 0.15453640000123414
+        },
+        "selection": {
+          "median_s": 0.0034464999989722855,
+          "min_s": 0.003353600000991719,
+          "max_s": 0.003928000000087195
+        },
+        "mapping_snapshot": {
+          "median_s": 3.529999958118424e-05,
+          "min_s": 3.04000004689442e-05,
+          "max_s": 3.809999907389283e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "disjoint",
+        "geometry": "random",
+        "n": 30000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "random-30000-r0.json",
+        "random-30000-r1.json",
+        "random-30000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 19.97978139999941,
+          "min_s": 19.75514590000057,
+          "max_s": 20.04826139999932
+        },
+        "adoption": {
+          "median_s": 1.6707731999995303,
+          "min_s": 1.6642801000016334,
+          "max_s": 1.676389599999311
+        },
+        "selection": {
+          "median_s": 0.03857600000083039,
+          "min_s": 0.03836600000067847,
+          "max_s": 0.038657400000374764
+        },
+        "mapping_snapshot": {
+          "median_s": 4.040000021632295e-05,
+          "min_s": 3.8300000596791506e-05,
+          "max_s": 4.819999958272092e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "rename",
+        "geometry": "grouped",
+        "n": 1000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "rename-1000-r0.json",
+        "rename-1000-r1.json",
+        "rename-1000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.11403949999839824,
+          "min_s": 0.11273129999972298,
+          "max_s": 0.11412249999921187
+        },
+        "adoption": {
+          "median_s": 0.027993800000331248,
+          "min_s": 0.027770299999247072,
+          "max_s": 0.028419899999789777
+        },
+        "selection": {
+          "median_s": 0.0007681999995838851,
+          "min_s": 0.0007511000003432855,
+          "max_s": 0.0009454000010009622
+        },
+        "mapping_snapshot": {
+          "median_s": 0.003463299999566516,
+          "min_s": 0.003304300000309013,
+          "max_s": 0.003966900001614704
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "rename",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "rename-10000-r0.json",
+        "rename-10000-r1.json",
+        "rename-10000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 5.7278454000006604,
+          "min_s": 5.706363999999667,
+          "max_s": 5.788744999999835
+        },
+        "adoption": {
+          "median_s": 0.29147199999897566,
+          "min_s": 0.2907367999996495,
+          "max_s": 0.29235370000060357
+        },
+        "selection": {
+          "median_s": 0.0075902000007772585,
+          "min_s": 0.007554100000561448,
+          "max_s": 0.008402600000408711
+        },
+        "mapping_snapshot": {
+          "median_s": 0.03268050000042422,
+          "min_s": 0.03253159999985655,
+          "max_s": 0.032755899999756366
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "rename",
+        "geometry": "grouped",
+        "n": 3000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "rename-3000-r0.json",
+        "rename-3000-r1.json",
+        "rename-3000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.6541580000011891,
+          "min_s": 0.6406182000009721,
+          "max_s": 0.6548249000006763
+        },
+        "adoption": {
+          "median_s": 0.08602239999891026,
+          "min_s": 0.08546089999981632,
+          "max_s": 0.08727990000079444
+        },
+        "selection": {
+          "median_s": 0.002255799998238217,
+          "min_s": 0.0022057000005588634,
+          "max_s": 0.0022712999998475425
+        },
+        "mapping_snapshot": {
+          "median_s": 0.00969249999980093,
+          "min_s": 0.009492000001046108,
+          "max_s": 0.010110700000950601
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "source-only",
+        "geometry": "grouped",
+        "n": 1000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 3,
+      "files": [
+        "source-only-1000-r0.json",
+        "source-only-1000-r1.json",
+        "source-only-1000-r2.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.06063030000041181,
+          "min_s": 0.06019469999955618,
+          "max_s": 0.061052299999573734
+        },
+        "adoption": {
+          "median_s": 0.03106129999832774,
+          "min_s": 0.03013480000117852,
+          "max_s": 0.03907170000093174
+        },
+        "selection": {
+          "median_s": 0.0009331000001111533,
+          "min_s": 0.000930599999264814,
+          "max_s": 0.0010102000014740042
+        },
+        "mapping_snapshot": {
+          "median_s": 3.200000173819717e-05,
+          "min_s": 3.1000001399661414e-05,
+          "max_s": 4.599999920174014e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "source-only",
+        "geometry": "grouped",
+        "n": 10000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 4,
+      "files": [
+        "source-only-10000-r0.json",
+        "source-only-10000-r1.json",
+        "source-only-10000-r2.json",
+        "source-only-large-10000.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 0.6132428999990225,
+          "min_s": 0.6090076000000408,
+          "max_s": 0.614367800000764
+        },
+        "adoption": {
+          "median_s": 0.32637084999987565,
+          "min_s": 0.32396159999916563,
+          "max_s": 0.32926380000026256
+        },
+        "selection": {
+          "median_s": 0.009664100000009057,
+          "min_s": 0.00920350000160397,
+          "max_s": 0.010120200000528712
+        },
+        "mapping_snapshot": {
+          "median_s": 3.8249999306572136e-05,
+          "min_s": 3.4500000765547156e-05,
+          "max_s": 3.9799999285605736e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "source-only",
+        "geometry": "grouped",
+        "n": 100000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "source-only-large-100000.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 6.665283199999976,
+          "min_s": 6.665283199999976,
+          "max_s": 6.665283199999976
+        },
+        "adoption": {
+          "median_s": 3.545802900000126,
+          "min_s": 3.545802900000126,
+          "max_s": 3.545802900000126
+        },
+        "selection": {
+          "median_s": 0.1086061999994854,
+          "min_s": 0.1086061999994854,
+          "max_s": 0.1086061999994854
+        },
+        "mapping_snapshot": {
+          "median_s": 4.179999996267725e-05,
+          "min_s": 4.179999996267725e-05,
+          "max_s": 4.179999996267725e-05
+        }
+      }
+    },
+    {
+      "case": {
+        "scenario": "source-only",
+        "geometry": "grouped",
+        "n": 30000,
+        "ratio": 0.3,
+        "dirs": null,
+        "depth": 1,
+        "policy": "trash",
+        "filters": 0
+      },
+      "samples": 1,
+      "files": [
+        "source-only-large-30000.json"
+      ],
+      "phases": {
+        "planner": {
+          "median_s": 1.8892637999997532,
+          "min_s": 1.8892637999997532,
+          "max_s": 1.8892637999997532
+        },
+        "adoption": {
+          "median_s": 1.0138200000001234,
+          "min_s": 1.0138200000001234,
+          "max_s": 1.0138200000001234
+        },
+        "selection": {
+          "median_s": 0.02934380000078818,
+          "min_s": 0.02934380000078818,
+          "max_s": 0.02934380000078818
+        },
+        "mapping_snapshot": {
+          "median_s": 4.11000000895001e-05,
+          "min_s": 4.11000000895001e-05,
+          "max_s": 4.11000000895001e-05
+        }
+      }
+    }
+  ],
+  "profiles": {
+    "profile-blocked-3000": [
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 829,
+        "name": "_same_or_descendant",
+        "calls": 18000000,
+        "own_seconds": 2.7030551000000003,
+        "cumulative_seconds": 3.8946548
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 760,
+        "name": "plan_fingerprint",
+        "calls": 2,
+        "own_seconds": 0.0002191,
+        "cumulative_seconds": 0.3798
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 246,
+        "name": "_require_destination_assignment_fields",
+        "calls": 30000,
+        "own_seconds": 0.030852800000000003,
+        "cumulative_seconds": 0.36399410000000004
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 165,
+        "name": "excludes",
+        "calls": 9000,
+        "own_seconds": 0.010446500000000001,
+        "cumulative_seconds": 0.1259935
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 312,
+        "name": "_snapshot_assignment",
+        "calls": 1,
+        "own_seconds": 0.0003397,
+        "cumulative_seconds": 0.115417
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 115,
+        "name": "relative_path_parent",
+        "calls": 6000,
+        "own_seconds": 0.0060308,
+        "cumulative_seconds": 0.0519507
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 512,
+        "name": "_move_pair",
+        "calls": 3000,
+        "own_seconds": 0.004109600000000001,
+        "cumulative_seconds": 0.008275600000000001
+      }
+    ],
+    "profile-count-disjoint-1000": [
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 246,
+        "name": "_require_destination_assignment_fields",
+        "calls": 10000,
+        "own_seconds": 0.010365500000000001,
+        "cumulative_seconds": 0.1404686
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 760,
+        "name": "plan_fingerprint",
+        "calls": 2,
+        "own_seconds": 7.98e-05,
+        "cumulative_seconds": 0.135464
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 165,
+        "name": "excludes",
+        "calls": 2626,
+        "own_seconds": 0.006522200000000001,
+        "cumulative_seconds": 0.0791733
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 122,
+        "name": "is_relative_path_descendant",
+        "calls": 5430,
+        "own_seconds": 0.0027014,
+        "cumulative_seconds": 0.06459440000000001
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 312,
+        "name": "_snapshot_assignment",
+        "calls": 1,
+        "own_seconds": 0.0001295,
+        "cumulative_seconds": 0.0432162
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 115,
+        "name": "relative_path_parent",
+        "calls": 3071,
+        "own_seconds": 0.0031602,
+        "cumulative_seconds": 0.0273882
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 512,
+        "name": "_move_pair",
+        "calls": 1000,
+        "own_seconds": 0.0013122000000000001,
+        "cumulative_seconds": 0.002677
+      }
+    ],
+    "profile-count-disjoint-3000": [
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 122,
+        "name": "is_relative_path_descendant",
+        "calls": 48906,
+        "own_seconds": 0.024327,
+        "cumulative_seconds": 0.5783697
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 246,
+        "name": "_require_destination_assignment_fields",
+        "calls": 30000,
+        "own_seconds": 0.0319507,
+        "cumulative_seconds": 0.4232186
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 760,
+        "name": "plan_fingerprint",
+        "calls": 2,
+        "own_seconds": 0.00022390000000000002,
+        "cumulative_seconds": 0.39393100000000003
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 165,
+        "name": "excludes",
+        "calls": 7878,
+        "own_seconds": 0.0194316,
+        "cumulative_seconds": 0.2333762
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 312,
+        "name": "_snapshot_assignment",
+        "calls": 1,
+        "own_seconds": 0.00036320000000000005,
+        "cumulative_seconds": 0.13421670000000002
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 115,
+        "name": "relative_path_parent",
+        "calls": 9537,
+        "own_seconds": 0.009729400000000001,
+        "cumulative_seconds": 0.0837708
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 512,
+        "name": "_move_pair",
+        "calls": 3000,
+        "own_seconds": 0.004020200000000001,
+        "cumulative_seconds": 0.008172800000000001
+      }
+    ],
+    "profile-disjoint-10000-random": [
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 122,
+        "name": "is_relative_path_descendant",
+        "calls": 498245,
+        "own_seconds": 0.2575502,
+        "cumulative_seconds": 10.4963522
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 165,
+        "name": "excludes",
+        "calls": 30362,
+        "own_seconds": 0.2077572,
+        "cumulative_seconds": 3.0212721
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 246,
+        "name": "_require_destination_assignment_fields",
+        "calls": 100000,
+        "own_seconds": 0.1140159,
+        "cumulative_seconds": 2.476446
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 760,
+        "name": "plan_fingerprint",
+        "calls": 2,
+        "own_seconds": 0.0007906,
+        "cumulative_seconds": 1.7770195000000002
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 312,
+        "name": "_snapshot_assignment",
+        "calls": 1,
+        "own_seconds": 0.0012732000000000002,
+        "cumulative_seconds": 0.7569926
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 115,
+        "name": "relative_path_parent",
+        "calls": 66732,
+        "own_seconds": 0.0647098,
+        "cumulative_seconds": 0.5694387000000001
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 512,
+        "name": "_move_pair",
+        "calls": 10000,
+        "own_seconds": 0.0141785,
+        "cumulative_seconds": 0.0291431
+      }
+    ],
+    "profile-disjoint-10000": [
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 122,
+        "name": "is_relative_path_descendant",
+        "calls": 543540,
+        "own_seconds": 0.2702502,
+        "cumulative_seconds": 6.457016
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 246,
+        "name": "_require_destination_assignment_fields",
+        "calls": 100000,
+        "own_seconds": 0.10679060000000001,
+        "cumulative_seconds": 1.4294873000000001
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 760,
+        "name": "plan_fingerprint",
+        "calls": 2,
+        "own_seconds": 0.0006616,
+        "cumulative_seconds": 1.34376
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 165,
+        "name": "excludes",
+        "calls": 26260,
+        "own_seconds": 0.0669077,
+        "cumulative_seconds": 0.7992181
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 312,
+        "name": "_snapshot_assignment",
+        "calls": 1,
+        "own_seconds": 0.0012733,
+        "cumulative_seconds": 0.44588740000000004
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 115,
+        "name": "relative_path_parent",
+        "calls": 35570,
+        "own_seconds": 0.0361461,
+        "cumulative_seconds": 0.3098516
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 512,
+        "name": "_move_pair",
+        "calls": 10000,
+        "own_seconds": 0.013416200000000001,
+        "cumulative_seconds": 0.0277492
+      }
+    ],
+    "profile-empty-dirs-1000": [
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 115,
+        "name": "relative_path_parent",
+        "calls": 1499500,
+        "own_seconds": 1.3679597000000001,
+        "cumulative_seconds": 11.5127751
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 122,
+        "name": "is_relative_path_descendant",
+        "calls": 999000,
+        "own_seconds": 0.5000004,
+        "cumulative_seconds": 10.15667
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 760,
+        "name": "plan_fingerprint",
+        "calls": 2,
+        "own_seconds": 9.860000000000001e-05,
+        "cumulative_seconds": 0.0257706
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 165,
+        "name": "excludes",
+        "calls": 1000,
+        "own_seconds": 0.0020723,
+        "cumulative_seconds": 0.018531000000000002
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 312,
+        "name": "_snapshot_assignment",
+        "calls": 1,
+        "own_seconds": 3.2000000000000003e-06,
+        "cumulative_seconds": 1.22e-05
+      }
+    ],
+    "profile-mapping-miss-3000-valid": [
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 760,
+        "name": "plan_fingerprint",
+        "calls": 2,
+        "own_seconds": 0.0002509,
+        "cumulative_seconds": 0.4068505
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 246,
+        "name": "_require_destination_assignment_fields",
+        "calls": 30000,
+        "own_seconds": 0.031016600000000002,
+        "cumulative_seconds": 0.36779150000000005
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 512,
+        "name": "_move_pair",
+        "calls": 1500,
+        "own_seconds": 0.2085111,
+        "cumulative_seconds": 0.35531440000000003
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 165,
+        "name": "excludes",
+        "calls": 9000,
+        "own_seconds": 0.010780600000000001,
+        "cumulative_seconds": 0.13100230000000002
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 312,
+        "name": "_snapshot_assignment",
+        "calls": 1,
+        "own_seconds": 0.0003329,
+        "cumulative_seconds": 0.1158203
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 115,
+        "name": "relative_path_parent",
+        "calls": 6000,
+        "own_seconds": 0.0064714,
+        "cumulative_seconds": 0.052178100000000005
+      }
+    ],
+    "profile-rename-3000": [
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 512,
+        "name": "_move_pair",
+        "calls": 3000,
+        "own_seconds": 0.8381993000000001,
+        "cumulative_seconds": 1.4313931000000002
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 760,
+        "name": "plan_fingerprint",
+        "calls": 2,
+        "own_seconds": 0.0002324,
+        "cumulative_seconds": 0.38409750000000004
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 246,
+        "name": "_require_destination_assignment_fields",
+        "calls": 30000,
+        "own_seconds": 0.030758,
+        "cumulative_seconds": 0.3643269
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 165,
+        "name": "excludes",
+        "calls": 9000,
+        "own_seconds": 0.0104396,
+        "cumulative_seconds": 0.12822730000000002
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 312,
+        "name": "_snapshot_assignment",
+        "calls": 1,
+        "own_seconds": 0.00034280000000000004,
+        "cumulative_seconds": 0.11493560000000001
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 115,
+        "name": "relative_path_parent",
+        "calls": 6000,
+        "own_seconds": 0.0071925,
+        "cumulative_seconds": 0.056721600000000004
+      }
+    ],
+    "profile-source-only-10000": [
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 246,
+        "name": "_require_destination_assignment_fields",
+        "calls": 100000,
+        "own_seconds": 0.10612790000000001,
+        "cumulative_seconds": 1.4225564000000002
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 760,
+        "name": "plan_fingerprint",
+        "calls": 2,
+        "own_seconds": 0.0004578,
+        "cumulative_seconds": 1.2225824
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\planning.py",
+        "line": 165,
+        "name": "excludes",
+        "calls": 20200,
+        "own_seconds": 0.049344000000000006,
+        "cumulative_seconds": 0.6043351
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 312,
+        "name": "_snapshot_assignment",
+        "calls": 1,
+        "own_seconds": 0.001199,
+        "cumulative_seconds": 0.44297020000000004
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\core\\pathing.py",
+        "line": 115,
+        "name": "relative_path_parent",
+        "calls": 30200,
+        "own_seconds": 0.030699900000000002,
+        "cumulative_seconds": 0.2664518
+      },
+      {
+        "file": "F:\\GitHubRepositories\\NamiSync\\namisync\\modules\\planner.py",
+        "line": 512,
+        "name": "_move_pair",
+        "calls": 10000,
+        "own_seconds": 0.013581200000000002,
+        "cumulative_seconds": 0.027667700000000003
+      }
+    ]
+  },
+  "native": {
+    "native-random-10000": {
+      "total": {
+        "n": 3,
+        "median_s": 11.14569130000018,
+        "min_s": 10.889697999999044,
+        "max_s": 11.339424899999358
+      },
+      "calls": {
+        "scanner": {
+          "n": 3,
+          "median_s": 1.036350800000946,
+          "min_s": 1.0189737000018795,
+          "max_s": 1.0398222000003443
+        },
+        "_adopt_scanner_result": {
+          "n": 3,
+          "median_s": 1.3799999578623101e-05,
+          "min_s": 1.2999998943996616e-05,
+          "max_s": 2.1699999706470408e-05
+        },
+        "snapshot_mapping_snapshot": {
+          "n": 3,
+          "median_s": 1.759999940986745e-05,
+          "min_s": 1.3199998647905886e-05,
+          "max_s": 1.809999957913533e-05
+        },
+        "planner": {
+          "n": 3,
+          "median_s": 2.7844027999999525,
+          "min_s": 2.7834884999992937,
+          "max_s": 2.8163366000007954
+        },
+        "adopt_plan_candidate": {
+          "n": 3,
+          "median_s": 0.5599256000004971,
+          "min_s": 0.5402979000009509,
+          "max_s": 0.5632358999991993
+        },
+        "admit_retained_plan_candidate": {
+          "n": 3,
+          "median_s": 0.0004060000010213116,
+          "min_s": 0.0003987000000051921,
+          "max_s": 0.00044160000106785446
+        },
+        "derive_execution_selection": {
+          "n": 3,
+          "median_s": 0.012077400000634952,
+          "min_s": 0.011759299999539508,
+          "max_s": 0.012424900000041816
+        },
+        "observer": {
+          "n": 3,
+          "median_s": 6.274599800000942,
+          "min_s": 6.0142653999992035,
+          "max_s": 6.4043366000005335
+        },
+        "adopt_plan_observed_world": {
+          "n": 3,
+          "median_s": 0.24988010000015493,
+          "min_s": 0.2484485000004497,
+          "max_s": 0.25043879999975616
+        },
+        "preflight": {
+          "n": 3,
+          "median_s": 0.13216660000034608,
+          "min_s": 0.13194999999905122,
+          "max_s": 0.13251149999996414
+        },
+        "adopt_plan_verdict": {
+          "n": 3,
+          "median_s": 0.10818119999930786,
+          "min_s": 0.10767310000119323,
+          "max_s": 0.11057809999874735
+        }
+      },
+      "statuses": [
+        "completed",
+        "completed",
+        "completed"
+      ],
+      "fingerprints_stable": true
+    },
+    "native-random-100000": {
+      "total": {
+        "n": 1,
+        "median_s": 275.088639900001,
+        "min_s": 275.088639900001,
+        "max_s": 275.088639900001
+      },
+      "calls": {
+        "scanner": {
+          "n": 1,
+          "median_s": 10.090680699999211,
+          "min_s": 10.090680699999211,
+          "max_s": 10.090680699999211
+        },
+        "_adopt_scanner_result": {
+          "n": 1,
+          "median_s": 2.919999860750977e-05,
+          "min_s": 2.919999860750977e-05,
+          "max_s": 2.919999860750977e-05
+        },
+        "snapshot_mapping_snapshot": {
+          "n": 1,
+          "median_s": 1.8900000213761814e-05,
+          "min_s": 1.8900000213761814e-05,
+          "max_s": 1.8900000213761814e-05
+        },
+        "planner": {
+          "n": 1,
+          "median_s": 194.0242760000001,
+          "min_s": 194.0242760000001,
+          "max_s": 194.0242760000001
+        },
+        "adopt_plan_candidate": {
+          "n": 1,
+          "median_s": 5.706858999999895,
+          "min_s": 5.706858999999895,
+          "max_s": 5.706858999999895
+        },
+        "admit_retained_plan_candidate": {
+          "n": 1,
+          "median_s": 0.003866099999868311,
+          "min_s": 0.003866099999868311,
+          "max_s": 0.003866099999868311
+        },
+        "derive_execution_selection": {
+          "n": 1,
+          "median_s": 0.1506855000006908,
+          "min_s": 0.1506855000006908,
+          "max_s": 0.1506855000006908
+        },
+        "observer": {
+          "n": 1,
+          "median_s": 59.37496789999932,
+          "min_s": 59.37496789999932,
+          "max_s": 59.37496789999932
+        },
+        "adopt_plan_observed_world": {
+          "n": 1,
+          "median_s": 2.937849100000676,
+          "min_s": 2.937849100000676,
+          "max_s": 2.937849100000676
+        },
+        "preflight": {
+          "n": 1,
+          "median_s": 1.3940622999998595,
+          "min_s": 1.3940622999998595,
+          "max_s": 1.3940622999998595
+        },
+        "adopt_plan_verdict": {
+          "n": 1,
+          "median_s": 1.3363351000007242,
+          "min_s": 1.3363351000007242,
+          "max_s": 1.3363351000007242
+        }
+      },
+      "statuses": [
+        "completed"
+      ],
+      "fingerprints_stable": true
+    },
+    "native-random-30000": {
+      "total": {
+        "n": 3,
+        "median_s": 44.40051759999915,
+        "min_s": 43.79913099999976,
+        "max_s": 44.41932669999915
+      },
+      "calls": {
+        "scanner": {
+          "n": 3,
+          "median_s": 2.9933237999994162,
+          "min_s": 2.966118700000152,
+          "max_s": 3.086956299999656
+        },
+        "_adopt_scanner_result": {
+          "n": 3,
+          "median_s": 1.4299999747890979e-05,
+          "min_s": 1.3900000340072438e-05,
+          "max_s": 2.42000023717992e-05
+        },
+        "snapshot_mapping_snapshot": {
+          "n": 3,
+          "median_s": 1.300000076298602e-05,
+          "min_s": 1.21000011858996e-05,
+          "max_s": 1.8000000636675395e-05
+        },
+        "planner": {
+          "n": 3,
+          "median_s": 19.876913199999763,
+          "min_s": 19.834612700000434,
+          "max_s": 19.911559699999998
+        },
+        "adopt_plan_candidate": {
+          "n": 3,
+          "median_s": 1.662423800000397,
+          "min_s": 1.6622676000006322,
+          "max_s": 1.7004265999985364
+        },
+        "admit_retained_plan_candidate": {
+          "n": 3,
+          "median_s": 0.0011969000006502029,
+          "min_s": 0.001169000001027598,
+          "max_s": 0.001512499999080319
+        },
+        "derive_execution_selection": {
+          "n": 3,
+          "median_s": 0.039278600001125596,
+          "min_s": 0.037984500000675325,
+          "max_s": 0.03954239999984566
+        },
+        "observer": {
+          "n": 3,
+          "median_s": 18.12312270000075,
+          "min_s": 17.71819780000078,
+          "max_s": 18.21857270000146
+        },
+        "adopt_plan_observed_world": {
+          "n": 3,
+          "median_s": 0.7595825000007608,
+          "min_s": 0.7543301999994583,
+          "max_s": 0.7661953999995603
+        },
+        "preflight": {
+          "n": 3,
+          "median_s": 0.4077324999998382,
+          "min_s": 0.40462160000060976,
+          "max_s": 0.41246719999980996
+        },
+        "adopt_plan_verdict": {
+          "n": 3,
+          "median_s": 0.38963930000136315,
+          "min_s": 0.38833139999951527,
+          "max_s": 0.39428419999967446
+        }
+      },
+      "statuses": [
+        "completed",
+        "completed",
+        "completed"
+      ],
+      "fingerprints_stable": true
+    }
+  },
+  "producer_hashes": {
+    "batch.py": "8b8e102f1a7b3ec27a7fab7bdffe6aad70f9ff3560d037cc1b98e48215ea125e",
+    "count_work.py": "9fe93b17e0eb96bdc7d7172a1808a7bbf25cc42fef0fd432be58aa271c6602ac",
+    "native.py": "d904a98ec7ef40f979e83ff00e2bbbf84057e9f22dbb5eb8347e06436bd1ee4b",
+    "native_batch.py": "8e321afefd61a5c9c6fbef9fbb3f47c2025cc86f650b0a0a1d717444ad6dcdee",
+    "native_profile.py": "fa9c00f10e01e156bb4fec4c06cd6e37ba8e2fd0b7f69a50fdcd52a7cfdd8b88",
+    "preserve_producer.py": "ee52609d03a4ef77db2354bb106071f079e659cd1ad18770a68e69e80d6756f1",
+    "probe-initial.py": "b55d957a8f1843d8d7ebc25ee883cc61ff98efcd662faaab252c9ec1e86249ab",
+    "probe.py": "2b47abd40b92a04a16d4fdbf6b226f67a2acd407bcbf65cbc6fdfe0d628faf26",
+    "summarize.py": "7215e21ed0d689ce87f816b4ba8587beb8340b3ac9539cd222f768e135f46ce0",
+    "supplement.py": "ac72b9e70f5cddde79fe2b543813b09efb7e96553631420bfcbb231acd9ecbc3",
+    "verify.py": "ea6be1d2b9330d2539e22bf3c1589942dec2bd78c4c328ddad60a19cb408b205"
+  }
+}
