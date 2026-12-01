@@ -944,8 +944,8 @@ window.addEventListener("error", (event) => {
   highlightedRow().querySelector('input[type="checkbox"]').click();
   await until(() => selectionFacts().startsWith(`${selectedBefore - 1} of `)
     && fresh.dataset.pending === "", "highlighted deselection roundtrip");
-  // Scrolling the active row out of view moves the active marker to a visible
-  // row, so replacement is held to root focus and scroll, not the exact row.
+  // Replacement of a row scrolled out of view is held to root focus and
+  // scroll, not the exact active row.
   if (highlightedRow() === beforeFocusReplacement || beforeFocusReplacement.isConnected
       || document.activeElement !== planRoot
       || focusViewport.scrollTop !== focusScrollOffset) throw new Error("Plan row replacement must keep root focus without changing scroll");

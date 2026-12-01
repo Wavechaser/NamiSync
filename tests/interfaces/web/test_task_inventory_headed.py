@@ -223,7 +223,7 @@ def test_installed_inventory_refresh_acknowledge_restore_and_close(
         assert 0 < selected_viewport["scroll_before"] < 24
         assert selected_viewport == {
             "details_hidden": True, "detail_followed": True, "refresh_focus_retained": True,
-            "keyboard_origin_node_id": initial["report"]["fixture"]["first_node_id"],
+            "keyboard_origin_node_id": initial["report"]["fixture"]["folder_node_id"],
             "active_node_id": selected_refresh["node_id"],
             "scroll_before": selected_viewport["scroll_before"],
             "scroll_after": selected_viewport["scroll_before"],

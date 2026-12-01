@@ -2311,6 +2311,42 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
   alignedReview.pending = null;
   alignedPane.render(alignedTask);
 }
+{
+  // A manual scroll leaves Inventory's active row on its node. Up/Down after
+  // it continue from the server highlight, so a partly clipped highlighted
+  // row is not skipped and Shift+Down extends from the anchor.
+  const activeId = alignedTree.getAttribute("aria-activedescendant");
+  assert.equal(activeId, alignedRows()[1].id);
+  const wheel = (top) => {
+    alignedViewport.dispatch("wheel");
+    alignedViewport.scrollTop = top;
+    alignedViewport.dispatch("scroll");
+    while (frames.length) frames.shift()();
+  };
+  wheel(24 + 7);
+  assert.equal(alignedTree.getAttribute("aria-activedescendant"), activeId,
+    "a wheel that partly clips Inventory's active row leaves it active");
+  alignedTree.dispatch("keydown", {key:"ArrowDown"});
+  assert.deepEqual(highlightCalls.at(-1), [alignedReview, "move_down", null],
+    "Down after a wheel continues from Inventory's server highlight");
+  alignedTree.dispatch("keydown", {key:"ArrowDown", shiftKey:true});
+  assert.deepEqual(highlightCalls.at(-1), [alignedReview, "move_down_extend", null],
+    "Shift+Down after a wheel extends from the anchor to the highlight plus one");
+  // A focused row checkbox whose row leaves the rendered window returns focus
+  // to the list root; the fake leaves focus on the removed checkbox where
+  // Chromium would drop it to the document.
+  const box = alignedRows()[1].querySelector(".nami-checkbox");
+  box.focus();
+  wheel(280 * 24);
+  for (let index = 0; index < 4; index += 1) await tick();
+  while (frames.length) frames.shift()();
+  assert.equal(alignedReview.window, fixture.tail);
+  assert.equal(alignedTree.contains(box), false);
+  assert.equal(alignedTree.getAttribute("aria-activedescendant"), null,
+    "Inventory's active row outside the rendered window is detached");
+  assertSameNode(document.activeElement, alignedTree,
+    "a focused checkbox whose row leaves the window returns focus to the list");
+}
 alignedViewport.scrollTop = 280 * 24;
 alignedViewport.dispatch("scroll");
 alignedReview.window = {...fixture.tail, rows:fixture.tail.rows.map(row => ({...row, highlighted:true}))};

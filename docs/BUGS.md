@@ -1338,13 +1338,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0330"></a>
 
-- MODERATE - FIXED (2026-11-30). Review navigation target mismatch. At
-  175% display scale, Down highlighted file 014 but Tab and Space changed the
-  checkbox on file 013. Fully visible bounds discarded the revealed row
-  after device-pixel rounding. Separately, after wheel travel moved the active
-  row to 30, Down traveled from the older server highlight on row 3. The
-  shared viewport admits rounded reveal edges, and both review pages use
-  the active row as the next manual travel origin. Passive reveals retain
+- MODERATE - FIXED (2026-11-30; travel half reversed 2026-12-02). Review
+  navigation target mismatch. At 175% display scale, Down highlighted file 014
+  but Tab and Space changed the checkbox on file 013. Fully visible bounds
+  discarded the revealed row after device-pixel rounding; the shared viewport
+  admits rounded reveal edges. Separately, after wheel travel moved the active
+  row to 30, Down traveled from the older server highlight on row 3. By user
+  decision (2026-12-02) that travel is intended: a manual scroll leaves the
+  active row on its node, and Up/Down continue from the server highlight. The
+  visible-row travel origin is withdrawn because it skipped a partly clipped
+  row and extended Shift+arrow ranges over unseen rows. Passive reveals retain
   their prior keyboard identity across a view change.
 
 <a id="bug-0331"></a>

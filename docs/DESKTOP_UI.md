@@ -604,10 +604,23 @@ control return focus to the root before the travel, and a scroll that follows
 focus is never the user's scroll. Server position/parent/
 child metadata supports arrow/Home/End/Enter navigation across windows. Expansion
 state/disclosure exists only for a retained immediate child. Disclosures focus and
-request one expand/collapse without activation; labels activate. Covered scroll
-moves presentation focus to a visible row or clears ARIA until coverage, never
-domain activation. Keyboard/external targets reveal the whole row below the header.
-The next Up or Down after a manual scroll starts at the visible active row.
+request one expand/collapse without activation; labels activate. A manual
+scroll (wheel, scrollbar, touch or a scrolling key) leaves the active row on its
+node, detached while that row is outside the rendered window: no row is active
+in ARIA and Tab skips the rows. A manual scroll with no active row, or a scroll
+that is not the user's (such as a resize) while no manual scroll or passive
+publication holds the active row, moves presentation focus to a fully visible
+row, or clears ARIA until the window covers the viewport; neither activates a
+domain node. Keyboard/external targets reveal the whole row below the header.
+After a manual scroll, Up and Down continue from the server highlight and
+Shift+arrow extends from its anchor to the row beyond the highlight; the keyboard
+reveal scrolls the highlight back into view, while focusing the list does not
+scroll it. A window the app publishes, such as a view change or Follow update,
+ends this, and arrows again travel from the active row. Enter, ArrowRight/Left
+and the context-menu key on an active row wholly out of view first reveal it,
+paging it in when it is outside the rendered window, then act on it once; the
+menu opens after the reveal's scroll, anchored to the row. When scroll paging
+removes the row of a focused row control, focus returns to the list.
 At fractional display scales, rounding a reveal to a device pixel leaves that
 row active and its controls reachable by Tab.
 If repaint disables a focused Plan row control, Plan's select-all checkbox or
@@ -689,7 +702,8 @@ nominal subject/visible collapsed ancestor; linked Verify ends navigation at ter
 and opens Inventory on release. It never changes selection or keyboard focus.
 It turns off, even while pending, when a manual scroll or keyboard travel takes
 its target out of view, when the user turns it off, or when sort/search/filter
-changes; only turning it on resumes. Travel that keeps the target in view leaves it on. Programmatic
+changes; only turning it on resumes. A row key's reveal of the active row
+counts as keyboard travel here. Travel that keeps the target in view leaves it on. Programmatic
 scroll, pause and task navigation do not silently change the choice. Repeated loaded-target progress does not reposition;
 explicit Go does.
 

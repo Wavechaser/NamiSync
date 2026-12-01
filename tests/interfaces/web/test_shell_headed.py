@@ -370,9 +370,17 @@ def test_sh_g_7_installed_shell_tree_keyboard_reflow_and_forced_colors(
         "focus_is_tree": True,
         "active_node": projection_id,
     }
+    # A manual scroll leaves the active row on its node (row 0, never changed),
+    # detached outside the paged window; the next Down continues from it.
     assert page["scroll_tree"] == {
-        "active_node": views["maximum"]["rows"][4]["node_id"],
+        "active_changes": [views["maximum"]["rows"][0]["node_id"]],
+        "active_node": None,
         "activations": [],
+        "after_arrow": {
+            "active_node": views["maximum"]["rows"][1]["node_id"],
+            "fully_visible_active": True,
+            "requested_indices": [1],
+        },
         "commits": [
             {"accepted": True, "generation": 2, "offset": 0},
             {"accepted": True, "generation": 3, "offset": 4},
@@ -381,7 +389,7 @@ def test_sh_g_7_installed_shell_tree_keyboard_reflow_and_forced_colors(
             "commits_unchanged": True,
             "requests_unchanged": True,
         },
-        "fully_visible_active": True,
+        "fully_visible_active": False,
         "focus_is_tree": True,
         "initial": {
             "accepted": True,
@@ -772,8 +780,10 @@ def _assert_report_schema(result: object) -> None:
             "active_node",
         }
     assert set(result["page"]["scroll_tree"]) == {
+        "active_changes",
         "active_node",
         "activations",
+        "after_arrow",
         "commits",
         "disposal",
         "fully_visible_active",

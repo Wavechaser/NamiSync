@@ -91,8 +91,13 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
 #### Post-A6 review corrections (2026-11-30 – 2026-12-02)
 
 - Plan and Inventory preserve the keyboard target at fractional display
-  scales and move from the visible active row after wheel scrolling. Using a
-  checkbox outside the Plan highlight preserves the highlight.
+  scales. A manual scroll leaves the active row in place: Up and Down continue
+  from the highlight and scroll it back into view, so a partly hidden
+  highlighted row is not skipped, and Shift+arrow extends from its anchor.
+  Enter, ArrowRight/Left and the context-menu key likewise bring the active
+  row back into view before acting on it. Using a checkbox outside the Plan
+  highlight preserves the highlight. A focused Inventory checkbox whose row
+  scrolls out of the loaded rows returns focus to the list.
 - Leaving an armed Cancel control requires a new confirmation when returning.
   A search draft survives a task-function switch. During Integrity admission,
   the latest query waits for the current review before submission so the

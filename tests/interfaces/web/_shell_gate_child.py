@@ -395,6 +395,7 @@ _SCROLL_TREE_SETUP = r"""
   const total = maximum.total;
   const state = {
     activations: [],
+    activeChanges: [],
     commits: [],
     currentOffset: 0,
     previousFocus: document.activeElement,
@@ -404,6 +405,7 @@ _SCROLL_TREE_SETUP = r"""
   let controller;
   controller = createTree(root, {
     activate: (nodeId) => state.activations.push(nodeId),
+    activeChanged: (nodeId) => state.activeChanges.push(nodeId),
     requestIndex: (index, generation) => {
       state.requests.push({index, generation});
       const offset = Math.min(Math.floor(index / 4) * 4, total - 5);
@@ -495,16 +497,22 @@ _SCROLL_TREE_EVIDENCE = r"""
   const viewportBottom = rootRect.bottom - parseFloat(rootStyle.borderBottomWidth);
   const rendered = [...root.querySelectorAll(".nami-tree-row")];
   const rects = rendered.map((row) => row.getBoundingClientRect());
-  const descendant = root.getAttribute("aria-activedescendant");
-  const active = descendant === null ? null : document.getElementById(descendant);
-  const activeRect = active?.getBoundingClientRect();
+  const activeRow = () => {
+    const descendant = root.getAttribute("aria-activedescendant");
+    const active = descendant === null ? null : document.getElementById(descendant);
+    const activeRect = active?.getBoundingClientRect();
+    return {
+      active_node: active?.dataset.nodeId ?? null,
+      fully_visible_active: activeRect !== undefined &&
+        activeRect.top >= viewportTop - 0.01 &&
+        activeRect.bottom <= viewportBottom + 0.01,
+    };
+  };
   const result = {
-    active_node: active?.dataset.nodeId ?? null,
+    ...activeRow(),
+    active_changes: [...state.activeChanges],
     activations: state.activations,
-    commits: state.commits,
-    fully_visible_active: activeRect !== undefined &&
-      activeRect.top >= viewportTop - 0.01 &&
-      activeRect.bottom <= viewportBottom + 0.01,
+    commits: [...state.commits],
     focus_is_tree: document.activeElement === root,
     initial: state.initial,
     nonblank_viewport: rects.length > 0 &&
@@ -513,11 +521,21 @@ _SCROLL_TREE_EVIDENCE = r"""
     rendered_indices: rendered.map((row) =>
       Number(row.id.slice(row.id.lastIndexOf("-") + 1))),
     resize: state.resize,
-    requests: state.requests,
+    requests: [...state.requests],
     row_count: rendered.length,
     scrollbar_hover: state.scrollbarHover,
     stable_scrollbar_geometry: root.clientWidth === state.initial.client_width,
     scroll_top: root.scrollTop,
+  };
+  // The wheel left the active row on its node, detached outside the window;
+  // the next Down continues from it and reveals the row after it.
+  const requestsBeforeArrow = state.requests.length;
+  root.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true}));
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  result.after_arrow = {
+    ...activeRow(),
+    requested_indices: state.requests.slice(requestsBeforeArrow).map((request) => request.index),
   };
   const requestsBeforeDispose = state.requests.length;
   const commitsBeforeDispose = state.commits.length;

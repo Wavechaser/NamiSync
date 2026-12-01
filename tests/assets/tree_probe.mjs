@@ -1310,6 +1310,8 @@ assert.equal(compactRoot.children.at(-1).style.blockSize, `${(fixtureWindow(0, 4
 dispatchKey(compactRoot, "ArrowDown");
 dispatchKey(compactRoot, "ArrowDown");
 assert.equal(compactRoot.scrollTop, 24);
+// The reveal's own scroll event; the next scroll is programmatic, not manual.
+compactRoot.dispatch("scroll");
 compactRoot.scrollTop = 4 * 24;
 compactRoot.dispatch("scroll");
 compactDocument.defaultView.flushAnimationFrame();
@@ -1344,6 +1346,8 @@ assert.equal(outerViewport.scrollTop, 24, "bottom reveal reserves the header hei
 assert.equal(outerRoot.scrollTop, 0, "the semantic root never scrolls");
 dispatchKey(outerRoot, "Home");
 assert.equal(outerViewport.scrollTop, 0, "top reveal leaves the row below the header");
+// The reveal's own scroll event; the next scroll is programmatic, not manual.
+outerViewport.dispatch("scroll");
 outerViewport.scrollTop = 4 * 24;
 outerViewport.dispatch("scroll");
 outerDocument.defaultView.flushAnimationFrame();
@@ -2102,10 +2106,244 @@ fractionalRoot.dispatch("wheel");
 fractionalRoot.scrollTop = 24 * 20;
 fractionalRoot.dispatch("scroll");
 fractionalDocument.defaultView.flushAnimationFrame();
+assert.equal(fractionalRoot.getAttribute("aria-activedescendant"), treeItems(fractionalRoot)[14].id,
+  "a wheel leaves the active row on its node");
 dispatchKey(fractionalRoot, "ArrowDown");
-assert.deepEqual(fractionalHighlights.at(-1), ["move_down", fractionalWindow.rows[20].node_id],
-  "travel after a wheel starts at the viewport's active row");
+assert.deepEqual(fractionalHighlights.at(-1), ["move_down", null],
+  "travel after a wheel continues from the server highlight");
 fractionalTree.dispose();
+
+// A manual scroll leaves the active row on its node, detached while outside
+// the rendered window. Up/Down after it continue from the server highlight,
+// so a partly clipped highlighted row is not skipped and Shift+arrow extends
+// from the anchor to the highlight plus one.
+const keptDocument = new TestDocument();
+const keptRoot = keptDocument.createElement("div");
+keptRoot.clientHeight = 10 * ROW_H;
+const keptRequests = [];
+const keptHighlights = [];
+const keptTree = createTree(keptRoot, {
+  requestIndex: (index, generation, start) => keptRequests.push({index, generation, start}),
+  decorateRow: element => element.append(keptDocument.createElement("input")),
+  highlight: (...args) => keptHighlights.push(args),
+});
+const keptWindow = fixtureWindow(0, 64);
+keptTree.commitWindow(keptTree.beginWindowRequest(), keptWindow, keptWindow.rows[3].node_id);
+keptDocument.defaultView.flushAnimationFrame();
+const keptActive = treeItems(keptRoot)[3].id;
+const keptWheel = (top) => {
+  keptRoot.dispatch("wheel");
+  keptRoot.scrollTop = top;
+  keptRoot.dispatch("scroll");
+  keptDocument.defaultView.flushAnimationFrame();
+};
+const keptStops = () => treeItems(keptRoot).filter((row) => row.children.at(-1).tabIndex === 0).map((row) => row.id);
+keptWheel(3 * ROW_H + 7);
+assert.equal(keptRoot.getAttribute("aria-activedescendant"), keptActive,
+  "a wheel that partly clips the active row leaves it active");
+dispatchKey(keptRoot, "ArrowDown");
+assert.deepEqual(keptHighlights.at(-1), ["move_down", null],
+  "Down from a partly clipped highlighted row is not skipped past its next row");
+keptRoot.dispatch("keydown", {key:"ArrowDown", shiftKey:true, altKey:false, ctrlKey:false, metaKey:false,
+  defaultPrevented:false, preventDefault() {}});
+assert.deepEqual(keptHighlights.at(-1), ["move_down_extend", null],
+  "Shift+Down after a wheel extends from the anchor to the highlight plus one");
+keptWheel(20 * ROW_H);
+assert.equal(keptRoot.getAttribute("aria-activedescendant"), keptActive,
+  "a rendered active row scrolled out of view stays active");
+assert.deepEqual(keptStops(), [keptActive], "its controls remain the only Tab stops");
+keptRoot.focus();
+keptDocument.defaultView.flushAnimationFrame();
+assert.equal(keptRoot.scrollTop, 20 * ROW_H, "focusing the list after a manual scroll does not scroll it back");
+keptWheel(200 * ROW_H);
+const keptScroll = keptRequests.at(-1);
+assert.equal(keptTree.commitWindow(keptScroll.generation, fixtureWindow(keptScroll.start, 256 - keptScroll.start)), true);
+keptDocument.defaultView.flushAnimationFrame();
+assert.equal(keptRoot.getAttribute("aria-activedescendant"), null,
+  "an active row outside the rendered window is detached, not moved to a visible row");
+assert.deepEqual(keptStops(), [], "a detached active row leaves no Tab stop");
+const keptRequestCount = keptRequests.length;
+dispatchKey(keptRoot, "ArrowDown");
+assert.deepEqual(keptHighlights.at(-1), ["move_down", null],
+  "Down with the active row detached continues from the server highlight");
+assert.equal(keptRequests.length, keptRequestCount, "the app's highlight reveal reads the window, not the table");
+keptWheel(0);
+const keptReturn = keptRequests.at(-1);
+assert.equal(keptTree.commitWindow(keptReturn.generation, fixtureWindow(0, 64)), true);
+assert.equal(keptRoot.getAttribute("aria-activedescendant"), keptActive,
+  "the active row reattaches when its node returns to the rendered window");
+keptTree.dispose();
+
+// An app-published window after a manual scroll re-establishes the active
+// row's place and ends travel from the server highlight: an anchored view
+// change keeps the row and Down travels from it, and an unanchored one moves
+// the active row to the nearest row instead of detaching it.
+for (const anchored of [true, false]) {
+  const publishedDocument = new TestDocument();
+  const publishedRoot = publishedDocument.createElement("div");
+  publishedRoot.clientHeight = 10 * ROW_H;
+  const publishedRequests = [];
+  const publishedHighlights = [];
+  const publishedTree = createTree(publishedRoot, {
+    requestIndex: (index, generation, start) => publishedRequests.push({index, generation, start}),
+    highlight: (...args) => publishedHighlights.push(args),
+  });
+  const publishedWindow = fixtureWindow(0, 64);
+  publishedTree.commitWindow(publishedTree.beginWindowRequest(), publishedWindow, publishedWindow.rows[3].node_id);
+  publishedDocument.defaultView.flushAnimationFrame();
+  publishedRoot.dispatch("wheel");
+  publishedRoot.scrollTop = anchored ? 2 * ROW_H : 200 * ROW_H;
+  publishedRoot.dispatch("scroll");
+  publishedDocument.defaultView.flushAnimationFrame();
+  if (anchored) {
+    publishedTree.commitWindow(publishedTree.beginWindowRequest(), {...fixtureWindow(0, 64),
+      anchor_node_id: publishedWindow.rows[3].node_id, anchor_visible_index: 3}, null, false);
+    dispatchKey(publishedRoot, "ArrowDown");
+    assert.deepEqual(publishedHighlights.at(-1), ["replace", publishedWindow.rows[4].node_id],
+      "after a manual scroll, an anchored view change returns Down to travel from the active row");
+  } else {
+    const paged = publishedRequests.at(-1);
+    publishedTree.commitWindow(paged.generation, fixtureWindow(paged.start, 64));
+    assert.equal(publishedRoot.getAttribute("aria-activedescendant"), null);
+    publishedTree.commitWindow(publishedTree.beginWindowRequest(), fixtureWindow(paged.start, 64), null, false);
+    assert.equal(publishedRoot.getAttribute("aria-activedescendant"), treeItems(publishedRoot)[0].id,
+      "after a manual scroll, an unanchored view change moves the active row to the nearest row");
+  }
+  publishedTree.dispose();
+}
+
+// After a manual scroll a row key (Enter, ArrowRight/Left, the context-menu
+// key) reveals the active row first, as travel does, then acts on it once. A
+// detached row is paged in through a keyboard read whose commit applies the key.
+{
+  const rowKeyDocument = new TestDocument();
+  const rowKeyRoot = rowKeyDocument.createElement("div");
+  rowKeyRoot.clientHeight = 10 * ROW_H;
+  const rowKeyWindow = (offset) => ({offset, total: 300, rows: Array.from({length: 64}, (_, index) =>
+    localRow(offset + index, `row-key-${offset + index}`, `Row ${offset + index}`, {container: true}))});
+  const rowKeyRequests = [];
+  const rowKeyCalls = [];
+  const rowKeyTree = createTree(rowKeyRoot, {
+    requestIndex: (index, generation, start) => rowKeyRequests.push({index, generation, start}),
+    activate: (nodeId) => rowKeyCalls.push(["activate", nodeId, rowKeyRoot.scrollTop]),
+    toggle: (nodeId, expanded) => rowKeyCalls.push(["toggle", nodeId, expanded, rowKeyRoot.scrollTop]),
+    context: (nodeId, event, element) => {
+      event.preventDefault();
+      rowKeyCalls.push(["context", nodeId, element, rowKeyRoot.scrollTop]);
+    },
+  });
+  rowKeyTree.commitWindow(rowKeyTree.beginWindowRequest(), rowKeyWindow(0), "row-key-3");
+  rowKeyDocument.defaultView.flushAnimationFrame();
+  const rowKeyFrame = () => {
+    rowKeyRoot.dispatch("scroll");
+    rowKeyDocument.defaultView.flushAnimationFrame();
+  };
+  const rowKeyWheel = (top) => {
+    rowKeyRoot.dispatch("wheel");
+    rowKeyRoot.scrollTop = top;
+    rowKeyFrame();
+  };
+  const rowKeyElement = (nodeId) => treeItems(rowKeyRoot).find((row) => row.dataset.nodeId === nodeId);
+  rowKeyWheel(20 * ROW_H);
+  dispatchKey(rowKeyRoot, "Enter");
+  assert.deepEqual(rowKeyCalls, [["activate", "row-key-3", 3 * ROW_H]],
+    "Enter on an active row scrolled out of view reveals it, then activates it");
+  rowKeyFrame();
+  rowKeyWheel(20 * ROW_H);
+  dispatchKey(rowKeyRoot, "ArrowRight");
+  assert.deepEqual(rowKeyCalls.at(-1), ["toggle", "row-key-3", true, 3 * ROW_H],
+    "ArrowRight expands a folder after revealing it");
+  rowKeyFrame();
+  rowKeyWheel(20 * ROW_H);
+  const rowKeyCallCount = rowKeyCalls.length;
+  dispatchKey(rowKeyRoot, "ContextMenu");
+  assert.equal(rowKeyRoot.scrollTop, 3 * ROW_H, "the context-menu key reveals the active row");
+  assert.equal(rowKeyCalls.length, rowKeyCallCount, "the menu waits for the reveal's scroll event");
+  rowKeyFrame();
+  assert.deepEqual(rowKeyCalls.slice(rowKeyCallCount),
+    [["context", "row-key-3", rowKeyElement("row-key-3"), 3 * ROW_H]],
+    "the context-menu key anchors its menu to the revealed row");
+  // A newer key cancels a menu still waiting for its reveal.
+  rowKeyWheel(20 * ROW_H);
+  dispatchKey(rowKeyRoot, "ContextMenu");
+  rowKeyRoot.dispatch("keydown", {key: "Escape", preventDefault() {}});
+  rowKeyFrame();
+  assert.equal(rowKeyCalls.length, rowKeyCallCount + 1, "a newer key cancels the waiting menu");
+  // Detached: the active row is outside the rendered window.
+  const detach = () => {
+    rowKeyWheel(200 * ROW_H);
+    const paged = rowKeyRequests.at(-1);
+    assert.equal(rowKeyTree.commitWindow(paged.generation, rowKeyWindow(paged.start)), true);
+    assert.equal(rowKeyRoot.getAttribute("aria-activedescendant"), null);
+  };
+  detach();
+  const detachedCalls = rowKeyCalls.length;
+  dispatchKey(rowKeyRoot, "Enter");
+  const pageIn = rowKeyRequests.at(-1);
+  assert.equal(pageIn.index, 3, "Enter on a detached active row pages it in");
+  assert.equal(rowKeyCalls.length, detachedCalls, "the key waits for its row");
+  assert.equal(rowKeyTree.commitWindow(pageIn.generation, rowKeyWindow(pageIn.start)), true);
+  assert.equal(rowKeyCalls.length, detachedCalls, "the key acts only after the page's commit returns");
+  await Promise.resolve();
+  assert.deepEqual(rowKeyCalls.slice(detachedCalls), [["activate", "row-key-3", 3 * ROW_H]],
+    "the paged-in row is revealed, then activated");
+  assert.equal(rowKeyRoot.getAttribute("aria-activedescendant"), rowKeyElement("row-key-3").id);
+  rowKeyTree.commitWindow(pageIn.generation, rowKeyWindow(pageIn.start));
+  await Promise.resolve();
+  rowKeyFrame();
+  assert.equal(rowKeyCalls.length, detachedCalls + 1, "one Enter activates the paged-in row once");
+  // A newer gesture cancels a row key still waiting for its row.
+  detach();
+  dispatchKey(rowKeyRoot, "Enter");
+  dispatchKey(rowKeyRoot, "ArrowDown");
+  const travel = rowKeyRequests.at(-1);
+  assert.equal(travel.index, 4);
+  rowKeyTree.commitWindow(travel.generation, rowKeyWindow(travel.start));
+  rowKeyFrame();
+  assert.equal(rowKeyCalls.length, detachedCalls + 1, "Down cancels the waiting Enter");
+  assert.equal(rowKeyRoot.getAttribute("aria-activedescendant"), rowKeyElement("row-key-4").id);
+  rowKeyTree.dispose();
+}
+
+// A row key acts only on its own row: if the paged-in index now holds another
+// node, the key neither acts nor highlights that node, and the row stays detached.
+{
+  const movedDocument = new TestDocument();
+  const movedRoot = movedDocument.createElement("div");
+  movedRoot.clientHeight = 10 * ROW_H;
+  const movedRequests = [];
+  const movedHighlights = [];
+  const movedActivations = [];
+  const movedTree = createTree(movedRoot, {
+    requestIndex: (index, generation, start) => movedRequests.push({index, generation, start}),
+    highlight: (...args) => movedHighlights.push(args),
+    activate: (nodeId) => movedActivations.push(nodeId),
+  });
+  const movedWindow = fixtureWindow(0, 64);
+  movedTree.commitWindow(movedTree.beginWindowRequest(), movedWindow, movedWindow.rows[3].node_id);
+  movedDocument.defaultView.flushAnimationFrame();
+  movedRoot.dispatch("wheel");
+  movedRoot.scrollTop = 200 * ROW_H;
+  movedRoot.dispatch("scroll");
+  movedDocument.defaultView.flushAnimationFrame();
+  const movedScroll = movedRequests.at(-1);
+  movedTree.commitWindow(movedScroll.generation, fixtureWindow(movedScroll.start, 64));
+  assert.equal(movedRoot.getAttribute("aria-activedescendant"), null);
+  const movedHighlightCount = movedHighlights.length;
+  dispatchKey(movedRoot, "Enter");
+  const movedPageIn = movedRequests.at(-1);
+  assert.equal(movedPageIn.index, 3);
+  // The row's node left index 3; the next node took its place.
+  const shiftedRows = fixtureWindow(0, 65).rows;
+  movedTree.commitWindow(movedPageIn.generation, {...fixtureWindow(0, 64), rows: shiftedRows.slice(0, 64)
+    .map((row, index) => index >= 3 ? {...row, node_id: shiftedRows[index + 1].node_id} : row)});
+  await Promise.resolve();
+  assert.deepEqual(movedHighlights.slice(movedHighlightCount), [],
+    "a row key never highlights another node that took its row's index");
+  assert.deepEqual(movedActivations, [], "a row key never acts on another node");
+  assert.equal(movedRoot.getAttribute("aria-activedescendant"), null, "the row key's own row stays detached");
+  movedTree.dispose();
+}
 
 // While interaction is blocked an in-row button still owns its Enter and
 // Space: the table neither consumes nor stops them, but it consumes table keys.

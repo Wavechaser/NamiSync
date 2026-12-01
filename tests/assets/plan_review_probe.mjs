@@ -3112,6 +3112,7 @@ let highlightReply = null;
 const scrollReads = [];
 const inputHighlights = [];
 const inputSelections = [];
+const inputViews = [];
 let acceptSetup, acceptStart, loadingStarts = 0;
 globalThis.planScrollHarness = {
   prepareSetup: () => new Promise((resolve) => { acceptSetup = resolve; }),
@@ -3127,6 +3128,10 @@ globalThis.planScrollHarness = {
   },
   mutatePlanSelection: (...args) => {
     inputSelections.push(args);
+    return Promise.resolve(scrollTask.review.summary);
+  },
+  updatePlanView: (...args) => {
+    inputViews.push(args);
     return Promise.resolve(scrollTask.review.summary);
   },
 };
@@ -3257,8 +3262,8 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   keyRow.dispatch("keydown", {key: "ArrowDown"});
   await settleScroll();
   assert.equal(inputHighlights.length, highlightBefore + 1);
-  assert.deepEqual(inputHighlights.at(-1).slice(3, 5), ["replace", response.rows[49].node_id],
-    `${name} makes the next Down start from visible row 192 rather than the old server highlight`);
+  assert.deepEqual(inputHighlights.at(-1).slice(3, 5), ["move_down", null],
+    `${name} leaves the next Down to continue from the server highlight, not visible row 192`);
   for (let index = 0; index < 10; index += 1) keyRow.dispatch("keydown", {key: "ArrowDown"});
   const focusBefore = document.activeElement;
   inputScroll(name, 192);
@@ -3272,6 +3277,124 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(inputHighlights.length, highlightBefore + 1, "interruption retires the held repeat tail");
   assert.equal(scrollReads.length, readsBefore + 1, "the retired highlight never reads to reclaim focus");
   assertSameNode(document.activeElement, focusBefore, "input interruption prevents stale focus adoption");
+}
+{
+  // A manual scroll leaves the active row on the highlight's node. The next
+  // Down continues from the server highlight, even when that row is partly
+  // clipped, and its reveal brings the highlight back into view. Shift+Down
+  // extends from the anchor to the highlight plus one.
+  const keys = findByClass(scrollPane, "nami-plan-review__rows");
+  const nodeAt = (index) => `node-${index.toString(16).padStart(32, "0")}`;
+  const activeNode = () => keys.children.find((child) => child.id !== ""
+    && child.id === keys.getAttribute("aria-activedescendant"))?.dataset.nodeId ?? null;
+  const highlighted = (focus, revision) => ({...scrollSummary, highlight_revision: revision,
+    highlight_anchor_node_id: nodeAt(1), highlight_focus_node_id: nodeAt(focus),
+    highlight_focus_visible_index: focus});
+  const windowAt = (offset, revision) => ({...scrollWindow(offset), highlight_revision: revision});
+  const wheel = (top, offset, revision) => {
+    scrollReply = {promise: Promise.resolve(windowAt(offset, revision))};
+    const event = {target: scrollViewport};
+    document.dispatch("wheel", event);
+    scrollViewport.dispatch("wheel", event);
+    scrollViewport.scrollTop = top;
+    scrollViewport.dispatch("scroll");
+    document.defaultView.flushAnimationFrame();
+  };
+  const step = async (key, extend, focus, revision, readOffset) => {
+    let accept;
+    highlightReply = {promise: new Promise((resolve) => { accept = resolve; })};
+    const before = inputHighlights.length;
+    keys.dispatch("keydown", {key, shiftKey: extend});
+    await settleScroll();
+    assert.equal(inputHighlights.length, before + 1);
+    const sent = inputHighlights.at(-1).slice(3, 5);
+    const target = scrollReview.highlightNavigation?.target;
+    scrollReply = {promise: Promise.resolve(windowAt(readOffset, revision))};
+    accept({...highlighted(focus, revision), disposition: "applied"});
+    await settleScroll();
+    scrollReply = null;
+    return {sent, target};
+  };
+  scrollReview.summary = highlighted(3, 2);
+  scrollReview.window = windowAt(0, 2);
+  scrollReview.keyboardRevealWindow = scrollReview.window;
+  scrollApp.panel.render(scrollTask);
+  document.defaultView.flushAnimationFrame();
+  assert.equal(activeNode(), nodeAt(3));
+  wheel(3 * ROW_HEIGHT + 7, 0, 2);
+  await settleScroll();
+  assert.equal(activeNode(), nodeAt(3), "a wheel that partly clips the highlighted row leaves it active");
+  const clipped = await step("ArrowDown", false, 4, 3, 0);
+  assert.deepEqual(clipped, {sent: ["move_down", null], target: 4},
+    "Down from a partly clipped highlighted row moves to the next row without a skip");
+  assert.equal(activeNode(), nodeAt(4));
+  const box = findByClass(keys.children.find((child) => child.dataset.nodeId === nodeAt(4)), "nami-checkbox");
+  box.focus({preventScroll: true});
+  wheel(192 * ROW_HEIGHT, 144, 3);
+  await settleScroll();
+  assert.equal(scrollReview.window.offset, 144);
+  assert.equal(keys.contains(box), false);
+  assertSameNode(document.activeElement, keys, "a focused checkbox whose row leaves the window returns focus to the list");
+  assert.equal(keys.getAttribute("aria-activedescendant"), null,
+    "the active row is detached, not moved, while the wheel leaves it outside the rendered window");
+  const far = await step("ArrowDown", false, 5, 4, 0);
+  assert.deepEqual(far, {sent: ["move_down", null], target: 5},
+    "Down after a manual scroll continues from the server highlight");
+  assert.equal(activeNode(), nodeAt(5));
+  assert.equal(scrollViewport.scrollTop, 5 * ROW_HEIGHT, "the highlight's keyboard reveal brings it back into view");
+  wheel(192 * ROW_HEIGHT, 144, 4);
+  await settleScroll();
+  const extended = await step("ArrowDown", true, 6, 5, 0);
+  assert.deepEqual(extended, {sent: ["move_down_extend", null], target: 6},
+    "Shift+Down after a manual scroll extends from the anchor to the highlight plus one");
+  assert.equal(activeNode(), nodeAt(6));
+  assert.equal(scrollReview.highlightNavigation, null);
+  // After a manual scroll the context-menu key pages the detached highlighted
+  // row back in, reveals it, and anchors the row menu to it once the reveal's
+  // scroll event has passed.
+  wheel(192 * ROW_HEIGHT, 144, 5);
+  await settleScroll();
+  assert.equal(keys.getAttribute("aria-activedescendant"), null);
+  const readsBefore = scrollReads.length;
+  scrollReply = {promise: Promise.resolve(windowAt(0, 5))};
+  let menuKeyPrevented = false;
+  keys.dispatch("keydown", {key: "ContextMenu", preventDefault() { menuKeyPrevented = true; }});
+  await settleScroll();
+  scrollReply = null;
+  assert.equal(menuKeyPrevented, true, "the context-menu key on a detached row suppresses the browser menu");
+  assert.equal(scrollReads.length, readsBefore + 1, "the context-menu key pages in the detached highlighted row");
+  assert.equal(activeNode(), nodeAt(6));
+  assert.equal(scrollViewport.scrollTop, 6 * ROW_HEIGHT, "the paged-in row is revealed");
+  const menuRow = keys.children.find((child) => child.dataset.nodeId === nodeAt(6));
+  const anchors = [];
+  const rowRect = menuRow.getBoundingClientRect;
+  menuRow.getBoundingClientRect = function () {
+    anchors.push(scrollViewport.scrollTop);
+    return rowRect.call(this);
+  };
+  const menu = findByClass(scrollPane, "nami-row-menu");
+  assert.equal(menu.hidden, true, "the menu waits for the reveal's scroll event");
+  document.defaultView.flushAnimationFrame();
+  assert.equal(menu.hidden, false, "the context-menu key opens the revealed row's menu");
+  assert.deepEqual(anchors, [6 * ROW_HEIGHT], "the menu is anchored to the revealed row");
+  menu.dispatch("keydown", {key: "Escape"});
+  assert.equal(menu.hidden, true);
+  // A paged-in ArrowRight expands its folder once, after the page's commit.
+  wheel(192 * ROW_HEIGHT, 144, 5);
+  await settleScroll();
+  assert.equal(keys.getAttribute("aria-activedescendant"), null);
+  const folderWindow = windowAt(0, 5);
+  folderWindow.rows = folderWindow.rows.map((value) => value.node_id === nodeAt(6)
+    ? {...value, is_container: true, row_kind: "operation-group", expanded: false} : value);
+  const viewsBefore = inputViews.length;
+  scrollReply = {promise: Promise.resolve(folderWindow)};
+  keys.dispatch("keydown", {key: "ArrowRight", preventDefault() {}});
+  await settleScroll();
+  scrollReply = null;
+  assert.deepEqual(inputViews.slice(viewsBefore).map((args) => [args[2].collapseNodeId, args[2].collapsed]),
+    [[nodeAt(6), false]], "a paged-in ArrowRight expands the revealed folder once");
+  await settleScroll();
+  assert.equal(scrollReview.pending, null);
 }
 {
   // Down from a focused row checkbox is the list's own travel: rapid presses

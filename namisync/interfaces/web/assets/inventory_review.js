@@ -484,8 +484,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           controller.finishWindowRequest(generation);
           return;
         }
+        const focusedCheckbox = [...selectionControls.values()].includes(document.activeElement);
         if (commitTreeWindow(controller, generation, window)) {
           owner.window = window;
+          // A focused checkbox whose row left the window returns focus to the list.
+          if (focusedCheckbox && !rows.contains(document.activeElement)) rows.focus({preventScroll: true});
         }
       },
     }, ROW_HEIGHT, list, ROW_HEIGHT);

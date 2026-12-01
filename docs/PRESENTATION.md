@@ -205,12 +205,13 @@ authoritative focus index, clamped at zero, within the unchanged 256-row limit.
 This provides leading coverage when browser focus reveals preceding rows;
 in-window and pointer highlight reads retain the displayed window offset.
 Window rows carry highlight flags; scrolling, sorting and collapse preserve them,
-while search/filter changes clear them. After manual scrolling, the next Up or
-Down travels from the visible active row. The captured highlight revision still
-fences a range extension. Pointer highlighting does not request a
-keyboard focus ring; `:focus-visible` remains the keyboard-only ring. Checkboxes
-change membership without changing highlighting, and a checkbox inside
-a highlighted range applies to that range. Highlight-driven selection also
+while search/filter changes clear them. Manual scrolling leaves the highlight and
+active row in place; until the app publishes another window, the next Up or Down
+travels from the server highlight, and Shift+arrow extends from its anchor. The
+captured highlight revision still fences a range extension. Pointer highlighting
+does not request a keyboard focus ring; `:focus-visible` remains the
+keyboard-only ring. Checkboxes change membership without changing
+highlighting, and a checkbox inside a highlighted range applies to that range. Highlight-driven selection also
 carries Plan's execution-selection revision before one atomic workflow mutation.
 Inventory instead fences its file membership with the publication/view and
 highlight revisions; it creates no workflow operation. Inventory Home/End resolve
@@ -651,8 +652,10 @@ window, removing only `aria-activedescendant` until the row renders again. It
 never chooses a replacement. Refresh selected retains the node target. Focusing
 the tree while the active row is off-window does not reveal it, move the viewport
 or override Follow. Explicit arrow/Home/End navigation starts from the retained
-row; a click or manual scroll re-engages ordinary active-row navigation. Clear
-identity only when authoritative current-view evidence establishes disappearance,
+row; a click re-engages ordinary active-row navigation, and after a manual
+scroll Up/Down continue from the server highlight. Enter, ArrowRight/Left and
+the context-menu key reveal an off-window active row, paging it in, before
+acting on it. Clear identity only when authoritative current-view evidence establishes disappearance,
 including filter/search/collapse/deletion, not because a bounded window omits it.
 Collapsing an active row's parent therefore clears that row and its Refresh
 selected target; expanding the parent does not restore the former active identity.

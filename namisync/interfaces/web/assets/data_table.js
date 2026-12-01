@@ -174,14 +174,23 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   let passiveReveal = initializedActive;
   let manualNavigation = false;
   let keyboardGesture = "replace";
+  // A row key (Enter, ArrowRight/Left, the context-menu key) waiting for the
+  // keyboard read that pages its detached active row back in.
+  let pendingRowKey = null;
+  // A row key on its revealed row, waiting for the page's commit to return or,
+  // for the context-menu key, for the reveal's scroll.
+  let pendingRowAction = null;
   let disposed = false;
 
   const table = createTableController(viewport, rowHeight, topInset, {
     requestIndex, requestCancelled, resized, viewportChanged: reconcileVisibleActive,
+    // A manual scroll leaves the active row on its node, detached while it is
+    // outside the rendered window; the next Up or Down continues from the
+    // highlight, whose keyboard reveal brings it back into view.
     manualScroll: (first, last) => {
       if (callbacks.interactionAllowed?.() !== false) {
-        passiveReveal = false;
-        manualNavigation = true;
+        manualNavigation = activeNodeId !== null;
+        passiveReveal = manualNavigation;
       }
       callbacks.manualScroll?.(first, last);
     },
@@ -293,10 +302,24 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   }
 
   function commitWindow(generation, window, preferredNodeId = null, reveal = true, passive = false) {
-    return table.commitWindow(generation, window, (admittedRequest, restoreScroll) => {
-      if (passive) passiveReveal = true;
+    let rowAction = null;
+    const accepted = table.commitWindow(generation, window, (admittedRequest, restoreScroll) => {
       const total = window.total;
       const requestKind = admittedRequest?.kind ?? null;
+      // Only the keyboard read that pages in the active row for a row key
+      // carries that key; any other commit supersedes it.
+      const pendingAction = requestKind === "keyboard" ? pendingRowKey : null;
+      pendingRowKey = null;
+      // A window the app publishes re-establishes the active row's place, so
+      // it ends a manual scroll's detached travel from the server highlight.
+      // Pages publish same-view windows as passive or anchored on the active
+      // node; an unanchored, non-passive one would move the active row to a
+      // nearby rendered row instead of keeping it.
+      if (requestKind === "external" && manualNavigation) {
+        manualNavigation = false;
+        passiveReveal = false;
+      }
+      if (passive) passiveReveal = true;
       const requestedIndex = admittedRequest?.index ?? null;
       const entries = paintRows(window);
       restoreScroll();
@@ -311,6 +334,12 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
       let target = null;
       if (requestKind === "keyboard") {
         target = renderedByIndex.get(requestedIndex) ?? null;
+        // A row key acts only on its own row: another node at the paged-in
+        // index leaves the row detached and sends nothing.
+        if (pendingAction !== null && target?.row.node_id !== pendingAction.nodeId) {
+          target = null;
+          passiveReveal = true;
+        }
       } else if (preferredNodeId !== null) {
         target = entries.find(entry => entry.row.node_id === preferredNodeId) ?? null;
       } else if (passiveReveal) {
@@ -345,9 +374,23 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
         if (preferredNodeId !== null || requestKind === "keyboard") manualNavigation = false;
         if (requestKind === "keyboard" || preferredNodeId !== null) passiveReveal = false;
         setActive(target, reveal && requestKind !== "scroll", requestKind === "keyboard" || preferredNodeId !== null);
-        if (requestKind === "keyboard" && callbacks.highlight !== undefined) highlight(keyboardGesture, target.row.node_id);
+        if (pendingAction !== null) rowAction = pendingAction;
+        else if (requestKind === "keyboard" && callbacks.highlight !== undefined) highlight(keyboardGesture, target.row.node_id);
       }
     }, reveal);
+    if (rowAction !== null) {
+      // The key acts once the page's own commit has returned, never inside it.
+      const pending = pendingRowAction = rowAction;
+      queueMicrotask(() => {
+        if (disposed || pendingRowAction !== pending) return;
+        pendingRowAction = null;
+        const current = renderedByIndex.get(activeVisibleIndex);
+        if (current?.element === activeElement && current.row.node_id === pending.nodeId) {
+          actOnActiveRow(pending.event, true);
+        }
+      });
+    }
+    return accepted;
   }
 
   // travel marks a reveal that answers keyboard travel: the scroll it causes
@@ -395,6 +438,8 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   }
 
   function navigateTo(visibleIndex, gesture = "replace") {
+    pendingRowKey = null;
+    pendingRowAction = null;
     table.resetTravel();
     if (visibleIndex < 0 || visibleIndex >= table.total) {
       return;
@@ -455,6 +500,8 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   }
 
   function acceptRenderedIntent(entry, reveal = true, travel = false) {
+    pendingRowKey = null;
+    pendingRowAction = null;
     passiveReveal = false;
     manualNavigation = false;
     table.invalidateInternalRequest();
@@ -483,6 +530,9 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
   }
 
   function onKeyDown(event) {
+    // A newer key supersedes a row key still waiting for its row.
+    pendingRowKey = null;
+    pendingRowAction = null;
     // A button or data-row-control keeps its own Enter and Space. Every other
     // key, and every key on an input, reaches the table as from the root: a
     // checkbox's native Space is consumed only while interaction is blocked.
@@ -506,15 +556,15 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
       event.preventDefault();
       const retainedIndex = table.keyboardIndex ?? activeVisibleIndex;
       table.invalidateInternalRequest();
-      if ((passiveReveal || activeElement === null) && activeVisibleIndex !== null && gesture.startsWith("move_")) {
+      if ((passiveReveal || activeElement === null) && activeVisibleIndex !== null && gesture.startsWith("move_")
+          && !manualNavigation) {
         navigateTo(Math.max(0, Math.min(table.total - 1,
           retainedIndex + (gesture.startsWith("move_down") ? 1 : -1))),
         gesture.endsWith("_extend") ? "extend" : "replace");
         return;
       }
       if (gesture !== "clear") passiveReveal = false;
-      if (manualNavigation && gesture.startsWith("move_")) reconcileVisibleActive();
-      highlight(gesture, manualNavigation && gesture.startsWith("move_") ? activeNodeId : null);
+      highlight(gesture, null);
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey
@@ -535,12 +585,11 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
       }
       return;
     }
-    const active = renderedByIndex.get(activeVisibleIndex);
-    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
-      if (active !== undefined) {
-        table.invalidateInternalRequest();
-        context(active.row.node_id, event, active.element);
-      }
+    const contextKey = event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
+    if (contextKey || event.key === "Enter" || event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      if (!contextKey) event.preventDefault();
+      const reveal = revealActiveForRowKey(event);
+      if (reveal !== "wait") actOnActiveRow(event, reveal === "revealed");
       return;
     }
     switch (event.key) {
@@ -560,36 +609,71 @@ export function createTree(root, callbacks = {}, rowHeight = ROW_H, viewport = r
         event.preventDefault();
         navigateTo(table.total - 1);
         break;
-      case "ArrowRight":
+    }
+  }
+
+  // A row key acts on the active row, which a manual scroll can leave out of
+  // view or detached outside the rendered window. Like travel, the key first
+  // reveals a row wholly out of view ("revealed"); a detached row is paged in through a
+  // keyboard read ("wait") whose commit applies the key once.
+  function revealActiveForRowKey(event) {
+    const rendered = renderedByIndex.get(activeVisibleIndex);
+    if (activeNodeId === null) return "act";
+    if (activeElement !== null) {
+      // A partly clipped row is in view; the key acts on it where it is.
+      const [first, last] = table.bounds();
+      if (rendered?.element !== activeElement || last < first
+          || (activeVisibleIndex >= first && activeVisibleIndex <= last)) return "act";
+      acceptRenderedIntent(rendered, true, true);
+      return "revealed";
+    }
+    if (rendered !== undefined || activeVisibleIndex < 0 || activeVisibleIndex >= table.total) return "act";
+    event.preventDefault();
+    table.resetTravel();
+    keyboardGesture = "replace";
+    pendingRowKey = {event, nodeId: activeNodeId};
+    table.requestKeyboard(activeVisibleIndex);
+    return "wait";
+  }
+
+  function actOnActiveRow(event, revealed = false) {
+    const active = renderedByIndex.get(activeVisibleIndex);
+    if (active === undefined) return;
+    if (event.key === "ContextMenu" || event.key === "F10") {
+      table.invalidateInternalRequest();
+      if (revealed) {
+        // An open menu closes on any scroll; open it after the reveal's own
+        // scroll event, which the browser dispatches before the next frame.
         event.preventDefault();
-        if (active !== undefined && active.row.expanded === false) {
-          table.invalidateInternalRequest();
-          toggle(active.row.node_id, true);
-        } else if (
-          active !== undefined && active.row.expanded === true &&
-          active.row.first_child_visible_index !== null
-        ) {
-          navigateTo(active.row.first_child_visible_index);
-        }
-        break;
-      case "ArrowLeft":
-        event.preventDefault();
-        if (active !== undefined && active.row.expanded === true) {
-          table.invalidateInternalRequest();
-          toggle(active.row.node_id, false);
-        } else if (
-          active !== undefined && active.row.parent_visible_index !== null
-        ) {
-          navigateTo(active.row.parent_visible_index);
-        }
-        break;
-      case "Enter":
-        event.preventDefault();
-        if (active !== undefined) {
-          table.invalidateInternalRequest();
-          activate(active.row.node_id);
-        }
-        break;
+        const pending = pendingRowAction = {event, nodeId: active.row.node_id};
+        document.defaultView.requestAnimationFrame(() => {
+          if (disposed || pendingRowAction !== pending) return;
+          pendingRowAction = null;
+          const current = renderedByIndex.get(activeVisibleIndex);
+          if (current?.element === activeElement && current.row.node_id === pending.nodeId) {
+            context(current.row.node_id, pending.event, current.element);
+          }
+        });
+      } else {
+        context(active.row.node_id, event, active.element);
+      }
+    } else if (event.key === "ArrowRight") {
+      if (active.row.expanded === false) {
+        table.invalidateInternalRequest();
+        toggle(active.row.node_id, true);
+      } else if (active.row.expanded === true && active.row.first_child_visible_index !== null) {
+        navigateTo(active.row.first_child_visible_index);
+      }
+    } else if (event.key === "ArrowLeft") {
+      if (active.row.expanded === true) {
+        table.invalidateInternalRequest();
+        toggle(active.row.node_id, false);
+      } else if (active.row.parent_visible_index !== null) {
+        navigateTo(active.row.parent_visible_index);
+      }
+    } else if (event.key === "Enter") {
+      table.invalidateInternalRequest();
+      activate(active.row.node_id);
     }
   }
 

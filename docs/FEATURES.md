@@ -338,9 +338,13 @@ active. Desktop History remains unrealized.
   pointer-owned disclosure toggles that never activate a row, and stale-generation refusal. Passive
   scroll paging coalesces each burst to its final viewport, requests a missing
   leading or trailing global index through the tree-owned generation, preserves
-  scroll position across the replacement, and keeps presentation focus on a
-  fully visible row when one is available, otherwise clearing it until the
-  covering commit; neither path invokes domain activation. External projection changes
+  scroll position across the replacement, and leaves the active row on its node
+  after a manual scroll, detached while it is outside the rendered window.
+  A manual scroll with no active row, or a scroll that is not the user's while
+  no manual scroll or passive publication holds the active row, keeps
+  presentation focus on a fully visible row
+  when one is available, otherwise clearing it until the covering commit;
+  neither path invokes domain activation. External projection changes
   remain authoritative over scroll state from an older window. A valid narrow
   page cannot self-retry for an unchanged viewport; a later viewport change is
   the only owner of another passive request. The production

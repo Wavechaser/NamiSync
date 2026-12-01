@@ -3435,11 +3435,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
     && review.actionRevision === action;
   const current = () => owned() && review.highlightGeneration === generation;
   const captured = review.summary;
-  // Manual viewport travel moves the table's active row independently of the
-  // server highlight. The next arrow supplies that row as its origin.
-  const origin = moving && nodeId !== null
-    ? review.window.rows.find((row) => row.node_id === nodeId)?.visible_index : null;
-  const focus = origin ?? captured.highlight_focus_visible_index;
+  const focus = captured.highlight_focus_visible_index;
   const down = gesture.startsWith("move_down");
   // A replacement or extension to a shown row is an absolute endpoint, as Home
   // and End are: arrows pressed while it is pending continue from it, instead
@@ -3468,7 +3464,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
         const latest = () => current() && (!navigating || intent.version === version);
         let command = gesture;
         let endpoint = nodeId;
-        if (navigating && (!first || absolute || origin !== null && origin !== undefined)) {
+        if (navigating && (!first || absolute)) {
           let row = review.window.rows.find((value) => value.visible_index === target);
           if (row === undefined) {
             const lookup = await readWindow(review, latest,
