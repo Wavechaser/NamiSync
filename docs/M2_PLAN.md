@@ -355,10 +355,15 @@ Checkpoints:
     phase; input on one page no longer cancels the hidden peer's follow
     read or travel; an app-published window cancels the panel's own pending
     read, which it then requests again.
-  - **Moved out:** high-contrast row states and the stripe swap at odd
-    window offsets wait for the user's GUI review; the remaining focus
-    residuals and the Space-toggle gap are [Unowned](#unowned); treegrid
-    roles stay [Unowned](#unowned).
+  - **Moved out:** the remaining focus residuals and the Space-toggle gap
+    are [Unowned](#unowned); treegrid roles stay [Unowned](#unowned).
+  - **GUI review** (closed 2026-12-02). The user's normal-theme review of
+    M2-A6 was corrected in `36072953`, `69ad3799`, `7cd508d2`, `f039a6a7`,
+    `b7f288ad` and `9bb5028c` (CHANGELOG "GUI review corrections"); window
+    loading and Down-hold measurements are in
+    [EV-0050](../evidence/EV-0050/README.md). The user closed M2-A6 with
+    high contrast unreviewed and the remaining findings deferred to
+    [Unowned](#unowned) "A6 GUI review residuals".
 - **M2-A11 Post-A6 bugfix and lifecycle consolidation** (delivered
   2026-11-30). Opened at `cf3f4011` after the integrated A6/A10 review.
   - **Journey failures** — `9fa08a4a`, `cadb1095`. The execution-review
@@ -741,29 +746,17 @@ Deferred work that fits no row yet, under
     highlight remains farther down. Deferred at A11's opening. The user
     decision covers travel within a live table; restoring a disposed view
     remains a separate interaction decision.
-- **Waiting for the user's GUI review** (found at M2-A6b's checkpoint
-  review, 2026-11-29). The user's 2026-12-01 review covered the normal theme
-  only; high contrast is still unreviewed:
+- **A6 GUI review residuals** (user decision, 2026-12-02, at M2-A6's
+  close). The user's review covered the normal theme only; window loading
+  under fast scroll was accepted unchanged from v0.1.0
+  ([EV-0050](../evidence/EV-0050/README.md)), and Inventory throughput and
+  ETA moved to M2-B3:
   - In high contrast, highlighted, active and hovered review rows look alike
     and their text renders as boxes on Highlight (both pages; seen under
     emulated forced colors, unconfirmed under a real Windows theme). Owners
-    are the tokens and the review CSS.
+    are the tokens and the review CSS. High contrast is unreviewed.
   - Review row stripes swap when the window offset is odd, because they
     follow DOM order. Older than M2-A6b.
-- **A6 GUI review findings** (user's GUI review, 2026-12-01). Fixed under GUI
-  review corrections in CHANGELOG: the header Tab scroll, Plan control focus
-  return, the Inventory search draft (confirmed by the user), keyboard travel
-  turning autoscroll off by the existing out-of-view rule, and the autoscroll
-  toggle (user decisions, 2026-12-01). The user confirmed updates keep Details
-  focus. Inventory throughput and ETA moved to M2-B3. Window loading under
-  fast scroll measured unchanged from v0.1.0 (blank interval about 45–50 ms
-  per window crossing, 105–125 ms for a burst; Plan's DOM adoption about
-  3–5 ms slower per window); the user found it acceptable. The Down-hold
-  stutter and Inventory's lost held presses are fixed (user decision
-  2026-12-02: paint each accepted step, repaint highlight in place): Plan at
-  33 ms repeat paints one row per press about every 34 ms (was 99 ms, hops
-  of 1–5 rows) and Inventory at 50 ms loses none (was 4–29 of 60). Both
-  measurements are in [EV-0050](../evidence/EV-0050/README.md). Open:
   - Each applied Inventory search returns the list to the top and clears
     Details (`changeInventoryView`, `app.js`); Plan keeps its anchor.
   - Each painted step now reads Details, 60 reads per 60-press hold (was

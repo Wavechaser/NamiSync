@@ -42,12 +42,15 @@ v0.1.0, which the user accepted; Plan at 33 ms repeat now paints one row per
 press about every 34 ms (was 99 ms), and Inventory at 50 ms loses no presses
 (was 4–29 of 60).
 
-Open under [Unowned](M2_PLAN.md#unowned) "A6 GUI review findings": Inventory
-search resetting scroll and Details, one Details read per painted step,
-Inventory's `replace` arrow after a click, and mixed-Shift arrows after a
-pending click. High contrast is still unreviewed.
+The user closed M2-A6 on 2026-12-02. Deferred under
+[Unowned](M2_PLAN.md#unowned) "A6 GUI review residuals": high contrast
+(unreviewed), the stripe swap at odd offsets, Inventory search resetting
+scroll and Details, one Details read per painted step, Inventory's `replace`
+arrow after a click, and mixed-Shift arrows after a pending click.
 
-A7 remains accepted and not started. Do not start it without the user.
+Next, by the user's direction: review the delivered M2-A11 and fix what it
+needs, then begin M2-A7 unless the review finds something big. The user is
+working on M2-A9 in parallel; its commits may land on `milestone2`.
 
 ## In flight
 
