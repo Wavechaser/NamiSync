@@ -2235,7 +2235,9 @@ assert.ok(calls.filter(([name, taskId]) => name === "plan-open" && taskId === ra
 // Search and an Integrity start share one authoritative view revision. Typing
 // stays possible while admission is pending; only the latest query follows
 // the settled start and the newly confirmed view, never its stale revision.
-for (const outcome of ["accepted", "refused", "uncertain", "search-first"]) {
+// "accepted-unlisted" fails the post-start task listing, so the settled start
+// itself must send the queued search.
+for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", "search-first"]) {
   const searchTaskId = `task-search-${outcome}`;
   let current = {...fixture.views.default.summary, task_id:searchTaskId,
     request_id:"1".repeat(32), view_revision:40, search_query:"",
@@ -2290,10 +2292,14 @@ for (const outcome of ["accepted", "refused", "uncertain", "search-first"]) {
     continue;
   }
   current = {...current, view_revision:41};
-  if (outcome === "accepted") {
+  const accepted = outcome.startsWith("accepted");
+  if (accepted) {
     current.request_id = "3".repeat(32);
     taskSnapshot = {...taskSnapshot, session_id:"4".repeat(32), session_state:"active",
       session_released:false, session_kind:"verify", request_id:current.request_id};
+    if (outcome === "accepted-unlisted") {
+      globalThis.inventoryHarness.listTasks = () => Promise.reject(new Error("task list unavailable"));
+    }
     startReceipt.resolve({task_id:searchTaskId, session_id:taskSnapshot.session_id,
       request_id:current.request_id});
   } else startReceipt.reject(new Error("start refused"));
@@ -2302,7 +2308,7 @@ for (const outcome of ["accepted", "refused", "uncertain", "search-first"]) {
   assert.equal(owner.inventoryReview.summary.search_query, "latest");
   assert.equal(owner.inventoryReview.summary.request_id, current.request_id);
   assert.equal(startWrites.length, 1);
-  if (outcome === "accepted") assert.equal(owner.sessionKind, "verify", "Verify actually starts alongside search");
+  if (accepted) assert.equal(owner.sessionKind, "verify", "Verify actually starts alongside search");
   else assert.equal(owner.sessionKind, "inventory", "a refused start preserves the original session");
 }
 

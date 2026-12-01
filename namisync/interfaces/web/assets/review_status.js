@@ -57,13 +57,14 @@ export function controlRequest(actionName) {
 }
 
 // Control notices come from the retained attempt, never a copied lifecycle string.
+// An accepted request shows until the live lifecycle moves past it (superseded).
 export function controlNotice(attempt, check = true) {
   if (attempt == null) return null;
   if (attempt.recovery?.message) {
     return attempt.recovery.canCheck === true && !check
       ? "The original request outcome is still unavailable." : attempt.recovery.message;
   }
-  if (attempt.pending || attempt.accepted) return controlRequest(attempt.actionName);
+  if (attempt.pending || (attempt.accepted && !attempt.superseded)) return controlRequest(attempt.actionName);
   return attempt.refusal ?? null;
 }
 

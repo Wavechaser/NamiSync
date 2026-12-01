@@ -168,6 +168,9 @@ assert.equal(lifecycleGuidance("paused", "Baseline", { controls: true, control: 
 // Requests, refusals and recovery are projections of the current attempt.
 assert.equal(controlNotice({ actionName: "cancel", accepted: true }), "Cancel requested…");
 assert.equal(controlNotice({ actionName: "pause", pending: true }), "Pause requested…");
+assert.equal(controlNotice({ actionName: "cancel", accepted: true, superseded: true }), null,
+  "an accepted request behind the live lifecycle names no request");
+assert.equal(controlNotice({ actionName: "pause", pending: true, superseded: true }), "Pause requested…");
 assert.equal(controlNotice({ refusal: "Pause refused." }), "Pause refused.");
 const recovery = { canCheck: true, message: "Use Check outcome." };
 assert.equal(controlNotice({ actionName: "pause", pending: true, recovery }), recovery.message);

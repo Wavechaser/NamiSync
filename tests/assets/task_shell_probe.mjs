@@ -3035,6 +3035,66 @@ closes.at(-1).resolve({ task_id: lostReplyTask.taskId,
   session_id: lostReplyTask.sessionId, disposition: "closed" });
 await until(() => taskButton(lostReplyTask.label) === undefined);
 
+// A control's request notice lasts until the observed lifecycle moves past it,
+// whichever of the accepted reply and that lifecycle arrives first.
+const { controlNotice } = await import(realModules.url("review_status.js"));
+const acceptedControl = (task, before, after) => ({ code: "accepted", session_id: task.sessionId,
+  before, after, detail: "Control accepted.", accepted: true });
+const moveLifecycle = (task, state) => drains.get(task.taskId).acceptUpdate(stateUpdate(state),
+  pageSnapshot(task.taskId, task.sessionId, { lifecycle_state: state }));
+async function closeControlOrderTask(task) {
+  const closeBase = closes.length;
+  walk(app).find((element) => element.ariaLabel === `Close ${task.label}`).click();
+  await until(() => closes.length === closeBase + 1);
+  closes.at(-1).resolve({ task_id: task.taskId, session_id: task.sessionId, disposition: "closed" });
+  await until(() => taskButton(task.label) === undefined);
+}
+const orderTask = await openActiveUnknownOutcomeTask("6");
+const orderReview = orderTask.review;
+globalThis.planReviewHarness.callbacks.onControl(orderReview, "pause");
+moveLifecycle(orderTask, "pausing");
+assert.equal(controlNotice(orderTask.executionControlAttempt), "Pause requested…",
+  "a pending request keeps its notice after the lifecycle moves");
+executionControls.at(-1).resolve(acceptedControl(orderTask, "running", "pausing"));
+await until(() => orderReview.pending === null);
+assert.equal(controlNotice(orderTask.executionControlAttempt), null,
+  "an accepted reply after its lifecycle moved leaves lifecycle guidance alone");
+globalThis.planReviewHarness.callbacks.onControl(orderReview, "resume");
+executionControls.at(-1).resolve(acceptedControl(orderTask, "pausing", "running"));
+await until(() => orderReview.pending === null);
+assert.equal(controlNotice(orderTask.executionControlAttempt), "Resume requested…",
+  "an accepted request shows until its lifecycle moves");
+moveLifecycle(orderTask, "running");
+assert.equal(controlNotice(orderTask.executionControlAttempt), null,
+  "the lifecycle after an accepted reply retires its notice");
+await closeControlOrderTask(orderTask);
+for (const order of ["reply-first", "lifecycle-first"]) {
+  const task = await openActiveUnknownOutcomeTask("6");
+  const review = task.review;
+  globalThis.planReviewHarness.callbacks.onControl(review, "pause");
+  executionControls.at(-1).notify({ state: "fixed-unknown", canCheck: false, message: "order-fixed-sentinel" });
+  executionControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
+  await until(() => review.recovery?.state === "fixed-unknown");
+  assert.equal(task.canCancelAfterFixedReviewOutcome, true, order);
+  globalThis.planReviewHarness.callbacks.onControl(review, "cancel");
+  assert.equal(task.executionControlAttempt.independent, true, order);
+  // The lost Pause taking effect moves the lifecycle while Cancel stays
+  // available (can_stop), so only the accepted attempt fences another Cancel.
+  if (order === "lifecycle-first") moveLifecycle(task, "pausing");
+  executionControls.at(-1).resolve(acceptedControl(task, "running", "canceling"));
+  await until(() => task.executionControlAttempt.pending === false);
+  if (order === "reply-first") {
+    assert.equal(controlNotice(task.executionControlAttempt), "Cancel requested…", order);
+    moveLifecycle(task, "pausing");
+  }
+  assert.equal(task.executionControlAttempt.superseded, true, order);
+  assert.equal(task.snapshot.can_stop, true, `${order}: the lifecycle alone would allow Cancel`);
+  assert.equal(task.canCancelAfterFixedReviewOutcome, false, `${order}: accepted Cancel still fences another`);
+  assert.equal(controlNotice(task.executionControlAttempt), null,
+    `${order}: independent Cancel's notice leaves once its lifecycle moved`);
+  await closeControlOrderTask(task);
+}
+
 const closeRaceTaskId = `task-${"2".repeat(32)}`;
 const closeRaceSessionId = "2".repeat(32);
 const closeRaceTask = globalThis.taskHarness.adoptTask({

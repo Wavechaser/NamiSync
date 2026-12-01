@@ -931,15 +931,22 @@ assert.equal(action("inventory-refresh").hidden, false);
 assert.equal(action("inventory-refresh").ariaLabel, "Refresh inventory",
   "app.js's refused-scan guidance names this control");
 assert.equal(action("inventory-acknowledge").disabled, true, "prior publication cannot mutate visibility");
+// app.js pairs the refused-scan error, which names Refresh inventory, with no Reload view.
+const refusedScanError = "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory.";
+task.inventoryError = refusedScanError;
 task.inventoryReloadAvailable = false;
 task.inventoryReview.reload = {source:"view", message:null};
 pane.render(task);
 assert.equal(reloadControl.hidden, true, "a refused scan load outcome takes precedence over old view recovery");
+assert.ok(statusLine.textContent.includes(refusedScanError),
+  "the page prints the refused scan's direction while Refresh inventory is usable");
+assert.deepEqual([action("inventory-refresh").hidden, action("inventory-refresh").disabled], [false, false]);
 task.inventoryReview.reload = null;
 task.inventoryAction = { pending: true, recovery: { canCheck: true, checking: false }, message: "Original pending" };
 pane.render(task);
 assert.match(statusLine.textContent, /Original pending/);
 assert.match(statusLine.textContent, /Inventory view unavailable/);
+assert.doesNotMatch(statusLine.textContent, /Refresh inventory/, "no direction names a disabled Refresh");
 action("inventory-check-outcome").click();
 assert.equal(checks.at(-1), task);
 assert.equal(action("inventory-refresh").disabled, true);

@@ -752,7 +752,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const action = value.inventoryAction;
     const checkEnabled = recovery?.canCheck === true && recovery.checking !== true
       && (startAttempt === null || startAttempt.running === true);
-    const guidance = (value.inventoryError ? reloadAvailable && !value.inventoryLoading && !value.closePending
+    // A load error directs to Reload view when it offers one, otherwise to Refresh
+    // inventory; it prints only while that control is usable.
+    const errorControlUsable = reloadAvailable ? !value.inventoryLoading && !value.closePending : !actionBlocked;
+    const guidance = (value.inventoryError ? errorControlUsable
       ? value.inventoryError : "Inventory view unavailable." : null) ?? recoveryNotice(startAttempt?.recovery, checkEnabled)
       ?? review?.message ?? (value.inventoryLoading ? "Loading inventory view…" : "");
     const actionNotice = action?.kind === "integrity-control"

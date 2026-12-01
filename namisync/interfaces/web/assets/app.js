@@ -1219,6 +1219,9 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
             && !fixedOutcome(task.executionControlAttempt.recovery)
             && !(task.executionControlAttempt.independent
               && task.executionControlAttempt.accepted)) task.executionControlAttempt = null;
+        // A retained attempt's request now lies behind the live lifecycle, so
+        // its later acceptance names no request.
+        else task.executionControlAttempt.superseded = true;
       }
       // The live lifecycle supersedes an Integrity control's reply or lost
       // outcome, which leaves with its messages.
@@ -3879,6 +3882,7 @@ async function controlReviewedExecution(review, actionName) {
     recovery: null,
     independent: independentCancel,
     accepted: false,
+    superseded: false,
     controlRevision,
     controlState,
   };

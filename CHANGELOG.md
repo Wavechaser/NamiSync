@@ -88,7 +88,7 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   probes list their scenarios and a test matches them to the pytest
   parameters.
 
-#### Post-A6 review corrections (2026-11-30)
+#### Post-A6 review corrections (2026-11-30 – 2026-12-02)
 
 - Plan and Inventory preserve the keyboard target at fractional display
   scales and move from the visible active row after wheel scrolling. Using a
@@ -105,6 +105,12 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   keeps Reload guidance independent of control replies and names actions
   according to their availability. A ledger opened after a directory-only
   execution identifies itself as the current ledger.
+- Review corrections: Plan's "… requested…" text leaves once the lifecycle
+  moves. When that lifecycle arrived before the accepted reply, Pause or Resume
+  text stayed until the next lifecycle change and Cancel text for the rest of
+  the run; an independent Cancel's stayed in either order. Inventory's page
+  again prints a refused scan's direction to Refresh inventory while that
+  control is usable, not only "Inventory view unavailable.".
 
 #### Shared review chrome (2026-11-29)
 
