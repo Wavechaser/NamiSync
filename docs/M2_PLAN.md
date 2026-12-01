@@ -582,6 +582,9 @@ Checkpoints:
       `audit`, and no session reports audit degradation before it ends (the
       event hub's `audit_degraded` is unread). One fix family: first the
       status lines sync's review already has, then a live audit signal.
+      The same status lines include throughput and ETA, which Inventory's
+      status card and task-rail tab lack; older than M2 (user's GUI review,
+      2026-12-01, placed in Segment B; the user wants it soon).
     - The inventory review has two sources for a row, the run's live items
       and the ledger. A canceled or failed verify whose mismatch could not be
       recorded shows it only in Details, and rows keep a run's labels after a
@@ -747,22 +750,30 @@ Deferred work that fits no row yet, under
     are the tokens and the review CSS.
   - Review row stripes swap when the window offset is odd, because they
     follow DOM order. Older than M2-A6b.
-- **A6 GUI review findings** (user's GUI review, 2026-12-01). The header Tab
-  scroll, Plan control focus return and Inventory search draft were fixed
-  under GUI review corrections in CHANGELOG. Open:
-  - Inventory's status card and task-rail tab show no throughput or ETA.
-    Older than M2; the user wants it fixed soon, row not yet chosen.
-  - Arrow travel during Follow moves the view without turning Follow off;
-    only manual scrolling that takes the target out of view does, as since
-    M1. Whether keyboard travel away should count is a pending decision.
-  - Holding Down stutters while the highlight is mid-list and smooths once
-    the list scrolls. Inferred older than M2-A6b, since each step round-trips
-    through the server; not measured.
+- **A6 GUI review findings** (user's GUI review, 2026-12-01). Fixed under GUI
+  review corrections in CHANGELOG: the header Tab scroll, Plan control focus
+  return, the Inventory search draft (confirmed by the user), keyboard travel
+  turning autoscroll off by the existing out-of-view rule, and the autoscroll
+  toggle (user decisions, 2026-12-01). The user confirmed updates keep Details
+  focus. Inventory throughput and ETA moved to M2-B3. Window loading under
+  fast scroll measured unchanged from v0.1.0 (blank interval about 45–50 ms
+  per window crossing, 105–125 ms for a burst; Plan's DOM adoption about
+  3–5 ms slower per window); the user found it acceptable. Open:
+  - Holding Down stutters mid-list (measured, older than M2; v0.1.0 is
+    worse). Each step in `queueRowHighlight` (`app.js`) mutates the
+    highlight, reads a 256-row window even inside the current one, and
+    rebuilds all 256 rows, about 65 ms against a 33 ms key repeat; a newer
+    press discards a finished read, so the highlight hops 1–5 rows at
+    irregular intervals. Candidate fixes, smallest first: render each
+    finished read; repaint highlight flags in place when the window is
+    unchanged; move the active row locally. Awaiting the user's decision on
+    size.
+  - Holding Down in Inventory loses presses (measured at 50 ms repeat: 14–28
+    of 60; v0.1.0 1–3). Presses alternate between a local `replace` and a
+    server `move_down` that captures a stale highlight revision and is
+    refused as a conflict. Same mechanism family as the stutter.
   - Each applied Inventory search returns the list to the top and clears
     Details (`changeInventoryView`, `app.js`); Plan keeps its anchor.
-  - Fast scrolling through large plans shows blank rows until the next
-    256-row window arrives. The user found it acceptable; not compared with
-    M1.
 - **Review chrome residual** (M2-A6a, user decision 2026-11-29). Plan
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
