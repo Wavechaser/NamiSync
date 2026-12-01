@@ -2433,6 +2433,63 @@ for (const retainedIndex of [null, 0]) {
   assert.ok(viewport.scrollTop > 16 * ROW_HEIGHT, "keyboard reveal follows scroll restoration");
   panel.dispose();
 }
+{
+  // A keyboard step in the same view repaints highlight in place: row elements
+  // stay while highlight and the active row move; a row whose data changed is rebuilt.
+  const stepRows = Array.from({length:40}, (_, index) => ({...row, node_id:`step-${index}`, visible_index:index,
+    parent_visible_index:null, first_child_visible_index:null, expanded:null, highlighted:index === 0}));
+  const stepReview = {...review, message:null, summary:{...summary, highlight_revision:1, highlighted_count:1,
+    highlight_focus_node_id:stepRows[0].node_id, highlight_focus_visible_index:0},
+  window:{...review.window, offset:0, total:40, highlight_revision:1, rows:stepRows}};
+  const stepTask = {...task, review:stepReview};
+  const stepPanel = createPlanReviewPanel(callbacks);
+  stepPanel.render(stepTask);
+  const stepBody = findByClass(stepPanel.element, "nami-plan-review__rows");
+  const stepViewport = findByClass(stepPanel.element, "nami-plan-review__list");
+  stepViewport.clientHeight = 9 * ROW_HEIGHT;
+  const shown = (index) => findByDataset(stepPanel.element, "nodeId", stepRows[index].node_id);
+  const before = stepRows.map((_, index) => shown(index));
+  const step = (focus, changed = null) => {
+    const highlightRevision = stepReview.summary.highlight_revision + 1;
+    stepReview.summary = {...stepReview.summary, highlight_revision:highlightRevision,
+      highlight_focus_node_id:stepRows[focus].node_id, highlight_focus_visible_index:focus};
+    stepReview.window = {...stepReview.window, highlight_revision:highlightRevision,
+      rows:stepRows.map((value, index) => ({...value, highlighted:index === focus,
+        ...(index === changed ? {selection:"all"} : {})}))};
+    stepReview.keyboardRevealWindow = stepReview.window;
+    stepPanel.render(stepTask);
+  };
+  step(1);
+  stepRows.forEach((_, index) => assertSameNode(shown(index), before[index],
+    "a keyboard step in the same view keeps every unchanged row element"));
+  assert.equal(before[0].dataset.highlighted, "false");
+  assert.equal(before[0].ariaSelected, "false");
+  assert.equal(before[1].dataset.highlighted, "true");
+  assert.equal(before[1].ariaSelected, "true");
+  assert.equal(before[0].dataset.active, undefined);
+  assert.equal(before[1].dataset.active, "true");
+  assert.equal(stepBody.getAttribute("aria-activedescendant"), before[1].id);
+  step(20, 5);
+  assert.ok(shown(5) !== before[5], "a row whose data changed is rebuilt");
+  assertSameNode(shown(20), before[20]);
+  assert.equal(before[20].dataset.highlighted, "true");
+  assert.equal(before[20].dataset.active, "true");
+  assert.ok(stepViewport.scrollTop > 0, "the in-place keyboard step still reveals its offscreen row");
+  // A keyboard step that also changes the rows' paint state rebuilds them.
+  let stepFocus = 20;
+  for (const [label, change] of [
+    ["the verification view", () => { stepTask.workPane = "verify"; }],
+    ["committed selection", () => { stepReview.summary = {...stepReview.summary, selection_state:"committed"}; }],
+  ]) {
+    const kept = shown(30);
+    change();
+    stepFocus += 1;
+    step(stepFocus);
+    assert.ok(shown(30) !== kept, `a keyboard step across ${label} rebuilds unchanged rows`);
+    assert.equal(shown(stepFocus).dataset.highlighted, "true");
+  }
+  stepPanel.dispose();
+}
 livePanel.render(liveTask);
 const liveElement = findByDataset(livePanel.element, "nodeId", liveRow.node_id);
 let liveIntent = findByClass(liveElement, "nami-plan-row__intent");

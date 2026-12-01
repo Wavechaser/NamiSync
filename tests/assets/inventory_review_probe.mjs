@@ -2535,6 +2535,78 @@ assert.equal(alignedReview.activeNodeId, null, "exact disappearance clears ident
 assert.equal(alignedReview.activeRefreshTarget, null);
 assert.equal(alignedTree.getAttribute("aria-activedescendant"), null);
 alignedPane.dispose();
+{
+  // A keyboard step in the same view repaints highlight in place: row
+  // elements stay and the checkbox's highlighted-selection route moves.
+  const stepSelections = [], stepHighlighted = [];
+  const source = fixture.views.maximum;
+  const first = source.window.rows.findIndex((row, index) => row.selectable
+    && source.window.rows[index + 1]?.selectable && source.window.rows[index + 2] !== undefined);
+  assert.ok(first >= 0);
+  const highlightAt = (index, revision) => ({...source.window, highlight_revision:revision,
+    rows:source.window.rows.map((row, at) => ({...row, highlighted:at === index}))});
+  const stepReview = {...source, pending:null, message:null, detail:null, queuedSearchQuery:null, scrollTop:0,
+    summary:{...source.summary, highlight_revision:1, highlighted_count:1,
+      highlight_focus_node_id:source.window.rows[first].node_id,
+      highlight_focus_visible_index:source.window.rows[first].visible_index},
+    window:highlightAt(first, 1)};
+  const stepTask = {...task, taskKind:"inventory", requestId:stepReview.summary.request_id,
+    sessionState:"completed", sessionReleased:true, inventoryReview:stepReview,
+    closePending:false, inventoryLoading:false, inventoryAction:null};
+  const stepPane = createInventoryReviewPanel({onHighlight() {}, onDetail() {}, onWindow:async () => null,
+    onSelect:(...args) => stepSelections.push(args), onHighlightedSelect:(...args) => stepHighlighted.push(args)});
+  stepPane.render(stepTask);
+  const stepTree = stepPane.element.querySelector(".nami-inventory-review__rows");
+  const stepRows = () => stepTree.children.filter(value => value.dataset.nodeId !== undefined);
+  const stepRow = (index) => stepRows().find(value => value.dataset.nodeId === source.window.rows[index].node_id);
+  const step = (index, revision, change = (row) => row) => {
+    stepReview.summary = {...stepReview.summary, highlight_revision:revision,
+      highlight_focus_node_id:source.window.rows[index].node_id,
+      highlight_focus_visible_index:source.window.rows[index].visible_index};
+    const window = highlightAt(index, revision);
+    stepReview.window = {...window, rows:window.rows.map(change)};
+    stepReview.keyboardRevealWindow = stepReview.window;
+    stepPane.render(stepTask);
+  };
+  const before = stepRows();
+  assert.ok(before.length > first + 2);
+  step(first + 1, 2);
+  const after = stepRows();
+  assert.equal(after.length, before.length);
+  after.forEach((value, index) => assertSameNode(value, before[index],
+    "an Inventory keyboard step keeps every unchanged row element"));
+  const [left, right] = [stepRow(first), stepRow(first + 1)];
+  assert.deepEqual([left.dataset.highlighted, left.ariaSelected, right.dataset.highlighted, right.ariaSelected],
+    ["false", "false", "true", "true"], "highlight state moves on reused rows");
+  assert.equal(right.dataset.active, "true");
+  assert.notEqual(left.dataset.active, "true");
+  assert.equal(stepTree.getAttribute("aria-activedescendant"), right.id);
+  const rightBox = right.querySelector(".nami-checkbox");
+  assert.deepEqual([left.querySelector(".nami-checkbox").tabIndex, rightBox.tabIndex], [-1, 0],
+    "the Tab stop moves with the active row on reused rows");
+  rightBox.checked = true;
+  rightBox.dispatch("change");
+  assert.deepEqual([stepHighlighted.length, stepSelections.length], [1, 0],
+    "a reused newly highlighted row selects the highlighted files");
+  assert.ok(stepHighlighted[0][0] === stepReview && stepHighlighted[0][1] === true);
+  const leftBox = left.querySelector(".nami-checkbox");
+  leftBox.checked = true;
+  leftBox.dispatch("change");
+  assert.deepEqual([stepHighlighted.length, stepSelections.length], [1, 1],
+    "a reused formerly highlighted row selects only itself");
+  assert.ok(stepSelections[0][0] === stepReview);
+  assert.deepEqual(stepSelections[0].slice(1), [source.window.rows[first].node_id, true]);
+  stepReview.summary = {...stepReview.summary, highlighted_count:2};
+  const changed = source.window.rows[first + 2].node_id;
+  const changedBefore = stepRow(first + 2);
+  step(first, 3, (row) => row.node_id === changed ? {...row, selection:"all"} : row);
+  assert.notEqual(stepRow(first + 2), changedBefore, "a row whose data changed is rebuilt");
+  assertSameNode(stepRow(first), left, "the newly highlighted row is reused");
+  assert.equal(left.dataset.highlighted, "true");
+  assert.equal(leftBox.ariaLabel, "Select highlighted files only", "a reused row repaints its checkbox label");
+  assert.notEqual(rightBox.ariaLabel, "Select highlighted files only");
+  stepPane.dispose();
+}
 const recallRequests = [];
 const recallPane = createInventoryReviewPanel({
   onViewChange: (_owner, patch) => recallRequests.push(patch), onDetail() {},

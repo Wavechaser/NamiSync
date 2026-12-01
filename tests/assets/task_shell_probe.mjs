@@ -3323,13 +3323,18 @@ for (const extending of [false, true]) {
   await turns();
   assert.equal(planHighlights.length, base + 1, "held repeats do not queue mutations");
   assert.equal(planWindows.length, reads, "a held mutation does not request stale rows");
-  planHighlights[base].resolve(navigationSummary(101));
+  const accepted = navigationSummary(101);
+  planHighlights[base].resolve(accepted);
+  // The accepted first step reads and paints before the coalesced target.
+  await until(() => planWindows.length === reads + 1);
+  planWindows.at(-1).resolve(placementWindow(accepted, 96));
   await until(() => planHighlights.length === base + 2);
+  assert.equal(placementReview.summary, accepted);
   assert.deepEqual(calls.at(-1).slice(4), [extending ? "extend" : "replace", placementNode(116)],
     "relative repeats and reversal resolve to one latest absolute endpoint");
   const latest = navigationSummary(116);
   planHighlights[base + 1].resolve(latest);
-  await until(() => planWindows.length === reads + 1);
+  await until(() => planWindows.length === reads + 2);
   planWindows.at(-1).resolve(placementWindow(latest, 96));
   await placementReview.highlightQueue;
   assert.equal(placementReview.summary.highlight_focus_visible_index, 116);
@@ -3474,6 +3479,120 @@ planWindows[readBase].resolve(placementWindow(latestNavigation, 96));
 await placementReview.highlightQueue;
 await until(() => placementReview.viewportRead == null);
 assert.equal(planWindows.length, readBase + 1, "an old queued read never adopts a newer action's authority");
+
+// A held arrow paints each finished read, then continues to the newer target.
+resetNavigation();
+heldBase = planHighlights.length;
+readBase = planWindows.length;
+navigationCallbacks.onHighlight(placementReview, "move_down", null);
+await until(() => planHighlights.length === heldBase + 1);
+const steppedNavigation = navigationSummary(101);
+planHighlights[heldBase].resolve(steppedNavigation);
+await until(() => planWindows.length === readBase + 1);
+navigationCallbacks.onHighlight(placementReview, "move_down", null);
+navigationCallbacks.onHighlight(placementReview, "move_down", null);
+const steppedWindow = placementWindow(steppedNavigation, 96);
+planWindows[readBase].resolve(steppedWindow);
+await until(() => planHighlights.length === heldBase + 2);
+assert.equal(placementReview.summary, steppedNavigation, "a finished read paints while newer presses wait");
+assert.equal(placementReview.window, steppedWindow);
+assert.equal(placementReview.keyboardRevealWindow, steppedWindow, "each painted step is a keyboard reveal");
+assert.deepEqual(calls.at(-1).slice(3), [steppedNavigation.highlight_revision, "replace", placementNode(103)],
+  "the newer target follows from the painted step");
+latestNavigation = navigationSummary(103);
+planHighlights[heldBase + 1].resolve(latestNavigation);
+await until(() => planWindows.length === readBase + 2);
+planWindows.at(-1).resolve(placementWindow(latestNavigation, 96));
+await placementReview.highlightQueue;
+assert.equal(placementReview.summary, latestNavigation);
+assert.equal(planHighlights.length, heldBase + 2);
+
+// An arrow during a pending replacement continues from its endpoint instead of
+// retiring it and moving from the stale highlight revision.
+for (const [pointer, arrow] of [["replace", "move_down"], ["extend", "move_down_extend"]]) {
+  resetNavigation();
+  heldBase = planHighlights.length;
+  readBase = planWindows.length;
+  navigationCallbacks.onHighlight(placementReview, pointer, placementNode(101));
+  await until(() => planHighlights.length === heldBase + 1);
+  const replaced = navigationSummary(101);
+  planHighlights[heldBase].resolve(replaced);
+  await until(() => planWindows.length === readBase + 1);
+  navigationCallbacks.onHighlight(placementReview, arrow, null);
+  const replacedWindow = placementWindow(replaced, 96);
+  planWindows[readBase].resolve(replacedWindow);
+  await until(() => planHighlights.length === heldBase + 2);
+  assert.equal(placementReview.summary, replaced, `${pointer}: the replacement paints`);
+  assert.equal(placementReview.keyboardRevealWindow, replacedWindow, `${pointer}: joined travel reveals`);
+  assert.deepEqual(calls.at(-1).slice(3), [replaced.highlight_revision, pointer, placementNode(102)],
+    `${pointer}: the arrow continues from the replacement's endpoint`);
+  latestNavigation = navigationSummary(102);
+  planHighlights[heldBase + 1].resolve(latestNavigation);
+  await until(() => planWindows.length === readBase + 2);
+  planWindows.at(-1).resolve(placementWindow(latestNavigation, 96));
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.summary, latestNavigation);
+  assert.equal(placementReview.message, null, `${pointer}: no conflict`);
+}
+
+// A press during the mutation round trip does not retire the accepted step:
+// its read still runs and paints before the newer target.
+resetNavigation();
+heldBase = planHighlights.length;
+readBase = planWindows.length;
+navigationCallbacks.onHighlight(placementReview, "move_down", null);
+await until(() => planHighlights.length === heldBase + 1);
+navigationCallbacks.onHighlight(placementReview, "move_down", null);
+const acceptedDuringMutation = navigationSummary(101);
+planHighlights[heldBase].resolve(acceptedDuringMutation);
+await until(() => planWindows.length > readBase || planHighlights.length > heldBase + 1);
+assert.deepEqual([planWindows.length, planHighlights.length], [readBase + 1, heldBase + 1],
+  "an accepted step reads its window even when a newer press arrived during the mutation");
+const acceptedWindow = placementWindow(acceptedDuringMutation, 96);
+planWindows[readBase].resolve(acceptedWindow);
+await until(() => planHighlights.length === heldBase + 2);
+assert.equal(placementReview.summary, acceptedDuringMutation, "the accepted step paints before the newer target");
+assert.equal(placementReview.keyboardRevealWindow, acceptedWindow);
+assert.deepEqual(calls.at(-1).slice(3), [acceptedDuringMutation.highlight_revision, "replace", placementNode(102)]);
+latestNavigation = navigationSummary(102);
+planHighlights[heldBase + 1].resolve(latestNavigation);
+await until(() => planWindows.length === readBase + 2);
+planWindows.at(-1).resolve(placementWindow(latestNavigation, 96));
+await placementReview.highlightQueue;
+assert.equal(placementReview.summary, latestNavigation);
+
+// A conflict never paints while a newer press continues past it, whether the
+// press arrived during the mutation (no read) or during the read.
+for (const pressDuring of ["mutation", "read"]) {
+  resetNavigation();
+  heldBase = planHighlights.length;
+  readBase = planWindows.length;
+  const beforeConflict = placementReview.summary;
+  navigationCallbacks.onHighlight(placementReview, "move_down", null);
+  await until(() => planHighlights.length === heldBase + 1);
+  if (pressDuring === "mutation") navigationCallbacks.onHighlight(placementReview, "move_down", null);
+  const refused = { ...navigationSummary(101), disposition: "conflict" };
+  planHighlights[heldBase].resolve(refused);
+  if (pressDuring === "read") {
+    await until(() => planWindows.length === readBase + 1);
+    navigationCallbacks.onHighlight(placementReview, "move_down", null);
+    planWindows[readBase].resolve(placementWindow(refused, 96));
+  }
+  await until(() => planHighlights.length === heldBase + 2);
+  assert.equal(planWindows.length, readBase + (pressDuring === "read" ? 1 : 0),
+    `${pressDuring}: a superseded conflict starts no window read`);
+  assert.equal(placementReview.summary, beforeConflict, `${pressDuring}: a superseded conflict does not paint`);
+  assert.equal(placementReview.message, null, `${pressDuring}: a superseded conflict shows no message`);
+  assert.deepEqual(calls.at(-1).slice(3), [refused.highlight_revision, "replace", placementNode(102)],
+    `${pressDuring}: the newer target continues from the server's current highlight`);
+  latestNavigation = navigationSummary(102);
+  planHighlights[heldBase + 1].resolve(latestNavigation);
+  await until(() => planWindows.length === readBase + (pressDuring === "read" ? 2 : 1));
+  planWindows.at(-1).resolve(placementWindow(latestNavigation, 96));
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.summary, latestNavigation);
+  assert.equal(placementReview.message, null);
+}
 deferHighlight = false;
 
 const auxiliaryTaskId = "task-" + "6".repeat(32);

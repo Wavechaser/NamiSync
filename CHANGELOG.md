@@ -51,6 +51,16 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
 - Icons on accented controls use Filled artwork, as Resume and an armed Cancel
   already did: Autoscroll's arrow while off, and an active Filters button's
   filter and chevron.
+- Holding Up or Down on Plan or Inventory moves the highlight steadily instead
+  of stalling until release: each step the server accepts now paints, and arrow
+  steps repaint the highlight in place when the shown rows are unchanged
+  (Inventory still rebuilds rows when a lone press its table sends as a
+  replacement finishes).
+  Inventory no longer drops held presses with a conflict message. On both pages,
+  an arrow pressed while a click's highlight was pending moved from the stale
+  highlight and was refused; a plain arrow after a click, or Shift+arrow after a
+  Shift-click, now continues from the clicked row. Inventory hit this on every
+  other held press, because its table turned those presses into replacements.
 
 #### Test organization and maintainability (2026-11-30 – 2026-12-01)
 

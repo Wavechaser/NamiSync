@@ -23,10 +23,10 @@ const bytes = (value) => detailText(byteCount(value));
 const modifiedTime = (value) => detailText(localTime(value));
 const ROW_HEIGHT = 24;
 
-function sameRow(first, second) {
+function sameRow(first, second, ignored = null) {
   const keys = Object.keys(first);
-  return keys.length === Object.keys(second).length && keys.every((key) =>
-    Object.prototype.hasOwnProperty.call(second, key) && (first[key] === second[key]
+  return keys.length === Object.keys(second).length && keys.every((key) => key === ignored
+    || Object.prototype.hasOwnProperty.call(second, key) && (first[key] === second[key]
       || (typeof first[key] === "object" && typeof second[key] === "object"
         && JSON.stringify(first[key]) === JSON.stringify(second[key]))));
 }
@@ -159,6 +159,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   let committedSessionId = null;
   let committedPublication = null;
   let reuseRows = false;
+  let reuseHighlight = false;
   let activeNodeId = null;
   let activeRefreshTarget = null;
   let rowOrdinaryItems = new Map();
@@ -308,6 +309,16 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     renderedPresence.set(state, key);
   }
 
+  function paintHighlight(rowElement, checkbox, row) {
+    rowElement.dataset.highlighted = String(row.highlighted === true);
+    rowElement.ariaSelected = String(row.highlighted === true);
+    checkbox.ariaLabel = row.highlighted && current.summary.highlighted_count > 1
+      ? "Select highlighted files only"
+      : row.is_container
+      ? `Select matching files in folder ${row.display}, including collapsed and off-window files`
+      : `Select file ${row.display}`;
+  }
+
   function decorateRow(rowElement, row) {
     rowElement.classList.add("nami-file-row", "nami-inventory-row");
     rowElement.dataset.folder = String(row.is_container);
@@ -328,17 +339,15 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     checkbox.checked = row.selection === "all";
     checkbox.indeterminate = row.selection === "partial";
     checkbox.disabled = !row.selectable || selectionBlocked();
-    checkbox.ariaLabel = row.highlighted && current.summary.highlighted_count > 1
-      ? "Select highlighted files only"
-      : row.is_container
-      ? `Select matching files in folder ${row.display}, including collapsed and off-window files`
-      : `Select file ${row.display}`;
     for (const eventName of ["pointerdown", "click", "change"]) {
       checkbox.addEventListener(eventName, (event) => event.stopPropagation());
     }
+    // A keyboard step may repaint this row's highlight in place.
     checkbox.addEventListener("change", () => {
       if (current !== null && !checkbox.disabled) {
-        if (row.highlighted && callbacks.onHighlightedSelect !== undefined) callbacks.onHighlightedSelect(current, checkbox.checked);
+        if (rowElement.dataset.highlighted === "true" && callbacks.onHighlightedSelect !== undefined) {
+          callbacks.onHighlightedSelect(current, checkbox.checked);
+        }
         else callbacks.onSelect?.(current, row.node_id, checkbox.checked);
       }
     });
@@ -366,8 +375,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       .filter(Boolean).join(" · ");
     const notes = element("div", "nami-file-row__cell nami-file-row__notes", notesText);
     notes.title = notesText;
-    rowElement.dataset.highlighted = String(row.highlighted === true);
-    rowElement.ariaSelected = String(row.highlighted === true);
+    paintHighlight(rowElement, checkbox, row);
     rowElement.append(state, checksum, size, modified, notes);
   }
 
@@ -389,8 +397,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       },
       decorateRow,
       reuseRow: (rowElement, row, previous) => {
-        if (!reuseRows || !sameRow(previous, row)) return false;
+        if (!(reuseRows || reuseHighlight) || !sameRow(previous, row, reuseHighlight ? "highlighted" : null)) {
+          return false;
+        }
         renderPresence(rowElement.children[2], row, undefined, true);
+        if (reuseHighlight) paintHighlight(rowElement, selectionControls.get(row.node_id), row);
         return true;
       },
       requestCancelled: (generation) => {
@@ -489,6 +500,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && committedWindow.highlight_revision === window.highlight_revision
       && window.highlight_revision === current.summary.highlight_revision
       && committedWindow.total === window.total;
+    // A keyboard step in the same view repaints highlight in place instead of
+    // rebuilding every row.
+    reuseHighlight = preferredNodeId !== null && committedReview === current
+      && committedPublication === current.summary.request_id && committedSessionId === task.sessionId
+      && committedWindow?.view_revision === window.view_revision
+      && window.view_revision === current.summary.view_revision && committedWindow.total === window.total;
     const retained = matchingIntegrity(window.integrity);
     const ordinary = isCurrentIntegrity(retained) ? retained : null;
     const previousItems = rowOrdinaryItems;

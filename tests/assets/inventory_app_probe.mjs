@@ -2305,4 +2305,103 @@ for (const outcome of ["accepted", "refused", "uncertain", "search-first"]) {
   if (outcome === "accepted") assert.equal(owner.sessionKind, "verify", "Verify actually starts alongside search");
   else assert.equal(owner.sessionKind, "inventory", "a refused start preserves the original session");
 }
+
+// Held Down with interleaved replies reaches every press: the table's first
+// press replaces from its active row, later presses join that pending
+// replacement, and each finished read paints without reordering.
+{
+  const holdId = `task-${"5a".repeat(16)}`;
+  const holdRequest = "5b".repeat(16);
+  const holdNode = (index) => `node-${index.toString(16).padStart(32, "0")}`;
+  const template = fixture.views.maximum.window.rows[0];
+  let server = {...fixture.views.maximum.summary, task_id:holdId, request_id:holdRequest,
+    view_revision:7, highlight_revision:30, highlight_anchor_node_id:holdNode(100),
+    highlight_focus_node_id:holdNode(100), highlight_focus_visible_index:100, highlighted_count:1};
+  const holdWindow = (offset) => ({...fixture.views.maximum.window, view_revision:server.view_revision,
+    highlight_revision:server.highlight_revision, offset, total:1000, anchor_node_id:null, anchor_visible_index:null,
+    rows:Array.from({length:256}, (_, index) => ({...template, node_id:holdNode(offset + index),
+      visible_index:offset + index, highlighted:holdNode(offset + index) === server.highlight_focus_node_id}))});
+  const replies = [], mutations = [];
+  let holding = false;
+  const reply = (value) => holding ? new Promise(resolve => replies.push(() => resolve(value()))) : Promise.resolve(value());
+  const holdSnapshot = {task_id:holdId, session_id:"5c".repeat(16), session_state:"completed",
+    session_released:true, task_kind:"inventory", request_id:holdRequest, plan_request_id:null, session_kind:"inventory"};
+  globalThis.inventoryHarness.listTasks = () => Promise.resolve({tasks:[holdSnapshot]});
+  globalThis.inventoryHarness.openInventoryView = () => Promise.resolve({...server});
+  globalThis.inventoryHarness.getInventoryWindow = (_id, _revision, offset) => reply(() => holdWindow(offset));
+  globalThis.inventoryHarness.getInventoryDetail = (_id, revision, nodeId) =>
+    Promise.resolve({...fixture.detail, node_id:nodeId, view_revision:revision});
+  globalThis.inventoryHarness.mutateInventoryHighlight = (_id, _view, highlight, gesture, nodeId) => {
+    // The server refuses a stale expected revision, as the dispatcher does.
+    const conflict = highlight !== server.highlight_revision;
+    mutations.push({highlight, gesture, nodeId, conflict});
+    if (!conflict) {
+      const index = gesture.startsWith("move_")
+        ? server.highlight_focus_visible_index + (gesture.startsWith("move_down") ? 1 : -1)
+        : Number.parseInt(nodeId.slice(5), 16);
+      server = {...server, highlight_revision:server.highlight_revision + 1, highlight_anchor_node_id:holdNode(index),
+        highlight_focus_node_id:holdNode(index), highlight_focus_visible_index:index};
+    }
+    const answer = {...server, disposition:conflict ? "conflict" : "applied"};
+    return reply(() => answer);
+  };
+  const owner = app.adoptTask(holdSnapshot);
+  app.selectTask(holdId); await tick();
+  const review = owner.inventoryReview;
+  assert.equal(review.summary.highlight_focus_visible_index, 100, "the hold fixture starts from a published view");
+  holding = true;
+  const presses = 12;
+  const painted = [];
+  for (let press = 0; press < presses; press += 1) {
+    if (press === 0) app.queueRowHighlight(review, "replace", holdNode(101), true);
+    else app.queueRowHighlight(review, "move_down", null, true);
+    await tick(false);
+    // One or two replies per press: some reads finish while a newer press waits.
+    for (let answered = 0; answered < 1 + press % 2; answered += 1) {
+      replies.shift()?.();
+      await tick(false);
+      painted.push(review.summary.highlight_focus_visible_index);
+    }
+  }
+  while (replies.length > 0) {
+    replies.shift()();
+    await tick(false);
+    painted.push(review.summary.highlight_focus_visible_index);
+  }
+  await review.highlightQueue;
+  assert.deepEqual(mutations.filter(mutation => mutation.conflict), [], "no held press is refused as a conflict");
+  assert.equal(server.highlight_focus_visible_index, 100 + presses, "every held press reaches the server");
+  assert.equal(review.summary.highlight_focus_visible_index, 100 + presses);
+  assert.equal(review.window.highlight_revision, server.highlight_revision);
+  assert.equal(review.message, null);
+  assert.ok(painted.every((value, index) => index === 0 || value >= painted[index - 1]), "paints never reorder");
+  assert.ok(new Set(painted).size > 3, "intermediate finished reads paint during the hold");
+
+  // An adopted step does not vouch for a later one: when the newer press's
+  // mutation is lost, the view's session confirmation is withdrawn.
+  const strictMutation = globalThis.inventoryHarness.mutateInventoryHighlight;
+  let lostCalls = 0;
+  globalThis.inventoryHarness.mutateInventoryHighlight = (...args) => {
+    lostCalls += 1;
+    return lostCalls === 1 ? strictMutation(...args) : reply(() => Promise.reject(new Error("lost highlight reply")));
+  };
+  app.queueRowHighlight(review, "move_down", null, true);
+  await tick(false);
+  replies.shift()();
+  await tick(false);
+  assert.equal(replies.length, 1, "the accepted step reads its window");
+  app.queueRowHighlight(review, "move_down", null, true);
+  replies.shift()();
+  await tick(false);
+  assert.equal(review.summary.highlight_focus_visible_index, 101 + presses, "the accepted step is adopted");
+  assert.equal(owner.inventoryReviewSessionId, owner.sessionId, "adoption confirms the view's session");
+  assert.deepEqual([lostCalls, replies.length], [2, 1], "the newer press sends its mutation");
+  const invalidationBeforeLoss = owner.inventoryInvalidationRevision;
+  replies.shift()();
+  await review.highlightQueue;
+  assert.equal(owner.inventoryInvalidationRevision, invalidationBeforeLoss + 1,
+    "a lost later mutation invalidates the view despite an earlier adoption");
+  assert.equal(owner.inventoryReviewSessionId, null, "a lost later mutation withdraws the session confirmation");
+  globalThis.inventoryHarness.mutateInventoryHighlight = strictMutation;
+}
 process.stdout.write("ok\n");

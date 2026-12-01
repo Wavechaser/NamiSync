@@ -3406,7 +3406,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
   review.highlightQueue ??= Promise.resolve();
   const boundary = gesture === "first" || gesture === "last";
   const moving = gesture.startsWith("move_") || boundary;
-  const extending = gesture.endsWith("_extend");
+  const extending = gesture === "extend" || gesture.endsWith("_extend");
   const previous = review.highlightNavigation;
   if (moving && !boundary && previous?.extending === extending && previous.current()) {
     previous.target = Math.max(0, Math.min(review.window.total - 1,
@@ -3438,11 +3438,18 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
     ? review.window.rows.find((row) => row.node_id === nodeId)?.visible_index : null;
   const focus = origin ?? captured.highlight_focus_visible_index;
   const down = gesture.startsWith("move_down");
+  // A replacement or extension to a shown row is an absolute endpoint, as Home
+  // and End are: arrows pressed while it is pending continue from it, instead
+  // of retiring it and moving from the highlight it is replacing.
+  const endpointIndex = ["replace", "extend"].includes(gesture) && nodeId !== null
+    ? review.window.rows.find((row) => row.node_id === nodeId)?.visible_index : undefined;
+  const absolute = boundary || endpointIndex !== undefined;
+  const navigating = moving || absolute;
   const intent = { current, extending, version: 0,
     target: Math.max(0, Math.min(review.window.total - 1,
-      boundary ? gesture === "first" ? 0 : review.window.total - 1
-        : Number.isSafeInteger(focus) ? focus + (down ? 1 : -1) : down ? 0 : review.window.total - 1)) };
-  if (moving) review.highlightNavigation = intent;
+      endpointIndex ?? (boundary ? gesture === "first" ? 0 : review.window.total - 1
+        : Number.isSafeInteger(focus) ? focus + (down ? 1 : -1) : down ? 0 : review.window.total - 1))) };
+  if (navigating) review.highlightNavigation = intent;
   const run = async () => {
     if (!(moving ? current() : owned()) || review.pending !== null || (!inventory && task.executionAttempt !== null)) return;
     const releaseForeground = tableReadOwner(task, inventory).beginForeground();
@@ -3455,10 +3462,10 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
       do {
         const version = moving && first && !boundary ? 0 : intent.version;
         const target = intent.target;
-        const latest = () => current() && (!moving || intent.version === version);
+        const latest = () => current() && (!navigating || intent.version === version);
         let command = gesture;
         let endpoint = nodeId;
-        if (moving && (!first || boundary || origin !== null && origin !== undefined)) {
+        if (navigating && (!first || absolute || origin !== null && origin !== undefined)) {
           let row = review.window.rows.find((value) => value.visible_index === target);
           if (row === undefined) {
             const lookup = await readWindow(review, latest,
@@ -3479,6 +3486,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
           ? receipt.highlight_revision : summary.highlight_revision;
         if (inventory) {
           inventoryMutation = true;
+          inventoryAdopted = false;
           review.highlightPending = true;
           review.inventoryForeground = {sessionId:session, navigation, invalidation};
         }
@@ -3496,18 +3504,25 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
         }
         first = false;
         if (!current()) return;
-        if (!latest() && summary.disposition !== "conflict") continue;
+        // A conflict paints only when no newer press continues past it.
+        if (summary.disposition === "conflict" && !latest()) continue;
         const focusIndex = summary.highlight_focus_visible_index;
-        const outside = moving && Number.isSafeInteger(focusIndex)
+        const outside = navigating && Number.isSafeInteger(focusIndex)
           && (focusIndex < review.window.offset || focusIndex >= review.window.offset + review.window.rows.length);
-        const window = await readWindow(review, latest, task.taskId, summary.view_revision,
+        // A newer press does not retire an accepted step: its read finishes and
+        // paints, then the loop continues to the newer target.
+        const window = await readWindow(review, current, task.taskId, summary.view_revision,
           outside ? Math.max(0, focusIndex - 32) : review.window.offset, 256);
         if (!current()) return;
-        if (!latest()) continue;
         if (window === null || window.disposition !== "current" || window.view_revision !== summary.view_revision
-            || window.highlight_revision !== summary.highlight_revision) return;
+            || window.highlight_revision !== summary.highlight_revision
+            || (summary.disposition === "conflict" && !latest())) {
+          if (!latest()) continue;
+          return;
+        }
         review.summary = summary;
-        review.keyboardRevealWindow = moving && summary.disposition !== "conflict" ? window : null;
+        review.keyboardRevealWindow = (moving || intent.version > 0) && summary.disposition !== "conflict"
+          ? window : null;
         if (inventory) {
           review.window = window;
           inventoryAdopted = true;
@@ -3523,6 +3538,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
         if (!inventory && focusedRow?.operation_id === review.executionDetail?.operationId
             && review.executionDetail?.state === "error") void readExecutionDetail(review, focusedRow);
         renderTasks();
+        if (!latest()) continue;
         return;
       } while (current());
     } catch (_error) {

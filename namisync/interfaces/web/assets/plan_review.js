@@ -83,9 +83,9 @@ const executionLabel = (value) => Object.prototype.hasOwnProperty.call(EXECUTION
     : "Unknown";
 const isNoChange = (operation) => operation?.result === "skipped" && operation.reason === "noop";
 
-function sameRowStructure(first, second) {
+function sameRowStructure(first, second, ignored = null) {
   const keys = Object.keys(first);
-  return keys.length === Object.keys(second).length && keys.every((key) => key === "execution"
+  return keys.length === Object.keys(second).length && keys.every((key) => key === "execution" || key === ignored
     || first[key] === second[key] || (first[key] !== null && typeof first[key] === "object"
       && JSON.stringify(first[key]) === JSON.stringify(second[key])));
 }
@@ -352,7 +352,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   // and disposed when the review is replaced or goes. painted is the cell
   // state its rows last showed; admitted is the panel read whose window the
   // app accepted and is about to publish; reuse is how this paint may keep a
-  // retained row ("same" window, an execution "projection", or "none").
+  // retained row ("same" window, an execution "projection", a
+  // "keyboard-step", or "none").
   let header = null;
   let tree = null;
   let treeOwner = null;
@@ -464,9 +465,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   // Keeps a retained row's element when the paint allows it: the same window
-  // repainted, or an execution projection whose row differs only in execution.
+  // repainted, an execution projection whose row differs only in execution,
+  // or a keyboard step whose row differs only in highlight and execution.
   function reuseRow(review, rowElement, row, previous) {
-    if (reuse === "none" || (reuse === "projection" && !sameRowStructure(previous, row))) return false;
+    if (reuse === "none" || (reuse === "projection" && !sameRowStructure(previous, row))
+        || (reuse === "keyboard-step" && !sameRowStructure(previous, row, "highlighted"))) return false;
     const control = rowControls.get(rowElement);
     control.binding.row = row;
     if (painted.verificationView !== rowState.verificationView
@@ -833,7 +836,13 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         && previous.execution.session_id === window.execution.session_id
         && window.execution.session_id !== null
         && window.execution.session_id === task.executionSessionId;
-      reuse = compatibleProjection ? "projection" : "none";
+      // A keyboard step in the same view repaints highlight in place instead
+      // of rebuilding every row.
+      const highlightStep = keyboard && previous !== null
+        && previous.view_revision === window.view_revision && previous.total === window.total
+        && painted.disabled === disabled && painted.committed === committed
+        && painted.verificationView === rowState.verificationView;
+      reuse = compatibleProjection ? "projection" : highlightStep ? "keyboard-step" : "none";
       if (keyboard) {
         tree.commitWindow(tree.beginWindowRequest(), window, review.summary.highlight_focus_node_id, true);
       } else if (!(admitted?.window === window && tree.commitWindow(admitted.generation, window))

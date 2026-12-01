@@ -781,6 +781,9 @@ extend/add ranges in full server order. A checkbox in a multi-highlight set appl
 direct row contributions; singleton/outside-set folder stays recursive, with
 descendant checkbox aggregation. Search/filter clears highlight; sort/scroll/
 disclosure does not. Gestures send endpoints/revisions, not browser-owned row arrays.
+A held arrow paints each step the server accepts while later presses wait. A plain
+arrow after a click, or Shift+arrow after a Shift-click, pressed while that click's
+highlight is pending continues from the clicked row.
 
 Display labels/notices are bounded to 300 UTF-16 units; the highlighted node gets
 one complete detail read, never fan-out. Original-case paths/digests remain copyable.
