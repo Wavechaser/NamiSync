@@ -758,22 +758,22 @@ Deferred work that fits no row yet, under
   focus. Inventory throughput and ETA moved to M2-B3. Window loading under
   fast scroll measured unchanged from v0.1.0 (blank interval about 45–50 ms
   per window crossing, 105–125 ms for a burst; Plan's DOM adoption about
-  3–5 ms slower per window); the user found it acceptable. Open:
-  - Holding Down stutters mid-list (measured, older than M2; v0.1.0 is
-    worse). Each step in `queueRowHighlight` (`app.js`) mutates the
-    highlight, reads a 256-row window even inside the current one, and
-    rebuilds all 256 rows, about 65 ms against a 33 ms key repeat; a newer
-    press discards a finished read, so the highlight hops 1–5 rows at
-    irregular intervals. Candidate fixes, smallest first: render each
-    finished read; repaint highlight flags in place when the window is
-    unchanged; move the active row locally. Awaiting the user's decision on
-    size.
-  - Holding Down in Inventory loses presses (measured at 50 ms repeat: 14–28
-    of 60; v0.1.0 1–3). Presses alternate between a local `replace` and a
-    server `move_down` that captures a stale highlight revision and is
-    refused as a conflict. Same mechanism family as the stutter.
+  3–5 ms slower per window); the user found it acceptable. The Down-hold
+  stutter and Inventory's lost held presses are fixed (user decision
+  2026-12-02: paint each accepted step, repaint highlight in place): Plan at
+  33 ms repeat paints one row per press about every 34 ms (was 99 ms, hops
+  of 1–5 rows) and Inventory at 50 ms loses none (was 4–29 of 60). Both
+  measurements are in [EV-0050](../evidence/EV-0050/README.md). Open:
   - Each applied Inventory search returns the list to the top and clears
     Details (`changeInventoryView`, `app.js`); Plan keeps its anchor.
+  - Each painted step now reads Details, 60 reads per 60-press hold (was
+    17–32); user impact unmeasured.
+  - After a click or a reply anchored on the active row, Inventory's table
+    sends the next arrow as a `replace` (`passiveReveal`, `data_table.js`),
+    which rebuilds all rows when it lands alone. Presses are no longer lost.
+  - An arrow whose Shift state differs from a pending click (plain click then
+    Shift+arrow, Shift-click then arrow, an arrow after Ctrl-click) still
+    interrupts it and can be refused as a conflict. Older than M2-A6.
 - **Review chrome residual** (M2-A6a, user decision 2026-11-29). Plan
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome

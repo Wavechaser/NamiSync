@@ -5,9 +5,9 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## A6 GUI review corrections — 2026-12-01, against `f039a6a7`
+## A6 GUI review corrections — 2026-12-02, against `9bb5028c`
 
-The user's GUI review of M2-A6 led to four product commits. Each has a CHANGELOG
+The user's GUI review of M2-A6 led to six product commits. Each has a CHANGELOG
 bullet under "GUI review corrections":
 
 - `36072953`: Tab through a review's header controls no longer scrolls the
@@ -16,39 +16,36 @@ bullet under "GUI review corrections":
   checkbox once the request that disabled it finishes.
 - `7cd508d2`: Inventory search keeps the typed text while a search is sent.
   The user confirmed it no longer misbehaves.
-- `f039a6a7`, on the user's decisions:
-  - Keyboard travel that scrolls the followed target out of view turns
-    autoscroll off, reusing the manual-scroll out-of-view rule.
-    `table_controller` marks a travel reveal's scroll, and its scroll event
-    reports the bounds through `travelScroll`.
-  - Autoscroll is a pressed-state toggle shown whenever there is a target:
-    accented while off, neutral while on, and disabled with a tooltip outside
-    the eligible view.
-  - Turning it off during a pending request lends focus to the tree root
-    and then returns it.
+- `f039a6a7`: keyboard travel that scrolls the followed target out of view
+  turns autoscroll off; autoscroll is a pressed-state toggle shown whenever
+  there is a target.
+- `b7f288ad`: every icon on an accented control uses Filled artwork (user
+  rule, 2026-12-02, in DESKTOP_UI). Only Resume, armed Cancel, Autoscroll
+  while off and the active Filter trigger are accented icon controls; Filled
+  filter and chevron were imported for consistency.
+- `9bb5028c`: a held arrow paints each step the server accepts and repaints
+  the highlight in place, and an arrow during a pending click with the same
+  Shift state continues from the clicked row, so Inventory no longer loses
+  held presses (user decision, 2026-12-02).
 
 Each commit passed a fresh adversarial review, and the reviewers' corrections
-were applied. Verification for `f039a6a7`:
+were applied. Verification for `9bb5028c`:
 
 - `tests/interfaces/web`: 1999 passed.
 - `lint-imports`: 13 kept.
 - The headed background suite: 12 passed.
-- Mutants confirmed: travel always on, and the focus return dropped.
+- Mutants on scratch copies confirmed each new probe assertion.
 
-The user also confirmed that updates keep Details focus, kept the out-of-view
-policy, and moved Inventory throughput/ETA to M2-B3.
+**Measurements**, promoted to [EV-0050](../evidence/EV-0050/README.md) and
+summarized in PERFORMANCE: window loading under fast scroll is unchanged from
+v0.1.0, which the user accepted; Plan at 33 ms repeat now paints one row per
+press about every 34 ms (was 99 ms), and Inventory at 50 ms loses no presses
+(was 4–29 of 60).
 
-**Measurements.** The raw study is in `build/m2-loading-20261201/`; it is not
-promoted because the stutter decision is open.
-- Window loading under fast scroll is unchanged from v0.1.0.
-- The Down-hold stutter was traced. Its cause and candidate fixes are under
-  [Unowned](M2_PLAN.md#unowned) "A6 GUI review findings".
-- Open items there:
-  - the stutter, awaiting the user's decision on size;
-  - Inventory Down-hold losing presses;
-  - Inventory search resetting scroll and Details.
-
-High contrast is still unreviewed.
+Open under [Unowned](M2_PLAN.md#unowned) "A6 GUI review findings": Inventory
+search resetting scroll and Details, one Details read per painted step,
+Inventory's `replace` arrow after a click, and mixed-Shift arrows after a
+pending click. High contrast is still unreviewed.
 
 A7 remains accepted and not started. Do not start it without the user.
 
@@ -60,6 +57,7 @@ Pre-existing `.claude/worktrees/` remains under Workspace Holds.
 ## Not verified
 
 - The full ordinary suite was not rerun; only `tests/interfaces/web` was.
-- `f039a6a7` was not checked by hand in the real app. Keyboard travel's
-  scroll-event timing has run only in the fake DOM and the headed suite.
-- The proposed stutter fixes are unmeasured.
+- The hold was measured with synthetic keydowns in WebView2; native key
+  repeat, compositor presentation, Shift+Arrow holds and an expanded Details
+  pane were not measured.
+- `9bb5028c` was not checked by hand in the real app.
