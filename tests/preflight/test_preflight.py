@@ -83,7 +83,7 @@ from namisync.core.session import RunContext
 from namisync.modules.planner import plan
 from namisync.modules.preflight import LocalObservationFileSystem, observe, preflight
 from namisync.modules.scanner import scan as native_scan
-from tests._executor_fixtures import _create_directory_reparse
+from _executor_fixtures import _create_directory_reparse
 
 
 NOW = datetime(2026, 7, 18, tzinfo=timezone.utc)

@@ -1520,6 +1520,10 @@ cases.set("batch-maintenance-refusal", async () => {
 });
 
 const scenario = process.argv[3];
+if (scenario === "--list") {
+  console.log(JSON.stringify([...cases.keys()]));
+  process.exit(0);
+}
 assert.ok(cases.has(scenario), `unknown Setup app scenario: ${scenario}`);
 await cases.get(scenario)();
 await turns();

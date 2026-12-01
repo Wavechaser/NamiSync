@@ -1328,10 +1328,6 @@ def test_supplemental_node_tree_probe_uses_production_modules(
     }
 
 
-
-
-
-
 @pytest.mark.supplemental_node
 def test_supplemental_node_inert_text_rejects_before_coercion() -> None:
     node = _node_executable()

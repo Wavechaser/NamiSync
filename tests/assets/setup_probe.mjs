@@ -429,6 +429,10 @@ const cases = {
   },
 };
 const scenario = process.argv[3];
+if (scenario === "--list") {
+  console.log(JSON.stringify(Object.keys(cases)));
+  process.exit(0);
+}
 assert.ok(Object.hasOwn(cases, scenario), `unknown Setup form scenario: ${scenario}`);
 cases[scenario](createHarness());
 console.log("ok");

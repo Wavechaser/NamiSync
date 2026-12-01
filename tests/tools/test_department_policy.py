@@ -4,6 +4,7 @@ import ast
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -132,6 +133,67 @@ def test_collected_import_guard_scans_noncollected_support_modules(
     assert _test_tree_import_offenders(tmp_path) == (
         "tests/_support.py:1: test_owned",
     )
+
+
+def _support_import_spellings(
+    project_root: Path,
+) -> dict[str, frozenset[str]]:
+    """Map each imported support file to every module name that imports it."""
+
+    with (project_root / "pyproject.toml").open("rb") as config:
+        roots = tomllib.load(config)["tool"]["pytest"]["ini_options"]["pythonpath"]
+    collected = discover_test_modules(project_root)
+    support = {
+        path.resolve() for path in (project_root / "tests").rglob("*.py")
+        if path.relative_to(project_root).as_posix() not in collected
+    }
+    spellings: dict[Path, set[str]] = {}
+    for path in (project_root / "tests").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names.extend(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names.append(node.module)
+                names.extend(f"{node.module}.{alias.name}" for alias in node.names)
+            for name in names:
+                relative = Path(*name.split(".")).with_suffix(".py")
+                for base in (project_root, *(project_root / root for root in roots)):
+                    target = (base / relative).resolve()
+                    if target in support:
+                        spellings.setdefault(target, set()).add(name)
+    return {
+        target.relative_to(project_root.resolve()).as_posix(): frozenset(names)
+        for target, names in spellings.items()
+    }
+
+
+def test_each_support_module_has_one_import_spelling() -> None:
+    mixed = {
+        path: sorted(names)
+        for path, names in _support_import_spellings(PROJECT_ROOT).items()
+        if len(names) > 1
+    }
+
+    assert mixed == {}
+
+
+def test_support_import_spellings_detect_a_second_module_identity(
+    tmp_path: Path,
+) -> None:
+    shutil.copyfile(PROJECT_ROOT / "pyproject.toml", tmp_path / "pyproject.toml")
+    _test_module(tmp_path, "tests/core/test_first.py")
+    (tmp_path / "tests" / "_shared.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (tmp_path / "tests" / "core" / "test_first.py").write_text(
+        "from _shared import VALUE\n", encoding="utf-8",
+    )
+    (tmp_path / "tests" / "core" / "test_second.py").write_text(
+        "from tests._shared import VALUE\n", encoding="utf-8",
+    )
+
+    assert _support_import_spellings(tmp_path) == {
+        "tests/_shared.py": frozenset({"_shared", "tests._shared"}),
+    }
 
 
 def test_department_manifest_discovers_new_modules_by_department_path(

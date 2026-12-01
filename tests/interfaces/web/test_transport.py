@@ -77,7 +77,7 @@ from namisync.workflows.views import (
 )
 
 from _service_fixtures import _admit_test_plan_locations, make_service
-from tests._executor_fixtures import (
+from _executor_fixtures import (
     FakeRecorder,
     FixedClock,
     _operation,

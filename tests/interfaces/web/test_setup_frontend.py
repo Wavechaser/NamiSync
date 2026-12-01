@@ -1,4 +1,5 @@
 """Independently runnable Setup form and application behavior scenarios."""
+import json
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
 PROJECT_ROOT = Path(__file__).parents[3]
 
 
-def _run(probe: str, scenario: str, *, timeout: float) -> None:
+def _probe(probe: str, scenario: str, *, timeout: float) -> str:
     node = _node_executable()
     if node is None:
         pytest.skip("Node.js is unavailable for the Setup probe")
@@ -17,12 +18,15 @@ def _run(probe: str, scenario: str, *, timeout: float) -> None:
         str(PROJECT_ROOT / ASSET_ROOT), scenario,
     ], timeout=timeout)
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert completed.stdout == "ok\n"
     assert completed.stderr == ""
+    return completed.stdout
 
 
-@pytest.mark.supplemental_node
-@pytest.mark.parametrize("scenario", (
+def _run(probe: str, scenario: str, *, timeout: float) -> None:
+    assert _probe(probe, scenario, timeout=timeout) == "ok\n"
+
+
+SETUP_FORM_SCENARIOS = (
     "feedback-and-mount",
     "recent-pairs",
     "recent-navigation",
@@ -31,13 +35,8 @@ def _run(probe: str, scenario: str, *, timeout: float) -> None:
     "batch-controls",
     "edit-and-freeze",
     "callback-sequence",
-))
-def test_setup_form(scenario: str) -> None:
-    _run("setup_probe.mjs", scenario, timeout=10)
-
-
-@pytest.mark.supplemental_node
-@pytest.mark.parametrize("scenario", (
+)
+SETUP_APP_SCENARIOS = (
     "navigation-retains-draft",
     "create-from-null-selection",
     "recent-pair-probe-coalescing",
@@ -94,6 +93,29 @@ def test_setup_form(scenario: str) -> None:
     "batch-start-failed",
     "batch-start-stale",
     "batch-maintenance-refusal",
+)
+
+
+@pytest.mark.supplemental_node
+@pytest.mark.parametrize(("probe", "scenarios", "timeout"), (
+    ("setup_probe.mjs", SETUP_FORM_SCENARIOS, 10),
+    ("setup_app_probe.mjs", SETUP_APP_SCENARIOS, 20),
 ))
+def test_setup_scenario_parameters_match_probe_cases(
+    probe: str, scenarios: tuple[str, ...], timeout: float,
+) -> None:
+    listed = json.loads(_probe(probe, "--list", timeout=timeout))
+
+    assert listed == list(scenarios)
+
+
+@pytest.mark.supplemental_node
+@pytest.mark.parametrize("scenario", SETUP_FORM_SCENARIOS)
+def test_setup_form(scenario: str) -> None:
+    _run("setup_probe.mjs", scenario, timeout=10)
+
+
+@pytest.mark.supplemental_node
+@pytest.mark.parametrize("scenario", SETUP_APP_SCENARIOS)
 def test_setup_app(scenario: str) -> None:
     _run("setup_app_probe.mjs", scenario, timeout=20)

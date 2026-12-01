@@ -23,6 +23,9 @@ this repository policy, including when release commands clear `addopts`;
 roots are `tests`, `tests/interfaces/web` and `tests/verifier`, preserving the
 existing unqualified support imports. Use qualified imports for new support
 where its department matters; never import another collected test module.
+Import each support module by one spelling only: a second spelling loads a
+second copy with its own globals, patches and class identities.
+`tests/tools/test_department_policy.py` enforces this.
 Name files for the behavior within their directory, without obsolete layer
 prefixes. When splitting a family, move its cases and setup together and share
 only the unchanged helpers that still have multiple consumers. Reconcile all
@@ -55,10 +58,6 @@ Detailed witness obligations are collected under [Reference](#reference).
 
 ### 1. Focused
 
-The web drain tests allow five seconds for dispatcher terminal settlement. This
-is a test-containment deadline, not a product latency requirement; all terminal
-and subsequent delivery assertions remain required.
-
 Use an exact node or file while editing and diagnosing a failure.
 
 ```powershell
@@ -79,7 +78,9 @@ individual pytest parameter IDs. Select one directly when diagnosing it:
 
 Setup remains `supplemental_node`; the bulk-control cases are required ordinary
 tests. Scenario selection starts fresh state rather than replaying an unrelated
-aggregate prefix.
+aggregate prefix. Each Setup probe prints its scenario names for `--list`, and
+a test checks them against the pytest parameters. Add a new scenario in both
+places.
 
 ### 2. Department
 
@@ -143,7 +144,10 @@ The collision review behind this opt-in found these shared resources:
   queue behind each other.
 - `tests/dispatcher/test_custody.py` uses fixed mutex names. They can collide
   only between two suite runs at the same time, never within one run.
-- The drain deadline cases are load-sensitive.
+- The web drain deadline cases are load-sensitive. They allow five seconds for
+  dispatcher terminal settlement, a test-containment deadline rather than a
+  product latency requirement; all terminal and subsequent delivery assertions
+  remain required.
 - Workers send reports as strict UTF-8. `tests/conftest.py` therefore escapes
   lone surrogates in captured output on workers, but a failure message that
   contains one can still end a worker.

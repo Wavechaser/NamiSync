@@ -62,6 +62,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   xdist and normal maintainer entry points also passed. Reconciliation and
   limits are in [EV-0049](evidence/EV-0049/README.md); the initial placement
   delivery remains recorded in [EV-0048](evidence/EV-0048/README.md).
+- Review follow-up: each support module now has one import spelling, enforced
+  by a department-policy test, so no helper loads twice under two names. Setup
+  probes list their scenarios and a test matches them to the pytest
+  parameters.
 
 #### Post-A6 review corrections (2026-11-30)
 

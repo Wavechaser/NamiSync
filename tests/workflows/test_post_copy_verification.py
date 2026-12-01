@@ -59,7 +59,7 @@ from namisync.workflows.models import (
     VerifyContinuation,
 )
 from namisync.workflows.sync import run_execution, settle_canceled_execution
-from tests.verifier._verifier_fixtures import (
+from _verifier_fixtures import (
     _FakeReader,
     _Recorder as _VerifierRecorder,
     _StreamSpec,
