@@ -744,7 +744,9 @@ interprets `SessionNotFound` as custody already absent. Plan retirement uses one
 tolerant exact-token claim: a retired token produces no new work, while active
 mutation and retirement remain mutually exclusive. `TaskLifecycle.publish_start`
 requires a retained reviewed plan when publishing task execution and records
-its original execution session identity. Auxiliary Inventory/integrity
+its original execution session identity; once recorded, the task admits no
+other execution follow-up, whatever inventory or integrity starts follow.
+Auxiliary Inventory/integrity
 publication carries an existing plan association when present, without making
 it a requirement for standalone Inventory. Plan publication deliberately does
 not wait for plan retirement. Fresh service-minted plan

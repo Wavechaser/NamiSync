@@ -26,6 +26,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### A9 review follow-ups (2026-12-03)
+
+- A task's plan can be executed only once, also inside the task lifecycle
+  itself: an inventory Refresh, a failed Refresh or an execution that ended
+  after publication no longer lets a second execution through. Before, only
+  the desktop's own checks refused it (M2-A9).
+
 #### Path keys and planner records (2026-12-02)
 
 - Names now match the way NTFS compares them, using Windows' own uppercase

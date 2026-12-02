@@ -2026,6 +2026,180 @@ def test_m1_7_task_followup_rollback_restores_released_plan_for_retry() -> None:
     assert retry.replay is None
 
 
+def _publish_lifecycle_followup(
+    lifecycle: TaskLifecycle,
+    task_id: str,
+    request_id: str,
+    command_id: str,
+    signature: tuple[object, ...],
+    session_id: str,
+    published_request_id: str,
+    kind: str = "task-execution",
+):
+    if kind == "task-execution":
+        lifecycle.begin_task_followup(
+            task_id, request_id, command_id, kind, signature,
+        )
+    else:
+        lifecycle.begin_task_inventory_refresh(
+            task_id, request_id, command_id, signature,
+        )
+    admission = lifecycle.begin_admission(
+        kind, command_id, signature, task_id=task_id,
+    )
+    lifecycle.attach_session(admission, session_id)
+    _token, receipt = lifecycle.publish_start(
+        admission, session_id, published_request_id,
+    )
+    _release_lifecycle_task(lifecycle, task_id, session_id, b"f" * 32)
+    return receipt
+
+
+def test_task_execution_followup_stays_once_after_inventory_refresh() -> None:
+    lifecycle = TaskLifecycle()
+    task, _token, plan_receipt = _publish_lifecycle_task(
+        lifecycle, f"{51_501:032x}", f"{51_502:032x}",
+    )
+    _release_lifecycle_task(lifecycle, task.task_id, plan_receipt.session_id)
+    plan_request = plan_receipt.request_id
+    execution_command = f"{51_503:032x}"
+    execution_signature = (plan_request, 0, False)
+    execution = _publish_lifecycle_followup(
+        lifecycle, task.task_id, plan_request, execution_command,
+        execution_signature, f"{51_504:032x}", f"{51_505:032x}",
+    )
+    _publish_lifecycle_followup(
+        lifecycle, task.task_id, execution.request_id, f"{51_506:032x}",
+        ("refresh",), f"{51_507:032x}", f"{51_508:032x}",
+        kind="task-inventory",
+    )
+    assert lifecycle._tasks[task.task_id].start_kind == "task-inventory"
+
+    with pytest.raises(LifecycleAssociationError, match="follow-up"):
+        lifecycle.begin_task_followup(
+            task.task_id, plan_request, f"{51_509:032x}", "task-execution",
+            (plan_request, 1, False),
+        )
+    assert lifecycle._tasks[task.task_id].start_command_id == f"{51_506:032x}"
+    assert lifecycle.begin_task_followup(
+        task.task_id, plan_request, execution_command, "task-execution",
+        execution_signature,
+    ).replay == execution
+
+
+def test_task_execution_followup_stays_once_after_aborted_inventory() -> None:
+    lifecycle = TaskLifecycle()
+    task, _token, plan_receipt = _publish_lifecycle_task(
+        lifecycle, f"{51_511:032x}", f"{51_512:032x}",
+    )
+    _release_lifecycle_task(lifecycle, task.task_id, plan_receipt.session_id)
+    plan_request = plan_receipt.request_id
+    execution = _publish_lifecycle_followup(
+        lifecycle, task.task_id, plan_request, f"{51_513:032x}",
+        (plan_request, 0, False), f"{51_514:032x}", f"{51_515:032x}",
+    )
+    lifecycle.begin_task_inventory_refresh(
+        task.task_id, execution.request_id, f"{51_516:032x}", ("refresh",),
+    )
+    lifecycle.abort_task_start(task.task_id)
+    assert lifecycle._tasks[task.task_id].start_kind is None
+
+    with pytest.raises(LifecycleAssociationError, match="follow-up"):
+        lifecycle.begin_task_followup(
+            task.task_id, plan_request, f"{51_517:032x}", "task-execution",
+            (plan_request, 1, False),
+        )
+    assert lifecycle.begin_task_followup(
+        task.task_id, plan_request, f"{51_513:032x}", "task-execution",
+        (plan_request, 0, False),
+    ).replay == execution
+
+
+def test_task_execution_followup_refusal_keeps_pending_inventory_claim() -> None:
+    lifecycle = TaskLifecycle()
+    task, _token, plan_receipt = _publish_lifecycle_task(
+        lifecycle, f"{51_531:032x}", f"{51_532:032x}",
+    )
+    _release_lifecycle_task(lifecycle, task.task_id, plan_receipt.session_id)
+    plan_request = plan_receipt.request_id
+    execution = _publish_lifecycle_followup(
+        lifecycle, task.task_id, plan_request, f"{51_533:032x}",
+        (plan_request, 0, False), f"{51_534:032x}", f"{51_535:032x}",
+    )
+    inventory_command = f"{51_536:032x}"
+    lifecycle.begin_task_inventory_refresh(
+        task.task_id, execution.request_id, inventory_command, ("refresh",),
+    )
+
+    with pytest.raises(LifecycleAssociationError, match="follow-up"):
+        lifecycle.begin_task_followup(
+            task.task_id, plan_request, f"{51_537:032x}", "task-execution",
+            (plan_request, 1, False),
+        )
+    retained = lifecycle._tasks[task.task_id]
+    assert retained.start_command_id == inventory_command
+    assert retained.start_kind == "task-inventory"
+
+
+def test_task_execution_followup_stays_once_after_abort_following_publication() -> None:
+    lifecycle = TaskLifecycle()
+    task, _token, plan_receipt = _publish_lifecycle_task(
+        lifecycle, f"{51_541:032x}", f"{51_542:032x}",
+    )
+    _release_lifecycle_task(lifecycle, task.task_id, plan_receipt.session_id)
+    plan_request = plan_receipt.request_id
+    command = f"{51_543:032x}"
+    signature = (plan_request, 0, False)
+    lifecycle.begin_task_followup(
+        task.task_id, plan_request, command, "task-execution", signature,
+    )
+    admission = lifecycle.begin_admission(
+        "task-execution", command, signature, task_id=task.task_id,
+    )
+    execution_session = f"{51_544:032x}"
+    lifecycle.attach_session(admission, execution_session)
+    lifecycle.publish_start(admission, execution_session, f"{51_545:032x}")
+    lifecycle.abort_task_start(task.task_id)
+    assert lifecycle._tasks[task.task_id].start_kind is None
+    _release_lifecycle_task(lifecycle, task.task_id, execution_session)
+
+    with pytest.raises(LifecycleAssociationError, match="follow-up"):
+        lifecycle.begin_task_followup(
+            task.task_id, plan_request, f"{51_546:032x}", "task-execution",
+            (plan_request, 1, False),
+        )
+
+
+def test_task_execution_followup_aborted_before_binding_stays_retryable() -> None:
+    lifecycle = TaskLifecycle()
+    task, _token, plan_receipt = _publish_lifecycle_task(
+        lifecycle, f"{51_521:032x}", f"{51_522:032x}",
+    )
+    _release_lifecycle_task(lifecycle, task.task_id, plan_receipt.session_id)
+    plan_request = plan_receipt.request_id
+    lifecycle.begin_task_followup(
+        task.task_id, plan_request, f"{51_523:032x}", "task-execution",
+        (plan_request, 0, False),
+    )
+    lifecycle.abort_task_start(task.task_id)
+    assert lifecycle._tasks[task.task_id].execution_session_id is None
+
+    execution = _publish_lifecycle_followup(
+        lifecycle, task.task_id, plan_request, f"{51_524:032x}",
+        (plan_request, 0, True), f"{51_525:032x}", f"{51_526:032x}",
+    )
+    _publish_lifecycle_followup(
+        lifecycle, task.task_id, execution.request_id, f"{51_527:032x}",
+        ("refresh",), f"{51_528:032x}", f"{51_529:032x}",
+        kind="task-inventory",
+    )
+    with pytest.raises(LifecycleAssociationError, match="follow-up"):
+        lifecycle.begin_task_followup(
+            task.task_id, plan_request, f"{51_530:032x}", "task-execution",
+            (plan_request, 1, False),
+        )
+
+
 def test_m1_7_task_close_waits_for_reserved_followup_admission(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

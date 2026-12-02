@@ -408,7 +408,11 @@ class TaskLifecycle:
         kind: str,
         signature: tuple[object, ...],
     ) -> TaskStartClaim:
-        """Claim the sole M1 follow-up session of one released plan task."""
+        """Claim the sole M1 follow-up session of one released plan task.
+
+        A published execution refuses every later claim; only an exact
+        receipt replays it. A start that fails before publication is retryable.
+        """
 
         self._require_command_id(command_id)
         self._require_opaque_id(request_id, "plan request id")
@@ -445,6 +449,7 @@ class TaskLifecycle:
                 or association.settlement_claim is not None
                 or task.admission_identity is not None
                 or task.start_kind == kind
+                or task.execution_session_id is not None
             ):
                 raise LifecycleAssociationError("task follow-up is unavailable")
             if any(
