@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 52,
+  "next_id": 53,
   "records": [
     {
       "id": "EV-0001",
@@ -1602,6 +1602,114 @@
           "path": "remeasure-summary.json",
           "bytes": 65190,
           "sha256": "eb42ed331d88b4c93777cc9fc7051408b378606cf3562c8240510bc6cfd543a2"
+        }
+      ]
+    },
+    {
+      "id": "EV-0052",
+      "title": "M2-A9 task capacity profile and 128-bound remeasurement",
+      "date": "2026-12-02",
+      "origin": "build/a9-capacity in the A9 worktree, at 60076534 (profile) and f3b05d38 (remeasurement)",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 9469,
+          "sha256": "3247d67b398fc18a340502a41e0e9ebfbe7dc3894d3e03fd2ad60a41acc63fd4"
+        },
+        {
+          "path": "drivers/calls.py",
+          "bytes": 1520,
+          "sha256": "6fe944e2d200000324224af6beca8b515277bf9c3b24f56dc01732f7666d57ba"
+        },
+        {
+          "path": "drivers/capacity.py",
+          "bytes": 27755,
+          "sha256": "c66d64866dc4d4998531ba18d4851627fd7fcf40ad71eb19bfca489acd60b749"
+        },
+        {
+          "path": "drivers/capacity_child.py",
+          "bytes": 14050,
+          "sha256": "b6ecb3ea9c531da94a15c15695966c3c5bbec86d9ba04ebed078339446812342"
+        },
+        {
+          "path": "drivers/compact.py",
+          "bytes": 9331,
+          "sha256": "da80f4cd9ed52838c68ef93779b5674079c7d3e4d90b73a20bb9f04e7f6fc23c"
+        },
+        {
+          "path": "drivers/handles.py",
+          "bytes": 2739,
+          "sha256": "9712fa87e37d4bc180c7b6c8f17251c5a8bfb68469d070101a9b8b82150877b1"
+        },
+        {
+          "path": "drivers/m2_rows.py",
+          "bytes": 14992,
+          "sha256": "913d21389c3a74f5e6d7e2b54d5d4b6ec0c662a1cceffe24803859b7b5348224"
+        },
+        {
+          "path": "drivers/make_fixture.py",
+          "bytes": 730,
+          "sha256": "35ad052e94164d907c264a5f151ac028872bb6f83d48ccad8418ec1f0ed5f692"
+        },
+        {
+          "path": "drivers/pre-f3b05d38/capacity.py",
+          "bytes": 23846,
+          "sha256": "c105962ae78a00226ac6c66ae8cfaa4371115638314e7699406b789cbf32828d"
+        },
+        {
+          "path": "drivers/pre-f3b05d38/capacity_child.py",
+          "bytes": 13487,
+          "sha256": "ff8cc3579c835faf1054890b9c0280ebc9bb43c104d3f821c70077ca2c692dc2"
+        },
+        {
+          "path": "drivers/report_f3.py",
+          "bytes": 3206,
+          "sha256": "f59f3e75045397c00074ab9ca89bea3ab5b7d5a017f2c8dae33940b13b643408"
+        },
+        {
+          "path": "drivers/run_f3.ps1",
+          "bytes": 2301,
+          "sha256": "7be79983257632cf8e15db0ebe640c073272d7c7e33f58af9d43d33013120d6b"
+        },
+        {
+          "path": "drivers/run_m1.ps1",
+          "bytes": 1549,
+          "sha256": "1eb7644ad2f4fb0bed66cff82e4320672f13ce63e7d82577edf7bdad20633f72"
+        },
+        {
+          "path": "drivers/run_m345.ps1",
+          "bytes": 1849,
+          "sha256": "fd5517eb9ab1920e397ed751a963c5c4a8fa0ef50a55fcb2ef4211804932a86f"
+        },
+        {
+          "path": "drivers/summarize.py",
+          "bytes": 2693,
+          "sha256": "9077184e11fee30fc1ce6949e907c710dae3ef4d8d52159c22eaf1e04592c823"
+        },
+        {
+          "path": "drivers/table.py",
+          "bytes": 1771,
+          "sha256": "397d327b0ae88edf7ef0067914be4af952b1e15f4d7efcf68eb35259742afac7"
+        },
+        {
+          "path": "n256-patch.diff",
+          "bytes": 565,
+          "sha256": "26d357e603341fff33ba2d63469b3df44f0cb7af2ddc65ecb189331f0ea1772a"
+        },
+        {
+          "path": "product-state.txt",
+          "bytes": 456,
+          "sha256": "0f755da96a26e0b13af050c5ad2ddc375bd0e379b67c1d81295bdba70184f9cf"
+        },
+        {
+          "path": "profile-summary.json",
+          "bytes": 37668,
+          "sha256": "486b590aa1388fcd3f45c23777d3de63dfc81fd54b3df6c76e5dec8896c25eec"
+        },
+        {
+          "path": "remeasure-summary.json",
+          "bytes": 21633,
+          "sha256": "f7e850b5971ab71becd2379b2123218664f8acaeaa47be1279ff79efc7211404"
         }
       ]
     }

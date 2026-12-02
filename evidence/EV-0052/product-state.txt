@@ -1,0 +1,10 @@
+60076534551b6948d6fcff30768b10ce6720198d
+ M docs/PLANNER.md
+ M namisync/modules/planner.py
+ M tests/planner/test_plan_vectors.py
+ M tests/planner/test_planner.py
+ docs/PLANNER.md                    |  4 +++-
+ namisync/modules/planner.py        | 20 +++++++++++---------
+ tests/planner/test_plan_vectors.py | 20 ++++++++++----------
+ tests/planner/test_planner.py      | 20 ++++++++++++++++++++
+ 4 files changed, 44 insertions(+), 20 deletions(-)

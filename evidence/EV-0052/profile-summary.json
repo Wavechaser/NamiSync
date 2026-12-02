@@ -1,0 +1,1638 @@
+{
+ "product": "60076534 (eager review loading; task cap 48, or 256 in the patched n256 copy)",
+ "producer_hashes": {
+  "calls.py": "6fe944e2d200000324224af6beca8b515277bf9c3b24f56dc01732f7666d57ba",
+  "capacity.py": "c66d64866dc4d4998531ba18d4851627fd7fcf40ad71eb19bfca489acd60b749",
+  "capacity_child.py": "b6ecb3ea9c531da94a15c15695966c3c5bbec86d9ba04ebed078339446812342",
+  "compact.py": "da80f4cd9ed52838c68ef93779b5674079c7d3e4d90b73a20bb9f04e7f6fc23c",
+  "handles.py": "9712fa87e37d4bc180c7b6c8f17251c5a8bfb68469d070101a9b8b82150877b1",
+  "m2_rows.py": "913d21389c3a74f5e6d7e2b54d5d4b6ec0c662a1cceffe24803859b7b5348224",
+  "make_fixture.py": "35ad052e94164d907c264a5f151ac028872bb6f83d48ccad8418ec1f0ed5f692",
+  "report_f3.py": "f59f3e75045397c00074ab9ca89bea3ab5b7d5a017f2c8dae33940b13b643408",
+  "summarize.py": "9077184e11fee30fc1ce6949e907c710dae3ef4d8d52159c22eaf1e04592c823",
+  "table.py": "397d327b0ae88edf7ef0067914be4af952b1e15f4d7efcf68eb35259742afac7",
+  "run_f3.ps1": "7be79983257632cf8e15db0ebe640c073272d7c7e33f58af9d43d33013120d6b",
+  "run_m1.ps1": "1eb7644ad2f4fb0bed66cff82e4320672f13ce63e7d82577edf7bdad20633f72",
+  "run_m345.ps1": "fd5517eb9ab1920e397ed751a963c5c4a8fa0ef50a55fcb2ef4211804932a86f"
+ },
+ "rows_100k": {
+  "m2-planned-10k": {
+   "traced": true,
+   "stages": {
+    "S0-empty": {
+     "private_mib": 38.3,
+     "handles": 198,
+     "graph_bytes": 20748,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": null
+    },
+    "S1-planned-0": {
+     "private_mib": 113.9,
+     "handles": 206,
+     "graph_bytes": 17885431,
+     "plan_seconds": 19.74,
+     "exec_seconds": null,
+     "operation_count": null
+    },
+    "S2-view-0": {
+     "private_mib": 152.4,
+     "handles": 206,
+     "graph_bytes": 24767036,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": 10100
+    },
+    "S4-closed": {
+     "private_mib": 132.8,
+     "handles": 206,
+     "graph_bytes": 31430,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": null
+    }
+   }
+  },
+  "m2-executed-10k": {
+   "traced": true,
+   "stages": {
+    "S0-empty": {
+     "private_mib": 38.0,
+     "handles": 198,
+     "graph_bytes": 20761,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": null
+    },
+    "S1-planned-0": {
+     "private_mib": 115.4,
+     "handles": 206,
+     "graph_bytes": 17885399,
+     "plan_seconds": 19.75,
+     "exec_seconds": null,
+     "operation_count": null
+    },
+    "S2-view-0": {
+     "private_mib": 157.0,
+     "handles": 206,
+     "graph_bytes": 24767060,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": 10100
+    },
+    "S3-executed-0": {
+     "private_mib": 215.5,
+     "handles": 204,
+     "graph_bytes": 28980882,
+     "plan_seconds": null,
+     "exec_seconds": 143.85,
+     "operation_count": null
+    },
+    "S4-closed": {
+     "private_mib": 195.3,
+     "handles": 204,
+     "graph_bytes": 65191,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": null
+    }
+   }
+  },
+  "m2-planned-100k": {
+   "traced": true,
+   "stages": {
+    "S0-empty": {
+     "private_mib": 38.2,
+     "handles": 203,
+     "graph_bytes": 20761,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": null
+    },
+    "S1-planned-0": {
+     "private_mib": 763.6,
+     "handles": 201,
+     "graph_bytes": 187591103,
+     "plan_seconds": 242.34,
+     "exec_seconds": null,
+     "operation_count": null
+    },
+    "S2-view-0": {
+     "private_mib": 1265.6,
+     "handles": 201,
+     "graph_bytes": 260034775,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": 101000
+    },
+    "S4-closed": {
+     "private_mib": 654.9,
+     "handles": 201,
+     "graph_bytes": 31450,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": null
+    }
+   }
+  },
+  "m2-executed-100k": {
+   "traced": false,
+   "stages": {
+    "S0-empty": {
+     "private_mib": 36.6,
+     "handles": 203,
+     "graph_bytes": 20770,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": null
+    },
+    "S1-planned-0": {
+     "private_mib": 254.9,
+     "handles": 209,
+     "graph_bytes": 187591123,
+     "plan_seconds": 44.82,
+     "exec_seconds": null,
+     "operation_count": null
+    },
+    "S2-view-0": {
+     "private_mib": 322.5,
+     "handles": 209,
+     "graph_bytes": 260034795,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": 101000
+    },
+    "S3-executed-0": {
+     "private_mib": 476.3,
+     "handles": 209,
+     "graph_bytes": 307200689,
+     "plan_seconds": null,
+     "exec_seconds": 1015.78,
+     "operation_count": null
+    },
+    "S4-closed": {
+     "private_mib": 123.3,
+     "handles": 209,
+     "graph_bytes": 115928,
+     "plan_seconds": null,
+     "exec_seconds": null,
+     "operation_count": null
+    }
+   }
+  }
+ },
+ "runs": [
+  {
+   "run": "m1-executed-n1",
+   "complete": true,
+   "tasks": 1,
+   "state": "executed",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 102.74,
+   "host_handles": 756.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 34.4,
+   "job_private_mib": 408.26,
+   "adoption": {
+    "calls": 9,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 2
+   },
+   "rail_details_after_reload": {
+    "Execution completed.": 1
+   },
+   "host_handle_census": {},
+   "contention": {
+    "log": "m1-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-executed-n128",
+   "complete": true,
+   "tasks": 128,
+   "state": "executed",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 118.39,
+   "host_handles": 2822.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 116.34,
+   "job_private_mib": 537.62,
+   "adoption": {
+    "calls": 263,
+    "busy": 0,
+    "admitted_high": 132,
+    "inflight_high": 3,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "Execution completed.": 128
+   },
+   "host_handle_census": {},
+   "contention": {
+    "log": "m1-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-executed-n256",
+   "complete": true,
+   "tasks": 256,
+   "state": "executed",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 272,
+   "settled_samples": 30,
+   "host_private_mib": 134.89,
+   "host_handles": 5753.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 220.11,
+   "job_private_mib": 645.4,
+   "adoption": {
+    "calls": 519,
+    "busy": 125,
+    "admitted_high": 272,
+    "inflight_high": 4,
+    "key_reads": 512
+   },
+   "rail_details_after_reload": {
+    "Execution completed.": 256
+   },
+   "host_handle_census": {},
+   "contention": {
+    "log": "m1-batch.log",
+    "waited_s": null,
+    "at_start": [
+     "other python",
+     "other python",
+     "namisync sync",
+     "namisync sync"
+    ],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-executed-n256-r2",
+   "complete": true,
+   "tasks": 256,
+   "state": "executed",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 272,
+   "settled_samples": 30,
+   "host_private_mib": 137.98,
+   "host_handles": 6253.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 194.88,
+   "job_private_mib": 621.57,
+   "adoption": {
+    "calls": 519,
+    "busy": 4,
+    "admitted_high": 272,
+    "inflight_high": 3,
+    "key_reads": 512
+   },
+   "rail_details_after_reload": {
+    "Execution completed.": 256
+   },
+   "host_handle_census": {
+    "total": 6253,
+    "Thread": 1055,
+    "Event": 4738
+   },
+   "contention": {
+    "log": "m1-repeats.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-executed-n256-r3",
+   "complete": true,
+   "tasks": 256,
+   "state": "executed",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 272,
+   "settled_samples": 30,
+   "host_private_mib": 139.15,
+   "host_handles": 2179.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 244.67,
+   "job_private_mib": 678.11,
+   "adoption": {
+    "calls": 519,
+    "busy": 146,
+    "admitted_high": 272,
+    "inflight_high": 4,
+    "key_reads": 512
+   },
+   "rail_details_after_reload": {
+    "Execution completed.": 256
+   },
+   "host_handle_census": {
+    "total": 2179,
+    "Thread": 319,
+    "Event": 1400
+   },
+   "contention": {
+    "log": "m1-repeats.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-executed-n48",
+   "complete": true,
+   "tasks": 48,
+   "state": "executed",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 109.03,
+   "host_handles": 1538.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 53.73,
+   "job_private_mib": 457.64,
+   "adoption": {
+    "calls": 103,
+    "busy": 0,
+    "admitted_high": 51,
+    "inflight_high": 3,
+    "key_reads": 96
+   },
+   "rail_details_after_reload": {
+    "Execution completed.": 48
+   },
+   "host_handle_census": {},
+   "contention": {
+    "log": "m1-batch.log",
+    "waited_s": null,
+    "at_start": [
+     "other python",
+     "other python"
+    ],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-n0",
+   "complete": true,
+   "tasks": 0,
+   "state": "planned",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 101.7,
+   "host_handles": 721.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 33.46,
+   "job_private_mib": 419.52,
+   "adoption": {
+    "calls": 7,
+    "busy": 0,
+    "admitted_high": 3,
+    "inflight_high": 2,
+    "key_reads": 0
+   },
+   "rail_details_after_reload": {
+    "Choose a source and target.": 1
+   },
+   "host_handle_census": {},
+   "contention": {
+    "log": "m1-batch.log",
+    "waited_s": null,
+    "at_start": [
+     "pytest",
+     "pytest"
+    ],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-planned-n1",
+   "complete": true,
+   "tasks": 1,
+   "state": "planned",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 101.04,
+   "host_handles": 703.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 34.88,
+   "job_private_mib": 409.52,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 1
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 1
+   },
+   "host_handle_census": {},
+   "contention": {
+    "log": "m1-batch.log",
+    "waited_s": null,
+    "at_start": [
+     "timing script",
+     "timing script"
+    ],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-planned-n1-r2",
+   "complete": true,
+   "tasks": 1,
+   "state": "planned",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 101.76,
+   "host_handles": 726.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 35.53,
+   "job_private_mib": 408.87,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 1
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 1
+   },
+   "host_handle_census": {
+    "total": 726,
+    "Thread": 45,
+    "Event": 212
+   },
+   "contention": {
+    "log": "m1-repeats.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-planned-n128",
+   "complete": true,
+   "tasks": 128,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 115.02,
+   "host_handles": 2761.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 86.73,
+   "job_private_mib": 496.48,
+   "adoption": {
+    "calls": 262,
+    "busy": 0,
+    "admitted_high": 132,
+    "inflight_high": 3,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 128
+   },
+   "host_handle_census": {},
+   "contention": {
+    "log": "m1-batch.log",
+    "waited_s": null,
+    "at_start": [
+     "timing script",
+     "timing script"
+    ],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-planned-n256",
+   "complete": true,
+   "tasks": 256,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 272,
+   "settled_samples": 30,
+   "host_private_mib": 133.46,
+   "host_handles": 5542.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 173.9,
+   "job_private_mib": 591.86,
+   "adoption": {
+    "calls": 518,
+    "busy": 131,
+    "admitted_high": 272,
+    "inflight_high": 5,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "Plan unavailable. Select the task to retry.": 1,
+    "Completed.": 130,
+    "1 items, 10 B required.": 125
+   },
+   "host_handle_census": {},
+   "contention": {
+    "log": "m1-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-planned-n256-r2",
+   "complete": true,
+   "tasks": 256,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 272,
+   "settled_samples": 30,
+   "host_private_mib": 134.64,
+   "host_handles": 5241.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 179.53,
+   "job_private_mib": 614.11,
+   "adoption": {
+    "calls": 518,
+    "busy": 12,
+    "admitted_high": 272,
+    "inflight_high": 3,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 244,
+    "Completed.": 12
+   },
+   "host_handle_census": {
+    "total": 5241,
+    "Thread": 880,
+    "Event": 3909
+   },
+   "contention": {
+    "log": "m1-repeats.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-planned-n256-r3",
+   "complete": true,
+   "tasks": 256,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 272,
+   "settled_samples": 31,
+   "host_private_mib": 131.57,
+   "host_handles": 5605,
+   "host_threads": 17,
+   "renderer_private_mib": 185.69,
+   "job_private_mib": 602.27,
+   "adoption": {
+    "calls": 518,
+    "busy": 142,
+    "admitted_high": 272,
+    "inflight_high": 3,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 114,
+    "Completed.": 142
+   },
+   "host_handle_census": {
+    "total": 5606,
+    "Thread": 914,
+    "Event": 4240
+   },
+   "contention": {
+    "log": "m1-repeats.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-planned-n48",
+   "complete": true,
+   "tasks": 48,
+   "state": "planned",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 108.5,
+   "host_handles": 1479.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 56.62,
+   "job_private_mib": 402.44,
+   "adoption": {
+    "calls": 102,
+    "busy": 0,
+    "admitted_high": 52,
+    "inflight_high": 3,
+    "key_reads": 48
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 48
+   },
+   "host_handle_census": {},
+   "contention": {
+    "log": "m1-batch.log",
+    "waited_s": null,
+    "at_start": [
+     "timing script",
+     "timing script"
+    ],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-planned-n48-r2",
+   "complete": true,
+   "tasks": 48,
+   "state": "planned",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 107.82,
+   "host_handles": 1521.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 54.71,
+   "job_private_mib": 452.27,
+   "adoption": {
+    "calls": 102,
+    "busy": 0,
+    "admitted_high": 51,
+    "inflight_high": 3,
+    "key_reads": 48
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 48
+   },
+   "host_handle_census": {
+    "total": 1521,
+    "Thread": 200,
+    "Event": 852
+   },
+   "contention": {
+    "log": "m1-repeats.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m1-planned-n48-r3",
+   "complete": true,
+   "tasks": 48,
+   "state": "planned",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 108.52,
+   "host_handles": 1488.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 53.91,
+   "job_private_mib": 452.45,
+   "adoption": {
+    "calls": 102,
+    "busy": 0,
+    "admitted_high": 51,
+    "inflight_high": 3,
+    "key_reads": 48
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 48
+   },
+   "host_handle_census": {
+    "total": 1488,
+    "Thread": 177,
+    "Event": 842
+   },
+   "contention": {
+    "log": "m1-repeats.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m3-n1",
+   "complete": true,
+   "tasks": 0,
+   "state": "planned",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 131.54,
+   "host_handles": 723.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 64.4,
+   "job_private_mib": 483.8,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 4,
+    "key_reads": 1
+   },
+   "rail_details_after_reload": {
+    "10100 items, 312.50 KiB required.": 1
+   },
+   "host_handle_census": {
+    "total": 723,
+    "Thread": 42,
+    "Event": 212
+   },
+   "m3": {
+    "frames": {
+     "frames": 2365,
+     "p50": 8.30000000000291,
+     "p95": 8.400000000001455,
+     "p99": 8.5,
+     "max": 33.400000000001455,
+     "over50": 0
+    },
+    "long_tasks": 0,
+    "bridge_calls": 653,
+    "status_end": "executing",
+    "window_host_private_mib": 160.95,
+    "window_renderer_private_mib": 200.2,
+    "window_renderer_threads": 35.0
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m3-n128",
+   "complete": true,
+   "tasks": 127,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 144,
+   "settled_samples": 31,
+   "host_private_mib": 141.71,
+   "host_handles": 2488,
+   "host_threads": 17,
+   "renderer_private_mib": 115.75,
+   "job_private_mib": 537.44,
+   "adoption": {
+    "calls": 262,
+    "busy": 114,
+    "admitted_high": 144,
+    "inflight_high": 4,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "Plan unavailable. Select the task to retry.": 1,
+    "Completed.": 113,
+    "1 items, 10 B required.": 14
+   },
+   "host_handle_census": {
+    "total": 2488,
+    "Thread": 376,
+    "Event": 1643
+   },
+   "m3": {
+    "frames": {
+     "frames": 2303,
+     "p50": 8.30000000000291,
+     "p95": 8.5,
+     "p99": 16.700000000004366,
+     "max": 41.700000000004366,
+     "over50": 0
+    },
+    "long_tasks": 0,
+    "bridge_calls": 631,
+    "status_end": "executing",
+    "window_host_private_mib": 167.39,
+    "window_renderer_private_mib": 324.77,
+    "window_renderer_threads": 36.0
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m3-n256",
+   "complete": true,
+   "tasks": 255,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 272,
+   "settled_samples": 30,
+   "host_private_mib": 151.64,
+   "host_handles": 4558.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 226.2,
+   "job_private_mib": 679.1,
+   "adoption": {
+    "calls": 518,
+    "busy": 0,
+    "admitted_high": 263,
+    "inflight_high": 4,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "10100 items, 312.50 KiB required.": 1,
+    "1 items, 10 B required.": 255
+   },
+   "host_handle_census": {
+    "total": 4558,
+    "Thread": 800,
+    "Event": 3306
+   },
+   "m3": {
+    "frames": {
+     "frames": 2107,
+     "p50": 8.30000000000291,
+     "p95": 16.69999999999709,
+     "p99": 33.400000000001455,
+     "max": 66.59999999999854,
+     "over50": 11
+    },
+    "long_tasks": 0,
+    "bridge_calls": 584,
+    "status_end": "executing",
+    "window_host_private_mib": 172.61,
+    "window_renderer_private_mib": 427.01,
+    "window_renderer_threads": 35.0
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m3-n48",
+   "complete": true,
+   "tasks": 47,
+   "state": "planned",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 31,
+   "host_private_mib": 136.94,
+   "host_handles": 1537,
+   "host_threads": 17,
+   "renderer_private_mib": 87.06,
+   "job_private_mib": 531.71,
+   "adoption": {
+    "calls": 102,
+    "busy": 0,
+    "admitted_high": 51,
+    "inflight_high": 3,
+    "key_reads": 48
+   },
+   "rail_details_after_reload": {
+    "10100 items, 312.50 KiB required.": 1,
+    "1 items, 10 B required.": 47
+   },
+   "host_handle_census": {
+    "total": 1537,
+    "Thread": 217,
+    "Event": 851
+   },
+   "m3": {
+    "frames": {
+     "frames": 2350,
+     "p50": 8.30000000000291,
+     "p95": 8.400000000001455,
+     "p99": 16.69999999999709,
+     "max": 41.69999999999709,
+     "over50": 0
+    },
+    "long_tasks": 0,
+    "bridge_calls": 640,
+    "status_end": "executing",
+    "window_host_private_mib": 164.56,
+    "window_renderer_private_mib": 268.14,
+    "window_renderer_threads": 35.0
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m4-live-l256-c272",
+   "complete": true,
+   "tasks": 256,
+   "state": "live",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 272,
+   "settled_samples": 30,
+   "host_private_mib": 180.07,
+   "host_handles": 3225.0,
+   "host_threads": 786.0,
+   "renderer_private_mib": 172.88,
+   "job_private_mib": 625.87,
+   "adoption": {
+    "calls": 364,
+    "busy": 51,
+    "admitted_high": 272,
+    "inflight_high": 256,
+    "key_reads": 22651
+   },
+   "rail_details_after_reload": {
+    "Queued behind other work; it starts automatically.": 255,
+    "Inventory scan in progress.": 1
+   },
+   "host_handle_census": {
+    "total": 5121,
+    "Thread": 1251,
+    "Event": 2107
+   },
+   "m4": {
+    "live_rail_details": {
+     "Queued behind other work; it starts automatically.": 255,
+     "Inventory scan in progress.": 1
+    },
+    "busy_before_observe": 51,
+    "busy_after_observe": 51,
+    "admitted_high": 272,
+    "inflight_high": 256,
+    "live_sessions": 256,
+    "drain_seconds": 13.7,
+    "key_reads_total": 62203,
+    "key_read_seconds_total": 19.5143,
+    "rail_after_drain": {
+     "Inventory scan completed.": 256
+    },
+    "probe": {
+     "labels": [
+      "Task 2",
+      "Task 128",
+      "Task 256"
+     ],
+     "calls": 3,
+     "busy": 0,
+     "rail_details": {
+      "Queued behind other work; it starts automatically.": 255,
+      "Inventory scan in progress.": 1
+     }
+    }
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m4-live-l48-c64",
+   "complete": true,
+   "tasks": 48,
+   "state": "live",
+   "source": "src-head",
+   "task_effect_capacity": 48,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 117.95,
+   "host_handles": 1431.0,
+   "host_threads": 162.0,
+   "renderer_private_mib": 45.96,
+   "job_private_mib": 437.45,
+   "adoption": {
+    "calls": 62,
+    "busy": 4,
+    "admitted_high": 64,
+    "inflight_high": 48,
+    "key_reads": 1129
+   },
+   "rail_details_after_reload": {
+    "Queued behind other work; it starts automatically.": 47,
+    "Inventory scan in progress.": 1
+   },
+   "host_handle_census": {
+    "total": 2007,
+    "Thread": 345,
+    "Event": 939
+   },
+   "m4": {
+    "live_rail_details": {
+     "Queued behind other work; it starts automatically.": 47,
+     "Inventory scan in progress.": 1
+    },
+    "busy_before_observe": 4,
+    "busy_after_observe": 4,
+    "admitted_high": 64,
+    "inflight_high": 48,
+    "live_sessions": 48,
+    "drain_seconds": 2.54,
+    "key_reads_total": 3345,
+    "key_read_seconds_total": 1.3629,
+    "rail_after_drain": {
+     "Inventory scan completed.": 48
+    }
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m4-live-l64-c64",
+   "complete": true,
+   "tasks": 64,
+   "state": "live",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 125.22,
+   "host_handles": 1160.0,
+   "host_threads": 210.0,
+   "renderer_private_mib": 138.39,
+   "job_private_mib": 455.74,
+   "adoption": {
+    "calls": 348,
+    "busy": 142,
+    "admitted_high": 64,
+    "inflight_high": 64,
+    "key_reads": 2017
+   },
+   "rail_details_after_reload": {
+    "Queued behind other work; it starts automatically.": 63,
+    "Inventory scan in progress.": 1
+   },
+   "host_handle_census": {
+    "total": 1160,
+    "Thread": 220,
+    "Event": 137
+   },
+   "m4": {
+    "live_rail_details": {
+     "Queued behind other work; it starts automatically.": 63,
+     "Inventory scan in progress.": 1
+    },
+    "busy_before_observe": 252,
+    "busy_after_observe": 743,
+    "admitted_high": 64,
+    "inflight_high": 64,
+    "live_sessions": 64,
+    "drain_seconds": 3.04,
+    "key_reads_total": 5995,
+    "key_read_seconds_total": 2.1776,
+    "rail_after_drain": {
+     "Inventory scan completed.": 64
+    }
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m4-live-l64-c64-r2",
+   "complete": true,
+   "tasks": 64,
+   "state": "live",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 123.11,
+   "host_handles": 1150.0,
+   "host_threads": 210.0,
+   "renderer_private_mib": 103.63,
+   "job_private_mib": 515.36,
+   "adoption": {
+    "calls": 189,
+    "busy": 62,
+    "admitted_high": 64,
+    "inflight_high": 64,
+    "key_reads": 2017
+   },
+   "rail_details_after_reload": {
+    "Queued behind other work; it starts automatically.": 63,
+    "Inventory scan in progress.": 1
+   },
+   "host_handle_census": {
+    "total": 1161,
+    "Thread": 220,
+    "Event": 138
+   },
+   "m4": {
+    "live_rail_details": {
+     "Queued behind other work; it starts automatically.": 63,
+     "Inventory scan in progress.": 1
+    },
+    "busy_before_observe": 96,
+    "busy_after_observe": 238,
+    "admitted_high": 64,
+    "inflight_high": 64,
+    "live_sessions": 64,
+    "drain_seconds": 3.55,
+    "key_reads_total": 6001,
+    "key_read_seconds_total": 2.2099,
+    "rail_after_drain": {
+     "Inventory scan completed.": 63,
+     "Task setup could not be read. Select the task to retry.": 1
+    },
+    "probe": {
+     "labels": [
+      "Task 2",
+      "Task 32",
+      "Task 64"
+     ],
+     "calls": 270,
+     "busy": 135,
+     "rail_details": {
+      "Queued behind other work; it starts automatically.": 62,
+      "Task setup could not be read. Select the task to retry.": 1,
+      "Inventory scan in progress.": 1
+     }
+    }
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m4-live-l80-c64",
+   "complete": true,
+   "tasks": 80,
+   "state": "live",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 126.5,
+   "host_handles": 2494.0,
+   "host_threads": 242.0,
+   "renderer_private_mib": 102.75,
+   "job_private_mib": 465.87,
+   "adoption": {
+    "calls": 360,
+    "busy": 211,
+    "admitted_high": 64,
+    "inflight_high": 65,
+    "key_reads": 3161
+   },
+   "rail_details_after_reload": {
+    "Queued behind other work; it starts automatically.": 63,
+    "Task updates stopped. Select Retry updates on this task.": 16,
+    "Inventory scan in progress.": 1
+   },
+   "host_handle_census": {
+    "total": 1420,
+    "Thread": 284,
+    "Event": 269
+   },
+   "m4": {
+    "live_rail_details": {
+     "Queued behind other work; it starts automatically.": 63,
+     "Task updates stopped. Select Retry updates on this task.": 16,
+     "Inventory scan in progress.": 1
+    },
+    "busy_before_observe": 410,
+    "busy_after_observe": 870,
+    "admitted_high": 64,
+    "inflight_high": 65,
+    "live_sessions": 80,
+    "drain_seconds": 4.59,
+    "key_reads_total": 9427,
+    "key_read_seconds_total": 3.1805,
+    "rail_after_drain": {
+     "Inventory scan completed.": 64,
+     "Task updates stopped. Select Retry updates on this task.": 16
+    }
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m4-live-l80-c96",
+   "complete": true,
+   "tasks": 80,
+   "state": "live",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 96,
+   "settled_samples": 31,
+   "host_private_mib": 126.68,
+   "host_handles": 2440,
+   "host_threads": 258,
+   "renderer_private_mib": 59.32,
+   "job_private_mib": 460.07,
+   "adoption": {
+    "calls": 120,
+    "busy": 17,
+    "admitted_high": 96,
+    "inflight_high": 80,
+    "key_reads": 3161
+   },
+   "rail_details_after_reload": {
+    "Queued behind other work; it starts automatically.": 79,
+    "Inventory scan in progress.": 1
+   },
+   "host_handle_census": {
+    "total": 1807,
+    "Thread": 360,
+    "Event": 564
+   },
+   "m4": {
+    "live_rail_details": {
+     "Queued behind other work; it starts automatically.": 79,
+     "Inventory scan in progress.": 1
+    },
+    "busy_before_observe": 17,
+    "busy_after_observe": 17,
+    "admitted_high": 96,
+    "inflight_high": 80,
+    "live_sessions": 80,
+    "drain_seconds": 4.55,
+    "key_reads_total": 9435,
+    "key_read_seconds_total": 3.2911,
+    "rail_after_drain": {
+     "Inventory scan completed.": 80
+    }
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m5-planned-n128-c64",
+   "complete": true,
+   "tasks": 128,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 64,
+   "settled_samples": 31,
+   "host_private_mib": 110.33,
+   "host_handles": 1159,
+   "host_threads": 17,
+   "renderer_private_mib": 74.8,
+   "job_private_mib": 461.19,
+   "adoption": {
+    "calls": 197,
+    "busy": 68,
+    "admitted_high": 64,
+    "inflight_high": 2,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "Task setup could not be read. Select the task to retry.": 1,
+    "Completed.": 65,
+    "1 items, 10 B required.": 62
+   },
+   "host_handle_census": {
+    "total": 1159,
+    "Thread": 132,
+    "Event": 558
+   },
+   "m5": {
+    "unloaded_after_burst": 66,
+    "select_one": {
+     "label": "Task 95",
+     "calls": 3,
+     "busy": 0,
+     "by_command_code": {
+      "open_plan_view:None": 1,
+      "get_plan_window:None": 1,
+      "read_setup:None": 1
+     }
+    },
+    "retry_rounds": [
+     {
+      "error": "cannot click Plan again"
+     }
+    ]
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m5-planned-n128-c64-r2",
+   "complete": true,
+   "tasks": 128,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 64,
+   "settled_samples": 31,
+   "host_private_mib": 112.36,
+   "host_handles": 2098,
+   "host_threads": 17,
+   "renderer_private_mib": 68.77,
+   "job_private_mib": 470.43,
+   "adoption": {
+    "calls": 197,
+    "busy": 129,
+    "admitted_high": 64,
+    "inflight_high": 2,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "Task setup could not be read. Select the task to retry.": 1,
+    "Completed.": 126,
+    "1 items, 10 B required.": 1
+   },
+   "host_handle_census": {
+    "total": 2098,
+    "Thread": 283,
+    "Event": 1346
+   },
+   "m5": {
+    "unloaded_after_burst": 127,
+    "select_one": {
+     "label": "Task 65",
+     "calls": 3,
+     "busy": 0,
+     "by_command_code": {
+      "open_plan_view:None": 1,
+      "get_plan_window:None": 1,
+      "read_setup:None": 1
+     }
+    },
+    "retry_rounds": [
+     {
+      "calls": 200,
+      "busy": 67,
+      "open_plan_view": null,
+      "get_plan_window": null,
+      "rail_cards": 129,
+      "rail_details": {
+       "1 items, 10 B required.": 64,
+       "Task setup could not be read. Select the task to retry.": 1,
+       "Completed.": 64
+      },
+      "messages": null,
+      "by_command_code": {
+       "open_plan_view:bridge_busy": 65,
+       "open_plan_view:None": 63,
+       "get_plan_window:None": 62,
+       "read_setup:None": 2,
+       "next_events:None": 2,
+       "plan_again:_AsyncAdmission": 1,
+       "open_plan_view:task_unavailable": 1,
+       "list_tasks:None": 1,
+       "read_setup:bridge_busy": 1,
+       "get_plan_window:bridge_busy": 1,
+       "release_terminal_session:_AsyncAdmission": 1
+      }
+     },
+     {
+      "calls": 139,
+      "busy": 8,
+      "open_plan_view": null,
+      "get_plan_window": null,
+      "rail_cards": 130,
+      "rail_details": {
+       "1 items, 10 B required.": 124,
+       "Task setup could not be read. Select the task to retry.": 1,
+       "Completed.": 5
+      },
+      "messages": null,
+      "by_command_code": {
+       "open_plan_view:None": 63,
+       "get_plan_window:None": 60,
+       "open_plan_view:bridge_busy": 4,
+       "get_plan_window:bridge_busy": 3,
+       "read_setup:None": 2,
+       "next_events:None": 2,
+       "plan_again:_AsyncAdmission": 1,
+       "open_plan_view:task_unavailable": 1,
+       "list_tasks:None": 1,
+       "read_setup:bridge_busy": 1,
+       "release_terminal_session:_AsyncAdmission": 1
+      }
+     }
+    ]
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m5-planned-n256-c64",
+   "complete": true,
+   "tasks": 256,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 122.25,
+   "host_handles": 2670.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 117.5,
+   "job_private_mib": 524.09,
+   "adoption": {
+    "calls": 326,
+    "busy": 196,
+    "admitted_high": 64,
+    "inflight_high": 2,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "Task setup could not be read. Select the task to retry.": 1,
+    "Completed.": 192,
+    "1 items, 10 B required.": 63
+   },
+   "host_handle_census": {
+    "total": 2671,
+    "Thread": 407,
+    "Event": 1812
+   },
+   "m5": {
+    "unloaded_after_burst": 193,
+    "select_one": {
+     "label": "Task 159",
+     "calls": 3,
+     "busy": 0,
+     "by_command_code": {
+      "open_plan_view:None": 1,
+      "get_plan_window:None": 1,
+      "read_setup:None": 1
+     }
+    },
+    "retry_rounds": [
+     {
+      "calls": 2,
+      "busy": 0,
+      "open_plan_view": null,
+      "get_plan_window": null,
+      "rail_cards": 256,
+      "rail_details": {
+       "Task setup could not be read. Select the task to retry.": 1,
+       "Completed.": 191,
+       "1 items, 10 B required.": 64
+      },
+      "messages": null,
+      "by_command_code": {
+       "plan_again:_AsyncAdmission": 1,
+       "read_setup:None": 1
+      }
+     },
+     {
+      "calls": 2,
+      "busy": 0,
+      "open_plan_view": null,
+      "get_plan_window": null,
+      "rail_cards": 256,
+      "rail_details": {
+       "Task setup could not be read. Select the task to retry.": 1,
+       "Completed.": 191,
+       "1 items, 10 B required.": 64
+      },
+      "messages": null,
+      "by_command_code": {
+       "plan_again:_AsyncAdmission": 1,
+       "read_setup:None": 1
+      }
+     }
+    ]
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  },
+  {
+   "run": "m5-planned-n256-c64-r2",
+   "complete": true,
+   "tasks": 256,
+   "state": "planned",
+   "source": "src-n256",
+   "task_effect_capacity": 256,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 122.29,
+   "host_handles": 2685.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 169.16,
+   "job_private_mib": 573.45,
+   "adoption": {
+    "calls": 326,
+    "busy": 196,
+    "admitted_high": 64,
+    "inflight_high": 1,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "Task setup could not be read. Select the task to retry.": 1,
+    "Completed.": 192,
+    "1 items, 10 B required.": 63
+   },
+   "host_handle_census": {
+    "total": 2686,
+    "Thread": 409,
+    "Event": 1825
+   },
+   "m5": {
+    "unloaded_after_burst": 193,
+    "select_one": {
+     "label": "Task 159",
+     "calls": 3,
+     "busy": 0,
+     "by_command_code": {
+      "open_plan_view:None": 1,
+      "get_plan_window:None": 1,
+      "read_setup:None": 1
+     }
+    },
+    "retry_rounds": [
+     {
+      "calls": 2,
+      "busy": 0,
+      "open_plan_view": null,
+      "get_plan_window": null,
+      "rail_cards": 256,
+      "rail_details": {
+       "Task setup could not be read. Select the task to retry.": 1,
+       "Completed.": 191,
+       "1 items, 10 B required.": 64
+      },
+      "messages": [
+       "Plan ready",
+       "That task could not be started. Review the setup and try again."
+      ],
+      "by_command_code": {
+       "plan_again:_AsyncAdmission": 1,
+       "read_setup:None": 1
+      }
+     }
+    ]
+   },
+   "contention": {
+    "log": "m345-batch.log",
+    "waited_s": null,
+    "at_start": [],
+    "at_end": null
+   }
+  }
+ ]
+}

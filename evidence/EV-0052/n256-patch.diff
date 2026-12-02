@@ -1,0 +1,15 @@
+--- a/namisync/interfaces/task_lifecycle.py
++++ b/namisync/interfaces/task_lifecycle.py
+@@ -15 +15 @@
+-TASK_EFFECT_CAPACITY = 48
++TASK_EFFECT_CAPACITY = 256
+--- a/namisync/interfaces/task_port.py
++++ b/namisync/interfaces/task_port.py
+@@ -253 +253 @@
+-        if type(self.tasks) is not tuple or len(self.tasks) > 48:
++        if type(self.tasks) is not tuple or len(self.tasks) > 256:
+--- a/namisync/interfaces/web/assets/bridge.js
++++ b/namisync/interfaces/web/assets/bridge.js
+@@ -2061 +2061 @@
+-    value.tasks.length <= 48 &&
++    value.tasks.length <= 256 &&

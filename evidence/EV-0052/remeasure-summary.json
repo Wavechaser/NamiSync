@@ -1,0 +1,938 @@
+{
+ "product": "f3b05d38 (lazy review loading; task bound 128, handler ceiling 144)",
+ "producer_hashes": {
+  "calls.py": "6fe944e2d200000324224af6beca8b515277bf9c3b24f56dc01732f7666d57ba",
+  "capacity.py": "c66d64866dc4d4998531ba18d4851627fd7fcf40ad71eb19bfca489acd60b749",
+  "capacity_child.py": "b6ecb3ea9c531da94a15c15695966c3c5bbec86d9ba04ebed078339446812342",
+  "compact.py": "da80f4cd9ed52838c68ef93779b5674079c7d3e4d90b73a20bb9f04e7f6fc23c",
+  "handles.py": "9712fa87e37d4bc180c7b6c8f17251c5a8bfb68469d070101a9b8b82150877b1",
+  "m2_rows.py": "913d21389c3a74f5e6d7e2b54d5d4b6ec0c662a1cceffe24803859b7b5348224",
+  "make_fixture.py": "35ad052e94164d907c264a5f151ac028872bb6f83d48ccad8418ec1f0ed5f692",
+  "report_f3.py": "f59f3e75045397c00074ab9ca89bea3ab5b7d5a017f2c8dae33940b13b643408",
+  "summarize.py": "9077184e11fee30fc1ce6949e907c710dae3ef4d8d52159c22eaf1e04592c823",
+  "table.py": "397d327b0ae88edf7ef0067914be4af952b1e15f4d7efcf68eb35259742afac7",
+  "run_f3.ps1": "7be79983257632cf8e15db0ebe640c073272d7c7e33f58af9d43d33013120d6b",
+  "run_m1.ps1": "1eb7644ad2f4fb0bed66cff82e4320672f13ce63e7d82577edf7bdad20633f72",
+  "run_m345.ps1": "fd5517eb9ab1920e397ed751a963c5c4a8fa0ef50a55fcb2ef4211804932a86f"
+ },
+ "runs": [
+  {
+   "run": "f3-m1-executed-n128-r1",
+   "complete": true,
+   "tasks": 128,
+   "state": "executed",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 106.4,
+   "host_handles": 733.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 50.35,
+   "job_private_mib": 433.18,
+   "adoption": {
+    "calls": 9,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "Execution completed.": 128
+   },
+   "host_handle_census": {
+    "total": 733,
+    "Thread": 46,
+    "Event": 227
+   },
+   "lazy_check": {
+    "cards": 128,
+    "loaded": 0,
+    "plan_ready_prompt": 0,
+    "completed_false": 0
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 0,
+    "at_start": [],
+    "at_end": []
+   }
+  },
+  {
+   "run": "f3-m1-executed-n128-r2",
+   "complete": true,
+   "tasks": 128,
+   "state": "executed",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 106.86,
+   "host_handles": 732.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 51.33,
+   "job_private_mib": 448.61,
+   "adoption": {
+    "calls": 9,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "Execution completed.": 128
+   },
+   "host_handle_census": {
+    "total": 732,
+    "Thread": 45,
+    "Event": 227
+   },
+   "lazy_check": {
+    "cards": 128,
+    "loaded": 0,
+    "plan_ready_prompt": 0,
+    "completed_false": 0
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 0,
+    "at_start": [],
+    "at_end": [
+     "pytest",
+     "pytest"
+    ]
+   }
+  },
+  {
+   "run": "f3-m1-executed-n128-r3",
+   "complete": true,
+   "tasks": 128,
+   "state": "executed",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 107.07,
+   "host_handles": 733.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 51.73,
+   "job_private_mib": 438.08,
+   "adoption": {
+    "calls": 9,
+    "busy": 0,
+    "admitted_high": 5,
+    "inflight_high": 3,
+    "key_reads": 256
+   },
+   "rail_details_after_reload": {
+    "Execution completed.": 128
+   },
+   "host_handle_census": {
+    "total": 733,
+    "Thread": 46,
+    "Event": 227
+   },
+   "lazy_check": {
+    "cards": 128,
+    "loaded": 0,
+    "plan_ready_prompt": 0,
+    "completed_false": 0
+   },
+   "contention": {
+    "log": "f3-batch-r3.log",
+    "waited_s": 0,
+    "at_start": [],
+    "at_end": []
+   }
+  },
+  {
+   "run": "f3-m1-planned-n128-r1",
+   "complete": true,
+   "tasks": 128,
+   "state": "planned",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 103.31,
+   "host_handles": 700.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 50.53,
+   "job_private_mib": 439.58,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 1,
+    "Select the task to review the plan.": 127
+   },
+   "host_handle_census": {
+    "total": 700,
+    "Thread": 40,
+    "Event": 208
+   },
+   "lazy_check": {
+    "cards": 128,
+    "loaded": 1,
+    "plan_ready_prompt": 127,
+    "completed_false": 0
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 0,
+    "at_start": [],
+    "at_end": [
+     "pytest",
+     "pytest"
+    ]
+   }
+  },
+  {
+   "run": "f3-m1-planned-n128-r2",
+   "complete": true,
+   "tasks": 128,
+   "state": "planned",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 104.55,
+   "host_handles": 701.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 50.83,
+   "job_private_mib": 441.2,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 1,
+    "Select the task to review the plan.": 127
+   },
+   "host_handle_census": {
+    "total": 701,
+    "Thread": 40,
+    "Event": 209
+   },
+   "lazy_check": {
+    "cards": 128,
+    "loaded": 1,
+    "plan_ready_prompt": 127,
+    "completed_false": 0
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 20,
+    "at_start": [],
+    "at_end": []
+   }
+  },
+  {
+   "run": "f3-m3-n128",
+   "complete": true,
+   "tasks": 127,
+   "state": "planned",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 134.47,
+   "host_handles": 700.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 77.18,
+   "job_private_mib": 512.88,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 4,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "10100 items, 312.50 KiB required.": 1,
+    "Select the task to review the plan.": 127
+   },
+   "host_handle_census": {
+    "total": 700,
+    "Thread": 40,
+    "Event": 208
+   },
+   "lazy_check": {
+    "cards": 128,
+    "loaded": 1,
+    "plan_ready_prompt": 127,
+    "completed_false": 0
+   },
+   "m3": {
+    "frames": {
+     "frames": 2309,
+     "p50": 8.30000000000291,
+     "p95": 8.5,
+     "p99": 16.700000000004366,
+     "max": 58.5,
+     "over50": 2
+    },
+    "long_tasks": 0,
+    "bridge_calls": 625,
+    "status_end": "executing",
+    "window_host_private_mib": 164.52,
+    "window_renderer_private_mib": 342.96,
+    "window_renderer_threads": 35.0
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 260,
+    "at_start": [],
+    "at_end": []
+   }
+  },
+  {
+   "run": "f3-m4-live-l128-r1",
+   "complete": true,
+   "tasks": 128,
+   "state": "live",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 140.57,
+   "host_handles": 3242.0,
+   "host_threads": 402.0,
+   "renderer_private_mib": 96.07,
+   "job_private_mib": 514.1,
+   "adoption": {
+    "calls": 146,
+    "busy": 6,
+    "admitted_high": 144,
+    "inflight_high": 128,
+    "key_reads": 8129
+   },
+   "rail_details_after_reload": {
+    "Queued behind other work; it starts automatically.": 127,
+    "Inventory scan in progress.": 1
+   },
+   "host_handle_census": {
+    "total": 2303,
+    "Thread": 535,
+    "Event": 662
+   },
+   "m4": {
+    "live_rail_details": {
+     "Queued behind other work; it starts automatically.": 127,
+     "Inventory scan in progress.": 1
+    },
+    "busy_before_observe": 10,
+    "busy_after_observe": 10,
+    "admitted_high": 144,
+    "inflight_high": 128,
+    "live_sessions": 128,
+    "drain_seconds": 7.09,
+    "key_reads_total": 23143,
+    "key_read_seconds_total": 7.4981,
+    "rail_after_drain": {
+     "Inventory scan completed.": 128
+    },
+    "busy_attribution": {
+     "busy_by_command": {
+      "next_events": 10
+     },
+     "next_events_busy_reissued": 10,
+     "next_events_busy_first_poll": 0,
+     "next_events_busy_unattributed": 0,
+     "busy_other_commands": 0
+    },
+    "probe": {
+     "labels": [
+      "Task 2",
+      "Task 64",
+      "Task 128"
+     ],
+     "calls": 3,
+     "busy": 0,
+     "rail_details": {
+      "Queued behind other work; it starts automatically.": 127,
+      "Inventory scan in progress.": 1
+     }
+    }
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 150,
+    "at_start": [],
+    "at_end": []
+   }
+  },
+  {
+   "run": "f3-m4-live-l128-r2",
+   "complete": true,
+   "tasks": 128,
+   "state": "live",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 148.28,
+   "host_handles": 3645.0,
+   "host_threads": 402.0,
+   "renderer_private_mib": 117.38,
+   "job_private_mib": 531.66,
+   "adoption": {
+    "calls": 266,
+    "busy": 66,
+    "admitted_high": 144,
+    "inflight_high": 128,
+    "key_reads": 8129
+   },
+   "rail_details_after_reload": {
+    "Queued behind other work; it starts automatically.": 127,
+    "Inventory scan in progress.": 1
+   },
+   "host_handle_census": {
+    "total": 1993,
+    "Thread": 488,
+    "Event": 399
+   },
+   "m4": {
+    "live_rail_details": {
+     "Queued behind other work; it starts automatically.": 127,
+     "Inventory scan in progress.": 1
+    },
+    "busy_before_observe": 66,
+    "busy_after_observe": 66,
+    "admitted_high": 144,
+    "inflight_high": 128,
+    "live_sessions": 128,
+    "drain_seconds": 7.59,
+    "key_reads_total": 22416,
+    "key_read_seconds_total": 7.8222,
+    "rail_after_drain": {
+     "Inventory scan completed.": 128
+    },
+    "busy_attribution": {
+     "busy_by_command": {
+      "next_events": 66
+     },
+     "next_events_busy_reissued": 66,
+     "next_events_busy_first_poll": 0,
+     "next_events_busy_unattributed": 0,
+     "busy_other_commands": 0
+    },
+    "probe": {
+     "labels": [
+      "Task 2",
+      "Task 64",
+      "Task 128"
+     ],
+     "calls": 3,
+     "busy": 0,
+     "rail_details": {
+      "Queued behind other work; it starts automatically.": 127,
+      "Inventory scan in progress.": 1
+     }
+    }
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 0,
+    "at_start": [],
+    "at_end": []
+   }
+  },
+  {
+   "run": "f3-m5-planned-n1",
+   "complete": true,
+   "tasks": 1,
+   "state": "planned",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 101.87,
+   "host_handles": 703.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 34.86,
+   "job_private_mib": 415.58,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 1
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 1
+   },
+   "host_handle_census": {
+    "total": 703,
+    "Thread": 43,
+    "Event": 208
+   },
+   "lazy_check": {
+    "cards": 1,
+    "loaded": 1,
+    "plan_ready_prompt": 0,
+    "completed_false": 0
+   },
+   "m5": {
+    "plan_views_after_adopt": 1,
+    "adopt_calls": {
+     "calls": 8,
+     "busy": 0,
+     "by_command_code": {
+      "read_setup:None": 2,
+      "shell_ready:None": 1,
+      "readiness_echo:None": 1,
+      "list_tasks:None": 1,
+      "open_plan_view:None": 1,
+      "read_cosmetic_section:None": 1,
+      "get_plan_window:None": 1
+     }
+    },
+    "retry_rounds": [
+     {
+      "calls": 18,
+      "busy": 0,
+      "open_plan_view": 3,
+      "get_plan_window": 1,
+      "rail_cards": 2,
+      "rail_details": {
+       "1 items, 10 B required.": 2
+      },
+      "messages": [
+       "Plan ready",
+       "Review the selected changes before executing."
+      ],
+      "by_command_code": {
+       "next_events:None": 8,
+       "read_setup:None": 3,
+       "open_plan_view:task_unavailable": 2,
+       "plan_again:_AsyncAdmission": 1,
+       "list_tasks:None": 1,
+       "release_terminal_session:_AsyncAdmission": 1,
+       "open_plan_view:None": 1,
+       "get_plan_window:None": 1
+      }
+     },
+     {
+      "calls": 18,
+      "busy": 0,
+      "open_plan_view": 3,
+      "get_plan_window": 1,
+      "rail_cards": 3,
+      "rail_details": {
+       "1 items, 10 B required.": 3
+      },
+      "messages": [
+       "Plan ready",
+       "Review the selected changes before executing."
+      ],
+      "by_command_code": {
+       "next_events:None": 8,
+       "read_setup:None": 3,
+       "open_plan_view:task_unavailable": 2,
+       "plan_again:_AsyncAdmission": 1,
+       "list_tasks:None": 1,
+       "release_terminal_session:_AsyncAdmission": 1,
+       "open_plan_view:None": 1,
+       "get_plan_window:None": 1
+      }
+     }
+    ]
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 10,
+    "at_start": [],
+    "at_end": [
+     "pytest",
+     "pytest",
+     "other python"
+    ]
+   }
+  },
+  {
+   "run": "f3-m5-planned-n126-planagain",
+   "complete": true,
+   "tasks": 126,
+   "state": "planned",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 104.45,
+   "host_handles": 701.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 50.2,
+   "job_private_mib": 429.35,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 126
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 1,
+    "Select the task to review the plan.": 125
+   },
+   "host_handle_census": {
+    "total": 701,
+    "Thread": 41,
+    "Event": 208
+   },
+   "lazy_check": {
+    "cards": 126,
+    "loaded": 1,
+    "plan_ready_prompt": 125,
+    "completed_false": 0
+   },
+   "m5": {
+    "plan_views_after_adopt": 1,
+    "adopt_calls": {
+     "calls": 8,
+     "busy": 0,
+     "by_command_code": {
+      "read_setup:None": 2,
+      "shell_ready:None": 1,
+      "readiness_echo:None": 1,
+      "list_tasks:None": 1,
+      "open_plan_view:None": 1,
+      "read_cosmetic_section:None": 1,
+      "get_plan_window:None": 1
+     }
+    },
+    "select_one": {
+     "label": "Task 63",
+     "calls": 3,
+     "busy": 0,
+     "by_command_code": {
+      "open_plan_view:None": 1,
+      "get_plan_window:None": 1,
+      "read_setup:None": 1
+     }
+    },
+    "retry_rounds": [
+     {
+      "calls": 12,
+      "busy": 0,
+      "open_plan_view": 3,
+      "get_plan_window": 1,
+      "rail_cards": 127,
+      "rail_details": {
+       "1 items, 10 B required.": 3,
+       "Select the task to review the plan.": 124
+      },
+      "messages": [
+       "Plan ready",
+       "Review the selected changes before executing."
+      ],
+      "by_command_code": {
+       "read_setup:None": 3,
+       "open_plan_view:task_unavailable": 2,
+       "next_events:None": 2,
+       "plan_again:_AsyncAdmission": 1,
+       "list_tasks:None": 1,
+       "release_terminal_session:_AsyncAdmission": 1,
+       "open_plan_view:None": 1,
+       "get_plan_window:None": 1
+      }
+     },
+     {
+      "calls": 13,
+      "busy": 0,
+      "open_plan_view": 3,
+      "get_plan_window": 1,
+      "rail_cards": 128,
+      "rail_details": {
+       "1 items, 10 B required.": 4,
+       "Select the task to review the plan.": 124
+      },
+      "messages": [
+       "Plan ready",
+       "Review the selected changes before executing."
+      ],
+      "by_command_code": {
+       "read_setup:None": 3,
+       "next_events:None": 3,
+       "open_plan_view:task_unavailable": 2,
+       "plan_again:_AsyncAdmission": 1,
+       "list_tasks:None": 1,
+       "release_terminal_session:_AsyncAdmission": 1,
+       "open_plan_view:None": 1,
+       "get_plan_window:None": 1
+      }
+     }
+    ]
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 210,
+    "at_start": [],
+    "at_end": [
+     "pytest",
+     "pytest"
+    ]
+   }
+  },
+  {
+   "run": "f3-m5-planned-n128-c64",
+   "complete": true,
+   "tasks": 128,
+   "state": "planned",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 64,
+   "settled_samples": 30,
+   "host_private_mib": 103.54,
+   "host_handles": 701.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 51.68,
+   "job_private_mib": 434.46,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 1,
+    "Select the task to review the plan.": 127
+   },
+   "host_handle_census": {
+    "total": 701,
+    "Thread": 41,
+    "Event": 208
+   },
+   "lazy_check": {
+    "cards": 128,
+    "loaded": 1,
+    "plan_ready_prompt": 127,
+    "completed_false": 0
+   },
+   "m5": {
+    "plan_views_after_adopt": 1,
+    "adopt_calls": {
+     "calls": 8,
+     "busy": 0,
+     "by_command_code": {
+      "read_setup:None": 2,
+      "shell_ready:None": 1,
+      "readiness_echo:None": 1,
+      "list_tasks:None": 1,
+      "open_plan_view:None": 1,
+      "read_cosmetic_section:None": 1,
+      "get_plan_window:None": 1
+     }
+    },
+    "select_one": {
+     "label": "Task 64",
+     "calls": 3,
+     "busy": 0,
+     "by_command_code": {
+      "open_plan_view:None": 1,
+      "get_plan_window:None": 1,
+      "read_setup:None": 1
+     }
+    },
+    "retry_rounds": []
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 0,
+    "at_start": [],
+    "at_end": []
+   }
+  },
+  {
+   "run": "f3-m5-planned-n128-r1",
+   "complete": true,
+   "tasks": 128,
+   "state": "planned",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 103.97,
+   "host_handles": 701.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 51.54,
+   "job_private_mib": 435.05,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 1,
+    "Select the task to review the plan.": 127
+   },
+   "host_handle_census": {
+    "total": 701,
+    "Thread": 41,
+    "Event": 208
+   },
+   "lazy_check": {
+    "cards": 128,
+    "loaded": 1,
+    "plan_ready_prompt": 127,
+    "completed_false": 0
+   },
+   "m5": {
+    "plan_views_after_adopt": 1,
+    "adopt_calls": {
+     "calls": 8,
+     "busy": 0,
+     "by_command_code": {
+      "read_setup:None": 2,
+      "shell_ready:None": 1,
+      "readiness_echo:None": 1,
+      "list_tasks:None": 1,
+      "open_plan_view:None": 1,
+      "read_cosmetic_section:None": 1,
+      "get_plan_window:None": 1
+     }
+    },
+    "select_one": {
+     "label": "Task 64",
+     "calls": 3,
+     "busy": 0,
+     "by_command_code": {
+      "open_plan_view:None": 1,
+      "get_plan_window:None": 1,
+      "read_setup:None": 1
+     }
+    },
+    "retry_rounds": [
+     {
+      "calls": 2,
+      "busy": 0,
+      "open_plan_view": 0,
+      "get_plan_window": 0,
+      "rail_cards": 128,
+      "rail_details": {
+       "1 items, 10 B required.": 2,
+       "Select the task to review the plan.": 126
+      },
+      "messages": [
+       "Plan ready",
+       "That task could not be started. Review the setup and try again."
+      ],
+      "by_command_code": {
+       "plan_again:_AsyncAdmission": 1,
+       "read_setup:None": 1
+      }
+     }
+    ]
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 10,
+    "at_start": [],
+    "at_end": []
+   }
+  },
+  {
+   "run": "f3-m5-planned-n128-r2",
+   "complete": true,
+   "tasks": 128,
+   "state": "planned",
+   "source": "src-f3b05d38",
+   "task_effect_capacity": 128,
+   "handler_ceiling": 144,
+   "settled_samples": 30,
+   "host_private_mib": 104.22,
+   "host_handles": 700.0,
+   "host_threads": 17.0,
+   "renderer_private_mib": 52.49,
+   "job_private_mib": 439.28,
+   "adoption": {
+    "calls": 8,
+    "busy": 0,
+    "admitted_high": 4,
+    "inflight_high": 3,
+    "key_reads": 128
+   },
+   "rail_details_after_reload": {
+    "1 items, 10 B required.": 1,
+    "Select the task to review the plan.": 127
+   },
+   "host_handle_census": {
+    "total": 700,
+    "Thread": 40,
+    "Event": 208
+   },
+   "lazy_check": {
+    "cards": 128,
+    "loaded": 1,
+    "plan_ready_prompt": 127,
+    "completed_false": 0
+   },
+   "m5": {
+    "plan_views_after_adopt": 1,
+    "adopt_calls": {
+     "calls": 8,
+     "busy": 0,
+     "by_command_code": {
+      "read_setup:None": 2,
+      "shell_ready:None": 1,
+      "readiness_echo:None": 1,
+      "list_tasks:None": 1,
+      "open_plan_view:None": 1,
+      "read_cosmetic_section:None": 1,
+      "get_plan_window:None": 1
+     }
+    },
+    "select_one": {
+     "label": "Task 64",
+     "calls": 3,
+     "busy": 0,
+     "by_command_code": {
+      "open_plan_view:None": 1,
+      "get_plan_window:None": 1,
+      "read_setup:None": 1
+     }
+    },
+    "retry_rounds": [
+     {
+      "calls": 2,
+      "busy": 0,
+      "open_plan_view": 0,
+      "get_plan_window": 0,
+      "rail_cards": 128,
+      "rail_details": {
+       "1 items, 10 B required.": 2,
+       "Select the task to review the plan.": 126
+      },
+      "messages": [
+       "Plan ready",
+       "That task could not be started. Review the setup and try again."
+      ],
+      "by_command_code": {
+       "plan_again:_AsyncAdmission": 1,
+       "read_setup:None": 1
+      }
+     }
+    ]
+   },
+   "contention": {
+    "log": "f3-batch.log",
+    "waited_s": 0,
+    "at_start": [],
+    "at_end": [
+     "pytest",
+     "pytest"
+    ]
+   }
+  }
+ ]
+}

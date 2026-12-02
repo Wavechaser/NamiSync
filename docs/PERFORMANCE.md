@@ -1400,6 +1400,144 @@ counted call-event witnesses and bounds in [PLANNER](PLANNER.md), not on these
 timings. [EV-0051](../evidence/EV-0051/README.md) holds both summaries and the
 drivers.
 
+### Task capacity — 2026-12-02
+
+M2-A9 profiled large task counts at `60076534` (eager review loading) and
+remeasured at `f3b05d38` (lazy review loading, task bound 128, handler
+ceiling 144), both before the bounds shipped. The runs are diagnostics: they
+set no bound, make no p95 claim and mostly have one to three runs per cell.
+[M2_PLAN](M2_PLAN.md) owns the decisions and the remeasure criteria, which
+passed. [EV-0052](../evidence/EV-0052/README.md) holds the drivers, the
+compact summaries, identities and contention notes.
+
+- **Headed runs** launch one host and WebView2 window with a disposable copy of
+  the package on `PYTHONPATH`, build N tasks from the backend (each plans or
+  executes one 10-byte file) before the page loads, so its first task
+  refresh adopts them all (the host refuses page reloads), and hold a 30 s
+  hands-off window. Medians come from 1 s samples of every Job member: host is
+  the larger `python.exe`, renderer is the WebView2 renderer, and handles are
+  the process handle count, with a kernel census by object type at the end.
+  A copy of `60076534` with its three task-count constants raised to 256 let
+  the eager runs reach 128 and 256 tasks; the product has no such build.
+- **Families.** M1 resources at N tasks, planned or executed. M3 frame times
+  over 20 s with one running 10k-file execution and verification. M4 L live
+  sessions, each holding a long poll, behind gated same-volume scans, observed
+  for 60 s and then drained. M5 adoption call counts, one selection and
+  Plan-again rounds.
+- **Row memory** runs headless at 10k and 100k source files (101,000 rows at
+  100k) with the registry over the real service: planned, plan view opened with
+  its first 256-row window, executed, closed. Sizes are the summed deep sizes
+  of the owners, which count Python objects rather than process memory.
+
+Profile at `60076534`, settled medians (MiB; the range spans the repeats):
+
+| Tasks (ceiling) | Host, planned / executed | Renderer, planned / executed | Host handles, planned / executed | Adoption calls | Busy replies |
+| --- | --- | --- | --- | --- | --- |
+| 1 (64) | 101.0–101.8 / 102.7 | 34.9–35.5 / 34.4 | 703–726 / 756 | 8 / 9 | 0 |
+| 48 (64) | 107.8–108.5 / 109.0 | 53.9–56.6 / 53.7 | 1,479–1,521 / 1,538 | 102 / 103 | 0 |
+| 128 (144) | 115.0 / 118.4 | 86.7 / 116.3 | 2,761 / 2,822 | 262 / 263 | 0 |
+| 256 (272) | 131.6–134.6 / 134.9–139.2 | 173.9–185.7 / 194.9–244.7 | 5,241–5,605 / 2,179–6,253 | 518 / 519 | 12–142 / 4–146 |
+
+- **Host** grows about 0.13 MiB per task (planned, 1 to 256 tasks). **Renderer**
+  grows faster than linearly: the planned increment over one task is about
+  0.4 MiB per task at 48 and 128 and about 0.55 at 256.
+- **Adoption** read every task's review: 2N + 6 calls planned and 2N + 7
+  executed. At ceiling N + 16 the 256-task outcome was bimodal: 12 (planned) and
+  4 (executed) busy replies in one repeat each, 125–146 in the others. In the
+  planned runs the unloaded reviews equalled the busy count (131, 12, 142). At the unchanged ceiling 64 with 128 or 256 tasks,
+  197 or 326 calls drew 68–196 busy replies, and 66–193 reviews stayed
+  unloaded and showed "Completed." (the false status fixed in A9).
+- **Handles** at one size varied from 2,179 to 6,253 (executed, 256). Up to 128
+  tasks they rose about 8 per bridge call (3 to 11 at 256); Thread and Event handles were 35%
+  of the host's census at one task and 79–93% at 256. The cause is inferred,
+  not isolated: Thread and Event handles of exited threads awaiting pythonnet
+  finalizers.
+
+| M4 live sessions: L / ceiling | Busy replies | Key reads (÷ L²) | Drain | End state |
+| --- | --- | --- | --- | --- |
+| 48 / 64 | 4 | 3,345 (1.45) | 2.5 s | clean |
+| 64 / 64 | 743; 238 | 5,995 (1.46) | 3.0 s | clean; one setup read failed in the repeat |
+| 80 / 64 | 870 | 9,427 (1.47) | 4.6 s | 16 "Task updates stopped" |
+| 80 / 96 | 17 | 9,435 (1.47) | 4.6 s | clean |
+| 256 / 272 | 51 | 62,203 (0.95) | 13.7 s | clean |
+
+A ceiling of L + 16 ended clean at every L measured. A ceiling equal to L
+saturated the slots, and 80 sessions against a ceiling of 64 left 16 stopped. Key reads count the child's `read_disk_scheduling_keys` calls over the run,
+including population; they grew about as L², 0.95–1.47 times L² here.
+
+| Row memory, per row | Planned | Plan view opened | Executed |
+| --- | --- | --- | --- |
+| 10k files (10,100 rows) | 1.73 KiB | 2.39 KiB | 2.80 KiB |
+| 100k files (101,000 rows) | 1.81 KiB | 2.51 KiB | 2.97 KiB |
+
+Memory follows rows, not tasks. At 100k files, process private bytes in the
+untraced executed run were 36.6 MiB empty, 254.9 planned, 322.5 with the view,
+476.3 executed (about 4.5 KiB per row over empty) and 123.3 after Close, while
+the owners' object sizes fell to 0.12 MB. Closing returned the objects but not
+the process memory. The planned 100k and both 10k runs used `tracemalloc`,
+which inflates their private bytes and times, so those are not tabulated.
+
+Remeasure at 128 tasks (`f3b05d38`, ceiling 144) against the 128-task eager
+cell above (one run each on the `60076534` copy):
+
+| Measure | Eager | Lazy |
+| --- | --- | --- |
+| Host MiB, planned (2 runs) / executed (3) | 115.0 / 118.4 | 103.3–104.6 / 106.4–107.1 |
+| Renderer MiB, planned / executed | 86.7 / 116.3 | 50.5–50.8 / 50.4–51.7 |
+| Host handles, planned / executed | 2,761 / 2,822 | 700–701 / 732–733 |
+| Adoption calls, planned / executed | 262 / 263 | 8 / 9 |
+| Busy replies at adoption | 0 (68 and 129 at ceiling 64) | 0 (also 0 at ceiling 64) |
+| Reviews loaded after adoption | 128 (62 and 1 at ceiling 64) | 1, the selected task |
+| Unloaded cards showing "Completed." | 0 (65 and 126 at ceiling 64) | 0 |
+| Selecting an unloaded task | 3 calls (ceiling 64) | 3 calls |
+| Plan again, two rounds | 200 and 139 calls at 128 tasks, ceiling 64 (one run) | 18 and 18 calls at 1 task; 12 and 13 at 126 |
+| M4, L = 128 | not run | busy 10 and 66; high-water 144; drain 7.1 and 7.6 s; 22–23k key reads |
+
+- The Plan-again rounds include 2–8 background event polls; the other 10
+  calls repeat (three review opens, two of them refused as the task was not
+  yet available, one window read, three setup reads, one task list, one start
+  and one release). A round at 128 tasks made 2 calls and left the 128 cards
+  unchanged; that is inferred to be the task bound, since a new plan adds a
+  task, and 256 eager tasks on the 256 copy behaved the same.
+- All 10 and 66 busy replies in the two M4 runs were re-issued long polls;
+  none was a first poll or another command.
+- With reviews unloaded, an executed task still holds the review already read;
+  A9 never evicts one ([M2_PLAN](M2_PLAN.md)).
+
+M3 frame times with one running execution (single runs; no long tasks in any):
+
+| Tasks | Frames | p50 / p95 / p99 / max ms | Over 50 ms | Renderer MiB in window |
+| --- | --- | --- | --- | --- |
+| 1, 48, 128 eager | 2,365 / 2,350 / 2,303 | 8.3 / 8.4–8.5 / 8.5–16.7 / 33.4–41.7 | 0 | 200 / 268 / 325 |
+| 256 eager | 2,107 | 8.3 / 16.7 / 33.4 / 66.6 | 11 | 427 |
+| 128 lazy | 2,309 | 8.3 / 8.5 / 16.7 / 58.5 | 2 | 343 |
+
+Lazy loading matched the eager 128 percentiles; the two frames over 50 ms
+against none in one eager run is within what single runs can show. The window
+renderer figure is dominated by the running execution and was not lower under
+lazy loading.
+
+What these show and do not show:
+
+- They describe one machine, one WebView2 runtime and a fixture of one
+  10-byte file per task. Per-task cost depends on the task's rows (about
+  1.7–3 KiB each in the host's owners at the fixtures' shape) rather than on
+  task count.
+- A few runs were taken while other processes ran: the profile's first batch
+  logged pytest, planner timing scripts, other Python scripts or `namisync sync`
+  at the start of six runs, and five `f3b05d38` runs had a pytest run still present at their end
+  (one repeat of an executed run was re-taken for it). EV-0052 lists them.
+  Handle counts varied across repeats of one cell by up to 2.9×, busy replies
+  from 4 to 146 and renderer memory by about 50 MiB (all at 256 tasks). The
+  eager-versus-lazy differences at 128 tasks (about 4× in handles, 1.7–2.3× in
+  renderer memory) are larger than that, but the eager cell is one run.
+- Eager cells at 128 and 256 tasks come from the patched copy and, at 128,
+  one run per state. No run exceeds 128 tasks after the change, and none
+  covers long-running drift, CPU or UI latency beyond the M3 frames.
+- Measurements here do not classify consequence or set an acceptance bound;
+  the bounds and criteria are in [M2_PLAN](M2_PLAN.md) and the component
+  documents.
+
 ### Plan string-sharing diagnostics — 2026-11-09
 
 Projection attribution corrected the 17.9 MiB bucket to existing node IDs rather
