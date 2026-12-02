@@ -670,10 +670,12 @@ Checkpoints:
   - **Case-colliding sibling directories** (unreachable for execution; such
     scans are incomplete): a parent's cleanup depends on every child cleanup
     whose exact parent spelling matches, not the last one per key.
-  - **Not a defect:** a source-side unsupported entry leaves target cleanup
-    to the workflow quarantine, and a filter-excluded target unsupported entry
-    still blocks it (PLANNER's planner/workflow split). PLANNER gains a
-    sentence; the two vectors keep their pins.
+  - **Not a defect:** an unfiltered source-side unsupported entry leaves
+    target cleanup to the workflow quarantine, and a filter-excluded target
+    unsupported entry still blocks it (PLANNER's planner/workflow split). A
+    filter-excluded source unsupported entry is never mirrored, so its target
+    ancestors' cleanup proceeds. PLANNER gains a sentence; the two vectors keep
+    their pins.
   - **Population:** `modules/planner.py`, `core/models.py`,
     `tests/planner/test_plan_vectors.py` (generator, quirk cases, expected
     table), focused planner tests, a refusal test in `tests/core`; PLANNER,

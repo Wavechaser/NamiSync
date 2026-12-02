@@ -1306,6 +1306,34 @@ def test_destination_policy_collision_is_deterministic_unique_and_reviewable() -
     assert all(operation.blocked_reason is BlockedReason.DESTINATION_COLLISION for operation in collision_ops)
 
 
+def test_source_case_collision_rows_carry_their_own_record() -> None:
+    upper = FileRecord(r"cs\Q.bin", normalize_relative_path(r"cs\Q.bin"), 1, 1_000, None, 1, MetadataSnapshot(0, 100))
+    lower = FileRecord(r"cs\q.bin", normalize_relative_path(r"cs\q.bin"), 2, 2_000, None, 1, MetadataSnapshot(32, 200))
+    source = _scan("source", SOURCE_VOLUME, files=(lower, upper), directories=(_dir("cs"),))
+    target = _scan("target", TARGET_VOLUME, directories=(_dir("cs"),))
+
+    identity = _plan(source, target)
+    rows = {operation.target_rel_path: operation for operation in identity.operations if operation.target_rel_path in {upper.rel_path, lower.rel_path}}
+    assert set(rows) == {upper.rel_path, lower.rel_path}
+    for record in (upper, lower):
+        row = rows[record.rel_path]
+        assert row.blocked_reason is BlockedReason.CASE_COLLISION
+        assert row.source_rel_path == record.rel_path
+        assert row.source_expected == record.stat
+        assert row.intended == record.stat
+        assert row.metadata == record.metadata
+
+    # One destination for both spellings: only the source spelling tells the rows apart.
+    shared = _plan(source, target, options=SyncOptions(destination_policy=CollidingPolicy()))
+    shared_rows = [operation for operation in shared.operations if operation.target_rel_path == "same.bin"]
+    assert {row.source_rel_path: row.source_expected for row in shared_rows} == {
+        upper.rel_path: upper.stat,
+        lower.rel_path: lower.stat,
+    }
+    assert all(row.blocked_reason is BlockedReason.CASE_COLLISION for row in shared_rows)
+    assert len({row.op_id for row in shared_rows}) == 2
+
+
 def test_long_destination_paths_are_validated_without_legacy_max_path_truncation() -> None:
     long_path = "\\".join(["directory" * 10] * 4 + ["file.bin"])
     result = _plan(_scan("source", SOURCE_VOLUME, files=(_file(long_path),)), _scan("target", TARGET_VOLUME))

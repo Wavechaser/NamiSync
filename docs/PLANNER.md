@@ -271,7 +271,13 @@ no ancestors.
   the pre-scan tree. It visits target directories deepest first and skips one
   with an unsupported target entry, a filter-excluded target record or an
   unremoved target file below it by key, or a direct child (by exact parent
-  spelling) that is neither desired nor already cleaned. A cleanup depends on
+  spelling) that is neither desired nor already cleaned. Only target-side
+  unsupported entries block cleanup here, including one a filter hides from
+  plan rows. A visible source-side unsupported entry leaves the target
+  directories above it to the workflow quarantine (see Plan Contract), which
+  defers their cleanup behind the entry's blocked row; a filter-excluded one
+  has no blocked row, so that cleanup stays selectable, which is safe because
+  the hidden entry is never mirrored. A cleanup depends on
   the removals at its exact path and below it by key, and on its direct children's current cleanups. Blockers
   mark each record's ancestor keys once, stopping at an already marked key;
   children and descendant removals are indexed once. Cleanup therefore costs
@@ -284,7 +290,10 @@ no ancestors.
   shape requires. The child term assumes each directory spelling is listed
   once, as the scanner lists it; a repeated record rereads its children.
 - Same-side case collisions and file/directory collisions become blocked
-  operations with no guessed winner.
+  operations with no guessed winner. Each blocked row of a source case
+  collision carries its own record's exact spelling as source path and its
+  stat as expected and intended state, so rows whose spellings differ keep
+  distinct operation ids even when they share a destination.
 - A single source and target file that share a Windows path key but differ in
   exact spelling retain the normal metadata result: changed content plans an
   update and matching metadata plans a no-op. The typed `case_mismatch` reason

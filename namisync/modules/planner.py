@@ -678,6 +678,12 @@ def _plan(
             raise ValueError("destination assignment policy identity changed")
     _validate_assignment(assignment, source_files)
     source_files_by_key = _group_by_key(source_files)
+    # First occurrence wins, so a repeated exact spelling resolves as before.
+    source_files_by_identity: dict[tuple[str, str], FileRecord] = {}
+    for record in source_files:
+        source_files_by_identity.setdefault(
+            (record.rel_path_key, record.rel_path), record
+        )
     target_files_by_key = _group_by_key(target_files)
     target_dirs_by_key = _group_by_key(target_dirs)
     source_dirs_by_key = _group_by_key(source_dirs)
@@ -763,7 +769,11 @@ def _plan(
 
     for item in sorted(assignment.items, key=lambda value: (value.target_rel_path_key, value.target_rel_path, value.source_rel_path)):
         source_values = source_files_by_key[item.source_rel_path_key]
-        source_record = source_values[0]
+        # Each row of a case-collision group plans from its own record;
+        # _validate_assignment guarantees the exact spelling is present.
+        source_record = source_files_by_identity[
+            (item.source_rel_path_key, item.source_rel_path)
+        ]
         if not isinstance(source_record, FileRecord):
             raise TypeError("source file index contained a non-file record")
         target_values = target_files_by_key.get(item.target_rel_path_key, [])
