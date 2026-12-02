@@ -632,7 +632,8 @@ Checkpoints:
     BRIDGE, DEFENSE §1.3 and INTERFACES (144 handlers, 64 browser attempts,
     64 command posts) and rewords B6's close criterion to name the handler
     ceiling, without changing B6's scope.
-  - **Recurrence pause (2026-12-02, awaiting the user).** Mechanism: the
+  - **Recurrence pause (2026-12-02, reorganized by user decision).**
+    Mechanism: the
     full-rail text states a fact ("All 128 task slots are in use"), but each
     place that shows it keeps it for its own lifetime, so it outlives the
     fact once a slot frees. Before `5709b5dc` these places showed directions
@@ -641,12 +642,27 @@ Checkpoints:
     | Instance | Where it lives | Consequence | Status |
     | --- | --- | --- | --- |
     | 1 | host status after a refused New task (`app.js` `createBlankTask`) | false "slots in use" with 127 tasks | fixed in `1c7dcf11` |
-    | 2 | the task's form and review message after a refused Plan again (`app.js` ~3978, ~4291) | same, on that task's page until edited or retried | open |
-    | 3 | a refused batch row's failure detail (`setup.js` ~609) | a record of a past attempt; milder | open |
-    | 4 | a create refusal delivered after another task's close (inferred) | the host notice set at 127 tasks | open |
+    | 2 | the task's form and review message after a refused Plan again (`app.js` ~3978, ~4291) | same, on that task's page until edited or retried | fixed by the reorganization |
+    | 3 | a refused batch row's failure detail (`setup.js` ~609) | a record of a past attempt; milder | fixed by the reorganization |
+    | 4 | a create refusal delivered after another task's close (inferred) | the host notice set at 127 tasks | fixed by the reorganization |
 
     Common choke point: the renderer has no single owner of the full-rail
     fact; each instance renders one refusal into its own message slot.
+    User decision (2026-12-02): one owner for the fact. The renderer keeps
+    one full-rail state that every `task_capacity` refusal sets. The host
+    status, the Plan again message and the batch detail render from it. A
+    freed slot or a successful start clears it, and a refusal that lands
+    after a close shows generic text. A fresh review follows. As built, each
+    place keeps the text in its own model field, but the state records every
+    place showing it and restores each to its lasting text when the state
+    clears, unless another writer has changed it since (a guarded clear).
+    This avoids threading the state into `setup.js` and `plan_review.js`.
+    Instances 2-4 are fixed by the reorganization. Its review found one more
+    freed-slot event inside the decision: a start that held a provisional
+    slot and then failed (for example on maintenance) frees it, so a
+    definitive non-capacity failure of a slot-taking start also clears the
+    state (in-turn adjudication; clearing only moves places to ordinary retry
+    text).
   - **Bound design** (inspected `f3be0f50`). Lazy loading: `loadPlanReview`
     declines a never-loaded review for an unselected task; unselected
     completed-plan cards show "Plan ready" and a prompt to select, with no

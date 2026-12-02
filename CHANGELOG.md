@@ -58,9 +58,13 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   attempts and 64 command posts stay as they are (M2-A9).
 - When all 128 task slots are in use, New task and Plan again now say so: "All
   128 task slots are in use. Close a finished task, then try again." A refused
-  batch row carries the same text as its failure detail. The New task notice
-  clears once a slot frees. The README states the limit, that reviews load on
-  selection, and that memory follows the rows in open tasks (M2-A9).
+  batch row carries the same text as its failure detail. Each place shows it
+  only while the rail is full, as far as the page can observe: a completed
+  close, a task dropped by refresh, or a create or Plan again that definitely
+  succeeds or fails for another reason returns it to its ordinary text, and a
+  refusal that arrives after a slot freed shows the ordinary retry text. The
+  README states the limit, that reviews load on selection, and that memory
+  follows the rows in open tasks (M2-A9).
 
 #### Task start capacity (2026-12-02)
 

@@ -110,13 +110,40 @@ function renderHostStatus(message) {
   status.hidden = message === "Ready";
 }
 
-// The full-rail text states a fact, so it leaves the host status once a new
-// create starts or a task goes; any other status that replaced it stays.
+// The full-rail text states a fact, so one state owns it: a task_capacity
+// refusal sets it, and a freed slot or a successful start clears it. Each place
+// that shows the text is recorded and, once the state clears, shows its lasting
+// text instead (the host status goes idle) unless another message replaced it.
+// A refusal that lands after a slot freed since its request went out is stale
+// and shows the lasting text.
 const HOST_IDLE = "Ready";
-let railFullNotice = null;
-function clearRailFullNotice() {
-  if (railFullNotice !== null && status.textContent === railFullNotice) renderHostStatus(HOST_IDLE);
-  railFullNotice = null;
+let railFull = null;
+let freedTaskSlots = 0;
+
+function railFullMessage(error, freedBaseline, fallback) {
+  if (error?.code !== "task_capacity" || freedTaskSlots !== freedBaseline) return fallback;
+  railFull ??= { text: error.message, places: [] };
+  return railFull.text;
+}
+
+function railFullShownAt(owner, key, fallback) {
+  if (railFull === null || owner[key] !== railFull.text
+      || railFull.places.some((place) => place.owner === owner && place.key === key)) return;
+  railFull.places.push({ owner, key, fallback });
+}
+
+function clearRailFull() {
+  if (railFull === null) return;
+  if (status.textContent === railFull.text) renderHostStatus(HOST_IDLE);
+  for (const { owner, key, fallback } of railFull.places) {
+    if (owner[key] === railFull.text) owner[key] = fallback;
+  }
+  railFull = null;
+}
+
+function freeTaskSlot() {
+  freedTaskSlots += 1;
+  clearRailFull();
 }
 
 const readiness = installReadinessReceiver(window.chrome.webview);
@@ -1374,7 +1401,7 @@ async function refreshTasks() {
       cancelAutomaticReview(task);
       task.stopDrain?.();
       tasks.delete(taskId);
-      clearRailFullNotice();
+      freeTaskSlot();
     }
   }
   if (selectedTaskId !== null && !tasks.has(selectedTaskId)) {
@@ -1408,8 +1435,8 @@ async function createBlankTask() {
   const attempt = {
     running: true,
     recovery: null,
+    freedTaskSlots,
   };
-  clearRailFullNotice();
   createAttempt = attempt;
   renderTasks();
   try {
@@ -1421,6 +1448,7 @@ async function createBlankTask() {
       }
     });
     taskMutationRevision += 1;
+    clearRailFull();
     const task = adoptTask({
       task_id: result.task_id,
       session_id: null,
@@ -1443,12 +1471,10 @@ async function createBlankTask() {
       return;
     }
     createAttempt = null;
-    if (error?.code === "task_capacity") {
-      railFullNotice = error.message;
-      renderHostStatus(railFullNotice);
-    } else {
-      renderHostStatus("A task could not be created. Close an unused task or wait, then try again.");
-    }
+    // Any other definitive refusal released a slot this create may have held.
+    if (error?.code !== "task_capacity") freeTaskSlot();
+    renderHostStatus(railFullMessage(error, attempt.freedTaskSlots,
+      "A task could not be created. Close an unused task or wait, then try again."));
   } finally {
     if (createAttempt === attempt && !fixedOutcome(attempt.recovery)) createAttempt = null;
     renderTasks();
@@ -1564,6 +1590,7 @@ async function closeRetainedTask(taskId) {
     task.closeMessage = null;
     if (result.disposition === "closed") {
       taskMutationRevision += 1;
+      freeTaskSlot();
     }
     if (tasks.get(taskId) !== task) {
       return;
@@ -1574,7 +1601,6 @@ async function closeRetainedTask(taskId) {
       }
       task.stopDrain?.();
       tasks.delete(taskId);
-      clearRailFullNotice();
       if (selectedTaskId === taskId) {
         selectedTaskId = tasks.size === 0 ? null : taskArray()[0].taskId;
         navigationRevision += 1;
@@ -3978,6 +4004,7 @@ async function planAgainFromReview(review) {
     review.message = dispatched
       ? task.form?.actionMessage ?? null
       : "Wait for the current action, then try Plan again.";
+    railFullShownAt(review, "message", TASK_START_REFUSED);
     renderTasks();
   }
 }
@@ -4287,15 +4314,22 @@ function freshFormAttempt(task, form, attempt, revision) {
     && form.revision === revision;
 }
 
+const TASK_START_REFUSED = "That task could not be started. Review the setup and try again.";
+
 async function dispatchFormAttempt(task, form, attempt, submit) {
   const navigation = navigationRevision;
+  const freedBaseline = freedTaskSlots;
   let startedTask = null;
   attempt.dispatched = true;
   renderTasks();
   try {
     const result = await submit();
     startedTask = adoptTaskStart(result, attempt.kind === "inventory" ? "inventory" : "sync-plan");
+    if (attempt.kind === "plan-again") clearRailFull();
   } catch (error) {
+    // Any other definitive Plan again refusal released a slot it may have held.
+    if (attempt.kind === "plan-again" && !(error instanceof StartPlanUncertainError)
+        && error?.code !== "task_capacity") freeTaskSlot();
     if (!currentFormAttempt(task, form, attempt)) return;
     if (error instanceof StartPlanUncertainError) {
       attempt.running = false;
@@ -4304,8 +4338,10 @@ async function dispatchFormAttempt(task, form, attempt, submit) {
     }
     form.attempt = null;
     task.startRecovery = null;
-    form.actionMessage = taskStartFailureMessage(error,
-      "That task could not be started. Review the setup and try again.");
+    form.actionMessage = error?.code === "task_capacity"
+      ? railFullMessage(error, freedBaseline, TASK_START_REFUSED)
+      : taskStartFailureMessage(error, TASK_START_REFUSED);
+    railFullShownAt(form, "actionMessage", TASK_START_REFUSED);
     renderTasks();
     if (!START_ADMISSION_REFUSALS.has(error?.code)) void loadTaskSetup(task);
     return;
@@ -4519,6 +4555,7 @@ function adoptBatchShell(shell, row) {
 }
 
 async function startBatchRow(row, context) {
+  let freedBaseline = null;
   try {
     let task = row.taskId === null ? null : tasks.get(row.taskId) ?? null;
       const options = await prepareSetup(cloneOptions(row.options));
@@ -4548,6 +4585,7 @@ async function startBatchRow(row, context) {
       row.stage = "creating";
       row.message = "Creating task…";
       renderTasks();
+      freedBaseline = freedTaskSlots;
       const shell = await createTask((recovery) => {
         if (row.state === "submitting") {
           row.recovery = recovery;
@@ -4555,6 +4593,7 @@ async function startBatchRow(row, context) {
         }
       });
       row.recovery = null;
+      clearRailFull();
       task = adoptBatchShell(shell, row);
     if (!context.canSubmit()) {
       row.state = "stopped";
@@ -4581,10 +4620,15 @@ async function startBatchRow(row, context) {
     } else if (error instanceof StartPlanUncertainError) {
       retainBatchUnknown(row, "starting");
     } else {
+      const fallback = "That pair could not be created. Review its folders and settings, then try again.";
+      // Any other definitive create refusal released a slot it may have held.
+      if (row.stage === "creating" && error?.code !== "task_capacity") freeTaskSlot();
       row.state = "refused";
       row.recovery = null;
-      row.message = taskStartFailureMessage(error,
-        "That pair could not be created. Review its folders and settings, then try again.");
+      row.message = error?.code === "task_capacity"
+        ? railFullMessage(error, freedBaseline, fallback)
+        : taskStartFailureMessage(error, fallback);
+      railFullShownAt(row, "message", fallback);
     }
   }
 }

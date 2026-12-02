@@ -832,7 +832,13 @@ creation overtook it, once per document. Last Close then leaves empty work with
 ordinary New Task button sharing the top Create's pending/recovery state. A
 refused create or Plan again that needed a new slot at the task bound arrives as
 the fixed `task_capacity` refusal and shows its text, "All 128 task slots are in
-use. Close a finished task, then try again."; other refusals keep their existing text.
+use. Close a finished task, then try again."; other refusals keep their existing
+text. The text lasts only while the rail is full, as far as the page can
+observe: a completed close, a task dropped by refresh, a definite failure of a
+create or Plan again for another reason, or a successful create or Plan again
+returns each place to its ordinary text, and a refusal that arrives after a
+slot freed shows the ordinary retry text. An unconfirmed close or start leaves
+it as is.
 
 Rail is a transparent Mica seam, without border/shadow. Resting unselected cards
 transparent; hover/current share neutral overlay, press weakens it. Live current

@@ -2460,24 +2460,69 @@ await until(() => postTerminalReview.pending === null);
     assert.equal(await refuseCreate("task_capacity", full), full, `task_capacity, filled=${filled}`);
     assert.equal(await refusePlanAgain("task_capacity", full), full);
   }
-  // The full-rail text is a fact: it leaves the host status when a task closes
-  // and when the next create starts, but never replaces another status.
+  // One state owns the full-rail fact. The host status and Plan again's form
+  // and review message show it while it holds; once a close completes they
+  // stop claiming it, and a refusal that lands after a close shows the lasting
+  // text. The host never replaces another status.
+  const planAgainRefused = "That task could not be started. Review the setup and try again.";
+  const planAgainTexts = () => [postTerminalReview.message, liveTask.form?.actionMessage];
+  const beginClose = async () => {
+    const closing = adopted.shift();
+    const base = closes.length;
+    void globalThis.taskHarness.closeRetainedTask(closing);
+    await until(() => closes.length === base + 1);
+    return () => closes[base].resolve({ task_id: closing, session_id: null, disposition: "closed" });
+  };
   assert.equal(await refuseCreate("task_capacity", full), full);
-  const closing = adopted[0];
-  void globalThis.taskHarness.closeRetainedTask(closing);
-  await until(() => closes.length > 0 && closes.at(-1).promise !== undefined);
+  assert.equal(await refusePlanAgain("task_capacity", full), full);
+  assert.deepEqual(planAgainTexts(), [full, full]);
+  let completeClose = await beginClose();
   assert.equal(status.textContent, full, "the text stays until the task is gone");
-  closes.at(-1).resolve({ task_id: closing, session_id: null, disposition: "closed" });
+  assert.deepEqual(planAgainTexts(), [full, full]);
+  completeClose();
   await until(() => status.textContent !== full);
   assert.equal(status.hidden, true);
+  assert.deepEqual(planAgainTexts(), [planAgainRefused, planAgainRefused],
+    "Plan again's message stops claiming the rail is full once a slot frees");
+  // A refusal that lands after a close completed since its request went out
+  // is stale: it shows the lasting text and leaves the state clear.
+  const lateCreate = creates.length;
+  createButton().click();
+  await until(() => creates.length === lateCreate + 1);
+  completeClose = await beginClose();
+  completeClose();
+  await turns();
+  creates[lateCreate].reject(new BridgeCommandError("task_capacity", full));
+  await turns();
+  assert.equal(status.textContent, generic, "a late create refusal shows generic text");
+  const latePlanAgain = planAgainStarts.length;
+  globalThis.planReviewHarness.callbacks.onPlanAgain(postTerminalReview);
+  await until(() => planAgainStarts.length === latePlanAgain + 1);
+  completeClose = await beginClose();
+  completeClose();
+  await turns();
+  planAgainStarts[latePlanAgain].reject(new BridgeCommandError("task_capacity", full));
+  await until(() => postTerminalReview.pending === null);
+  assert.deepEqual(planAgainTexts(), [planAgainRefused, planAgainRefused],
+    "a late Plan again refusal shows the lasting text");
+  // Another status that replaced the notice stays when a slot frees.
   assert.equal(await refuseCreate("task_capacity", full), full);
+  assert.equal(await refuseCreate("task_unavailable", "x"), generic);
+  completeClose = await beginClose();
+  completeClose();
+  await turns();
+  assert.equal(status.textContent, generic);
+  // A successful create clears the state; the notice stays while it is out.
+  assert.equal(await refuseCreate("task_capacity", full), full);
+  assert.equal(await refusePlanAgain("task_capacity", full), full);
   const successBase = creates.length;
   createButton().click();
   await until(() => creates.length === successBase + 1);
-  assert.notEqual(status.textContent, full, "a new create attempt clears the stale text");
+  assert.equal(status.textContent, full, "the fact holds until the create succeeds");
   creates[successBase].resolve({ task_id: `task-${"9".repeat(32)}` });
   await turns();
-  assert.notEqual(status.textContent, full);
+  assert.equal(status.hidden, true);
+  assert.deepEqual(planAgainTexts(), [planAgainRefused, planAgainRefused]);
   adopted.push(`task-${"9".repeat(32)}`);
   assert.equal(await refuseCreate("task_unavailable", "x"), generic);
   globalThis.taskHarness.deferTaskGSetup = false;

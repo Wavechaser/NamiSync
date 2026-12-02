@@ -226,6 +226,7 @@ _APP_BEGIN_TRACE = r'''  const attempt = beginFormAttempt(task, form, "plan-agai
 
 _APP_DISPATCH_START = r'''async function dispatchFormAttempt(task, form, attempt, submit) {
   const navigation = navigationRevision;
+  const freedBaseline = freedTaskSlots;
   let startedTask = null;
   attempt.dispatched = true;
   renderTasks();
@@ -235,6 +236,7 @@ _APP_DISPATCH_START = r'''async function dispatchFormAttempt(task, form, attempt
 '''
 _APP_DISPATCH_START_TRACE = r'''async function dispatchFormAttempt(task, form, attempt, submit) {
   const navigation = navigationRevision;
+  const freedBaseline = freedTaskSlots;
   let startedTask = null;
   attempt.dispatched = true;
   renderTasks();
@@ -247,11 +249,17 @@ _APP_DISPATCH_START_TRACE = r'''async function dispatchFormAttempt(task, form, a
 '''
 
 _APP_DISPATCH_CATCH = r'''  } catch (error) {
+    // Any other definitive Plan again refusal released a slot it may have held.
+    if (attempt.kind === "plan-again" && !(error instanceof StartPlanUncertainError)
+        && error?.code !== "task_capacity") freeTaskSlot();
     if (!currentFormAttempt(task, form, attempt)) return;
     if (error instanceof StartPlanUncertainError) {
 '''
 _APP_DISPATCH_CATCH_TRACE = r'''  } catch (error) {
     if (attempt.kind === "plan-again") globalThis.__namiPlanAgainTrace?.record("dispatch-settle", error instanceof StartPlanUncertainError ? "uncertain" : "error");
+    // Any other definitive Plan again refusal released a slot it may have held.
+    if (attempt.kind === "plan-again" && !(error instanceof StartPlanUncertainError)
+        && error?.code !== "task_capacity") freeTaskSlot();
     if (!currentFormAttempt(task, form, attempt)) return;
     if (error instanceof StartPlanUncertainError) {
 '''

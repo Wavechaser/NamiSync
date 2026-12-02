@@ -95,6 +95,19 @@ SETUP_APP_SCENARIOS = (
     "batch-start-stale",
     "batch-maintenance-refusal",
     "batch-capacity-refusal",
+    "rail-full-create-close",
+    "rail-full-create-refresh",
+    "rail-full-plan-again-close",
+    "rail-full-plan-again-refresh",
+    "rail-full-batch-close",
+    "rail-full-batch-refresh",
+    "rail-full-start-refused-plan-again",
+    "rail-full-start-refused-create",
+    "rail-full-start-refused-batch",
+    "rail-full-start-uncertain-plan-again",
+    "rail-full-guarded-restore",
+    "rail-full-success-plan-again",
+    "rail-full-success-batch",
 )
 
 

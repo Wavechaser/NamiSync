@@ -1532,6 +1532,155 @@ cases.set("batch-capacity-refusal", async () => {
   assert.equal(harness.model.batch[0].message, "capacity-guidance-sentinel");
 });
 
+// One state owns the full-rail fact. Each place that reported a task_capacity
+// refusal shows it while it holds and stops claiming it once a close or a
+// refresh drop frees a slot; a refusal that lands after a slot freed since its
+// request went out shows the lasting text.
+const RAIL_FULL = "All 128 task slots are in use. Close a finished task, then try again.";
+const capacity = () => Object.assign(new Error(RAIL_FULL), { code: "task_capacity" });
+const railFullSurfaces = {
+  create: {
+    cleared: "Ready",
+    late: "A task could not be created. Close an unused task or wait, then try again.",
+    refuse(harness, reply) {
+      harness.createTask = reply;
+      harness.railCallbacks.onCreate();
+    },
+    shown: () => globalThis.document.querySelector("#host-status").textContent,
+  },
+  "plan-again": {
+    cleared: "That task could not be started. Review the setup and try again.",
+    late: "That task could not be started. Review the setup and try again.",
+    refuse(harness, reply) {
+      const { task } = harness;
+      const attempt = { kind: "plan-again", running: true, dispatched: false };
+      task.form.attempt = attempt;
+      task.form.actionMessage = null;
+      void harness.dispatchFormAttempt(task, task.form, attempt, reply);
+    },
+    shown: (harness) => harness.task.form.actionMessage,
+  },
+  batch: {
+    cleared: "That pair could not be created. Review its folders and settings, then try again.",
+    late: "That pair could not be created. Review its folders and settings, then try again.",
+    refuse(harness, reply, pair) {
+      harness.callbacks.onEdit("source", `C:\\batch-source-${pair}`);
+      harness.callbacks.onEdit("target", `D:\\batch-target-${pair}`);
+      harness.callbacks.onAddPair();
+      harness.createTask = reply;
+      void harness.startPairBatch();
+    },
+    shown: (harness) => harness.model.batch.at(-1)?.message,
+  },
+};
+for (const [surface, { cleared, late, refuse, shown }] of Object.entries(railFullSurfaces)) {
+  for (const free of ["close", "refresh"]) {
+    cases.set(`rail-full-${surface}-${free}`, async () => {
+      const harness = await loadScenario();
+      const listed = [TASK_A];
+      harness.listTasks = () => Promise.resolve({ tasks: listed.map((taskId) => summary(taskId)) });
+      const adopt = (taskId) => {
+        listed.push(taskId);
+        harness.adoptTask(summary(taskId));
+      };
+      const freeSlot = async (taskId) => {
+        assert.ok(harness.tasks.has(taskId));
+        listed.splice(listed.indexOf(taskId), 1);
+        if (free === "close") harness.railCallbacks.onClose(taskId);
+        else void harness.refreshTasks();
+        await until(() => !harness.tasks.has(taskId), `${free} frees a slot`);
+        await turns();
+      };
+      adopt(TASK_B);
+      refuse(harness, () => Promise.reject(capacity()), 1);
+      await until(() => shown(harness) === RAIL_FULL, "the refusal shows the full-rail text");
+      await freeSlot(TASK_B);
+      assert.equal(shown(harness), cleared, `${surface} stops claiming the rail is full after a ${free}`);
+      if (surface === "create") assert.equal(globalThis.document.querySelector("#host-status").hidden, true);
+      adopt(TASK_C);
+      const reply = deferred();
+      let requested = false;
+      refuse(harness, () => { requested = true; return reply.promise; }, 2);
+      await until(() => requested, `the ${surface} request goes out`);
+      await freeSlot(TASK_C);
+      reply.reject(capacity());
+      await until(() => shown(harness) === late, `a ${surface} refusal after a ${free} shows the lasting text`);
+      assert.notEqual(globalThis.document.querySelector("#host-status").textContent, RAIL_FULL);
+    });
+  }
+}
+
+// The task list as the host reports it; tests add or drop tasks explicitly.
+async function railFullScenario(...extra) {
+  const harness = await loadScenario();
+  const listed = [TASK_A, ...extra];
+  harness.listTasks = () => Promise.resolve({ tasks: listed.map((taskId) => summary(taskId)) });
+  for (const taskId of extra) harness.adoptTask(summary(taskId));
+  return { harness, listed };
+}
+
+// A slot-taking start that another refusal saw as holding a slot, then fails
+// definitively for another reason, released that slot; an uncertain outcome
+// did not.
+for (const [failing, refused, outcome] of [
+  ["plan-again", "create", "refused"], ["create", "plan-again", "refused"],
+  ["batch", "plan-again", "refused"], ["plan-again", "create", "uncertain"],
+]) {
+  cases.set(`rail-full-start-${outcome}-${failing}`, async () => {
+    const { harness } = await railFullScenario();
+    const pending = deferred();
+    let requested = false;
+    railFullSurfaces[failing].refuse(harness, () => { requested = true; return pending.promise; }, 1);
+    await until(() => requested, `the ${failing} start goes out`);
+    const shown = () => railFullSurfaces[refused].shown(harness);
+    railFullSurfaces[refused].refuse(harness, () => Promise.reject(capacity()), 2);
+    await until(() => shown() === RAIL_FULL, `the ${refused} refusal shows the full-rail text`);
+    if (outcome === "uncertain") {
+      pending.reject(new harness.StartPlanUncertainError());
+      await turns();
+      assert.equal(shown(), RAIL_FULL, "an uncertain start may still hold its slot");
+    } else {
+      pending.reject(Object.assign(new Error("maintenance-guidance-sentinel"), { code: "maintenance_pending" }));
+      await until(() => shown() === railFullSurfaces[refused].cleared,
+        `a failed ${failing} start clears the full-rail text`);
+      assert.notEqual(globalThis.document.querySelector("#host-status").textContent, RAIL_FULL);
+    }
+  });
+}
+
+// Clearing restores only a place that still shows the full-rail text.
+cases.set("rail-full-guarded-restore", async () => {
+  const { harness, listed } = await railFullScenario(TASK_B);
+  const { refuse, shown } = railFullSurfaces["plan-again"];
+  refuse(harness, () => Promise.reject(capacity()));
+  await until(() => shown(harness) === RAIL_FULL, "the refusal shows the full-rail text");
+  harness.task.form.actionMessage = "newer-message-sentinel";
+  listed.splice(listed.indexOf(TASK_B), 1);
+  await harness.refreshTasks();
+  await turns();
+  assert.equal(harness.tasks.has(TASK_B), false);
+  assert.equal(shown(harness), "newer-message-sentinel", "a newer message survives the clear");
+});
+
+// A successful Plan again or batch create proves a slot was free.
+for (const starter of ["plan-again", "batch"]) {
+  cases.set(`rail-full-success-${starter}`, async () => {
+    const { harness, listed } = await railFullScenario();
+    listed.push(TASK_B);
+    // A batch edit clears the form message, so both observe the host notice.
+    const refused = "create";
+    const shown = () => railFullSurfaces[refused].shown(harness);
+    railFullSurfaces[refused].refuse(harness, () => Promise.reject(capacity()), 1);
+    await until(() => shown() === RAIL_FULL, `the ${refused} refusal shows the full-rail text`);
+    railFullSurfaces[starter].refuse(harness, () => Promise.resolve(starter === "plan-again"
+      ? { task_id: TASK_B, request_id: "8".repeat(32), session_id: "9".repeat(32) }
+      : { task_id: TASK_B }), 2);
+    await until(() => harness.tasks.has(TASK_B), `the ${starter} start succeeds`);
+    await turns();
+    assert.equal(shown(), railFullSurfaces[refused].cleared, `a successful ${starter} start clears the text`);
+  });
+}
+
 const scenario = process.argv[3];
 if (scenario === "--list") {
   console.log(JSON.stringify([...cases.keys()]));
