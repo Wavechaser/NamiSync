@@ -997,7 +997,9 @@ def _plan(
         )
 
     cleanup_operations: list[PlanOperation] = _OperationList(operation_admission)
-    cleanup_by_key: dict[str, PlanOperation] = {}
+    cleaned_directory_keys: set[str] = set()
+    # By exact path, so case-colliding siblings each keep their cleanup.
+    cleanup_by_path: dict[str, PlanOperation] = {}
     desired_directory_keys = {normalize_relative_path(path) for path in required_directory_paths}
     removal_by_path: dict[str, PlanOperation] = {}
     for operation in (*content_operations, *removal_operations):
@@ -1029,7 +1031,7 @@ def _plan(
             continue
         children = children_by_parent.get(directory.rel_path, ())
         remaining_directory = any(
-            child.rel_path_key not in cleanup_by_key
+            child.rel_path_key not in cleaned_directory_keys
             and child.rel_path_key not in desired_directory_keys
             for child in children
         )
@@ -1041,13 +1043,9 @@ def _plan(
                 () if exact_removal is None else (exact_removal.op_id,),
                 removal_ids_by_ancestor.get(directory.rel_path_key, ()),
                 (
-                    cleanup_by_key[child.rel_path_key].op_id
+                    cleanup_by_path[child.rel_path].op_id
                     for child in children
-                    if child.rel_path_key in cleanup_by_key
-                    and relative_path_parent(
-                        cleanup_by_key[child.rel_path_key].target_rel_path
-                    )
-                    == directory.rel_path
+                    if child.rel_path in cleanup_by_path
                 ),
             ),
         )
@@ -1063,7 +1061,8 @@ def _plan(
             reason=OperationReason.DIRECTORY_CLEANUP,
         )
         cleanup_operations.append(cleanup)
-        cleanup_by_key[directory.rel_path_key] = cleanup
+        cleaned_directory_keys.add(directory.rel_path_key)
+        cleanup_by_path[directory.rel_path] = cleanup
 
     operation_count = (
         len(mkdir_operations)

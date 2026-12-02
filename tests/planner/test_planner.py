@@ -207,6 +207,26 @@ def test_source_directory_requires_every_ancestor_like_a_file_parent() -> None:
     assert operations[r"a\b\c"].dependencies == (operations[r"a\b"].op_id,)
 
 
+def test_parent_cleanup_depends_on_every_case_colliding_child_cleanup() -> None:
+    # p\X and p\x share a key but are distinct children of p by exact parent
+    # spelling. p's cleanup must wait for both; P\x shares the key too but
+    # its parent spelling is P, so p does not depend on it.
+    target = _scan(
+        "target",
+        TARGET_VOLUME,
+        directories=(_dir("p"), _dir(r"p\X"), _dir(r"p\x"), _dir("P"), _dir(r"P\x")),
+    )
+    result = _plan(_scan("source", SOURCE_VOLUME), target)
+    cleanups = {
+        operation.target_rel_path: operation
+        for operation in result.operations
+        if operation.reason is OperationReason.DIRECTORY_CLEANUP
+    }
+    assert set(cleanups) == {"p", r"p\X", r"p\x", "P", r"P\x"}
+    assert cleanups["p"].dependencies == tuple(sorted((cleanups[r"p\X"].op_id, cleanups[r"p\x"].op_id)))
+    assert cleanups["P"].dependencies == (cleanups[r"P\x"].op_id,)
+
+
 def test_same_plan_removals_enable_dependency_ordered_directory_cleanup() -> None:
     source = _scan("source", SOURCE_VOLUME)
     target = _scan(

@@ -278,7 +278,9 @@ no ancestors.
   defers their cleanup behind the entry's blocked row; a filter-excluded one
   has no blocked row, so that cleanup stays selectable, which is safe because
   the hidden entry is never mirrored. A cleanup depends on
-  the removals at its exact path and below it by key, and on its direct children's current cleanups. Blockers
+  the removals at its exact path and below it by key, and on every cleanup
+  whose exact parent spelling is this directory's path, so case-colliding
+  children each count; cleanups are indexed once by exact path. Blockers
   mark each record's ancestor keys once, stopping at an already marked key;
   children and descendant removals are indexed once. Cleanup therefore costs
   O((F + D + U + R) · h + Σ dependencies) for F target files, D target

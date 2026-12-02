@@ -41,7 +41,8 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   share an operation id and refuse the plan. Scan records accept only the
   canonical `\` spelling. A source folder whose parent folders were not
   listed now requires them too, so no plan creates inside a folder it also
-  cleans up.
+  cleans up. A folder's cleanup now waits for every child folder's cleanup,
+  including children whose names differ only by case.
 
 #### Task start capacity (2026-12-02)
 
