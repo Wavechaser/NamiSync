@@ -610,12 +610,19 @@ Checkpoints:
       committed, so every selection gate follows with no per-gate edit; the
       failed-read Reload view keys on the summary's execution session. Fixed
       in `a6f8866d`.
-    - Awaiting classification (from `a6f8866d`'s review, pre-existing,
-      inferred from source): a rail-adopted read landing between the drain's
+    - Accepted residuals (user rule 2026-12-03: accept what normal use cannot
+      plausibly trigger; pre-existing, measured in-process with the real
+      service, no WebView2 run). (a) A read landing between the drain's
       execution publish and `mark_selection_committed` (`drain.py`
-      ~2252-2260) shows "reviewing" with the execution's session and re-opens
-      selection until the next read; a start answered "frozen" followed by a
-      failed reread leaves selection editable until rail adoption marks it.
+      ~2252-2260, no lock spans both) returns "reviewing" with the
+      execution's session and would re-open row and scope selection until the
+      next read. The natural gap measured 0.7-4.2 µs with no read landing in
+      it under a hot reader; the page needs three bridge round trips (several
+      ms) inside it, and its window read conflicts after the mark. Edits are
+      refused with no effect. (b) A start answered "frozen", then a failed
+      reread, leaves selection editable until rail adoption. The desktop
+      cannot send such a start: only the CLI's non-task start commits a plan
+      that way, in its own process.
     - The two follow-ups, as decided: (1) after a task's inventory
       Refresh, the lifecycle's same-kind guard in `begin_task_followup`
       (`task_lifecycle.py` ~443) admits a second `task-execution` claim when
@@ -718,6 +725,45 @@ Checkpoints:
     migration refinement (preferring the mapping owner, merging locations,
     rekey-and-rebuild) unless a later identity change makes collisions
     common.
+- **M2-A9e Plan review from scan evidence** (in progress, opened 2026-12-03;
+  A9 closes after it). Plan review stops observing per subject: review mode
+  judges source, target, prior-target and parent facts from the scans,
+  extending what NOOPs already do (PREFLIGHT "Repetition And Freshness"),
+  plus a fresh run-level judgment. Replaces the Unowned "Review observation
+  cost" entry (50.5 of 83 s at 100k/30k files).
+  - **User decisions (2026-12-03):** review observation is not a safety
+    gate; execution preflight and the executor's per-operation guards stay
+    exactly as they are and re-observe everything fresh (DEFENSE §5.4).
+    Cutting the review's observation time makes the presented plan more
+    current instead of re-checking facts seconds old. Fresh
+    at review, run-level only: roots and volume binding, free space, trash
+    location and writability. No per-subject or per-directory partial
+    rescans. Orphan-temp enumeration at review runs only when required bytes
+    exceed free space (lazy), so the nearly-full fix stays. Representability
+    becomes a pure length check of changed destinations against the target
+    profile, no I/O. DEFENSE §1.3 gets a descriptive correction: the review
+    plan retains no per-subject observations, and its smaller charge is
+    accepted. Root authority (ARCHITECTURE §3.3) is unchanged.
+  - **Design (inspected `c06ff000`):** the change is confined to the
+    `plan_review` branches of `modules/preflight.py`; execution mode,
+    workflows, core, executor and interfaces are untouched. Every mutating
+    executor kind has a conditional primitive or final guard (UPDATE's
+    replace and DELETE's file unlink are guard-then-act, the existing EW-3
+    residual, not widened). Profile at 100k/30k (scratch volume, diagnostic):
+    75.0 s, of which per-subject `stat` 40.6 s; a prototype took 31.9 s. On
+    an all-NOOP mirror the saving comes mostly from the lazy temp
+    enumeration (14.4 to about 7 s at 20k files).
+  - **Gate:** a counted witness that review makes no per-subject
+    observation (counts equal at n and 4n, fake and native); drift between
+    scan and Execute, including after review, refuses the whole run with no
+    target change and no executor call; incomplete and scoped scans keep
+    their refusal rules; execution-mode observe and preflight results equal
+    between base and candidate; PREFLIGHT, WORKFLOWS, PRESENTATION, FEATURES
+    and DEFENSE §1.3 restate the review promise; scan-to-review remeasured at
+    10k/30k/100k against the 83 s baseline with the saving attributed.
+  - **Non-goals:** admission caching, partial rescans, execution-preflight
+    speed-up (it keeps about 45-50 s at 100k, inferred), planner and adoption
+    secondary costs, new refusal codes.
 
 ### Segment B — See And Act On What Happened
 
@@ -1009,18 +1055,6 @@ Deferred work that fits no row yet, under
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
   items. This wording remains a low-priority nuisance.
-- **Review observation cost** (found at M2-A9's investigation, user decision
-  2026-12-02 to keep it out of A9). Plan review observation is linear but,
-  after A9a and A9b, took 50.5 of 83 s at 100k/30k files
-  ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)). Each subject
-  re-admits its ancestor chain with native `lstat` calls
-  (`admit_existing_relative_chain`, `core/root_authority.py`). Caching that
-  admission within a pass contradicts the per-subject contract
-  (ARCHITECTURE §3.3, DEFENSE §5.4): the root hold does not cover directories
-  inside the root, so a cached intermediate could become a junction and yield
-  out-of-root evidence. Any change needs a contract decision and a residual
-  entry. Python revalidation of admitted root spellings
-  (`to_extended_length_path`) is a cheaper first look, unmeasured.
 - **Planner secondary costs** (user decision 2026-12-02: recorded, no row).
   After A9a and A9b the planner took 12.3 s and adoption 10 s at 100k/30k
   files, both about linear at that depth; per-step key and filter work grows

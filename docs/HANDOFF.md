@@ -45,9 +45,8 @@ hash cited in M2_PLAN, PERFORMANCE and EV-0052 stays valid.
   Setup's Recent pairs and batch on `data_table.js`; its own handoff is at
   `9df09810:docs/HANDOFF.md`.
 
-**Awaiting the user:** classify the two pre-existing selection windows in the
-A9 row's "Awaiting classification" entry, and Unowned "A7 review residuals",
-"A11 review residuals" and "A6 GUI review residuals".
+**Awaiting the user:** classify Unowned "A7 review residuals", "A11 review
+residuals" and "A6 GUI review residuals".
 
 **A9 follow-ups (2026-12-03):** the lifecycle execution-once guard
 (`aface8f8`), the stale Execute after a failed refresh (`f84bf961`) and, after
@@ -55,10 +54,15 @@ its recurrence pause, one owner for execution acceptance that also locks row
 and scope selection (`a6f8866d`) are fixed and reviewed; the A9 row records
 the dispositions. `a6f8866d`: `tests/interfaces/web` probe files 171 passed,
 `tests/interfaces` 2673 passed, the two narrowed headed cases 4 passed;
-reproducer and per-writer mutations failed as expected.
+reproducer and per-writer mutations failed as expected. The two pre-existing
+selection windows were measured and accepted as residuals in the A9 row (user
+rule: accept what normal use cannot plausibly trigger).
 
-**In flight:** none. The A9 worktree branch and `milestone2` point at the
-same commit.
+**In flight: M2-A9e plan review from scan evidence.** The user's decision,
+design and gate are in the [M2_PLAN](M2_PLAN.md) A9e row; A9 closes after it.
+Design scratch (profiler, prototype, differentials) is in the session
+scratchpad, not the repository. A6 is editing frontend files in parallel, so
+expect `milestone2` to move; merge rather than rebase.
 
 **Not verified:**
 - Older NTFS, exFAT, ReFS and SMB folding: inferred to fail closed.
