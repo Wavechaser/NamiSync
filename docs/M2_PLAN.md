@@ -571,7 +571,8 @@ Checkpoints:
     unreadable key rides with the drive-type notices and estimates item.
 - **M2-A9 Capacity decision** (proposed; rides along except where durable work
   forces it). Profile large tasks, then choose the task and start-response
-  bounds (at most 256) and add the README and in-app notices. The profile
+  bounds (at most 256; the start-response cap became 304 by user decision)
+  and add the README and in-app notices. The profile
   includes planning time, which A2 found growing faster than the trees; it
   starts from a clean reproducer, since that fixture's target overlapped its
   source on a loaded machine (user direction, 2026-11-24: investigate, then
@@ -610,6 +611,36 @@ Checkpoints:
     48-entry pool holds only Refresh, integrity and visibility. DEFENSE,
     ARCHITECTURE, INTERFACES and BRIDGE state the split; the measurements
     size both.
+  - **Capacity profile** (2026-12-02, at `60076534`, diagnostics; drivers and
+    runs in `build/a9-capacity`, to be promoted as evidence). Host cost is
+    about 0.13 MiB per task; memory follows rows, about 3 KiB per executed
+    row, not tasks. The renderer grows faster than linearly, and the bridge
+    handler ceiling binds: adoption loads every task's review at once (about
+    2N calls), and each live session holds a long poll. Only 48 tasks with a
+    ceiling of 64 measured clean without a product change.
+  - **User decisions (2026-12-02, after the profile).** Task bound 128 with
+    a handler ceiling of 144, lazy review loading, and a start-response
+    accounting change (2 × 128 + 48 = 304 exceeds the 256 cap). The
+    pre-existing false status, where an unloaded review shows "Completed."
+    with no retry, is fixed in A9.
+  - **User decisions (2026-12-02, on the bound design).** The start-response
+    cap rises from 256 to exactly 304 (2 × 128 + 48). The setup batch stays
+    at 48 pairs. Notices are the README (128-task limit, reviews load on
+    selection, memory follows rows) and a full-rail message ("All 128 task
+    slots are in use. Close a finished task, then try again."); no in-app
+    rows notice and no `list_tasks` change. A9 restates the bounds in
+    BRIDGE, DEFENSE §1.3 and INTERFACES (144 handlers, 64 browser attempts,
+    64 command posts) and rewords B6's close criterion to name the handler
+    ceiling, without changing B6's scope.
+  - **Bound design** (inspected `f3be0f50`). Lazy loading: `loadPlanReview`
+    declines a never-loaded review for an unselected task; unselected
+    completed-plan cards show "Plan ready" and a prompt to select, with no
+    counts. The digest never derives an outcome from a missing review, and
+    a failed first load of the selected task shows an error with the
+    existing Reload view control. Commits: lazy loading with the
+    false-status fix; bounds 128/144 with the 304 cap and contract texts;
+    a remeasure at 128 on a frozen copy; README, PERFORMANCE and the
+    full-rail message.
 - **M2-A9a Plan derivation scaling** (complete, closed 2026-12-02;
   `f654c6a2`, `470800a0`, `4b25873f`). Directory cleanup indexes blockers,
   direct children and removals once by ancestor key through the new core
@@ -729,8 +760,21 @@ Checkpoints:
     ordinary suite; adversarial review.
   - **Accepted residual:** NTFS volumes formatted by older Windows, and
     exFAT, ReFS or SMB targets, may fold slightly differently; the failure
-    stays a refusal. This replaces A3's residual that keys follow the
-    release interpreter's Unicode tables.
+    stays a refusal. Case-sensitive NTFS folders failed closed the same way
+    in the checkpoint review's directory cases (a refusal until a name
+    changes); file-level cases there are inferred. This
+    replaces A3's residual that keys follow the release interpreter's
+    Unicode tables.
+  - **Accepted residual (user disposition, 2026-12-02; DEFENSE §2.5.4
+    best-effort import):** the location keep rule can drop the location that
+    owns a mapping, so its runs, operations and correspondence stay only in
+    the backup and the next sync rebuilds the mapping. It needs one root
+    recorded under both spellings of a Greek iota-subscript name. The bar
+    met: the migration completes, startup is not blocked, readers accept the
+    result, the backup keeps everything and the next sync converges. No
+    further migration refinement (preferring the mapping owner, merging
+    locations, rekey-and-rebuild) unless a later identity change makes
+    collisions common.
   - **Commit boundary:** one commit (fold, format, migration and vectors
     change together).
 
@@ -1022,6 +1066,17 @@ Deferred work that fits no row yet, under
   refuses it through the registry's own preconditions (`drain.py`
   `session_kind == "sync-plan"`, `execution_session_id is None`), so no
   supported route runs twice; the application-layer guard is the gap.
+- **A9 checkpoint review residuals** (pre-existing at `a8a90649`; user
+  decision 2026-12-02: recorded, no row):
+  - Concurrent Setup plan starts can fail with a generic "task start failed"
+    while the cause, `SessionCleanupPending`, is retryable (7 of 15 in a
+    3-thread race).
+  - `inventory --path SUB\F.TXT` stores the typed case as the row's spelling
+    until the next full refresh.
+  - An invalid `settings.json` prints guidance about roots and database
+    paths (`cli.py` ~326-331).
+  - A fully blocked plan still prompts `execute`, then exits 4 with "Nothing
+    is selected".
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
@@ -1201,7 +1256,7 @@ safety are settled here, and the rest are deferred to the owning segment.
 
   Same-task retry defines “finished” and which session a batch action targets. A server-side bulk command keeps a full rail within the bridge's 64-exchange bound. Ctrl/Shift multi-select, like browser tabs, is optional later; it needs listbox keyboard and screen-reader semantics, and a selected set distinct from the current task.
 - **Stop while checking, scanning or planning.** The review shell shows Checking, Scanning and Planning with no Stop control; Stop exists only for execution, so stopping a scan today means closing the task. Add the existing Stop control there. The scanner already checks cancellation between directory entries, and cancellation releases volume custody at settlement, so stopping should take well under a second. A single blocking Windows call cannot be interrupted, so a sleeping HDD's spin-up or an unresponsive network share can take longer. Planning computation after the scan has no checkpoints, but it does not use the scanned volumes. To measure: cancel-to-release latency on the HDD fixture ([PERFORMANCE](PERFORMANCE.md)). Spike result (M2-A2, 2026-11-24; [EV-0040](../evidence/EV-0040/README.md) `stop-latency/`, CPython 3.13.17 on a loaded machine). On NVMe a cancelled scan raised within 0.4 ms, and volume custody was free 3.6–11 ms at p50 and at most 23 ms after the cancel request (30 warm samples each for inventory, plan source and plan target scans). On the `J:` HDD fixture (130,000 files under `J:\NamiSyncSpike\stop-latency`) custody was free 4.2–11.4 ms at p50 and at most 17.5 ms, with directory metadata already cached. A cold scan of a sleeping disk needs a reboot first and was not measured. Two findings change this entry. Planning has no checkpoints, so a plan cancelled after its scans keeps volume custody until planning finishes and then ends completed with a plan. Planning time also grows faster than the trees: 10 s at 10k/3k files and 41 s at 30k/9k. User decision (2026-11-24): planning is stoppable no later than B6. The planner checks for cancellation in its loops, as the scanner does, so even a pathological stall can be interrupted without taking the session down with it; a plan stopped while planning ends canceled with no artifact and releases custody. The superlinear planning time was not expected; it is investigated, then optimized, under A9. A stopped scan or plan has no artifact, but the task keeps its setup and admitted bindings, so Retry and Edit setup rebuild it in place under Same-task retry.
-- **Task capacity and resource policy.** User direction (2026-11-17): NamiSync bounds what it promises, not what users may attempt. Twenty 100k-file syncs are allowed. Keep a task count only as a transport-safety bound, raised from 48 to at most 256 (user preference, 2026-11-19; the value is chosen after profiling) together with the start-response slots, which each open task holds until Close ([INTERFACES](INTERFACES.md)). Raising one without the other only moves the refusal; Command-result retention is the lasting fix. Do not refuse on memory. Instead, inform: the README notes that open tasks keep their plans in memory, and the app shows a quiet notice when open tasks hold many rows, suggesting closing finished ones. Optimize large tasks first. The measured roughly 2.4 GB whole-application peak at 100k entries is about 23 KB per entry, browser included. Profile the plan, presentation projections, view windows and renderer before choosing compact row storage or releasing execution-only state after settlement. [PERFORMANCE](PERFORMANCE.md) owns the measurements.
+- **Task capacity and resource policy.** User direction (2026-11-17): NamiSync bounds what it promises, not what users may attempt. Twenty 100k-file syncs are allowed. Keep a task count only as a transport-safety bound, raised from 48 to at most 256 (user preference, 2026-11-19; the value is chosen after profiling: 128, with 304 start-response entries, user decision 2026-12-02 in M2-A9) together with the start-response slots, which each open task holds until Close ([INTERFACES](INTERFACES.md)). Raising one without the other only moves the refusal; Command-result retention is the lasting fix. Do not refuse on memory. Instead, inform: the README notes that open tasks keep their plans in memory, and that memory follows rows; the in-app rows notice was dropped because unselected tasks no longer load their reviews (user decision 2026-12-02, M2-A9). Optimize large tasks first. The measured roughly 2.4 GB whole-application peak at 100k entries is about 23 KB per entry, browser included. Profile the plan, presentation projections, view windows and renderer before choosing compact row storage or releasing execution-only state after settlement. [PERFORMANCE](PERFORMANCE.md) owns the measurements.
 - **CLI parity.** Make the CLI good by M2. Anything with shell access may commit; NamiSync is not a barrier against file operations that other tools can perform anyway. A plan must still be reviewed, by a person or an agent. Additions:
   - `--json` on every command: event lines and one final result object.
   - `sync --plan-only` prints the plan and one commitment token; `sync --commit <token>` plans again and executes only on a match. The interactive prompt remains for people, and no flag plans and executes unreviewed. User decisions (2026-11-20): the token reuses the existing `Commitment` (`namisync/core/execution.py`), covering both the plan fingerprint and the selection digest, so a commit binds which operations were approved, not only the plan. `--commit` repeats the selection flags, and they must reproduce the token. The digest is taken after dependency closure, so different spellings of the same selection match. No selection flags means every operation, which is also a digest. A mismatch is refused with the difference named (“The plan matches, but this command selects 1,310 operations and you reviewed 1,204”).
