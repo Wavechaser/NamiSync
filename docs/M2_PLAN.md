@@ -982,7 +982,9 @@ Deferred work that fits no row yet, under
     AssertionError. `controlInventoryIntegrity`'s `drainUnavailable` guard
     has no witness; the bridge refusal covers it.
 - **A7 review residuals** (found at M2-A7's outcome and checkpoint reviews,
-  2026-12-02; all older than A7 unless marked):
+  2026-12-02; all older than A7 unless marked). User decision (2026-12-03):
+  accepted as harmless, each left to whoever next changes its owner; the
+  probe focus check was fixed (`485e659b`):
   - An availability refresh sets every pair to Checking, which disables the
     focused Recent pair's select and drops focus to the document (seen
     headed; `setup.js` with `app.js`).
@@ -1003,8 +1005,7 @@ Deferred work that fits no row yet, under
   - New in A7: a duplicate `mapping_id` throws in the component and stops the
     Setup render; the recent query groups by mapping, so no trigger is known.
   - Setup tests do not catch stale text on a kept Recent row (paths, titles,
-    label, availability marks), and one probe focus assertion cannot fail in
-    the fake DOM.
+    label, availability marks).
 - **Review chrome residual** (M2-A6a, user decision 2026-11-29). Plan
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
