@@ -4321,6 +4321,93 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   await until(() => planOpens.length === openBase + 6);
   assert.deepEqual(calls.filter(([name]) => name === "open-plan").at(-1), ["open-plan", failedTask.taskId]);
   assert.equal(failedTask.error, null, "the retry replaces the stale failure while it reads");
+  planOpens.at(-1).reject(new Error("settle the reread before the next scenario"));
+  await turns();
+}
+
+{
+  // Execute is accepted, then the review refresh fails: the page keeps the
+  // pre-execution summary, but never offers or requests that execution again,
+  // never says it did not start, and Reload view recovers the current review.
+  const id = "5f".repeat(16);
+  const staleId = `task-${id}`;
+  const executionId = "6e".repeat(16);
+  const listBase = lists.length;
+  void globalThis.taskHarness.refreshTasks();
+  await until(() => lists.length === listBase + 1);
+  lists.at(-1).resolve({ tasks: [{ task_id: staleId, session_id: id, session_state: "completed",
+    session_released: true, task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" }] });
+  await until(() => calls.filter(([name]) => name === "open-plan").at(-1)?.[1] === staleId);
+  const ready = planSummary({ task_id: staleId, request_id: id, preflight_ready: true,
+    preflight_refusal_count: 0, warning_count: 0 });
+  const readyWindowBase = planWindows.length;
+  planOpens.at(-1).resolve(ready);
+  await until(() => planWindows.length === readyWindowBase + 1);
+  planWindows.at(-1).resolve(planWindow(ready));
+  await until(() => reviewRenders.at(-1)?.review?.summary === ready && !reviewRenders.at(-1).reviewLoading);
+  const staleTask = reviewRenders.at(-1);
+  const staleReview = staleTask.review;
+  const card = () => taskButton(staleTask.label).children.slice(0, 2).map((element) => element.textContent);
+  const executeBase = calls.filter(([name]) => name === "execute-plan").length;
+  const executeCalls = () => calls.filter(([name]) => name === "execute-plan").length - executeBase;
+
+  globalThis.planReviewHarness.callbacks.onExecute(staleReview, executeInvoker);
+  await until(() => executeCalls() === 1);
+  const openBase = planOpens.length;
+  planExecutions.at(-1).resolve({ task_id: staleId, session_id: executionId });
+  await until(() => planOpens.length === openBase + 1);
+  planOpens.at(-1).reject(new Error("post-execution refresh failed"));
+  await until(() => !staleTask.reviewLoading);
+  assert.equal(staleTask.review, staleReview);
+  assert.equal(staleReview.summary.selection_state, "reviewing", "the failed refresh leaves the pre-execution summary");
+  assert.equal(staleTask.executionStarted, true);
+  globalThis.planReviewHarness.callbacks.onExecute(staleReview, executeInvoker);
+  await turns();
+  assert.equal(executeCalls(), 1, "an accepted execution is never requested again");
+  assert.equal(staleTask.executionAttempt, null);
+  assert.doesNotMatch(staleReview.message ?? "", /did not start/);
+  assert.equal(staleReview.reload?.message, "View response unavailable. Select Reload view to retry.",
+    "the running execution's stale review offers Reload view");
+  assert.deepEqual(card(), ["Execution in progress", "Execution in progress."]);
+
+  // The execution finishes and its release refresh fails too.
+  const drain = drains.get(staleId);
+  drain.acceptUpdate({ update_type: "record", record: { state: "completed" } },
+    pageSnapshot(staleId, executionId, { session_state: "completed", terminal_result: {
+      headline: "success", filesystem: "completed", integrity: "verified", recording: "ok", audit: "ok",
+      disposition: "ran", canceled: false, phases: [], error: null } }));
+  const releaseOpenBase = planOpens.length;
+  drain.acceptRelease(staleId, executionId);
+  await until(() => planOpens.length === releaseOpenBase + 1);
+  planOpens.at(-1).reject(new Error("release refresh failed"));
+  await until(() => !staleTask.reviewLoading);
+  assert.equal(staleTask.error, PLAN_UNAVAILABLE);
+  assert.deepEqual(card(), ["Execution completed", PLAN_UNAVAILABLE],
+    "the card keeps the execution's outcome and directs to the page's Reload view");
+  settingsButton().click();
+  await turns();
+  assert.deepEqual(card(), ["Execution completed", "Plan view unavailable. Select the task, then Reload view."]);
+  globalThis.taskHarness.selectTask(staleId);
+  await turns();
+  globalThis.planReviewHarness.callbacks.onExecute(staleReview, executeInvoker);
+  await turns();
+  assert.equal(executeCalls(), 1, "a finished execution is never requested again");
+  assert.doesNotMatch(staleReview.message ?? "", /did not start/);
+
+  // Reload view reads the committed review.
+  const reloadOpenBase = planOpens.length;
+  globalThis.planReviewHarness.callbacks.onRetryOutcome(staleReview);
+  await until(() => planOpens.length === reloadOpenBase + 1);
+  const committed = planSummary({ ...ready, selection_state: "committed", view_revision: 1 });
+  const reloadWindowBase = planWindows.length;
+  planOpens.at(-1).resolve(committed);
+  await until(() => planWindows.length === reloadWindowBase + 1);
+  planWindows.at(-1).resolve(planWindow(committed));
+  await until(() => staleTask.review !== staleReview && !staleTask.reviewLoading);
+  assert.equal(staleTask.review.summary.selection_state, "committed");
+  assert.equal(staleTask.review.reload, null);
+  assert.equal(staleTask.error, null);
+  assert.deepEqual(card(), ["Execution completed", "Execution completed."]);
 }
 
 {

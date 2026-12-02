@@ -3111,15 +3111,18 @@ async function loadPlanReview(task, force = false) {
       if (disposition === "reread") task.executionWindowDirty = true;
       return;
     }
+    const owned = tasks.get(task.taskId) === task && task.reviewRevision === request
+      && task.executionSessionId === sessionId && task.planRequestId === planRequestId;
     if (
-      tasks.get(task.taskId) === task && task.reviewRevision === request
-      && task.executionSessionId === sessionId && task.planRequestId === planRequestId
-      && (task.sessionState !== "active"
+      owned && (task.sessionState !== "active"
         || !["sync-plan", "sync-execution"].includes(task.sessionKind))
     ) {
       if (["sync-plan", "sync-execution"].includes(task.sessionKind)) task.error = PLAN_UNAVAILABLE;
       // A read review stays shown and offers its own Reload view, as that direction says.
       if (task.review !== null) task.review.reload ??= { source: "view", message: viewUnavailableMessage("Reload view") };
+    } else if (owned && task.executionStarted && task.review?.summary.selection_state === "reviewing") {
+      // A running execution's review still shows its pre-execution summary; Reload view reads it again.
+      task.review.reload ??= { source: "view", message: viewUnavailableMessage("Reload view") };
     }
   } finally {
     if (tasks.get(task.taskId) === task && task.reviewRevision === request) {
@@ -3738,6 +3741,8 @@ async function executeReviewedPlan(review, returnFocus) {
     task === null || task.closePending || checkableOutcome(task.closeRecovery)
     || fixedOutcome(task.closeRecovery) || review.pending !== null
     || review.summary.selection_state !== "reviewing"
+    // An accepted execution is never requested again, whatever summary is shown.
+    || task.executionStarted
     || task.executionAttempt !== null
   ) return;
   const attempt = {

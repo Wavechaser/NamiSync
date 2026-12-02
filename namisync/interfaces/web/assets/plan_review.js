@@ -1007,7 +1007,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     planBreakdown.hidden = linkedVerify || breakdown.length === 0;
     const { snapshot, sessionState, execution } = selectTaskExecution(task);
     const executionState = task.executionStarted ? sessionState : null;
-    const canExecuteSelection = review.summary.preflight_ready
+    const canExecuteSelection = !task.executionStarted && review.summary.preflight_ready
       && review.summary.selected_operation_count > 0
       && review.summary.selection_state === "reviewing";
     const digest = taskStatusDigest(task);
@@ -1098,7 +1098,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const checkExecution = task.executionAttempt?.state === "submitting"
       && task.executionAttempt.recovery?.canCheck
       && !task.executionAttempt.recovery.checking;
-    execute.hidden = linkedVerify || review.summary.selection_state !== "reviewing";
+    // An accepted execution ends Execute for this Plan, even while a failed
+    // refresh still shows the pre-execution summary; a pending admission keeps its Check.
+    execute.hidden = linkedVerify || (task.executionStarted && !checkExecution)
+      || review.summary.selection_state !== "reviewing";
     updateText(execute, checkExecution ? "Check outcome" : "Execute");
     execute.disabled = (review.pending !== null && !checkExecution)
       || (task.executionAttempt !== null && !checkExecution)

@@ -468,6 +468,22 @@ review.summary = { ...summary, preflight_ready: true, preflight_refusal_count: 0
 panel.render(task);
 assert.equal(tierStatus.textContent, "Plan ready");
 assert.equal(executeButton.disabled, false);
+{
+  // An accepted execution ends Execute, even while a failed refresh leaves the
+  // pre-execution summary shown.
+  const executionId = "8".repeat(32);
+  panel.render({ ...task, executionStarted: true, sessionKind: "sync-execution", sessionState: "active",
+    sessionId: executionId, executionSessionId: executionId });
+  assert.equal(review.summary.selection_state, "reviewing");
+  assert.deepEqual([executeButton.hidden, executeButton.disabled], [true, true],
+    "the stale summary cannot offer the accepted execution again");
+  panel.render({ ...task, executionStarted: true, executionAttempt: { state: "submitting",
+    recovery: { canCheck: true, checking: false } } });
+  assert.deepEqual([executeButton.hidden, executeButton.disabled, executeButton.textContent],
+    [false, false, "Check outcome"], "a pending admission keeps its Check outcome");
+  panel.render(task);
+  assert.deepEqual([executeButton.hidden, executeButton.disabled], [false, false]);
+}
 const planGap = { session_id: "7".repeat(32), session_state: "completed",
   gap_first_missed_seq: 4, presentation: {value:0, determinate:false, indeterminate:false} };
 panel.render({ ...task, sessionId: planGap.session_id, snapshot: planGap });

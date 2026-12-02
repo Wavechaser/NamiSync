@@ -398,9 +398,13 @@ export function taskStatusDigest(task, unselected = false) {
   const planItemCount = summary?.selected_operation_count ?? 0;
   const planHasItems = (summary?.filter_counts?.all ?? 0) > 0;
   const releaseMessage = task?.releaseRecovery?.message ?? null;
+  // A failed reload of an accepted execution's read review loses a view, not the
+  // execution: the card keeps the execution's status, and its detail directs to Reload view.
+  const executionViewUnavailable = task?.error === PLAN_UNAVAILABLE && task?.executionStarted === true
+    && task?.review != null;
   let title = "New task";
   let state = "new";
-  if (releaseMessage !== null || (task?.error !== null && task?.error !== undefined)) {
+  if (releaseMessage !== null || (task?.error !== null && task?.error !== undefined && !executionViewUnavailable)) {
     [title, state] = ["Error", "error"];
   }
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];

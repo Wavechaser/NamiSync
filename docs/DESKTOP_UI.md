@@ -870,7 +870,9 @@ an unselected built Plan not yet read reads Plan ready, "Select the task to revi
 the plan.", and the selected one "Loading the plan…". An unselected card whose
 first read failed reads "Plan unavailable. Select the task to retry.", since
 selecting it reads again; after a failed reload of a read review, which selecting
-keeps, it reads "Plan view unavailable. Select the task, then Reload view." Stable card elements
+keeps, it reads "Plan view unavailable. Select the task, then Reload view." A
+failed read heads its card Error, except that a read review of an accepted
+execution keeps the execution's status as the headline. Stable card elements
 stay attached during same-order repaint so trusted press/release survives.
 Rail keeps its 18 rem cap, compact 14 px headlines and one-line path/detail text;
 headlines may wrap at native minimum instead of forcing horizontal overflow.
@@ -941,8 +943,9 @@ offers no controls and words the active session by its own kind, planning or
 execution. A failed first read of the selected task's Plan reads Plan unavailable
 with Reload view, which reads it again: "Plan unavailable. Select Reload view to
 retry." prints only while Reload view is usable. A failed reload of a read review
-keeps that review shown and offers Reload view the same way. While either page's
-view loads, an active session's facts show only
+keeps that review shown and offers Reload view the same way, also while an
+accepted execution runs if its review still shows the pre-execution summary.
+While either page's view loads, an active session's facts show only
 what the status line does not state: its item counts (3 of 10 items.) and any
 inconsistent-progress note; they stay hidden otherwise. A
 held session offers Resume and reads paused before it started; a held scan, which
@@ -1111,7 +1114,9 @@ Execute needs commitment, dependency-closed selection and fresh preflight. Unrun
 refused displays Execution did not start, retains committed review and fixed
 actionable guidance rather than raw paths/exceptions. Reviewed-negative refusal
 gets guidance without commitment. Only failed admission restores editable selection;
-preflight rejection after admission does not. Pre-execution/queued capacity refusal
+preflight rejection after admission does not. Once admission is accepted, Plan never
+offers or requests Execute again, even while a failed refresh still shows the
+pre-execution summary. Pre-execution/queued capacity refusal
 keeps task without execution/retry/automatic Close; planner population refusal may
 have no Plan, review-preflight refusal may keep a complete negative Plan.
 

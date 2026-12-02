@@ -32,6 +32,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   itself: an inventory Refresh, a failed Refresh or an execution that ended
   after publication no longer lets a second execution through. Before, only
   the desktop's own checks refused it (M2-A9).
+- Once an execution is accepted, its plan page no longer offers Execute again
+  when the follow-up review read fails. The page offers Reload view instead of
+  claiming the execution did not start, and the task card keeps the
+  execution's own status rather than "Error" (M2-A9).
 
 #### Path keys and planner records (2026-12-02)
 
