@@ -188,11 +188,15 @@ The following population and process-live admission walls are active now:
   invocation, workflow work, observer adoption, or dispatcher admission. A
   same-command joiner replays the one admitted effect; a distinct 49th task is
   refused without beginning lower work.
-- The adapter retains at most 48 start-response entries, which retire with their
-  successful tasks or failed participants, and 48 close-response tombstones,
-  which use least-recently-used eviction. Those transport caches own response
-  replay only. Retirement or eviction cannot retire or revive application
-  effects, associations, observer subscriptions, or dispatcher sessions.
+- The adapter retains at most 48 task-owned inventory command entries (Refresh,
+  integrity and visibility), reserved before effects and retired at task Close.
+  Task start (Setup plan or inventory start, or Plan again) and execution
+  entries are at most two per task under the task bound and retire with their
+  successful tasks or failed participants. It also retains 48 close-response
+  tombstones, which use least-recently-used eviction. Those transport caches
+  own response replay only. Retirement or eviction cannot retire or revive
+  application effects, associations, observer subscriptions, or dispatcher
+  sessions.
 
 The retired complete-graph figures, task-artifact byte model, 4,096-receipt
 design, projection-generation count, and phase-ahead graph reservation are not

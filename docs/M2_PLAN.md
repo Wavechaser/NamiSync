@@ -602,7 +602,14 @@ Checkpoints:
     an executed task holds two until Close. 26 executed tasks held 52, after
     which inventory Refresh was refused with 26 of 48 task slots used. A9
     fixes the accounting on every start path, with the reproducer as a test,
-    before choosing the bounds.
+    before choosing the bounds. Later the same day the user chose to split
+    the pools, since enforcing the shared 48 would fill the rail at about 24
+    executed tasks. Task start and execution entries are bounded by the task
+    limit, at most two per task, through the existing one-session guards in
+    the lifecycle and adapter. The
+    48-entry pool holds only Refresh, integrity and visibility. DEFENSE,
+    ARCHITECTURE, INTERFACES and BRIDGE state the split; the measurements
+    size both.
 - **M2-A9a Plan derivation scaling** (complete, closed 2026-12-02;
   `f654c6a2`, `470800a0`, `4b25873f`). Directory cleanup indexes blockers,
   direct children and removals once by ancestor key through the new core
@@ -1007,6 +1014,14 @@ Deferred work that fits no row yet, under
   about ten destination-assignment field checks per file, two plan
   fingerprints, `FilterSet.excludes` and parent walks
   ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)).
+- **Lifecycle execution-once after Refresh** (found at the A9 start-response
+  review, 2026-12-02; awaiting classification). After a task's inventory
+  Refresh, the lifecycle `start_kind` becomes `task-inventory`, so
+  `begin_task_followup`'s same-kind guard (`task_lifecycle.py` ~443) admits a
+  second `task-execution` claim when called directly. The desktop still
+  refuses it through the registry's own preconditions (`drain.py`
+  `session_kind == "sync-plan"`, `execution_session_id is None`), so no
+  supported route runs twice; the application-layer guard is the gap.
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`

@@ -43,6 +43,14 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   listed now requires them too, so no plan creates inside a folder it also
   cleans up.
 
+#### Task start capacity (2026-12-02)
+
+- Inventory Refresh, integrity checks and visibility changes are no longer
+  refused once about 24 sync tasks have run. Task starts and executions now
+  hold their own replay entries, at most two per task under the task limit,
+  and the 48-entry inventory command capacity counts only those inventory
+  commands (M2-A9).
+
 #### Planner scaling (2026-12-02)
 
 - Planning large trees of ordinary depth no longer slows down quadratically. Directory cleanup

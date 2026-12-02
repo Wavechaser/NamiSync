@@ -25,6 +25,7 @@ from tests.interfaces.web._drain_fixtures import (
     _make_registry,
     _mark_terminal_drained,
     _record,
+    _start,
     _wait_terminal,
 )
 
@@ -699,17 +700,21 @@ def test_inventory_visibility_replay_waits_for_rebuild_and_preserves_concurrent_
 
 def test_inventory_visibility_uses_shared_capacity_and_close_prunes_original_results():
     registry, service, start, projection = _inventory_visibility_registry()
-    available = drain_module._START_RESPONSE_CAPACITY - len(registry._start_responses)
+    sync_entries = len(registry._start_responses)
+    assert sync_entries >= 1
+    available = drain_module._INVENTORY_COMMAND_CAPACITY
     for index in range(available):
         _visibility(registry, start, revision=index, command_id=f"{index + 6000:032x}")
-    assert len(registry._start_responses) == drain_module._START_RESPONSE_CAPACITY
+    assert len(registry._start_responses) == sync_entries + drain_module._INVENTORY_COMMAND_CAPACITY
     with pytest.raises(drain_module.InventoryCommandCapacityError):
         _visibility(registry, start, revision=available, command_id="f" * 32)
     with pytest.raises(drain_module.InventoryCommandCapacityError):
         _refresh(registry, start, revision=available, command_id="e" * 32)
     assert len(service.visibility_calls) == available
+    service._task_token = lambda: "b" * 32
+    assert _start(registry, command_id="d" * 32).task_id == "task-" + "b" * 32
     registry.close_task(start.task_id, start.session_id)
-    assert registry._start_responses == {}
+    assert set(registry._start_responses) == {"d" * 32}
 
 
 def test_inventory_visibility_refuses_prior_publication_for_new_scan_even_after_release():
@@ -807,12 +812,14 @@ def test_inventory_refresh_failed_originals_use_shared_capacity_and_close_prunes
         calls.append(request_id)
         raise ValueError("refresh admission refused")
     service.start_task_inventory_refresh = refuse
-    available = drain_module._START_RESPONSE_CAPACITY - len(registry._start_responses)
+    sync_entries = len(registry._start_responses)
+    assert sync_entries >= 1
+    available = drain_module._INVENTORY_COMMAND_CAPACITY
     for index in range(available):
         with pytest.raises(Exception):
             _refresh(registry, start, command_id=f"{index + 4000:032x}")
     assert len(calls) == available
-    assert len(registry._start_responses) == drain_module._START_RESPONSE_CAPACITY
+    assert len(registry._start_responses) == sync_entries + drain_module._INVENTORY_COMMAND_CAPACITY
     with pytest.raises(RuntimeError, match="close a task"):
         _refresh(registry, start, command_id="f" * 32)
     assert len(calls) == available
@@ -849,13 +856,16 @@ def test_inventory_refresh_failed_replacement_keeps_readable_view_and_preserves_
 
 def test_inventory_refresh_shared_capacity_refuses_before_scan_and_close_prunes_originals():
     registry, service, start, projection = _inventory_refresh_registry()
+    assert drain_module._INVENTORY_COMMAND_CAPACITY == 48
     first = start
-    for index in range(drain_module._START_RESPONSE_CAPACITY - len(registry._start_responses)):
+    sync_entries = len(registry._start_responses)
+    assert sync_entries >= 1
+    for index in range(drain_module._INVENTORY_COMMAND_CAPACITY):
         start = _refresh(registry, start, revision=index, command_id=f"{index + 3000:032x}")
         _mark_terminal_drained(registry, start, replace(_record(kind="inventory", supports_pause=False), session_id=start.session_id))
         registry.release_terminal_session(start.task_id, start.session_id)
         registry.open_inventory_view(start.task_id)
-    assert len(registry._start_responses) == drain_module._START_RESPONSE_CAPACITY
+    assert len(registry._start_responses) == sync_entries + drain_module._INVENTORY_COMMAND_CAPACITY
     calls = len(service.refresh_calls)
     with pytest.raises(RuntimeError, match="close a task"):
         _refresh(registry, start, revision=calls, command_id="f" * 32)

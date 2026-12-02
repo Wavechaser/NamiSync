@@ -17,6 +17,7 @@ from namisync.core.planning import OperationKind
 from namisync.core.preflight import Refusal, RefusalCode, Verdict
 from namisync.core.session import Disposition, OperationResult, SessionState
 from namisync.interfaces.service import NamiSyncService
+from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
 from namisync.interfaces.web.bridge import BRIDGE_SCHEMA_VERSION
 from namisync.interfaces.web import drain as drain_module
 from namisync.interfaces.web.drain import ObservationConflictError, TaskRegistry
@@ -32,6 +33,7 @@ from namisync.interfaces.task_port import (
 from namisync.workflows import (
     EXECUTION_KIND,
     ExecutionEvidenceResult,
+    LocationCandidate,
     ExecutionEvidenceState,
     ExecutionEvidenceWindow,
     PlanProjection,
@@ -1746,3 +1748,90 @@ def test_m1_7_exact_plan_again_replays_after_source_task_close() -> None:
 
     assert replay == admitted
     assert [call[0] for call in service.start_calls].count("plan-again") == 1
+
+
+def _execute_setup_task(registry, service, root: Path, index: int, ids) -> tuple[TaskStartView, TaskStartView]:
+    source, target = root / f"source-{index}", root / f"target-{index}"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_bytes(b"x")
+    shell = registry.create_task_shell(next(ids))
+    planned = registry.start_setup_plan(
+        shell.task_id, LocationCandidate.literal(str(source)), LocationCandidate.literal(str(target)),
+        replace(service.read_setup_options(), verify_after_execute=False),
+        command_id=next(ids), wire_intent=("setup-plan", index))
+    _wait_terminal(service._dispatcher, planned.session_id)
+    _drain_until_record(registry, planned.task_id, planned.session_id, ids)
+    registry.release_terminal_session(planned.task_id, planned.session_id)
+    execution = registry.start_execution(
+        planned.task_id, request_id=planned.request_id, expected_revision=0,
+        destructive_acknowledged=False, command_id=next(ids), wire_intent=("execute", index))
+    _wait_terminal(service._dispatcher, execution.session_id)
+    _drain_until_record(registry, planned.task_id, execution.session_id, ids)
+    registry.release_terminal_session(planned.task_id, execution.session_id)
+    return planned, execution
+
+
+def test_executed_sync_tasks_leave_inventory_command_capacity_free(tmp_path: Path) -> None:
+    ids = iter(f"{index:032x}" for index in range(1000, 100000))
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        executed = [_execute_setup_task(registry, service, tmp_path, index, ids) for index in range(26)]
+        assert len(registry._start_responses) == 52
+
+        planned, execution = executed[0]
+        view = registry.open_inventory_view(planned.task_id)
+        refreshed = registry.refresh_inventory(
+            planned.task_id, execution.request_id, expected_revision=view["view_revision"],
+            node_id=None, command_id=next(ids), wire_intent=("refresh",))
+        assert refreshed.task_id == planned.task_id
+        _wait_terminal(service._dispatcher, refreshed.session_id)
+
+
+def test_sync_start_entries_stay_within_two_per_task_at_the_task_cap(tmp_path: Path) -> None:
+    ids = iter(f"{index:032x}" for index in range(1000, 100000))
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        executed = [
+            _execute_setup_task(registry, service, tmp_path, index, ids)
+            for index in range(TASK_EFFECT_CAPACITY - 1)
+        ]
+        planned, execution = executed[0]
+        with pytest.raises(TaskUnavailableError):
+            registry.start_execution(
+                planned.task_id, request_id=planned.request_id, expected_revision=0,
+                destructive_acknowledged=False, command_id=next(ids), wire_intent=("execute-again",))
+        again = registry.start_plan_again(
+            planned.task_id, source_mount=None, target_mount=None,
+            command_id=next(ids), wire_intent=("plan-again",))
+        _wait_terminal(service._dispatcher, again.session_id)
+        _drain_until_record(registry, again.task_id, again.session_id, ids)
+        registry.release_terminal_session(again.task_id, again.session_id)
+        again_execution = registry.start_execution(
+            again.task_id, request_id=again.request_id, expected_revision=0,
+            destructive_acknowledged=False, command_id=next(ids), wire_intent=("execute-plan-again",))
+        _wait_terminal(service._dispatcher, again_execution.session_id)
+
+        with pytest.raises(TaskUnavailableError, match="capacity"):
+            registry.create_task_shell(next(ids))
+        with pytest.raises(TaskUnavailableError, match="capacity"):
+            registry.start_plan_again(
+                planned.task_id, source_mount=None, target_mount=None,
+                command_id=next(ids), wire_intent=("plan-again-at-cap",))
+        assert len(registry._tasks) == TASK_EFFECT_CAPACITY
+        assert all(len(task.start_response_ids) == 2 for task in registry._tasks.values())
+        assert set(registry._start_responses) == set().union(
+            *(task.start_response_ids for task in registry._tasks.values()))
+        assert len(registry._start_responses) == 2 * TASK_EFFECT_CAPACITY
+        with registry._condition:
+            assert registry._inventory_command_count_locked() == 0
+
+        view = registry.open_inventory_view(planned.task_id)
+        refreshed = registry.refresh_inventory(
+            planned.task_id, execution.request_id, expected_revision=view["view_revision"],
+            node_id=None, command_id=next(ids), wire_intent=("refresh-at-cap",))
+        _wait_terminal(service._dispatcher, refreshed.session_id)
+        with registry._condition:
+            assert registry._inventory_command_count_locked() == 1

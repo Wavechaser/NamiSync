@@ -3322,53 +3322,6 @@ def test_application_task_capacity_and_adapter_response_replay_converge() -> Non
     assert admitted.task_id == "task-" + f"{3:032x}"
 
 
-def test_start_response_cache_is_bounded_and_reuses_retired_slot() -> None:
-    assert drain_module._START_RESPONSE_CAPACITY == 48
-    task_tokens = iter(f"{value:032x}" for value in range(1, 100))
-    service = _Service(task_token=lambda: next(task_tokens))
-    registry, _ = _registry(service)
-    starts: list[TaskStartView] = []
-
-    for value in range(drain_module._START_RESPONSE_CAPACITY):
-        command_id = f"{value + 1:032x}"
-        starts.append(
-            registry.start_plan(
-                f"source-{value}", f"target-{value}", deletion_policy=None,
-                command_id=command_id,
-                wire_intent=(f"source-slot-{value}", f"target-slot-{value}", None),
-            )
-        )
-
-    assert registry.replay_start(
-        f"{1:032x}", ("source-slot-0", "target-slot-0", None),
-    ) == starts[0]
-    with pytest.raises(RuntimeError, match="adapter response capacity"):
-        registry.start_plan(
-            "overflow-source", "overflow-target", deletion_policy=None,
-            command_id=f"{49:032x}",
-            wire_intent=("overflow-source-slot", "overflow-target-slot", None),
-        )
-
-    _mark_terminal_drained(registry, starts[0])
-    registry.close_task(starts[0].task_id, starts[0].session_id)
-    admitted = registry.start_plan(
-        "replacement-source", "replacement-target", deletion_policy=None,
-        command_id=f"{50:032x}",
-        wire_intent=("replacement-source-slot", "replacement-target-slot", None),
-    )
-    assert admitted.task_id == "task-" + f"{50:032x}"
-
-    assert registry.replay_start(
-        f"{50:032x}", ("replacement-source-slot", "replacement-target-slot", None),
-    ) == admitted
-    with pytest.raises(RuntimeError, match="adapter response capacity"):
-        registry.start_plan(
-            "next-source", "next-target", deletion_policy=None,
-            command_id=f"{51:032x}",
-            wire_intent=("next-source-slot", "next-target-slot", None),
-        )
-
-
 def test_begin_close_during_factory_discards_provisional_before_publish() -> None:
     class Service(_Service):
         def __init__(self) -> None:

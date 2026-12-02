@@ -70,7 +70,9 @@ from .task_snapshot import TaskPresentationState, TaskSnapshotStage
 
 
 _CAPACITY = 64
-_START_RESPONSE_CAPACITY = 48
+# Task-owned inventory commands only. Sync start and execution entries are
+# bounded by the application task cap at one start and one execution per task.
+_INVENTORY_COMMAND_CAPACITY = 48
 _CLOSE_RECEIPT_CAPACITY = 48
 _DRAIN_WAIT_SECONDS = 25.0
 _PROGRESS_LINGER_SECONDS = 0.150
@@ -539,6 +541,7 @@ class _StartResponse:
     result: TaskStartView | dict[str, object] | None = None
     failure_code: str | None = None
     retain_failure: bool = False
+    inventory_command: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -840,20 +843,6 @@ class TaskRegistry:
                     raise RuntimeError("application reused an adapter task id")
                 if command_id in self._start_responses:
                     raise RuntimeError("application repeated a task delivery factory")
-                while (
-                    len(self._start_responses) >= _START_RESPONSE_CAPACITY
-                    and not self._closing
-                ):
-                    if not any(
-                        entry.delivery_retiring
-                        for entry in self._start_responses.values()
-                    ):
-                        raise RuntimeError(
-                            "application exceeded adapter response capacity"
-                        )
-                    self._condition.wait()
-                if self._closing:
-                    raise TaskUnavailableError("task registry is closing")
                 response = _StartResponse(
                     command_id,
                     wire_intent,
@@ -1305,14 +1294,11 @@ class TaskRegistry:
                             selected_paths = tuple(membership.values())
                         if not selected_paths:
                             raise ValueError("ordinary integrity requires selected files")
-                    if len(self._start_responses) >= _START_RESPONSE_CAPACITY:
-                        raise InventoryCommandCapacityError("Inventory command capacity is full; close a task before refreshing")
                     # Reserve retained original-result capacity before lifecycle claim or effect.
-                    response = _StartResponse(
-                        command_id, wire_intent, participants=1, retain_failure=True,
+                    response = self._reserve_inventory_command_locked(
+                        task, command_id, wire_intent,
+                        "Inventory command capacity is full; close a task before refreshing",
                     )
-                    self._start_responses[command_id] = response
-                    task.start_response_ids.add(command_id)
                     prior_request, prior_start = task.request_id, task.start_command_id
                     prior_integrity = task.ordinary_integrity
                     task.transition = True
@@ -1424,11 +1410,8 @@ class TaskRegistry:
                         raise ValueError("inventory warnings cannot change visibility")
                     row_ids = tuple(row_id for row_id in view.projection.domain_row_ids(node.node_id)
                         if view.projection.node_for_id(view.projection.node_id_by_row_id[row_id]).row.presence.value == "missing")
-                    if len(self._start_responses) >= _START_RESPONSE_CAPACITY:
-                        raise InventoryCommandCapacityError("Inventory command capacity is full; close a task")
-                    response = _StartResponse(command_id, wire_intent, participants=1, retain_failure=True)
-                    self._start_responses[command_id] = response
-                    task.start_response_ids.add(command_id)
+                    response = self._reserve_inventory_command_locked(
+                        task, command_id, wire_intent, "Inventory command capacity is full; close a task")
                     task.transition = task.inventory_visibility_pending = True
         if not retained:
             try:
@@ -2657,6 +2640,22 @@ class TaskRegistry:
                 return entry.result
             assert entry.failure_code is not None
             _raise_start_failure(entry.failure_code)
+
+    def _inventory_command_count_locked(self) -> int:
+        return sum(entry.inventory_command for entry in self._start_responses.values())
+
+    def _reserve_inventory_command_locked(
+        self, task: _TaskState, command_id: str, wire_intent: tuple[object, ...], refusal: str,
+    ) -> _StartResponse:
+        # The only admission to the inventory command pool; callers hold both locks.
+        if self._inventory_command_count_locked() >= _INVENTORY_COMMAND_CAPACITY:
+            raise InventoryCommandCapacityError(refusal)
+        response = _StartResponse(
+            command_id, wire_intent, participants=1, retain_failure=True, inventory_command=True,
+        )
+        self._start_responses[command_id] = response
+        task.start_response_ids.add(command_id)
+        return response
 
     def _leave_start_response(self, entry: _StartResponse) -> None:
         with self._condition:

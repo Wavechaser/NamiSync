@@ -736,7 +736,7 @@ commands grant no visibility mutation or integrity authority themselves.
 view revision. Its optional node is resolved server-side into full, exact-leaf or
 recursive-folder scope; warning nodes refuse before scan work. No client path or
 location enters this command. Each original success or failure is retained until
-task Close under the existing shared 48 start-response bound, reserved before
+task Close under the shared 48-entry inventory command bound, reserved before
 effect. A fresh command can retry from a prior complete view after an unavailable
 root returns. Capacity refusal uses the fixed `inventory_capacity` message and
 directs the user to close a task before refreshing. Replacement publication
@@ -816,8 +816,10 @@ The server freezes the original UTC timestamp and retains this bounded aggregate
 before rebuilding the view. Original-result delivery settles after the complete
 replacement attempt; a failed build preserves prior reads but blocks another
 visibility effect until open publishes a whole replacement. Refresh may recover.
-Visibility and starts share the existing 48 retained entries, reserved before
-effects and pruned at exact task Close. No full per-row tuple crosses the wire.
+Visibility, Refresh and integrity starts share the 48 inventory command entries,
+reserved before effects and pruned at exact task Close; task starts (Setup
+plan or inventory start, or Plan again) and execution do not count against
+them. No full per-row tuple crosses the wire.
 The desktop keeps each original Refresh or visibility recovery handle with its
 task across navigation and offers Check outcome when delivery is
 uncertain, without resubmitting the mutation. A successful same-task Refresh

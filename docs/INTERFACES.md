@@ -818,17 +818,22 @@ another interface consumer needs the operation.
 
 The application admits at most 48 active desktop task effects before invoking a
 delivery factory or lower application work. Independently, the adapter keeps at
-most 48 successful/in-flight start/visibility-response entries including task-owned Refresh
-and visibility failures, retiring task-associated entries with their tasks, and one shared population of 48 shell/session close-response
-tombstones with least-recently-used eviction. These are exact count bounds and
-make no retained-byte or whole-runtime memory claim. Terminal-session release
-closes observer and Dispatcher custody while retaining the task and its actual
-terminal headline; only explicit task close retires the card and remaining
+most 48 task-owned inventory command entries (Refresh, integrity and visibility,
+including their failures) and at most two task start and execution entries per
+task (Setup plan or inventory start, or Plan again, then one execution) under
+the task bound, retiring task-associated entries with their tasks, and one
+shared population of 48 shell/session close-response tombstones with
+least-recently-used eviction. These are exact count bounds (the two-per-task
+bound counts live registry tasks; a closing task's entries retire just after
+its application slot frees) and make no retained-byte or whole-runtime memory
+claim. Terminal-session release closes observer and Dispatcher custody while
+retaining the task and its actual terminal headline; only explicit task close
+retires the card and remaining
 task/plan ownership. Busy close is an exact task/session cancellation request,
 then a close after delivered settlement. A failed close leaves the task
 unavailable to new Plan actions once retirement is sealed; exact Close retry and
 the existing concurrent release/Close receipt convergence remain available.
-Refresh reserves this existing start-response capacity before claiming or scanning;
+Refresh reserves this inventory command capacity before claiming or scanning;
 capacity refusal directs the user to close a task. It adds no per-task scan cap
 and does not change Plan's single execution follow-up.
 Decoupling settled command-result retention from task lifetime is proposed in
