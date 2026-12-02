@@ -597,6 +597,13 @@ Checkpoints:
     seven levels) and get no row; they are recorded in
     [Unowned](#unowned). The planner took 12.3 s and the whole review 83 s at
     100k/30k files ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)).
+  - **User decision (2026-12-02).** Pre-existing finding in A9's own
+    population: desktop start paths (setup plan and inventory, execution,
+    Plan again) add start-response entries without checking the 48 bound, and
+    an executed task holds two until Close. 26 executed tasks held 52, after
+    which inventory Refresh was refused with 26 of 48 task slots used. A9
+    fixes the accounting on every start path, with the reproducer as a test,
+    before choosing the bounds.
 - **M2-A9a Plan derivation scaling** (complete, closed 2026-12-02;
   `f654c6a2`, `470800a0`, `4b25873f`). Directory cleanup indexes blockers,
   direct children and removals once by ancestor key through the new core
@@ -639,8 +646,80 @@ Checkpoints:
   - **Remeasurement:** results are in
     [PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02) and
     [EV-0051](../evidence/EV-0051/README.md).
-  - Pre-existing findings await classification in
-    [Unowned](#unowned).
+  - Pre-existing findings are fixed by A9c and A9d (user decision,
+    2026-12-02).
+- **M2-A9c Planner record and collision fixes** (accepted 2026-12-02; the user
+  asked to fix every pre-existing planner quirk found at the A9 review,
+  including those production cannot reach). Plan fingerprints change only for
+  the inputs each fix names; each commit lists its changed vectors and why.
+  - **Collision rows** (reachable): each blocked row of a source case
+    collision carries its own record's spelling and stat, not the first
+    record's (`modules/planner.py`). Today the rows can share one spelling
+    and operation id.
+  - **Canonical record spelling** (unreachable; the scanner always spells
+    `\`): `FileRecord`, `DirRecord` and `UnsupportedRecord` refuse a
+    `rel_path` that differs from its validated canonical spelling
+    (`core/models.py`). This removes the `/`-spelled duplicate-id and
+    missing-child-dependency quirks. The vector generator emits `\`, and its
+    slash quirk cases become a core refusal test. `PlanOperation` and
+    `MappingPair` are unchanged.
+  - **Source directory ancestors** (unreachable; full scans list ancestors):
+    the planner requires every ancestor of a source directory, as it already
+    does for a file's parent, so no plan both creates under and cleans up one
+    directory.
+  - **Case-colliding sibling directories** (unreachable for execution; such
+    scans are incomplete): a parent's cleanup depends on every child cleanup
+    whose exact parent spelling matches, not the last one per key.
+  - **Not a defect:** a source-side unsupported entry leaves target cleanup
+    to the workflow quarantine, and a filter-excluded target unsupported entry
+    still blocks it (PLANNER's planner/workflow split). PLANNER gains a
+    sentence; the two vectors keep their pins.
+  - **Population:** `modules/planner.py`, `core/models.py`,
+    `tests/planner/test_plan_vectors.py` (generator, quirk cases, expected
+    table), focused planner tests, a refusal test in `tests/core`; PLANNER,
+    CORE, CHANGELOG.
+  - **Gate:** a focused test per fix; a script shows each commit's changed
+    vectors fall within that fix's features; planner, core, workflows and
+    preflight departments; a fresh adversarial review per commit.
+  - **Commit boundary:** collision rows; canonical spelling; source
+    ancestors; sibling dependencies. Serialized: all four rewrite the same
+    expected table.
+  - **Check before building:** no database reader constructs a record from a
+    stored non-canonical spelling.
+- **M2-A9d NTFS path-key fold** (accepted 2026-12-02). `rel_path_key` follows
+  CORE's existing contract, Windows/NTFS one-code-point case mapping. The fold
+  today uses Python `upper()`, which differs on 252 BMP code points (225 that
+  NTFS keeps distinct, such as ı/I, ς/Σ and µ/μ, and 27 Greek letters with
+  ypogegrammeni that NTFS merges) and 307 supplementary ones. Mappings
+  holding such names fail closed and never converge.
+  - **Design:** a static Windows upcase table in core (973 non-identity BMP
+    entries, matching `RtlUpcaseUnicodeChar` and live NTFS on the reference
+    machine); supplementary code points stay as they are. `FilterSet.excludes`
+    uses the shared fold instead of its own. ASCII keys are unchanged.
+  - **User decisions (2026-12-02):** bump the path-key format from 1 to 2 and
+    amend unreleased ledger v5 in place: the v4→v5 step rekeys
+    `inventory.rel_path_key` and `locations.volume_relative_path_key` from
+    the stored spellings. A development v5 ledger stamped path-key 1 is
+    refused and needs a reset. When two rows in one location land on one new
+    key, the migration keeps the row whose file is present and drops the
+    other with its cascade; the pre-migration backup keeps it, and startup
+    is never blocked.
+  - **Population:** `core/pathing.py`, a new table module, `core/planning.py`
+    (`FilterSet.excludes`), `core/formats.py`, `db/migration.py`,
+    `db/schema.py`; format vectors (path-key v2), a pinned table digest, a
+    Windows-only drift observation against `RtlUpcaseUnicodeChar`, migration
+    tests with affected names, the inventory projection test that relies on
+    ı folding to I; CORE, DATABASE, this row's residual, CHANGELOG.
+  - **Gate:** path-key v2 vectors and the digest; migration rekey and
+    collision tests; the three reproducers (`Iz` beside `ız`, `ᾳ` beside
+    `ᾼ`, `5µm` beside `5μm`) reach a no-op on rerun through the real CLI; the
+    ordinary suite; adversarial review.
+  - **Accepted residual:** NTFS volumes formatted by older Windows, and
+    exFAT, ReFS or SMB targets, may fold slightly differently; the failure
+    stays a refusal. This replaces A3's residual that keys follow the
+    release interpreter's Unicode tables.
+  - **Commit boundary:** one commit (fold, format, migration and vectors
+    change together).
 
 ### Segment B — See And Act On What Happened
 
@@ -922,26 +1001,6 @@ Deferred work that fits no row yet, under
   about ten destination-assignment field checks per file, two plan
   fingerprints, `FilterSet.excludes` and parent walks
   ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)).
-- **Pre-existing planner quirks** (found at M2-A9, 2026-12-02; awaiting user
-  classification). Each is identical on `60ec3f57` and after A9, and the
-  plan fingerprint vectors pin the planner ones.
-  - The fold treats ı (U+0131) as I, ς as Σ and ǅ as Ǆ, but NTFS keeps each
-    pair distinct. Source `Iz\f.txt` with target `ız\g.txt` makes review
-    refuse with `target_drift at Iz: required parent is absent` and tell the
-    user to re-plan, which repeats the refusal. This fails safe, but the
-    direction misleads, and the sync stays blocked until one directory is
-    renamed. No opposite case (the fold says distinct while NTFS says same)
-    was found.
-  - `a/b.txt` alongside `a\b.txt` raises "duplicate operation id".
-  - A `/`-spelled child directory misses one child-cleanup dependency. Case-colliding sibling
-    directories leave a dependency gap, because `cleanup_by_key` keeps the
-    last writer.
-  - A source-side unsupported entry does not block target cleanup, while a
-    filtered target unsupported entry does.
-  - A source directory `a\b` listed without `a` can make the plan clean up `a`.
-    Real scans list ancestors, and `rmdir` is not recursive.
-  - A source case collision shows the first record's spelling on the other
-    record's row (`copy cs\Q.txt -> cs\q.txt [case_collision]`).
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
