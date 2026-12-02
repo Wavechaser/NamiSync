@@ -417,6 +417,32 @@ cases.set("recent-pair-probe-coalescing", async () => {
   assert.equal(admissions(), before, "status probing never admits a UI choice");
 });
 
+cases.set("recent-pairs-reload-when-setup-opens", async () => {
+  const recentPair = (digit) => ({
+    mapping_id: digit,
+    source: { location_id: `${digit}1`, display: `S:\\${digit}`, last_used_at: "2026-09-11T00:00:00+00:00" },
+    target: { location_id: `${digit}2`, display: `T:\\${digit}`, last_used_at: "2026-09-11T00:00:00+00:00" },
+    last_used_at: "2026-09-11T00:00:00+00:00",
+  });
+  const pairIds = (taskId) => harness.railTasks.find((task) => task.taskId === taskId)
+    ?.form?.setup.recents.pairs.map((pair) => pair.mapping_id).join(",");
+  const harness = await loadScenario({ recents: { sources: [], targets: [], pairs: [recentPair("7")] } });
+  await until(() => pairIds(TASK_A) === "7", "startup recents");
+  // A sync started elsewhere adds a pair; the server returns a new recents value.
+  harness.recents = { sources: [], targets: [], pairs: [recentPair("8"), recentPair("7")] };
+  harness.railCallbacks.onCreate();
+  await until(() => pairIds(TASK_B) === "8,7", "a new setup reads current recents");
+  assert.equal(pairIds(TASK_A), "8,7", "an open editable setup takes the same recents");
+  await until(() => harness.model.recentPairAvailability["8"]?.source === "online", "the new pair is probed");
+  harness.recents = { sources: [], targets: [], pairs: [recentPair("9"), recentPair("8"), recentPair("7")] };
+  harness.railCallbacks.onSelect(TASK_A);
+  await until(() => pairIds(TASK_A) === "9,8,7", "selecting an editable setup re-reads recents");
+  harness.recents = { sources: [], targets: [], pairs: [recentPair("6"), recentPair("9")] };
+  harness.railCallbacks.onClose(TASK_A);
+  await until(() => harness.task?.taskId === TASK_B, "closing the selected task selects the next setup");
+  await until(() => pairIds(TASK_B) === "6,9", "a setup selected by a close re-reads recents");
+});
+
 cases.set("create-check-original", async () => {
   const harness = await loadScenario();
   let createRetries = 0;

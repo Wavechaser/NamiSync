@@ -26,6 +26,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### A7 review follow-ups (2026-12-03)
+
+- Recent pairs and recent folders are read again whenever a new setup opens
+  or an editable setup is selected, so a sync started from another task shows
+  up without restarting the app. Before, they were read only at startup, and
+  Refresh only re-checked the listed pairs' availability.
+
 #### A9 review follow-ups (2026-12-03)
 
 - A task's plan can be executed only once, also inside the task lifecycle

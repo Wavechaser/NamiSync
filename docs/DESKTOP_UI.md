@@ -541,7 +541,8 @@ remove button owns its clicks. Online has a green dot, Offline red, neutral text
 and 1 px lowered dots.
 Missing root/volume is Offline; other refusals Unavailable; incomplete probes show
 Checking/Could not check. All rows remain visible; only both-Online pairs select.
-The current recent query returns at most five. Refresh is ephemeral probing, not
+The current recent query returns at most five; a new setup, or selecting an
+editable one, reads recents again. Refresh is ephemeral probing, not
 task start/authority; unresolved identities never display a stale drive hint.
 
 Add pair captures private paths/options even during ordinary check; batch later

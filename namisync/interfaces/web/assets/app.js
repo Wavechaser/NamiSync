@@ -993,6 +993,8 @@ function selectTask(taskId) {
     void readPlanDetail(task.review, { node_id: task.review.summary.highlight_focus_node_id });
   }
   void loadTaskSetup(task);
+  // A sync started from another task adds recent pairs, so an open setup re-reads them.
+  if (task.taskKind === null) void loadDefaultSetup();
   if (
     task.taskKind === "sync-plan"
     && (task.sessionReleased || task.sessionState === "active")
@@ -1472,6 +1474,7 @@ async function createBlankTask() {
       settingsVisible = false;
     }
     void loadTaskSetup(task);
+    void loadDefaultSetup();
     if (createAttempt === attempt) createAttempt = null;
   } catch (error) {
     if (createAttempt !== attempt) return;
@@ -1615,6 +1618,7 @@ async function closeRetainedTask(taskId) {
         selectedTaskId = tasks.size === 0 ? null : taskArray()[0].taskId;
         navigationRevision += 1;
         loadSelectedPlanReview();
+        if (tasks.get(selectedTaskId)?.taskKind === null) void loadDefaultSetup();
       }
     } else {
       remainsPending = true;
