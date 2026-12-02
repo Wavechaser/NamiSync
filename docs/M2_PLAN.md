@@ -632,6 +632,21 @@ Checkpoints:
     BRIDGE, DEFENSE §1.3 and INTERFACES (144 handlers, 64 browser attempts,
     64 command posts) and rewords B6's close criterion to name the handler
     ceiling, without changing B6's scope.
+  - **Recurrence pause (2026-12-02, awaiting the user).** Mechanism: the
+    full-rail text states a fact ("All 128 task slots are in use"), but each
+    place that shows it keeps it for its own lifetime, so it outlives the
+    fact once a slot frees. Before `5709b5dc` these places showed directions
+    that stayed true.
+
+    | Instance | Where it lives | Consequence | Status |
+    | --- | --- | --- | --- |
+    | 1 | host status after a refused New task (`app.js` `createBlankTask`) | false "slots in use" with 127 tasks | fixed in `1c7dcf11` |
+    | 2 | the task's form and review message after a refused Plan again (`app.js` ~3978, ~4291) | same, on that task's page until edited or retried | open |
+    | 3 | a refused batch row's failure detail (`setup.js` ~609) | a record of a past attempt; milder | open |
+    | 4 | a create refusal delivered after another task's close (inferred) | the host notice set at 127 tasks | open |
+
+    Common choke point: the renderer has no single owner of the full-rail
+    fact; each instance renders one refusal into its own message slot.
   - **Bound design** (inspected `f3be0f50`). Lazy loading: `loadPlanReview`
     declines a never-loaded review for an unselected task; unselected
     completed-plan cards show "Plan ready" and a prompt to select, with no
