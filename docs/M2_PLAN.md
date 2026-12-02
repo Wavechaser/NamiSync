@@ -569,121 +569,64 @@ Checkpoints:
     (cancel settlements take no keys, a non-`Exception` reader stops the
     scheduler, about K² reads with no bound tested). The quiet advisory for an
     unreadable key rides with the drive-type notices and estimates item.
-- **M2-A9 Capacity decision** (proposed; rides along except where durable work
-  forces it). Profile large tasks, then choose the task and start-response
-  bounds (at most 256; the start-response cap became 304 by user decision)
-  and add the README and in-app notices. The profile
-  includes planning time, which A2 found growing faster than the trees; it
-  starts from a clean reproducer, since that fixture's target overlapped its
-  source on a loaded machine (user direction, 2026-11-24: investigate, then
-  optimize). Optimizations the profile justifies become rows of their own. Closes on: the profile in
-  PERFORMANCE, the bounds and notices shipped, and a decision on optimization rows.
-  - **Investigation** (2026-12-02, at `3336a991`, diagnostic only). On disjoint
-    NTFS roots the pure planner took 2.8 / 19.9 / 194 s at 10k/3k, 30k/9k and
-    100k/30k files, against 1.0 / 3.0 / 10.1 s for both scans. Review
-    observation took 6.3 / 18.1 / 59.4 s, so A2's "planning time" included it.
-    Three searches are quadratic: directory cleanup, the rename pair search and
-    blocked-correspondence quarantine. Rename cost is U×P for U new files
-    against P stored pairs, and stored pairs include paired no-ops, so adding
-    files to an established mirror triggers it. Filter, validation and adoption
-    costs grow with the trees. Summaries and drivers are in
-    [EV-0051](../evidence/EV-0051/README.md).
-  - **User decision (2026-12-02).** Two optimization rows, A9a then A9b, both
-    implemented before the capacity profile and bounds; the secondary costs are
-    decided after remeasurement; observation caching is not A9's
-    ([Unowned](#unowned)).
-  - **User decision (2026-12-02, after remeasurement).** The remaining planner
-    and adoption costs grow about linearly at the fixtures' depth (up to
-    seven levels) and get no row; they are recorded in
-    [Unowned](#unowned). The planner took 12.3 s and the whole review 83 s at
-    100k/30k files ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)).
-  - **User decision (2026-12-02).** Pre-existing finding in A9's own
-    population: desktop start paths (setup plan and inventory, execution,
-    Plan again) add start-response entries without checking the 48 bound, and
-    an executed task holds two until Close. 26 executed tasks held 52, after
-    which inventory Refresh was refused with 26 of 48 task slots used. A9
-    fixes the accounting on every start path, with the reproducer as a test,
-    before choosing the bounds. Later the same day the user chose to split
-    the pools, since enforcing the shared 48 would fill the rail at about 24
-    executed tasks. Task start and execution entries are bounded by the task
-    limit, at most two per task, through the existing one-session guards in
-    the lifecycle and adapter. The
-    48-entry pool holds only Refresh, integrity and visibility. DEFENSE,
-    ARCHITECTURE, INTERFACES and BRIDGE state the split; the measurements
-    size both.
-  - **Capacity profile** (2026-12-02, at `60076534`, diagnostics; drivers and
-    runs in `build/a9-capacity`, to be promoted as evidence). Host cost is
-    about 0.13 MiB per task; memory follows rows, about 3 KiB per executed
-    row, not tasks. The renderer grows faster than linearly, and the bridge
-    handler ceiling binds: adoption loads every task's review at once (about
-    2N calls), and each live session holds a long poll. Only 48 tasks with a
-    ceiling of 64 measured clean without a product change.
-  - **User decisions (2026-12-02, after the profile).** Task bound 128 with
-    a handler ceiling of 144, lazy review loading, and a start-response
-    accounting change (2 × 128 + 48 = 304 exceeds the 256 cap). The
-    pre-existing false status, where an unloaded review shows "Completed."
-    with no retry, is fixed in A9.
-  - **User decisions (2026-12-02, on the bound design).** The start-response
-    cap rises from 256 to exactly 304 (2 × 128 + 48). The setup batch stays
-    at 48 pairs. Notices are the README (128-task limit, reviews load on
-    selection, memory follows rows) and a full-rail message ("All 128 task
-    slots are in use. Close a finished task, then try again."); no in-app
-    rows notice and no `list_tasks` change. A9 restates the bounds in
-    BRIDGE, DEFENSE §1.3 and INTERFACES (144 handlers, 64 browser attempts,
-    64 command posts) and rewords B6's close criterion to name the handler
-    ceiling, without changing B6's scope.
-  - **Recurrence pause (2026-12-02, reorganized by user decision).**
-    Mechanism: the
-    full-rail text states a fact ("All 128 task slots are in use"), but each
-    place that shows it keeps it for its own lifetime, so it outlives the
-    fact once a slot frees. Before `5709b5dc` these places showed directions
-    that stayed true.
-
-    | Instance | Where it lives | Consequence | Status |
-    | --- | --- | --- | --- |
-    | 1 | host status after a refused New task (`app.js` `createBlankTask`) | false "slots in use" with 127 tasks | fixed in `1c7dcf11` |
-    | 2 | the task's form and review message after a refused Plan again (`app.js` ~3978, ~4291) | same, on that task's page until edited or retried | fixed by the reorganization |
-    | 3 | a refused batch row's failure detail (`setup.js` ~609) | a record of a past attempt; milder | fixed by the reorganization |
-    | 4 | a create refusal delivered after another task's close (inferred) | the host notice set at 127 tasks | fixed by the reorganization |
-
-    Common choke point: the renderer has no single owner of the full-rail
-    fact; each instance renders one refusal into its own message slot.
-    User decision (2026-12-02): one owner for the fact. The renderer keeps
-    one full-rail state that every `task_capacity` refusal sets. The host
-    status, the Plan again message and the batch detail render from it. A
-    freed slot or a successful start clears it, and a refusal that lands
-    after a close shows generic text. A fresh review follows. As built, each
-    place keeps the text in its own model field, but the state records every
-    place showing it and restores each to its lasting text when the state
-    clears, unless another writer has changed it since (a guarded clear).
-    This avoids threading the state into `setup.js` and `plan_review.js`.
-    Instances 2-4 are fixed by the reorganization. Its review found one more
-    freed-slot event inside the decision: a start that held a provisional
-    slot and then failed (for example on maintenance) frees it, so a
-    definitive non-capacity failure of a slot-taking start also clears the
-    state (in-turn adjudication; clearing only moves places to ordinary retry
-    text).
-  - **Bound design** (inspected `f3be0f50`). Lazy loading: `loadPlanReview`
-    declines a never-loaded review for an unselected task; unselected
-    completed-plan cards show "Plan ready" and a prompt to select, with no
-    counts. The digest never derives an outcome from a missing review, and
-    a failed first load of the selected task shows an error with the
-    existing Reload view control. An execution card with no review keeps
-    its session-state title: execution starts only from a read review and
-    reviews are never evicted, so that case exists only in test harnesses
-    (accepted deviation from the design). INTERFACES restates the task
-    bound and the 304 total and defers the handler, attempt and post counts
-    to BRIDGE (INTERFACES ~1066). Residual of the 128 bound: sessions
-    reserve their volumes, so only sessions on different volumes run at
-    once, but canceled pending sessions end without a reservation. A bulk
-    cancel could end more than 64 sessions together, exceeding the browser's
-    command attempts; the excess releases are refused locally before
-    sending, and each task keeps its terminal state and offers Retry. No
-    current UI path does this; B6's Stop all could, so it is a B6 input.
-    Commits: lazy loading with the
-    false-status fix; bounds 128/144 with the 304 cap and contract texts;
-    a remeasure at 128 on a frozen copy; README, PERFORMANCE and the
-    full-rail message.
+- **M2-A9 Capacity decision** (complete, closed 2026-12-02; start-response
+  split `60076534`, guidance `eac43431`, lazy loading `f4080f5c`, bounds
+  `f3b05d38`, profile `e0e8c9c9`, notices `5709b5dc`, full-rail fixes
+  `1c7dcf11` and `cc56bc09`; register records `518322ad`, `a8a90649`,
+  `904125c6`, `f3e99e3b`). The task bound is 128 with a bridge handler ceiling
+  of 144 and a start-response cap of 304. The profile, drivers and the 128
+  remeasure are in [PERFORMANCE](PERFORMANCE.md#task-capacity--2026-12-02)
+  and [EV-0052](../evidence/EV-0052/README.md); the planner investigation is
+  in [EV-0051](../evidence/EV-0051/README.md). Closed on the profile, the
+  shipped bounds and notices, and the optimization decision (A9a, A9b and no
+  row for the rest).
+  - **User decision (2026-12-02, planner).** Two optimization rows, A9a then
+    A9b, implemented before the profile and bounds. After remeasurement the
+    remaining planner and adoption costs, about linear at the fixtures'
+    depth, get no row and are recorded in [Unowned](#unowned) (12.3 s planner,
+    83 s whole review at 100k/30k files,
+    [PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)). Observation
+    caching is not A9's.
+  - **User decisions (2026-12-02, start responses).** Desktop start paths
+    added start-response entries without checking the 48 bound, and an
+    executed task held two until Close, so inventory Refresh was refused with
+    26 of 48 task slots used. A9 fixed the accounting on every start path,
+    then split the pools: task start and execution entries are bounded by the
+    task limit, at most two per task, through the existing one-session
+    guards; the 48-entry pool holds only Refresh, integrity and visibility.
+    DEFENSE, ARCHITECTURE, INTERFACES and BRIDGE state the split.
+  - **User decisions (2026-12-02, bounds).** Task bound 128, handler ceiling
+    144, lazy review loading, and a start-response cap of exactly 304
+    (2 × 128 + 48, raised from 256). The setup batch stays at 48 pairs.
+    The false "Completed." status for an unloaded review is fixed. Notices
+    are the README (128-task limit, reviews load on selection, memory follows
+    rows) and a full-rail message ("All 128 task slots are in use. Close a
+    finished task, then try again."); no in-app rows notice and no
+    `list_tasks` change. BRIDGE, DEFENSE §1.3 and INTERFACES restate the
+    bounds (144 handlers, 64 browser attempts, 64 command posts); B6's close
+    criterion names the handler ceiling without a scope change.
+  - **Lazy loading.** An unselected, never-loaded completed plan shows "Plan
+    ready" with no counts. An execution card with no review keeps its
+    session-state title; that case exists only in test harnesses (accepted
+    deviation).
+  - **Accepted residual (128 bound).** Sessions reserve their volumes, but
+    canceled pending sessions end without a reservation, so a bulk cancel
+    could end more than 64 sessions together. The excess releases are refused
+    locally before sending, and each task keeps its terminal state and
+    offers Retry. No current UI path does this; B6's Stop all could, so it is
+    a B6 input.
+  - **Recurrence pause (2026-12-02).** Mechanism: the full-rail text states a
+    fact, but each place that showed it kept it for its own lifetime and so
+    outlived the fact once a slot freed (instances: host status after a
+    refused New task, Plan again form and review message, a refused batch
+    row's detail, and a create refusal delivered after a close, inferred).
+    User decision: one owner for the fact. The renderer keeps one full-rail
+    state that every `task_capacity` refusal sets; a freed slot, a successful
+    start or a definitive non-capacity failure of a slot-taking start clears
+    it, and each place returns to its lasting text unless another writer has
+    changed it. A refusal that lands after a slot freed shows generic text.
+    The failed slot-taking start was added by in-turn adjudication. Fixed in
+    `1c7dcf11` (host status) and `cc56bc09` (the owner).
 - **M2-A9a Plan derivation scaling** (complete, closed 2026-12-02;
   `f654c6a2`, `470800a0`, `4b25873f`). Directory cleanup indexes blockers,
   direct children and removals once by ancestor key through the new core
@@ -728,98 +671,50 @@ Checkpoints:
     [EV-0051](../evidence/EV-0051/README.md).
   - Pre-existing findings are fixed by A9c and A9d (user decision,
     2026-12-02).
-- **M2-A9c Planner record and collision fixes** (accepted 2026-12-02; the user
-  asked to fix every pre-existing planner quirk found at the A9 review,
-  including those production cannot reach). Plan fingerprints change only for
-  the inputs each fix names; each commit lists its changed vectors and why.
-  - **Collision rows** (reachable): each blocked row of a source case
-    collision carries its own record's spelling and stat, not the first
-    record's (`modules/planner.py`). Today the rows can share one spelling
-    and operation id.
-  - **Canonical record spelling** (unreachable; the scanner always spells
-    `\`): `FileRecord`, `DirRecord` and `UnsupportedRecord` refuse a
-    `rel_path` that differs from its validated canonical spelling
-    (`core/models.py`). This removes the `/`-spelled duplicate-id and
-    missing-child-dependency quirks. The vector generator emits `\`, and its
-    slash quirk cases become a core refusal test. `PlanOperation` and
-    `MappingPair` are unchanged.
-  - **Source directory ancestors** (unreachable; full scans list ancestors):
-    the planner requires every ancestor of a source directory, as it already
-    does for a file's parent, so no plan both creates under and cleans up one
-    directory.
-  - **Case-colliding sibling directories** (unreachable for execution; such
-    scans are incomplete): a parent's cleanup depends on every child cleanup
-    whose exact parent spelling matches, not the last one per key.
-  - **Not a defect:** an unfiltered source-side unsupported entry leaves
-    target cleanup to the workflow quarantine, and a filter-excluded target
-    unsupported entry still blocks it (PLANNER's planner/workflow split). A
-    filter-excluded source unsupported entry is never mirrored, so its target
-    ancestors' cleanup proceeds. PLANNER gains a sentence; the two vectors keep
-    their pins.
-  - **Population:** `modules/planner.py`, `core/models.py`,
-    `tests/planner/test_plan_vectors.py` (generator, quirk cases, expected
-    table), focused planner tests, a refusal test in `tests/core`; PLANNER,
-    CORE, CHANGELOG.
-  - **Gate:** a focused test per fix; a script shows each commit's changed
-    vectors fall within that fix's features; planner, core, workflows and
-    preflight departments; a fresh adversarial review per commit.
-  - **Commit boundary:** collision rows; canonical spelling; source
-    ancestors; sibling dependencies. Serialized: all four rewrite the same
-    expected table.
-  - **Check before building:** no database reader constructs a record from a
-    stored non-canonical spelling.
-- **M2-A9d NTFS path-key fold** (accepted 2026-12-02). `rel_path_key` follows
-  CORE's existing contract, Windows/NTFS one-code-point case mapping. The fold
-  today uses Python `upper()`, which differs on 252 BMP code points (225 that
-  NTFS keeps distinct, such as ı/I, ς/Σ and µ/μ, and 27 Greek letters with
-  ypogegrammeni that NTFS merges) and 307 supplementary ones. Mappings
-  holding such names fail closed and never converge.
-  - **Design:** a static Windows upcase table in core (973 non-identity BMP
-    entries, matching `RtlUpcaseUnicodeChar` and live NTFS on the reference
-    machine); supplementary code points stay as they are. `FilterSet.excludes`
-    uses the shared fold instead of its own. ASCII keys are unchanged.
-  - **User decisions (2026-12-02):** bump the path-key format from 1 to 2 and
-    amend unreleased ledger v5 in place: the v4→v5 step rekeys
-    `inventory.rel_path_key` and `locations.volume_relative_path_key` from
-    the stored spellings. A development v5 ledger stamped path-key 1 is
-    refused and needs a reset. When two rows in one location land on one new
-    key, the migration keeps the row whose file is present and drops the
-    other with its cascade; the pre-migration backup keeps it, and startup
-    is never blocked. Two locations on one volume that land on one key keep
-    the latest `last_seen_at`, then the lower id, and drop the other with its
-    inventory, mappings, runs and operations, kept the same way. The step
-    derives its kept row counts from the source rows, so any other removal
-    rolls back.
-  - **Population:** `core/pathing.py`, a new table module, `core/planning.py`
-    (`FilterSet.excludes`), `core/formats.py`, `db/migration.py`,
-    `db/schema.py`; format vectors (path-key v2), a pinned table digest, a
-    Windows-only drift guard (not acceptance) against
-    `RtlUpcaseUnicodeChar`, migration tests with affected names, the inventory
-    projection test that relies on ı folding to I; CORE, DATABASE, this row's
-    residual, CHANGELOG.
-  - **Gate:** path-key v2 vectors and the digest; migration rekey and
-    collision tests; the three reproducers (`Iz` beside `ız`, `ᾳ` beside
-    `ᾼ`, `5µm` beside `5μm`) reach a no-op on rerun through the real CLI; the
-    ordinary suite; adversarial review.
+- **M2-A9c Planner record and collision fixes** (complete, closed 2026-12-02;
+  `cf092326` collision rows, `6494e947` canonical spelling, `e509e955` source
+  directory ancestors, `f3be0f50` sibling cleanups). User decision
+  (2026-12-02): fix every pre-existing planner quirk found at the A9 review,
+  including those production cannot reach. Fingerprints changed only for the
+  inputs each fix names; each commit lists its changed vectors and why.
+  - **Shipped:** each blocked row of a source case collision carries its own
+    record's spelling and stat; `FileRecord`, `DirRecord` and
+    `UnsupportedRecord` refuse a `rel_path` that differs from its canonical
+    spelling (unreachable; the scanner always spells `\`); the planner
+    requires every ancestor of a source directory (unreachable); a parent's
+    cleanup depends on every child cleanup whose exact parent spelling
+    matches (unreachable for execution).
+  - **Not a defect:** the planner/workflow split of unsupported entries
+    stays as PLANNER states it; PLANNER gained a sentence and the two
+    vectors keep their pins.
+- **M2-A9d NTFS path-key fold** (complete, closed 2026-12-02; `c35707d9`).
+  `rel_path_key` follows CORE's Windows/NTFS one-code-point case mapping
+  through a static upcase table in core, replacing Python `upper()`, which
+  differed on 559 code points and left mappings holding such names failing
+  closed and never converging. `FilterSet.excludes` uses the shared fold.
+  - **User decisions (2026-12-02):** the path-key format goes from 1 to 2 and
+    unreleased ledger v5 is amended in place: the v4→v5 step rekeys
+    `inventory.rel_path_key` and `locations.volume_relative_path_key`. A
+    development v5 ledger stamped path-key 1 is refused and needs a reset.
+    When two rows in one location land on one key, the migration keeps the
+    row whose file is present and drops the other with its cascade; two
+    locations on one volume keep the latest `last_seen_at`, then the lower
+    id. The pre-migration backup keeps the dropped rows, startup is never
+    blocked, and any other row removal rolls back.
   - **Accepted residual:** NTFS volumes formatted by older Windows, and
     exFAT, ReFS or SMB targets, may fold slightly differently; the failure
     stays a refusal. Case-sensitive NTFS folders failed closed the same way
-    in the checkpoint review's directory cases (a refusal until a name
-    changes); file-level cases there are inferred. This
-    replaces A3's residual that keys follow the release interpreter's
-    Unicode tables.
+    in the checkpoint review's directory cases; file-level cases there are
+    inferred. This replaces A3's residual that keys follow the release
+    interpreter's Unicode tables.
   - **Accepted residual (user disposition, 2026-12-02; DEFENSE §2.5.4
     best-effort import):** the location keep rule can drop the location that
     owns a mapping, so its runs, operations and correspondence stay only in
     the backup and the next sync rebuilds the mapping. It needs one root
-    recorded under both spellings of a Greek iota-subscript name. The bar
-    met: the migration completes, startup is not blocked, readers accept the
-    result, the backup keeps everything and the next sync converges. No
-    further migration refinement (preferring the mapping owner, merging
-    locations, rekey-and-rebuild) unless a later identity change makes
-    collisions common.
-  - **Commit boundary:** one commit (fold, format, migration and vectors
-    change together).
+    recorded under both spellings of a Greek iota-subscript name. No further
+    migration refinement (preferring the mapping owner, merging locations,
+    rekey-and-rebuild) unless a later identity change makes collisions
+    common.
 
 ### Segment B — See And Act On What Happened
 
