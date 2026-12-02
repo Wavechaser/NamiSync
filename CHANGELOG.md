@@ -40,6 +40,11 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
 - A changed item whose target path is longer than the target allows is
   refused at review by a length check that reads nothing from disk; the
   refusal shows the path.
+- On 100k source and 30k target files, scan-to-review fell from 80 to 32 s
+  on the same machine (8.3 to 2.9 s at 10k, 24.9 to 8.6 s at 30k), and an
+  all-unchanged 20k-file mirror from 16.9 to 7.4 s. Execute still checks
+  every item first, which took 52–55 s at 100k
+  ([EV-0053](evidence/EV-0053/README.md)).
 
 #### A9 review follow-ups (2026-12-03)
 

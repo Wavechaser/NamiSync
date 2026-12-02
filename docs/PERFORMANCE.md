@@ -1389,8 +1389,10 @@ Medians in seconds, before → after:
 Adoption is the sum of the candidate, observed-world and verdict adoption
 calls. Scanner and observation moved 15–18% with no code change, which shows
 the run-to-run variation. After A9 the planner grows about linearly at these
-depths: 1.1, 3.5 and 12.3 s at 10k, 30k and 100k. Review observation is now the largest cost
-([M2_PLAN Unowned](M2_PLAN.md#unowned)).
+depths: 1.1, 3.5 and 12.3 s at 10k, 30k and 100k. Review observation was then
+the largest cost. Its results here are superseded by
+[Plan review from scan evidence](#plan-review-from-scan-evidence--2026-12-03),
+which removed its per-subject part.
 
 The profiles attribute the remaining planner cost to linear secondary work:
 about ten destination-assignment field checks per file, two plan fingerprints,
@@ -1399,6 +1401,77 @@ open a row for these costs. The complexity claims themselves rest on the
 counted call-event witnesses and bounds in [PLANNER](PLANNER.md), not on these
 timings. [EV-0051](../evidence/EV-0051/README.md) holds both summaries and the
 drivers.
+
+### Plan review from scan evidence — 2026-12-03
+
+M2-A9e's remeasurement compares `eaccee1e` (review observes each changed
+operation's subjects and every touched parent) with `5e466e63` (review judges subjects from the scans and observes only
+run-level facts), both on CPython 3.15.2 on the reference machine. It is
+diagnostic: it sets no bound and makes no p95 claim.
+
+- **Fixtures** are written on F: (NTFS, NVMe), the A9 worktree's volume.
+  The random cases use the native recipe of
+  [Planner scaling](#planner-scaling--2026-12-02): 10k/3k, 30k/9k and
+  100k/30k disjoint files with n/50 directories per side, every operation a
+  change. The mirror case is all NOOP: the same 20k files over 4,000
+  directories on both sides, with equal size and mtime.
+- **Samples** run `run_plan` with the same instrumentation as the earlier
+  native runs, one fresh process each, alternating base and candidate on one
+  fixture: five per side at 10k, 30k and on the mirror, three at 100k. The
+  base is a `git archive` copy of its commit. Each run checks the fixture is
+  unchanged afterwards and that the plan fingerprint is equal across sides
+  and samples, and logs other Python processes (none were present).
+- **Attribution** adds one sample per side at 100k and on the mirror that
+  also times the observation filesystem's calls, times the review's length
+  check alone, and runs execution-mode observe and preflight on the reviewed
+  plan.
+
+Medians in seconds, base → candidate:
+
+| Case | Total (spread) | Scan | Planner | Adoption | Review observation | Review judgment | Other |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Random 10k | 8.25 (8.17–8.33) → 2.86 (2.84–2.89) | 0.88 → 0.87 | 1.12 → 1.12 | 0.91 → 0.61 | 5.20 → 0.04 | 0.12 → 0.21 | 0.02 → 0.02 |
+| Random 30k | 24.88 (24.74–25.46) → 8.64 (8.55–8.68) | 2.57 → 2.56 | 3.45 → 3.47 | 2.79 → 1.80 | 15.59 → 0.10 | 0.39 → 0.64 | 0.06 → 0.06 |
+| Random 100k | 80.10 (79.96–85.20) → 32.42 (28.92–39.91) | 8.50 → 8.61 | 11.97 → 11.91 | 9.46 → 8.28 | 48.59 → 0.38 | 1.49 → 2.95 | 0.21 → 0.27 |
+| Mirror 20k | 16.85 (16.62–17.19) → 7.42 (7.36–7.48) | 3.42 → 3.42 | 2.68 → 2.67 | 1.26 → 1.13 | 9.27 → 0.05 | 0.10 → 0.09 | 0.03 → 0.03 |
+
+Each column is its own median. Scan-to-review falls by 60–65% on the
+random trees and 56% on the mirror. Review is no longer the largest cost:
+at 100k the planner, scan and plan adoption, which A9e did not change, make
+up about 29 of the 32 s, and review observation and judgment 3.3 s. The candidate's slowest 100k sample was slow in its
+scanner and planner, as was the base sample of the same repeat; that spread
+is machine variation (inferred).
+
+The 100k attribution pair (83.69 → 30.05 s) splits the 53.6 s saving:
+
+| Source | Seconds |
+| --- | --- |
+| Per-subject `stat` (234,570 calls) | 48.8 |
+| Other per-subject observer work | 1.4 |
+| Orphan-temp enumeration, now skipped when free space suffices | 1.5 |
+| Observed-world and verdict adoption | 3.7 |
+| Review judgment, which gained the length check | −0.8 |
+| Unchanged phases (variation) | −0.9 |
+
+The length check alone took 1.49 s over 132,570 changed operations, partly
+offset by the stat judgments review no longer makes. On the mirror pair
+(16.92 → 7.50 s), skipping the temp enumeration accounts for 8.4 s of the
+9.4 s saving and the 3,972 parent `stat` calls for 0.9 s, so the saving
+depends on plan shape. The design lane's profile (75.0 s at 100k,
+14.4 s on the mirror) ran on another NVMe volume, C:, where per-subject
+`stat` took 40.6 s instead of 48.8 s here.
+
+The 83 s baseline is EV-0051's single 100k sample at `03e6c7c3`. The base
+rerun here, at a later revision on the same volume, gives 80.10 s (and
+83.69 s in the attribution sample), within the 15–18% run-to-run
+variation recorded there; the base rerun is the comparison.
+
+Execution preflight keeps its per-subject cost. Execution-mode observe
+plus preflight on the reviewed 100k plan took 55.4 s on base and 52.2 s on
+the candidate (234,570 subjects each), and 20.9 s on the mirror plan (43,972
+subjects, including 8.6 s of temp enumeration). These exclude execution's
+adoption and the executor. [EV-0053](../evidence/EV-0053/README.md) holds
+the drivers, the raw samples and the summary.
 
 ### Task capacity — 2026-12-02
 

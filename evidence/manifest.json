@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 53,
+  "next_id": 54,
   "records": [
     {
       "id": "EV-0001",
@@ -1710,6 +1710,59 @@
           "path": "remeasure-summary.json",
           "bytes": 21633,
           "sha256": "f7e850b5971ab71becd2379b2123218664f8acaeaa47be1279ff79efc7211404"
+        }
+      ]
+    },
+    {
+      "id": "EV-0053",
+      "title": "M2-A9e plan review from scan evidence remeasurement",
+      "date": "2026-12-03",
+      "origin": "build/a9e-remeasure in the A9 worktree; base eaccee1e (git archive copy), candidate 5e466e63",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 7249,
+          "sha256": "f8cf06376b2565300c51aa6ec25641ff825b74de34ae5a48d86fd433c45750ec"
+        },
+        {
+          "path": "drivers/batch.ps1",
+          "bytes": 2032,
+          "sha256": "f1641d92be6dd4522ebadecaf5a7ca7d563b6e468d868332a2beff2a6f09665e"
+        },
+        {
+          "path": "drivers/fixture.py",
+          "bytes": 3960,
+          "sha256": "b05c48121aa968e9337c0c9cb5e302a60ca99a9c9e8b65a221ac3803f5e4a0cb"
+        },
+        {
+          "path": "drivers/run_all.ps1",
+          "bytes": 1574,
+          "sha256": "48675019fed38fa5816dfe884bdaf49e69df7a79de5307697787a904623ae7f4"
+        },
+        {
+          "path": "drivers/sample.py",
+          "bytes": 7709,
+          "sha256": "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+        },
+        {
+          "path": "drivers/summarize.py",
+          "bytes": 6303,
+          "sha256": "422bfb0e7ca8ad8e9daca53e251692d4bae63981e1051aff1d8d8dcc4c325235"
+        },
+        {
+          "path": "drivers/table.py",
+          "bytes": 1821,
+          "sha256": "891f8b65ca228092f6ca166e27951874147165e4790037ef3a000465298faaab"
+        },
+        {
+          "path": "samples.jsonl",
+          "bytes": 91530,
+          "sha256": "2e1eabe065cbf349c577653d05ffe3ceeb0c1be4bda191507be810e596ae6c68"
+        },
+        {
+          "path": "summary.json",
+          "bytes": 63792,
+          "sha256": "e3aa1222ed4fbdfc3e29dde68a0379f808e30732723a58ec284d9dcc100a8a7a"
         }
       ]
     }

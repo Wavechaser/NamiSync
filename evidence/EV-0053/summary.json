@@ -1,0 +1,2471 @@
+{
+ "identities": {
+  "base": {
+   "revision": "eaccee1efecca9ce5e7929df5d40e9315a6789af",
+   "files": 325,
+   "matches_commit_blobs": true
+  },
+  "candidate": {
+   "revision": "5e466e63cd07e73b43a8671c2bb6f5862338c50b",
+   "files": 325,
+   "matches_commit_blobs": true
+  }
+ },
+ "namisync_changed_files": [
+  "namisync/interfaces/cli.py",
+  "namisync/modules/preflight.py"
+ ],
+ "fixtures": {
+  "mirror-20k": {
+   "label": "mirror-20k",
+   "shape": "mirror",
+   "n": 20000,
+   "dirs_arg": 4000,
+   "counts": {
+    "source": {
+     "files": 20000,
+     "dirs": 4000
+    },
+    "target": {
+     "files": 20000,
+     "dirs": 4000
+    }
+   },
+   "generation_s": 11.063095399993472,
+   "entries": 48002,
+   "manifest_sha256": "e93efaf0a5fbe266ebb1fa02718e42938d08d32d14254aca72d102feaa77d57d",
+   "producer_sha256": "b05c48121aa968e9337c0c9cb5e302a60ca99a9c9e8b65a221ac3803f5e4a0cb"
+  },
+  "random-100k": {
+   "label": "random-100k",
+   "shape": "random",
+   "n": 100000,
+   "dirs_arg": null,
+   "counts": {
+    "source": {
+     "files": 100000,
+     "dirs": 2000
+    },
+    "target": {
+     "files": 30000,
+     "dirs": 600
+    }
+   },
+   "generation_s": 27.21601709999959,
+   "entries": 132602,
+   "manifest_sha256": "8c56f2d212149d6c5acf381a5dd1f5b6ef7ea53335649f435711ccc3b24706fd",
+   "producer_sha256": "b05c48121aa968e9337c0c9cb5e302a60ca99a9c9e8b65a221ac3803f5e4a0cb"
+  },
+  "random-10k": {
+   "label": "random-10k",
+   "shape": "random",
+   "n": 10000,
+   "dirs_arg": null,
+   "counts": {
+    "source": {
+     "files": 10000,
+     "dirs": 200
+    },
+    "target": {
+     "files": 3000,
+     "dirs": 60
+    }
+   },
+   "generation_s": 2.4337034999916796,
+   "entries": 13262,
+   "manifest_sha256": "3b3e7aaea6ee016ebb34141498218110837538b15ecaa2eaeb648bfbd3f0ccfe",
+   "producer_sha256": "b05c48121aa968e9337c0c9cb5e302a60ca99a9c9e8b65a221ac3803f5e4a0cb"
+  },
+  "random-30k": {
+   "label": "random-30k",
+   "shape": "random",
+   "n": 30000,
+   "dirs_arg": null,
+   "counts": {
+    "source": {
+     "files": 30000,
+     "dirs": 600
+    },
+    "target": {
+     "files": 9000,
+     "dirs": 180
+    }
+   },
+   "generation_s": 7.325011300010374,
+   "entries": 39782,
+   "manifest_sha256": "5b75f3dfb81a6e3848b7a232745554dc3d4a135bd08fef5d686ba0156599c34f",
+   "producer_sha256": "b05c48121aa968e9337c0c9cb5e302a60ca99a9c9e8b65a221ac3803f5e4a0cb"
+  }
+ },
+ "cases": {
+  "mirror-20k-attribute": {
+   "file": "mirror-20k-attribute.jsonl",
+   "fingerprint": [
+    "8677350d2df4725ea1a38651e02f93b13a20b761d0575f4047c4f3e031f58243"
+   ],
+   "operations": [
+    20000
+   ],
+   "counts": {
+    "noop": 20000
+   },
+   "base": {
+    "scan": {
+     "n": 1,
+     "median": 3.4407748999947216,
+     "min": 3.4407748999947216,
+     "max": 3.4407748999947216,
+     "samples": [
+      3.4407748999947216
+     ]
+    },
+    "planner": {
+     "n": 1,
+     "median": 2.690877300017746,
+     "min": 2.690877300017746,
+     "max": 2.690877300017746,
+     "samples": [
+      2.690877300017746
+     ]
+    },
+    "adoption": {
+     "n": 1,
+     "median": 1.2753619000141043,
+     "min": 1.2753619000141043,
+     "max": 1.2753619000141043,
+     "samples": [
+      1.2753619000141043
+     ]
+    },
+    "review_observation": {
+     "n": 1,
+     "median": 9.38377610000316,
+     "min": 9.38377610000316,
+     "max": 9.38377610000316,
+     "samples": [
+      9.38377610000316
+     ]
+    },
+    "review_judgment": {
+     "n": 1,
+     "median": 0.09619240000029095,
+     "min": 0.09619240000029095,
+     "max": 0.09619240000029095,
+     "samples": [
+      0.09619240000029095
+     ]
+    },
+    "other": {
+     "n": 1,
+     "median": 0.02972379999118857,
+     "min": 0.02972379999118857,
+     "max": 0.02972379999118857,
+     "samples": [
+      0.02972379999118857
+     ]
+    },
+    "total": {
+     "n": 1,
+     "median": 16.916706400021212,
+     "min": 16.916706400021212,
+     "max": 16.916706400021212,
+     "samples": [
+      16.916706400021212
+     ]
+    },
+    "world_subjects": [
+     3972
+    ],
+    "target_parents": [
+     3973
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 1,
+      "median": 1.7164077000052202,
+      "min": 1.7164077000052202,
+      "max": 1.7164077000052202,
+      "samples": [
+       1.7164077000052202
+      ]
+     },
+     "scan-target": {
+      "n": 1,
+      "median": 1.7244477000203915,
+      "min": 1.7244477000203915,
+      "max": 1.7244477000203915,
+      "samples": [
+       1.7244477000203915
+      ]
+     },
+     "plan": {
+      "n": 1,
+      "median": 3.8030831999785732,
+      "min": 3.8030831999785732,
+      "max": 3.8030831999785732,
+      "samples": [
+       3.8030831999785732
+      ]
+     },
+     "review-preflight": {
+      "n": 1,
+      "median": 9.668315000017174,
+      "min": 9.668315000017174,
+      "max": 9.668315000017174,
+      "samples": [
+       9.668315000017174
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 3.4407748999947216,
+     "_adopt_scanner_result": 2.2700027329847217e-05,
+     "admit_retained_plan_scan": 1.2000033166259527e-05,
+     "snapshot_mapping_snapshot": 1.6700010746717453e-05,
+     "planner": 2.690877300017746,
+     "adopt_plan_candidate": 1.0875158999988344,
+     "admit_retained_plan_candidate": 0.0005913000204600394,
+     "derive_execution_selection": 0.017018100013956428,
+     "fs.observe_root": 0.0041148999880533665,
+     "fs.stat": 0.8669361003558151,
+     "fs.free_space": 7.720000576227903e-05,
+     "fs.reclaimable_temp_bytes": 8.421297499997308,
+     "observer": 9.38377610000316,
+     "adopt_plan_observed_world": 0.10815800001728348,
+     "admit_retained_plan_observed_world": 8.100003469735384e-06,
+     "preflight": 0.09619240000029095,
+     "adopt_plan_verdict": 0.07968799999798648,
+     "admit_retained_plan_verdict": 8.499977411702275e-06
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "fs.observe_root": 2,
+     "fs.stat": 3972,
+     "fs.free_space": 1,
+     "fs.reclaimable_temp_bytes": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "length_check": [
+     {
+      "wall_s": 0.0005310999986249954,
+      "changed": 0,
+      "over": 0
+     }
+    ],
+    "execution_preflight": [
+     {
+      "observe_s": 20.717143999994732,
+      "preflight_s": 0.21137370000360534,
+      "world_subjects": 43972,
+      "verdict_ok": true,
+      "refusals": 0,
+      "calls": {
+       "fs.observe_root": {
+        "count": 2,
+        "wall_s": 0.004270800010999665
+       },
+       "fs.stat": {
+        "count": 43972,
+        "wall_s": 11.81789049305371
+       },
+       "fs.free_space": {
+        "count": 1,
+        "wall_s": 0.00025340000865980983
+       },
+       "fs.reclaimable_temp_bytes": {
+        "count": 1,
+        "wall_s": 8.630905099998927
+       }
+      }
+     }
+    ],
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "candidate": {
+    "scan": {
+     "n": 1,
+     "median": 3.451384500018321,
+     "min": 3.451384500018321,
+     "max": 3.451384500018321,
+     "samples": [
+      3.451384500018321
+     ]
+    },
+    "planner": {
+     "n": 1,
+     "median": 2.728489500004798,
+     "min": 2.728489500004798,
+     "max": 2.728489500004798,
+     "samples": [
+      2.728489500004798
+     ]
+    },
+    "adoption": {
+     "n": 1,
+     "median": 1.1441418000031263,
+     "min": 1.1441418000031263,
+     "max": 1.1441418000031263,
+     "samples": [
+      1.1441418000031263
+     ]
+    },
+    "review_observation": {
+     "n": 1,
+     "median": 0.04548679999425076,
+     "min": 0.04548679999425076,
+     "max": 0.04548679999425076,
+     "samples": [
+      0.04548679999425076
+     ]
+    },
+    "review_judgment": {
+     "n": 1,
+     "median": 0.09797120001167059,
+     "min": 0.09797120001167059,
+     "max": 0.09797120001167059,
+     "samples": [
+      0.09797120001167059
+     ]
+    },
+    "other": {
+     "n": 1,
+     "median": 0.031133199954638258,
+     "min": 0.031133199954638258,
+     "max": 0.031133199954638258,
+     "samples": [
+      0.031133199954638258
+     ]
+    },
+    "total": {
+     "n": 1,
+     "median": 7.498606999986805,
+     "min": 7.498606999986805,
+     "max": 7.498606999986805,
+     "samples": [
+      7.498606999986805
+     ]
+    },
+    "world_subjects": [
+     0
+    ],
+    "target_parents": [
+     3973
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 1,
+      "median": 1.7101959999999963,
+      "min": 1.7101959999999963,
+      "max": 1.7101959999999963,
+      "samples": [
+       1.7101959999999963
+      ]
+     },
+     "scan-target": {
+      "n": 1,
+      "median": 1.741276899992954,
+      "min": 1.741276899992954,
+      "max": 1.741276899992954,
+      "samples": [
+       1.741276899992954
+      ]
+     },
+     "plan": {
+      "n": 1,
+      "median": 3.818039600009797,
+      "min": 3.818039600009797,
+      "max": 3.818039600009797,
+      "samples": [
+       3.818039600009797
+      ]
+     },
+     "review-preflight": {
+      "n": 1,
+      "median": 0.2242502000008244,
+      "min": 0.2242502000008244,
+      "max": 0.2242502000008244,
+      "samples": [
+       0.2242502000008244
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 3.451384500018321,
+     "_adopt_scanner_result": 2.5100016500800848e-05,
+     "admit_retained_plan_scan": 1.2000033166259527e-05,
+     "snapshot_mapping_snapshot": 1.960000372491777e-05,
+     "planner": 2.728489500004798,
+     "adopt_plan_candidate": 1.0638276000099722,
+     "admit_retained_plan_candidate": 0.0006913999968674034,
+     "derive_execution_selection": 0.017542899993713945,
+     "fs.observe_root": 0.004155200003879145,
+     "fs.free_space": 0.0001804000057745725,
+     "observer": 0.04548679999425076,
+     "adopt_plan_observed_world": 0.0423659999796655,
+     "admit_retained_plan_observed_world": 7.399998139590025e-06,
+     "preflight": 0.09797120001167059,
+     "adopt_plan_verdict": 0.03794820001348853,
+     "admit_retained_plan_verdict": 1.3599987141788006e-05
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "fs.observe_root": 2,
+     "fs.free_space": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "length_check": [
+     {
+      "wall_s": 0.0005244000058155507,
+      "changed": 0,
+      "over": 0
+     }
+    ],
+    "execution_preflight": [
+     {
+      "observe_s": 20.656393300014315,
+      "preflight_s": 0.2186947999871336,
+      "world_subjects": 43972,
+      "verdict_ok": true,
+      "refusals": 0,
+      "calls": {
+       "fs.observe_root": {
+        "count": 2,
+        "wall_s": 0.004016600025352091
+       },
+       "fs.stat": {
+        "count": 43972,
+        "wall_s": 11.764164996624459
+       },
+       "fs.free_space": {
+        "count": 1,
+        "wall_s": 0.00010500001371838152
+       },
+       "fs.reclaimable_temp_bytes": {
+        "count": 1,
+        "wall_s": 8.617942099983338
+       }
+      }
+     }
+    ],
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "saving_median_s": 9.418099400034407
+  },
+  "mirror-20k": {
+   "file": "mirror-20k.jsonl",
+   "fingerprint": [
+    "8677350d2df4725ea1a38651e02f93b13a20b761d0575f4047c4f3e031f58243"
+   ],
+   "operations": [
+    20000
+   ],
+   "counts": {
+    "noop": 20000
+   },
+   "base": {
+    "scan": {
+     "n": 5,
+     "median": 3.4216550999844912,
+     "min": 3.3779853000014555,
+     "max": 3.632748600008199,
+     "samples": [
+      3.4216550999844912,
+      3.4111796999932267,
+      3.632748600008199,
+      3.3779853000014555,
+      3.5311193999950774
+     ]
+    },
+    "planner": {
+     "n": 5,
+     "median": 2.6837163000018336,
+     "min": 2.672830299998168,
+     "max": 2.7451172999863047,
+     "samples": [
+      2.6837163000018336,
+      2.675887399993371,
+      2.7451172999863047,
+      2.672830299998168,
+      2.6975978999980725
+     ]
+    },
+    "adoption": {
+     "n": 5,
+     "median": 1.258252099971287,
+     "min": 1.2253796999866609,
+     "max": 1.298047000018414,
+     "samples": [
+      1.260938499995973,
+      1.2253796999866609,
+      1.298047000018414,
+      1.258252099971287,
+      1.2275284000206739
+     ]
+    },
+    "review_observation": {
+     "n": 5,
+     "median": 9.267056800017599,
+     "min": 9.185249200003454,
+     "max": 9.457189300010214,
+     "samples": [
+      9.457189300010214,
+      9.237062700005481,
+      9.376804899977287,
+      9.185249200003454,
+      9.267056800017599
+     ]
+    },
+    "review_judgment": {
+     "n": 5,
+     "median": 0.09605709998868406,
+     "min": 0.09225509999669157,
+     "max": 0.10311989998444915,
+     "samples": [
+      0.10311989998444915,
+      0.09605709998868406,
+      0.09973909999825992,
+      0.09279090000200085,
+      0.09225509999669157
+     ]
+    },
+    "other": {
+     "n": 5,
+     "median": 0.030489499971736223,
+     "min": 0.02989290002733469,
+     "max": 0.03349070003605448,
+     "samples": [
+      0.033338400040520355,
+      0.029987100017024204,
+      0.03349070003605448,
+      0.02989290002733469,
+      0.030489499971736223
+     ]
+    },
+    "total": {
+     "n": 5,
+     "median": 16.84604709999985,
+     "min": 16.6170007000037,
+     "max": 17.18594760002452,
+     "samples": [
+      16.95995750001748,
+      16.675553699984448,
+      17.18594760002452,
+      16.6170007000037,
+      16.84604709999985
+     ]
+    },
+    "world_subjects": [
+     3972
+    ],
+    "target_parents": [
+     3973
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 5,
+      "median": 1.7096167000127025,
+      "min": 1.6943203000118956,
+      "max": 1.8167164000042249,
+      "samples": [
+       1.729758400004357,
+       1.7096167000127025,
+       1.8167164000042249,
+       1.6943203000118956,
+       1.6951943000021856
+      ]
+     },
+     "scan-target": {
+      "n": 5,
+      "median": 1.7016441999876406,
+      "min": 1.6837561000138521,
+      "max": 1.8360072000068612,
+      "samples": [
+       1.6919809999817517,
+       1.7016441999876406,
+       1.8161175999848638,
+       1.6837561000138521,
+       1.8360072000068612
+      ]
+     },
+     "plan": {
+      "n": 5,
+      "median": 3.7640926000021864,
+      "min": 3.741875900013838,
+      "max": 3.876398899999913,
+      "samples": [
+       3.777461600024253,
+       3.741875900013838,
+       3.876398899999913,
+       3.75705969997216,
+       3.7640926000021864
+      ]
+     },
+     "review-preflight": {
+      "n": 5,
+      "median": 9.546227399987401,
+      "min": 9.477341700025136,
+      "max": 9.755602799996268,
+      "samples": [
+       9.755602799996268,
+       9.517934999981662,
+       9.672179900022456,
+       9.477341700025136,
+       9.546227399987401
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 3.4216550999844912,
+     "_adopt_scanner_result": 2.370000584051013e-05,
+     "admit_retained_plan_scan": 1.2000033166259527e-05,
+     "snapshot_mapping_snapshot": 1.7999991541728377e-05,
+     "planner": 2.6837163000018336,
+     "adopt_plan_candidate": 1.0594485999899916,
+     "admit_retained_plan_candidate": 0.0005830999871250242,
+     "derive_execution_selection": 0.01731130000553094,
+     "observer": 9.267056800017599,
+     "adopt_plan_observed_world": 0.10632530000293627,
+     "admit_retained_plan_observed_world": 7.499998901039362e-06,
+     "preflight": 0.09605709998868406,
+     "adopt_plan_verdict": 0.08006769997882657,
+     "admit_retained_plan_verdict": 9.100011084228754e-06
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "candidate": {
+    "scan": {
+     "n": 5,
+     "median": 3.419979299971601,
+     "min": 3.398824700008845,
+     "max": 3.448383599985391,
+     "samples": [
+      3.448383599985391,
+      3.419979299971601,
+      3.430531299964059,
+      3.4198625000135507,
+      3.398824700008845
+     ]
+    },
+    "planner": {
+     "n": 5,
+     "median": 2.66959720000159,
+     "min": 2.6594747999915853,
+     "max": 2.7401483000139706,
+     "samples": [
+      2.6677038999914657,
+      2.7401483000139706,
+      2.66959720000159,
+      2.674637399992207,
+      2.6594747999915853
+     ]
+    },
+    "adoption": {
+     "n": 5,
+     "median": 1.1308640000061132,
+     "min": 1.1307732000132091,
+     "max": 1.15809170002467,
+     "samples": [
+      1.130816600023536,
+      1.1449034000106622,
+      1.15809170002467,
+      1.1308640000061132,
+      1.1307732000132091
+     ]
+    },
+    "review_observation": {
+     "n": 5,
+     "median": 0.047520300024189055,
+     "min": 0.0470396000018809,
+     "max": 0.04916150000644848,
+     "samples": [
+      0.047208900010446087,
+      0.04916150000644848,
+      0.047926100000040606,
+      0.047520300024189055,
+      0.0470396000018809
+     ]
+    },
+    "review_judgment": {
+     "n": 5,
+     "median": 0.09290650000912137,
+     "min": 0.09108420001575723,
+     "max": 0.09983640001155436,
+     "samples": [
+      0.09169420000398532,
+      0.09290650000912137,
+      0.09983640001155436,
+      0.0931329999875743,
+      0.09108420001575723
+     ]
+    },
+    "other": {
+     "n": 5,
+     "median": 0.030325999978231266,
+     "min": 0.02985709998756647,
+     "max": 0.03164269996341318,
+     "samples": [
+      0.030325999978231266,
+      0.031309899990446866,
+      0.02985709998756647,
+      0.030153999978210777,
+      0.03164269996341318
+     ]
+    },
+    "total": {
+     "n": 5,
+     "median": 7.416133199993055,
+     "min": 7.358839199994691,
+     "max": 7.4784089000022504,
+     "samples": [
+      7.416133199993055,
+      7.4784089000022504,
+      7.4358397999894805,
+      7.396171200001845,
+      7.358839199994691
+     ]
+    },
+    "world_subjects": [
+     0
+    ],
+    "target_parents": [
+     3973
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 5,
+      "median": 1.7156843999982812,
+      "min": 1.6932268000091426,
+      "max": 1.746932200010633,
+      "samples": [
+       1.746932200010633,
+       1.7239953000098467,
+       1.7150465000013355,
+       1.7156843999982812,
+       1.6932268000091426
+      ]
+     },
+     "scan-target": {
+      "n": 5,
+      "median": 1.7042684000043664,
+      "min": 1.6960889999754727,
+      "max": 1.715575500013074,
+      "samples": [
+       1.701532600010978,
+       1.6960889999754727,
+       1.715575500013074,
+       1.7042684000043664,
+       1.705688599991845
+      ]
+     },
+     "plan": {
+      "n": 5,
+      "median": 3.7492934000038076,
+      "min": 3.7350785000016913,
+      "max": 3.8295371000131126,
+      "samples": [
+       3.7395789999864064,
+       3.8295371000131126,
+       3.7720698000048287,
+       3.7492934000038076,
+       3.7350785000016913
+      ]
+     },
+     "review-preflight": {
+      "n": 5,
+      "median": 0.22349169998778962,
+      "min": 0.2201352000120096,
+      "max": 0.22872839999035932,
+      "samples": [
+       0.22349169998778962,
+       0.22431560000404716,
+       0.22872839999035932,
+       0.22227359999669716,
+       0.2201352000120096
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 3.419979299971601,
+     "_adopt_scanner_result": 2.579999272711575e-05,
+     "admit_retained_plan_scan": 1.200000406242907e-05,
+     "snapshot_mapping_snapshot": 1.930000144056976e-05,
+     "planner": 2.66959720000159,
+     "adopt_plan_candidate": 1.0496559000166599,
+     "admit_retained_plan_candidate": 0.000579200015636161,
+     "derive_execution_selection": 0.017336799995973706,
+     "observer": 0.047520300024189055,
+     "adopt_plan_observed_world": 0.04333260000566952,
+     "admit_retained_plan_observed_world": 6.80002267472446e-06,
+     "preflight": 0.09290650000912137,
+     "adopt_plan_verdict": 0.03811120000318624,
+     "admit_retained_plan_verdict": 9.399984264746308e-06
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "saving_median_s": 9.429913900006795
+  },
+  "random-100k-attribute": {
+   "file": "random-100k-attribute.jsonl",
+   "fingerprint": [
+    "fcb126c0efb2e2a257867690cafc643a07a7bfe8cce358b9c3e49d8d8a2886f7"
+   ],
+   "operations": [
+    132570
+   ],
+   "counts": {
+    "mkdir": 1985,
+    "copy": 100000,
+    "trash": 30000,
+    "delete": 585
+   },
+   "base": {
+    "scan": {
+     "n": 1,
+     "median": 8.377015700010816,
+     "min": 8.377015700010816,
+     "max": 8.377015700010816,
+     "samples": [
+      8.377015700010816
+     ]
+    },
+    "planner": {
+     "n": 1,
+     "median": 11.840179999999236,
+     "min": 11.840179999999236,
+     "max": 11.840179999999236,
+     "samples": [
+      11.840179999999236
+     ]
+    },
+    "adoption": {
+     "n": 1,
+     "median": 9.9528033999959,
+     "min": 9.9528033999959,
+     "max": 9.9528033999959,
+     "samples": [
+      9.9528033999959
+     ]
+    },
+    "review_observation": {
+     "n": 1,
+     "median": 51.998923900013324,
+     "min": 51.998923900013324,
+     "max": 51.998923900013324,
+     "samples": [
+      51.998923900013324
+     ]
+    },
+    "review_judgment": {
+     "n": 1,
+     "median": 1.3174148999969475,
+     "min": 1.3174148999969475,
+     "max": 1.3174148999969475,
+     "samples": [
+      1.3174148999969475
+     ]
+    },
+    "other": {
+     "n": 1,
+     "median": 0.201623999979347,
+     "min": 0.201623999979347,
+     "max": 0.201623999979347,
+     "samples": [
+      0.201623999979347
+     ]
+    },
+    "total": {
+     "n": 1,
+     "median": 83.68796189999557,
+     "min": 83.68796189999557,
+     "max": 83.68796189999557,
+     "samples": [
+      83.68796189999557
+     ]
+    },
+    "world_subjects": [
+     234570
+    ],
+    "target_parents": [
+     2586
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 1,
+      "median": 6.451477500027977,
+      "min": 6.451477500027977,
+      "max": 6.451477500027977,
+      "samples": [
+       6.451477500027977
+      ]
+     },
+     "scan-target": {
+      "n": 1,
+      "median": 1.92563389998395,
+      "min": 1.92563389998395,
+      "max": 1.92563389998395,
+      "samples": [
+       1.92563389998395
+      ]
+     },
+     "plan": {
+      "n": 1,
+      "median": 17.7366447999957,
+      "min": 17.7366447999957,
+      "max": 17.7366447999957,
+      "samples": [
+       17.7366447999957
+      ]
+     },
+     "review-preflight": {
+      "n": 1,
+      "median": 57.56898959999671,
+      "min": 57.56898959999671,
+      "max": 57.56898959999671,
+      "samples": [
+       57.56898959999671
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 8.377015700010816,
+     "_adopt_scanner_result": 2.6299996534362435e-05,
+     "admit_retained_plan_scan": 1.1399999493733048e-05,
+     "snapshot_mapping_snapshot": 1.7699989257380366e-05,
+     "planner": 11.840179999999236,
+     "adopt_plan_candidate": 5.701725299993996,
+     "admit_retained_plan_candidate": 0.0038984999991953373,
+     "derive_execution_selection": 0.14136040001176298,
+     "fs.observe_root": 0.004505200020503253,
+     "fs.stat": 48.78330428717891,
+     "fs.free_space": 0.00022960000205785036,
+     "fs.reclaimable_temp_bytes": 1.5244670999818482,
+     "fs.observe_trash": 0.0019477999885566533,
+     "observer": 51.998923900013324,
+     "adopt_plan_observed_world": 2.895260799996322,
+     "admit_retained_plan_observed_world": 1.3299984857439995e-05,
+     "preflight": 1.3174148999969475,
+     "adopt_plan_verdict": 1.355817300005583,
+     "admit_retained_plan_verdict": 1.400001929141581e-05
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "fs.observe_root": 2,
+     "fs.stat": 234570,
+     "fs.free_space": 1,
+     "fs.reclaimable_temp_bytes": 1,
+     "fs.observe_trash": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "length_check": [
+     {
+      "wall_s": 1.4821194999967702,
+      "changed": 132570,
+      "over": 0
+     }
+    ],
+    "execution_preflight": [
+     {
+      "observe_s": 53.652224999998,
+      "preflight_s": 1.7789675999956671,
+      "world_subjects": 234570,
+      "verdict_ok": true,
+      "refusals": 0,
+      "calls": {
+       "fs.observe_root": {
+        "count": 2,
+        "wall_s": 0.004518999980064109
+       },
+       "fs.stat": {
+        "count": 234570,
+        "wall_s": 50.09793070118758
+       },
+       "fs.free_space": {
+        "count": 1,
+        "wall_s": 0.0002376000047661364
+       },
+       "fs.reclaimable_temp_bytes": {
+        "count": 1,
+        "wall_s": 1.6512603999872226
+       },
+       "fs.observe_trash": {
+        "count": 1,
+        "wall_s": 0.002132599998731166
+       }
+      }
+     }
+    ],
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "candidate": {
+    "scan": {
+     "n": 1,
+     "median": 8.859607800026424,
+     "min": 8.859607800026424,
+     "max": 8.859607800026424,
+     "samples": [
+      8.859607800026424
+     ]
+    },
+    "planner": {
+     "n": 1,
+     "median": 12.183984799979953,
+     "min": 12.183984799979953,
+     "max": 12.183984799979953,
+     "samples": [
+      12.183984799979953
+     ]
+    },
+    "adoption": {
+     "n": 1,
+     "median": 6.318822000030195,
+     "min": 6.318822000030195,
+     "max": 6.318822000030195,
+     "samples": [
+      6.318822000030195
+     ]
+    },
+    "review_observation": {
+     "n": 1,
+     "median": 0.3264076999912504,
+     "min": 0.3264076999912504,
+     "max": 0.3264076999912504,
+     "samples": [
+      0.3264076999912504
+     ]
+    },
+    "review_judgment": {
+     "n": 1,
+     "median": 2.1472085999848787,
+     "min": 2.1472085999848787,
+     "max": 2.1472085999848787,
+     "samples": [
+      2.1472085999848787
+     ]
+    },
+    "other": {
+     "n": 1,
+     "median": 0.2116012999904342,
+     "min": 0.2116012999904342,
+     "max": 0.2116012999904342,
+     "samples": [
+      0.2116012999904342
+     ]
+    },
+    "total": {
+     "n": 1,
+     "median": 30.047632200003136,
+     "min": 30.047632200003136,
+     "max": 30.047632200003136,
+     "samples": [
+      30.047632200003136
+     ]
+    },
+    "world_subjects": [
+     0
+    ],
+    "target_parents": [
+     2586
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 1,
+      "median": 6.8164251999987755,
+      "min": 6.8164251999987755,
+      "max": 6.8164251999987755,
+      "samples": [
+       6.8164251999987755
+      ]
+     },
+     "scan-target": {
+      "n": 1,
+      "median": 2.043284200015478,
+      "min": 2.043284200015478,
+      "max": 2.043284200015478,
+      "samples": [
+       2.043284200015478
+      ]
+     },
+     "plan": {
+      "n": 1,
+      "median": 18.195996199996443,
+      "min": 18.195996199996443,
+      "max": 18.195996199996443,
+      "samples": [
+       18.195996199996443
+      ]
+     },
+     "review-preflight": {
+      "n": 1,
+      "median": 2.9868121999897994,
+      "min": 2.9868121999897994,
+      "max": 2.9868121999897994,
+      "samples": [
+       2.9868121999897994
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 8.859607800026424,
+     "_adopt_scanner_result": 2.9699993319809437e-05,
+     "admit_retained_plan_scan": 1.2500007869675756e-05,
+     "snapshot_mapping_snapshot": 1.8999999156221747e-05,
+     "planner": 12.183984799979953,
+     "adopt_plan_candidate": 5.8071849000116345,
+     "admit_retained_plan_candidate": 0.0038674999959766865,
+     "derive_execution_selection": 0.14430809998884797,
+     "fs.observe_root": 0.004316400008974597,
+     "fs.free_space": 0.00021850000484846532,
+     "fs.observe_trash": 0.001989599986700341,
+     "observer": 0.3264076999912504,
+     "adopt_plan_observed_world": 0.2580261000257451,
+     "admit_retained_plan_observed_world": 7.399998139590025e-06,
+     "preflight": 2.1472085999848787,
+     "adopt_plan_verdict": 0.2536109999928158,
+     "admit_retained_plan_verdict": 1.0599993402138352e-05
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "fs.observe_root": 2,
+     "fs.free_space": 1,
+     "fs.observe_trash": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "length_check": [
+     {
+      "wall_s": 1.4882727999938652,
+      "changed": 132570,
+      "over": 0
+     }
+    ],
+    "execution_preflight": [
+     {
+      "observe_s": 50.781883499992546,
+      "preflight_s": 1.368206100014504,
+      "world_subjects": 234570,
+      "verdict_ok": true,
+      "refusals": 0,
+      "calls": {
+       "fs.observe_root": {
+        "count": 2,
+        "wall_s": 0.004316599981393665
+       },
+       "fs.stat": {
+        "count": 234570,
+        "wall_s": 47.55021030275384
+       },
+       "fs.free_space": {
+        "count": 1,
+        "wall_s": 0.00021309999283403158
+       },
+       "fs.reclaimable_temp_bytes": {
+        "count": 1,
+        "wall_s": 1.5225437000044622
+       },
+       "fs.observe_trash": {
+        "count": 1,
+        "wall_s": 0.001867000013589859
+       }
+      }
+     }
+    ],
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "saving_median_s": 53.640329699992435
+  },
+  "random-100k": {
+   "file": "random-100k.jsonl",
+   "fingerprint": [
+    "fcb126c0efb2e2a257867690cafc643a07a7bfe8cce358b9c3e49d8d8a2886f7"
+   ],
+   "operations": [
+    132570
+   ],
+   "counts": {
+    "mkdir": 1985,
+    "copy": 100000,
+    "trash": 30000,
+    "delete": 585
+   },
+   "base": {
+    "scan": {
+     "n": 3,
+     "median": 8.499964799993904,
+     "min": 8.376299199997447,
+     "max": 11.097461800003657,
+     "samples": [
+      8.376299199997447,
+      11.097461800003657,
+      8.499964799993904
+     ]
+    },
+    "planner": {
+     "n": 3,
+     "median": 11.966393499984406,
+     "min": 11.880786000023363,
+     "max": 13.242050000000745,
+     "samples": [
+      11.966393499984406,
+      13.242050000000745,
+      11.880786000023363
+     ]
+    },
+    "adoption": {
+     "n": 3,
+     "median": 9.46149289997993,
+     "min": 9.398541799979284,
+     "max": 9.548290799953975,
+     "samples": [
+      9.46149289997993,
+      9.548290799953975,
+      9.398541799979284
+     ]
+    },
+    "review_observation": {
+     "n": 3,
+     "median": 48.58805399999255,
+     "min": 48.477094200003194,
+     "max": 49.62351599999238,
+     "samples": [
+      48.58805399999255,
+      49.62351599999238,
+      48.477094200003194
+     ]
+    },
+    "review_judgment": {
+     "n": 3,
+     "median": 1.488859400007641,
+     "min": 1.4792714999930467,
+     "max": 1.4930534999875817,
+     "samples": [
+      1.4930534999875817,
+      1.4792714999930467,
+      1.488859400007641
+     ]
+    },
+    "other": {
+     "n": 3,
+     "median": 0.21044880006229505,
+     "min": 0.21023050000076182,
+     "max": 0.21142970005166717,
+     "samples": [
+      0.21142970005166717,
+      0.21044880006229505,
+      0.21023050000076182
+     ]
+    },
+    "total": {
+     "n": 3,
+     "median": 80.09672279999359,
+     "min": 79.95547670000815,
+     "max": 85.2010389000061,
+     "samples": [
+      80.09672279999359,
+      85.2010389000061,
+      79.95547670000815
+     ]
+    },
+    "world_subjects": [
+     234570
+    ],
+    "target_parents": [
+     2586
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 3,
+      "median": 6.55761089999578,
+      "min": 6.4478831999877,
+      "max": 8.338075599982403,
+      "samples": [
+       6.4478831999877,
+       8.338075599982403,
+       6.55761089999578
+      ]
+     },
+     "scan-target": {
+      "n": 3,
+      "median": 1.942517499992391,
+      "min": 1.9285300000046846,
+      "max": 2.759519800019916,
+      "samples": [
+       1.9285300000046846,
+       2.759519800019916,
+       1.942517499992391
+      ]
+     },
+     "plan": {
+      "n": 3,
+      "median": 17.896493000007467,
+      "min": 17.741852800012566,
+      "max": 19.170824599976186,
+      "samples": [
+       17.896493000007467,
+       19.170824599976186,
+       17.741852800012566
+      ]
+     },
+     "review-preflight": {
+      "n": 3,
+      "median": 53.81916819998878,
+      "min": 53.70822129998123,
+      "max": 54.92785360000562,
+      "samples": [
+       53.81916819998878,
+       54.92785360000562,
+       53.70822129998123
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 8.499964799993904,
+     "_adopt_scanner_result": 4.33000095654279e-05,
+     "admit_retained_plan_scan": 1.4499993994832039e-05,
+     "snapshot_mapping_snapshot": 2.1299987565726042e-05,
+     "planner": 11.966393499984406,
+     "adopt_plan_candidate": 5.724804699973902,
+     "admit_retained_plan_candidate": 0.0038957000069785863,
+     "derive_execution_selection": 0.14878819999285042,
+     "observer": 48.58805399999255,
+     "adopt_plan_observed_world": 2.4429681999899913,
+     "admit_retained_plan_observed_world": 1.2800010154023767e-05,
+     "preflight": 1.488859400007641,
+     "adopt_plan_verdict": 1.2991361999884248,
+     "admit_retained_plan_verdict": 1.5300000086426735e-05
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "candidate": {
+    "scan": {
+     "n": 3,
+     "median": 8.611928900005296,
+     "min": 8.258621100016171,
+     "max": 11.125674499955494,
+     "samples": [
+      8.611928900005296,
+      11.125674499955494,
+      8.258621100016171
+     ]
+    },
+    "planner": {
+     "n": 3,
+     "median": 11.912604699988151,
+     "min": 11.84185910000815,
+     "max": 16.386028700013412,
+     "samples": [
+      11.912604699988151,
+      16.386028700013412,
+      11.84185910000815
+     ]
+    },
+    "adoption": {
+     "n": 3,
+     "median": 8.280975100002252,
+     "min": 6.170296399970539,
+     "max": 8.555986899969866,
+     "samples": [
+      8.280975100002252,
+      8.555986899969866,
+      6.170296399970539
+     ]
+    },
+    "review_observation": {
+     "n": 3,
+     "median": 0.3834146999870427,
+     "min": 0.30616120001650415,
+     "max": 0.415024199988693,
+     "samples": [
+      0.3834146999870427,
+      0.415024199988693,
+      0.30616120001650415
+     ]
+    },
+    "review_judgment": {
+     "n": 3,
+     "median": 2.952803499996662,
+     "min": 2.138316399999894,
+     "max": 3.156359499989776,
+     "samples": [
+      2.952803499996662,
+      3.156359499989776,
+      2.138316399999894
+     ]
+    },
+    "other": {
+     "n": 3,
+     "median": 0.27028660007636063,
+     "min": 0.2002539999957662,
+     "max": 0.27452060001087375,
+     "samples": [
+      0.27452060001087375,
+      0.27028660007636063,
+      0.2002539999957662
+     ]
+    },
+    "total": {
+     "n": 3,
+     "median": 32.41624749999028,
+     "min": 28.915508200007025,
+     "max": 39.9093603999936,
+     "samples": [
+      32.41624749999028,
+      39.9093603999936,
+      28.915508200007025
+     ]
+    },
+    "world_subjects": [
+     0
+    ],
+    "target_parents": [
+     2586
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 3,
+      "median": 6.64137739999569,
+      "min": 6.347660200000973,
+      "max": 8.380937099980656,
+      "samples": [
+       6.64137739999569,
+       8.380937099980656,
+       6.347660200000973
+      ]
+     },
+     "scan-target": {
+      "n": 3,
+      "median": 1.970652100018924,
+      "min": 1.9110694999981206,
+      "max": 2.74488929999643,
+      "samples": [
+       1.970652100018924,
+       2.74488929999643,
+       1.9110694999981206
+      ]
+     },
+     "plan": {
+      "n": 3,
+      "median": 19.79778069999884,
+      "min": 17.697637300007045,
+      "max": 24.526163300004555,
+      "samples": [
+       19.79778069999884,
+       24.526163300004555,
+       17.697637300007045
+      ]
+     },
+     "review-preflight": {
+      "n": 3,
+      "median": 4.001246799976798,
+      "min": 2.95430949999718,
+      "max": 4.252493600011803,
+      "samples": [
+       4.001246799976798,
+       4.252493600011803,
+       2.95430949999718
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 8.611928900005296,
+     "_adopt_scanner_result": 3.200001083314419e-05,
+     "admit_retained_plan_scan": 1.7799990018829703e-05,
+     "snapshot_mapping_snapshot": 2.6699999580159783e-05,
+     "planner": 11.912604699988151,
+     "adopt_plan_candidate": 7.617539200000465,
+     "admit_retained_plan_candidate": 0.004532999999355525,
+     "derive_execution_selection": 0.18920240001170896,
+     "observer": 0.3834146999870427,
+     "adopt_plan_observed_world": 0.3175303000025451,
+     "admit_retained_plan_observed_world": 8.500006515532732e-06,
+     "preflight": 2.952803499996662,
+     "adopt_plan_verdict": 0.31788139999844134,
+     "admit_retained_plan_verdict": 1.1999974958598614e-05
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "saving_median_s": 47.68047530000331
+  },
+  "random-10k": {
+   "file": "random-10k.jsonl",
+   "fingerprint": [
+    "55dbedbd69f1a0662d59ab741f40771fa1001e65f62a9795d5fe6e800e1fc9cc"
+   ],
+   "operations": [
+    13250
+   ],
+   "counts": {
+    "mkdir": 195,
+    "copy": 10000,
+    "trash": 3000,
+    "delete": 55
+   },
+   "base": {
+    "scan": {
+     "n": 5,
+     "median": 0.8787171000149101,
+     "min": 0.8474740000092424,
+     "max": 0.8866547000070568,
+     "samples": [
+      0.8866547000070568,
+      0.8474740000092424,
+      0.8570572000171524,
+      0.8787171000149101,
+      0.8837449999991804
+     ]
+    },
+    "planner": {
+     "n": 5,
+     "median": 1.1243286000099033,
+     "min": 1.0983052999945357,
+     "max": 1.1340048999991268,
+     "samples": [
+      1.1266715000092518,
+      1.0983052999945357,
+      1.1097619000065606,
+      1.1243286000099033,
+      1.1340048999991268
+     ]
+    },
+    "adoption": {
+     "n": 5,
+     "median": 0.9103720000130124,
+     "min": 0.8998916000418831,
+     "max": 0.9238937000045553,
+     "samples": [
+      0.9103720000130124,
+      0.8998916000418831,
+      0.9091504999960307,
+      0.9238937000045553,
+      0.9161347999761347
+     ]
+    },
+    "review_observation": {
+     "n": 5,
+     "median": 5.196587999991607,
+     "min": 5.176994000008563,
+     "max": 5.253109900018899,
+     "samples": [
+      5.176994000008563,
+      5.17875200000708,
+      5.196587999991607,
+      5.253109900018899,
+      5.246322999999393
+     ]
+    },
+    "review_judgment": {
+     "n": 5,
+     "median": 0.12407339998753741,
+     "min": 0.12225509999552742,
+     "max": 0.12564099999144673,
+     "samples": [
+      0.12264729998423718,
+      0.12407339998753741,
+      0.12225509999552742,
+      0.12438369999290444,
+      0.12564099999144673
+     ]
+    },
+    "other": {
+     "n": 5,
+     "median": 0.022153199970489368,
+     "min": 0.021767200028989464,
+     "max": 0.02325839997502044,
+     "samples": [
+      0.02325839997502044,
+      0.0219157999381423,
+      0.022153199970489368,
+      0.022224899963475764,
+      0.021767200028989464
+     ]
+    },
+    "total": {
+     "n": 5,
+     "median": 8.246597899997141,
+     "min": 8.17041209997842,
+     "max": 8.32761589999427,
+     "samples": [
+      8.246597899997141,
+      8.17041209997842,
+      8.216965899977367,
+      8.326657900004648,
+      8.32761589999427
+     ]
+    },
+    "world_subjects": [
+     23450
+    ],
+    "target_parents": [
+     256
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 5,
+      "median": 0.6743507999926805,
+      "min": 0.6471204000117723,
+      "max": 0.6802830999949947,
+      "samples": [
+       0.6802830999949947,
+       0.6471204000117723,
+       0.6583838000078686,
+       0.6743507999926805,
+       0.6779572999803349
+      ]
+     },
+     "scan-target": {
+      "n": 5,
+      "median": 0.2044418999867048,
+      "min": 0.19875000001047738,
+      "max": 0.2064500999986194,
+      "samples": [
+       0.2064500999986194,
+       0.20043040000018664,
+       0.19875000001047738,
+       0.2044418999867048,
+       0.20586370001547039
+      ]
+     },
+     "plan": {
+      "n": 5,
+      "median": 1.7052494999952614,
+      "min": 1.6681924000149593,
+      "max": 1.718169100000523,
+      "samples": [
+       1.7052494999952614,
+       1.6681924000149593,
+       1.686343899986241,
+       1.7076265000214335,
+       1.718169100000523
+      ]
+     },
+     "review-preflight": {
+      "n": 5,
+      "median": 5.668601599987596,
+      "min": 5.648754000023473,
+      "max": 5.735479299997678,
+      "samples": [
+       5.648754000023473,
+       5.65006619997439,
+       5.668601599987596,
+       5.735479299997678,
+       5.721104500000365
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 0.8787171000149101,
+     "_adopt_scanner_result": 1.9500002963468432e-05,
+     "admit_retained_plan_scan": 1.1399999493733048e-05,
+     "snapshot_mapping_snapshot": 1.4100020052865148e-05,
+     "planner": 1.1243286000099033,
+     "adopt_plan_candidate": 0.5615205999929458,
+     "admit_retained_plan_candidate": 0.00041229999624192715,
+     "derive_execution_selection": 0.012201500008814037,
+     "observer": 5.196587999991607,
+     "adopt_plan_observed_world": 0.24040640000021085,
+     "admit_retained_plan_observed_world": 9.300012607127428e-06,
+     "preflight": 0.12407339998753741,
+     "adopt_plan_verdict": 0.10846759998821653,
+     "admit_retained_plan_verdict": 9.600014891475439e-06
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "candidate": {
+    "scan": {
+     "n": 5,
+     "median": 0.8717310000211,
+     "min": 0.8493673999910243,
+     "max": 0.8836394000099972,
+     "samples": [
+      0.8573339999711607,
+      0.8732424000045285,
+      0.8493673999910243,
+      0.8836394000099972,
+      0.8717310000211
+     ]
+    },
+    "planner": {
+     "n": 5,
+     "median": 1.1224273999978323,
+     "min": 1.0943081000004895,
+     "max": 1.1286339999933261,
+     "samples": [
+      1.1132820000057109,
+      1.0943081000004895,
+      1.1242101999814622,
+      1.1224273999978323,
+      1.1286339999933261
+     ]
+    },
+    "adoption": {
+     "n": 5,
+     "median": 0.6119269000191707,
+     "min": 0.601010899990797,
+     "max": 0.6159940999932587,
+     "samples": [
+      0.6119269000191707,
+      0.601010899990797,
+      0.6156671000062488,
+      0.6088964000227861,
+      0.6159940999932587
+     ]
+    },
+    "review_observation": {
+     "n": 5,
+     "median": 0.035543000005418435,
+     "min": 0.034923600003821775,
+     "max": 0.03581739999935962,
+     "samples": [
+      0.03522920000250451,
+      0.034923600003821775,
+      0.035543000005418435,
+      0.03570969999418594,
+      0.03581739999935962
+     ]
+    },
+    "review_judgment": {
+     "n": 5,
+     "median": 0.21260470000561327,
+     "min": 0.21093619999010116,
+     "max": 0.21379499998874962,
+     "samples": [
+      0.21260470000561327,
+      0.21093619999010116,
+      0.2121161000104621,
+      0.21317370000178926,
+      0.21379499998874962
+     ]
+    },
+    "other": {
+     "n": 5,
+     "median": 0.022161400003824383,
+     "min": 0.02160609999555163,
+     "max": 0.022396500018658116,
+     "samples": [
+      0.02160609999555163,
+      0.02207150001777336,
+      0.022161400003824383,
+      0.022236399963730946,
+      0.022396500018658116
+     ]
+    },
+    "total": {
+     "n": 5,
+     "median": 2.85906519999844,
+     "min": 2.8364927000075113,
+     "max": 2.8883680000144523,
+     "samples": [
+      2.8519828999997117,
+      2.8364927000075113,
+      2.85906519999844,
+      2.8860829999903217,
+      2.8883680000144523
+     ]
+    },
+    "world_subjects": [
+     0
+    ],
+    "target_parents": [
+     256
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 5,
+      "median": 0.6660483999876305,
+      "min": 0.6484838000033051,
+      "max": 0.6797595000243746,
+      "samples": [
+       0.6536592999764252,
+       0.6735277000116184,
+       0.6484838000033051,
+       0.6797595000243746,
+       0.6660483999876305
+      ]
+     },
+     "scan-target": {
+      "n": 5,
+      "median": 0.2037519000004977,
+      "min": 0.19980450000730343,
+      "max": 0.20576419998542406,
+      "samples": [
+       0.2037519000004977,
+       0.19980450000730343,
+       0.20096230000490323,
+       0.2039628999773413,
+       0.20576419998542406
+      ]
+     },
+     "plan": {
+      "n": 5,
+      "median": 1.6992804000037722,
+      "min": 1.6628101999813225,
+      "max": 1.7126803999999538,
+      "samples": [
+       1.6912106000236236,
+       1.6628101999813225,
+       1.7088368000113405,
+       1.6992804000037722,
+       1.7126803999999538
+      ]
+     },
+     "review-preflight": {
+      "n": 5,
+      "median": 0.298155600001337,
+      "min": 0.29556500000762753,
+      "max": 0.2988305000180844,
+      "samples": [
+       0.2986994999810122,
+       0.29556500000762753,
+       0.29627049999544397,
+       0.298155600001337,
+       0.2988305000180844
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 0.8717310000211,
+     "_adopt_scanner_result": 2.039998071268201e-05,
+     "admit_retained_plan_scan": 1.170000177808106e-05,
+     "snapshot_mapping_snapshot": 1.4399993233382702e-05,
+     "planner": 1.1224273999978323,
+     "adopt_plan_candidate": 0.5613560999918263,
+     "admit_retained_plan_candidate": 0.0004029999836347997,
+     "derive_execution_selection": 0.012266000005183741,
+     "observer": 0.035543000005418435,
+     "adopt_plan_observed_world": 0.024743699992541224,
+     "admit_retained_plan_observed_world": 6.599992047995329e-06,
+     "preflight": 0.21260470000561327,
+     "adopt_plan_verdict": 0.0244243000051938,
+     "admit_retained_plan_verdict": 7.90000194683671e-06
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "saving_median_s": 5.387532699998701
+  },
+  "random-30k": {
+   "file": "random-30k.jsonl",
+   "fingerprint": [
+    "62496d91258248347ad2008fd5387a2e71a3066900dfaf48eb618de80af8dfad"
+   ],
+   "operations": [
+    39766
+   ],
+   "counts": {
+    "mkdir": 593,
+    "copy": 30000,
+    "trash": 9000,
+    "delete": 173
+   },
+   "base": {
+    "scan": {
+     "n": 5,
+     "median": 2.574595899990527,
+     "min": 2.540388699999312,
+     "max": 2.6049994000059087,
+     "samples": [
+      2.574595899990527,
+      2.6049994000059087,
+      2.5644819000153802,
+      2.587254699988989,
+      2.540388699999312
+     ]
+    },
+    "planner": {
+     "n": 5,
+     "median": 3.454972600011388,
+     "min": 3.4503246000094805,
+     "max": 3.8748869999835733,
+     "samples": [
+      3.4503246000094805,
+      3.454972600011388,
+      3.4536417000053916,
+      3.502857999992557,
+      3.8748869999835733
+     ]
+    },
+    "adoption": {
+     "n": 5,
+     "median": 2.7875285999907646,
+     "min": 2.762320499983616,
+     "max": 3.110370900045382,
+     "samples": [
+      2.762320499983616,
+      2.7875285999907646,
+      2.784577399987029,
+      3.110370900045382,
+      2.875269099982688
+     ]
+    },
+    "review_observation": {
+     "n": 5,
+     "median": 15.592467100010253,
+     "min": 15.509423200011952,
+     "max": 15.722612399986247,
+     "samples": [
+      15.509423200011952,
+      15.582442799990531,
+      15.593173700006446,
+      15.722612399986247,
+      15.592467100010253
+     ]
+    },
+    "review_judgment": {
+     "n": 5,
+     "median": 0.38582970001152717,
+     "min": 0.3823084000032395,
+     "max": 0.4686490999883972,
+     "samples": [
+      0.3845085999928415,
+      0.3905061000259593,
+      0.38582970001152717,
+      0.4686490999883972,
+      0.3823084000032395
+     ]
+    },
+    "other": {
+     "n": 5,
+     "median": 0.06090720000793226,
+     "min": 0.05875270001706667,
+     "max": 0.06595560000278056,
+     "samples": [
+      0.05875270001706667,
+      0.061448899970855564,
+      0.060573299968382344,
+      0.06595560000278056,
+      0.06090720000793226
+     ]
+    },
+    "total": {
+     "n": 5,
+     "median": 24.881898399995407,
+     "min": 24.739925500005484,
+     "max": 25.457700700004352,
+     "samples": [
+      24.739925500005484,
+      24.881898399995407,
+      24.842277699994156,
+      25.457700700004352,
+      25.326227499987
+     ]
+    },
+    "world_subjects": [
+     70366
+    ],
+    "target_parents": [
+     774
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 5,
+      "median": 1.9706694000051357,
+      "min": 1.937889399996493,
+      "max": 1.9835692000051495,
+      "samples": [
+       1.9706694000051357,
+       1.9835692000051495,
+       1.9535974000173155,
+       1.979408399987733,
+       1.937889399996493
+      ]
+     },
+     "scan-target": {
+      "n": 5,
+      "median": 0.6079437000153121,
+      "min": 0.6026027000043541,
+      "max": 0.6215226000058465,
+      "samples": [
+       0.6040084999985993,
+       0.6215226000058465,
+       0.6109679999935906,
+       0.6079437000153121,
+       0.6026027000043541
+      ]
+     },
+     "plan": {
+      "n": 5,
+      "median": 5.1671537999936845,
+      "min": 5.14434979998623,
+      "max": 5.667245799995726,
+      "samples": [
+       5.14434979998623,
+       5.167089099995792,
+       5.1671537999936845,
+       5.271451599983266,
+       5.667245799995726
+      ]
+     },
+     "review-preflight": {
+      "n": 5,
+      "median": 17.105819799995515,
+      "min": 17.0164105000149,
+      "max": 17.593637500016484,
+      "samples": [
+       17.0164105000149,
+       17.10516429998097,
+       17.105819799995515,
+       17.593637500016484,
+       17.11390769999707
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 2.574595899990527,
+     "_adopt_scanner_result": 2.579999272711575e-05,
+     "admit_retained_plan_scan": 1.1999974958598614e-05,
+     "snapshot_mapping_snapshot": 1.7299986211583018e-05,
+     "planner": 3.454972600011388,
+     "adopt_plan_candidate": 1.6583855999924708,
+     "admit_retained_plan_candidate": 0.0011791999859269708,
+     "derive_execution_selection": 0.04052969999611378,
+     "observer": 15.592467100010253,
+     "adopt_plan_observed_world": 0.7368957000144292,
+     "admit_retained_plan_observed_world": 1.1399999493733048e-05,
+     "preflight": 0.38582970001152717,
+     "adopt_plan_verdict": 0.39460869997856207,
+     "admit_retained_plan_verdict": 1.3299984857439995e-05
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "candidate": {
+    "scan": {
+     "n": 5,
+     "median": 2.562973799998872,
+     "min": 2.530677900009323,
+     "max": 2.6152508000086527,
+     "samples": [
+      2.6152508000086527,
+      2.5602724000054877,
+      2.530677900009323,
+      2.562973799998872,
+      2.5765981000149623
+     ]
+    },
+    "planner": {
+     "n": 5,
+     "median": 3.467279000004055,
+     "min": 3.442135999997845,
+     "max": 3.489427299995441,
+     "samples": [
+      3.4609047999838367,
+      3.467279000004055,
+      3.442135999997845,
+      3.489427299995441,
+      3.4867162000155076
+     ]
+    },
+    "adoption": {
+     "n": 5,
+     "median": 1.802480199985439,
+     "min": 1.785463400039589,
+     "max": 1.812872399983462,
+     "samples": [
+      1.812872399983462,
+      1.802480199985439,
+      1.786733099987032,
+      1.810242700012168,
+      1.785463400039589
+     ]
+    },
+    "review_observation": {
+     "n": 5,
+     "median": 0.09512199999880977,
+     "min": 0.09339870000258088,
+     "max": 0.09704369999235496,
+     "samples": [
+      0.09339870000258088,
+      0.09512199999880977,
+      0.09406740000122227,
+      0.09704369999235496,
+      0.09531350000179373
+     ]
+    },
+    "review_judgment": {
+     "n": 5,
+     "median": 0.6380418000044301,
+     "min": 0.6339398999989498,
+     "max": 0.6426942000107374,
+     "samples": [
+      0.6339398999989498,
+      0.6417738000163808,
+      0.636628699983703,
+      0.6426942000107374,
+      0.6380418000044301
+     ]
+    },
+    "other": {
+     "n": 5,
+     "median": 0.06084239992196672,
+     "min": 0.058524000021861866,
+     "max": 0.06707630000892095,
+     "samples": [
+      0.06707630000892095,
+      0.06081389996688813,
+      0.058524000021861866,
+      0.061245899996720254,
+      0.06084239992196672
+     ]
+    },
+    "total": {
+     "n": 5,
+     "median": 8.64297539999825,
+     "min": 8.548767100000987,
+     "max": 8.683442899986403,
+     "samples": [
+      8.683442899986403,
+      8.62774129997706,
+      8.548767100000987,
+      8.663627600006294,
+      8.64297539999825
+     ]
+    },
+    "world_subjects": [
+     0
+    ],
+    "target_parents": [
+     774
+    ],
+    "phases": {
+     "scan-source": {
+      "n": 5,
+      "median": 1.9589228999975603,
+      "min": 1.938401099992916,
+      "max": 1.983483599993633,
+      "samples": [
+       1.983483599993633,
+       1.953734800015809,
+       1.938401099992916,
+       1.9589228999975603,
+       1.9693390000029467
+      ]
+     },
+     "scan-target": {
+      "n": 5,
+      "median": 0.6066207000112627,
+      "min": 0.592363400006434,
+      "max": 0.6318577000056393,
+      "samples": [
+       0.6318577000056393,
+       0.6066207000112627,
+       0.592363400006434,
+       0.6041362999822013,
+       0.607341599999927
+      ]
+     },
+     "plan": {
+      "n": 5,
+      "median": 5.178434699977515,
+      "min": 5.13495479998528,
+      "max": 5.202945800003363,
+      "samples": [
+       5.185654200002318,
+       5.174063499987824,
+       5.13495479998528,
+       5.202945800003363,
+       5.178434699977515
+      ]
+     },
+     "review-preflight": {
+      "n": 5,
+      "median": 0.8826214000000618,
+      "min": 0.8778152999875601,
+      "max": 0.8924601000035182,
+      "samples": [
+       0.8778152999875601,
+       0.8886164999858011,
+       0.8782517999934498,
+       0.8924601000035182,
+       0.8826214000000618
+      ]
+     }
+    },
+    "calls_median_s": {
+     "scanner": 2.562973799998872,
+     "_adopt_scanner_result": 2.3900007363408804e-05,
+     "admit_retained_plan_scan": 1.1299998732283711e-05,
+     "snapshot_mapping_snapshot": 1.7300015315413475e-05,
+     "planner": 3.467279000004055,
+     "adopt_plan_candidate": 1.6514243999845348,
+     "admit_retained_plan_candidate": 0.0011745999800041318,
+     "derive_execution_selection": 0.0393548000138253,
+     "observer": 0.09512199999880977,
+     "adopt_plan_observed_world": 0.07425339997280389,
+     "admit_retained_plan_observed_world": 6.999995093792677e-06,
+     "preflight": 0.6380418000044301,
+     "adopt_plan_verdict": 0.07489410002017394,
+     "admit_retained_plan_verdict": 9.90001717582345e-06
+    },
+    "call_counts": {
+     "scanner": 2,
+     "_adopt_scanner_result": 2,
+     "admit_retained_plan_scan": 2,
+     "snapshot_mapping_snapshot": 1,
+     "planner": 1,
+     "adopt_plan_candidate": 1,
+     "admit_retained_plan_candidate": 1,
+     "derive_execution_selection": 1,
+     "observer": 1,
+     "adopt_plan_observed_world": 1,
+     "admit_retained_plan_observed_world": 1,
+     "preflight": 1,
+     "adopt_plan_verdict": 1,
+     "admit_retained_plan_verdict": 1
+    },
+    "python": [
+     "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]"
+    ],
+    "producer_sha256": [
+     "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0"
+    ]
+   },
+   "saving_median_s": 16.238922999997158
+  }
+ },
+ "contention": {
+  "mirror-20k-attribute.contention.log": {
+   "samples": 2,
+   "with_other_python": []
+  },
+  "mirror-20k.contention.log": {
+   "samples": 10,
+   "with_other_python": []
+  },
+  "random-100k-attribute.contention.log": {
+   "samples": 2,
+   "with_other_python": []
+  },
+  "random-100k.contention.log": {
+   "samples": 6,
+   "with_other_python": []
+  },
+  "random-10k.contention.log": {
+   "samples": 10,
+   "with_other_python": []
+  },
+  "random-30k.contention.log": {
+   "samples": 10,
+   "with_other_python": []
+  }
+ },
+ "producer_hashes": {
+  "batch.ps1": "f1641d92be6dd4522ebadecaf5a7ca7d563b6e468d868332a2beff2a6f09665e",
+  "fixture.py": "b05c48121aa968e9337c0c9cb5e302a60ca99a9c9e8b65a221ac3803f5e4a0cb",
+  "run_all.ps1": "48675019fed38fa5816dfe884bdaf49e69df7a79de5307697787a904623ae7f4",
+  "sample.py": "0e4308eee25bae4761763f13854be51046ab90d34ace44ae8d23b282debb8fe0",
+  "summarize.py": "422bfb0e7ca8ad8e9daca53e251692d4bae63981e1051aff1d8d8dcc4c325235",
+  "table.py": "891f8b65ca228092f6ca166e27951874147165e4790037ef3a000465298faaab"
+ },
+ "failures": []
+}
