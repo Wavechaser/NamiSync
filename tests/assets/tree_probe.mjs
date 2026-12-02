@@ -143,6 +143,18 @@ class TestElement {
     this.dispatch("focus");
   }
 
+  // Like HTMLElement.click(): a disabled control dispatches nothing.
+  click() {
+    if (this.disabled !== true) this.dispatch("click", clickEvent());
+  }
+
+  contains(node) {
+    for (let current = node; current !== null && current !== undefined; current = current.parentElement) {
+      if (current === this) return true;
+    }
+    return false;
+  }
+
   // Class selectors only, as column sizing uses them.
   querySelector(selector) {
     for (const child of this.children) {
@@ -2626,6 +2638,308 @@ assert.deepEqual(interrupts, [], "a detached table is not interrupted");
 shownTree.dispose();
 hiddenTree.dispose();
 assert.equal(documentListenerCount(), 0);
+
+// Flat and row-action tables: static row groups of instance-height rows.
+{
+  const flatDocument = new TestDocument();
+  const make = (tag = "div") => flatDocument.createElement(tag);
+  const FLAT_H = 56;
+  assert.throws(() => dataTable.createTree(make(), {mode: "grid"}, FLAT_H), /table mode must be flat or row-action/);
+  for (const option of ["activate", "emptyText", "requestIndex", "highlight", "initialActive", "reuseRow"]) {
+    assert.throws(() => dataTable.createTree(make(), {mode: "flat", [option]: () => {}}, FLAT_H),
+      new RegExp(`flat table option ${option} is not supported`));
+  }
+  for (const slots of [-1, 1.5, "5"]) {
+    assert.throws(() => dataTable.createTree(make(), {mode: "flat", slots}, FLAT_H), /table slots/);
+  }
+  assert.throws(() => dataTable.createTree(make(), {mode: "flat"}), /tree row height/);
+  assert.throws(() => dataTable.createTree(make(), {mode: "row-action", decorateRow: 1}, FLAT_H),
+    /tree decorateRow callback must be a function/);
+  assert.throws(() => dataTable.createTree(make(), {mode: "flat", rowKey: "id"}, FLAT_H),
+    /tree rowKey callback must be a function/);
+
+  const fillersOf = (root) => root.children.filter((child) => child.classList.contains("nami-data-table__row--filler"));
+  const rowsOf = (root) => root.children.filter((child) => !child.classList.contains("nami-data-table__row--filler"));
+  const assertFillersFollowRows = (root, rowCount, fillerCount) => {
+    assert.equal(rowsOf(root).length, rowCount);
+    assert.equal(fillersOf(root).length, fillerCount);
+    assert.ok(root.children.slice(rowCount).every((child) => fillersOf(root).includes(child)),
+      "fillers follow every row, so they never shift the rows' zebra");
+    for (const filler of fillersOf(root)) {
+      assert.ok(filler.classList.contains("nami-data-table__row"), "a filler shares the row height and zebra");
+      assert.equal(filler.ariaHidden, "true");
+      assert.equal(filler.inert, true);
+      assert.equal(filler.getAttribute("role"), null);
+      assert.equal(filler.children.length, 0, "a filler holds nothing to hover, press or tab to");
+    }
+  };
+
+  // Flat mode, as for the batch table: zebra only, rebuilt per render, no ids.
+  const batchRoot = make();
+  batchRoot.clientHeight = 3 * FLAT_H;
+  const decorated = [];
+  const batch = dataTable.createTree(batchRoot, {
+    mode: "flat", slots: 5,
+    decorateRow: (element, row, kept) => {
+      assert.equal(kept, false, "without rowKey no row is kept");
+      decorated.push(row);
+      const text = make();
+      const remove = make("button");
+      remove.addEventListener("click", () => decorated.push("remove"));
+      element.append(text, remove);
+    },
+  }, FLAT_H);
+  assert.deepEqual(Object.keys(batch).sort(), ["dispose", "setRows"]);
+  assert.equal(batchRoot.getAttribute("role"), "rowgroup");
+  assert.ok(batchRoot.classList.contains("nami-data-table"));
+  assert.ok(!batchRoot.classList.contains("nami-data-table--row-action"));
+  assert.ok(!batchRoot.classList.contains("nami-tree"));
+  assert.equal(batchRoot.style.getPropertyValue("--row-h"), "56px");
+  assert.equal(batchRoot.tabIndex, undefined, "a flat table is no list Tab stop");
+  assert.equal(batchRoot.listeners.get("focus"), undefined);
+  assert.equal(batchRoot.children.length, 0, "fillers come with the first render");
+  batch.setRows([]);
+  assertFillersFollowRows(batchRoot, 0, 5);
+
+  const batchRows = [{name: "first"}, {name: "second"}];
+  batch.setRows(batchRows);
+  assertFillersFollowRows(batchRoot, 2, 3);
+  assert.equal(decorated[0], batchRows[0], "decorateRow receives the page's own row");
+  assert.equal(decorated[1], batchRows[1]);
+  const firstBatchRows = rowsOf(batchRoot);
+  for (const row of firstBatchRows) {
+    assert.ok(row.classList.contains("nami-data-table__row"));
+    assert.ok(!row.classList.contains("nami-tree-row"));
+    assert.equal(row.getAttribute("role"), "row");
+    assert.equal(row.id, undefined, "flat rows have no ids");
+    assert.equal(row.dataset.nodeId, undefined);
+    for (const cell of row.children) {
+      assert.ok(cell.classList.contains("nami-data-table__cell"));
+      assert.equal(cell.getAttribute("role"), "cell");
+    }
+    assert.equal(row.children[1].tabIndex, undefined, "a row's controls keep their own Tab stops");
+  }
+  dispatchClick(firstBatchRows[0].children[0]);
+  assert.equal(decorated.includes("remove"), false, "a flat row forwards no click");
+  let flatPrevented = false;
+  batchRoot.dispatch("keydown", {key: "ArrowDown", preventDefault: () => { flatPrevented = true; }});
+  batchRoot.dispatch("keydown", {key: "End", preventDefault: () => { flatPrevented = true; }});
+  assert.equal(flatPrevented, false, "a flat table has no arrow travel");
+  assert.ok(batchRoot.children.every((child) => child.dataset.active === undefined));
+  assert.equal(batchRoot.getAttribute("aria-activedescendant"), null);
+
+  batch.setRows(batchRows);
+  assert.ok(rowsOf(batchRoot).every((row, index) => row !== firstBatchRows[index]), "without rowKey each render rebuilds");
+  assert.ok(firstBatchRows.every((row) => row.parentElement === null));
+  assertFillersFollowRows(batchRoot, 2, 3);
+  const sixRows = Array.from({length: 6}, (_value, index) => ({name: `row-${index}`}));
+  batch.setRows(sixRows);
+  assertFillersFollowRows(batchRoot, 6, 0);
+  batch.setRows(sixRows.slice(0, 1));
+  assertFillersFollowRows(batchRoot, 1, 4);
+  assert.throws(() => batch.setRows("rows"), /at most 256 rows/);
+  // One window covers every row, so no scroll or resize asks for another; a
+  // read would throw from the frame. The fixture's maximum window serves as
+  // 256 page rows.
+  const fullRows = fixtureViews.maximum.rows;
+  assert.equal(fullRows.length, 256);
+  assert.throws(() => batch.setRows([...fullRows, {}]), /at most 256 rows/);
+  batch.setRows(fullRows);
+  assertFillersFollowRows(batchRoot, 256, 0);
+  flatDocument.defaultView.flushAnimationFrame();
+  for (const top of [100 * FLAT_H, 253 * FLAT_H, 40 * FLAT_H, 0, 255 * FLAT_H]) {
+    batchRoot.dispatch("wheel");
+    batchRoot.scrollTop = top;
+    batchRoot.dispatch("scroll");
+    flatDocument.defaultView.flushAnimationFrame();
+  }
+  batchRoot.clientHeight = 9 * FLAT_H;
+  flatDocument.defaultView.triggerResize(batchRoot);
+  flatDocument.defaultView.flushAnimationFrame();
+  batchRoot.scrollTop = 255 * FLAT_H;
+  batchRoot.dispatch("scroll");
+  flatDocument.defaultView.flushAnimationFrame();
+  assert.equal(batchRoot.scrollTop, 255 * FLAT_H, "a render keeps the page's scroll");
+  batch.setRows(fullRows.slice(0, 3));
+  assert.equal(batchRoot.scrollTop, 255 * FLAT_H, "the substrate sets no scroll for a flat render");
+  flatDocument.defaultView.flushAnimationFrame();
+
+  // A commit while the table is detached and unmeasured paints on return.
+  const detachedRoot = make();
+  const detached = dataTable.createTree(detachedRoot, {mode: "flat", slots: 5, decorateRow: (element) => element.append(make())}, FLAT_H);
+  detached.setRows([{}, {}]);
+  assertFillersFollowRows(detachedRoot, 2, 3);
+  make().append(detachedRoot);
+  flatDocument.defaultView.flushAnimationFrame();
+  assertFillersFollowRows(detachedRoot, 2, 3);
+  detached.dispose();
+
+  batch.dispose();
+  assert.throws(() => batch.setRows([]), /table controller is disposed/);
+
+  // Row-action mode, as for Recent pairs: rows are kept by key and the row's
+  // button stays the action.
+  const actionRoot = make();
+  const actions = [];
+  const decorations = [];
+  const actionOf = (element) => element.children[0].children[0];
+  const actionTable = dataTable.createTree(actionRoot, {
+    mode: "row-action", slots: 2, rowKey: (row) => row.id,
+    decorateRow: (element, row, kept) => {
+      decorations.push([element, row, kept]);
+      if (!kept) {
+        const folders = make();
+        const status = make();
+        const select = make("button");
+        const label = make("span");
+        const other = make("button");
+        select.dataset.rowAction = "";
+        select.append(label);
+        select.addEventListener("click", () => actions.push(element.dataset.mappingId));
+        other.addEventListener("click", () => actions.push(`other-${element.dataset.mappingId}`));
+        folders.append(select);
+        status.append(other);
+        element.append(folders, status);
+      }
+      element.dataset.mappingId = row.id;
+      actionOf(element).disabled = !row.online;
+    },
+  }, FLAT_H);
+  assert.ok(actionRoot.classList.contains("nami-data-table"));
+  assert.ok(actionRoot.classList.contains("nami-data-table--row-action"));
+  assert.equal(actionRoot.getAttribute("role"), "rowgroup");
+  assert.equal(actionRoot.tabIndex, undefined);
+  const pair = (id, online = true) => ({id, online});
+  const rowFor = (id) => rowsOf(actionRoot).find((row) => row.dataset.mappingId === id);
+  const assertKeyedRows = (ids) => assert.deepEqual(rowsOf(actionRoot).map((row) => row.dataset.mappingId), ids);
+  const firstPairs = [pair("m1"), pair("m2", false), pair("m3")];
+  actionTable.setRows(firstPairs);
+  assertKeyedRows(["m1", "m2", "m3"]);
+  assertFillersFollowRows(actionRoot, 3, 0);
+  assert.deepEqual(decorations.map(([element, row, kept]) => [element.dataset.mappingId, row, kept]),
+    firstPairs.map((row) => [row.id, row, false]), "decorateRow receives each new row by identity, not kept");
+  const [rowA, rowB, rowC] = rowsOf(actionRoot);
+  assert.equal(actionOf(rowA).dataset.rowAction, "", "the CSS keys on the row's data-row-action button");
+  assert.equal(actionOf(rowA).tabIndex, undefined, "the row's button is its own Tab stop");
+  assert.equal(rowA.getAttribute("aria-disabled"), null, "disabled paint comes from the button, not the row");
+
+  // As Setup: a click anywhere outside the button clicks it once.
+  dispatchClick(rowA.children[1]);
+  assert.deepEqual(actions, ["m1"], "a click elsewhere on the row clicks its button once");
+  dispatchClick(rowA);
+  assert.deepEqual(actions, ["m1", "m1"]);
+  dispatchClick(actionOf(rowA).children[0]);
+  assert.deepEqual(actions, ["m1", "m1", "m1"], "a click inside the button acts once, never again through the row");
+  dispatchClick(actionOf(rowA));
+  assert.deepEqual(actions, ["m1", "m1", "m1", "m1"], "a click on the button acts once");
+  dispatchClick(rowA.children[1].children[0]);
+  assert.deepEqual(actions.slice(4), ["other-m1", "m1"], "any other target in the row also clicks the action");
+  dispatchClick(rowB.children[1]);
+  assert.equal(actions.length, 6, "a disabled action is not clicked");
+  let actionPrevented = false;
+  actionRoot.dispatch("keydown", {key: "ArrowDown", preventDefault: () => { actionPrevented = true; }});
+  actionRoot.dispatch("keydown", {key: "Enter", preventDefault: () => { actionPrevented = true; }});
+  assert.equal(actionPrevented, false, "a row-action table has no arrow travel or row keys");
+  assert.equal(actions.length, 6);
+
+  // Keyed reuse: rows that only shift keep their element, unmoved, so focus
+  // inside them survives the render.
+  flatDocument.activeElement = actionOf(rowA);
+  decorations.length = 0;
+  const frontPairs = [pair("m0"), pair("m1"), pair("m2", false), pair("m3")];
+  actionTable.setRows(frontPairs);
+  assertKeyedRows(["m0", "m1", "m2", "m3"]);
+  assert.equal(rowFor("m1"), rowA, "a front insert keeps each shifted row");
+  assert.equal(rowFor("m2"), rowB);
+  assert.equal(rowFor("m3"), rowC);
+  for (const row of [rowA, rowB, rowC]) assert.equal(row.detachCount, undefined, "a shifted row is never moved");
+  assert.equal(flatDocument.activeElement, actionOf(rowA));
+  assert.deepEqual(decorations.map(([element, row, kept]) => [element, row, kept]),
+    [[rowFor("m0"), frontPairs[0], false], [rowA, frontPairs[1], true], [rowB, frontPairs[2], true], [rowC, frontPairs[3], true]],
+    "a kept row is updated with the page's new row");
+  const rowZero = rowFor("m0");
+
+  actionTable.setRows([pair("m0"), pair("m1"), pair("m3")]);
+  assertKeyedRows(["m0", "m1", "m3"]);
+  assert.equal(rowB.parentElement, null, "a removed key drops its row");
+  assert.equal(rowFor("m3"), rowC, "a middle removal keeps the rows after it");
+  for (const row of [rowZero, rowA, rowC]) assert.equal(row.detachCount, undefined);
+
+  actionTable.setRows([pair("m3"), pair("m0"), pair("m1", false)]);
+  assertKeyedRows(["m3", "m0", "m1"]);
+  assert.deepEqual([rowFor("m3"), rowFor("m0"), rowFor("m1")], [rowC, rowZero, rowA], "a reorder keeps every element");
+  assert.equal(rowC.detachCount, 1, "only the out-of-place row moves");
+  assert.equal(rowZero.detachCount, undefined);
+  assert.equal(rowA.detachCount, undefined);
+  assert.equal(actionOf(rowA).disabled, true, "the update hook disables a kept row");
+  dispatchClick(rowA.children[1]);
+  assert.equal(actions.length, 6, "a row disabled on update is not clicked");
+  assertFillersFollowRows(actionRoot, 3, 0);
+
+  assert.throws(() => actionTable.setRows([pair("m3"), pair("m3")]), /table row keys must be unique/);
+  assertKeyedRows(["m3", "m0", "m1"]);
+  actionTable.setRows([pair("m3")]);
+  assertFillersFollowRows(actionRoot, 1, 1);
+  assert.equal(rowsOf(actionRoot)[0], rowC);
+  actionTable.setRows([]);
+  assertFillersFollowRows(actionRoot, 0, 2);
+  actionTable.setRows([pair("m3")]);
+  assert.notEqual(rowFor("m3"), rowC, "a key that left the table comes back as a new row");
+  assertFillersFollowRows(actionRoot, 1, 1);
+  actionTable.dispose();
+
+  // Cells and the one action are settled after every update, so an update that
+  // replaces cells or drops the action is not skipped.
+  const settledRoot = make();
+  let replaceCells = false;
+  const settled = dataTable.createTree(settledRoot, {
+    mode: "row-action", rowKey: (row) => row.id,
+    decorateRow: (element, row) => {
+      const cell = make();
+      if (row.action !== false) {
+        const select = make("button");
+        select.dataset.rowAction = "";
+        cell.append(select);
+      }
+      if (replaceCells || element.children.length === 0) element.replaceChildren(cell, make());
+    },
+  }, FLAT_H);
+  settled.setRows([{id: "a"}]);
+  const settledRow = settledRoot.children[0];
+  const originalCells = [...settledRow.children];
+  replaceCells = true;
+  settled.setRows([{id: "a"}]);
+  assert.equal(settledRoot.children[0], settledRow);
+  assert.ok(settledRow.children.every((cell) => !originalCells.includes(cell)));
+  for (const cell of settledRow.children) {
+    assert.ok(cell.classList.contains("nami-data-table__cell"), "a replaced cell is settled");
+    assert.equal(cell.getAttribute("role"), "cell");
+  }
+  assert.throws(() => settled.setRows([{id: "a", action: false}]), /one data-row-action button/,
+    "an update that drops the action is rejected");
+  settled.dispose();
+
+  // Each row-action row needs exactly one data-row-action button.
+  for (const [label, decorateRow] of [
+    ["none", (element) => element.append(make())],
+    ["two", (element) => {
+      const first = make("button");
+      const second = make("button");
+      first.dataset.rowAction = "";
+      second.dataset.rowAction = "";
+      element.append(first, second);
+    }],
+    ["not a button", (element) => {
+      const cell = make();
+      cell.dataset.rowAction = "";
+      element.append(cell);
+    }],
+  ]) {
+    const invalid = dataTable.createTree(make(), {mode: "row-action", decorateRow}, FLAT_H);
+    assert.throws(() => invalid.setRows([{}]), /one data-row-action button/, label);
+    invalid.dispose();
+  }
+}
 
 process.stdout.write(`${JSON.stringify({
   fixture_schema: fixture.schema,

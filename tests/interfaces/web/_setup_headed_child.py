@@ -257,7 +257,7 @@ _EDITABLE_SCRIPT = r"""
   const onlinePair = availabilityRows.find((row) => row.dataset.sourceAvailability === "online" && row.dataset.targetAvailability === "online");
   const offlinePair = availabilityRows.find((row) => row.dataset.sourceAvailability !== row.dataset.targetAvailability);
   const offlinePaths = offlinePair.querySelectorAll(".nami-setup__pair-path");
-  const recentHeaders = Array.from(document.querySelectorAll(".nami-setup__recent-pair-table th"));
+  const recentHeaders = Array.from(document.querySelectorAll('.nami-setup__recent-pair-table [role="columnheader"]'));
   const offlinePathValues = Array.from(offlinePair.querySelectorAll(".nami-setup__pair-path-value"));
   const pathValueStyle = getComputedStyle(offlinePathValues[0]);
   const pairedPathsAlign = () => Array.from(offlinePaths).every((item) => {
@@ -269,15 +269,15 @@ _EDITABLE_SCRIPT = r"""
   const defaultPairedPathsAlign = pairedPathsAlign();
   const mixedStatuses = Array.from(offlinePair.querySelectorAll(".nami-setup__availability"));
   const onlineStatuses = Array.from(onlinePair.querySelectorAll(".nami-setup__availability"));
-  const neutralColor = getComputedStyle(document.querySelector(".nami-setup__recent-pair-table th")).color;
+  const neutralColor = getComputedStyle(document.querySelector('.nami-setup__recent-pair-table [role="columnheader"]')).color;
   const onlineDot = mixedStatuses.find((item) => item.dataset.availability === "online")?.querySelector(".nami-setup__availability-dot");
   const offlineDot = mixedStatuses.find((item) => item.dataset.availability === "offline")?.querySelector(".nami-setup__availability-dot");
   const availabilityDotsShifted = [onlineDot, offlineDot].every((dot) => getComputedStyle(dot).transform === "matrix(1, 0, 0, 1, 0, 1)");
   const onlineSelect = onlinePair.querySelector(".nami-setup__pair-select");
   const offlineSelect = offlinePair.querySelector(".nami-setup__pair-select");
   const recentPathButtonFillsColumn = [onlineSelect, offlineSelect].every((button) => {
-    const cell = button?.closest("td");
-    return button instanceof HTMLButtonElement && cell instanceof HTMLTableCellElement &&
+    const cell = button?.closest(".nami-data-table__cell");
+    return button instanceof HTMLButtonElement && cell?.getAttribute("role") === "cell" &&
       button.getBoundingClientRect().width > 0 &&
       Math.abs(button.getBoundingClientRect().width - cell.getBoundingClientRect().width) <= 0.5;
   });
@@ -285,14 +285,14 @@ _EDITABLE_SCRIPT = r"""
   const mixedPathBounds = Array.from(offlinePaths).map((item) => item.getBoundingClientRect());
   const recentTable = document.querySelector(".nami-setup__recent-pair-table");
   const recentViewport = recentTable.closest(".nami-setup__pair-viewport");
-  const recentHead = recentTable.querySelector("thead");
-  const recentBody = recentTable.querySelector("tbody");
-  const recentHeaderRow = recentHead.querySelector("tr");
+  const recentHead = recentTable.querySelector(".nami-table__header");
+  const recentBody = recentTable.querySelector(".nami-table__body");
+  const recentHeaderRow = recentHead.querySelector('[role="row"]');
   const tableStyle = getComputedStyle(recentTable);
   const viewportStyle = getComputedStyle(recentViewport);
   const headStyle = getComputedStyle(recentHead);
   const bodyStyle = getComputedStyle(recentBody);
-  const recentPlaceholders = Array.from(recentTable.querySelectorAll(".nami-setup__pair-placeholder"));
+  const recentPlaceholders = Array.from(recentTable.querySelectorAll(".nami-data-table__row--filler"));
   const pairRows = Array.from(recentBody.children);
   const firstPairRow = pairRows[0];
   const columnLefts = (row) => Array.from(row.children).map((cell) =>
@@ -599,11 +599,11 @@ _POINTER_PREPARE_SCRIPT = r"""
   const clear = document.querySelector(".nami-setup__clear");
   const online = document.querySelector('.nami-setup__recent-pair[aria-disabled="false"]');
   const disabled = document.querySelector('.nami-setup__recent-pair[aria-disabled="true"]');
-  const onlineStatus = online?.querySelector(".nami-setup__availability")?.closest("td");
-  const disabledStatus = disabled?.querySelector(".nami-setup__availability")?.closest("td");
+  const onlineStatus = online?.querySelector(".nami-setup__availability")?.closest(".nami-data-table__cell");
+  const disabledStatus = disabled?.querySelector(".nami-setup__availability")?.closest(".nami-data-table__cell");
   if (!(source instanceof HTMLInputElement) || !(clear instanceof HTMLButtonElement) ||
-      !(online instanceof HTMLTableRowElement) || !(disabled instanceof HTMLTableRowElement) ||
-      !(onlineStatus instanceof HTMLTableCellElement) || !(disabledStatus instanceof HTMLTableCellElement)) {
+      online?.getAttribute("role") !== "row" || disabled?.getAttribute("role") !== "row" ||
+      onlineStatus?.getAttribute("role") !== "cell" || disabledStatus?.getAttribute("role") !== "cell") {
     throw new Error("native pointer targets are unavailable");
   }
   const api = window.pywebview?.api;
@@ -646,7 +646,7 @@ _POINTER_PREPARE_SCRIPT = r"""
 
 _POINTER_ONLINE_POINT_SCRIPT = r"""
 (() => {
-  const cell = window.__setupPointerProbe.online.querySelector(".nami-setup__availability").closest("td");
+  const cell = window.__setupPointerProbe.online.querySelector(".nami-setup__availability").closest(".nami-data-table__cell");
   cell.scrollIntoView({block: "center"});
   const rect = cell.getBoundingClientRect();
   return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
@@ -656,7 +656,7 @@ _POINTER_ONLINE_POINT_SCRIPT = r"""
 
 _POINTER_DISABLED_POINT_SCRIPT = r"""
 (() => {
-  const cell = window.__setupPointerProbe.disabled.querySelector(".nami-setup__availability").closest("td");
+  const cell = window.__setupPointerProbe.disabled.querySelector(".nami-setup__availability").closest(".nami-data-table__cell");
   cell.scrollIntoView({block: "center"});
   const rect = cell.getBoundingClientRect();
   return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
@@ -934,8 +934,8 @@ _INDEPENDENT_SCRIPT = r"""
   add.click();
   const queuedRows = Array.from(document.querySelectorAll(".nami-setup__batch-row"));
   const batchViewport = document.querySelector(".nami-setup__batch-viewport");
-  const batchHeader = batchViewport?.querySelector("thead");
-  const batchBody = batchViewport?.querySelector("tbody");
+  const batchHeader = batchViewport?.querySelector(".nami-table__header");
+  const batchBody = batchViewport?.querySelector(".nami-table__body");
   const queuedPathsVisible = queuedRows.length === 7 && queuedRows.every((row) => {
     const paths = Array.from(row.querySelectorAll(".nami-setup__batch-path"));
     return paths.length === 2 && paths.every((path, index) =>
@@ -965,12 +965,12 @@ _INDEPENDENT_SCRIPT = r"""
   const narrowBatchPathsAlign = batchPathsAlign();
   batchViewport.style.removeProperty("inline-size");
   const batchHeaderTop = batchHeader?.getBoundingClientRect().top;
-  if (batchBody instanceof HTMLTableSectionElement) batchBody.scrollTop = 56;
-  const batchHeaderFixed = batchHeader instanceof HTMLTableSectionElement &&
+  if (batchBody?.getAttribute("role") === "rowgroup") batchBody.scrollTop = 56;
+  const batchHeaderFixed = batchHeader?.getAttribute("role") === "rowgroup" &&
     Math.abs(batchHeader.getBoundingClientRect().top - batchHeaderTop) <= 0.5;
-  if (batchBody instanceof HTMLTableSectionElement) batchBody.scrollTop = 0;
-  const batchSlotsBounded = batchViewport instanceof HTMLElement && batchHeader instanceof HTMLTableSectionElement &&
-    batchBody instanceof HTMLTableSectionElement &&
+  if (batchBody?.getAttribute("role") === "rowgroup") batchBody.scrollTop = 0;
+  const batchSlotsBounded = batchViewport instanceof HTMLElement && batchHeader?.getAttribute("role") === "rowgroup" &&
+    batchBody?.getAttribute("role") === "rowgroup" &&
     Math.abs(batchViewport.getBoundingClientRect().height - 308) <= 1 &&
     Math.abs(batchHeader.getBoundingClientRect().height - 28) <= 1 && batchHeaderFixed &&
     batchBody.scrollHeight > batchBody.clientHeight && batchViewport.scrollWidth === batchViewport.clientWidth;
@@ -978,7 +978,7 @@ _INDEPENDENT_SCRIPT = r"""
     batchCells[0].getBoundingClientRect().width > batchCells[1].getBoundingClientRect().width &&
     Math.abs(batchCells[3].getBoundingClientRect().width - 48) <= 1 &&
     parseFloat(getComputedStyle(batchCells[0]).paddingInlineStart) ===
-      parseFloat(getComputedStyle(batchHeader.querySelector("th")).paddingInlineStart);
+      parseFloat(getComputedStyle(batchHeader.querySelector('[role="columnheader"]')).paddingInlineStart);
   const createPlan = Array.from(document.querySelectorAll(".nami-setup__actions button"))
     .find((button) => button.textContent === "Create plan");
   const batchFooter = document.querySelector(".nami-setup__batch-actions");
@@ -996,7 +996,7 @@ _INDEPENDENT_SCRIPT = r"""
   }
   removable.click();
   await until(() => document.querySelectorAll(".nami-setup__batch-row").length === 6 &&
-    document.querySelectorAll(".nami-setup__batch-viewport .nami-setup__pair-placeholder").length === 0, "queued batch removal");
+    document.querySelectorAll(".nami-setup__batch-viewport .nami-data-table__row--filler").length === 0, "queued batch removal");
   const batch = Array.from(document.querySelectorAll(".nami-setup__batch-actions button"))
     .find((button) => button.textContent === "Create batch");
   if (!(batch instanceof HTMLButtonElement)) throw new Error("batch action is unavailable");
@@ -1285,7 +1285,7 @@ def _pointer_checks(
         def locate(path_cell: bool) -> None:
             script = _POINTER_DISABLED_POINT_SCRIPT
             if path_cell:
-                script = script.replace('.querySelector(".nami-setup__availability").closest("td")',
+                script = script.replace('.querySelector(".nami-setup__availability").closest(".nami-data-table__cell")',
                                         '.querySelector(".nami-setup__pair-select")')
 
             def located(task: object) -> None:

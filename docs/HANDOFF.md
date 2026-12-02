@@ -8,8 +8,9 @@
 ## M2-A9 capacity checkpoint — 2026-12-02, against `cc56bc09`
 
 A9, A9a-A9d and the full-rail fixes are complete and closed in
-[M2_PLAN](M2_PLAN.md). Review the work with `git log --oneline 4df739ce..HEAD`
-(`4df739ce` is the last commit already on `milestone2`).
+[M2_PLAN](M2_PLAN.md). The A9 branch was merged with `milestone2` (which had
+gained M2-A7 and the A11 review, `9df09810`) instead of rebased, so every A9
+hash cited in M2_PLAN, PERFORMANCE and EV-0052 stays valid.
 
 - **Shipped:** the 128-task bound with 144 handlers and a 304 start-response
   cap, lazy review loading, the README and full-rail notices, and the
@@ -24,32 +25,35 @@ A9, A9a-A9d and the full-rail fixes are complete and closed in
   - The capacity remeasure at 128 passed all criteria
     ([PERFORMANCE](PERFORMANCE.md#task-capacity--2026-12-02),
     [EV-0052](../evidence/EV-0052/README.md)).
-  - Last gates seen: `tests\interfaces` 2666 passed; headed task-shell 2
-    passed; `lint-imports` 13 kept; evidence check clean.
   - Ordinary suite at `cc56bc09`: 8163 passed, 4 skipped, 36 deselected;
     the only failures are the 12 `tests/tools/test_gui.py` cases below.
+    `lint-imports` 13 kept; evidence check clean.
 - **Context and traps:**
-  - The worktree has no `.venv`; use `F:\GitHubRepositories\NamiSync\.venv`.
-    Its editable install points at the main checkout, so scratch scripts need
-    `PYTHONPATH` set to the worktree.
-  - `tests/tools/test_gui.py` fails 12 cases in the worktree for that
-    environmental reason.
+  - The A9 worktree has no `.venv`; use `F:\GitHubRepositories\NamiSync\.venv`.
+    Its editable install points at the main checkout, so scratch scripts
+    there need `PYTHONPATH` set to the worktree, and `tests/tools/test_gui.py`
+    fails 12 cases in the worktree for that reason.
   - Evidence files are byte-exact: a promoted file cannot be resealed after
     it is committed.
-  - Headed tests run via `python -m tools.desktop.headed_background`.
-- **Next steps:**
-  - Fast-forwarding `milestone2` to this branch needs the user's go-ahead;
-    push and merge need explicit requests.
-  - Unowned items awaiting classification: Lifecycle execution-once after
-    Refresh; A9 bound-phase review notes; Task list during a close/create
-    race; Release refusal wording.
-  - B6 input: the bulk-cancel release burst (M2_PLAN A9 row).
+  - `python -m tools.desktop.headed_background` ignores its arguments unless
+    narrowed with `PYTEST_ADDOPTS`, and otherwise runs every background
+    headed test.
+  - One web-suite run in eight once reported "1 failed" without a name; keep
+    `-rf` on suite runs (the likely source is the Unowned inventory-task
+    timing flake).
+- **From the parallel A7/A11 session** (`ea3ed126`..`9df09810`): A7 put
+  Setup's Recent pairs and batch on `data_table.js`; its own handoff is at
+  `9df09810:docs/HANDOFF.md`.
 
-**In flight:** none. The `build/a9-capacity` study workspace was cleared
-after EV-0052 was promoted.
+**Awaiting the user:** classify Unowned "A7 review residuals", "A11 review
+residuals" and "A6 GUI review residuals".
+
+**In flight:** the user's A9 follow-ups (lifecycle execution-once guard,
+stale Execute after a failed refresh), recorded in the A9 row.
 
 **Not verified:**
 - Older NTFS, exFAT, ReFS and SMB folding: inferred to fail closed.
 - More than 64 simultaneous releases: not reached.
 - A 128-executed cold start: covered only in EV-0052.
-- Item lists marked inferred in the reviews: see the M2_PLAN residuals.
+- From A7: no real high-contrast, 200% zoom, UIA or Narrator run on the
+  Setup tables.

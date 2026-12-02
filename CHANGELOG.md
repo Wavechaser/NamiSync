@@ -76,6 +76,17 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   which tasks to close: those where Refresh, Verify, Baseline, Acknowledge or
   Restore was used.
 
+#### One table component (2026-12-02)
+
+- M2-A7: Setup's Recent pairs and batch tables are now instances of the
+  shared data table that Plan and Inventory use, no longer native tables
+  with their own row styling. Nothing changes on screen: both keep 56 px
+  two-line rows, 28 px headers and five reserved slots, and only both-Online
+  pairs select. Row height is now set per table instance, so the 24 px review
+  rows and 56 px Setup rows come from one component, which also paints a
+  Recent pair row's hover, press and focus. A static check fails if a shipped
+  asset creates a table element, writes table markup or styles table tags.
+
 #### Planner scaling (2026-12-02)
 
 - Planning large trees of ordinary depth no longer slows down quadratically. Directory cleanup

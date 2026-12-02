@@ -1270,12 +1270,9 @@ body {
 .nami-setup__pair-table {
   --nami-table-columns: var(--setup-recent-columns);
   border: 0;
-  border-collapse: separate;
-  border-spacing: 0;
   block-size: 19.25rem;
   inline-size: 100%;
   min-inline-size: 32rem;
-  table-layout: fixed;
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
 }
@@ -1284,18 +1281,20 @@ body {
   --nami-table-columns: var(--setup-batch-columns);
 }
 
-.nami-setup__pair-table :is(thead, tbody) > tr {
+/* Recent pairs and the batch build their tables from divs whose body rows,
+   cells and fillers come from the shared data table, which paints their zebra. */
+.nami-setup__pair-table .nami-setup__pair-header-row {
   display: grid;
   grid-template-columns: var(--nami-table-columns);
 }
 
-.nami-setup__pair-table thead {
+.nami-setup__pair-table .nami-setup__pair-head {
   background: var(--color-neutral-surface-selected);
   color: var(--color-neutral-foreground-secondary);
   z-index: 1;
 }
 
-.nami-setup__pair-table :is(th, td) {
+.nami-setup__pair-table :is(.nami-setup__pair-heading, .nami-data-table__cell) {
   background: var(--color-semantic-transparent);
   border: 0;
   display: flex;
@@ -1304,64 +1303,24 @@ body {
   text-align: start;
 }
 
-.nami-setup__pair-table th {
+.nami-setup__pair-table .nami-setup__pair-heading {
   align-items: center;
 }
 
-.nami-setup__pair-table td {
+.nami-setup__pair-table .nami-data-table__cell {
   align-items: stretch;
   flex-direction: column;
   justify-content: center;
 }
 
-.nami-setup__pair-placeholder > td {
-  grid-column: 1 / -1;
-}
-
-.nami-setup__pair-table th {
+.nami-setup__pair-table .nami-setup__pair-heading {
   block-size: 1.75rem;
   font-weight: var(--font-weight-semibold);
   padding-block: 0;
 }
 
-.nami-setup__pair-table th:first-child {
+.nami-setup__pair-table .nami-setup__pair-heading:first-child {
   padding-inline-start: var(--space-4);
-}
-
-.nami-setup__recent-pair,
-.nami-setup__batch-row,
-.nami-setup__pair-placeholder {
-  background: var(--color-neutral-surface);
-  block-size: 3.5rem;
-}
-
-.nami-setup__recent-pair[aria-disabled="false"] {
-  cursor: pointer;
-}
-
-.nami-setup__recent-pair[aria-disabled="false"]:hover {
-  background: var(--color-neutral-surface-hover);
-}
-
-.nami-setup__recent-pair[aria-disabled="false"]:active {
-  background: var(--color-neutral-surface-pressed);
-}
-
-.nami-setup__recent-pair[aria-disabled="false"]:has(.nami-setup__pair-select:focus-visible) {
-  background: var(--color-neutral-surface-hover);
-  box-shadow:
-    inset 0 0 0 1px var(--color-focus-inner),
-    inset 0 0 0 3px var(--color-focus-ring);
-}
-
-.nami-setup__recent-pair:nth-child(even),
-.nami-setup__batch-row:nth-child(even),
-.nami-setup__pair-placeholder:nth-child(even) {
-  background: var(--color-neutral-surface-subtle);
-}
-
-.nami-setup__recent-pair[aria-disabled="true"] {
-  color: var(--color-neutral-foreground-disabled);
 }
 
 .nami-setup__pair-folders {
@@ -1379,22 +1338,6 @@ body {
   padding-inline-start: var(--space-4);
   font: inherit;
   text-align: start;
-}
-
-.nami-setup__pair-select:focus-visible {
-  box-shadow: none;
-}
-
-.nami-setup__pair-select:hover,
-.nami-setup__pair-select:active {
-  background: var(--color-semantic-transparent);
-}
-
-.nami-setup__pair-select:disabled,
-.nami-setup__pair-select:disabled:hover,
-.nami-setup__pair-select:disabled:active {
-  background: var(--color-semantic-transparent);
-  border-color: var(--color-semantic-transparent);
 }
 
 .nami-setup__pair-path,
@@ -1440,15 +1383,6 @@ body {
 }
 
 @media (forced-colors: active) {
-  .nami-setup__pair-select:focus-visible {
-    outline: none;
-  }
-
-  .nami-setup__recent-pair[aria-disabled="false"]:has(.nami-setup__pair-select:focus-visible) {
-    outline: 2px solid var(--color-focus-ring);
-    outline-offset: -2px;
-  }
-
   .nami-setup__availability-dot,
   .nami-setup__availability[data-availability] .nami-setup__availability-dot {
     background: var(--color-neutral-foreground);
@@ -1538,6 +1472,80 @@ body {
   text-overflow: ellipsis;
   unicode-bidi: isolate;
   white-space: nowrap;
+}
+
+/* Flat tables: instance-height rows whose cells follow the page's
+   --nami-table-columns. One ordered block paints zebra, then, in row-action
+   mode only, hover, press and focus on the whole row from its
+   [data-row-action] button, which keeps no paint of its own. Fillers share the
+   zebra but hold no action, so they never take hover or press. */
+.nami-data-table__row {
+  align-items: stretch;
+  background: var(--color-neutral-surface);
+  block-size: var(--row-h);
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--nami-table-columns);
+  overflow: hidden;
+}
+
+.nami-data-table__cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-inline-size: 0;
+}
+
+.nami-data-table__row:nth-child(even) {
+  background: var(--color-neutral-surface-subtle);
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled)) {
+  cursor: pointer;
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled)):hover {
+  background: var(--color-neutral-surface-hover);
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled)):active {
+  background: var(--color-neutral-surface-pressed);
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):focus-visible) {
+  background: var(--color-neutral-surface-hover);
+  box-shadow:
+    inset 0 0 0 1px var(--color-focus-inner),
+    inset 0 0 0 3px var(--color-focus-ring);
+}
+
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:disabled) {
+  color: var(--color-neutral-foreground-disabled);
+}
+
+.nami-data-table--row-action [data-row-action] {
+  background: var(--color-semantic-transparent);
+  border-color: var(--color-semantic-transparent);
+}
+
+.nami-data-table--row-action [data-row-action]:disabled {
+  background: var(--color-semantic-transparent);
+  border-color: var(--color-semantic-transparent);
+}
+
+.nami-data-table--row-action [data-row-action]:focus-visible {
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  .nami-data-table--row-action [data-row-action]:focus-visible {
+    outline: none;
+  }
+
+  .nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):focus-visible) {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
 }
 
 .nami-file-list {
