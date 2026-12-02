@@ -26,6 +26,21 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Plan review from scan evidence (2026-12-03)
+
+- Plan review no longer re-checks each file and folder. It judges them from
+  the scans it was just built from, as it already did for unchanged files, and
+  freshly checks only the roots, free space and trash folder. A file or folder
+  changed since the scans can therefore leave review ready; Execute still
+  re-checks every selected item and refuses the whole run before any target
+  change (M2-A9e).
+- Old temporary files are counted toward free space at review only when free
+  space alone is short, so a nearly full target still plans. The CLI then
+  shows `reclaimable-temp=not-needed` rather than a figure it did not count.
+- A changed item whose target path is longer than the target allows is
+  refused at review by a length check that reads nothing from disk; the
+  refusal shows the path.
+
 #### A9 review follow-ups (2026-12-03)
 
 - A task's plan can be executed only once, also inside the task lifecycle

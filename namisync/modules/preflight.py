@@ -549,8 +549,15 @@ def _operation_subjects(
         subjects[subject] = value
 
     for operation in review.remaining():
-        observe_files = not (plan_review and operation.kind is OperationKind.NOOP)
-        if observe_files and operation.source_rel_path is not None:
+        if plan_review:
+            # Review judges file and parent facts from the scans, so it
+            # observes no subject; touched parents remain the temp scope.
+            for path in (operation.target_rel_path, operation.prior_target_rel_path):
+                if path is not None:
+                    parent = str(PureWindowsPath(path).parent)
+                    target_parents.add("" if parent == "." else parent)
+            continue
+        if operation.source_rel_path is not None:
             subject = Subject(plan.source_root.root_id, normalize_relative_path(operation.source_rel_path))
             retain_subject(
                 subject,
@@ -560,16 +567,15 @@ def _operation_subjects(
                     plan.source_profile,
                 ),
             )
-        if observe_files:
-            target_subject = Subject(plan.target_root.root_id, normalize_relative_path(operation.target_rel_path))
-            retain_subject(
-                target_subject,
-                (
-                    plan.target_root,
-                    operation.target_rel_path,
-                    plan.target_profile,
-                ),
-            )
+        target_subject = Subject(plan.target_root.root_id, normalize_relative_path(operation.target_rel_path))
+        retain_subject(
+            target_subject,
+            (
+                plan.target_root,
+                operation.target_rel_path,
+                plan.target_profile,
+            ),
+        )
         parent = str(PureWindowsPath(operation.target_rel_path).parent)
         parent = "" if parent == "." else parent
         target_parents.add(parent)
@@ -581,16 +587,15 @@ def _operation_subjects(
                 replace_existing=False,
             )
         if operation.prior_target_rel_path is not None:
-            if observe_files:
-                prior_subject = Subject(plan.target_root.root_id, normalize_relative_path(operation.prior_target_rel_path))
-                retain_subject(
-                    prior_subject,
-                    (
-                        plan.target_root,
-                        operation.prior_target_rel_path,
-                        plan.target_profile,
-                    ),
-                )
+            prior_subject = Subject(plan.target_root.root_id, normalize_relative_path(operation.prior_target_rel_path))
+            retain_subject(
+                prior_subject,
+                (
+                    plan.target_root,
+                    operation.prior_target_rel_path,
+                    plan.target_profile,
+                ),
+            )
             prior_parent = str(PureWindowsPath(operation.prior_target_rel_path).parent)
             prior_parent = "" if prior_parent == "." else prior_parent
             target_parents.add(prior_parent)
@@ -744,7 +749,19 @@ def _observe(
     else:
         free_space = None
 
-    if admitted_roots.get(target.root_id, False):
+    # Review enumerates owned orphan temps only when free space alone may be
+    # short; execution always counts the sweep-reclaimable bytes.
+    needs_temp = (
+        not plan_review
+        or free_space is None
+        or calculate_required_bytes(
+            review.remaining(),
+            target_profile=plan.target_profile,
+            trash_on_update=plan.trash_on_update,
+        )
+        > free_space
+    )
+    if needs_temp and admitted_roots.get(target.root_id, False):
         try:
             reclaimable = fs.reclaimable_temp_bytes(
                 authorities[target.root_id],
@@ -1237,7 +1254,21 @@ def preflight(
             elif dependency_status is None and dependency not in remaining_ids:
                 refusals.append(Refusal(RefusalCode.DEPENDENCY_UNAVAILABLE, operation.op_id, detail=str(dependency)))
 
-        if plan_review and operation.kind is OperationKind.NOOP:
+        if plan_review:
+            # Review judges file and parent facts from the scans; it checks
+            # only each changed destination's length against the profile.
+            if (
+                operation.kind is not OperationKind.NOOP
+                and len(join_under_root(plan.target_root.path, operation.target_rel_path))
+                > plan.target_profile.max_path
+            ):
+                refusals.append(
+                    Refusal(
+                        RefusalCode.PATH_UNREPRESENTABLE,
+                        operation.op_id,
+                        detail=operation.target_rel_path,
+                    )
+                )
             continue
 
         if operation.source_rel_path is not None and operation.source_expected is not None:
@@ -1276,7 +1307,7 @@ def preflight(
             )
 
     for subject, rel_path in world.paths.items():
-        if subject.root_id != plan.target_root.root_id or subject in direct_target_subjects:
+        if plan_review or subject.root_id != plan.target_root.root_id or subject in direct_target_subjects:
             continue
         observation = world.stats.get(subject)
         if observation is None or observation.error is not None:

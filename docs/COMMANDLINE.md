@@ -414,6 +414,10 @@ Print roots/volume evidence, policy, filter/policy snapshot, operation counts an
 content bytes, runnable/blocked/deferred selection counts, per-item exclusion
 reasons, required/free capacity for the selected subset, trash behavior,
 computed ingest destinations when applicable, and a stable plan fingerprint.
+The capacity line also shows old temporary-file bytes that a run would reclaim;
+review counts them only when free space alone is short, so the line reads
+`reclaimable-temp=not-needed` whenever the free space shown covers the
+requirement.
 The semantic snapshot is the one frozen into this plan: filters,
 trash-on-update, all preservation booleans, and source-casing propagation remain
 reviewable even if saved defaults change later.

@@ -1575,9 +1575,16 @@ def _render_plan(review, output: TextIO) -> None:
         file=output,
     )
     free = "unavailable" if review.free_bytes is None else str(review.free_bytes)
+    # Review counts old temporary files only when free space alone is short.
+    reclaimable = (
+        "not-needed"
+        if review.free_bytes is not None
+        and int(review.required_bytes) <= int(review.free_bytes)
+        else str(review.reclaimable_temp_bytes)
+    )
     print(
         f"Capacity: required={review.required_bytes}; free={free}; "
-        f"reclaimable-temp={review.reclaimable_temp_bytes}",
+        f"reclaimable-temp={reclaimable}",
         file=output,
     )
     print(f"Fingerprint: {review.fingerprint}", file=output)

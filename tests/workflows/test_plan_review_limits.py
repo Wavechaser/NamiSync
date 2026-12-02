@@ -1091,10 +1091,10 @@ def test_workflow_adopts_immutable_results_once_and_detaches_mapping(
         del review_admission
         assert review is raw["review"]
         assert world is raw["world"]
-        assert world.stats
-        subject = next(iter(world.stats))
+        assert world.roots
+        root_id = next(iter(world.roots))
         with pytest.raises(TypeError):
-            world.stats[subject] = StatObservation(None)
+            world.roots[root_id] = world.roots[root_id]
         raw["adopted_world"] = world
         value = preflight(review, world, plan_review=plan_review)
         raw["verdict"] = value
@@ -1121,7 +1121,7 @@ def test_workflow_adopts_immutable_results_once_and_detaches_mapping(
         "source.bin"
     ]
     assert len(artifact.plan.operations) == 1
-    assert artifact.verdict.observed.stats
+    assert artifact.verdict.observed.roots
     assert artifact.plan is raw["plan"]
     assert artifact.plan is raw["review"].plan
     assert artifact.verdict.observed is raw["world"]
@@ -1145,9 +1145,9 @@ def test_workflow_admitted_world_refuses_ordinary_mapping_mutation(
         review_admission: PlanReviewProducerAdmission | None = None,
     ) -> Verdict:
         del review_admission
-        subject = next(iter(world.stats))
+        root_id = next(iter(world.roots))
         with pytest.raises(TypeError):
-            world.stats[subject] = StatObservation(None)
+            world.roots[root_id] = world.roots[root_id]
         return preflight(review, world, plan_review=plan_review)
 
     deps.preflight = read_only_preflight

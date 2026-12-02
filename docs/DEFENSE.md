@@ -165,6 +165,8 @@ The following population and process-live admission walls are active now:
   published. Preflight derives source, target, prior-target and parent
   observations from the admitted plan operations. It validates the observations
   against that scope and charges their retained slots to the artifact byte limit.
+  The review plan retains no per-subject observation, only its roots and touched
+  target parents, so its retained charge is correspondingly smaller.
 - A standalone-integrity candidate admits at most 150,000 unique inventory-
   domain rows before selection retention or verifier start. This count is
   independent of any inventory-tree population.
@@ -916,12 +918,12 @@ Bottom to top, each rung closes more of the path-to-use gap at rising cost:
    Preflight may likewise use validated logical root/candidate spelling after
    fresh held attributes, including the first confirmed access, and descendant
    admission. Its held representation limit uses that spelling for present and
-   missing subjects; unconfirmed paths retain physical resolution. Planning and
-   execution preflight accept the observation-time distinction when a concurrent
-   writer replaces descendants after admission: the omitted candidate resolution
-   may have supplied an additional escape refusal, including after a missing
-   intermediate ended the walk. This does not authorize mutating effects or
-   change their independent final guards.
+   missing subjects; unconfirmed paths retain physical resolution. Execution
+   preflight accepts the observation-time distinction when a concurrent writer
+   replaces descendants after admission: the omitted candidate resolution may
+   have supplied an additional escape refusal, including after a missing
+   intermediate ended the walk. Plan review observes no subject. This does not
+   authorize mutating effects or change their independent final guards.
    The held subject walk admits intermediate components and obtains leaf
    metadata once at its final no-follow stat; a leaf appearing after the walk
    can therefore be observed where fallback's earlier absence would end the

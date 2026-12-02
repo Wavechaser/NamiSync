@@ -1173,6 +1173,149 @@ def test_plan_review_noop_drift_refuses_execution_before_effects(
         runtime.close()
 
 
+_EXECUTE_DRIFT = {
+    "copy-destination-appeared": (RefusalCode.DESTINATION_APPEARED, "copy.bin"),
+    "copy-source-changed": (RefusalCode.SIZE_CHANGED, "copy.bin"),
+    "update-target-changed": (RefusalCode.SIZE_CHANGED, "update.bin"),
+    "trash-target-changed": (RefusalCode.SIZE_CHANGED, "extra.bin"),
+    "parent-removed": (RefusalCode.TARGET_DRIFT, "folder"),
+    "parent-replaced-by-file": (RefusalCode.TYPE_CHANGED, "folder"),
+}
+
+
+def _apply_execute_drift(case: str, source: Path, target: Path) -> None:
+    if case == "copy-destination-appeared":
+        (target / "copy.bin").write_bytes(b"appeared since scan")
+    elif case == "copy-source-changed":
+        (source / "copy.bin").write_bytes(b"changed since scan")
+    elif case == "update-target-changed":
+        (target / "update.bin").write_bytes(b"changed since scan")
+    elif case == "trash-target-changed":
+        (target / "extra.bin").write_bytes(b"changed since scan")
+    else:
+        (target / "folder").rmdir()
+        if case == "parent-replaced-by-file":
+            (target / "folder").write_bytes(b"file where a folder was")
+
+
+def _tree_bytes(root: Path) -> dict[str, bytes | None]:
+    return {
+        str(path.relative_to(root)): None if path.is_dir() else path.read_bytes()
+        for path in sorted(root.rglob("*"))
+    }
+
+
+@pytest.mark.parametrize("timing", ("before-review", "after-review"))
+@pytest.mark.parametrize("case", tuple(_EXECUTE_DRIFT))
+def test_change_drift_after_scan_refuses_execution_before_effects(
+    tmp_path: Path,
+    case: str,
+    timing: str,
+) -> None:
+    # Review judges change operations from the scans; drift at any time before
+    # Execute must still refuse the whole fresh run with no target effect.
+    source, target = tmp_path / "source", tmp_path / "target"
+    (source / "folder").mkdir(parents=True)
+    (target / "folder").mkdir(parents=True)
+    (source / "copy.bin").write_bytes(b"copy")
+    (source / "update.bin").write_bytes(b"new update")
+    (target / "update.bin").write_bytes(b"old")
+    os.utime(target / "update.bin", ns=(1_600_000_000_000_000_000,) * 2)
+    (source / "folder" / "nested.bin").write_bytes(b"nested")
+    (target / "extra.bin").write_bytes(b"extra")
+    stale_temp = target / ("old.bin.synctmp-" + "e" * 32 + "-" + "f" * 32)
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+    scanner = runtime._deps.scanner
+    executor = runtime._deps.executor
+    executor_calls: list[object] = []
+    scanned: list[str] = []
+
+    def drift() -> None:
+        _apply_execute_drift(case, source, target)
+        stale_temp.write_bytes(b"old temporary payload")
+
+    def scan(*args, **kwargs):
+        value = scanner(*args, **kwargs)
+        scanned.append(value.root.path)
+        if timing == "before-review" and len(scanned) == 2:
+            drift()
+        return value
+
+    def execute(*args, **kwargs):
+        executor_calls.append(args[0])
+        return executor(*args, **kwargs)
+
+    runtime._deps = replace(runtime._deps, scanner=scan, executor=execute)
+    request = PlanRequest("a" * 32, str(source), str(target))
+    context = RunContext(lambda _event: None, lambda: None)
+    expected_code, expected_path = _EXECUTE_DRIFT[case]
+    try:
+        planned = runtime.open_plan(runtime.prepare_plan(request).checkpoint).run(context)
+        assert planned.status is SessionState.COMPLETED
+        artifact = runtime.get_plan(request.request_id)
+        assert {operation.kind for operation in artifact.plan.operations} >= {
+            OperationKind.COPY, OperationKind.UPDATE, OperationKind.TRASH,
+        }
+        assert artifact.verdict.ok
+        if timing == "after-review":
+            drift()
+        before = _tree_bytes(target)
+        execution = runtime.commit_plan(
+            request.request_id, run_id="b" * 32, committed_at=NOW,
+        )
+        result = runtime.open_execution(
+            runtime.prepare_execution(execution).checkpoint
+        ).run(context)
+
+        assert result.status is SessionState.REFUSED
+        assert result.disposition is Disposition.UNRUN
+        details = runtime.get_execution_details("b" * 32)
+        assert any(
+            refusal.code == expected_code.value and refusal.path == expected_path
+            for refusal in details.refusals
+        ), details.refusals
+        assert executor_calls == []
+        assert _tree_bytes(target) == before
+        assert stale_temp.read_bytes() == b"old temporary payload"
+    finally:
+        runtime.close()
+
+
+def test_composed_plan_review_is_ready_without_subject_observation(
+    tmp_path: Path,
+) -> None:
+    source, target = tmp_path / "source", tmp_path / "target"
+    (source / "folder").mkdir(parents=True)
+    (target / "folder").mkdir(parents=True)
+    for root in (source, target):
+        same = root / "same.bin"
+        same.write_bytes(b"same")
+        os.utime(same, ns=(1_700_000_000_000_000_000,) * 2)
+    (source / "folder" / "copy.bin").write_bytes(b"copy")
+    (target / "extra.bin").write_bytes(b"extra")
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+
+    class NoSubjectStat(type(runtime._deps.observation_fs)):
+        def stat(self, authority, rel_path, profile):
+            raise AssertionError(f"plan review observed {rel_path}")
+
+    runtime._deps = replace(runtime._deps, observation_fs=NoSubjectStat())
+    request = PlanRequest("a" * 32, str(source), str(target))
+    context = RunContext(lambda _event: None, lambda: None)
+    try:
+        planned = runtime.open_plan(runtime.prepare_plan(request).checkpoint).run(context)
+        assert planned.status is SessionState.COMPLETED
+        artifact = runtime.get_plan(request.request_id)
+        assert {operation.kind for operation in artifact.plan.operations} == {
+            OperationKind.NOOP, OperationKind.COPY, OperationKind.TRASH,
+        }
+        assert artifact.verdict.ok
+        assert artifact.verdict.observed.stats == {}
+        assert artifact.verdict.observed.target_parent_paths == frozenset({"", "folder"})
+    finally:
+        runtime.close()
+
+
 def test_commit_reuses_exact_selection_without_deriving_again(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

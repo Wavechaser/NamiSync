@@ -337,9 +337,11 @@ construction or the other unmodeled construction/callback costs.
    `DEFERRED`, and withhold destructive/identity moves when either scan is
    incomplete.
 7. Observe/preflight that exact selection with explicit `plan_review=True` through
-   both callbacks and their result-adoption gates. Review omits NOOP direct file
-   stats and stat judgments; their parents/temp accounting, roots and non-stat
-   judgments remain. NOOP file facts stay as of the scans. Execution and resume
+   both callbacks and their result-adoption gates. Review observes no file or
+   parent subject and judges those facts from the scans; it observes roots, free
+   space and trash fresh, counts orphan temps only when free space alone is
+   short, and keeps the judgments that need no observation
+   ([PREFLIGHT](PREFLIGHT.md#repetition-and-freshness)). Execution and resume
    retain the full default observation/judgment scope.
 8. Return the immutable plan/verdict with reviewed authority and typed warning/
    refusal facts intact after all disposable collaborator copies retire;

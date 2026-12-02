@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import copy_context
@@ -48,6 +49,7 @@ from namisync.core.pathing import (
 from namisync.core.planning import (
     DeletionPolicy,
     FilterSet,
+    MappingPair,
     MappingSnapshot,
     OperationKind,
     SyncOptions,
@@ -577,12 +579,15 @@ def test_native_planned_directory_chain_is_admitted_but_file_parent_refuses(
         assert preflight(review, world, plan_review=plan_review).ok
     obstruction = target / "first"
     obstruction.write_bytes(b"file parent unchanged")
-    for plan_review in (False, True):
-        world = observe(review, LocalObservationFileSystem(), plan_review=plan_review)
-        verdict = preflight(review, world, plan_review=plan_review)
-        assert not verdict.ok
-        assert RefusalCode.DESTINATION_APPEARED in {refusal.code for refusal in verdict.refusals}
-        assert obstruction.read_bytes() == b"file parent unchanged"
+    world = observe(review, LocalObservationFileSystem())
+    verdict = preflight(review, world)
+    assert not verdict.ok
+    assert RefusalCode.DESTINATION_APPEARED in {refusal.code for refusal in verdict.refusals}
+    # Review judges the planned chain from the scans; Execute refuses above.
+    reviewed = observe(review, LocalObservationFileSystem(), plan_review=True)
+    assert reviewed.stats == {}
+    assert preflight(review, reviewed, plan_review=True).ok
+    assert obstruction.read_bytes() == b"file parent unchanged"
 
 
 @pytest.mark.skipif(os.name != "nt", reason="native Windows root holds")
@@ -1595,18 +1600,26 @@ def test_preflight_accepts_new_identity_when_scan_had_no_identity_evidence() -> 
     )
 
 
+def _mode_world(xset: ExecutionReview, plan_review: bool) -> ObservedWorld:
+    if plan_review:
+        return observe(xset, InstrumentedFileSystem(xset), plan_review=True)
+    return _world(xset)
+
+
+@pytest.mark.parametrize("plan_review", (False, True))
 @pytest.mark.parametrize(
     ("source_complete", "target_complete"),
     [(False, True), (True, False), (False, False)],
 )
 def test_incomplete_scan_allows_selected_copy_work(
-    source_complete: bool, target_complete: bool
+    source_complete: bool, target_complete: bool, plan_review: bool
 ) -> None:
     xset = _xset(source_complete=source_complete, target_complete=target_complete)
 
-    assert preflight(xset, _world(xset)).ok
+    assert preflight(xset, _mode_world(xset, plan_review), plan_review=plan_review).ok
 
 
+@pytest.mark.parametrize("plan_review", (False, True))
 @pytest.mark.parametrize(
     ("source_complete", "target_complete", "expected"),
     [
@@ -1626,6 +1639,7 @@ def test_incomplete_scan_refuses_selected_destructive_work(
     source_complete: bool,
     target_complete: bool,
     expected: set[RefusalCode],
+    plan_review: bool,
 ) -> None:
     xset = _xset(
         source_files=(),
@@ -1633,8 +1647,9 @@ def test_incomplete_scan_refuses_selected_destructive_work(
         source_complete=source_complete,
         target_complete=target_complete,
     )
+    verdict = preflight(xset, _mode_world(xset, plan_review), plan_review=plan_review)
 
-    assert expected <= _codes(xset, _world(xset))
+    assert expected <= {refusal.code for refusal in verdict.refusals}
 
 
 @pytest.mark.parametrize("plan_review", (False, True))
@@ -1905,12 +1920,33 @@ def test_dependency_break_and_blocked_dependency_are_refused(plan_review: bool) 
         (TrashObservation("reparse", True, True, True, True, False), RefusalCode.TRASH_REPARSE),
     ],
 )
-def test_trash_safety_failures_are_typed(trash: TrashObservation, expected: RefusalCode) -> None:
+@pytest.mark.parametrize("plan_review", (False, True))
+def test_trash_safety_failures_are_typed(
+    trash: TrashObservation, expected: RefusalCode, plan_review: bool
+) -> None:
     xset = _xset(
         source_files=(_file("same.bin", size=20, mtime=2_000),),
         target_files=(_file("same.bin", size=10, mtime=1_000, volume="DST", index=2),),
     )
-    assert expected in _codes(xset, replace(_world(xset), trash=trash))
+    world = replace(_mode_world(xset, plan_review), trash=trash)
+    assert expected in {
+        refusal.code for refusal in preflight(xset, world, plan_review=plan_review).refusals
+    }
+
+
+@pytest.mark.parametrize("plan_review", (False, True))
+def test_unavailable_target_free_space_refuses(plan_review: bool) -> None:
+    xset = _xset()
+
+    class FileSystem(InstrumentedFileSystem):
+        def free_space(self, authority):
+            raise OSError("free space unavailable")
+
+    world = observe(xset, FileSystem(xset), plan_review=plan_review)
+    assert world.free_space is None
+    assert Refusal(
+        RefusalCode.OBSERVATION_UNAVAILABLE, detail="target free space unavailable"
+    ) in preflight(xset, world, plan_review=plan_review).refusals
 
 
 def test_capacity_boundary_uses_same_function_and_only_exact_reclaimable_bytes() -> None:
@@ -2074,7 +2110,7 @@ class InstrumentedFileSystem:
 
 
 @pytest.mark.parametrize(("nested", "mixed"), ((False, False), (True, False), (True, True)))
-def test_plan_review_omits_noop_files_but_keeps_parents(nested: bool, mixed: bool) -> None:
+def test_plan_review_observes_no_subject_but_keeps_parents(nested: bool, mixed: bool) -> None:
     prefix = "folder\\" if nested else ""
     same = prefix + "same.bin"
     copy = prefix + "copy.bin"
@@ -2095,28 +2131,18 @@ def test_plan_review_omits_noop_files_but_keeps_parents(nested: bool, mixed: boo
     filesystem = FileSystem(review)
     full = observe(review, filesystem)
     assert observe(review, FileSystem(review), plan_review=False) == full
+    assert full.stats
     filesystem.stat_calls.clear()
     world = observe(review, filesystem, plan_review=True)
-    expected_paths = {
-        Subject("target", "FOLDER"): "folder",
-    } if nested else {}
-    if mixed:
-        expected_paths.update({
-            Subject("source", normalize_relative_path(copy)): copy,
-            Subject("target", normalize_relative_path(copy)): copy,
-        })
-    assert dict(world.paths) == expected_paths
-    assert set(world.stats) == set(expected_paths)
+    assert dict(world.paths) == dict(world.stats) == {}
     assert preflight_module.plan_observation_scope(review, plan_review=True) == (
-        expected_paths, full.target_parent_paths,
+        {}, full.target_parent_paths,
     )
     assert preflight_module.plan_observation_scope(review) == (
         dict(full.paths), full.target_parent_paths,
     )
     assert world.target_parent_paths == full.target_parent_paths == frozenset({"folder" if nested else ""})
-    assert set(filesystem.stat_calls) == {
-        (subject.root_id, path) for subject, path in expected_paths.items()
-    }
+    assert filesystem.stat_calls == []
     assert set(world.roots) == {"source", "target"}
     assert preflight(review, world, plan_review=True).ok
     roots = dict(world.roots)
@@ -2135,36 +2161,324 @@ def test_plan_review_omits_noop_files_but_keeps_parents(nested: bool, mixed: boo
     (StatObservation(_dir("folder").stat, contained=False), RefusalCode.PATH_ESCAPE),
     (StatObservation(_dir("folder").stat, representable=False), RefusalCode.PATH_UNREPRESENTABLE),
 ))
-def test_plan_review_noop_parent_still_refuses_unsafe_parent(observation, expected) -> None:
+def test_execution_refuses_unsafe_parent_that_review_does_not_observe(observation, expected) -> None:
     review = _xset(
         source_files=(_file("same.bin"), _file(r"folder\copy.bin", index=2)),
         target_files=(_file("same.bin", volume="DST"),),
         source_directories=(_dir("folder"),),
         target_directories=(_dir("folder"),),
     )
-    operations = tuple(
-        replace(operation, target_rel_path="folder")
-        if operation.kind is OperationKind.NOOP else operation
-        for operation in review.plan.operations
-    )
-    review = replace(review, plan=replace(review.plan, operations=operations))
-    world = observe(review, InstrumentedFileSystem(review), plan_review=True)
+    world = observe(review, InstrumentedFileSystem(review))
     parent = Subject("target", "FOLDER")
+    assert world.paths[parent] == "folder"
     stats = dict(world.stats)
     stats[parent] = observation
     world = replace(world, stats=stats)
     admission = PlanReviewProducerAdmission()
-    assert preflight_module.adopt_plan_observed_world(
-        world, review, admission, plan_review=True
-    ) is world
-    verdict = preflight(review, world, plan_review=True)
+    assert preflight_module.adopt_plan_observed_world(world, review, admission) is world
+    verdict = preflight(review, world)
     assert any(
         refusal.code is expected and refusal.subject == parent and refusal.op_id is None
         for refusal in verdict.refusals
     )
-    assert preflight_module.adopt_plan_verdict(
-        verdict, world, review, admission, plan_review=True
-    ) is verdict
+    assert preflight_module.adopt_plan_verdict(verdict, world, review, admission) is verdict
+    with pytest.raises(ValueError, match="subject outside the plan"):
+        preflight_module.adopt_plan_observed_world(
+            world, review, admission, plan_review=True
+        )
+    with pytest.raises(ValueError, match="refusal names an unobserved subject"):
+        preflight_module.adopt_plan_verdict(
+            verdict, world, review, admission, plan_review=True
+        )
+
+
+class _CountingFileSystem(InstrumentedFileSystem):
+    def __init__(self, xset: ExecutionReview, *, free: int) -> None:
+        super().__init__(xset)
+        self.calls: Counter[str] = Counter()
+        self.free = free
+
+    def observe_root(self, authority):
+        self.calls["observe_root"] += 1
+        return super().observe_root(authority)
+
+    def stat(self, authority, rel_path, profile):
+        self.calls["stat"] += 1
+        return super().stat(authority, rel_path, profile)
+
+    def free_space(self, authority):
+        self.calls["free_space"] += 1
+        return self.free
+
+    def reclaimable_temp_bytes(self, authority, parent_paths, current_run_id):
+        self.calls["reclaimable_temp_bytes"] += 1
+        return super().reclaimable_temp_bytes(authority, parent_paths, current_run_id)
+
+    def observe_trash(self, authority):
+        self.calls["observe_trash"] += 1
+        return super().observe_trash(authority)
+
+
+def _mixed_review(count: int) -> ExecutionReview:
+    folders = tuple(f"d{index}" for index in range(3))
+    source_files: list[FileRecord] = []
+    target_files: list[FileRecord] = []
+    for index in range(count):
+        folder = folders[index % len(folders)]
+        identity = 4 * index
+        source_files += [
+            _file(fr"{folder}\same{index}.bin", index=identity + 1),
+            _file(fr"{folder}\copy{index}.bin", index=identity + 2),
+            _file(fr"{folder}\update{index}.bin", size=20, mtime=2_000, index=identity + 3),
+        ]
+        target_files += [
+            _file(fr"{folder}\same{index}.bin", volume="DST", index=identity + 1),
+            _file(fr"{folder}\update{index}.bin", volume="DST", index=identity + 3),
+            _file(fr"{folder}\extra{index}.bin", volume="DST", index=identity + 4),
+        ]
+    return _xset(
+        source_files=tuple(source_files),
+        target_files=tuple(target_files),
+        source_directories=(
+            *(_dir(folder) for folder in folders),
+            *(_dir(f"new{index}") for index in range(count)),
+        ),
+        target_directories=tuple(_dir(folder) for folder in folders),
+    )
+
+
+@pytest.mark.parametrize("short", (False, True), ids=("free-suffices", "free-short"))
+def test_plan_review_observation_count_is_independent_of_operation_count(short: bool) -> None:
+    counts: dict[int, Counter[str]] = {}
+    execution_stats: dict[int, int] = {}
+    for count in (10, 40):
+        review = _mixed_review(count)
+        assert {operation.kind for operation in review.remaining()} == {
+            OperationKind.NOOP, OperationKind.COPY, OperationKind.UPDATE,
+            OperationKind.TRASH, OperationKind.MKDIR,
+        }
+        free = 0 if short else 1 << 40
+        filesystem = _CountingFileSystem(review, free=free)
+        admission = PlanReviewProducerAdmission()
+        world = observe(review, filesystem, plan_review=True, review_admission=admission)
+        assert preflight_module.adopt_plan_observed_world(
+            world, review, admission, plan_review=True
+        ) is world
+        verdict = preflight(review, world, plan_review=True, review_admission=admission)
+        assert verdict.ok is not short
+        assert preflight_module.adopt_plan_verdict(
+            verdict, world, review, admission, plan_review=True
+        ) is verdict
+        counts[count] = filesystem.calls
+        executed = _CountingFileSystem(review, free=free)
+        observe(review, executed)
+        execution_stats[count] = executed.calls["stat"]
+
+    expected = Counter(observe_root=2, free_space=1, observe_trash=1)
+    if short:
+        expected["reclaimable_temp_bytes"] = 1
+    assert counts[10] == counts[40] == expected
+    assert 0 < execution_stats[10] < execution_stats[40]
+
+
+def test_plan_review_refuses_unrepresentable_change_destination_without_io() -> None:
+    limit = len(r"C:\target\copy.bin")
+    for max_path, refused in ((limit, False), (limit - 1, True)):
+        review = _xset(
+            source_files=(_file("copy.bin"), _file("same-longer.bin", index=2)),
+            target_files=(_file("same-longer.bin", volume="DST", index=2),),
+            target_profile=replace(PROFILE, max_path=max_path),
+        )
+        copy = next(
+            operation for operation in review.remaining()
+            if operation.kind is OperationKind.COPY
+        )
+        filesystem = InstrumentedFileSystem(review)
+        admission = PlanReviewProducerAdmission()
+        world = observe(review, filesystem, plan_review=True)
+        verdict = preflight(review, world, plan_review=True)
+
+        assert filesystem.stat_calls == []
+        assert verdict.refusals == (
+            (Refusal(RefusalCode.PATH_UNREPRESENTABLE, copy.op_id, detail="copy.bin"),)
+            if refused else ()
+        )
+        assert preflight_module.adopt_plan_verdict(
+            verdict, world, review, admission, plan_review=True
+        ) is verdict
+        # Execution judges representation only from its fresh observations.
+        assert preflight(review, _world(review)).ok
+
+
+def _move_review(
+    *,
+    changed: bool = False,
+    new: str = r"new\data.bin",
+    old: str = r"old\data.bin",
+    target_profile: CapabilityProfile = PROFILE,
+) -> ExecutionReview:
+    folders = (_dir("new"), _dir("old"))
+    source = _scan("source", SOURCE_VOLUME, files=(_file(new),), directories=folders)
+    target = _scan(
+        "target",
+        TARGET_VOLUME,
+        files=(_file(old, size=7 if changed else 10, volume="DST", index=2),),
+        directories=folders,
+        profile=target_profile,
+    )
+    pair = MappingPair(
+        normalize_relative_path(new),
+        old,
+        normalize_relative_path(old),
+        source.files[0].file_identity,
+        target.files[0].file_identity,
+    )
+    built = plan(
+        source, target, MappingSnapshot(SOURCE_VOLUME, TARGET_VOLUME, pairs=(pair,)), SyncOptions()
+    )
+    assert [operation.kind for operation in built.operations] == [
+        OperationKind.MOVE_UPDATE if changed else OperationKind.MOVE
+    ]
+    return ExecutionReview(
+        built,
+        frozenset(operation.op_id for operation in built.operations),
+        validated_run_id("a" * 32),
+        {},
+    )
+
+
+@pytest.mark.parametrize("changed", (False, True), ids=("move", "move-update"))
+def test_plan_review_keeps_the_old_folder_of_a_cross_folder_move_as_temp_scope(
+    changed: bool,
+) -> None:
+    review = _move_review(changed=changed)
+
+    reviewed = observe(review, InstrumentedFileSystem(review), plan_review=True)
+    executed = observe(review, InstrumentedFileSystem(review))
+
+    assert reviewed.target_parent_paths == executed.target_parent_paths == frozenset(
+        {"new", "old"}
+    )
+
+
+@pytest.mark.parametrize("long_side", ("destination", "old"))
+def test_plan_review_measures_the_move_destination_not_its_old_path(long_side: str) -> None:
+    short, long = "data.bin", "d" * 40 + ".bin"
+    new = "new\\" + (long if long_side == "destination" else short)
+    old = "old\\" + (long if long_side == "old" else short)
+    fitting = old if long_side == "destination" else new
+    review = _move_review(
+        new=new,
+        old=old,
+        target_profile=replace(PROFILE, max_path=len("C:\\target\\" + fitting)),
+    )
+    move = review.remaining()[0]
+    filesystem = InstrumentedFileSystem(review)
+
+    verdict = preflight(review, observe(review, filesystem, plan_review=True), plan_review=True)
+
+    assert filesystem.stat_calls == []
+    assert verdict.refusals == (
+        (Refusal(RefusalCode.PATH_UNREPRESENTABLE, move.op_id, detail=new),)
+        if long_side == "destination" else ()
+    )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="native Windows observation counts")
+def test_native_plan_review_observation_count_is_independent_of_operation_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def build(count: int) -> tuple[ExecutionReview, Path]:
+        source, target = tmp_path / f"source{count}", tmp_path / f"target{count}"
+        for root in (source, target):
+            (root / "keep").mkdir(parents=True)
+        for index in range(count):
+            for root in (source, target):
+                same = root / "keep" / f"same{index}.bin"
+                same.write_bytes(b"same")
+                os.utime(same, ns=(1_700_000_000_000_000_000,) * 2)
+            (source / "keep" / f"copy{index}.bin").write_bytes(b"copy")
+            (source / f"update{index}.bin").write_bytes(b"new update")
+            (target / f"update{index}.bin").write_bytes(b"old")
+            os.utime(target / f"update{index}.bin", ns=(1_600_000_000_000_000_000,) * 2)
+            (target / "keep" / f"extra{index}.bin").write_bytes(b"extra")
+            (source / f"new{index}").mkdir()
+        context = RunContext(lambda _event: None, lambda: None)
+        source_scan = native_scan(Root(str(source), "source"), IgnoreSet(), context)
+        target_scan = native_scan(Root(str(target), "target"), IgnoreSet(), context)
+        built = plan(
+            source_scan, target_scan,
+            MappingSnapshot.empty(source_scan.volume_id, target_scan.volume_id),
+            SyncOptions(),
+        )
+        assert {operation.kind for operation in built.operations} == {
+            OperationKind.NOOP, OperationKind.COPY, OperationKind.UPDATE,
+            OperationKind.TRASH, OperationKind.MKDIR,
+        }
+        stale = target / "keep" / ("old.bin.synctmp-" + "b" * 32 + "-" + "c" * 32)
+        stale.write_bytes(b"12345")
+        review = ExecutionReview(
+            built, frozenset(operation.op_id for operation in built.operations),
+            validated_run_id("a" * 32), {},
+        )
+        return review, stale
+
+    def counted(review, filesystem, *, plan_review):
+        calls: Counter[str] = Counter()
+        with monkeypatch.context() as patch:
+            for name in ("stat", "lstat", "scandir"):
+                real = getattr(os, name)
+
+                def count(*args, _name=name, _real=real, **kwargs):
+                    calls["os." + _name] += 1
+                    return _real(*args, **kwargs)
+
+                patch.setattr(os, name, count)
+            for name in ("admit_existing_relative_chain", "observe_native_volume"):
+                real = getattr(preflight_module, name)
+
+                def count(*args, _name=name, _real=real, **kwargs):
+                    calls[_name] += 1
+                    return _real(*args, **kwargs)
+
+                patch.setattr(preflight_module, name, count)
+            world = observe(review, filesystem, plan_review=plan_review)
+        return world, calls
+
+    counts: dict[int, Counter[str]] = {}
+    execution_stats: dict[int, int] = {}
+    for count in (5, 20):
+        review, stale = build(count)
+        world, counts[count] = counted(
+            review, LocalObservationFileSystem(), plan_review=True,
+        )
+        assert world.stats == {}
+        assert world.reclaimable_temp_bytes == 0
+        assert preflight(review, world, plan_review=True).ok
+        _, executed = counted(review, LocalObservationFileSystem(), plan_review=False)
+        execution_stats[count] = executed["os.stat"]
+        assert stale.read_bytes() == b"12345"
+    assert counts[5] == counts[20]
+    assert counts[20]["os.scandir"] == 0
+    assert 0 < execution_stats[5] < execution_stats[20]
+
+    # When free space alone is short, review enumerates and credits the temp.
+    short = LocalObservationFileSystem()
+    required = calculate_required_bytes(
+        review.remaining(),
+        target_profile=review.plan.target_profile,
+        trash_on_update=review.plan.trash_on_update,
+    )
+    monkeypatch.setattr(short, "free_space", lambda _authority: required - 1)
+    world, calls = counted(review, short, plan_review=True)
+    assert calls["os.scandir"] > 0
+    assert world.reclaimable_temp_bytes == 5
+    assert preflight(review, world, plan_review=True).ok
+    assert not preflight(
+        review, replace(world, reclaimable_temp_bytes=0), plan_review=True,
+    ).ok
+    assert stale.read_bytes() == b"12345"
 
 
 def test_observation_is_read_only_and_stats_only_remaining_touched_paths_and_parents() -> None:
@@ -2544,7 +2858,66 @@ def test_plan_review_credits_temp_in_noop_only_parent(
     for plan_review in (True, False):
         world = observe(review, filesystem, plan_review=plan_review)
         assert world.target_parent_paths == frozenset({"", "keep"})
-        assert Subject("target", "KEEP") in world.stats
+        assert (Subject("target", "KEEP") in world.stats) is not plan_review
+        # Free space alone is short, so review enumerates the temps too.
+        assert world.reclaimable_temp_bytes == 4
+        assert preflight(review, world, plan_review=plan_review).ok
+        insufficient = preflight(
+            review, replace(world, free_space=world.free_space - 1),
+            plan_review=plan_review,
+        )
+        assert {refusal.code for refusal in insufficient.refusals} == {
+            RefusalCode.INSUFFICIENT_SPACE,
+        }
+    assert stale_temp.read_bytes() == b"temp"
+
+
+@pytest.mark.parametrize("changed", (False, True), ids=("move", "move-update"))
+def test_plan_review_credits_temp_in_the_old_folder_of_a_cross_folder_move(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    changed: bool,
+) -> None:
+    source, target = tmp_path / "source", tmp_path / "target"
+    for root in (source, target):
+        (root / "old").mkdir(parents=True)
+        (root / "new").mkdir()
+    (source / "new" / "data.bin").write_bytes(b"moved")
+    (target / "old" / "data.bin").write_bytes(b"old" if changed else b"moved")
+    for path in (source / "new" / "data.bin", target / "old" / "data.bin"):
+        os.utime(path, ns=(1_700_000_000_000_000_000,) * 2)
+    (source / "copy.bin").write_bytes(b"copy payload")
+    context = RunContext(lambda _event: None, lambda: None)
+    source_scan = native_scan(Root(str(source), "source"), IgnoreSet(), context)
+    target_scan = native_scan(Root(str(target), "target"), IgnoreSet(), context)
+    moved = next(record for record in source_scan.files if record.rel_path == r"new\data.bin")
+    prior = next(record for record in target_scan.files if record.rel_path == r"old\data.bin")
+    pair = MappingPair(
+        moved.rel_path_key, prior.rel_path, prior.rel_path_key,
+        moved.file_identity, prior.file_identity,
+    )
+    built = plan(
+        source_scan, target_scan,
+        MappingSnapshot(source_scan.volume_id, target_scan.volume_id, pairs=(pair,)),
+        SyncOptions(),
+    )
+    review = ExecutionReview(
+        built, frozenset(operation.op_id for operation in built.operations),
+        validated_run_id("a" * 32), {},
+    )
+    assert {operation.kind for operation in built.operations} == {
+        OperationKind.COPY,
+        OperationKind.MOVE_UPDATE if changed else OperationKind.MOVE,
+    }
+    # The only stale temp is in the folder the file moves out of.
+    stale_temp = target / "old" / ("old.bin.synctmp-" + "b" * 32 + "-" + "c" * 32)
+    stale_temp.write_bytes(b"temp")
+    filesystem = LocalObservationFileSystem()
+    monkeypatch.setattr(filesystem, "free_space", lambda _authority: built.required_bytes - 4)
+
+    for plan_review in (True, False):
+        world = observe(review, filesystem, plan_review=plan_review)
+        assert world.target_parent_paths == frozenset({"", "new", "old"})
         assert world.reclaimable_temp_bytes == 4
         assert preflight(review, world, plan_review=plan_review).ok
         insufficient = preflight(

@@ -1096,6 +1096,50 @@ def test_plan_review_renders_prior_target_for_rename_operations() -> None:
     assert "KEEP.txt -> KEEP.txt" not in rendered
 
 
+@pytest.mark.parametrize(
+    ("free", "expected"),
+    (
+        ("100", "free=100; reclaimable-temp=not-needed"),
+        ("12", "free=12; reclaimable-temp=not-needed"),
+        ("11", "free=11; reclaimable-temp=5"),
+        (None, "free=unavailable; reclaimable-temp=5"),
+    ),
+)
+def test_plan_review_shows_reclaimable_temp_only_when_review_counted_it(
+    free: str | None, expected: str,
+) -> None:
+    review = SimpleNamespace(
+        operations=(),
+        source_path=r"C:\source",
+        target_path=r"D:\target",
+        source_volume="source-volume",
+        target_volume="target-volume",
+        deletion_policy="trash",
+        trash_on_update=True,
+        semantic_settings=SimpleNamespace(
+            filters=(),
+            preservation=SimpleNamespace(
+                preserve_ads=False,
+                preserve_created=False,
+                preserve_acl=False,
+            ),
+            propagate_source_casing=False,
+        ),
+        required_bytes="12",
+        free_bytes=free,
+        reclaimable_temp_bytes="5",
+        fingerprint="fingerprint",
+        selection_digest_hex="selection",
+        warnings=(),
+        refusals=(),
+    )
+    output = io.StringIO()
+
+    _render_plan(review, output)
+
+    assert f"Capacity: required=12; {expected}\n" in output.getvalue()
+
+
 def test_recent_history_lists_safe_subset_exception_counts(tmp_path: Path) -> None:
     history = tmp_path / "history.db"
     record = SessionRecord(

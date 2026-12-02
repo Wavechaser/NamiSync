@@ -161,25 +161,34 @@ def test_one_admitted_operation_retains_both_endpoints_and_prior_target(
     assert [op.kind for op in review.plan.operations] == [OperationKind.MOVE]
     monkeypatch.setattr(review_module, "MAX_PLAN_REVIEW_ROWS", 1)
     admission = PlanReviewProducerAdmission()
-    world = observe(
-        review, _ObservationFileSystem(source, target),
-        plan_review=True, review_admission=admission,
-    )
+    filesystem = _ObservationFileSystem(source, target)
+    world = observe(review, filesystem, review_admission=admission)
     assert world.paths == {
         Subject("source", "NEW.BIN"): "new.bin",
         Subject("target", "NEW.BIN"): "new.bin",
         Subject("target", "OLD.BIN"): "old.bin",
     }
     assert world.stats.keys() == world.paths.keys()
-    assert adopt_plan_observed_world(world, review, admission, plan_review=True) is world
+    assert adopt_plan_observed_world(world, review, admission) is world
+    reviewed = observe(
+        review, filesystem, plan_review=True, review_admission=admission,
+    )
+    assert reviewed.paths == {}
+    assert reviewed.target_parent_paths == world.target_parent_paths == frozenset({""})
 
 
+@pytest.mark.parametrize("kind", (OperationKind.NOOP, OperationKind.COPY))
 @pytest.mark.parametrize("root_id", ("source", "target"))
-def test_plan_review_adoption_rejects_omitted_noop_subject(root_id: str) -> None:
-    source = _scan(SOURCE_ROOT, files=(_file("same.bin"),))
-    target = _scan(TARGET_ROOT, files=(_file("same.bin"),))
+def test_plan_review_adoption_rejects_any_file_subject(
+    root_id: str, kind: OperationKind,
+) -> None:
+    name = "same.bin" if kind is OperationKind.NOOP else "copy.bin"
+    source = _scan(SOURCE_ROOT, files=(_file(name),))
+    target = _scan(
+        TARGET_ROOT, files=(_file(name),) if kind is OperationKind.NOOP else (),
+    )
     review = _xset(_planned(source, target))
-    assert {operation.kind for operation in review.remaining()} == {OperationKind.NOOP}
+    assert {operation.kind for operation in review.remaining()} == {kind}
     filesystem = _ObservationFileSystem(source, target)
     world = observe(review, filesystem, plan_review=True)
     verdict = preflight(review, world, plan_review=True)
@@ -190,9 +199,9 @@ def test_plan_review_adoption_rejects_omitted_noop_subject(root_id: str) -> None
 
     full = observe(review, filesystem)
     assert adopt_plan_observed_world(full, review, admission) is full
-    subject = Subject(root_id, "SAME.BIN")
+    subject = Subject(root_id, name.upper())
     supplied = replace(
-        world, stats={subject: full.stats[subject]}, paths={subject: "same.bin"},
+        world, stats={subject: full.stats[subject]}, paths={subject: name},
     )
     with pytest.raises(ValueError, match="subject outside the plan"):
         adopt_plan_observed_world(supplied, review, admission, plan_review=True)

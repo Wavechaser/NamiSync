@@ -33,15 +33,20 @@ standalone producer admission and ordinary pre-run failure classification.
 `namisync.modules.preflight.observe()` consumes an injected read-only
 filesystem. It records only remaining selected-operation subjects, required
 target parents, both roots, capacity, exact reclaimable temp bytes, trash
-safety, and one UTC timestamp. The native local backend performs no cleanup and
-requests metadata rather than file contents. This is not a universal guarantee
+safety, and one UTC timestamp; in plan review, described next, it records no
+subject and counts reclaimable temp bytes only when free space alone is short
+or unavailable. The native local backend performs no cleanup and requests
+metadata rather than file contents. This is not a universal guarantee
 against provider-triggered hydration; see [SCANNER.md](SCANNER.md).
 
 The full execution scope is the default. Planning explicitly sets
 `plan_review=True` through observation, scope derivation, judgment and both
-result-adoption gates. That mode omits NOOP direct file subjects and their stat
-judgments while retaining their target parents and every non-stat check.
-Empty execution status and review-capacity authority do not select this mode.
+result-adoption gates. That mode observes no source, target, prior-target or
+parent subject and makes no per-subject judgment; it judges those facts from
+the scans the plan was built from. It still observes both roots and their volume
+binding, free space, and trash when the selection needs it, and retains every
+check that needs no observation. Empty execution status and review-capacity
+authority do not select this mode.
 
 `preflight()` consumes only the frozen outer `ObservedWorld` contract in
 `namisync.core.preflight`. It reports all applicable typed run- and
@@ -96,9 +101,8 @@ before refusal traversal, validates truth, code, selection, subject, and text
 relations in place, and retains the exact callback verdict and refusal order.
 An equal replacement world is not the admitted world and fails ordinarily.
 Both adoption gates derive allowed subjects with the same explicit mode as the
-observer and judge. A review callback cannot publish an omitted NOOP file
-subject or a refusal naming it; a subject independently required as a target
-parent remains admissible.
+observer and judge. A review callback cannot publish any subject or a refusal
+naming one; its target parents must still belong to the derived scope.
 
 Only the final observed-world mapping slots and verdict refusal-tuple slots/
 informational rows are charged to the retained plan artifact. Construction
@@ -113,12 +117,14 @@ complete projections, later task/serialization, native, or browser copies.
 ## Observation Boundary
 
 Observation touches only remaining selected-operation paths and their required
-parents/roots. Review mode omits NOOP source and target file paths, but keeps
-their target parents in both the observed subjects and `target_parent_paths`.
-A NOOP target independently needed as another operation's parent still receives
-parent safety checks. Observation records source and target stats (or absence),
-root/physical volume evidence, free space, exact reclaimable owned-temp bytes,
-trash path resolution/writability, and one injected UTC timestamp.
+parents/roots. Review mode touches no subject path: it records every remaining
+operation's target parents in `target_parent_paths` without observing them, and
+enumerates owned temps there only when the selection's required bytes exceed
+free space or free space is unavailable. Otherwise the review world records 0
+reclaimable bytes, meaning none were counted. Observation records source and
+target stats (or absence), root/physical volume evidence, free space, exact
+reclaimable owned-temp bytes, trash path resolution/writability, and one
+injected UTC timestamp.
 
 Stats are keyed by `Subject(root, rel_path_key)`, never by relative-path string
 alone, but observation still passes planned relative-path spelling to the
@@ -173,8 +179,9 @@ Descendant admission and observation are separate moments. A descendant replaced
 after admission can change the observed result; omitting candidate resolution
 can lose its later escape refusal, including reporting absence after a missing
 intermediate ended admission. This accepted concurrent-observation distinction
-applies to planning and execution preflight. It is not atomic namespace evidence
-or permission to omit the executor's independent effect-time guards.
+applies to execution preflight; plan review observes no subject. It is not
+atomic namespace evidence or permission to omit the executor's independent
+effect-time guards.
 A leaf appearing after preliminary admission can now be observed on the held
 path, whereas fallback's earlier absence ends that observation. A leaf removed
 before the final stat is absent. These are observation-time facts, not a frozen
@@ -235,9 +242,10 @@ the run. It verifies:
 - no selected operation is blocked, overlaps a blocked correspondence region,
   or depends on blocked, failed, canceled, or deferred work;
 - current source/target/type/identity/size/mtime evidence matches each planned
-  before-state within capability granularity; review mode skips these direct
-  stat judgments for NOOPs, including observation, containment and representation
-  refusals, while retaining root, parent, blocked/quarantine and dependency checks;
+  before-state within capability granularity; review mode skips these and the
+  parent judgments below for every operation, including observation and
+  containment refusals, while retaining root, capacity, trash, scan-completeness,
+  blocked/quarantine and dependency checks;
 - managed attribute bits match; link count matches for MOVE and MOVE_UPDATE
   eligibility, while creation time and other attribute bits are not drift facts;
 - expected absence is still absence and expected destination occupancy/type is
@@ -247,7 +255,10 @@ the run. It verifies:
 - trash resolves beneath the target, on the same physical volume, without a
   reparse escape, and is writable;
 - every final destination remains root-constrained and representable on the
-  target filesystem.
+  target filesystem. Review checks representation without I/O: each non-NOOP
+  target path, joined to the target root, must fit the target profile's
+  `max_path`, or `path_unrepresentable` names the operation and carries the
+  path as its detail.
 
 Unrelated tree changes do not matter. Observation and judgment receive no
 mutable `ExecutionSet`; a refusal never changes its immutable `ExecutionReview`,
@@ -262,15 +273,20 @@ selection-digest match before it calls observation/preflight.
 
 ## Repetition And Freshness
 
-Plan review displays fresh checks for selected change operations and all required
-target parents, including NOOP parents, with NOOP file facts remaining as of the
-scans. A NOOP that changes between scan and review may therefore leave review
-ready. Execution always observes and judges every remaining selected operation,
-including NOOPs, before temp cleanup or executor admission; detected drift
-refuses the whole fresh run without changing target data. It does not reuse the review snapshot
-merely because it is recent. This resolves the contradictory reuse wording noted
-during review: time closeness is not evidence of unchanged state. Resume and
-queue wakeup likewise observe fresh.
+Plan review judges source, target, prior-target and parent facts from the scans,
+as the plan recorded them. It observes fresh only run-level facts: roots and
+volume binding, free space, and trash location and writability, plus orphan
+temps when free space alone is short. It makes no per-subject or per-directory
+partial rescan. A file or folder that changes between scan and review may
+therefore leave review ready. Review observation is not a safety gate: a
+shorter review presents the plan sooner after its scans instead of re-checking
+facts seconds old. Execution always
+observes and judges every remaining selected operation, including NOOPs and
+required parents, before temp cleanup or executor admission; detected drift
+refuses the whole fresh run without changing target data. It does not reuse the
+review snapshot merely because it is recent. This resolves the contradictory
+reuse wording noted during review: time closeness is not evidence of unchanged
+state. Resume and queue wakeup likewise observe fresh.
 
 Residual TOCTOU remains after observation. Executor therefore performs a final
 per-operation guard immediately before each mutation; preflight does not replace
@@ -283,7 +299,9 @@ owned orphan temps as recoverable only when the post-verdict sweep will attempt
 to remove them once, from the same retained parent scope, before allocating new
 temps. If cleanup fails or actual free space falls below the verdict, execution
 fails safely without publishing partial content. Current-run temps and user
-files resembling temp names never count as sweep-reclaimable.
+files resembling temp names never count as sweep-reclaimable. Plan review
+enumerates them only when free space alone is short, which keeps the
+nearly-full credit without enumerating otherwise.
 
 The shared formula uses the target's reviewed
 `CapabilityProfile.supports_hardlinks`; a no-hardlink update selection includes
@@ -321,10 +339,12 @@ refused until that profile exists.
 Native held-root admission is bounded to one `observe()` invocation as described
 above; its fallback retains per-access root/full-volume observation. Each new
 observation, including resume and queue wakeup, admits again. A process-lifetime
-volume cache would make remount evidence stale and remains unacceptable. Further
-subject-stat or path-check consolidation is a separate outcome: it must preserve
-the existing observations or receive an explicit decision for changed concurrent
-refusal behavior, recorded in the active delivery register ([M2_PLAN](M2_PLAN.md)).
+volume cache would make remount evidence stale and remains unacceptable. M2-A9e
+recorded such a decision for plan review, which keeps no per-subject observation;
+execution observation is unchanged. Further execution subject-stat or path-check
+consolidation is a separate outcome: it must preserve the existing observations
+or receive an explicit decision for changed concurrent refusal behavior,
+recorded in the active delivery register ([M2_PLAN](M2_PLAN.md)).
 
 ## PoC Hardening
 
