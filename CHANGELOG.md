@@ -39,7 +39,9 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
 - Planner corrections (M2-A9c). Each blocked row of a source case collision
   now shows its own file's spelling and details, so two such rows no longer
   share an operation id and refuse the plan. Scan records accept only the
-  canonical `\` spelling.
+  canonical `\` spelling. A source folder whose parent folders were not
+  listed now requires them too, so no plan creates inside a folder it also
+  cleans up.
 
 #### Planner scaling (2026-12-02)
 

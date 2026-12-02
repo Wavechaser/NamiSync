@@ -696,9 +696,15 @@ def _plan(
         assigned_target_groups.setdefault(item.target_rel_path_key, []).append(item)
     assigned_target_keys = set(assigned_target_groups)
 
+    # A source directory requires its ancestors as a file requires its parent
+    # chain. The set stays ancestor-closed, so each walk stops at the first
+    # ancestor already required.
     required_directory_paths: set[str] = set()
     for record in source_dirs:
-        required_directory_paths.add(record.rel_path)
+        required_path: str | None = record.rel_path
+        while required_path is not None and required_path not in required_directory_paths:
+            required_directory_paths.add(required_path)
+            required_path = relative_path_parent(required_path)
     for item in assignment.items:
         parent = relative_path_parent(item.target_rel_path)
         while parent is not None:

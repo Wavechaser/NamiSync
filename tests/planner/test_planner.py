@@ -192,6 +192,21 @@ def test_file_depends_on_nearest_explicit_parent_directory() -> None:
     assert operations[r"a\b"].dependencies == (operations["a"].op_id,)
 
 
+def test_source_directory_requires_every_ancestor_like_a_file_parent() -> None:
+    # The source lists a\b\c but not its ancestors. Each ancestor is required,
+    # so target a is kept rather than cleaned up under the new a\b, and a\b is
+    # an explicit mkdir that a\b\c depends on. Like a file parent with no
+    # source record, that mkdir is blocked.
+    source = _scan("source", SOURCE_VOLUME, directories=(_dir(r"a\b\c"),))
+    target = _scan("target", TARGET_VOLUME, directories=(_dir("a"),))
+    result = _plan(source, target)
+    operations = {operation.target_rel_path: operation for operation in result.operations}
+    assert set(operations) == {r"a\b", r"a\b\c"}
+    assert operations[r"a\b"].kind is OperationKind.MKDIR
+    assert operations[r"a\b"].blocked_reason is BlockedReason.DESTINATION_COLLISION
+    assert operations[r"a\b\c"].dependencies == (operations[r"a\b"].op_id,)
+
+
 def test_same_plan_removals_enable_dependency_ordered_directory_cleanup() -> None:
     source = _scan("source", SOURCE_VOLUME)
     target = _scan(
