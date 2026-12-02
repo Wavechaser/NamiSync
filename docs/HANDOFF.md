@@ -5,7 +5,7 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-A9 capacity checkpoint and follow-ups — 2026-12-03, against `f84bf961`
+## M2-A9 capacity checkpoint and follow-ups — 2026-12-03, against `a6f8866d`
 
 A9, A9a-A9d and the full-rail fixes are complete and closed in
 [M2_PLAN](M2_PLAN.md). The A9 branch was merged with `milestone2` (which had
@@ -45,15 +45,17 @@ hash cited in M2_PLAN, PERFORMANCE and EV-0052 stays valid.
   Setup's Recent pairs and batch on `data_table.js`; its own handoff is at
   `9df09810:docs/HANDOFF.md`.
 
-**Awaiting the user:** the stale-summary selection recurrence pause (A9 row);
-classify Unowned "A7 review residuals", "A11 review residuals" and "A6 GUI
-review residuals".
+**Awaiting the user:** classify the two pre-existing selection windows in the
+A9 row's "Awaiting classification" entry, and Unowned "A7 review residuals",
+"A11 review residuals" and "A6 GUI review residuals".
 
 **A9 follow-ups (2026-12-03):** the lifecycle execution-once guard
-(`aface8f8`) and the stale Execute after a failed refresh (`f84bf961`) are
-fixed and reviewed; the A9 row records the dispositions. The stale-Execute
-review found a second instance of its mechanism (row and scope selection on
-a stale summary), which is a recurrence pause awaiting the user.
+(`aface8f8`), the stale Execute after a failed refresh (`f84bf961`) and, after
+its recurrence pause, one owner for execution acceptance that also locks row
+and scope selection (`a6f8866d`) are fixed and reviewed; the A9 row records
+the dispositions. `a6f8866d`: `tests/interfaces/web` probe files 171 passed,
+`tests/interfaces` 2673 passed, the two narrowed headed cases 4 passed;
+reproducer and per-writer mutations failed as expected.
 
 **In flight:** none. The A9 worktree branch and `milestone2` point at the
 same commit.

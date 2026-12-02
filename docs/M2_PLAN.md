@@ -601,14 +601,21 @@ Checkpoints:
     `1c7dcf11` (host status) and `cc56bc09` (the owner).
   - **Review dispositions (user decisions, 2026-12-03).**
     - Fixed on `milestone2`: (1) in `aface8f8`, (2) in `f84bf961`. Recurrence
-      pause (awaiting the user): (2)'s review found a second instance of its
-      mechanism, page gates reading the stale review summary where
-      `task.executionStarted` owns the fact. Row and scope selection
-      (`plan_review.js` ~588, ~822, ~1086; `app.js` `changePlanSelection`)
-      stay editable on a stale summary; the backend refuses with no effect,
-      but the page then shows "Selection response was refused. Reloading
-      review…", which stays after a failed reload. Rows are also editable
-      between acceptance and the first successful refresh.
+      pause: (2)'s review found a second instance of its mechanism, page
+      gates reading the stale review summary where `task.executionStarted`
+      owns the fact. Row and scope selection stayed editable on a stale
+      summary, and a click during the run showed a false "Selection response
+      was refused. Reloading review…". User decision: one owner of the fact.
+      Both writers of `executionStarted` also mark the shown summary
+      committed, so every selection gate follows with no per-gate edit; the
+      failed-read Reload view keys on the summary's execution session. Fixed
+      in `a6f8866d`.
+    - Awaiting classification (from `a6f8866d`'s review, pre-existing,
+      inferred from source): a rail-adopted read landing between the drain's
+      execution publish and `mark_selection_committed` (`drain.py`
+      ~2252-2260) shows "reviewing" with the execution's session and re-opens
+      selection until the next read; a start answered "frozen" followed by a
+      failed reread leaves selection editable until rail adoption marks it.
     - The two follow-ups, as decided: (1) after a task's inventory
       Refresh, the lifecycle's same-kind guard in `begin_task_followup`
       (`task_lifecycle.py` ~443) admits a second `task-execution` claim when
