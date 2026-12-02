@@ -464,6 +464,16 @@ function setOriginalExecutionSession(task, sessionId) {
   task.linkedVerificationStarted = false;
 }
 
+// An accepted execution commits its Plan's selection. The shown review says so
+// too, even when its refresh failed and it still holds the pre-execution summary.
+function markExecutionAccepted(task) {
+  task.executionStarted = true;
+  const summary = task.review?.summary;
+  if (summary != null && summary.selection_state !== "committed") {
+    task.review.summary = { ...summary, selection_state: "committed" };
+  }
+}
+
 function observeOriginalExecution(task, planRequestId, execution) {
   if (tasks.get(task.taskId) !== task || task.planRequestId !== planRequestId
       || execution?.session_id == null
@@ -1106,7 +1116,7 @@ function adoptTask(summary) {
       && task.review !== null
     ) {
       if (summary.session_kind === "sync-execution") {
-        task.executionStarted = true;
+        markExecutionAccepted(task);
         setOriginalExecutionSession(task, summary.session_id);
         task.executionWindowDirty = true;
         task.executionWindowDirtyRevision += 1;
@@ -3120,8 +3130,10 @@ async function loadPlanReview(task, force = false) {
       if (["sync-plan", "sync-execution"].includes(task.sessionKind)) task.error = PLAN_UNAVAILABLE;
       // A read review stays shown and offers its own Reload view, as that direction says.
       if (task.review !== null) task.review.reload ??= { source: "view", message: viewUnavailableMessage("Reload view") };
-    } else if (owned && task.executionStarted && task.review?.summary.selection_state === "reviewing") {
-      // A running execution's review still shows its pre-execution summary; Reload view reads it again.
+    } else if (owned && task.executionStarted && task.review != null
+        && task.review.summary.execution.session_id !== task.executionSessionId) {
+      // A running execution's review was never read for it and still shows its
+      // pre-execution summary; Reload view reads it again.
       task.review.reload ??= { source: "view", message: viewUnavailableMessage("Reload view") };
     }
   } finally {
@@ -3831,7 +3843,7 @@ async function submitReviewedExecution(task, attempt) {
       task.progressPresentation = null;
       task.executionSnapshot = null;
       task.executionPresentation = null;
-      task.executionStarted = true;
+      markExecutionAccepted(task);
       task.executionWindowDirty = true;
       task.executionWindowDirtyRevision += 1;
       task.executionControlRevision += 1;

@@ -36,6 +36,9 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   when the follow-up review read fails. The page offers Reload view instead of
   claiming the execution did not start, and the task card keeps the
   execution's own status rather than "Error" (M2-A9).
+- In the same case, the row and select-all checkboxes are now disabled too.
+  Before, clicking one during the run showed a false "Selection response was
+  refused" (M2-A9).
 
 #### Path keys and planner records (2026-12-02)
 

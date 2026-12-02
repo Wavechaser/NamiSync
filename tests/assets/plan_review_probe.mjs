@@ -784,6 +784,19 @@ assert.equal(scopeCheckbox.indeterminate, true);
 scopeCheckbox.checked = true;
 scopeCheckbox.dispatch("change");
 assert.deepEqual(calls.at(-1), ["onScopeSelect", review, true]);
+{
+  // app.js commits the shown summary once an execution is accepted; the
+  // committed selection disables the row and scope checkboxes.
+  const reviewing = review.summary;
+  const selectionControls = () => [
+    findByClass(findByDataset(panel.element, "nodeId", row.node_id), "nami-checkbox").disabled, scopeCheckbox.disabled];
+  review.summary = { ...reviewing, selection_state: "committed" };
+  panel.render({ ...task, executionStarted: true });
+  assert.deepEqual(selectionControls(), [true, true], "a committed selection offers no selection control");
+  review.summary = reviewing;
+  panel.render(task);
+  assert.deepEqual(selectionControls(), [false, false]);
+}
 
 const sizeSort = findByDataset(panel.element, "sortColumn", "size");
 const nameSort = findByDataset(panel.element, "sortColumn", "filename");

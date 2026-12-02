@@ -1114,9 +1114,10 @@ Execute needs commitment, dependency-closed selection and fresh preflight. Unrun
 refused displays Execution did not start, retains committed review and fixed
 actionable guidance rather than raw paths/exceptions. Reviewed-negative refusal
 gets guidance without commitment. Only failed admission restores editable selection;
-preflight rejection after admission does not. Once admission is accepted, Plan never
-offers or requests Execute again, even while a failed refresh still shows the
-pre-execution summary. Pre-execution/queued capacity refusal
+preflight rejection after admission does not. Once admission is accepted, the page
+marks the shown selection committed and never offers or requests Execute or a
+selection change again, even while a failed refresh still shows the
+pre-execution review. Pre-execution/queued capacity refusal
 keeps task without execution/retry/automatic Close; planner population refusal may
 have no Plan, review-preflight refusal may keep a complete negative Plan.
 

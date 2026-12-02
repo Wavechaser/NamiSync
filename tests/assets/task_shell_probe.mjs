@@ -1518,50 +1518,55 @@ assert.match(taskStatusDigest(reviewRenders.at(-1)).detail, /Task updates stoppe
 executionDrain.acceptRecovered(TASK_G, executionSession);
 assert.equal(preRefreshReview.message, null, "recovery stores no lifecycle copy");
 
-// Execution admission does not replace the old reviewing object until reload
-// succeeds. Active execution rejects selection before any backend mutation
-// (_require_released_plan_task), even when that stale UI still offers it.
-// Plan again is deliberately not used: it creates a different task identity.
-const selectionWindowBase = planWindows.length;
+// Execution admission does not replace the old review object until reload
+// succeeds, but it commits that review's selection: the stale UI offers no
+// selection, and selection sends nothing. Plan again is deliberately not
+// used: it creates a different task identity.
+const viewWindowBase = planWindows.length;
 admissionReload.reject(new Error("post-admission reload failed"));
-await until(() => planWindows.length === selectionWindowBase + 1);
+await until(() => planWindows.length === viewWindowBase + 1);
 const retainedAdmissionReview = reviewRenders.at(-1).review;
 const unchangedSelection = retainedAdmissionReview.summary;
 const unchangedAdmissionWindow = retainedAdmissionReview.window;
 assert.equal(retainedAdmissionReview.pending, null);
-assert.equal(unchangedSelection.selection_state, "reviewing");
+assert.equal(unchangedSelection.selection_state, "committed");
 assert.equal(reviewRenders.at(-1).executionAttempt, null);
 globalThis.planReviewHarness.callbacks.onSelect(
   retainedAdmissionReview, retainedAdmissionReview.window.rows[0], false,
 );
-await until(() => readsFor(retainedAdmissionReview).foregroundReaders === 1);
-planWindows[selectionWindowBase].resolve(planWindow(unchangedSelection));
-await until(() => !reviewRenders.at(-1).executionWindowRefreshRunning);
-assert.equal(retainedAdmissionReview.window, unchangedAdmissionWindow, "selection supersedes background publication");
-assert.equal(reviewRenders.at(-1).executionWindowDirty, true);
-planSelections[1].reject(new Error("task is unavailable: execution custody is unreleased"));
-await until(() => planOpens.length === admissionOpenBase + 2);
-const selectionRecoveryReload = planOpens.at(-1);
+await turns();
+assert.equal(planSelections.length, 1, "an accepted execution's selection sends no request");
 assert.equal(readsFor(retainedAdmissionReview).foregroundReaders, 0);
-assert.equal(retainedAdmissionReview.summary, unchangedSelection, "rejected selection has no mutation effect");
+// A view change is the foreground gesture that remains.
+const rowCollapse = { collapseNodeId: retainedAdmissionReview.window.rows[0].node_id, collapsed: true };
+const viewUpdateBase = planViewUpdates.length;
+globalThis.planReviewHarness.callbacks.onViewChange(retainedAdmissionReview, rowCollapse);
+await until(() => readsFor(retainedAdmissionReview).foregroundReaders === 1);
+planWindows[viewWindowBase].resolve(planWindow(unchangedSelection));
+await until(() => !reviewRenders.at(-1).executionWindowRefreshRunning);
+assert.equal(retainedAdmissionReview.window, unchangedAdmissionWindow, "a view change supersedes background publication");
+assert.equal(reviewRenders.at(-1).executionWindowDirty, true);
+planViewUpdates[viewUpdateBase].reject(new Error("view response failed"));
+await until(() => planOpens.length === admissionOpenBase + 2);
+const viewRecoveryReload = planOpens.at(-1);
+assert.equal(readsFor(retainedAdmissionReview).foregroundReaders, 0);
+assert.equal(retainedAdmissionReview.summary, unchangedSelection, "a rejected view change has no effect");
 
 // A second explicit gesture can race the pending reload. Its rejected receipt
 // must release ownership; failed reload alone cannot start a competing refresh.
-globalThis.planReviewHarness.callbacks.onSelect(
-  retainedAdmissionReview, retainedAdmissionReview.window.rows[0], false,
-);
+globalThis.planReviewHarness.callbacks.onViewChange(retainedAdmissionReview, rowCollapse);
 await until(() => readsFor(retainedAdmissionReview).foregroundReaders === 1);
 executionDrain.acceptUpdate(stateUpdate("paused"),
   pageSnapshot(TASK_G, executionSession, { lifecycle_state: "paused" }));
-const selectionFeedbackDuringReload = retainedAdmissionReview.message;
+const viewFeedbackDuringReload = retainedAdmissionReview.message;
 flushExecutionPaint();
-selectionRecoveryReload.reject(new Error("selection recovery reload failed"));
+viewRecoveryReload.reject(new Error("view recovery reload failed"));
 await until(() => !reviewRenders.at(-1).reviewLoading);
-assert.equal(retainedAdmissionReview.message, selectionFeedbackDuringReload,
+assert.equal(retainedAdmissionReview.message, viewFeedbackDuringReload,
   "a foreground-invalidated reload rejection cannot overwrite incumbent action feedback");
 await turns();
-assert.equal(planWindows.length, selectionWindowBase + 1, "dirty replay waits for selection cleanup");
-planSelections[2].reject(new Error("task is unavailable: execution custody is unreleased"));
+assert.equal(planWindows.length, viewWindowBase + 1, "dirty replay waits for view-change cleanup");
+planViewUpdates[viewUpdateBase + 1].reject(new Error("view response failed"));
 await until(() => planOpens.length === admissionOpenBase + 3);
 const committedReload = planOpens.at(-1);
 assert.equal(readsFor(retainedAdmissionReview).foregroundReaders, 0);
@@ -1581,7 +1586,7 @@ await until(() => !reviewRenders.at(-1).reviewLoading);
 assert.equal(reviewRenders.at(-1).review, retainedAdmissionReview,
   "post-admission reconciliation retains the acquired review owner");
 assert.equal(retainedAdmissionReview.summary.selection_state, "committed",
-  "post-admission reconciliation cannot strand the reviewing summary");
+  "post-admission reconciliation keeps the summary committed");
 await until(() => planWindows.length === committedWindowBase + 2);
 planWindows.at(-1).resolve(planWindow(committedReview, unchangedAdmissionWindow.offset));
 await until(() => !reviewRenders.at(-1).executionWindowRefreshRunning);
@@ -3349,6 +3354,9 @@ uncertainExecution.reject(new StartPlanUncertainErrorType());
 await until(() => uncertainExecutionTask.executionAttempt?.state === "uncertain");
 assert.equal(uncertainExecutionTask.executionAttempt.recovery, originalRecovery);
 assert.equal(uncertainExecutionReview.pending, "outcome");
+assert.equal(uncertainExecutionTask.executionStarted, false, "an uncertain start is not an accepted execution");
+assert.equal(uncertainExecutionReview.summary.selection_state, "reviewing",
+  "an uncertain start fences selection by its attempt, not by committing it");
 const fencedSelectionBase = planSelections.length;
 globalThis.planReviewHarness.callbacks.onSelect(
   uncertainExecutionReview, uncertainExecutionReview.window.rows[0], false,
@@ -4359,8 +4367,17 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planOpens.at(-1).reject(new Error("post-execution refresh failed"));
   await until(() => !staleTask.reviewLoading);
   assert.equal(staleTask.review, staleReview);
-  assert.equal(staleReview.summary.selection_state, "reviewing", "the failed refresh leaves the pre-execution summary");
+  assert.equal(staleReview.summary.execution.session_id, null, "the failed refresh leaves the pre-execution summary");
   assert.equal(staleTask.executionStarted, true);
+  const selectionBase = planSelections.length;
+  globalThis.planReviewHarness.callbacks.onSelect(staleReview, staleReview.window.rows[0], false);
+  globalThis.planReviewHarness.callbacks.onScopeSelect(staleReview, false);
+  globalThis.planReviewHarness.callbacks.onHighlightedSelect(staleReview, false);
+  await turns();
+  assert.equal(planSelections.length, selectionBase, "a running execution's selection sends no request");
+  assert.doesNotMatch(staleReview.message ?? "", /refused/);
+  assert.equal(staleReview.summary.selection_state, "committed",
+    "the accepted start commits the shown selection, whatever the failed refresh left");
   globalThis.planReviewHarness.callbacks.onExecute(staleReview, executeInvoker);
   await turns();
   assert.equal(executeCalls(), 1, "an accepted execution is never requested again");
@@ -4408,6 +4425,89 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   assert.equal(staleTask.review.reload, null);
   assert.equal(staleTask.error, null);
   assert.deepEqual(card(), ["Execution completed", "Execution completed."]);
+}
+
+{
+  // A rail refresh can be the first to see the accepted execution. It commits
+  // the shown selection too, so a failed review read leaves none editable.
+  const id = "4e".repeat(16);
+  const railId = `task-${id}`;
+  const executionId = "3d".repeat(16);
+  const openBase = planOpens.length;
+  const windowBase = planWindows.length;
+  const railTask = globalThis.taskHarness.adoptTask({ task_id: railId, session_id: id, session_state: "completed",
+    session_released: true, task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" });
+  globalThis.taskHarness.selectTask(railId);
+  await until(() => planOpens.length === openBase + 1);
+  const ready = planSummary({ task_id: railId, request_id: id, preflight_ready: true,
+    preflight_refusal_count: 0, warning_count: 0 });
+  planOpens.at(-1).resolve(ready);
+  await until(() => planWindows.length === windowBase + 1);
+  planWindows.at(-1).resolve(planWindow(ready));
+  await until(() => railTask.review?.summary === ready && !railTask.reviewLoading);
+  const railReview = railTask.review;
+  globalThis.taskHarness.adoptTask({ task_id: railId, session_id: executionId, session_state: "active",
+    session_released: false, task_kind: "sync-plan", request_id: "2c".repeat(16), plan_request_id: id,
+    session_kind: "sync-execution" });
+  await until(() => planOpens.length === openBase + 2);
+  planOpens.at(-1).reject(new Error("rail refresh read failed"));
+  await until(() => !railTask.reviewLoading);
+  assert.equal(railTask.executionStarted, true);
+  assert.equal(railTask.review, railReview);
+  assert.equal(railReview.reload?.message, "View response unavailable. Select Reload view to retry.",
+    "the running execution's pre-execution review offers Reload view");
+  const selectionBase = planSelections.length;
+  globalThis.planReviewHarness.callbacks.onSelect(railReview, railReview.window.rows[0], false);
+  globalThis.planReviewHarness.callbacks.onScopeSelect(railReview, false);
+  await turns();
+  assert.equal(planSelections.length, selectionBase, "a running execution's selection sends no request");
+  assert.doesNotMatch(railReview.message ?? "", /refused/);
+  assert.equal(railReview.summary.selection_state, "committed", "the rail's accepted execution commits the shown selection");
+}
+
+{
+  // A start that is not accepted commits nothing: the selection stays the
+  // backend's "reviewing" and editable.
+  for (const [index, outcome] of [["preflight-refused", { disposition: "preflight-refused",
+    refusal: { origin: "preflight", codes: ["insufficient_space"] } }], ["conflict", { disposition: "conflict" }]].entries()) {
+    const [name, response] = outcome;
+    const id = `${index + 1}b`.repeat(16);
+    const taskId = `task-${id}`;
+    const openBase = planOpens.length;
+    const windowBase = planWindows.length;
+    const task = globalThis.taskHarness.adoptTask({ task_id: taskId, session_id: id, session_state: "completed",
+      session_released: true, task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" });
+    globalThis.taskHarness.selectTask(taskId);
+    await until(() => planOpens.length === openBase + 1);
+    const ready = planSummary({ task_id: taskId, request_id: id, preflight_ready: true,
+      preflight_refusal_count: 0, warning_count: 0 });
+    planOpens.at(-1).resolve(ready);
+    await until(() => planWindows.length === windowBase + 1);
+    planWindows.at(-1).resolve(planWindow(ready));
+    await until(() => task.review?.summary === ready && !task.reviewLoading);
+    const executeBase = planExecutions.length;
+    globalThis.planReviewHarness.callbacks.onExecute(task.review, executeInvoker);
+    await until(() => planExecutions.length === executeBase + 1);
+    planExecutions.at(-1).resolve(response);
+    await until(() => task.executionAttempt === null);
+    if (name === "conflict") {
+      await until(() => planOpens.length === openBase + 2);
+      planOpens.at(-1).resolve(ready);
+      await until(() => planWindows.length === windowBase + 2);
+      planWindows.at(-1).resolve(planWindow(ready));
+      await until(() => !task.reviewLoading);
+    }
+    assert.equal(task.executionStarted, false, `${name}: no execution was accepted`);
+    assert.equal(task.review.summary.selection_state, "reviewing", `${name}: the selection is not committed`);
+    const selectionBase = planSelections.length;
+    globalThis.planReviewHarness.callbacks.onSelect(task.review, task.review.window.rows[0], false);
+    await until(() => planSelections.length === selectionBase + 1);
+    planSelections.at(-1).resolve({ ...ready, disposition: "applied", selection_revision: 1 });
+    await until(() => planWindows.length === windowBase + (name === "conflict" ? 3 : 2));
+    planWindows.at(-1).resolve(planWindow(ready));
+    await until(() => task.review.pending === null);
+    assert.equal(task.review.summary.selection_revision, 1, `${name}: the selection stays editable`);
+  }
 }
 
 {
