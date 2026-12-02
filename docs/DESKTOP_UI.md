@@ -829,7 +829,10 @@ full-width bottom Settings button; work area scrolls separately. Landmarks are
 labeled, not gratuitous tab stops. Empty navigation/work explain no task selected.
 After first authoritative enumeration create one blank task only if no mutation or
 creation overtook it, once per document. Last Close then leaves empty work with
-ordinary New Task button sharing the top Create's pending/recovery state.
+ordinary New Task button sharing the top Create's pending/recovery state. A
+refused create or Plan again that needed a new slot at the task bound arrives as
+the fixed `task_capacity` refusal and shows its text, "All 128 task slots are in
+use. Close a finished task, then try again."; other refusals keep their existing text.
 
 Rail is a transparent Mica seam, without border/shadow. Resting unselected cards
 transparent; hover/current share neutral overlay, press weakens it. Live current

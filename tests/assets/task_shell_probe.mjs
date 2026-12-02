@@ -600,7 +600,9 @@ appSource += "\nglobalThis.taskHarness.forceReview = loadPlanReview;\n"
   + "globalThis.taskHarness.followInSettings = (review) => { settingsVisible = true; try { queuePlanFollow(review); } finally { settingsVisible = false; } };\n"
   + "globalThis.taskHarness.adoptTask = adoptTask;\n"
   + "globalThis.taskHarness.closeRetainedTask = closeRetainedTask;\n"
-  + "globalThis.taskHarness.refreshTasks = refreshTasks;\n";
+  + "globalThis.taskHarness.refreshTasks = refreshTasks;\n"
+  + "globalThis.taskHarness.taskCount = () => tasks.size;\n"
+  + "globalThis.taskHarness.dropTask = (taskId) => { tasks.delete(taskId); renderTasks(); };\n";
 
 const appModules = await assetModules(assetRoot, {
   "app.js": appSource,
@@ -2415,7 +2417,53 @@ await until(() => planAgainStarts.length === 1);
 assert.deepEqual(calls.at(-1), ["plan-again", TASK_G, null, null]);
 planAgainStarts[0].reject(new Error("simulated Plan-again refusal"));
 await until(() => postTerminalReview.pending === null);
-
+{
+  // Only the host's fixed task_capacity refusal shows the full-rail text;
+  // task_unavailable keeps the generic texts at every task count.
+  const { BridgeCommandError } = await import(bridgeUrl);
+  const full = "All 128 task slots are in use. Close a finished task, then try again.";
+  const generic = "A task could not be created. Close an unused task or wait, then try again.";
+  const refuseCreate = async (code, message) => {
+    const base = creates.length;
+    createButton().click();
+    await until(() => creates.length === base + 1);
+    creates[base].reject(new BridgeCommandError(code, message));
+    await turns();
+    return status.textContent;
+  };
+  const refusePlanAgain = async (code, message) => {
+    const base = planAgainStarts.length;
+    globalThis.planReviewHarness.callbacks.onPlanAgain(postTerminalReview);
+    await until(() => planAgainStarts.length === base + 1);
+    planAgainStarts[base].reject(new BridgeCommandError(code, message));
+    await until(() => postTerminalReview.pending === null);
+    return postTerminalReview.message;
+  };
+  // Hold the failed task's setup re-read so its refusal text is still on the form.
+  const setupBase = setupReads.length;
+  globalThis.taskHarness.deferTaskGSetup = true;
+  const adopted = [];
+  for (const filled of [false, true]) {
+    if (filled) {
+      for (let index = 0; globalThis.taskHarness.taskCount() < 128; index += 1) {
+        const id = `task-${index.toString(16).padStart(32, "0")}`;
+        adopted.push(id);
+        globalThis.taskHarness.adoptTask({
+          task_id: id, session_id: null, session_state: null,
+          session_released: false, task_kind: null, request_id: null,
+        });
+      }
+    }
+    const unavailable = "That desktop task is no longer available.";
+    assert.equal(await refuseCreate("task_unavailable", unavailable), generic, `task_unavailable, filled=${filled}`);
+    assert.match(await refusePlanAgain("task_unavailable", unavailable), /could not be started/);
+    assert.equal(await refuseCreate("task_capacity", full), full, `task_capacity, filled=${filled}`);
+    assert.equal(await refusePlanAgain("task_capacity", full), full);
+  }
+  globalThis.taskHarness.deferTaskGSetup = false;
+  for (const read of setupReads.slice(setupBase)) read.resolve(read.result);
+  for (const id of adopted) globalThis.taskHarness.dropTask(id);
+}
 const searchUpdateBase = planViewUpdates.length;
 const searchWindowBase = planWindows.length;
 globalThis.planReviewHarness.callbacks.onViewChange(postTerminalReview, { searchQuery: "a" });
@@ -2444,9 +2492,10 @@ await until(() => postTerminalReview.pending === null);
 assert.equal(postTerminalReview.summary.search_query, "abc");
 
 const retainedBeforeCapacityRefusal = taskButtons();
+const createBase = creates.length;
 createButton().click();
-await until(() => creates.length === 4);
-creates[3].reject(new Error("simulated task capacity refusal"));
+await until(() => creates.length === createBase + 1);
+creates[createBase].reject(new Error("simulated task capacity refusal"));
 await turns();
 assert.equal(
   status.textContent,

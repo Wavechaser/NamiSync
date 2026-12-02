@@ -67,6 +67,7 @@ from namisync.interfaces.task_port import (
     TaskSessionReleaseView,
     TaskStartView,
     TaskTerminalDelivery,
+    TaskCapacityError,
     TaskUnavailableError,
 )
 from namisync.workflows import (
@@ -3806,7 +3807,7 @@ def test_application_refuses_distinct_task_past_capacity_before_lower_effects(
         counts.submissions,
         counts.adoptions,
     )
-    with pytest.raises(TaskUnavailableError, match="capacity"):
+    with pytest.raises(TaskCapacityError, match="capacity"):
         service.start_task_plan(
             str(source),
             str(target),
@@ -5407,9 +5408,35 @@ def test_create_task_shell_refuses_past_capacity_before_delivery() -> None:
             delivered.append,
         )
 
-    with pytest.raises(TaskUnavailableError, match="capacity"):
+    with pytest.raises(TaskCapacityError, match="capacity"):
         service.create_task_shell(f"{53_200 + TASK_EFFECT_CAPACITY:032x}", delivered.append)
     assert len(delivered) == TASK_EFFECT_CAPACITY
+
+
+def test_pending_start_cleanup_is_task_unavailable_not_capacity(tmp_path: Path) -> None:
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    service, _counts = _task_capacity_service()
+    command_id = f"{52_100:032x}"
+    signature = (str(source), str(target), None)
+    lifecycle = service._lifecycle
+    claim = lifecycle.begin_task_start(command_id, signature)
+    token = lifecycle.begin_admission(
+        "task-plan", command_id, signature, task_id=claim.task_id
+    )
+    lifecycle.attach_session(token, f"{52_101:032x}")
+    lifecycle.abort_task_start(claim.task_id)
+
+    with pytest.raises(TaskUnavailableError, match="cleanup") as refused:
+        service.start_task_plan(
+            str(source),
+            str(target),
+            deletion_policy=None,
+            command_id=command_id,
+            delivery_factory=lambda _task: (lambda _update: None),
+        )
+    assert not isinstance(refused.value, TaskCapacityError)
 
 
 def test_task_controls_require_exact_live_task_association() -> None:

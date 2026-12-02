@@ -1321,6 +1321,7 @@ cases.set("stale-picker-option-edit", async () => {
 for (const [kind, code] of [
   ["inventory", "maintenance_pending"], ["sync-plan", "maintenance_pending"],
   ["plan-again", "maintenance_pending"], ["inventory", "database_maintenance"],
+  ["plan-again", "task_capacity"],
 ]) {
   cases.set(`maintenance-refusal-${kind}-${code}`, async () => {
   const harness = await loadScenario();
@@ -1517,6 +1518,18 @@ cases.set("batch-maintenance-refusal", async () => {
   assert.equal(harness.model.batch[0].state, "refused");
   assert.equal(harness.model.batch[0].message,
     "maintenance-guidance-sentinel");
+});
+
+cases.set("batch-capacity-refusal", async () => {
+  const harness = await loadScenario();
+  harness.callbacks.onEdit("source", "C:\\batch-source");
+  harness.callbacks.onEdit("target", "D:\\batch-target");
+  harness.callbacks.onAddPair();
+  harness.createTask = () => Promise.reject(Object.assign(new Error("capacity-guidance-sentinel"),
+    { code: "task_capacity" }));
+  await harness.startPairBatch();
+  assert.equal(harness.model.batch[0].state, "refused");
+  assert.equal(harness.model.batch[0].message, "capacity-guidance-sentinel");
 });
 
 const scenario = process.argv[3];

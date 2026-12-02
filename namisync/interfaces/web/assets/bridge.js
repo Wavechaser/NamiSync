@@ -266,6 +266,7 @@ const ERROR_MESSAGES = Object.freeze({
   planning_refused:
     "NamiSync could not start a plan for those folders. Review both folders and try again.",
   task_unavailable: "That desktop task is no longer available.",
+  task_capacity: "All 128 task slots are in use. Close a finished task, then try again.",
   maintenance_pending: "Renderer maintenance is still pending. Retry or restart NamiSync.",
   database_maintenance:
     "Database maintenance is in progress. Wait for it to end, then start this again.",

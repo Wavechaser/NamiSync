@@ -83,6 +83,7 @@ SETUP_APP_SCENARIOS = (
     "maintenance-refusal-sync-plan-maintenance_pending",
     "maintenance-refusal-plan-again-maintenance_pending",
     "maintenance-refusal-inventory-database_maintenance",
+    "maintenance-refusal-plan-again-task_capacity",
     "admitted-start-inventory-failed",
     "admitted-start-inventory-stale",
     "admitted-start-sync-plan-failed",
@@ -93,6 +94,7 @@ SETUP_APP_SCENARIOS = (
     "batch-start-failed",
     "batch-start-stale",
     "batch-maintenance-refusal",
+    "batch-capacity-refusal",
 )
 
 

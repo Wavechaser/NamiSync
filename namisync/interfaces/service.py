@@ -114,6 +114,7 @@ from namisync.interfaces.task_lifecycle import (
     LifecycleMaintenanceTimeoutError,
     LifecycleReceiptConflictError,
     LifecycleTaskCapacityError,
+    LifecycleTaskStartPendingError,
     PlanToken,
     StartReceipt,
     TaskLifecycle,
@@ -133,6 +134,7 @@ from namisync.interfaces.task_port import (
     TaskSetupSnapshotView,
     TaskStartOutcome,
     TaskTerminalDelivery,
+    TaskCapacityError,
     TaskUnavailableError,
     TaskMaintenancePendingError,
 )
@@ -955,6 +957,8 @@ class NamiSyncService:
             except LifecycleReceiptConflictError:
                 raise TaskIntentConflictError("task command intent conflicts") from None
             except LifecycleTaskCapacityError as error:
+                raise TaskCapacityError(str(error)) from None
+            except LifecycleTaskStartPendingError as error:
                 raise TaskUnavailableError(str(error)) from None
             if claim.replay is not None:
                 replay = claim.replay
@@ -1080,6 +1084,8 @@ class NamiSyncService:
                     "task command intent conflicts"
                 ) from None
             except LifecycleTaskCapacityError as error:
+                raise TaskCapacityError(str(error)) from None
+            except LifecycleTaskStartPendingError as error:
                 raise TaskUnavailableError(str(error)) from None
             if claim.replay is not None:
                 replay = claim.replay
@@ -1144,7 +1150,7 @@ class NamiSyncService:
                     "task command intent conflicts"
                 ) from None
             except LifecycleTaskCapacityError as error:
-                raise TaskUnavailableError(str(error)) from None
+                raise TaskCapacityError(str(error)) from None
             try:
                 delivery_factory(claim.task_id)
                 self._lifecycle.complete_task_shell(claim)

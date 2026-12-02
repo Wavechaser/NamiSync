@@ -25,9 +25,10 @@ from namisync.workflows.views import (
 
 from namisync.interfaces.task_port import (
     TaskDrainView, TaskEventUpdateView, TaskRecordUpdateView,
-    TaskUnavailableError, TaskMaintenancePendingError, TaskDatabaseMaintenanceError,
-    validate_task_drain_view, validate_task_update_view,
+    TaskCapacityError, TaskUnavailableError, TaskMaintenancePendingError,
+    TaskDatabaseMaintenanceError, validate_task_drain_view, validate_task_update_view,
 )
+from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
 
 from .pywebview_runtime import (
     WebView2RefusalReason,
@@ -106,6 +107,10 @@ _ERROR_MESSAGES = {
         "and try again."
     ),
     "task_unavailable": "That desktop task is no longer available.",
+    "task_capacity": (
+        f"All {TASK_EFFECT_CAPACITY} task slots are in use. "
+        "Close a finished task, then try again."
+    ),
     "maintenance_pending": "Renderer maintenance is still pending. Retry or restart NamiSync.",
     "database_maintenance": (
         "Database maintenance is in progress. Wait for it to end, then start this again."
@@ -1039,6 +1044,9 @@ class BridgeDispatcher:
         except PlanningRefusedError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "planning_refused")
+        except TaskCapacityError as error:
+            retire_exception_graph(error)
+            return self._failure(request_id, name, "task_capacity")
         except TaskUnavailableError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "task_unavailable")

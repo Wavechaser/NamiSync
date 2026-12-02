@@ -36,6 +36,7 @@ from namisync.interfaces.task_lifecycle import (
     LifecycleAssociationError,
     LifecycleReceiptConflictError,
     LifecycleTaskCapacityError,
+    LifecycleTaskStartPendingError,
     TASK_EFFECT_CAPACITY,
     TaskLifecycle,
 )
@@ -1605,6 +1606,27 @@ def test_lifecycle_task_capacity_precedes_new_effect_but_not_replay() -> None:
             ("other-source", "other-target", None),
         )
     assert TASK_EFFECT_CAPACITY == 128
+
+
+def test_pending_start_cleanup_is_not_a_capacity_refusal() -> None:
+    lifecycle = TaskLifecycle()
+    command_id = f"{52_000:032x}"
+    signature = ("source", "target", None)
+    claim = lifecycle.begin_task_start(command_id, signature)
+    token = lifecycle.begin_admission(
+        "task-plan", command_id, signature, task_id=claim.task_id,
+    )
+    lifecycle.attach_session(token, f"{52_001:032x}")
+    lifecycle.abort_task_start(claim.task_id)
+
+    with pytest.raises(LifecycleTaskStartPendingError, match="cleanup") as pending:
+        lifecycle.begin_task_start(command_id, signature)
+    assert not isinstance(pending.value, LifecycleTaskCapacityError)
+
+    full = TaskLifecycle(task_capacity=1)
+    full.begin_task_start(f"{52_002:032x}", signature)
+    with pytest.raises(LifecycleTaskCapacityError, match="capacity"):
+        full.begin_task_start(f"{52_003:032x}", signature)
 
 
 def test_lifecycle_capacity_singleflights_owner_and_joiner_at_limit() -> None:

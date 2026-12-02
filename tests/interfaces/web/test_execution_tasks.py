@@ -28,6 +28,7 @@ from namisync.interfaces.task_port import (
     TaskSessionReleaseView,
     TaskStartView,
     TaskTerminalDelivery,
+    TaskCapacityError,
     TaskUnavailableError,
 )
 from namisync.workflows import (
@@ -1860,9 +1861,9 @@ def test_sync_start_entries_stay_within_two_per_task_at_the_task_cap(tmp_path: P
             destructive_acknowledged=False, command_id=next(ids), wire_intent=("execute-plan-again",))
         _wait_terminal(service._dispatcher, again_execution.session_id)
 
-        with pytest.raises(TaskUnavailableError, match="capacity"):
+        with pytest.raises(TaskCapacityError, match="capacity"):
             registry.create_task_shell(next(ids))
-        with pytest.raises(TaskUnavailableError, match="capacity"):
+        with pytest.raises(TaskCapacityError, match="capacity"):
             registry.start_plan_again(
                 planned.task_id, source_mount=None, target_mount=None,
                 command_id=next(ids), wire_intent=("plan-again-at-cap",))

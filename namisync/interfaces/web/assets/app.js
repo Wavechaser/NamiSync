@@ -73,7 +73,7 @@ const themeOptions = document.querySelector("#theme-options");
 const UNKNOWN_OUTCOME_GUIDANCE = "Original outcome cannot be confirmed. Close and reopen NamiSync to review current state.";
 
 // Fixed bridge refusals before session admission carry their own guidance.
-const START_ADMISSION_REFUSALS = new Set(["maintenance_pending", "database_maintenance", "inventory_capacity"]);
+const START_ADMISSION_REFUSALS = new Set(["maintenance_pending", "database_maintenance", "inventory_capacity", "task_capacity"]);
 
 function taskStartFailureMessage(error, fallback) {
   return START_ADMISSION_REFUSALS.has(error?.code)
@@ -1432,9 +1432,8 @@ async function createBlankTask() {
       return;
     }
     createAttempt = null;
-    renderHostStatus(
-      "A task could not be created. Close an unused task or wait, then try again.",
-    );
+    renderHostStatus(error?.code === "task_capacity" ? error.message
+      : "A task could not be created. Close an unused task or wait, then try again.");
   } finally {
     if (createAttempt === attempt && !fixedOutcome(attempt.recovery)) createAttempt = null;
     renderTasks();

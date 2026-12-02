@@ -67,6 +67,10 @@ class TaskUnavailableError(LookupError):
     """A task is absent, closed, or does not own the supplied session."""
 
 
+class TaskCapacityError(TaskUnavailableError):
+    """No task slot was free for a create or a start that needs a new task."""
+
+
 class TaskMaintenancePendingError(TimeoutError):
     """No session was admitted because idle maintenance has not settled."""
 
@@ -624,6 +628,7 @@ def _require_task_id(value: object) -> None:
 
 
 __all__ = [
+    "TaskCapacityError",
     "TaskCloseView",
     "TaskCloseRequestView",
     "TaskDeliveryFactory",

@@ -347,7 +347,7 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
   await until(() => hasFocusRing(focusCard), "task card keyboard focus ring");
   const keyboardFocusVisible = hasFocusRing(focusCard);
   clickNew();
-  await until(() => document.querySelector("#host-status")?.textContent?.includes("could not be created"), "capacity refusal");
+  await until(() => document.querySelector("#host-status")?.textContent === "All 128 task slots are in use. Close a finished task, then try again.", "capacity refusal");
   const refusedCount = rows().length;
   const taskList = document.querySelector(".nami-task-rail__items");
   const settingsButton = document.querySelector(".nami-task-rail__settings");

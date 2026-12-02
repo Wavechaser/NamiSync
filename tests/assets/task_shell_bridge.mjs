@@ -1,5 +1,8 @@
 // Shared exact bridge double for task-shell and isolated bulk-control witnesses.
 export const taskShellBridgeSource = `
+  export class BridgeCommandError extends Error {
+    constructor(code, message) { super(message); this.code = code; }
+  }
   export class BridgeTransportError extends Error {}
   export class OutcomeUnavailableError extends BridgeTransportError {
     constructor(retry, checkable = true) { super(); this.retry = retry; this.checkable = checkable; }

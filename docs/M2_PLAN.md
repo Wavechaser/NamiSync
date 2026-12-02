@@ -1090,6 +1090,14 @@ Deferred work that fits no row yet, under
     paths (`cli.py` ~326-331).
   - A fully blocked plan still prompts `execute`, then exits 4 with "Nothing
     is selected".
+- **Task list during a close/create race** (found at the A9 notices review,
+  2026-12-02; pre-existing at the 48 bound; awaiting classification). The
+  registry's `close_task` frees the lifecycle slot (`drain.py` ~3337) before
+  removing the task from its own list (~3366). A create in that window can
+  leave the registry briefly holding one task over the bound, and a
+  `list_tasks` then builds a `TaskListView` past its limit and fails
+  transiently ("task list is invalid"). The lifecycle count stays the
+  authority, so `task_capacity` remains true.
 - **Release refusal wording** (found at the A9 bounds review, 2026-12-02;
   pre-existing at `a8a90649`; awaiting classification). A locally refused
   terminal release reads "Task recovery paused. Select Retry updates on this

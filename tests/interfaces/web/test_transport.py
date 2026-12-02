@@ -25,6 +25,7 @@ from namisync.interfaces.task_lifecycle import (
     TASK_EFFECT_CAPACITY,
 )
 from namisync.interfaces.task_port import (
+    TaskCapacityError,
     TaskDatabaseMaintenanceError,
     TaskIntentConflictError,
     TaskListView,
@@ -135,6 +136,9 @@ ERRORS = {
         "and try again."
     ),
     "task_unavailable": "That desktop task is no longer available.",
+    "task_capacity": (
+        "All 128 task slots are in use. Close a finished task, then try again."
+    ),
     "maintenance_pending": "Renderer maintenance is still pending. Retry or restart NamiSync.",
     "database_maintenance": (
         "Database maintenance is in progress. Wait for it to end, then start this again."
@@ -1675,6 +1679,7 @@ def test_br_g_32_picker_failure_uses_its_fixed_public_error() -> None:
         (CommandConflictError("private receipt"), "command_conflict"),
         (PlanningRefusedError("C:\\private\\root"), "planning_refused"),
         (TaskUnavailableError("private task"), "task_unavailable"),
+        (TaskCapacityError("task capacity is exhausted"), "task_capacity"),
         (TaskMaintenancePendingError("private maintenance"), "maintenance_pending"),
         (TaskDatabaseMaintenanceError("C:\\private\\history.db"), "database_maintenance"),
         (DrainBusyError("private drain"), "drain_busy"),
@@ -2062,6 +2067,19 @@ def test_task_list_bounds_match_the_task_effect_capacity() -> None:
         encoding="utf-8"
     )
     assert f"value.tasks.length <= {TASK_EFFECT_CAPACITY} &&" in browser
+
+
+def test_full_rail_refusal_text_is_fixed_and_follows_the_task_bound() -> None:
+    expected = (
+        f"All {TASK_EFFECT_CAPACITY} task slots are in use. "
+        "Close a finished task, then try again."
+    )
+    assert bridge_module._ERROR_MESSAGES["task_capacity"] == expected
+    assert ERRORS["task_capacity"] == expected
+    browser = (Path(bridge_module.__file__).parent / "assets" / "bridge.js").read_text(
+        encoding="utf-8"
+    )
+    assert f'task_capacity: "{expected}",' in browser
 
 
 def test_bridge_admission_ceiling_fails_fast_and_releases_capacity() -> None:

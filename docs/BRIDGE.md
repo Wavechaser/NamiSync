@@ -544,6 +544,7 @@ service shutdown retryable.
 | `command_conflict` | This action no longer matches its first attempt. Start the action again. |
 | `planning_refused` | NamiSync could not start a plan for those folders. Review both folders and try again. |
 | `task_unavailable` | That desktop task is no longer available. |
+| `task_capacity` | All 128 task slots are in use. Close a finished task, then try again. |
 | `maintenance_pending` | Renderer maintenance is still pending. Retry or restart NamiSync. |
 | `database_maintenance` | Database maintenance is in progress. Wait for it to end, then start this again. |
 | `drain_busy` | That desktop task already has an event request in progress. |
@@ -552,7 +553,9 @@ service shutdown retryable.
 | `bridge_unavailable` | NamiSync is closing or this desktop page is no longer trusted. |
 | `internal_error` | NamiSync could not complete the desktop action. |
 
-Explicit admission and payload refusals are definitive. `internal_error` after
+Explicit admission and payload refusals are definitive. `task_capacity` refuses a
+create or Plan again that needs a new task slot while all `TASK_EFFECT_CAPACITY`
+slots are in use. `internal_error` after
 admitted work may instead mean uncertain result delivery; the task-command
 wrappers retain their existing uncertainty recovery. Retry policy belongs to
 immutable command rows and the wrapper, never handler data. No private detail

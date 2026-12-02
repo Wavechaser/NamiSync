@@ -44,6 +44,10 @@ class LifecycleTaskCapacityError(RuntimeError):
     """The bounded application task-effect set is full."""
 
 
+class LifecycleTaskStartPendingError(RuntimeError):
+    """A same-command task start still awaits its cleanup; the set is not full."""
+
+
 class LifecycleMaintenanceTimeoutError(TimeoutError):
     """Admission waited too long for idle maintenance to settle."""
 
@@ -334,7 +338,7 @@ class TaskLifecycle:
             if any(
                 task.command_id == command_id for task in self._tasks.values()
             ):
-                raise LifecycleTaskCapacityError(
+                raise LifecycleTaskStartPendingError(
                     "task start cleanup remains pending"
                 )
             if len(self._tasks) >= self._task_capacity:
@@ -1626,6 +1630,7 @@ __all__ = [
     "LifecycleAssociationError",
     "LifecycleReceiptConflictError",
     "LifecycleTaskCapacityError",
+    "LifecycleTaskStartPendingError",
     "ObservationClaim",
     "PlanMutationClaim",
     "PlanRetirementClaim",
