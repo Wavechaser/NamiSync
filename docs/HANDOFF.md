@@ -5,7 +5,7 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-A9 capacity checkpoint — 2026-12-02, against `cc56bc09`
+## M2-A9 capacity checkpoint and follow-ups — 2026-12-03, against `f84bf961`
 
 A9, A9a-A9d and the full-rail fixes are complete and closed in
 [M2_PLAN](M2_PLAN.md). The A9 branch was merged with `milestone2` (which had
@@ -45,11 +45,18 @@ hash cited in M2_PLAN, PERFORMANCE and EV-0052 stays valid.
   Setup's Recent pairs and batch on `data_table.js`; its own handoff is at
   `9df09810:docs/HANDOFF.md`.
 
-**Awaiting the user:** classify Unowned "A7 review residuals", "A11 review
-residuals" and "A6 GUI review residuals".
+**Awaiting the user:** the stale-summary selection recurrence pause (A9 row);
+classify Unowned "A7 review residuals", "A11 review residuals" and "A6 GUI
+review residuals".
 
-**In flight:** the user's A9 follow-ups (lifecycle execution-once guard,
-stale Execute after a failed refresh), recorded in the A9 row.
+**A9 follow-ups (2026-12-03):** the lifecycle execution-once guard
+(`aface8f8`) and the stale Execute after a failed refresh (`f84bf961`) are
+fixed and reviewed; the A9 row records the dispositions. The stale-Execute
+review found a second instance of its mechanism (row and scope selection on
+a stale summary), which is a recurrence pause awaiting the user.
+
+**In flight:** none. The A9 worktree branch and `milestone2` point at the
+same commit.
 
 **Not verified:**
 - Older NTFS, exFAT, ReFS and SMB folding: inferred to fail closed.

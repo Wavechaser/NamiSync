@@ -600,7 +600,16 @@ Checkpoints:
     The failed slot-taking start was added by in-turn adjudication. Fixed in
     `1c7dcf11` (host status) and `cc56bc09` (the owner).
   - **Review dispositions (user decisions, 2026-12-03).**
-    - Fix now, as follow-ups on `milestone2`: (1) after a task's inventory
+    - Fixed on `milestone2`: (1) in `aface8f8`, (2) in `f84bf961`. Recurrence
+      pause (awaiting the user): (2)'s review found a second instance of its
+      mechanism, page gates reading the stale review summary where
+      `task.executionStarted` owns the fact. Row and scope selection
+      (`plan_review.js` ~588, ~822, ~1086; `app.js` `changePlanSelection`)
+      stay editable on a stale summary; the backend refuses with no effect,
+      but the page then shows "Selection response was refused. Reloading
+      review…", which stays after a failed reload. Rows are also editable
+      between acceptance and the first successful refresh.
+    - The two follow-ups, as decided: (1) after a task's inventory
       Refresh, the lifecycle's same-kind guard in `begin_task_followup`
       (`task_lifecycle.py` ~443) admits a second `task-execution` claim when
       called directly; only the adapter's own preconditions refuse it. (2) After
