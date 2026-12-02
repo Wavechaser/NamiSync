@@ -1343,7 +1343,10 @@ do not isolate host CPU, which was not measured.
 ### Planner scaling — 2026-12-02
 
 M2-A9's investigation at `3336a991` and the remeasurement after A9a/A9b at
-`03e6c7c3` ran the same drivers on CPython 3.15.2 on the reference machine.
+`03e6c7c3` ran the same drivers. `03e6c7c3` was rebased onto `milestone2`
+before integration and survives only in EV-0051's records; its Python
+sources match `e0e28571`, which differs only in desktop web assets. Both
+runs used CPython 3.15.2 on the reference machine.
 They are diagnostic: they set no bound and make no p95 claim.
 
 - **In-memory matrices** build typed scans directly, with no filesystem

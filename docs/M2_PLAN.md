@@ -598,7 +598,7 @@ Checkpoints:
     [Unowned](#unowned). The planner took 12.3 s and the whole review 83 s at
     100k/30k files ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)).
 - **M2-A9a Plan derivation scaling** (complete, closed 2026-12-02;
-  `7d08bf30`, `aed8438a`, `48b13c1c`). Directory cleanup indexes blockers,
+  `f654c6a2`, `470800a0`, `4b25873f`). Directory cleanup indexes blockers,
   direct children and removals once by ancestor key through the new core
   helper `relative_key_ancestors`. The rename search indexes stored pairs by
   source identity once per plan. Bounds are in [PLANNER](PLANNER.md).
@@ -613,11 +613,11 @@ Checkpoints:
       stay within 5× on empty-directory and rename fixtures.
     - A one-off differential over many seeds matched.
     - A fresh reviewer per commit ran mutants and controls.
-- **M2-A9b Quarantine scaling** (complete, closed 2026-12-02; `03e6c7c3`,
-  `6dbb7c9a`). `quarantined_operation_ids` walks each operation path's
+- **M2-A9b Quarantine scaling** (complete, closed 2026-12-02; `e0e28571`,
+  `c46c5f9b`). `quarantined_operation_ids` walks each operation path's
   ancestors against the blocked sets and tests a destructive path against
   the blocked targets' ancestor closure. With nothing blocked it walks no
-  ancestors (`6dbb7c9a`, fixing a preflight slowdown that the checkpoint
+  ancestors (`c46c5f9b`, fixing a preflight slowdown that the checkpoint
   review found).
   - **Gate:** met. The result agrees with a naive oracle in both overlap
     directions. Counted call events at n and 4n blocked grow 4.04× (the base
