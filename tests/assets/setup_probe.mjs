@@ -8,6 +8,20 @@ globalThis.Element = FakeElement;
 globalThis.queueMicrotask = (callback) => callback();
 // Like HTMLElement.click(): a disabled control dispatches nothing.
 FakeElement.prototype.click = function click() { if (!this.disabled) this.dispatch("click"); };
+// Like a browser: detaching a node, which every move starts with, blurs focus inside it.
+function blurInside(node) {
+  const active = node.ownerDocument?.activeElement;
+  if (active && node.contains(active)) node.ownerDocument.activeElement = null;
+}
+const { remove: removeNode, replaceChildren: replaceNodeChildren } = FakeElement.prototype;
+FakeElement.prototype.remove = function remove() {
+  if (this.parentElement !== null) blurInside(this);
+  removeNode.call(this);
+};
+FakeElement.prototype.replaceChildren = function replaceChildren(...values) {
+  for (const child of this.children) blurInside(child);
+  replaceNodeChildren.apply(this, values);
+};
 const modules = await assetModules(process.argv[2], {
   "icons.js": 'export function createIcon(document, name, size) { const icon = document.createElement("svg"); icon.dataset.icon = name; icon.dataset.size = size; return icon; }',
   "render.js": 'export function renderText(element, text) { element.textContent = text; } export function renderFilesystemText(element, text) { element.textContent = text; }',
@@ -284,7 +298,7 @@ function recentPairKeys(harness) {
   assert.equal(rowsOf()[1], pairRow);
   assert.equal(byClass(pairRow, "nami-setup__pair-select"), select);
   assert.ok(!moved.includes(pairRow), "the shifted row is never moved");
-  assert.equal(globalThis.document.activeElement, select);
+  assert.equal(globalThis.document.activeElement, select, "focus on the shifted row survives the insert");
   assert.equal(byClass(rowsOf()[0], "nami-setup__pair-select").disabled, true, "a pair with unknown availability does not select");
   assertSlots(2);
   body.insertBefore = insertBefore;
