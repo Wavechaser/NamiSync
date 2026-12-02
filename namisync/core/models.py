@@ -280,6 +280,8 @@ class FileRecord:
         if type(self.rel_path_key) is not str:
             raise TypeError("file path key must be text")
         canonical = validate_relative_path(self.rel_path)
+        if self.rel_path != canonical:
+            raise ValueError("file path is not canonical")
         if self.rel_path_key != fold_validated_path(canonical):
             raise ValueError("file path key is not canonical")
         FileStat(EntryKind.FILE, self.size, self.mtime_ns, self.file_identity, self.nlink, self.metadata)
@@ -309,6 +311,8 @@ class DirRecord:
         if type(self.rel_path_key) is not str:
             raise TypeError("directory path key must be text")
         canonical = validate_relative_path(self.rel_path, allow_root=True)
+        if self.rel_path != canonical:
+            raise ValueError("directory path is not canonical")
         if self.rel_path_key != fold_validated_path(canonical):
             raise ValueError("directory path key is not canonical")
         FileStat(EntryKind.DIRECTORY, 0, self.mtime_ns, self.file_identity, self.nlink, self.metadata)
@@ -354,6 +358,8 @@ class UnsupportedRecord:
         if self.observed_size is not None:
             require_signed_64(self.observed_size, "observed file size")
         canonical = validate_relative_path(self.rel_path)
+        if self.rel_path != canonical:
+            raise ValueError("unsupported path is not canonical")
         if self.rel_path_key != fold_validated_path(canonical):
             raise ValueError("unsupported path key is not canonical")
 

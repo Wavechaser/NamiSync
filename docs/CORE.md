@@ -734,7 +734,10 @@ ancestor's key: a directory's key is among a path's ancestor keys exactly when
 Filesystem enumeration may observe names outside this lexical contract. Those
 names never enter `FileRecord`, `DirRecord`, `UnsupportedRecord`, or operation
 paths: the scanner retains an escaped typed warning at the nearest valid parent
-and marks the scan incomplete. `ScanWarning` retains its code and valid parent
+and marks the scan incomplete. The three records hold exactly the spelling
+`validate_relative_path` returns and refuse any other, such as one with `/`;
+the root directory record `""` stays valid. `PlanOperation` and `MappingPair`
+keep their own path admission. `ScanWarning` retains its code and valid parent
 path even if optional detail contains malformed Unicode: construction omits
 that whole detail to the existing empty-string representation. Valid detail is
 kept complete through 1,024 UTF-8 bytes; a larger complete value is omitted

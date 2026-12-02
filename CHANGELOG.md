@@ -36,6 +36,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   two rows land on one key, the present or most recent row is kept and the
   other stays only in the pre-migration backup. A development ledger already
   at v5 must be reset.
+- Planner corrections (M2-A9c). Each blocked row of a source case collision
+  now shows its own file's spelling and details, so two such rows no longer
+  share an operation id and refuse the plan. Scan records accept only the
+  canonical `\` spelling.
 
 #### Planner scaling (2026-12-02)
 

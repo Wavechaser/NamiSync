@@ -957,6 +957,53 @@ def test_source_records_reject_coercible_path_keys(record_factory, message: str)
         record_factory(Text("FORGED"), model_contracts.MetadataSnapshot(0, None))
 
 
+@pytest.mark.parametrize(
+    ("record_factory", "message"),
+    (
+        pytest.param(
+            lambda path, metadata: model_contracts.FileRecord(
+                path, normalize_relative_path(path), 1, 1, None, 1, metadata
+            ),
+            "file path is not canonical",
+            id="file",
+        ),
+        pytest.param(
+            lambda path, metadata: model_contracts.DirRecord(
+                path, normalize_relative_path(path), 1, metadata, None
+            ),
+            "directory path is not canonical",
+            id="directory",
+        ),
+        pytest.param(
+            lambda path, _metadata: model_contracts.UnsupportedRecord(
+                path,
+                normalize_relative_path(path),
+                model_contracts.UnsupportedReason.UNKNOWN_TYPE,
+            ),
+            "unsupported path is not canonical",
+            id="unsupported",
+        ),
+    ),
+)
+@pytest.mark.parametrize("spelling", ("a/b.txt", "a\\b/c.txt", "a/b/c.txt"))
+def test_source_records_refuse_a_non_canonical_spelling(
+    record_factory, message: str, spelling: str
+) -> None:
+    metadata = model_contracts.MetadataSnapshot(0, None)
+    canonical = spelling.replace("/", "\\")
+
+    with pytest.raises(ValueError, match=message):
+        record_factory(spelling, metadata)
+    assert record_factory(canonical, metadata).rel_path == canonical
+
+
+def test_root_directory_record_keeps_its_empty_spelling() -> None:
+    root = model_contracts.DirRecord(
+        "", "", 1, model_contracts.MetadataSnapshot(0, None), None
+    )
+    assert (root.rel_path, root.rel_path_key) == ("", "")
+
+
 def test_source_projections_revalidate_forged_exact_dataclasses() -> None:
     root = model_contracts.Root(r"C:\root", "source")
     volume = model_contracts.VolumeId("serial", "NTFS")
