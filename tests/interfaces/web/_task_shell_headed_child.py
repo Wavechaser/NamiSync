@@ -324,12 +324,12 @@ async function ready() {
 _INITIAL_SCRIPT = _COMMON_JS + r"""
 (async () => {
   await ready();
-  await until(() => rows().length === 46, "46 seeded tasks");
+  await until(() => rows().length === 126, "126 seeded tasks");
   await control("checkpoint", "ready");
   clickNew();
-  await until(() => rows().length === 47, "first new task");
+  await until(() => rows().length === 127, "first new task");
   clickNew();
-  await until(() => rows().length === 48, "second new task");
+  await until(() => rows().length === 128, "second new task");
   const newest = rows().slice(0, 3).map((row) => row.querySelector(".nami-task-card")?.dataset.taskLabel);
   const setup = await until(() => {
     const value = document.querySelector(".nami-work-panel__body .nami-setup");
@@ -337,8 +337,8 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
   }, "live Setup form");
   const setupVisible = setup.querySelector("#setup-source-path") instanceof HTMLInputElement &&
     setup.querySelector("#setup-target-path") instanceof HTMLInputElement;
-  const idleGeometry = railGeometry("Task 47");
-  const focusCard = rowByTitle("Task 47")?.querySelector(".nami-task-card");
+  const idleGeometry = railGeometry("Task 127");
+  const focusCard = rowByTitle("Task 127")?.querySelector(".nami-task-card");
   focusCard.focus({focusVisible: false});
   await sleep(100);
   const pointerFocusHidden = !hasFocusRing(focusCard);
@@ -386,9 +386,9 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
   const settingsSurface = document.querySelector(".nami-work-panel").getAttribute("aria-label") === "Settings" &&
     document.querySelectorAll("#settings-view > .nami-card").length === 3 &&
     document.querySelector("#settings-view").textContent.includes('0.1.0 "Gertrud"') &&
-    rows().length === 48 && settingsButton.getAttribute("aria-current") === "page";
-  clickSelect("Task 48");
-  await until(() => workTitle() === "Task 48", "return from Settings");
+    rows().length === 128 && settingsButton.getAttribute("aria-current") === "page";
+  clickSelect("Task 128");
+  await until(() => workTitle() === "Task 128", "return from Settings");
   const settingsDraftRetained = document.querySelector("#setup-source-path") === retainedSource &&
     retainedSource.value === "C:\\retained-settings-draft" &&
     document.querySelector('[data-option="verify_after_execute"]').checked === false;
@@ -398,33 +398,33 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
   document.querySelector("#setup-defaults-save").click();
   await until(() => document.querySelector("#setup-defaults-status").textContent.startsWith("Defaults saved."),
     "saved Setup defaults");
-  clickSelect("Task 48");
-  await until(() => workTitle() === "Task 48", "saved defaults preserve old task");
+  clickSelect("Task 128");
+  await until(() => workTitle() === "Task 128", "saved defaults preserve old task");
   await control("checkpoint", "capacity");
-  clickSelect("Task 47");
-  await until(() => selectedTitle() === "Task 47" && workTitle() === "Task 47", "older task selection");
-  await until(() => selectedAppearanceSettled("Task 47"), "older task selected appearance");
-  const olderAppearance = selectionAppearance("Task 47");
-  clickSelect("Task 48");
-  await until(() => selectedTitle() === "Task 48" && workTitle() === "Task 48", "newer task return");
-  await until(() => selectedAppearanceSettled("Task 48") && selectionCleared("Task 47"), "transferred task selection appearance");
-  const newerAppearance = selectionAppearance("Task 48");
-  const olderSelectionCleared = selectionCleared("Task 47");
-  clickClose("Task 48");
-  await until(() => rows().length === 47 && rowByTitle("Task 48") === undefined, "successful close");
+  clickSelect("Task 127");
+  await until(() => selectedTitle() === "Task 127" && workTitle() === "Task 127", "older task selection");
+  await until(() => selectedAppearanceSettled("Task 127"), "older task selected appearance");
+  const olderAppearance = selectionAppearance("Task 127");
+  clickSelect("Task 128");
+  await until(() => selectedTitle() === "Task 128" && workTitle() === "Task 128", "newer task return");
+  await until(() => selectedAppearanceSettled("Task 128") && selectionCleared("Task 127"), "transferred task selection appearance");
+  const newerAppearance = selectionAppearance("Task 128");
+  const olderSelectionCleared = selectionCleared("Task 127");
+  clickClose("Task 128");
+  await until(() => rows().length === 127 && rowByTitle("Task 128") === undefined, "successful close");
   await control("checkpoint", "basic_close");
 
   await control("arm_close_failure");
   const beforeCloseRefusal = await control("status");
-  clickClose("Task 47");
-  await until(() => rowByTitle("Task 47")?.querySelector(".nami-task-rail__close")?.getAttribute("aria-label") === "Retry close for Task 47", "failed close recovery");
+  clickClose("Task 127");
+  await until(() => rowByTitle("Task 127")?.querySelector(".nami-task-rail__close")?.getAttribute("aria-label") === "Retry close for Task 127", "failed close recovery");
   const afterCloseRefusal = await control("status");
-  const failureDetail = detailFor("Task 47");
-  const retainedAfterFailure = rows().length === 47 && failureDetail === "Close was refused. Retry close.";
+  const failureDetail = detailFor("Task 127");
+  const retainedAfterFailure = rows().length === 127 && failureDetail === "Close was refused. Retry close.";
   const refusedCloseBeforeEffect = afterCloseRefusal.close_failures === beforeCloseRefusal.close_failures + 1
     && afterCloseRefusal.close_original_calls === beforeCloseRefusal.close_original_calls;
-  clickClose("Task 47");
-  await until(() => rows().length === 46 && rowByTitle("Task 47") === undefined, "close retry");
+  clickClose("Task 127");
+  await until(() => rows().length === 126 && rowByTitle("Task 127") === undefined, "close retry");
   const afterCloseRetry = await control("status");
   const singleCloseAfterRetry = afterCloseRetry.close_failures === afterCloseRefusal.close_failures
     && afterCloseRetry.close_original_calls === beforeCloseRefusal.close_original_calls + 1;
@@ -433,19 +433,19 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
   await control("arm_create_delay");
   clickNew();
   await untilAsync(async () => (await control("status")).create_waiting === true, "delayed create");
-  clickSelect("Task 46");
+  clickSelect("Task 126");
   await control("release_create");
-  await until(() => rows().length === 47, "delayed create return");
-  const navigationStayed = selectedTitle() === "Task 46" && workTitle() === "Task 46";
+  await until(() => rows().length === 127, "delayed create return");
+  const navigationStayed = selectedTitle() === "Task 126" && workTitle() === "Task 126";
   await control("checkpoint", "navigation");
-  clickClose("Task 49");
-  await until(() => rows().length === 46, "delayed create cleanup");
+  clickClose("Task 129");
+  await until(() => rows().length === 126, "delayed create cleanup");
   await control("checkpoint", "navigation_cleanup");
 
   await control("record", { initial: { newest, setupVisible, refusedCount, retainedAfterFailure, refusedCloseBeforeEffect, singleCloseAfterRetry, failureDetail, navigationStayed, olderAppearance, newerAppearance, olderSelectionCleared, idleGeometry, pointerFocusHidden, keyboardFocusVisible, independentRail, settingsSurface, settingsDraftRetained } });
   await control("checkpoint", "navigation_recorded");
   clickNew();
-  await until(() => rows().length === 47 && statusFor("Task 50") === "New task", "busy Setup task");
+  await until(() => rows().length === 127 && statusFor("Task 130") === "New task", "busy Setup task");
   const inheritedVerify = await until(() => {
     const input = document.querySelector('[data-option="verify_after_execute"]');
     return input instanceof HTMLInputElement && !input.disabled ? input : null;
@@ -460,8 +460,8 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
   document.querySelector("#setup-defaults-save").click();
   await until(() => document.querySelector("#setup-defaults-status").textContent.startsWith("Defaults saved."),
     "restored isolated Setup defaults");
-  clickSelect("Task 50");
-  await until(() => workTitle() === "Task 50", "restored new task draft");
+  clickSelect("Task 130");
+  await until(() => workTitle() === "Task 130", "restored new task draft");
   const newTaskOverrideRetained = document.querySelector('[data-option="verify_after_execute"]').checked === false;
   await control("record", {setup_defaults: {defaultsDraftRetained, newTaskDefaults, newTaskOverrideRetained,
     defaultsFooterStable, defaultsFooterAligned,
@@ -474,8 +474,8 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
 
 _BUSY_SCRIPT = _COMMON_JS + r"""
 (async () => {
-  await submitPlan("Task 50");
-  await until(() => rows().length === 47 && statusFor("Task 50") === "Planning", "busy task");
+  await submitPlan("Task 130");
+  await until(() => rows().length === 127 && statusFor("Task 130") === "Planning", "busy task");
   await untilAsync(async () => (await control("track_busy")).ready === true, "published busy session");
   await untilAsync(async () => (await control("status")).busy_entered === true, "busy scanner");
   await until(() => {
@@ -488,28 +488,28 @@ _BUSY_SCRIPT = _COMMON_JS + r"""
   }, "observed blank planning shell");
   const blankPlanningShell = true;
   await control("arm_busy_drain_failure");
-  clickClose("Task 50");
-  await until(() => detailFor("Task 50") === "Canceling and closing…", "pending cancellation");
+  clickClose("Task 130");
+  await until(() => detailFor("Task 130") === "Canceling and closing…", "pending cancellation");
   const pending = await untilAsync(async () => {
     const status = await control("status");
     return status.busy_present === true && status.busy_state === "canceling" ? status : null;
   }, "admitted pending cancellation");
-  const retainedPending = rows().length === 47 && rowByTitle("Task 50") !== undefined;
+  const retainedPending = rows().length === 127 && rowByTitle("Task 130") !== undefined;
   const retry = await until(() => {
-    const button = rowByTitle("Task 50")?.querySelector(".nami-task-rail__retry");
+    const button = rowByTitle("Task 130")?.querySelector(".nami-task-rail__retry");
     return button && !button.hidden && !button.disabled ? button : null;
   }, "stopped busy-task updates");
   retry.click();
-  await until(() => rowByTitle("Task 50")?.querySelector(".nami-task-rail__retry")?.hidden === true,
+  await until(() => rowByTitle("Task 130")?.querySelector(".nami-task-rail__retry")?.hidden === true,
     "exact busy-task observation recovery");
   const recovered = await control("status");
   await control("settle_busy");
-  await until(() => rows().length === 46, "settled busy close");
+  await until(() => rows().length === 126, "settled busy close");
   const settled = await control("status");
   await control("record", { busy: { blankPlanningShell, pending, retainedPending, recovered, settled } });
   await control("arm_release_delay");
   clickNew();
-  await until(() => rows().length === 47 && statusFor("Task 51") === "New task", "terminal Setup task");
+  await until(() => rows().length === 127 && statusFor("Task 131") === "New task", "terminal Setup task");
   await control("start_terminal");
   await control("set_stage", "terminal_first");
 })()
@@ -518,11 +518,11 @@ _BUSY_SCRIPT = _COMMON_JS + r"""
 
 _TERMINAL_FIRST_SCRIPT = _COMMON_JS + r"""
 (async () => {
-  await submitInventory("Task 51");
-  await until(() => rows().length === 47 && statusFor("Task 51") === "Inventory scan completed", "terminal presentation");
+  await submitInventory("Task 131");
+  await until(() => rows().length === 127 && statusFor("Task 131") === "Inventory scan completed", "terminal presentation");
   await untilAsync(async () => (await control("status")).release_waiting === true, "blocked terminal release");
   const before = await control("status");
-  await control("record", { terminal_first: { count: rows().length, status: statusFor("Task 51"), before } });
+  await control("record", { terminal_first: { count: rows().length, status: statusFor("Task 131"), before } });
   await control("set_stage", "terminal_second");
 })()
 """
@@ -530,18 +530,18 @@ _TERMINAL_FIRST_SCRIPT = _COMMON_JS + r"""
 
 _TERMINAL_SECOND_SCRIPT = _COMMON_JS + r"""
 (async () => {
-  await until(() => rows().length === 47 && statusFor("Task 51") === "Inventory scan completed", "terminal presentation");
+  await until(() => rows().length === 127 && statusFor("Task 131") === "Inventory scan completed", "terminal presentation");
   await untilAsync(async () => (await control("status")).release_waiting === true, "held terminal release");
   const retained = await control("status");
   await control("release_cleanup");
   await untilAsync(async () => (await control("status")).session_released === true, "terminal release");
   const released = await control("status");
-  clickClose("Task 51");
-  await until(() => rows().length === 46, "terminal explicit close");
+  clickClose("Task 131");
+  await until(() => rows().length === 126, "terminal explicit close");
   const closed = await control("status");
   const report = {
     terminal_second: {
-      count_before_close: 47,
+      count_before_close: 127,
       status_before_close: "Inventory scan completed",
       retained,
       released,
@@ -582,9 +582,9 @@ window.addEventListener("error", (event) => {
     }, true);
   }
   clickNew();
-  await until(() => rows().length === 47 && statusFor("Task 52") === "New task", "review Setup task");
-  await submitPlan("Task 52", true, true);
-  await until(() => rows().length === 47 && statusFor("Task 52") === "Plan ready", "reviewed plan task");
+  await until(() => rows().length === 127 && statusFor("Task 132") === "New task", "review Setup task");
+  await submitPlan("Task 132", true, true);
+  await until(() => rows().length === 127 && statusFor("Task 132") === "Plan ready", "reviewed plan task");
   await control("track_review_task");
   await until(() => document.querySelector(".nami-plan-review"), "Plan review surface");
   await until(() => document.querySelector(".nami-plan-review__rows [data-node-id]"), "Plan review rows");
@@ -792,8 +792,8 @@ window.addEventListener("error", (event) => {
   await control("prepare_plan_again");
   const planAgainTraceEnabled = globalThis.__namiPlanAgainTrace !== undefined;
   if (planAgainTraceEnabled) {
-    await control("begin_plan_again_trace", "task-52-53");
-    globalThis.__namiPlanAgainTrace.begin("task-52-53");
+    await control("begin_plan_again_trace", "task-132-133");
+    globalThis.__namiPlanAgainTrace.begin("task-132-133");
   }
   const planAgainBefore = {
     row_count: rows().length,
@@ -806,17 +806,17 @@ window.addEventListener("error", (event) => {
   let firstPlanAgainError = null;
   try {
     review.querySelector('[data-action="plan-again"]').click();
-    await until(() => rows().length === 48, "fresh Plan-again task");
+    await until(() => rows().length === 128, "fresh Plan-again task");
   } catch (error) {
     firstPlanAgainError = error;
   }
   try {
     await control("record", { plan_again_preselection_diagnostic: {
-      phase: "task-52-53",
+      phase: "task-132-133",
       before: planAgainBefore,
       after: {
         row_count: rows().length,
-        fresh_row_present: rowByTitle("Task 53") !== undefined,
+        fresh_row_present: rowByTitle("Task 133") !== undefined,
         selected_title: selectedTitle(),
         work_title: workTitle(),
         review_present: review.isConnected,
@@ -832,7 +832,7 @@ window.addEventListener("error", (event) => {
     try {
       const trace = globalThis.__namiPlanAgainTrace.snapshot();
       await control("record_plan_again_trace", trace);
-      if (!globalThis.__namiPlanAgainTrace.end("task-52-53")) {
+      if (!globalThis.__namiPlanAgainTrace.end("task-132-133")) {
         throw new Error("first Plan-again trace phase did not end");
       }
     } catch (error) {
@@ -840,7 +840,7 @@ window.addEventListener("error", (event) => {
     }
   }
   if (firstPlanAgainError !== null) throw firstPlanAgainError;
-  await until(() => selectedTitle() === "Task 53", "fresh Plan-again selection");
+  await until(() => selectedTitle() === "Task 133", "fresh Plan-again selection");
   await until(() => document.querySelector(".nami-plan-review__rows")?.textContent.includes("source-added.txt"), "changed source plan row");
   await until(() => document.querySelector(".nami-plan-review__rows")?.textContent.includes("target-added.txt"), "changed target plan row");
   await control("checkpoint", "plan_again");
@@ -1153,7 +1153,7 @@ window.addEventListener("error", (event) => {
   await until(() => !document.querySelector("#execution-confirmation")?.open, "confirmation exit");
   await control("checkpoint", "plan_execute");
   await until(
-    () => statusFor("Task 53") === "Execution did not start",
+    () => statusFor("Task 133") === "Execution did not start",
     "post-admission preflight refusal",
   );
   await control("checkpoint", "plan_refused");
@@ -1173,7 +1173,7 @@ window.addEventListener("error", (event) => {
     "specific preflight refusal guidance");
   const refused = {
     committed: fresh.querySelector('[data-action="execute"]').hidden,
-    unrun: statusFor("Task 53") === "Execution did not start",
+    unrun: statusFor("Task 133") === "Execution did not start",
     message: fresh.querySelector(".nami-plan-review__status").textContent,
     executionHeader: fresh.querySelector(".nami-plan-review__status-title").textContent,
     executionAxes: fresh.querySelector(".nami-plan-review__execution").textContent,
@@ -1190,8 +1190,8 @@ window.addEventListener("error", (event) => {
   }
   clickClose(freedTaskTitle);
   await until(
-    () => rows().length === 47 && rowByTitle(freedTaskTitle) === undefined
-      && selectedTitle() === "Task 53" && workTitle() === "Task 53",
+    () => rows().length === 127 && rowByTitle(freedTaskTitle) === undefined
+      && selectedTitle() === "Task 133" && workTitle() === "Task 133",
     "unused capacity task close",
   );
   const capacitySlot = {
@@ -1199,20 +1199,20 @@ window.addEventListener("error", (event) => {
     closedStatus: freedTaskStatus,
     closedWasSelected: freedTaskWasSelected,
     closedIdentityRemoved: rowByTitle(freedTaskTitle) === undefined,
-    retainedSelectedTask: selectedTitle() === "Task 53" && workTitle() === "Task 53",
+    retainedSelectedTask: selectedTitle() === "Task 133" && workTitle() === "Task 133",
     countBeforePlanAgain: rows().length,
   };
 
   await control("prepare_live_execution");
   if (planAgainTraceEnabled) {
-    await control("begin_plan_again_trace", "task-53-54");
-    globalThis.__namiPlanAgainTrace.begin("task-53-54");
+    await control("begin_plan_again_trace", "task-133-134");
+    globalThis.__namiPlanAgainTrace.begin("task-133-134");
   }
   let secondPlanAgainError = null;
   try {
     fresh.querySelector('[data-action="plan-again"]').click();
     await until(
-      () => rows().length === 48 && rowByTitle("Task 54") !== undefined,
+      () => rows().length === 128 && rowByTitle("Task 134") !== undefined,
       "live Plan-again task",
     );
   } catch (error) {
@@ -1222,7 +1222,7 @@ window.addEventListener("error", (event) => {
     try {
       const trace = globalThis.__namiPlanAgainTrace.snapshot();
       await control("record_plan_again_trace", trace);
-      if (!globalThis.__namiPlanAgainTrace.end("task-53-54")) {
+      if (!globalThis.__namiPlanAgainTrace.end("task-133-134")) {
         throw new Error("second Plan-again trace phase did not end");
       }
     } catch (error) {
@@ -1230,7 +1230,7 @@ window.addEventListener("error", (event) => {
     }
   }
   if (secondPlanAgainError !== null) throw secondPlanAgainError;
-  await until(() => selectedTitle() === "Task 54", "live Plan-again selection");
+  await until(() => selectedTitle() === "Task 134", "live Plan-again selection");
   await until(() => document.querySelector(".nami-plan-review__rows [data-node-id]"), "live Plan rows");
   const live = document.querySelector(".nami-plan-review");
   const liveExecute = live.querySelector('[data-action="execute"]');
@@ -1316,9 +1316,9 @@ window.addEventListener("error", (event) => {
   controlsAppearance.cancelArmed = cancelControl.classList.contains("nami-button--primary")
     && !cancelControl.querySelector(".nami-icon--stop-filled").hidden;
   controlsAppearance.firstClickDidNotCancel = live.dataset.pending === ""
-    && !cancelControl.disabled && statusFor("Task 54") === "Execution in progress";
+    && !cancelControl.disabled && statusFor("Task 134") === "Execution in progress";
   cancelControl.click();
-  await until(() => statusFor("Task 54") === "Execution canceled", "canceled execution");
+  await until(() => statusFor("Task 134") === "Execution canceled", "canceled execution");
   await until(
     () => live.querySelector(".nami-plan-review__execution")?.textContent.includes("Filesystem: Canceled"),
     "canceled execution review",
@@ -1328,15 +1328,15 @@ window.addEventListener("error", (event) => {
   await until(() => !live.querySelector('[data-action="plan-again"]').disabled, "settled Plan-again eligibility");
   const countBeforeEmptyPlanAgain = rows().length;
   clickClose("Task 2");
-  await until(() => rows().length === 47 && rowByTitle("Task 2") === undefined, "empty Plan capacity slot");
+  await until(() => rows().length === 127 && rowByTitle("Task 2") === undefined, "empty Plan capacity slot");
   await control("prepare_empty_plan");
   live.querySelector('[data-action="plan-again"]').click();
   await control("checkpoint", "plan_empty_wait");
-  await until(() => rows().length === 48 && rowByTitle("Task 55") !== undefined, "empty Plan-again task");
-  clickSelect("Task 55");
-  await until(() => selectedTitle() === "Task 55", "empty Plan selection");
+  await until(() => rows().length === 128 && rowByTitle("Task 135") !== undefined, "empty Plan-again task");
+  clickSelect("Task 135");
+  await until(() => selectedTitle() === "Task 135", "empty Plan selection");
   const emptyReview = await until(
-    () => statusFor("Task 55") === "Plan ready" && detailFor("Task 55") !== "Loading the plan…"
+    () => statusFor("Task 135") === "Plan ready" && detailFor("Task 135") !== "Loading the plan…"
       && document.querySelector(".nami-plan-review"),
     "empty Plan review",
   );
@@ -1357,14 +1357,14 @@ window.addEventListener("error", (event) => {
       capacitySlot: {
         ...capacitySlot,
         countAfterPlanAgain: countBeforeEmptyPlanAgain,
-        newTaskTitle: rowByTitle("Task 54")?.querySelector(".nami-task-card")?.dataset.taskLabel ?? null,
+        newTaskTitle: rowByTitle("Task 134")?.querySelector(".nami-task-card")?.dataset.taskLabel ?? null,
       },
       confirmationInput: window.__namiConfirmationInputEvidence,
       rowMenuInput,
       paused: paused.length > 0,
       resumed,
       controlsAppearance,
-      canceled: statusFor("Task 54") === "Execution canceled",
+      canceled: statusFor("Task 134") === "Execution canceled",
       canceledExecutionHeader,
       followNavigation,
       emptyPlanGeometry,
@@ -1576,7 +1576,7 @@ class _Control:
         service.reobserve_task = MethodType(reobserve_task, service)
         registry.drain_for_bridge = MethodType(drain_for_bridge, registry)
 
-        for index in range(46):
+        for index in range(126):
             registry.create_task_shell(f"{1000 + index:032x}")
 
     def status(self) -> dict[str, object]:
@@ -1756,7 +1756,7 @@ class _Control:
             self._start_terminal()
             return {"accepted": True}
         if action == "begin_plan_again_trace" and value in {
-            "task-52-53", "task-53-54",
+            "task-132-133", "task-133-134",
         } and self.plan_again_trace is not None:
             self.plan_again_trace.begin(value)
             return {"accepted": True}
@@ -1764,13 +1764,13 @@ class _Control:
             if type(value) is not dict or type(value.get("cases")) is not dict:
                 raise ValueError("browser Plan-again trace payload is invalid")
             phases = set(value["cases"])
-            if phases not in ({"task-52-53"}, {"task-52-53", "task-53-54"}):
+            if phases not in ({"task-132-133"}, {"task-132-133", "task-133-134"}):
                 raise ValueError("browser Plan-again trace phases are invalid")
             validate_trace_snapshot(value, phases, allow_overflow=True)
             self.recorder.set("plan_again_browser_trace", value)
             host = self.plan_again_trace.snapshot()
             self.plan_again_trace.end(
-                "task-53-54" if "task-53-54" in phases else "task-52-53"
+                "task-133-134" if "task-133-134" in phases else "task-132-133"
             )
             validate_trace_snapshot(host, phases, allow_empty=True, allow_overflow=True)
             self.recorder.set("plan_again_host_trace", host)
@@ -2431,7 +2431,7 @@ def _drive_plan_confirmation(
       const dialog = document.querySelector("#execution-confirmation");
       const confirm = dialog?.querySelector("[data-confirm-execution]");
       const background = Array.from(document.querySelectorAll(".nami-task-rail__row"))
-        .find((row) => row.querySelector(".nami-task-card")?.dataset.taskLabel === "Task 52")
+        .find((row) => row.querySelector(".nami-task-card")?.dataset.taskLabel === "Task 132")
         ?.querySelector(".nami-task-card");
       const rail = document.querySelector(".nami-task-rail__items");
       if (!(dialog instanceof HTMLDialogElement) || !(confirm instanceof HTMLButtonElement)
@@ -2569,7 +2569,7 @@ def _drive_plan_confirmation(
   for (let attempt = 0; attempt < 200; attempt += 1) {
     if (window.__namiConfirmationStage === "confirm-closing") {
       const background = Array.from(document.querySelectorAll(".nami-task-rail__row"))
-        .find((row) => row.querySelector(".nami-task-card")?.dataset.taskLabel === "Task 52")
+        .find((row) => row.querySelector(".nami-task-card")?.dataset.taskLabel === "Task 132")
         ?.querySelector(".nami-task-card");
       if (!(background instanceof HTMLButtonElement)) throw new Error("closing background missing");
       const rect = background.getBoundingClientRect();

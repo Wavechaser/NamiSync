@@ -264,8 +264,9 @@ The complete request is bounded to 65,536 UTF-8 bytes before decoding. The compl
 response is bounded to 8,388,608 canonical UTF-8 JSON bytes (sorted keys, compact
 separators, valid Unicode, no nonfinite values) before native construction.
 An excess returns `response_too_large` without undoing an admitted action. At most
-64 exchanges are admitted; saturation is `bridge_busy`. Close waits at most 35
-seconds for quiescence. These active bounds are independent of retired BR-G-45.
+144 exchanges are admitted, one long poll for each of 128 tasks plus 16 shared
+calls; saturation is `bridge_busy`. Close waits at most 35 seconds for
+quiescence. These active bounds are independent of retired BR-G-45.
 
 `web/bridge.py` captures each hostile response occurrence and charges its exact
 canonical bytes before using the detached value. String admission charges quotes
@@ -344,13 +345,23 @@ matching existing completion/result custody, including a retained result whose
 post failed. It invokes no command. Native-return receipt acknowledgment remains
 a separate phase; an asynchronous admission ACK does not retire the later result.
 
-Direct and asynchronous calls share the 64-exchange bound. An asynchronous
+Direct and asynchronous calls share the 144 admitted handlers. An asynchronous
 exchange adds at most one worker and one completion; it creates no pending work
 queue. Worker-start refusal invokes no handler. Accepted work continues despite
 reload or close. Slot reuse waits for actual native-worker and command-worker
 exit, native-return acknowledgment/retirement, and completion acknowledgment/
 retirement. Producing a result, timing out, or failing to post is not worker
 death. These count bounds make no whole-runtime memory or thread claim.
+
+Three separate counts bound command traffic: 144 admitted handlers on the host,
+64 browser command attempts and 64 document-channel command posts. Long polls
+are direct calls and use only handler positions. Observed mutations and small
+asynchronous commands also hold a browser attempt, which the browser refuses
+locally as `bridge_busy` past 64, so an honest page cannot start more than 64
+concurrent asynchronous exchanges. Sessions on unkeyed roots (internal
+SSD/NVMe or non-local) can all run at once, so more than 64 simultaneous terminal releases
+are possible; the excess is refused before send, and each affected task keeps
+its terminal state and offers Retry without losing anything.
 
 The browser bounds retained original attempts to 64, with at most one early
 completion per asynchronous entry. Validate exact transport and command identity
@@ -394,7 +405,7 @@ The same native dispatch entry point accepts the canonical control string
 It requires the current trusted document, an allowlisted OPEN command and an
 accepting host. It never invokes the original handler, grants another effect,
 waits for a worker or allocates another effect exchange. It can read existing
-custody even when all 64 exchanges are occupied. Malformed/untrusted/closed
+custody even when all 144 exchanges are occupied. Malformed/untrusted/closed
 requests return fixed false, treated as failed communication.
 
 An authenticated observation has the exact keys
@@ -497,9 +508,9 @@ uncertainty alone fences unrelated task Close or controls. Selection→Execute,
 start/Close and receipt-retirement guards remain. No mutation is automatically
 replayed and no new outcome store or protocol is introduced.
 
-DocumentChannel owns a separate command FIFO under the same exchange bound and
-one native post owner. Required readiness is selected first; an in-flight native
-send is never preempted. Sent command receipts remain independently bounded:
+DocumentChannel owns a separate command FIFO and one native post owner.
+Required readiness is selected first; an in-flight native send is never
+preempted. Sent command receipts remain independently bounded:
 queued, sending and awaiting-acknowledgement commands together cannot exceed
 64. Waiting for one receipt cannot block another command's delivery or replay.
 A pending appearance update gets a turn between command posts when its prior

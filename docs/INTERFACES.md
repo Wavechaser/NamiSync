@@ -816,17 +816,19 @@ bars core and the drain-specific contract bars lifecycle owners. Do not relax
 either boundary merely to deduplicate it; reconsider a neutral owner only if
 another interface consumer needs the operation.
 
-The application admits at most 48 active desktop task effects before invoking a
+The application admits at most 128 active desktop task effects before invoking a
 delivery factory or lower application work. Independently, the adapter keeps at
 most 48 task-owned inventory command entries (Refresh, integrity and visibility,
 including their failures) and at most two task start and execution entries per
 task (Setup plan or inventory start, or Plan again, then one execution) under
 the task bound, retiring task-associated entries with their tasks, and one
 shared population of 48 shell/session close-response tombstones with
-least-recently-used eviction. These are exact count bounds (the two-per-task
+least-recently-used eviction. Start responses therefore total at most 304
+(2 × 128 + 48). These are exact count bounds (the two-per-task
 bound counts live registry tasks; a closing task's entries retire just after
-its application slot frees) and make no retained-byte or whole-runtime memory
-claim. Terminal-session release closes observer and Dispatcher custody while
+its application slot frees, so each Close in progress can briefly hold its two
+entries beyond 304) and make no retained-byte or whole-runtime memory claim.
+Terminal-session release closes observer and Dispatcher custody while
 retaining the task and its actual terminal headline; only explicit task close
 retires the card and remaining
 task/plan ownership. Busy close is an exact task/session cancellation request,

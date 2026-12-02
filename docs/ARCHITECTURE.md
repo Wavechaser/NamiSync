@@ -911,13 +911,14 @@ Adapters own only presentation and transport state: bounded response replay,
 queueing, drain claims, connection state, delivery generations, terminal-
 delivery facts, and response delivery.
 
-Application admission is bounded to 48 active desktop task effects before any
+Application admission is bounded to 128 active desktop task effects before any
 delivery factory or lower work begins. Adapter start-response state holds at
 most 48 task-owned inventory command entries, reserved before effects, and at
 most two task start (Setup plan or inventory start, or Plan again) and
-execution entries per task under the task bound; successful entries retire
-with their task and failed start or execution entries after their participants
-leave. Close-response tombstones are a separate
+execution entries per task under the task bound, 304 in total for live
+registry tasks (2 × 128 + 48; a closing task can briefly hold its two beyond);
+successful entries retire with their task and failed start or execution
+entries after their participants leave. Close-response tombstones are a separate
 48-entry least-recently-used cache. These are count bounds only;
 architecture claims no aggregate retained bytes or whole-runtime memory ceiling
 from them.

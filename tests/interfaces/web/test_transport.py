@@ -27,7 +27,9 @@ from namisync.interfaces.task_lifecycle import (
 from namisync.interfaces.task_port import (
     TaskDatabaseMaintenanceError,
     TaskIntentConflictError,
+    TaskListView,
     TaskMaintenancePendingError,
+    TaskSummaryView,
 )
 from namisync.interfaces.web.bridge import (
     AdmissionGranted,
@@ -2048,8 +2050,22 @@ def test_bridge_admission_ceiling_is_sized_for_shared_task_headroom() -> None:
     )
 
 
+def test_task_list_bounds_match_the_task_effect_capacity() -> None:
+    summaries = tuple(
+        TaskSummaryView(f"task-{index:032x}", None, None, False)
+        for index in range(TASK_EFFECT_CAPACITY + 1)
+    )
+    assert len(TaskListView(summaries[:-1]).tasks) == TASK_EFFECT_CAPACITY
+    with pytest.raises(ValueError, match="task list is invalid"):
+        TaskListView(summaries)
+    browser = (Path(bridge_module.__file__).parent / "assets" / "bridge.js").read_text(
+        encoding="utf-8"
+    )
+    assert f"value.tasks.length <= {TASK_EFFECT_CAPACITY} &&" in browser
+
+
 def test_bridge_admission_ceiling_fails_fast_and_releases_capacity() -> None:
-    assert bridge_module._MAX_ADMITTED_HANDLERS == 64
+    assert bridge_module._MAX_ADMITTED_HANDLERS == 144
     entered = 0
     entered_lock = Lock()
     saturated = Event()

@@ -302,9 +302,9 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
     }
 
     assert report["initial"] == {
-        "newest": ["Task 48", "Task 47", "Task 46"],
+        "newest": ["Task 128", "Task 127", "Task 126"],
         "setupVisible": True,
-        "refusedCount": 48,
+        "refusedCount": 128,
         "retainedAfterFailure": True,
         "refusedCloseBeforeEffect": True,
         "singleCloseAfterRetry": True,
@@ -330,7 +330,7 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
             "markerWidth": "3px",
             "markerHeight": "32px",
             "markerAccent": True,
-            "closeLabel": "Close Task 47",
+            "closeLabel": "Close Task 127",
             "closeEnabled": True,
         },
         "newerAppearance": {
@@ -339,7 +339,7 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
             "markerWidth": "3px",
             "markerHeight": "32px",
             "markerAccent": True,
-            "closeLabel": "Close Task 48",
+            "closeLabel": "Close Task 128",
             "closeEnabled": True,
         },
     }
@@ -356,14 +356,14 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
     assert busy["settled"]["observer_release_calls"] >= 1
 
     first = report["terminal_first"]
-    assert first["count"] == 47
+    assert first["count"] == 127
     assert first["status"] == "Inventory scan completed"
     assert first["before"]["terminal_present"] is True
     assert first["before"]["session_released"] is False
     assert first["before"]["release_waiting"] is True
 
     second = report["terminal_second"]
-    assert second["count_before_close"] == 47
+    assert second["count_before_close"] == 127
     assert second["status_before_close"] == "Inventory scan completed"
     assert second["retained"]["release_calls"] == first["before"]["release_calls"]
     assert second["retained"]["terminal_present"] is True
@@ -372,7 +372,7 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
     assert second["released"]["session_released"] is True
     assert second["released"]["observer_release_calls"] >= 1
     assert second["closed"]["terminal_present"] is False
-    assert second["closed"]["task_count"] == 46
+    assert second["closed"]["task_count"] == 126
 
     plan_review = report["plan_review"]
     details = plan_review["detailsLayout"]
@@ -463,7 +463,7 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
         "reopenExecutePointInViewport": True,
         "reopenExecuteHitTested": True,
         "reopenCancelInitiallyFocused": True,
-        "selectedBeforeBackgroundInput": "Task 53",
+        "selectedBeforeBackgroundInput": "Task 133",
         "railScrollBeforeBackgroundInput": 120,
         "firstTabFocusedConfirm": True,
         "secondTabFocusedCancel": True,
@@ -502,9 +502,9 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
         "closedWasSelected": False,
         "closedIdentityRemoved": True,
         "retainedSelectedTask": True,
-        "countBeforePlanAgain": 47,
-        "countAfterPlanAgain": 48,
-        "newTaskTitle": "Task 54",
+        "countBeforePlanAgain": 127,
+        "countAfterPlanAgain": 128,
+        "newTaskTitle": "Task 134",
     }
     assert plan_review["followNavigation"] == {
         "automaticMoved": True, "nativeOverride": True, "goStayedManual": True,
@@ -595,7 +595,7 @@ def _run_task_shell_scenario(
 
     if trace_enabled:
         verify_restored_assets(installed.root, trace_assets)
-        phases = {"task-52-53", "task-53-54"}
+        phases = {"task-132-133", "task-133-134"}
         if "plan_again_browser_trace" in initial:
             validate_trace_snapshot(initial["plan_again_browser_trace"], phases)
             validate_trace_snapshot(initial["plan_again_host_trace"], phases, allow_empty=True)

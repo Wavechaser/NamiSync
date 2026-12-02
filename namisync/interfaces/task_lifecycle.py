@@ -12,7 +12,7 @@ from typing import Literal
 from uuid import uuid4
 
 
-TASK_EFFECT_CAPACITY = 48
+TASK_EFFECT_CAPACITY = 128
 IDLE_MAINTENANCE_ADMISSION_TIMEOUT_SECONDS = 5.0
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _ANY_TASK = object()

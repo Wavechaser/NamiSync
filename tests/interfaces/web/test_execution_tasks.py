@@ -1830,6 +1830,11 @@ def test_inventory_capacity_frees_only_by_closing_a_task_that_used_inventory(tmp
         assert refresh(registry, service, other.task_id, other_execution.request_id).task_id == other.task_id
 
 
+def test_start_response_population_bound_pins_304() -> None:
+    # Two task start and execution entries per task plus the inventory pool.
+    assert 2 * TASK_EFFECT_CAPACITY + drain_module._INVENTORY_COMMAND_CAPACITY == 304
+
+
 def test_sync_start_entries_stay_within_two_per_task_at_the_task_cap(tmp_path: Path) -> None:
     ids = iter(f"{index:032x}" for index in range(1000, 100000))
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:

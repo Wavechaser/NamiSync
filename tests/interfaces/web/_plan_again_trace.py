@@ -12,7 +12,7 @@ from threading import Lock
 from types import MappingProxyType, MethodType
 
 
-PHASES = frozenset({"setup", "task-52-53", "task-53-54"})
+PHASES = frozenset({"setup", "task-132-133", "task-133-134"})
 TRACE_LIMIT = 48
 TRACE_VALUES = {
     "button-event": frozenset(
@@ -50,7 +50,7 @@ _BRIDGE_TRACE = r'''const NAMI_PLAN_AGAIN_TRACE_LIMIT = 48;
 globalThis.__namiPlanAgainTrace = (() => {
   const cases = Object.create(null);
   let phase = null;
-  const allowed = new Set(["setup", "task-52-53", "task-53-54"]);
+  const allowed = new Set(["setup", "task-132-133", "task-133-134"]);
   const begin = (value) => {
     if (!allowed.has(value)) return false;
     phase = value;

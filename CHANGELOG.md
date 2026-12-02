@@ -52,6 +52,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   has not been read shows "Plan ready" with a prompt to select it, instead
   of a false "Completed."; a failed read shows "Plan unavailable" with
   Reload view, and other cards say how to retry (M2-A9).
+- Up to 128 tasks can be open at once, up from 48. The bridge admits 144
+  exchanges (one update stream per task plus 16), and replay entries stay
+  at most 304 (two per task plus 48 inventory commands); the 64 browser command
+  attempts and 64 command posts stay as they are (M2-A9).
 
 #### Task start capacity (2026-12-02)
 

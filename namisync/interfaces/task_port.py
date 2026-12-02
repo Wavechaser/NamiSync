@@ -250,7 +250,7 @@ class TaskListView:
     tasks: tuple[TaskSummaryView, ...]
 
     def __post_init__(self) -> None:
-        if type(self.tasks) is not tuple or len(self.tasks) > 48:
+        if type(self.tasks) is not tuple or len(self.tasks) > 128:
             raise ValueError("task list is invalid")
         seen: set[str] = set()
         for task in self.tasks:

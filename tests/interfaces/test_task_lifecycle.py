@@ -1604,7 +1604,7 @@ def test_lifecycle_task_capacity_precedes_new_effect_but_not_replay() -> None:
             f"{41_003:032x}",
             ("other-source", "other-target", None),
         )
-    assert TASK_EFFECT_CAPACITY == 48
+    assert TASK_EFFECT_CAPACITY == 128
 
 
 def test_lifecycle_capacity_singleflights_owner_and_joiner_at_limit() -> None:

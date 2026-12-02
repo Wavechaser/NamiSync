@@ -2058,7 +2058,7 @@ function validateTaskListResult(value) {
   return (
     isExactObject(value, ["tasks"]) &&
     Array.isArray(value.tasks) &&
-    value.tasks.length <= 48 &&
+    value.tasks.length <= 128 &&
     value.tasks.every(validateTaskSummary) &&
     new Set(value.tasks.map((task) => task.task_id)).size === value.tasks.length
   );

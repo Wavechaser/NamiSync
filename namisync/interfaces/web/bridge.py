@@ -67,10 +67,10 @@ _SUCCESS_RESPONSE_FIXED_CANONICAL_BYTES = len(
         allow_nan=False,
     ).encode("utf-8")
 ) - len("null")
-# Sized for one ordinary long poll per each of 48 retained tasks plus 16 shared
-# calls. Positions are neither partitioned nor reserved; saturation is
+# Sized for one ordinary long poll per each of 128 retained tasks plus 16
+# shared calls. Positions are neither partitioned nor reserved; saturation is
 # `bridge_busy`.
-_MAX_ADMITTED_HANDLERS = 64
+_MAX_ADMITTED_HANDLERS = 144
 _HANDLER_WAIT_TIMEOUT_SECONDS = 35.0
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _NATIVE_RESPONSE_ACK = re.compile(r"ack:([0-9a-f]{32})")

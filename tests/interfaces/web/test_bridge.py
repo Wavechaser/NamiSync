@@ -1339,7 +1339,7 @@ def test_br_g_32_native_return_retains_handler_capacity_until_worker_exit(
         nonlocal blocked
         with guard:
             blocked += 1
-            if blocked == 64:
+            if blocked == bridge_module._MAX_ADMITTED_HANDLERS:
                 entered.set()
         assert release.wait(5.0)
 
@@ -1391,14 +1391,14 @@ def test_br_g_32_native_return_retains_handler_capacity_until_worker_exit(
     monkeypatch.setattr(webview.util, "json", SimpleNamespace(dumps=dumps))
 
     try:
-        for index in range(64):
+        for index in range(bridge_module._MAX_ADMITTED_HANDLERS):
             webview.util.js_bridge_call(window, "dispatch", [command], str(index))
         assert entered.wait(3.0)
         assert bridge.dispatch(command)["error"]["code"] == "bridge_busy"
         bridge.begin_close()
         with pytest.raises(TimeoutError, match="did not quiesce"):
             bridge.wait_for_handlers(timeout=0.02)
-        assert bridge._admitted == 64
+        assert bridge._admitted == bridge_module._MAX_ADMITTED_HANDLERS
         closer = Thread(target=wait_for_close)
         closer.start()
         assert not close_done.wait(0.02)
@@ -1410,8 +1410,8 @@ def test_br_g_32_native_return_retains_handler_capacity_until_worker_exit(
             closer.join(2.0)
 
     assert all(not thread.is_alive() for thread in workers)
-    assert failures == ([RuntimeError] * 64 if failure_stage == "evaluation" else [])
-    assert len(return_scripts) == 64
+    assert failures == ([RuntimeError] * bridge_module._MAX_ADMITTED_HANDLERS if failure_stage == "evaluation" else [])
+    assert len(return_scripts) == bridge_module._MAX_ADMITTED_HANDLERS
     assert all(
         ("isError: true" in script) is (failure_stage == "serialization")
         for script in return_scripts
@@ -1780,7 +1780,7 @@ def test_br_g_32_direct_dispatch_does_not_reserve_native_worker_lifetime() -> No
         "payload": {},
     })
 
-    for _ in range(65):
+    for _ in range(bridge_module._MAX_ADMITTED_HANDLERS + 1):
         assert bridge.dispatch(command)["ok"] is True
     assert bridge._admitted == 0
     native = bridge._dispatch_native(command)
@@ -2190,7 +2190,7 @@ def test_async_small_does_not_reap_after_both_receipts_until_command_worker_exit
     assert bridge.dispatch(command)["ok"] is True
 
 
-def test_async_small_shared_capacity_refuses_the_sixty_fifth_before_worker_creation() -> None:
+def test_async_small_shared_capacity_refuses_past_the_ceiling_before_worker_creation() -> None:
     release = Event()
     lock = Lock()
     entered = 0
@@ -2200,7 +2200,7 @@ def test_async_small_shared_capacity_refuses_the_sixty_fifth_before_worker_creat
         nonlocal entered
         with lock:
             entered += 1
-            if entered == 64:
+            if entered == bridge_module._MAX_ADMITTED_HANDLERS:
                 all_entered.set()
         assert release.wait(3.0)
         return {}
@@ -2217,7 +2217,7 @@ def test_async_small_shared_capacity_refuses_the_sixty_fifth_before_worker_creat
             "payload": {"index": index},
         })
 
-    for index in range(64):
+    for index in range(bridge_module._MAX_ADMITTED_HANDLERS):
         owner = Thread(
             target=lambda index=index: admissions.append(
                 bridge._dispatch_native(command(index))
@@ -2229,16 +2229,16 @@ def test_async_small_shared_capacity_refuses_the_sixty_fifth_before_worker_creat
     assert all_entered.wait(1.0)
 
     refused: list[dict[str, object]] = []
-    owner = Thread(target=lambda: refused.append(bridge._dispatch_native(command(64))))
+    owner = Thread(target=lambda: refused.append(bridge._dispatch_native(command(bridge_module._MAX_ADMITTED_HANDLERS))))
     owner.start()
     owner.join(1.0)
     assert not owner.is_alive()
-    assert len(admissions) == 64
+    assert len(admissions) == bridge_module._MAX_ADMITTED_HANDLERS
     assert all("completion" in admission for admission in admissions)
     assert refused[0]["response_token"] is None
     assert refused[0]["response"]["error"]["code"] == "bridge_busy"
     with lock:
-        assert entered == 64
+        assert entered == bridge_module._MAX_ADMITTED_HANDLERS
 
     bridge._retire_document_responses()
     channel.replace_document()

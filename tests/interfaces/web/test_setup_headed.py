@@ -422,7 +422,7 @@ def test_plan_again_host_trace_records_exact_phases_and_closed_entries() -> None
         trace.begin("outside")
     trace.begin("setup")
     with pytest.raises(ValueError, match="phase does not match"):
-        trace.end("task-52-53")
+        trace.end("task-132-133")
 
 
 @pytest.mark.parametrize(
@@ -452,14 +452,14 @@ def test_plan_again_trace_validator_handles_empty_host_case_and_overflow() -> No
         validate_trace_snapshot(empty.snapshot(), {"setup"})
 
     overflow = PlanAgainHostTrace()
-    overflow.begin("task-52-53")
+    overflow.begin("task-132-133")
     for _index in range(TRACE_LIMIT + 1):
         overflow.record("registry", "entered")
-    case = overflow.snapshot()["cases"]["task-52-53"]
+    case = overflow.snapshot()["cases"]["task-132-133"]
     assert len(case["entries"]) == TRACE_LIMIT
     assert case["overflow"] is True
     with pytest.raises(AssertionError, match="case bounds"):
-        validate_trace_snapshot(overflow.snapshot(), {"task-52-53"})
+        validate_trace_snapshot(overflow.snapshot(), {"task-132-133"})
 
 
 def test_browser_trace_bounds_repeated_diagnostics_but_preserves_event_overflow(tmp_path: Path) -> None:
@@ -471,7 +471,7 @@ def test_browser_trace_bounds_repeated_diagnostics_but_preserves_event_overflow(
     probe = tmp_path / "trace.mjs"
     probe.write_text(_BRIDGE_TRACE + r'''
 const trace = globalThis.__namiPlanAgainTrace;
-trace.begin("task-52-53");
+trace.begin("task-132-133");
 trace.record("button-event", "untrusted-enabled-current");
 trace.record("eligibility", "enabled");
 for (let i = 0; i < 200; i += 1) {
@@ -481,27 +481,27 @@ for (let i = 0; i < 200; i += 1) {
 trace.record("dispatch-settle", "success");
 trace.record("eligibility", "enabled");
 trace.record("button-projection", "enabled");
-trace.end("task-52-53");
-trace.begin("task-53-54");
+trace.end("task-132-133");
+trace.begin("task-133-134");
 for (let i = 0; i < 49; i += 1) trace.record("button-event", "untrusted-enabled-current");
 console.log(JSON.stringify(trace.snapshot()));
 ''', encoding="utf-8")
     result = run_node_probe((node, probe), timeout=10)
     assert result.returncode == 0, result.stderr
     snapshot = json.loads(result.stdout)
-    first = {"cases": {"task-52-53": snapshot["cases"]["task-52-53"]}}
-    validate_trace_snapshot(first, {"task-52-53"})
-    entries = first["cases"]["task-52-53"]["entries"]
+    first = {"cases": {"task-132-133": snapshot["cases"]["task-132-133"]}}
+    validate_trace_snapshot(first, {"task-132-133"})
+    entries = first["cases"]["task-132-133"]["entries"]
     assert [(entry["stage"], entry["value"]) for entry in entries] == [
         ("button-event", "untrusted-enabled-current"), ("eligibility", "enabled"),
         ("eligibility", "ineligible"), ("button-projection", "ineligible"),
         ("dispatch-settle", "success"), ("eligibility", "enabled"),
         ("button-projection", "enabled"),
     ]
-    second = {"cases": {"task-53-54": snapshot["cases"]["task-53-54"]}}
-    assert len(second["cases"]["task-53-54"]["entries"]) == TRACE_LIMIT
+    second = {"cases": {"task-133-134": snapshot["cases"]["task-133-134"]}}
+    assert len(second["cases"]["task-133-134"]["entries"]) == TRACE_LIMIT
     with pytest.raises(AssertionError, match="case bounds"):
-        validate_trace_snapshot(second, {"task-53-54"})
+        validate_trace_snapshot(second, {"task-133-134"})
 
 
 def test_plan_again_command_wrappers_delegate_once_and_preserve_results() -> None:
@@ -607,25 +607,25 @@ def test_plan_again_registry_wrapper_preserves_call_and_rethrow() -> None:
 
     result = object()
     trace = PlanAgainHostTrace()
-    trace.begin("task-52-53")
+    trace.begin("task-132-133")
     registry = Registry(result)
     trace_registry_plan_again(registry, trace)
     assert registry.replay_start("command", ("intent",)) is None
     assert registry.replay_calls == [(("command", ("intent",)), {})]
     assert registry.start_plan_again("task-47", expected_revision=8) is result
     assert registry.calls == [(('task-47',), {"expected_revision": 8})]
-    validate_trace_snapshot(trace.snapshot(), {"task-52-53"})
+    validate_trace_snapshot(trace.snapshot(), {"task-132-133"})
 
     failure = RuntimeError("registry")
     failed_trace = PlanAgainHostTrace()
-    failed_trace.begin("task-53-54")
+    failed_trace.begin("task-133-134")
     failed = Registry(object(), failure)
     trace_registry_plan_again(failed, failed_trace)
     with pytest.raises(RuntimeError) as raised:
         failed.start_plan_again("task-48", expected_revision=9)
     assert raised.value is failure
     assert failed.calls == [(('task-48',), {"expected_revision": 9})]
-    validate_trace_snapshot(failed_trace.snapshot(), {"task-53-54"})
+    validate_trace_snapshot(failed_trace.snapshot(), {"task-133-134"})
 
     replay_result = object()
     hit_trace = PlanAgainHostTrace()

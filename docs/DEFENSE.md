@@ -177,22 +177,26 @@ The following population and process-live admission walls are active now:
   dispatcher sequence, replay, subscriber, or audit mutation.
   `canonical_event_bytes` is the named production enforcer; removing a semantic
   self-validation pass must not remove or move this byte check after mutation.
-- The bridge admits at most 64 exchanges before invoking command work. Direct
+- The bridge admits at most 144 exchanges before invoking command work, one
+  long poll for each of 128 tasks plus 16 shared calls. Direct
   calls and small asynchronous native commands share this count. An async
   exchange adds at most one command worker and one completion, with no pending
   work queue; its slot remains charged through both worker exits and both
-  delivery settlements. This count wall does not establish whole-runtime
+  delivery settlements. Two separate counts sit beside it: the browser retains
+  at most 64 command attempts and the document channel at most 64 command
+  posts. This count wall does not establish whole-runtime
   thread or memory acceptance or a task/artifact containment model.
-- The application admits at most 48 active desktop task effects. The
+- The application admits at most 128 active desktop task effects. The
   `TaskLifecycle` count check runs before task publication, delivery-factory
   invocation, workflow work, observer adoption, or dispatcher admission. A
-  same-command joiner replays the one admitted effect; a distinct 49th task is
+  same-command joiner replays the one admitted effect; a distinct 129th task is
   refused without beginning lower work.
 - The adapter retains at most 48 task-owned inventory command entries (Refresh,
   integrity and visibility), reserved before effects and retired at task Close.
   Task start (Setup plan or inventory start, or Plan again) and execution
   entries are at most two per task under the task bound and retire with their
-  successful tasks or failed participants. It also retains 48 close-response
+  successful tasks or failed participants, so live registry tasks hold at most
+  304 start-response entries (2 × 128 + 48). It also retains 48 close-response
   tombstones, which use least-recently-used eviction. Those transport caches
   own response replay only. Retirement or eviction cannot retire or revive
   application effects, associations, observer subscriptions, or dispatcher
@@ -201,7 +205,7 @@ The following population and process-live admission walls are active now:
 The retired complete-graph figures, task-artifact byte model, 4,096-receipt
 design, projection-generation count, and phase-ahead graph reservation are not
 active walls. They may remain historical design context, but they are not
-acceptance evidence and may not be revived by reference. The active 48-count
+acceptance evidence and may not be revived by reference. The active count
 rules above do not revive any byte claim. Future resource acceptance remains scoped to the SH-G-15 policy and evidence requirements below.
 
 ---
@@ -837,7 +841,7 @@ allowlist; the CSP, packaged-asset discipline, and trusted-renderer assumption
 are the current boundary. Adding a browser capability or admitting new resource
 classes reopens this review.
 
-The 64-handler admission ceiling bounds work after NamiSync admission; pinned
+The 144-handler admission ceiling bounds work after NamiSync admission; pinned
 pywebview creates an exposed-call thread before that gate. It therefore does
 not prove a bound on raw WebMessage thread creation. These remain availability
 and scale boundaries, not authority claims; active request and population walls

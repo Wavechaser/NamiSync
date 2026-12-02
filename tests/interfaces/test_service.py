@@ -3641,7 +3641,7 @@ def test_task_location_refusal_releases_claim_before_retry(tmp_path: Path) -> No
     assert counts.submissions == TASK_EFFECT_CAPACITY
 
 
-def test_application_same_command_joiner_replays_single_48th_task_effect(
+def test_application_same_command_joiner_replays_single_task_effect_at_capacity(
     tmp_path: Path,
 ) -> None:
     source = tmp_path / "source"
@@ -3777,7 +3777,7 @@ def test_disjoint_task_starts_overlap_all_lower_application_work(
     assert counts.adoptions == 2
 
 
-def test_application_refuses_distinct_49th_task_before_lower_effects(
+def test_application_refuses_distinct_task_past_capacity_before_lower_effects(
     tmp_path: Path,
 ) -> None:
     source = tmp_path / "source"
@@ -5397,7 +5397,7 @@ def test_create_task_shell_delivery_failure_rolls_back_fresh_claim_only() -> Non
     )
 
 
-def test_create_task_shell_refuses_49th_before_delivery() -> None:
+def test_create_task_shell_refuses_past_capacity_before_delivery() -> None:
     service = make_service()
     delivered: list[str] = []
 
@@ -5408,7 +5408,7 @@ def test_create_task_shell_refuses_49th_before_delivery() -> None:
         )
 
     with pytest.raises(TaskUnavailableError, match="capacity"):
-        service.create_task_shell(f"{53_299:032x}", delivered.append)
+        service.create_task_shell(f"{53_200 + TASK_EFFECT_CAPACITY:032x}", delivered.append)
     assert len(delivered) == TASK_EFFECT_CAPACITY
 
 
