@@ -160,7 +160,7 @@ def test_inventory_capacity_refusal_has_fixed_action_guidance():
     assert response["ok"] is False
     assert response["error"] == {
         "code": "inventory_capacity",
-        "message": "Inventory command capacity is full. Close a task before trying again.",
+        "message": "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
     }
 
 
@@ -2480,8 +2480,8 @@ def test_async_small_completion_accepts_exact_byte_ceiling_and_first_excess_is_u
         for code, message in bridge_module._ERROR_MESSAGES.items()
     }
     assert max(fixed_error_sizes.items(), key=lambda item: item[1]) == (
-        "planning_refused",
-        404,
+        "inventory_capacity",
+        435,
     )
 
     def deliver(length: int) -> dict[str, object]:

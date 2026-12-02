@@ -1297,7 +1297,7 @@ class TaskRegistry:
                     # Reserve retained original-result capacity before lifecycle claim or effect.
                     response = self._reserve_inventory_command_locked(
                         task, command_id, wire_intent,
-                        "Inventory command capacity is full; close a task before refreshing",
+                        "Inventory command capacity is full",
                     )
                     prior_request, prior_start = task.request_id, task.start_command_id
                     prior_integrity = task.ordinary_integrity
@@ -1411,7 +1411,7 @@ class TaskRegistry:
                     row_ids = tuple(row_id for row_id in view.projection.domain_row_ids(node.node_id)
                         if view.projection.node_for_id(view.projection.node_id_by_row_id[row_id]).row.presence.value == "missing")
                     response = self._reserve_inventory_command_locked(
-                        task, command_id, wire_intent, "Inventory command capacity is full; close a task")
+                        task, command_id, wire_intent, "Inventory command capacity is full")
                     task.transition = task.inventory_visibility_pending = True
         if not retained:
             try:

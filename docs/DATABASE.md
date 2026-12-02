@@ -47,7 +47,9 @@ archive or delete that database main and its sidecars. Both databases are
 named only when both are unsupported; beside a current or supported older
 peer, the direction names only the unsupported database and its path, says to
 keep the peer, and says that the next start creates a new one
-([Migration](#migration)). Startup never
+([Migration](#migration)); it also offers `namisync restore` of a backup except
+for a stamped `format.path-key` that differs, since every backup of that ledger
+carries the same stamp and would be refused. Startup never
 repairs or deletes artifacts. A standalone read-only history command may open
 one current history database without creating or requiring its ledger peer; it
 still validates role, version, formats and complete topology through the shared
@@ -1171,7 +1173,11 @@ Limits of the v0.1.0 import, left as they are under
   instead of refusing: the losing inventory row with its correspondence, or a
   losing location with everything that depends on it. The removed rows remain
   only in the step 2 migration backup, and the migration reports no count of
-  them (user decision, 2026-12-02).
+  them (user decision, 2026-12-02). The location rule keeps the most recently
+  seen location, which can be one without the mapping: the mapping's runs,
+  operations and correspondence then stay only in the backup, and the next
+  sync rebuilds the mapping. It takes one root recorded under both spellings
+  of a Greek iota-subscript name (accepted, 2026-12-02).
 - A command given `--location-id` migrates before placement is checked. It
   matters only for a v0.1.0 database moved inside one of its own registered
   roots.

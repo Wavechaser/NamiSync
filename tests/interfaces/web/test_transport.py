@@ -137,7 +137,7 @@ ERRORS = {
     "database_maintenance": (
         "Database maintenance is in progress. Wait for it to end, then start this again."
     ),
-    "inventory_capacity": "Inventory command capacity is full. Close a task before trying again.",
+    "inventory_capacity": "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
     "drain_busy": (
         "That desktop task already has an event request in progress."
     ),

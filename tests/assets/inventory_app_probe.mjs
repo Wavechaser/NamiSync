@@ -40,6 +40,8 @@ const inventoryOpenRequests = new Map();
 let delayedDetail = null, delayedWindow = null, delayedView = null, delayedOpen = null, delayedVisibility = null;
 let taskSnapshot = null, observedChecks = 0, refuseRefresh = false, delayedRefresh = null;
 let refuseIntegrityStart = false;
+// The bridge supplies this fixed text with an inventory_capacity refusal.
+const CAPACITY_TEXT = "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.";
 let delayedIntegrityStart = null, integrityStartChecks = 0;
 let delayedIntegrityControl = null, integrityControlChecks = 0, refreshChecks = 0;
 let delayedSelection = null, selectionDisposition = "current", selectedFileCount = fixture.views.default.summary.selected_file_count;
@@ -90,7 +92,7 @@ globalThis.inventoryHarness = {
   listTasks() { return Promise.resolve({ tasks: taskSnapshot === null ? [] : [taskSnapshot] }); },
   refreshInventory(...args) {
     calls.push(["refresh", ...args.slice(0, 5)]);
-    if (refuseRefresh) return Promise.reject(Object.assign(new Error("maintenance-guidance-sentinel"),
+    if (refuseRefresh) return Promise.reject(Object.assign(new Error(refuseRefresh === true ? CAPACITY_TEXT : "maintenance-guidance-sentinel"),
       { code: refuseRefresh === true ? "inventory_capacity" : refuseRefresh }));
     const [taskId] = args;
     taskSnapshot = { ...taskSnapshot, task_id: taskId, session_id: "7".repeat(32),
@@ -134,7 +136,7 @@ globalThis.inventoryHarness = {
   },
   startInventoryIntegrity(taskId, requestId, commandId, revision, mode, accepted, onDelayed, scope) {
     calls.push(["integrity-start", taskId, requestId, commandId, revision, mode, accepted, scope]);
-    if (refuseIntegrityStart) return Promise.reject(Object.assign(new Error("maintenance-guidance-sentinel"),
+    if (refuseIntegrityStart) return Promise.reject(Object.assign(new Error(refuseIntegrityStart === "inventory_capacity" ? CAPACITY_TEXT : "maintenance-guidance-sentinel"),
       { code: refuseIntegrityStart === true ? "internal_error" : refuseIntegrityStart }));
     taskSnapshot = {task_id:taskId, session_id:"d".repeat(32), session_state:"active",
       session_released:false, task_kind:taskSnapshot?.task_id === taskId ? taskSnapshot.task_kind : "inventory",
@@ -701,7 +703,7 @@ assert.equal(calls.filter(([name]) => name === "restore").length, priorRestoreCo
   "dirty prior publication cannot admit fresh visibility");
 refuseRefresh = true;
 await app.runInventoryAction(review, "refresh", null);
-assert.match(task.inventoryAction.message, /Close a task before trying again/);
+assert.equal(task.inventoryAction.message, CAPACITY_TEXT);
 refuseRefresh = "maintenance_pending";
 await app.runInventoryAction(review, "refresh", null);
 assert.equal(task.inventoryAction.pending, false);
@@ -1085,6 +1087,12 @@ d1Review.message = null;
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
 assert.equal(d1Task.inventoryAction, null, "a database-maintenance refusal leaves no pending start");
 assert.equal(d1Review.message, "maintenance-guidance-sentinel");
+refuseIntegrityStart = "inventory_capacity";
+for (const [mode, scope] of [["baseline", "selected"], ["verify", "selected"]]) {
+  d1Review.message = null;
+  await app.startInventoryIntegrityAction(d1Review, mode, trigger, scope);
+  assert.equal(d1Review.message, CAPACITY_TEXT, `${mode} ${scope} capacity refusal shows the fixed guidance`);
+}
 const startsBefore = calls.filter(([name]) => name === "integrity-start").length;
 refuseIntegrityStart = true;
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);

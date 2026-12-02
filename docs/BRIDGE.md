@@ -739,7 +739,8 @@ location enters this command. Each original success or failure is retained until
 task Close under the shared 48-entry inventory command bound, reserved before
 effect. A fresh command can retry from a prior complete view after an unavailable
 root returns. Capacity refusal uses the fixed `inventory_capacity` message and
-directs the user to close a task before refreshing. Replacement publication
+directs the user to close a task where they used Refresh, Verify, Baseline,
+Acknowledge or Restore, the only tasks holding entries. Replacement publication
 advances the view revision and preserves
 search, facets, sort and surviving collapsed folders; failed construction leaves
 the old publication intact. Scan completeness remains separate from projection
@@ -751,7 +752,7 @@ completeness.
 acknowledgement is an exact Boolean and must be true for rebaseline. No path,
 row population or location comes from the browser. Original receipt recovery
 precedes current-publication checks. Fresh admission requires nonempty complete
-server scope and shares the existing 48-entry start capacity. Changed
+server scope and shares the 48-entry inventory command capacity. Changed
 original intent conflicts. `control_integrity` is an observed direct mutation
 with exact task/session/action (pause, resume or cancel).
 
@@ -828,7 +829,8 @@ The browser accepts result counts only from the observed original command,
 guards new actions by current task/request/view identity, and leaves warnings
 inert. A failed visibility rebuild blocks another visibility effect until whole
 reload confirms the publication; Refresh remains eligible from the retained
-prior revision. Capacity refusal gives the fixed Close-a-task guidance.
+prior revision. Capacity refusal gives the fixed guidance to close a task that
+used those inventory actions.
 
 Plan and Inventory summaries include a nonnegative `matched_item_count`, bounded
 by their complete All population. It follows search/filter independently of

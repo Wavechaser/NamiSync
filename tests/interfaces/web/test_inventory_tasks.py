@@ -820,7 +820,7 @@ def test_inventory_refresh_failed_originals_use_shared_capacity_and_close_prunes
             _refresh(registry, start, command_id=f"{index + 4000:032x}")
     assert len(calls) == available
     assert len(registry._start_responses) == sync_entries + drain_module._INVENTORY_COMMAND_CAPACITY
-    with pytest.raises(RuntimeError, match="close a task"):
+    with pytest.raises(RuntimeError, match="capacity is full"):
         _refresh(registry, start, command_id="f" * 32)
     assert len(calls) == available
     registry.close_task(start.task_id, start.session_id)
@@ -867,7 +867,7 @@ def test_inventory_refresh_shared_capacity_refuses_before_scan_and_close_prunes_
         registry.open_inventory_view(start.task_id)
     assert len(registry._start_responses) == sync_entries + drain_module._INVENTORY_COMMAND_CAPACITY
     calls = len(service.refresh_calls)
-    with pytest.raises(RuntimeError, match="close a task"):
+    with pytest.raises(RuntimeError, match="capacity is full"):
         _refresh(registry, start, revision=calls, command_id="f" * 32)
     assert len(service.refresh_calls) == calls
     registry.close_task(first.task_id, start.session_id)

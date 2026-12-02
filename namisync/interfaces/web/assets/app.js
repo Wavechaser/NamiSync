@@ -74,7 +74,7 @@ const UNKNOWN_OUTCOME_GUIDANCE = "Original outcome cannot be confirmed. Close an
 const PLAN_UNAVAILABLE = "Plan unavailable. Select the task to retry.";
 
 // Fixed bridge refusals before session admission carry their own guidance.
-const START_ADMISSION_REFUSALS = new Set(["maintenance_pending", "database_maintenance"]);
+const START_ADMISSION_REFUSALS = new Set(["maintenance_pending", "database_maintenance", "inventory_capacity"]);
 
 function taskStartFailureMessage(error, fallback) {
   return START_ADMISSION_REFUSALS.has(error?.code)
@@ -2215,11 +2215,9 @@ async function runInventoryAction(review, kind, nodeId) {
     } else {
       attempt.pending = false;
       attempt.recovery = null;
-      attempt.message = taskStartFailureMessage(error, error?.code === "inventory_capacity"
-        ? "Inventory command capacity is full. Close a task before trying again."
-        : kind === "refresh"
-          ? "Inventory refresh was refused. Review this task and try again."
-          : "Visibility change was refused. Review this task and try again.");
+      attempt.message = taskStartFailureMessage(error, kind === "refresh"
+        ? "Inventory refresh was refused. Review this task and try again."
+        : "Visibility change was refused. Review this task and try again.");
     }
   } finally {
     if (stillOwned()) renderTasks();

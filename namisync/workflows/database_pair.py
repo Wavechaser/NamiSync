@@ -240,18 +240,18 @@ def _validate_database_pair_once(
 
     evidence: list[DatabaseFileEvidence] = []
     older: list[str] = []
-    reset: list[tuple[str, Path, bool, DatabaseConnectionOwner | None]] = []
+    reset: list[tuple[str, Path, bool, DatabaseConnectionOwner | None, bool]] = []
     for role, path, is_history, database in (
         ("ledger", ledger, False, ledger_database),
         ("history", history, True, history_database),
     ):
         try:
             role_evidence = _validate_role(path, history=is_history, database=database)
-        except SchemaResetRequired:
+        except SchemaResetRequired as error:
             # The other role is classified first: a newer or misplaced one is
             # reported instead, and one that validates decides that only this
             # database is discarded.
-            reset.append((role, path, is_history, database))
+            reset.append((role, path, is_history, database, error.backup_usable))
             continue
         except DatabaseNewerVersion as error:
             return _refused(f"{role}-newer", guidance=str(error))
@@ -266,7 +266,7 @@ def _validate_database_pair_once(
             evidence.append(role_evidence)
     for role_evidence in evidence:
         role_evidence.require_unchanged()
-    for role, path, is_history, database in reset:
+    for role, path, is_history, database, _ in reset:
         # A verdict reached before the other role was read advises discarding
         # this database, so it must still hold now.
         try:
@@ -288,7 +288,7 @@ def _validate_database_pair_once(
         # The other database was validated as current or supported older.
         role = reset[0][0]
         direction = _reset_one_direction(
-            role, ledger, history, peer_older=bool(older),
+            role, ledger, history, peer_older=bool(older), backup_usable=reset[0][4],
         )
         return DatabasePairContract(
             DatabasePairState.REFUSED, f"{role}-contract", direction, direction,
@@ -359,6 +359,7 @@ def _reset_both_direction(ledger: Path, history: Path) -> str:
 
 def _reset_one_direction(
     role: str, ledger: Path, history: Path, *, peer_older: bool,
+    backup_usable: bool = True,
 ) -> str:
     """Discard only ``role``'s database; the other was validated and is kept."""
 
@@ -374,6 +375,8 @@ def _reset_one_direction(
     )
     if peer_older:
         direction += _OLDER_KEPT.format("History" if other == "history" else "ledger")
+    if not backup_usable:
+        return direction
     return direction + (
         f" With a backup made by namisync backup, namisync restore {role} <backup "
         f"file> replaces the {role} instead and keeps the unusable files beside it."

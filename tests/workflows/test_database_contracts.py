@@ -405,6 +405,41 @@ def test_old_or_mixed_database_epoch_refuses_without_mutation(
     service.close()
 
 
+@pytest.mark.parametrize(
+    ("key", "stored", "restore_offered"),
+    (
+        # Every backup of a path-key 1 ledger is path-key 1 too, so a restore
+        # cannot replace it: only the archive direction is true.
+        ("format.path-key", "1", False),
+        ("format.numeric", "wrong", True),
+    ),
+)
+def test_reset_guidance_offers_restore_only_where_a_backup_can_replace_the_ledger(
+    tmp_path: Path, key: str, stored: str, restore_offered: bool,
+) -> None:
+    service, ledger, history = _service(tmp_path)
+    initialize_ledger(ledger)
+    initialize_history(history)
+    with closing(sqlite3.connect(ledger)) as connection:
+        with connection:
+            assert connection.execute(
+                "UPDATE schema_metadata SET value = ? WHERE key = ?", (stored, key),
+            ).rowcount == 1
+    before = _snapshot(ledger, history)
+
+    contract = service.validate_database_contracts()
+
+    assert contract.state == "refused"
+    assert contract.reason == "ledger-contract"
+    direction = contract.reset_direction
+    assert direction is not None
+    assert f"archive or delete the ledger database file {ledger}" in direction
+    assert ("namisync restore ledger <backup file>" in direction) is restore_offered
+    assert ("namisync backup" in direction) is restore_offered
+    assert _snapshot(ledger, history) == before
+    service.close()
+
+
 @pytest.mark.parametrize("role", ("ledger", "history"))
 @pytest.mark.parametrize("epoch", ("4", "6", "7", None))
 def test_released_data_epoch_is_not_read(

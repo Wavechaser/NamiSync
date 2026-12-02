@@ -71,9 +71,12 @@ class SchemaResetRequired(DatabaseAdmissionError):
     the pair decides what is discarded.
     """
 
-    def __init__(self, finding: str) -> None:
+    def __init__(self, finding: str, *, backup_usable: bool = True) -> None:
         super().__init__(f"{finding} {_RESET_DIRECTION}")
         self.finding = finding
+        # False where every backup of this database carries the same refused
+        # content, so a restore cannot replace it.
+        self.backup_usable = backup_usable
 
 
 class DatabaseMigrationRequired(DatabaseAdmissionError):
@@ -1199,8 +1202,11 @@ def _raise_newer(history: bool, detail: str) -> None:
     )
 
 
-def _refuse_metadata(history: bool, detail: str) -> None:
-    raise SchemaResetRequired(f"unsupported {_role(history)} schema metadata ({detail}).")
+def _refuse_metadata(history: bool, detail: str, *, backup_usable: bool = True) -> None:
+    raise SchemaResetRequired(
+        f"unsupported {_role(history)} schema metadata ({detail}).",
+        backup_usable=backup_usable,
+    )
 
 
 def classify_database(connection: sqlite3.Connection, *, history: bool) -> int:
@@ -1276,7 +1282,10 @@ def _require_current_metadata(metadata: dict[str, str], *, history: bool) -> Non
             key for key in metadata.keys() | expected.keys()
             if metadata.get(key) != expected.get(key)
         )
-        _refuse_metadata(history, ", ".join(differing))
+        # A backup copies the stamped path-key format, so none can replace it.
+        _refuse_metadata(
+            history, ", ".join(differing), backup_usable="format.path-key" not in differing,
+        )
 
 
 def ledger_instance_id(connection: sqlite3.Connection) -> str:

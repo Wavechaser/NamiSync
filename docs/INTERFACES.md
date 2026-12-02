@@ -142,7 +142,7 @@ execution binding; no Refresh or synthetic scan metadata is required. The curren
 released request still owns the visibility claim and does not change identity.
 The registry resolves complete missing-row membership independently
 of visible filtering, windows and collapse, then reserves an original-result
-entry in the same 48-entry population as starts. The service freezes one UTC
+entry in the 48-entry inventory command capacity. The service freezes one UTC
 timestamp, retains task-owned aggregate receipts and invokes existing conditional
 row writers; direct CLI visibility signatures and tuple results are unchanged.
 Known applied/noop/stale/conflict counts and an unresolved suffix disclose actual
@@ -834,7 +834,8 @@ then a close after delivered settlement. A failed close leaves the task
 unavailable to new Plan actions once retirement is sealed; exact Close retry and
 the existing concurrent release/Close receipt convergence remain available.
 Refresh reserves this inventory command capacity before claiming or scanning;
-capacity refusal directs the user to close a task. It adds no per-task scan cap
+capacity refusal directs the user to close a task where they used Refresh,
+Verify, Baseline, Acknowledge or Restore. It adds no per-task scan cap
 and does not change Plan's single execution follow-up.
 Decoupling settled command-result retention from task lifetime is proposed in
 [M2_PLAN](M2_PLAN.md); it must preserve unresolved original-outcome

@@ -35,7 +35,8 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   refusing the plan. Importing a v0.1.0 ledger rebuilds its stored keys; where
   two rows land on one key, the present or most recent row is kept and the
   other stays only in the pre-migration backup. A development ledger already
-  at v5 must be reset.
+  at v5 must be reset; its guidance no longer offers a restore, since its
+  backups carry the same old key format.
 - Planner corrections (M2-A9c). Each blocked row of a source case collision
   now shows its own file's spelling and details, so two such rows no longer
   share an operation id and refuse the plan. Scan records accept only the
@@ -50,7 +51,9 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   refused once about 24 sync tasks have run. Task starts and executions now
   hold their own replay entries, at most two per task under the task limit,
   and the 48-entry inventory command capacity counts only those inventory
-  commands (M2-A9).
+  commands (M2-A9). When it is full, Refresh and integrity actions now say
+  which tasks to close: those where Refresh, Verify, Baseline, Acknowledge or
+  Restore was used.
 
 #### Planner scaling (2026-12-02)
 

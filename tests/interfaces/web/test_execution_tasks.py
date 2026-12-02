@@ -1789,6 +1789,47 @@ def test_executed_sync_tasks_leave_inventory_command_capacity_free(tmp_path: Pat
         _wait_terminal(service._dispatcher, refreshed.session_id)
 
 
+def test_inventory_capacity_frees_only_by_closing_a_task_that_used_inventory(tmp_path: Path) -> None:
+    # The capacity message tells the user to close a task that used Refresh,
+    # Verify, Baseline or missing visibility; a task without such entries
+    # holds none, so closing it frees nothing.
+    ids = iter(f"{index:032x}" for index in range(1000, 100000))
+
+    def refresh(registry, service, task_id: str, request_id: str) -> TaskStartView:
+        view = registry.open_inventory_view(task_id)
+        started = registry.refresh_inventory(
+            task_id, request_id, expected_revision=view["view_revision"], node_id=None,
+            command_id=next(ids), wire_intent=("refresh", next(ids)))
+        _wait_terminal(service._dispatcher, started.session_id)
+        _drain_until_record(registry, task_id, started.session_id, ids)
+        registry.release_terminal_session(task_id, started.session_id)
+        return started
+
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        (used, used_execution), (idle, _), (other, other_execution) = [
+            _execute_setup_task(registry, service, tmp_path, index, ids) for index in range(3)]
+        request_id = used_execution.request_id
+        for _ in range(drain_module._INVENTORY_COMMAND_CAPACITY):
+            request_id = refresh(registry, service, used.task_id, request_id).request_id
+        with registry._condition:
+            assert registry._inventory_command_count_locked() == drain_module._INVENTORY_COMMAND_CAPACITY
+        with pytest.raises(drain_module.InventoryCommandCapacityError):
+            refresh(registry, service, other.task_id, other_execution.request_id)
+
+        registry.close_task(idle.task_id, registry._tasks[idle.task_id].session_id)
+        with registry._condition:
+            assert registry._inventory_command_count_locked() == drain_module._INVENTORY_COMMAND_CAPACITY
+        with pytest.raises(drain_module.InventoryCommandCapacityError):
+            refresh(registry, service, other.task_id, other_execution.request_id)
+
+        registry.close_task(used.task_id, registry._tasks[used.task_id].session_id)
+        with registry._condition:
+            assert registry._inventory_command_count_locked() == 0
+        assert refresh(registry, service, other.task_id, other_execution.request_id).task_id == other.task_id
+
+
 def test_sync_start_entries_stay_within_two_per_task_at_the_task_cap(tmp_path: Path) -> None:
     ids = iter(f"{index:032x}" for index in range(1000, 100000))
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
