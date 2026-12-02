@@ -2460,10 +2460,33 @@ await until(() => postTerminalReview.pending === null);
     assert.equal(await refuseCreate("task_capacity", full), full, `task_capacity, filled=${filled}`);
     assert.equal(await refusePlanAgain("task_capacity", full), full);
   }
+  // The full-rail text is a fact: it leaves the host status when a task closes
+  // and when the next create starts, but never replaces another status.
+  assert.equal(await refuseCreate("task_capacity", full), full);
+  const closing = adopted[0];
+  void globalThis.taskHarness.closeRetainedTask(closing);
+  await until(() => closes.length > 0 && closes.at(-1).promise !== undefined);
+  assert.equal(status.textContent, full, "the text stays until the task is gone");
+  closes.at(-1).resolve({ task_id: closing, session_id: null, disposition: "closed" });
+  await until(() => status.textContent !== full);
+  assert.equal(status.hidden, true);
+  assert.equal(await refuseCreate("task_capacity", full), full);
+  const successBase = creates.length;
+  createButton().click();
+  await until(() => creates.length === successBase + 1);
+  assert.notEqual(status.textContent, full, "a new create attempt clears the stale text");
+  creates[successBase].resolve({ task_id: `task-${"9".repeat(32)}` });
+  await turns();
+  assert.notEqual(status.textContent, full);
+  adopted.push(`task-${"9".repeat(32)}`);
+  assert.equal(await refuseCreate("task_unavailable", "x"), generic);
   globalThis.taskHarness.deferTaskGSetup = false;
   for (const read of setupReads.slice(setupBase)) read.resolve(read.result);
   for (const id of adopted) globalThis.taskHarness.dropTask(id);
+  globalThis.taskHarness.selectTask(TASK_G);
+  await turns();
 }
+
 const searchUpdateBase = planViewUpdates.length;
 const searchWindowBase = planWindows.length;
 globalThis.planReviewHarness.callbacks.onViewChange(postTerminalReview, { searchQuery: "a" });

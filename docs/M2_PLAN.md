@@ -642,14 +642,14 @@ Checkpoints:
     reviews are never evicted, so that case exists only in test harnesses
     (accepted deviation from the design). INTERFACES restates the task
     bound and the 304 total and defers the handler, attempt and post counts
-    to BRIDGE (INTERFACES ~1066). Residual of the 128 bound: internal
-    SSD/NVMe and non-local roots get no scheduling key, so up to 128
-    sessions can run at once, and more than 64 terminal releases finishing
-    together exceed the browser's command attempts. The excess is refused
-    locally before sending; each task keeps its terminal state and offers
-    Retry. Ordinary use does not reach it; B6's Stop all could, with more
-    than 64 running sessions, so it is a B6 input. Commits: lazy loading
-    with the
+    to BRIDGE (INTERFACES ~1066). Residual of the 128 bound: sessions
+    reserve their volumes, so only sessions on different volumes run at
+    once, but canceled pending sessions end without a reservation. A bulk
+    cancel could end more than 64 sessions together, exceeding the browser's
+    command attempts; the excess releases are refused locally before
+    sending, and each task keeps its terminal state and offers Retry. No
+    current UI path does this; B6's Stop all could, so it is a B6 input.
+    Commits: lazy loading with the
     false-status fix; bounds 128/144 with the 304 cap and contract texts;
     a remeasure at 128 on a frozen copy; README, PERFORMANCE and the
     full-rail message.
@@ -1098,6 +1098,20 @@ Deferred work that fits no row yet, under
   `list_tasks` then builds a `TaskListView` past its limit and fails
   transiently ("task list is invalid"). The lifecycle count stays the
   authority, so `task_capacity` remains true.
+- **A9 bound-phase review notes** (found at the whole-checkpoint review,
+  2026-12-02; awaiting classification):
+  - Pre-existing: after a read review's refresh fails following Execute, the
+    page keeps the pre-execution summary with Execute enabled; clicking it is
+    refused by the registry (no second effect) but shows "Execution did not
+    start. Selection remains editable." and the card reads "Error" although
+    the execution succeeded. Reload view recovers.
+  - A refused batch row's visible cell reads "Failed"; the full-rail text is
+    only its tooltip and accessible description, and retrying needs Clear
+    results and re-adding each pair.
+  - The inventory-capacity message names Baseline but not Rebaseline, which
+    also reserves an entry from the Baseline menu.
+  - "Close a finished task" cannot be followed literally when all 128 tasks
+    are live or queued; closing then cancels a running task.
 - **Release refusal wording** (found at the A9 bounds review, 2026-12-02;
   pre-existing at `a8a90649`; awaiting classification). A locally refused
   terminal release reads "Task recovery paused. Select Retry updates on this

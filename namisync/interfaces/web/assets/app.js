@@ -110,6 +110,15 @@ function renderHostStatus(message) {
   status.hidden = message === "Ready";
 }
 
+// The full-rail text states a fact, so it leaves the host status once a new
+// create starts or a task goes; any other status that replaced it stays.
+const HOST_IDLE = "Ready";
+let railFullNotice = null;
+function clearRailFullNotice() {
+  if (railFullNotice !== null && status.textContent === railFullNotice) renderHostStatus(HOST_IDLE);
+  railFullNotice = null;
+}
+
 const readiness = installReadinessReceiver(window.chrome.webview);
 const themeCombobox = installThemeCombobox(themeSelector);
 const theme = installThemeSelector(themeCombobox, {
@@ -1365,6 +1374,7 @@ async function refreshTasks() {
       cancelAutomaticReview(task);
       task.stopDrain?.();
       tasks.delete(taskId);
+      clearRailFullNotice();
     }
   }
   if (selectedTaskId !== null && !tasks.has(selectedTaskId)) {
@@ -1399,6 +1409,7 @@ async function createBlankTask() {
     running: true,
     recovery: null,
   };
+  clearRailFullNotice();
   createAttempt = attempt;
   renderTasks();
   try {
@@ -1432,8 +1443,12 @@ async function createBlankTask() {
       return;
     }
     createAttempt = null;
-    renderHostStatus(error?.code === "task_capacity" ? error.message
-      : "A task could not be created. Close an unused task or wait, then try again.");
+    if (error?.code === "task_capacity") {
+      railFullNotice = error.message;
+      renderHostStatus(railFullNotice);
+    } else {
+      renderHostStatus("A task could not be created. Close an unused task or wait, then try again.");
+    }
   } finally {
     if (createAttempt === attempt && !fixedOutcome(attempt.recovery)) createAttempt = null;
     renderTasks();
@@ -1559,6 +1574,7 @@ async function closeRetainedTask(taskId) {
       }
       task.stopDrain?.();
       tasks.delete(taskId);
+      clearRailFullNotice();
       if (selectedTaskId === taskId) {
         selectedTaskId = tasks.size === 0 ? null : taskArray()[0].taskId;
         navigationRevision += 1;

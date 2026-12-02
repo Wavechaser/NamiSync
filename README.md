@@ -104,8 +104,9 @@ The 8 GB recommendation leaves room for Windows and the desktop host as well as
 NamiSync. Our measured 100,000-entry collections reached approximately **2.4 GB
 of whole-application peak memory**. You can keep up to 128 tasks open, and a
 task's plan review loads when you select it. Memory follows the number of rows
-in open tasks, not the number of tasks, so closing finished large tasks releases
-it. This is workload-based guidance, not a tested
+in open tasks, not the number of tasks; closing a finished large task frees its
+data for reuse, though the process may not return all of that memory to
+Windows. This is workload-based guidance, not a tested
 8 GB hardware floor or a universal memory ceiling; see the
 [resource measurements](docs/PERFORMANCE.md#release-repair-resource-attempt-on-cfeac2d9--2026-11-10).
 CPU, graphics and storage performance affect responsiveness and throughput;

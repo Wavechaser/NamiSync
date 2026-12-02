@@ -358,10 +358,11 @@ Three separate counts bound command traffic: 144 admitted handlers on the host,
 are direct calls and use only handler positions. Observed mutations and small
 asynchronous commands also hold a browser attempt, which the browser refuses
 locally as `bridge_busy` past 64, so an honest page cannot start more than 64
-concurrent asynchronous exchanges. Sessions on unkeyed roots (internal
-SSD/NVMe or non-local) can all run at once, so more than 64 simultaneous terminal releases
-are possible; the excess is refused before send, and each affected task keeps
-its terminal state and offers Retry without losing anything.
+concurrent asynchronous exchanges. Sessions reserve their volumes, so only
+sessions on different volumes run at once, but canceled pending sessions end
+without a reservation; a bulk cancel could therefore end more than 64 sessions
+together. The excess releases are refused before send, and each affected task
+keeps its terminal state and offers Retry without losing anything.
 
 The browser bounds retained original attempts to 64, with at most one early
 completion per asynchronous entry. Validate exact transport and command identity

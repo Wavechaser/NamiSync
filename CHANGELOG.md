@@ -56,10 +56,11 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   exchanges (one update stream per task plus 16), and replay entries stay
   at most 304 (two per task plus 48 inventory commands); the 64 browser command
   attempts and 64 command posts stay as they are (M2-A9).
-- When all 128 task slots are in use, New task, Plan again and batch rows
-  now say so: "All 128 task slots are in use. Close a finished task, then try
-  again." The README states the limit, that reviews load on selection, and
-  that memory follows the rows in open tasks (M2-A9).
+- When all 128 task slots are in use, New task and Plan again now say so: "All
+  128 task slots are in use. Close a finished task, then try again." A refused
+  batch row carries the same text as its failure detail. The New task notice
+  clears once a slot frees. The README states the limit, that reviews load on
+  selection, and that memory follows the rows in open tasks (M2-A9).
 
 #### Task start capacity (2026-12-02)
 

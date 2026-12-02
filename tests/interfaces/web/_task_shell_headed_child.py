@@ -412,6 +412,7 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
   const olderSelectionCleared = selectionCleared("Task 127");
   clickClose("Task 128");
   await until(() => rows().length === 127 && rowByTitle("Task 128") === undefined, "successful close");
+  await until(() => !document.querySelector("#host-status")?.textContent?.includes("task slots are in use"), "full-rail text clears after a close");
   await control("checkpoint", "basic_close");
 
   await control("arm_close_failure");
