@@ -152,25 +152,28 @@ def test_inventory_synthetic_ancestors_have_no_invented_own_sort_facts() -> None
     assert ancestor.rollup.size == 100
 
 
-def test_inventory_filename_sort_uses_real_row_spelling_before_ancestor_canonicalization() -> None:
-    directory = _row("1", "ı", entry_kind=EntryKind.DIRECTORY,
+def test_inventory_row_keeps_its_spelling_when_a_child_ancestor_spells_it_otherwise() -> None:
+    # ᾼ and ᾳ share one NTFS key, so the directory row and its child's
+    # ancestor become one node, shown with the smaller spelling, ᾳ, while the
+    # row keeps its own and sorts once. Every pair NTFS merges also shares its
+    # casefold, so no filename order can tell which spelling the sort used.
+    directory = _row("1", "ᾼ", entry_kind=EntryKind.DIRECTORY,
         observed=replace(file_stat(size=0), kind=EntryKind.DIRECTORY))
     projection = build_inventory_projection(1, (
-        directory, _row("2", r"I\child"), _row("3", "j"),
+        directory, _row("2", "ᾳ\\child"), _row("3", "j"),
     ))
     folder = projection.node_for_id(projection.node_id_by_row_id["1"])
-    assert folder.rel_path == "I"
-    assert folder.row.rel_path == "ı"
-    assert folder.filename_key == "ı".casefold()
+    assert folder.rel_path == "ᾳ"
+    assert folder.row.rel_path == "ᾼ"
     assert projection.domain_row_ids(folder.node_id) == ("1", "2")
     for direction, expected in (
-        (SortDirection.ASCENDING, ["j", "I"]),
-        (SortDirection.DESCENDING, ["I", "j"]),
+        (SortDirection.ASCENDING, ["j", "ᾳ"]),
+        (SortDirection.DESCENDING, ["ᾳ", "j"]),
     ):
         order = sort_inventory_projection(projection, PlanSortColumn.FILENAME, direction)
         assert [projection.nodes[position].rel_path for position in order.ordered_source_positions if projection.nodes[position].parent_index == 0] == expected
         assert order.projection is projection
-    assert _paths(sort_inventory_projection(projection, PlanSortColumn.PATH, SortDirection.ASCENDING)) == ["I", r"I\child", "j"]
+    assert _paths(sort_inventory_projection(projection, PlanSortColumn.PATH, SortDirection.ASCENDING)) == ["j", "ᾳ", "ᾳ\\child"]
     assert projection.domain_row_ids(folder.node_id) == ("1", "2")
 
 

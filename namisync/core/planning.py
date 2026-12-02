@@ -29,6 +29,7 @@ from .models import (
     volume_id_projection,
 )
 from .pathing import (
+    fold_path_text,
     fold_validated_path,
     normalize_relative_path,
     relative_key_ancestors,
@@ -171,10 +172,7 @@ class FilterSet:
             candidate_keys.append(normalize_relative_path(parent))
             parent = str(PureWindowsPath(parent).parent)
         for pattern in self.patterns:
-            pattern_key = "".join(
-                character.upper() if len(character.upper()) == 1 else character
-                for character in pattern
-            )
+            pattern_key = fold_path_text(pattern)
             if any(fnmatch.fnmatchcase(candidate, pattern_key) for candidate in candidate_keys):
                 return True
         return False

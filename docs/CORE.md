@@ -691,13 +691,30 @@ continuations or persistence. Consumer integration is recorded in the archived
 [M1 register](obsolete/M1_REGISTER.md#root-admission-optimization--2026-09-28).
 
 `rel_path_key` follows Windows/NTFS one-codepoint case mapping, not
-`str.casefold()` and not unrestricted Python `upper()` when it expands a code
-point. The implementation must use a tested Windows-equivalent mapping strategy
-and preserve NTFS-distinct names such as `Straße.txt` and `strasse.txt`.
+`str.casefold()` and not Python `upper()`. Folding uses the static table in
+`namisync/core/_ntfs_upcase.py`: the 973 Basic Multilingual Plane code points
+whose `RtlUpcaseUnicodeChar` result differs from themselves, generated on
+Windows 11, where that function agreed with `LCMapStringEx`,
+`CompareStringOrdinal` and a live NTFS volume. Every other code point,
+supplementary ones included, folds to itself, and ASCII takes `str.upper()`,
+which the table equals there. The table keeps NTFS-distinct names apart, such
+as `Straße.txt` and `strasse.txt`, `ı` and `I`, `µ` and `μ`, `ς` and `σ`, and
+`𐐨` and `𐐀`, and merges what NTFS merges, such as `ᾳ` and `ᾼ`. Its keys do
+not depend on the Python interpreter. Tests pin its digest and, on Windows,
+run a drift guard (not acceptance): it compares the table with the running
+system's ntdll `RtlUpcaseUnicodeChar`, not with any volume's `$UpCase` table,
+and fails closed pending adjudication as a path-key format change. NTFS volumes
+formatted by older Windows, and exFAT, ReFS or SMB targets, may fold slightly
+differently; that such a difference fails closed as a refusal is inferred, not
+tested.
 Raw paths enter through `normalize_relative_path()`, which validates and then
 folds. Code that has just received the canonical return from
 `validate_relative_path()` may call `fold_validated_path()` exactly once; that
 helper performs no validation and is not an alternate raw-input entry point.
+`fold_path_text()` applies the same fold to text that is not a path, such as a
+`FilterSet` pattern. Reserved device names are matched on the folded basename;
+because the table maps no non-ASCII code point onto ASCII, only ASCII case
+variants spell a device, and `CONıN$` is an ordinary name, as on Windows.
 
 Unicode normalization is deliberately not part of path identity: NFC and NFD
 spellings remain distinct stored paths. Planner may identify a unique
@@ -810,7 +827,7 @@ docstring states each format's scope and owning symbols; the seven are:
 | `preimage` | `canonical_json_bytes` and the core projections behind plan fingerprints, operation ids, policy fingerprints and selection digests (`planning.py`, `models.py`) |
 | `identity` | `FileIndex128` text, `FILE_ID_128` byte decoding and volume serial text (`scalars.py`, `file_identity.py`) |
 | `numeric` | Canonical decimal scalar text and the safe-integer and signed-64 bounds (`scalars.py`) |
-| `path-key` | Canonical relative paths and `rel_path_key` folding (`pathing.py`) |
+| `path-key` | Canonical relative paths and `rel_path_key` folding (`pathing.py`, `_ntfs_upcase.py`); version 2 folds with the NTFS table, version 1 folded with Python `upper()` |
 
 `tests/core/test_format_vectors.py` holds literal known-answer bytes, text or
 digests per `(name, version)`. An encoding that changes without a new constant
@@ -825,10 +842,11 @@ as a record and are not executed. Projections and hashes built in `db`
 (recorder payload hashes, history receipt hashes, UTC timestamp text) are not
 core formats; `db` owns their versions.
 
-Named limit: `path-key` keys follow the release interpreter's Unicode case
-tables. Changing the release interpreter ([TOOLS.md](TOOLS.md) owns its
-selection) is a possible `path-key` format change that the vectors cannot
-detect.
+`path-key` version 2 (M2-A9d) changed only keys of names with non-ASCII code
+points. The unreleased ledger v5 took it in place: its v0.1.0 import rekeys
+stored rows
+([DATABASE](DATABASE.md#migration)), and a development ledger v5 stamped
+version 1 is refused and needs a reset.
 
 ## Time And Evidence
 

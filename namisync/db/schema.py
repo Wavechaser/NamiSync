@@ -27,7 +27,9 @@ LEDGER_SCHEMA_VERSION = 5
 HISTORY_SCHEMA_VERSION = 9
 # The core formats each current schema embeds, stored as ``format.<name>``
 # rows with their ``FORMAT_VERSIONS`` values. A core format change therefore
-# needs a new schema version and its migration (tests pin these sets).
+# needs a new schema version and its migration (tests pin these sets), unless
+# the schema is still unreleased: ledger v5 took path-key 2 in place, so a
+# development ledger stamped path-key 1 is refused and reset.
 LEDGER_FORMATS = (
     "event", "evidence", "identity", "numeric", "path-key", "preimage", "recording",
 )

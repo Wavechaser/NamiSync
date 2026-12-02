@@ -199,8 +199,9 @@ def test_relative_key_ancestors_are_the_parent_chain_keys_nearest_first() -> Non
     assert list(relative_key_ancestors("A")) == []
     assert list(relative_key_ancestors("")) == []
 
-    # Each letter group spells one key several ways, including code points
-    # whose uppercase expands (kept verbatim) or maps across scripts.
+    # Each letter group offers spellings that may or may not share a key:
+    # case pairs, letters whose Unicode uppercase expands (kept verbatim) and
+    # look-alikes that the NTFS fold keeps apart (ı, ſ, µ, ς).
     groups = (
         "aA", "bB", "ß", "ẞ", "ŉ", "ﬁ", "σςΣ",
         "sſS", "iıI", "µμΜ", "Ǆǅǆ", "İ",

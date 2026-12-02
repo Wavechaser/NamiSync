@@ -461,7 +461,7 @@ def test_fresh_pair_reopens_with_exact_current_markers(
             (ledger, {
                 "role": "ledger", "schema_version": "5", "format.event": "5",
                 "format.evidence": "2",
-                "format.identity": "1", "format.numeric": "1", "format.path-key": "1",
+                "format.identity": "1", "format.numeric": "1", "format.path-key": "2",
                 "format.preimage": "1", "format.recording": "1",
             }),
             (history, {

@@ -8,6 +8,7 @@ migration, interruption and admission live in
 from __future__ import annotations
 
 from contextlib import closing
+import dataclasses
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -63,11 +64,12 @@ pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows file sharing an
 
 # The formats each schema version embeds, as literals. A core format bump
 # changes FORMAT_VERSIONS and fails here until a new schema version, with its
-# migration or invalidating step, pins the new value.
+# migration or invalidating step, pins the new value. Unreleased ledger v5
+# took path-key 2 in place (M2-A9d, user decision 2026-12-02).
 PINNED_FORMATS = {
     ("ledger", 5): {
         "event": 5, "evidence": 2, "identity": 1, "numeric": 1,
-        "path-key": 1, "preimage": 1, "recording": 1,
+        "path-key": 2, "preimage": 1, "recording": 1,
     },
     ("history", 9): {"event": 5, "numeric": 1, "preimage": 1, "recording": 1},
 }
@@ -208,6 +210,7 @@ def test_released_database_classifies_older_and_altered_topology_is_refused(
     ),
     (False, "missing-instance"),
     (False, "malformed-instance"),
+    (False, "path-key-1"),
 ])
 def test_current_metadata_is_newer_or_refused_without_change(
     tmp_path: Path, history: bool, change: str,
@@ -240,6 +243,10 @@ def test_current_metadata_is_newer_or_refused_without_change(
         "unknown-format": (
             "INSERT INTO schema_metadata(key, value) VALUES ('format.unknown', '1')", (),
         ),
+        # A development ledger v5 written before path-key 2 needs a reset.
+        "path-key-1": (
+            "UPDATE schema_metadata SET value = '1' WHERE key = 'format.path-key'", (),
+        ),
     }[change]
     with closing(sqlite3.connect(main)) as connection:
         with connection:
@@ -268,6 +275,8 @@ def test_current_metadata_is_newer_or_refused_without_change(
             assert not {"delete", "archive", "reset"} & set(text.replace(".", " ").split())
         else:
             assert "archive or delete" in text
+            if change == "path-key-1":
+                assert "(format.path-key)" in text
         assert _bytes(main) == before
 
 
@@ -592,6 +601,199 @@ def test_copy_lists_equal_the_released_catalog_columns(tmp_path: Path, history: 
     step = MIGRATION_STEPS[("history", 8) if history else ("ledger", 4)]
     assert dict(step.tables) == catalog
     assert [table for table, _ in step.tables] == list(catalog)
+
+
+_SEEN = "2026-11-24T18:00:00.000000Z"
+_LATER = "2026-11-24T19:00:00.000000Z"
+
+
+def _add_fold_rows(main: Path) -> dict[str, int]:
+    """Add rows keyed as v0.1.0 did (Python ``upper()``) to a released ledger copy.
+
+    Location ``iota`` and ``capital`` name one NTFS directory; ``iota`` was
+    seen earlier, so it goes with its mapping, run, operations, inventory and
+    correspondence. In location ``names`` four pairs land on one key each.
+    """
+
+    with closing(sqlite3.connect(main)) as connection, connection:
+        def insert(sql: str, *values) -> int:
+            return connection.execute(sql + " RETURNING id", values).fetchone()[0]
+
+        def location(path: str, key: str, seen: str) -> int:
+            return insert(
+                "INSERT INTO locations(volume_id, volume_relative_path, "
+                "volume_relative_path_key, created_at, last_seen_at) VALUES (1, ?, ?, ?, ?)",
+                path, key, _SEEN, seen,
+            )
+
+        def row(location_id: int, path: str, key: str, presence: str, seen: str | None) -> int:
+            return insert(
+                "INSERT INTO inventory(location_id, rel_path, rel_path_key, entry_kind, "
+                "presence, scope_token, last_observed_at) VALUES (?, ?, ?, 'file', ?, 's', ?)",
+                location_id, path, key, presence, seen,
+            )
+
+        def mapping(source: int, target: int) -> int:
+            return insert(
+                "INSERT INTO mappings(source_location_id, target_location_id, created_at) "
+                "VALUES (?, ?, ?)", source, target, _SEEN,
+            )
+
+        def correspondence(mapping_id: int, source: int, target: int, token: str) -> None:
+            connection.execute(
+                "INSERT INTO mapping_correspondence(mapping_id, source_inventory_id, "
+                "target_inventory_id, source_identity_volume_serial, "
+                "source_identity_file_index, last_seen_at, run_token, op_token) "
+                "VALUES (?, ?, ?, 'AC4C5542', '7', ?, ?, 'op')",
+                (mapping_id, source, target, _SEEN, token),
+            )
+
+        ids = {
+            "iota": location("ᾳroot", "ᾳROOT", _SEEN),
+            "capital": location("ᾼroot", "ᾼROOT", _LATER),
+            "dotless": location("ız", "IZ", _SEEN),
+            "target": location("fold-target", "FOLD-TARGET", _SEEN),
+            "names": location("fold-names", "FOLD-NAMES", _SEEN),
+        }
+        ids["iota-row"] = row(ids["iota"], "a.txt", "A.TXT", "present", _SEEN)
+        ids["target-row"] = row(ids["target"], "a.txt", "A.TXT", "present", _SEEN)
+        ids["iota-mapping"] = mapping(ids["iota"], ids["target"])
+        correspondence(ids["iota-mapping"], ids["iota-row"], ids["target-row"], "iota-run")
+        ids["iota-run"] = insert(
+            "INSERT INTO runs(run_token, activity_kind, host_id, mapping_id, "
+            "source_location_id, target_location_id, started_at, start_payload_hash) "
+            "VALUES ('iota-run', 'sync', 1, ?, ?, ?, ?, zeroblob(32))",
+            ids["iota-mapping"], ids["iota"], ids["target"], _SEEN,
+        )
+        insert(
+            "INSERT INTO operations(run_id, op_token, kind, target_rel_path, outcome, "
+            "recorded_at, payload_hash) VALUES (?, 'op', 'copy', 'a.txt', 'succeeded', ?, "
+            "zeroblob(32))", ids["iota-run"], _SEEN,
+        )
+        names = ids["names"]
+        # Present beats missing, though the missing row holds the key already.
+        ids["present"] = row(names, "ᾳ.txt", "ᾳ.TXT", "present", _SEEN)
+        ids["missing"] = row(names, "ᾼ.txt", "ᾼ.TXT", "missing", _LATER)
+        # Neither present: the more recently observed stays.
+        ids["older"] = row(names, "ῃ.txt", "ῃ.TXT", "missing", _SEEN)
+        ids["newer"] = row(names, "ῌ.txt", "ῌ.TXT", "missing", _LATER)
+        # Both present and observed together: the lower id stays.
+        ids["first"] = row(names, "ῳ.txt", "ῳ.TXT", "present", _SEEN)
+        ids["second"] = row(names, "ῼ.txt", "ῼ.TXT", "present", _SEEN)
+        # Never observed at all loses to an observed row.
+        ids["observed"] = row(names, "ᾀ.txt", "ᾀ.TXT", "missing", _SEEN)
+        ids["unobserved"] = row(names, "ᾈ.txt", "ᾈ.TXT", "missing", None)
+        # Keys that only change.
+        ids["dotless-row"] = row(names, "ız", "IZ", "present", _SEEN)
+        ids["micro"] = row(names, "5µm.txt", "5ΜM.TXT", "present", _SEEN)
+        ids["ascii"] = row(names, "plain.txt", "PLAIN.TXT", "present", _SEEN)
+        # The dropped row's correspondence goes with it.
+        ids["names-mapping"] = mapping(names, ids["target"])
+        correspondence(ids["names-mapping"], ids["missing"], ids["target-row"], "names-run")
+    return ids
+
+
+def test_released_path_keys_are_rebuilt_with_the_ntfs_fold(tmp_path: Path) -> None:
+    main = copy_released_role(tmp_path / "data", history=False)
+    fixture = carried_rows(main, tmp_path / "fixture", history=False)
+    ids = _add_fold_rows(main)
+    prepared = carried_rows(main, tmp_path / "prepared", history=False)
+
+    result = _migrate_ledger(main)
+
+    with closing(sqlite3.connect(main.as_uri() + "?mode=ro", uri=True)) as connection:
+        locations = dict(connection.execute(
+            "SELECT id, volume_relative_path_key FROM locations WHERE id >= ?", (ids["iota"],),
+        ))
+        keys = dict(connection.execute(
+            "SELECT id, rel_path_key FROM inventory WHERE location_id = ?", (ids["names"],),
+        ))
+        surviving = {
+            table: {row[0] for row in connection.execute(f"SELECT id FROM {table}")}
+            for table in ("mappings", "runs", "inventory")
+        }
+        correspondence = connection.execute(
+            "SELECT mapping_id, source_inventory_id FROM mapping_correspondence "
+            "WHERE mapping_id >= ?", (ids["iota-mapping"],),
+        ).fetchall()
+        operations = connection.execute(
+            "SELECT count(*) FROM operations WHERE run_id = ?", (ids["iota-run"],),
+        ).fetchone()[0]
+        metadata = dict(connection.execute("SELECT key, value FROM schema_metadata"))
+    assert metadata["format.path-key"] == "2"
+    # The later-seen location keeps the shared key; the other went with its
+    # mapping, run, operations, inventory and correspondence.
+    assert locations == {
+        ids["capital"]: "ᾼROOT",
+        ids["dotless"]: "ıZ",
+        ids["target"]: "FOLD-TARGET",
+        ids["names"]: "FOLD-NAMES",
+    }
+    assert ids["iota-mapping"] not in surviving["mappings"]
+    assert ids["iota-run"] not in surviving["runs"] and operations == 0
+    assert ids["iota-row"] not in surviving["inventory"]
+    assert ids["target-row"] in surviving["inventory"]
+    assert keys == {
+        ids["present"]: "ᾼ.TXT",
+        ids["newer"]: "ῌ.TXT",
+        ids["first"]: "ῼ.TXT",
+        ids["observed"]: "ᾈ.TXT",
+        ids["dotless-row"]: "ıZ",
+        ids["micro"]: "5µM.TXT",
+        ids["ascii"]: "PLAIN.TXT",
+    }
+    # The dropped row's correspondence went with it.
+    assert correspondence == []
+    # Every released row is kept unchanged; the backup holds every dropped row.
+    after = carried_rows(main, tmp_path / "after", history=False)
+    for table, rows in fixture.items():
+        assert set(rows) <= set(after[table]), table
+    assert result.backup is not None
+    assert carried_rows(result.backup, tmp_path / "backup", history=False) == prepared
+    assert _classify_cold(main, history=False) == "current"
+
+
+def test_rekeyed_rows_satisfy_the_current_reader(tmp_path: Path) -> None:
+    main = copy_released_role(tmp_path / "data", history=False)
+    ids = _add_fold_rows(main)
+    _migrate_ledger(main)
+    with LedgerRepository(main) as repository:
+        assert len(repository.get_inventory(ids["names"])) == 7
+        # Looked up by today's fold: ᾼ finds the ᾳ row; Iz no longer finds ız.
+        found = repository.get_inventory(ids["names"], ["ᾼ.txt", "ız", "Iz"])
+    assert {(row.rel_path, row.rel_path_key) for row in found} == {
+        ("ᾳ.txt", "ᾼ.TXT"), ("ız", "ıZ"),
+    }
+
+
+@pytest.mark.parametrize(("table", "victim"), (
+    ("inventory", "ascii"), ("locations", "dotless"), ("mappings", "names-mapping"),
+))
+def test_a_transform_removing_a_row_without_a_collision_rolls_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: str, victim: str,
+) -> None:
+    # Fault control: the counts a rebuild may keep come from the source rows,
+    # not from the transform, so one more removal of a row with no collision
+    # and no dependents rolls back, though keys, integrity and foreign keys pass.
+    main = copy_released_role(tmp_path / "data", history=False)
+    ids = _add_fold_rows(main)
+    prepared = carried_rows(main, tmp_path / "prepared", history=False)
+    step = MIGRATION_STEPS[("ledger", RELEASED_LEDGER_SCHEMA_VERSION)]
+
+    def remove_one_more(connection, instance_id):
+        step.transform(connection, instance_id)
+        connection.execute(f"DELETE FROM {table} WHERE id = ?", (ids[victim],))
+
+    monkeypatch.setitem(
+        MIGRATION_STEPS, ("ledger", RELEASED_LEDGER_SCHEMA_VERSION),
+        dataclasses.replace(step, transform=remove_one_more),
+    )
+    with acquire_database_claim(main, exclusive=True) as claim:
+        with pytest.raises(DatabaseMigrationFailed, match="left unchanged") as raised:
+            migrate_database(main, history=False, claim=claim)
+    assert "row counts differ" in str(raised.value)
+    assert _classify_cold(main, history=False) == "older"
+    assert carried_rows(main, tmp_path / "after", history=False) == prepared
 
 
 def _checkpointed_ledger(tmp_path: Path) -> Path:

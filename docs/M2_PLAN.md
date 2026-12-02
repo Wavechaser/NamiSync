@@ -140,9 +140,8 @@ Checkpoints:
     a migration on standard output; the desktop only in its log.
   - **Accepted residuals:** migration limits are listed once in
     [DATABASE](DATABASE.md#migration-limits) and decided by
-    [DEFENSE §2.5.4](DEFENSE.md#254-migrating-a-released-database). Outside
-    migration: path keys follow the release interpreter's Unicode case tables;
-    no vector can detect a change there ([CORE](CORE.md)).
+    [DEFENSE §2.5.4](DEFENSE.md#254-migrating-a-released-database). The
+    path-key residual moved to M2-A9d.
   - **Found outside scope, not fixed:** the copied-dispatcher pause, resume and
     cancel cases in `tests/interfaces/web/test_inventory_tasks.py` miss their fixed
     deadlines under heavy parallel load, also on the commit before this row's
@@ -705,13 +704,18 @@ Checkpoints:
     refused and needs a reset. When two rows in one location land on one new
     key, the migration keeps the row whose file is present and drops the
     other with its cascade; the pre-migration backup keeps it, and startup
-    is never blocked.
+    is never blocked. Two locations on one volume that land on one key keep
+    the latest `last_seen_at`, then the lower id, and drop the other with its
+    inventory, mappings, runs and operations, kept the same way. The step
+    derives its kept row counts from the source rows, so any other removal
+    rolls back.
   - **Population:** `core/pathing.py`, a new table module, `core/planning.py`
     (`FilterSet.excludes`), `core/formats.py`, `db/migration.py`,
     `db/schema.py`; format vectors (path-key v2), a pinned table digest, a
-    Windows-only drift observation against `RtlUpcaseUnicodeChar`, migration
-    tests with affected names, the inventory projection test that relies on
-    ı folding to I; CORE, DATABASE, this row's residual, CHANGELOG.
+    Windows-only drift guard (not acceptance) against
+    `RtlUpcaseUnicodeChar`, migration tests with affected names, the inventory
+    projection test that relies on ı folding to I; CORE, DATABASE, this row's
+    residual, CHANGELOG.
   - **Gate:** path-key v2 vectors and the digest; migration rekey and
     collision tests; the three reproducers (`Iz` beside `ız`, `ᾳ` beside
     `ᾼ`, `5µm` beside `5μm`) reach a no-op on rerun through the real CLI; the

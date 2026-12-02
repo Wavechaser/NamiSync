@@ -26,6 +26,17 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Path keys and planner records (2026-12-02)
+
+- Names now match the way NTFS compares them, using Windows' own uppercase
+  table instead of Python's (path-key format 2, M2-A9d). Names NTFS keeps
+  apart, such as `Iz` and `ız` or `5µm` and `5μm`, no longer block each other,
+  and names NTFS treats as one, such as `ᾳ` and `ᾼ`, now match instead of
+  refusing the plan. Importing a v0.1.0 ledger rebuilds its stored keys; where
+  two rows land on one key, the present or most recent row is kept and the
+  other stays only in the pre-migration backup. A development ledger already
+  at v5 must be reset.
+
 #### Planner scaling (2026-12-02)
 
 - Planning large trees of ordinary depth no longer slows down quadratically. Directory cleanup

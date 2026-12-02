@@ -772,7 +772,10 @@ own database, and the pair operation supplies anything that needs both.
   ids, and the item identity hashes over them) and recording facts. A test pins the formats of every schema
   version, so a core format cannot change under a database without a new
   schema version, and every version from the oldest supported source to the
-  current one has a registered step (`MIGRATION_STEPS`).
+  current one has a registered step (`MIGRATION_STEPS`). The one exception is
+  a schema not yet released, amended in place by user decision: ledger v5
+  took `path-key` 2 (M2-A9d, 2026-12-02), so a development ledger v5 stamped
+  `format.path-key` 1 is refused as unsupported metadata with reset guidance.
 - At open, a database is current, older and supported, newer, at the wrong
   path, or refused. A newer database (a `role` row naming the expected role,
   and a schema version or a `format.<name>` row above this NamiSync's) is
@@ -1072,6 +1075,7 @@ For each database that needs it, ledger first:
    empty; rows are copied with explicit column lists, keeping every id
    (History runs gain the instance id the pair upgrade passes, that of the
    ledger it just migrated, and otherwise, given none, stay unstamped); the
+   ledger's path keys are rebuilt ([below](#path-keys-of-a-v010-ledger)); the
    old tables are dropped; the
    shipped triggers are created; metadata is written. Triggers come after the
    copy: the rows were admitted under identical triggers, and History's append
@@ -1080,11 +1084,20 @@ For each database that needs it, ledger first:
    result has exactly a fresh database's topology.
 4. **Verification before commit.** `integrity_check`, `foreign_key_check`, the
    full current reader contract (role, version, formats, instance id and the
-   exact topology), per-table row counts and the ledger's stamp on every
-   History run (none on any when unstamped) all
-   pass, or the transaction rolls back and `DatabaseMigrationFailed` names the
-   backup. A failure raised by COMMIT itself does not claim the database is
-   unchanged, since the commit may already be durable: the message says the
+   exact topology), per-table row counts, every ledger path key against its
+   spelling, and the ledger's stamp on every History run (none on any when
+   unstamped) all pass, or the transaction rolls back and
+   `DatabaseMigrationFailed` names the backup. Each table keeps every source
+   row, except the ledger tables the path-key rebuild may thin. Their counts
+   are derived from the source rows still set aside, not reported by the
+   rebuild: one location per volume and folded path, one inventory row per kept
+   location and folded path, and each mapping, run, operation and
+   correspondence row whose referenced rows are all kept. With the foreign key
+   check and the unique keys, this proves the rebuild removed no row beyond its
+   collisions. It does not prove which row of a colliding pair stayed (the
+   tests do), and no check compares a kept row's other columns. A failure
+   raised by COMMIT itself does not claim the database is unchanged, since
+   the commit may already be durable: the message says the
    update could not be confirmed and that NamiSync checks the databases again
    at the next start.
 5. **Close.** After COMMIT, closing checkpoints the WAL into the main file and
@@ -1117,12 +1130,48 @@ backups sit beside the databases under the name in step 2. An in-window
 notice would need a bridge addition and is not built. The CLI prints one line
 naming the databases that migrated and their backups.
 
+#### Path keys of a v0.1.0 ledger
+
+v0.1.0 keyed paths with Python's `upper()`; `path-key` 2 folds with the NTFS
+table ([CORE](CORE.md)), observed from Windows 11's ntdll
+`RtlUpcaseUnicodeChar`, not read from a volume's `$UpCase`, and checked on
+Windows by a drift guard, not acceptance. The ledger v4 step therefore rebuilds
+`locations.volume_relative_path_key` and `inventory.rel_path_key` from each
+row's stored spelling after the copy, in the same transaction (user decision,
+2026-12-02). ASCII keys never change. A changing key is first moved to a
+placeholder no path can hold, so no row takes another's key while that row
+still has it.
+
+Two rows that land on one key name one entry on NTFS and cannot both stay.
+The migration resolves this itself and never refuses for it:
+
+- **Inventory, within one location.** The row whose entry is present
+  (`presence = 'present'`) stays; if both or neither are, the one observed
+  more recently (`last_observed_at`, a row never observed last), then the
+  lower id. The other row goes with its `mapping_correspondence` rows.
+- **Locations, on one volume.** No location records presence, so the one
+  seen more recently (`last_seen_at`) stays, then the lower id. The other goes
+  with everything that depends on it: its inventory and their
+  correspondence, the mappings that use it with their correspondence, and the
+  runs naming it or those mappings with their operations. Only a root whose
+  spelling NTFS merges and Python did not, such as `ᾳ` beside `ᾼ`, recorded
+  under both spellings, can meet this.
+
+The backup published in step 2 holds every removed row. Step 4 derives the
+counts the rebuild may keep from the source rows, so any further removal rolls
+back.
+
 #### Migration limits
 
 Limits of the v0.1.0 import, left as they are under
 [DEFENSE §2.5.4](DEFENSE.md#254-migrating-a-released-database) (its questions
 3 and 4):
 
+- A path-key collision ([above](#path-keys-of-a-v010-ledger)) removes rows
+  instead of refusing: the losing inventory row with its correspondence, or a
+  losing location with everything that depends on it. The removed rows remain
+  only in the step 2 migration backup, and the migration reports no count of
+  them (user decision, 2026-12-02).
 - A command given `--location-id` migrates before placement is checked. It
   matters only for a v0.1.0 database moved inside one of its own registered
   roots.

@@ -7,6 +7,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path, PureWindowsPath
 
+from ._ntfs_upcase import NTFS_UPCASE
 from .scalars import require_utf16_path
 
 
@@ -32,22 +33,18 @@ _RESERVED_BASENAMES = {
 _RESERVED_LENGTHS = frozenset(len(name) for name in _RESERVED_BASENAMES)
 
 
-def _uppercase_one_codepoint(value: str) -> str:
-    """Apply an invariant one-codepoint uppercase mapping.
+def fold_path_text(value: str) -> str:
+    """Fold text with the Windows NTFS one-code-point uppercase table.
 
-    Python's ``str.upper`` may expand one character into several (for example
-    ``ß`` to ``SS``). Windows path identity does not use that expansion. A
-    character whose uppercase form expands is therefore retained verbatim.
+    Each code point maps to exactly one code point (``NTFS_UPCASE``), never
+    through the interpreter's Unicode tables: ``ß`` stays ``ß``, ``ı`` stays
+    distinct from ``I`` and ``ᾳ`` folds to ``ᾼ``. ASCII text takes
+    ``str.upper``, which the table equals there. No validation: paths enter
+    through ``normalize_relative_path`` or ``fold_validated_path``; this is for
+    text compared the same way, such as a filter pattern.
     """
 
-    uppercase = value.upper()
-    if len(uppercase) == len(value):
-        return uppercase
-    mapped: list[str] = []
-    for character in value:
-        uppercase = character.upper()
-        mapped.append(uppercase if len(uppercase) == 1 else character)
-    return "".join(mapped)
+    return value.upper() if value.isascii() else value.translate(NTFS_UPCASE)
 
 
 def validate_relative_path(value: str, *, allow_root: bool = False) -> str:
@@ -87,9 +84,12 @@ def _validate_relative_component(component: str) -> None:
     if component.endswith((" ", ".")):
         raise PathValidationError("relative path has a Windows-ambiguous suffix")
     basename = component.split(".", 1)[0]
+    # The NTFS table maps no non-ASCII code point onto ASCII or a superscript
+    # digit, so only ASCII case variants of these names spell a device:
+    # ``CONıN$`` is an ordinary file name on Windows.
     if (
         len(basename) in _RESERVED_LENGTHS
-        and _uppercase_one_codepoint(basename) in _RESERVED_BASENAMES
+        and fold_path_text(basename) in _RESERVED_BASENAMES
     ):
         raise PathValidationError("relative path names a Windows device")
 
@@ -97,7 +97,7 @@ def _validate_relative_component(component: str) -> None:
 def fold_validated_path(canonical: str) -> str:
     """Fold a canonical path already returned by ``validate_relative_path``."""
 
-    return _uppercase_one_codepoint(canonical)
+    return fold_path_text(canonical)
 
 
 def normalize_relative_path(value: str, *, allow_root: bool = False) -> str:

@@ -92,12 +92,12 @@ Scope and owning symbols, one entry per format:
 
 ``path-key`` (canonical path keys)
     ``validate_relative_path`` (canonical ``\\`` separators and refusals) and
-    ``normalize_relative_path`` / ``fold_validated_path`` (one-codepoint
-    uppercase folding, never ``casefold``, expanding mappings left as they
-    are, no Unicode normalization). Owner: ``pathing.py``. Named limit: keys
-    follow the release interpreter's Unicode case tables, so changing the
-    release interpreter (``docs/TOOLS.md`` owns its selection) is a possible
-    ``path-key`` format change that the vectors cannot detect.
+    ``normalize_relative_path`` / ``fold_validated_path`` (folding with the
+    static Windows NTFS one-code-point uppercase table in ``_ntfs_upcase.py``,
+    never ``casefold`` or the interpreter's Unicode tables, no Unicode
+    normalization). Owners: ``pathing.py`` and ``_ntfs_upcase.py``. Version 2
+    replaced version 1's Python ``upper()`` folding with that table; ledger
+    v5 is stamped with it and the v0.1.0 import rekeys its rows.
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ RECORDING_FORMAT_VERSION = 1
 PREIMAGE_FORMAT_VERSION = 1
 IDENTITY_FORMAT_VERSION = 1
 NUMERIC_FORMAT_VERSION = 1
-PATH_KEY_FORMAT_VERSION = 1
+PATH_KEY_FORMAT_VERSION = 2
 
 # Metadata name (the suffix of a ``format.<name>`` row) to current version.
 FORMAT_VERSIONS: Mapping[str, int] = MappingProxyType(

@@ -14,11 +14,10 @@ the event detail-key vocabulary and the stored-event bounds are literal, so
 adding a member to a persisted enum fails a test and is decided as a format
 change (a new constant value, new vectors and a database step), never as a
 silent extension. Vectors for a superseded version stay in ``VECTORS`` as a
-record and are not executed; none exist yet.
+record and are not executed: ``path-key`` v1 is one.
 
-Known limit: path keys follow the release interpreter's Unicode case tables.
-Changing that interpreter can change a ``path-key`` result without any code
-change, and these vectors cannot detect it.
+Path keys fold with a static Windows table, not the interpreter's Unicode
+tables; ``tests/core/test_ntfs_upcase.py`` pins that table's digest.
 """
 
 from __future__ import annotations
@@ -732,6 +731,52 @@ PATH_KEY_V1 = (
         "path-refuses-lone-surrogate",
         lambda: validate_relative_path("\ud800"),
         Refused(ValueError),
+    ),
+)
+
+# --------------------------------------------------------------------------
+# path-key v2: the Windows NTFS one-code-point upcase table replaces Python's
+# ``upper()``. The v1 vectors below changed; every other v1 vector carries
+# over unchanged with its literal.
+
+PATH_KEY_V1_FOLD_VECTORS = (
+    "key-latin-dz-title",
+    "key-iota-subscript-expands-so-stays",
+    "key-dotless-i-maps-to-ascii-i",
+    "key-long-s-maps-to-ascii-s",
+    "key-micro-sign-maps-to-greek-mu",
+    "key-final-sigma",
+    "key-non-bmp-deseret",
+)
+
+PATH_KEY_V2 = (
+    *(vector for vector in PATH_KEY_V1 if vector.label not in PATH_KEY_V1_FOLD_VECTORS),
+    _v("key-latin-dz-title-stays", lambda: normalize_relative_path("ǅ"), "ǅ"),
+    _v(
+        "key-iota-subscript-folds-to-prosgegrammeni",
+        lambda: normalize_relative_path("ᾳ"),
+        "ᾼ",
+    ),
+    _v(
+        "key-capital-prosgegrammeni-stays",
+        lambda: normalize_relative_path("ᾼ"),
+        "ᾼ",
+    ),
+    _v("key-dotless-i-stays", lambda: normalize_relative_path("ı"), "ı"),
+    _v("key-long-s-stays", lambda: normalize_relative_path("ſ"), "ſ"),
+    _v("key-micro-sign-stays", lambda: normalize_relative_path("µ"), "µ"),
+    _v("key-greek-mu-maps-to-capital-mu", lambda: normalize_relative_path("μ"), "Μ"),
+    _v("key-final-sigma-stays", lambda: normalize_relative_path("ς"), "ς"),
+    _v("key-non-bmp-stays", lambda: normalize_relative_path("\U00010428.txt"), "\U00010428.TXT"),
+    _v(
+        "path-refuses-device-in-any-ascii-case",
+        lambda: validate_relative_path("dir\\cOnIn$.txt"),
+        Refused(PathValidationError),
+    ),
+    _v(
+        "key-dotless-i-device-lookalike-is-a-name",
+        lambda: normalize_relative_path("conın$"),
+        "CONıN$",
     ),
 )
 
@@ -1964,6 +2009,7 @@ VECTORS: dict[tuple[str, int], tuple[Vector, ...]] = {
     ("identity", 1): IDENTITY_V1,
     ("numeric", 1): NUMERIC_V1,
     ("path-key", 1): PATH_KEY_V1,
+    ("path-key", 2): PATH_KEY_V2,
 }
 
 # The seven formats the persistence layer may name, and the versions released
@@ -2034,6 +2080,16 @@ def test_vector_table_is_well_formed() -> None:
             assert type(vector) is Vector
             assert callable(vector.produce)
             assert type(vector.expected) in _EXPECTED_TYPES, (name, vector.label)
+
+
+def test_path_key_v2_carries_every_v1_vector_but_the_changed_folds() -> None:
+    v1_labels = {vector.label for vector in PATH_KEY_V1}
+    replaced = set(PATH_KEY_V1_FOLD_VECTORS)
+    assert len(replaced) == len(PATH_KEY_V1_FOLD_VECTORS) == 7
+    assert replaced <= v1_labels
+    carried = [vector for vector in PATH_KEY_V2 if vector.label in v1_labels]
+    assert {vector.label for vector in carried} == v1_labels - replaced
+    assert all(vector in PATH_KEY_V1 for vector in carried)
 
 
 def test_every_format_constant_is_mapped_exactly_once() -> None:

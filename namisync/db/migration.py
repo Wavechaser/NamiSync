@@ -4,7 +4,8 @@ One database at a time, under its held exclusive maintenance claim: prove
 through the files that no other process has it open, hold SQLite's exclusive
 locking mode, publish a verified backup, then rebuild the schema with the
 shipped statements and copy every row in one transaction that is verified
-before COMMIT. Any failure rolls back and leaves the old database.
+before COMMIT; a step's own operations may then rewrite rows, or remove rows
+the new schema cannot hold. Any failure rolls back and leaves the old database.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import secrets
 import sqlite3
 from typing import Callable, Mapping
 
-from namisync.core.pathing import to_extended_length_path
+from namisync.core.pathing import fold_validated_path, to_extended_length_path
 
 from .claims import DatabaseClaim, DatabaseInUse, claim_path
 from .connections import validate_database_path
@@ -60,6 +61,182 @@ class MigrationStep:
     # triggers; ``verify`` checks its result before COMMIT.
     transform: Callable[[sqlite3.Connection, str | None], None] | None = None
     verify: Callable[[sqlite3.Connection, str | None], None] | None = None
+    # For a transform that removes rows: the count each listed table must then
+    # hold, derived from the source rows still set aside, not from what the
+    # transform reports. Every other table keeps each source row.
+    expected: Callable[[sqlite3.Connection], Mapping[str, int]] | None = None
+
+
+# v0.1.0 keyed paths with Python's ``upper()``; path-key v2 folds with the NTFS
+# table, so every key is rebuilt from its stored spelling. Rows that then share
+# a key name one entry on NTFS and cannot both stay. In one location the row
+# whose entry is present stays (``presence = 'present'``), then the more
+# recently observed, then the lower id; of two locations on one volume the
+# more recently seen stays, then the lower id. The other row goes with every
+# row that depends on it. The backup published first keeps them all, and a
+# collision never refuses the migration.
+_MAPPINGS_OF_LOCATION = ":location IN (source_location_id, target_location_id)"
+_RUNS_OF_LOCATION = (
+    "source_location_id = :location OR target_location_id = :location OR mapping_id IN "
+    f"(SELECT id FROM mappings WHERE {_MAPPINGS_OF_LOCATION})"
+)
+# (table, condition), in deletion order: dependents before what they reference.
+_DROP_LOCATION = (
+    ("operations", f"run_id IN (SELECT id FROM runs WHERE {_RUNS_OF_LOCATION})"),
+    ("runs", _RUNS_OF_LOCATION),
+    ("mapping_correspondence", (
+        f"mapping_id IN (SELECT id FROM mappings WHERE {_MAPPINGS_OF_LOCATION}) "
+        "OR source_inventory_id IN (SELECT id FROM inventory WHERE location_id = :location) "
+        "OR target_inventory_id IN (SELECT id FROM inventory WHERE location_id = :location)"
+    )),
+    ("inventory", "location_id = :location"),
+    ("mappings", _MAPPINGS_OF_LOCATION),
+    ("locations", "id = :location"),
+)
+_DROP_INVENTORY_ROW = (
+    ("mapping_correspondence", ":row IN (source_inventory_id, target_inventory_id)"),
+    ("inventory", "id = :row"),
+)
+_PATH_KEY_COLUMNS = (
+    ("locations", "volume_relative_path", "volume_relative_path_key"),
+    ("inventory", "rel_path", "rel_path_key"),
+)
+
+
+def _drop(
+    connection: sqlite3.Connection,
+    statements: tuple[tuple[str, str], ...],
+    parameters: dict[str, int],
+) -> None:
+    for table, condition in statements:
+        connection.execute(f"DELETE FROM {table} WHERE {condition}", parameters)
+
+
+def _rewrite_keys(
+    connection: sqlite3.Connection, table: str, column: str, keys: list[tuple[str, int]],
+) -> None:
+    # Park each changing key on a value no path key can hold (a path never
+    # contains ``:``), so no row takes another's old key while it still has it.
+    connection.executemany(
+        f"UPDATE {table} SET {column} = ':' || id WHERE id = ?",
+        [(row_id,) for _key, row_id in keys],
+    )
+    connection.executemany(f"UPDATE {table} SET {column} = ? WHERE id = ?", keys)
+
+
+def _rekey_v4_paths(connection: sqlite3.Connection, instance_id: str | None) -> None:
+    locations: dict[tuple[int, str], list[tuple[str, int]]] = {}
+    changed: list[tuple[str, int]] = []
+    for row_id, volume_id, path, key, seen in connection.execute(
+        "SELECT id, volume_id, volume_relative_path, volume_relative_path_key, last_seen_at "
+        "FROM locations"
+    ).fetchall():
+        new_key = fold_validated_path(path)
+        locations.setdefault((volume_id, new_key), []).append((seen, -row_id))
+        if new_key != key:
+            changed.append((new_key, row_id))
+    dropped: set[int] = set()
+    for members in locations.values():
+        for _seen, negative_id in sorted(members, reverse=True)[1:]:
+            dropped.add(-negative_id)
+            _drop(connection, _DROP_LOCATION, {"location": -negative_id})
+    _rewrite_keys(connection, "locations", "volume_relative_path_key", [
+        (key, row_id) for key, row_id in changed if row_id not in dropped
+    ])
+
+    # Inventory may be large and almost every key stays: only a changing key
+    # can meet another, either a changing one or the row holding it now.
+    rows: dict[tuple[int, str], list[int]] = {}
+    changed = []
+    for row_id, location_id, path, key in connection.execute(
+        "SELECT id, location_id, rel_path, rel_path_key FROM inventory"
+    ).fetchall():
+        new_key = fold_validated_path(path)
+        if new_key != key:
+            rows.setdefault((location_id, new_key), []).append(row_id)
+            changed.append((new_key, row_id))
+    moving = {row_id for _key, row_id in changed}
+    dropped = set()
+    for (location_id, new_key), members in rows.items():
+        holder = connection.execute(
+            "SELECT id FROM inventory WHERE location_id = ? AND rel_path_key = ?",
+            (location_id, new_key),
+        ).fetchone()
+        if holder is not None and holder[0] not in moving:
+            members = [*members, holder[0]]
+        if len(members) < 2:
+            continue
+        ranked = sorted(connection.execute(
+            "SELECT presence = 'present', last_observed_at IS NOT NULL, "
+            "coalesce(last_observed_at, ''), -id FROM inventory "
+            f"WHERE id IN ({', '.join('?' * len(members))})",
+            members,
+        ).fetchall(), reverse=True)
+        for *_rank, negative_id in ranked[1:]:
+            dropped.add(-negative_id)
+            _drop(connection, _DROP_INVENTORY_ROW, {"row": -negative_id})
+    _rewrite_keys(connection, "inventory", "rel_path_key", [
+        (key, row_id) for key, row_id in changed if row_id not in dropped
+    ])
+
+
+_FOLD_FUNCTION = "namisync_migration_path_key"
+# What the rebuild may keep, counted from the source rows set aside: one
+# location per volume and folded path, one inventory row per kept location and
+# folded path, and each other row whose referenced rows are all kept. The
+# foreign key check then rules out a kept row that references a removed one, so
+# any further removal leaves a count short.
+_KEPT_V4_ROWS = {
+    "locations": (
+        "SELECT count(*) FROM (SELECT DISTINCT volume_id, "
+        f"{_FOLD_FUNCTION}(volume_relative_path) FROM {_ASIDE_PREFIX}locations)"
+    ),
+    "inventory": (
+        f"SELECT count(*) FROM (SELECT DISTINCT location_id, {_FOLD_FUNCTION}(rel_path) "
+        f"FROM {_ASIDE_PREFIX}inventory WHERE location_id IN (SELECT id FROM locations))"
+    ),
+    "mappings": (
+        f"SELECT count(*) FROM {_ASIDE_PREFIX}mappings "
+        "WHERE source_location_id IN (SELECT id FROM locations) "
+        "AND target_location_id IN (SELECT id FROM locations)"
+    ),
+    "runs": (
+        f"SELECT count(*) FROM {_ASIDE_PREFIX}runs "
+        "WHERE (mapping_id IS NULL OR mapping_id IN (SELECT id FROM mappings)) "
+        "AND (source_location_id IS NULL OR source_location_id IN (SELECT id FROM locations)) "
+        "AND (target_location_id IS NULL OR target_location_id IN (SELECT id FROM locations))"
+    ),
+    "operations": (
+        f"SELECT count(*) FROM {_ASIDE_PREFIX}operations "
+        "WHERE run_id IN (SELECT id FROM runs)"
+    ),
+    "mapping_correspondence": (
+        f"SELECT count(*) FROM {_ASIDE_PREFIX}mapping_correspondence "
+        "WHERE mapping_id IN (SELECT id FROM mappings) "
+        "AND source_inventory_id IN (SELECT id FROM inventory) "
+        "AND target_inventory_id IN (SELECT id FROM inventory)"
+    ),
+}
+
+
+def _kept_v4_rows(connection: sqlite3.Connection) -> dict[str, int]:
+    connection.create_function(_FOLD_FUNCTION, 1, fold_validated_path, deterministic=True)
+    try:
+        return {
+            table: int(connection.execute(query).fetchone()[0])
+            for table, query in _KEPT_V4_ROWS.items()
+        }
+    finally:
+        connection.create_function(_FOLD_FUNCTION, 1, None)
+
+
+def _verify_v4_path_keys(connection: sqlite3.Connection, instance_id: str | None) -> None:
+    for table, spelling, key in _PATH_KEY_COLUMNS:
+        for path, stored in connection.execute(f"SELECT {spelling}, {key} FROM {table}"):
+            if stored != fold_validated_path(path):
+                raise sqlite3.DatabaseError(
+                    f"migrated {table} path keys do not match their spellings"
+                )
 
 
 _LEDGER_V4 = MigrationStep("ledger", RELEASED_LEDGER_SCHEMA_VERSION, LEDGER_SCHEMA_VERSION, (
@@ -110,7 +287,7 @@ _LEDGER_V4 = MigrationStep("ledger", RELEASED_LEDGER_SCHEMA_VERSION, LEDGER_SCHE
     ("annotations", (
         "id", "entity_kind", "entity_id", "key", "value", "created_at", "updated_at",
     )),
-))
+), transform=_rekey_v4_paths, verify=_verify_v4_path_keys, expected=_kept_v4_rows)
 
 
 # v0.1.0 recorded no ledger on its runs: they take the instance id the pair
@@ -460,10 +637,13 @@ def _migrate(
         _copy_rows(connection, step)
         if step.transform is not None:
             step.transform(connection, instance_id)
+        expected = dict(counts)
+        if step.expected is not None:
+            expected.update(step.expected(connection))
         _drop_aside(connection, step)
         _create_triggers(connection, history)
         _write_metadata(connection, history, instance_id)
-        _verify(connection, step, counts, history=history, instance_id=instance_id)
+        _verify(connection, step, expected, history=history, instance_id=instance_id)
         try:
             _commit(connection)
         except Exception as error:
