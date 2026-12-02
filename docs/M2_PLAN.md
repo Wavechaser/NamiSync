@@ -599,6 +599,21 @@ Checkpoints:
     changed it. A refusal that lands after a slot freed shows generic text.
     The failed slot-taking start was added by in-turn adjudication. Fixed in
     `1c7dcf11` (host status) and `cc56bc09` (the owner).
+  - **Review dispositions (user decisions, 2026-12-03).**
+    - Fix now, as follow-ups on `milestone2`: (1) after a task's inventory
+      Refresh, the lifecycle's same-kind guard in `begin_task_followup`
+      (`task_lifecycle.py` ~443) admits a second `task-execution` claim when
+      called directly; only the adapter's own preconditions refuse it. (2) After
+      a read review's refresh fails following Execute, the page keeps the
+      pre-execution summary with Execute enabled; clicking it is refused (no
+      second effect) but shows "Execution did not start. Selection remains
+      editable." and the card reads "Error" although the execution succeeded.
+    - Accepted: a refused terminal release reads "Task recovery paused. Select
+      Retry updates on this task."; a refused batch row shows the full-rail
+      text only as its tooltip and accessible description; the
+      inventory-capacity message does not name Rebaseline; "Close a finished
+      task" cannot be followed literally when every task is live or queued.
+    - The close/create task-list race rides along with M2-B6.
 - **M2-A9a Plan derivation scaling** (complete, closed 2026-12-02;
   `f654c6a2`, `470800a0`, `4b25873f`). Directory cleanup indexes blockers,
   direct children and removals once by ancestor key through the new core
@@ -767,6 +782,11 @@ Checkpoints:
   bounds (64 browser command attempts and 144 admitted handlers since M2-A9),
   stop latency against A2's measurement, and a stop during
   planning ending canceled with volume custody released.
+  - **Rides along (user decision, 2026-12-03; judged unlikely in real use):**
+    the registry's `close_task` frees the lifecycle slot before removing the
+    task from its own list (`drain.py` ~3337, ~3366), so a create in that
+    window can leave one task over the bound and a `list_tasks` then fails
+    transiently. Batch Close makes this window wider.
 - **M2-B7 CLI parity** (proposed). JSON output, plan-only and commit tokens,
   per-run options, operation selection, settings, ledger browsing, acknowledge
   and restore, history filters, `verify --run`, `recent` and agent-usable review
@@ -993,14 +1013,6 @@ Deferred work that fits no row yet, under
   about ten destination-assignment field checks per file, two plan
   fingerprints, `FilterSet.excludes` and parent walks
   ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)).
-- **Lifecycle execution-once after Refresh** (found at the A9 start-response
-  review, 2026-12-02; awaiting classification). After a task's inventory
-  Refresh, the lifecycle `start_kind` becomes `task-inventory`, so
-  `begin_task_followup`'s same-kind guard (`task_lifecycle.py` ~443) admits a
-  second `task-execution` claim when called directly. The desktop still
-  refuses it through the registry's own preconditions (`drain.py`
-  `session_kind == "sync-plan"`, `execution_session_id is None`), so no
-  supported route runs twice; the application-layer guard is the gap.
 - **A9 checkpoint review residuals** (pre-existing at `a8a90649`; user
   decision 2026-12-02: recorded, no row):
   - Concurrent Setup plan starts can fail with a generic "task start failed"
@@ -1012,33 +1024,6 @@ Deferred work that fits no row yet, under
     paths (`cli.py` ~326-331).
   - A fully blocked plan still prompts `execute`, then exits 4 with "Nothing
     is selected".
-- **Task list during a close/create race** (found at the A9 notices review,
-  2026-12-02; pre-existing at the 48 bound; awaiting classification). The
-  registry's `close_task` frees the lifecycle slot (`drain.py` ~3337) before
-  removing the task from its own list (~3366). A create in that window can
-  leave the registry briefly holding one task over the bound, and a
-  `list_tasks` then builds a `TaskListView` past its limit and fails
-  transiently ("task list is invalid"). The lifecycle count stays the
-  authority, so `task_capacity` remains true.
-- **A9 bound-phase review notes** (found at the whole-checkpoint review,
-  2026-12-02; awaiting classification):
-  - Pre-existing: after a read review's refresh fails following Execute, the
-    page keeps the pre-execution summary with Execute enabled; clicking it is
-    refused by the registry (no second effect) but shows "Execution did not
-    start. Selection remains editable." and the card reads "Error" although
-    the execution succeeded. Reload view recovers.
-  - A refused batch row's visible cell reads "Failed"; the full-rail text is
-    only its tooltip and accessible description, and retrying needs Clear
-    results and re-adding each pair.
-  - The inventory-capacity message names Baseline but not Rebaseline, which
-    also reserves an entry from the Baseline menu.
-  - "Close a finished task" cannot be followed literally when all 128 tasks
-    are live or queued; closing then cancels a running task.
-- **Release refusal wording** (found at the A9 bounds review, 2026-12-02;
-  pre-existing at `a8a90649`; awaiting classification). A locally refused
-  terminal release reads "Task recovery paused. Select Retry updates on this
-  task." (`app.js` `acceptTaskRefusal`), wording meant for update recovery
-  rather than a release retry.
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
