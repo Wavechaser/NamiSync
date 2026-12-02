@@ -9,6 +9,7 @@ import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFiles
 import {
   executionHeadline,
   isCapacityOnlyExecution,
+  PLAN_UNAVAILABLE,
   planReviewRefusal,
   projectActiveOperationProgress,
   selectTaskExecution,
@@ -322,9 +323,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
       trailing: [planAgain, execute],
       onControl: (action) => { if (current !== null) callbacks.onControl(current, action); },
-      onOutcome: (_mode, control) => {
+      onOutcome: (mode, control) => {
         if (current !== null) callbacks.onRetryOutcome?.(current);
-        else if (!control.disabled) callbacks.onCheckStart?.();
+        else if (control.disabled) return;
+        else if (mode === "reload") callbacks.onReloadPlan?.(currentTask);
+        else callbacks.onCheckStart?.();
       },
     },
     detailsAction: "toggle-execution-details",
@@ -919,15 +922,20 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       // An active session (planning, or execution before its review loads) is
       // worded by its own kind; this render offers no page controls.
       const lifecycle = task.error == null && !refused && !recovery?.message && task.sessionState === "active";
+      // A failed first read offers Reload view; its direction prints only while Reload is usable.
+      const reloadPlan = task.error === PLAN_UNAVAILABLE;
+      const reloadUsable = reloadPlan && task.reviewLoading !== true && task.closePending !== true;
       reviewStatus.render({
         owner: `${task.taskId}\u0000${task.sessionId}`, sessionKind: task.sessionKind, controls: false, control,
         check: recovery?.canCheck === true
           ? { disabled: recovery.checking === true || task.form?.attempt?.running !== true } : null,
-        reload: null,
+        reload: reloadPlan ? { disabled: !reloadUsable } : null,
         title: task.drainUnavailable ? digest.title : task.error ? "Plan unavailable" : digest.title,
-        facts: lifecycle ? loadingFacts(task, digest.progress)
+        facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
           : task.error ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
-        status: task.drainUnavailable ? digest.detail : recoveryNotice(recovery, recovery?.canCheck === true && !recovery.checking && task.form?.attempt?.running === true) ?? (task.error ? "Check the task settings and try again."
+        status: task.drainUnavailable ? digest.detail : recoveryNotice(recovery, recovery?.canCheck === true && !recovery.checking && task.form?.attempt?.running === true) ?? (reloadPlan
+          ? reloadUsable ? PLAN_UNAVAILABLE : "Plan view unavailable."
+          : task.error ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
             : lifecycle ? lifecycleGuidance(control.state, sessionSubject(task.sessionKind) ?? "Planning", { bulkResume: task.bulkResumeAvailable === true })
               : "Wait for the plan before reviewing changes."),

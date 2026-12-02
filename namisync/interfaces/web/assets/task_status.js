@@ -315,7 +315,19 @@ export function terminalStatusLine(execution, sessionState = null) {
   return [outcome, completed, duration].filter(Boolean).join(" · ");
 }
 
-export function taskStatusDigest(task) {
+// A failed first read of the selected task's Plan review; the page offers Reload view.
+export const PLAN_UNAVAILABLE = "Plan unavailable. Select Reload view to retry.";
+
+// A task error as the rail words it: Reload view is on the page. Selecting a
+// task whose first Plan read failed reads it again; a read review stays shown.
+export function taskErrorText(task, unselected = false) {
+  if (!unselected || task?.error !== PLAN_UNAVAILABLE) return task?.error ?? null;
+  return task.review == null ? "Plan unavailable. Select the task to retry."
+    : "Plan view unavailable. Select the task, then Reload view.";
+}
+
+// unselected: the rail shows this task while another task or Settings is current.
+export function taskStatusDigest(task, unselected = false) {
   const summary = task?.review?.summary ?? null;
   const refusal = planReviewRefusal(task);
   const form = task?.form ?? null;
@@ -345,6 +357,10 @@ export function taskStatusDigest(task) {
     || (["sync-plan", "plan-again"].includes(form?.attempt?.kind)
       && form.attempt.dispatched === true && form.attempt.running === true)
   );
+  // A completed plan session has built its plan; its review is read only once
+  // the task is selected, so an unread review states no counts or outcome.
+  const unreadPlan = summary === null && !task?.executionStarted
+    && task?.sessionKind === "sync-plan" && executionState === "completed";
   const control = taskControls(task);
   // Pause all holds a waiting session before it starts; it is paused, not running.
   const held = control.state === "held" && task?.error == null && task?.releaseRecovery?.message == null;
@@ -398,6 +414,7 @@ export function taskStatusDigest(task) {
   else if (scanning) [title, state] = ["Scanning", "planning"];
   else if (planning) [title, state] = ["Planning", "planning"];
   else if (summary !== null && !task?.executionStarted && task?.sessionKind !== "inventory") [title, state] = ["Plan ready", "plan"];
+  else if (unreadPlan) [title, state] = ["Plan ready", "plan"];
   else if (terminal !== null) ({ title, state } = terminal);
   else if (ordinaryTerminal !== null) ({ title, state } = ordinaryTerminal);
   else if (["completed", "failed", "refused", "canceled"].includes(executionState)) {
@@ -419,7 +436,7 @@ export function taskStatusDigest(task) {
   }
   let detail;
   if (releaseMessage !== null) detail = releaseMessage;
-  else if (typeof task?.error === "string") detail = task.error;
+  else if (typeof task?.error === "string") detail = taskErrorText(task, unselected);
   else if (refusal !== null) detail = planLimitDetail(refusal);
   else if (attempt?.recovery?.message) detail = attempt.recovery.message;
   else if (checkingFolders) detail = "Checking the selected folders before starting.";
@@ -431,6 +448,8 @@ export function taskStatusDigest(task) {
   else if (planning) detail = "Planning in progress.";
   else if (summary !== null && !task?.executionStarted) detail = planItemCount === 0 && !planHasItems ? "Plan is empty."
     : `${planItemCount} items, ${formatByteCount(summary.required_bytes)} required.`;
+  else if (unreadPlan) detail = unselected && task?.reviewLoading !== true
+    ? "Select the task to review the plan." : "Loading the plan…";
   else if (terminal !== null) detail = terminal.detail;
   else if (ordinaryTerminal !== null) detail = ordinaryTerminal.detail;
   else if (["completed", "failed", "refused", "canceled"].includes(executionState)) detail = `${title}.`;

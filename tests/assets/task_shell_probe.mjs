@@ -266,7 +266,7 @@ const iconsSource = `
 const assetRoot = dirname(process.argv[2]);
 const realModules = await assetModules(assetRoot);
 const taskStatusUrl = realModules.url("task_status.js");
-const { selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
+const { PLAN_UNAVAILABLE, selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
 assert.equal(taskStatusDigest({}).title, "New task");
 assert.equal(taskStatusDigest({}).progress.indeterminate, false);
 assert.equal(taskStatusDigest({ taskKind: "inventory", sessionState: "active" }).title, "Scanning");
@@ -476,6 +476,32 @@ for (const [patch, expected] of [
     ?? value.review.window.execution.result.error, longError,
     "compact rail text preserves the task's full explanatory state");
 }
+{
+  // The rail words an unread Plan and a failed first read by whether the card is current.
+  const unreadRail = createTaskRail(Object.fromEntries(
+    ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
+  const unread = {taskId: "unread", label: "Unread", taskKind: "sync-plan", sessionKind: "sync-plan",
+    sessionId: "8".repeat(32), sessionState: "completed", sessionReleased: false, executionStarted: false,
+    review: null, reviewLoading: false, error: null, workPane: "plan"};
+  const card = (value, selectedTaskId, settingsVisible) => {
+    unreadRail.render([value], selectedTaskId, null, settingsVisible);
+    const select = walk(unreadRail.element).find(element => element.dataset?.taskLabel === "Unread");
+    return [select.children[0].textContent, select.children[1].textContent, select.children[1].title];
+  };
+  assert.deepEqual(card(unread, "unread", false).slice(0, 2), ["Plan ready", "Loading the plan…"],
+    "the current card awaiting its release-time read is never told to select itself");
+  assert.deepEqual(card(unread, "unread", true).slice(0, 2), ["Plan ready", "Select the task to review the plan."],
+    "with Settings open, selecting the task reads its Plan");
+  assert.deepEqual(card(unread, null, false).slice(0, 2), ["Plan ready", "Select the task to review the plan."]);
+  const failed = {...unread, sessionReleased: true, error: PLAN_UNAVAILABLE};
+  const retry = "Plan unavailable. Select the task to retry.";
+  assert.deepEqual(card(failed, "unread", false), ["Error", PLAN_UNAVAILABLE, PLAN_UNAVAILABLE],
+    "the current task's page offers Reload view");
+  assert.deepEqual(card(failed, null, false), ["Error", retry, retry], "selecting another task's card retries its read");
+  assert.deepEqual(card(failed, "unread", true), ["Error", retry, retry]);
+  assert.equal(taskStatusDigest(failed).detail, PLAN_UNAVAILABLE);
+  assert.equal(taskStatusDigest(failed, true).detail, retry);
+}
 const setupSource = `
   export function createSetupPanel() {
     const element = new HTMLElement("div");
@@ -568,6 +594,8 @@ const themeSource = `
 `;
 let appSource = await readFile(process.argv[2], "utf8");
 appSource += "\nglobalThis.taskHarness.forceReview = loadPlanReview;\n"
+  + "globalThis.taskHarness.planReads = (task) => tableReadOwner(task);\n"
+  + "globalThis.taskHarness.selectTask = selectTask;\n"
   + "globalThis.taskHarness.queuePlanFollow = queuePlanFollow;\n"
   + "globalThis.taskHarness.followInSettings = (review) => { settingsVisible = true; try { queuePlanFollow(review); } finally { settingsVisible = false; } };\n"
   + "globalThis.taskHarness.adoptTask = adoptTask;\n"
@@ -968,7 +996,12 @@ lists[7].resolve({ tasks: [
   },
 ] });
 await turns();
-assert.ok(byText("Completed"));
+// A completed plan session has a plan; its unread review states no outcome or counts.
+assert.equal(taskButton("Task 7").dataset.status, "plan");
+assert.ok(byText("Plan ready"), "an unread completed plan reads Plan ready");
+assert.ok(byText("Select the task to review the plan."));
+assert.ok(byText("Completed") === undefined && byText("Completed.") === undefined,
+  "a missing review never becomes a Completed outcome");
 assert.deepEqual(
   calls.find((call) => call[0] === "drain" && call[1] === TASK_G),
   ["drain", TASK_G, SESSION_G, { terminal: true, sessionReleased: false }],
@@ -979,31 +1012,42 @@ globalThis.taskHarness.deferTaskGSetup = true;
 taskButton("Task 7").click();
 const beforeReleaseSurface = byText("Plan review test surface");
 assert.ok(beforeReleaseSurface, "an admitted terminal Plan keeps its shell before release");
+assert.equal(reviewRenders.at(-1).reviewLoading, false, "the read waits for release");
+assert.equal(taskButton("Task 7").children[1].textContent, "Loading the plan…",
+  "the current unread card awaiting release is never told to select itself");
 drains.get(TASK_G).acceptRelease(TASK_G, SESSION_G);
 await until(() => planOpens.length === 1);
 assert.deepEqual(calls.at(-1), ["open-plan", TASK_G]);
 const firstLoadingSurface = byText("Plan review test surface");
 assertSameNode(firstLoadingSurface, beforeReleaseSurface, "release retains the same Plan shell");
 assert.ok(firstLoadingSurface, "selected task shows the retained review while loading");
+assert.ok(byText("Loading the plan…"), "the selected card is never told to select itself");
+// Another read of the task's table in flight does not hide a failed first read.
+const releaseOtherRead = globalThis.taskHarness.planReads(reviewRenders.at(-1)).beginForeground();
 planOpens[0].reject(new Error("simulated initial plan open failure"));
-await until(() => byText("Plan unavailable. Select the task to retry.") !== undefined);
-assert.equal(reviewRenders.at(-1).error, "Plan unavailable. Select the task to retry.");
+await until(() => reviewRenders.at(-1).reviewLoading === false);
+assert.equal(reviewRenders.at(-1).error, "Plan unavailable. Select Reload view to retry.");
+assert.ok(byText("Plan unavailable. Select Reload view to retry.") !== undefined);
+releaseOtherRead();
 assert.ok(byText("Loading task setup…") === undefined);
 assertSameNode(byText("Plan review test surface"), firstLoadingSurface,
   "failed initial open retains the admitted Plan shell");
 
-taskButton("Task 7").click();
+// Reload view retries the selected task's first read.
+globalThis.planReviewHarness.callbacks.onReloadPlan(reviewRenders.at(-1));
 await until(() => planOpens.length === 2);
 assert.deepEqual(calls.at(-1), ["open-plan", TASK_G]);
+assert.equal(reviewRenders.at(-1).reviewLoading, true);
+assert.equal(reviewRenders.at(-1).error, null, "a retry replaces the stale failure while it reads");
 planOpens[1].resolve(planSummary());
 await until(() => planWindows.length === 1);
 planWindows[0].reject(new Error("simulated initial plan window failure"));
-await until(() => byText("Plan unavailable. Select the task to retry.") !== undefined);
-assert.equal(reviewRenders.at(-1).error, "Plan unavailable. Select the task to retry.");
+await until(() => byText("Plan unavailable. Select Reload view to retry.") !== undefined);
+assert.equal(reviewRenders.at(-1).error, "Plan unavailable. Select Reload view to retry.");
 assert.ok(byText("Loading task setup…") === undefined);
 assertSameNode(byText("Plan review test surface"), firstLoadingSurface,
   "an admitted Plan retains its shell after an initial review read fails");
-assert.equal(reviewRenders.at(-1).error, "Plan unavailable. Select the task to retry.");
+assert.equal(reviewRenders.at(-1).error, "Plan unavailable. Select Reload view to retry.");
 
 taskButton("Task 7").click();
 taskButton("Task 7").click();
@@ -1031,12 +1075,12 @@ assert.equal(reviewRenders.at(-1).canPlanAgain, false, "Plan again waits for tas
 globalThis.planReviewHarness.callbacks.onPlanAgain(firstReview);
 assert.equal(planAgainStarts.length, 0, "pre-readiness Plan again cannot dispatch");
 assert.match(firstReview.message, /current action/);
-assert.equal(setupReads.length, 4);
+assert.equal(setupReads.length, 3, "Reload view reads only the Plan, not task setup");
 globalThis.taskHarness.deferTaskGSetup = false;
 setupReads[0].resolve(setupReads[0].result);
 await turns();
 assert.equal(reviewRenders.at(-1).canPlanAgain, false, "an older Setup read stays stale");
-setupReads[3].resolve(setupReads[3].result);
+setupReads[2].resolve(setupReads[2].result);
 await until(() => reviewRenders.at(-1).canPlanAgain === true);
 const cachedPlanOpenCount = planOpens.length;
 taskButton("Task 7").click();
@@ -2424,6 +2468,9 @@ const stoppedTask = globalThis.taskHarness.adoptTask({
   task_kind: "sync-plan", request_id: "a".repeat(32),
   plan_request_id: "a".repeat(32), session_kind: "sync-execution",
 });
+await turns();
+assert.equal(planOpens.length, stoppedOpenBase, "adoption reads no review for an unselected task");
+globalThis.taskHarness.selectTask(stoppedTask.taskId);
 await until(() => planOpens.length === stoppedOpenBase + 1);
 const stoppedSummary = planSummary({
   task_id: stoppedTaskId, selection_state: "committed",
@@ -2557,6 +2604,7 @@ const earlyStoppedTask = globalThis.taskHarness.adoptTask({
   task_kind: "sync-plan", request_id: "a".repeat(32),
   plan_request_id: "a".repeat(32), session_kind: "sync-execution",
 });
+globalThis.taskHarness.selectTask(earlyStoppedTaskId);
 await until(() => planOpens.length === earlyStoppedOpenBase + 1);
 assert.equal(earlyStoppedTask.executionStarted, false,
   "rehydration has not loaded the committed review yet");
@@ -2634,6 +2682,7 @@ const replacedSessionTask = globalThis.taskHarness.adoptTask({
   task_kind: "sync-plan", request_id: "a".repeat(32),
   plan_request_id: "a".repeat(32), session_kind: "sync-execution",
 });
+globalThis.taskHarness.selectTask(replacedSessionTaskId);
 await until(() => planOpens.length === replacedSessionOpenBase + 1);
 const replacedSessionSummary = planSummary({
   task_id: replacedSessionTaskId, selection_state: "committed",
@@ -2687,6 +2736,7 @@ const unknownReviewTask = globalThis.taskHarness.adoptTask({
   task_kind: "sync-plan", request_id: "a".repeat(32),
   plan_request_id: "a".repeat(32), session_kind: "sync-execution",
 });
+globalThis.taskHarness.selectTask(unknownReviewTaskId);
 await until(() => planOpens.length === unknownOpenBase + 1);
 const unknownSummary = planSummary({ task_id: unknownReviewTaskId });
 planOpens.at(-1).resolve(unknownSummary);
@@ -2755,6 +2805,7 @@ async function openActiveUnknownOutcomeTask(hex) {
     plan_request_id: "a".repeat(32), session_kind: "sync-execution",
   });
   task.executionStarted = true;
+  globalThis.taskHarness.selectTask(taskId);
   await until(() => planOpens.length === openBase + 1);
   const summary = planSummary({
     task_id: taskId, selection_state: "committed",
@@ -3154,6 +3205,7 @@ const uncertainExecutionTask = globalThis.taskHarness.adoptTask({
   task_kind: "sync-plan", request_id: "9".repeat(32),
   plan_request_id: "9".repeat(32), session_kind: "sync-plan",
 });
+globalThis.taskHarness.selectTask(uncertainExecutionTaskId);
 await until(() => planOpens.length === uncertainOpenBase + 1);
 const uncertainSummary = planSummary({
   task_id: uncertainExecutionTaskId, request_id: "9".repeat(32),
@@ -3217,6 +3269,7 @@ const failedTask = globalThis.taskHarness.adoptTask({
   task_kind: "sync-plan", request_id: "3".repeat(32),
   plan_request_id: "3".repeat(32), session_kind: "sync-plan",
 });
+globalThis.taskHarness.selectTask(failedTaskId);
 await until(() => planOpens.length === failedOpenBase + 1);
 const failedPlanSummary = planSummary({ task_id: failedTaskId,
   request_id: "3".repeat(32), preflight_ready: true,
@@ -3278,6 +3331,7 @@ for (const [index, refusal, expected] of [
       ...planSummary().execution, session_id: refusalSession, result: refusedResult,
       refusal, ended_at: "2026-09-23T02:00:00+00:00",
     } });
+  globalThis.taskHarness.selectTask(refusalTaskId);
   await until(() => planOpens.length === openBase + 1);
   planOpens.at(-1).resolve(summary);
   await until(() => planWindows.length === windowBase + 1);
@@ -3309,6 +3363,7 @@ const placementTask = globalThis.taskHarness.adoptTask({
   plan_request_id: "e2".repeat(16), session_kind: "sync-plan",
 });
 const placementSummary = planSummary({ task_id: placementTaskId, request_id: "e2".repeat(16) });
+globalThis.taskHarness.selectTask(placementTaskId);
 await until(() => planOpens.length === placementOpenBase + 1);
 planOpens.at(-1).resolve(placementSummary);
 await until(() => planWindows.length === placementWindowBase + 1);
@@ -3667,6 +3722,7 @@ const auxiliaryTask = globalThis.taskHarness.adoptTask({
   session_released: false, task_kind: "sync-plan", request_id: auxiliaryRequestId,
   plan_request_id: auxiliaryPlanId, session_kind: "verify",
 });
+globalThis.taskHarness.selectTask(auxiliaryTaskId);
 await until(() => planOpens.length === auxiliaryOpenBase + 1);
 const auxiliaryPlan = planSummary({
   task_id: auxiliaryTaskId, request_id: auxiliaryPlanId, selection_state: "committed",
@@ -3780,6 +3836,7 @@ const noopTask = globalThis.taskHarness.adoptTask({task_id: noopTaskId,
   session_id: noopSessionId, session_state: "active", session_released: false,
   task_kind: "sync-plan", session_kind: "sync-execution", request_id: noopRequestId,
   plan_request_id: noopRequestId});
+globalThis.taskHarness.selectTask(noopTaskId);
 await until(() => planOpens.length === noopOpenBase + 1);
 planOpens.at(-1).resolve(noopSummary);
 await until(() => planWindows.length === noopInitialWindowBase + 1);
@@ -4014,7 +4071,7 @@ const limitTask = globalThis.taskHarness.adoptTask({
   session_released: false, task_kind: "sync-plan", request_id: limitSession,
   plan_request_id: limitSession, session_kind: "sync-plan",
 });
-taskButton(limitTask.label).click();
+globalThis.taskHarness.selectTask(limitTask.taskId);
 const previousOpen = planOpens.at(-1);
 const limitOpenCount = planOpens.length;
 const limitDrain = drains.get(limitTask.taskId);
@@ -4033,6 +4090,121 @@ assert.equal(planOpens.length, limitOpenCount, "a typed refusal has no Plan to r
 assert.equal(limitTask.error, null, "the obsolete open failure cannot replace the typed refusal");
 assert.equal(taskStatusDigest(limitTask).title, "Plan limit exceeded");
 assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
+
+{
+  // Adopting many built plans reads a Plan review only for the selected task.
+  const planned = Array.from({length: 12}, (_, index) => {
+    const id = `5e${index.toString(16).padStart(2, "0")}`.repeat(8);
+    return { task_id: `task-${id}`, session_id: id, session_state: "completed", session_released: true,
+      task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" };
+  });
+  const openBase = planOpens.length;
+  const windowBase = planWindows.length;
+  const listBase = lists.length;
+  const reviewReads = () => calls.filter(([name]) => ["open-plan", "plan-window"].includes(name));
+  const readBase = reviewReads().length;
+  void globalThis.taskHarness.refreshTasks();
+  await until(() => lists.length === listBase + 1);
+  lists.at(-1).resolve({ tasks: planned });
+  await until(() => taskButtons().length === planned.length);
+  await turns();
+  const selected = planned.at(-1).task_id;
+  assert.equal(planOpens.length, openBase + 1, "adoption opens one Plan review, the selected task's");
+  assert.deepEqual(calls.filter(([name]) => name === "open-plan").at(-1), ["open-plan", selected]);
+  const selectedSummary = planSummary({ task_id: selected, request_id: planned.at(-1).request_id });
+  planOpens.at(-1).resolve(selectedSummary);
+  await until(() => planWindows.length === windowBase + 1);
+  planWindows.at(-1).resolve(planWindow(selectedSummary));
+  await until(() => reviewRenders.at(-1)?.review?.summary === selectedSummary);
+  assert.equal(reviewReads().length, readBase + 2, "N adopted tasks cost one open and one window read");
+  const unread = taskButtons().filter((card) => card.ariaCurrent !== "page");
+  assert.equal(unread.length, planned.length - 1);
+  for (const card of unread) {
+    assert.deepEqual([card.dataset.status, card.children[0].textContent, card.children[1].textContent],
+      ["plan", "Plan ready", "Select the task to review the plan."],
+      "every unselected built plan reads Plan ready with a select prompt and no counts");
+  }
+  assert.equal(walk(app).filter((element) => ["Completed", "Completed."].includes(element.textContent)).length, 0,
+    "no unread review becomes a Completed outcome");
+  assert.equal(walk(app).filter((element) => / items, .* required\.$/.test(element.textContent ?? "")).length, 1,
+    "only the read review states counts");
+
+  // A later enumeration retries no unread review; selecting a task reads it.
+  void globalThis.taskHarness.refreshTasks();
+  await until(() => lists.length === listBase + 2);
+  lists.at(-1).resolve({ tasks: planned });
+  await turns();
+  assert.equal(reviewReads().length, readBase + 2, "refresh does not read unselected reviews");
+  const second = planned[0].task_id;
+  globalThis.taskHarness.selectTask(second);
+  await until(() => planOpens.length === openBase + 2);
+  assert.deepEqual(calls.filter(([name]) => name === "open-plan").at(-1), ["open-plan", second]);
+  assert.equal(reviewReads().length, readBase + 3, "selecting a task reads only its review");
+  const secondSummary = planSummary({ task_id: second, request_id: planned[0].request_id });
+  planOpens.at(-1).resolve(secondSummary);
+  await until(() => planWindows.length === windowBase + 2);
+  planWindows.at(-1).resolve(planWindow(secondSummary));
+  await until(() => reviewRenders.at(-1)?.review?.summary === secondSummary);
+  globalThis.taskHarness.selectTask(selected);
+  await turns();
+  assert.equal(reviewReads().length, readBase + 4, "returning to a read review uses its cache");
+
+  // Closing the selected task selects the newest one, which reads its review.
+  const closeBase = closes.length;
+  void globalThis.taskHarness.closeRetainedTask(selected);
+  await until(() => closes.length === closeBase + 1);
+  closes.at(-1).resolve({ task_id: selected, session_id: planned.at(-1).session_id, disposition: "closed" });
+  await until(() => planOpens.length === openBase + 3);
+  assert.deepEqual(calls.filter(([name]) => name === "open-plan").at(-1), ["open-plan", planned.at(-2).task_id]);
+  assert.equal(taskButtons().find((card) => card.ariaCurrent === "page").children[1].textContent, "Loading the plan…",
+    "the selected card is never told to select itself");
+  planOpens.at(-1).reject(new Error("simulated plan open failure after Close"));
+  await until(() => byText("Plan unavailable. Select Reload view to retry.") !== undefined);
+  const failedTask = reviewRenders.at(-1);
+  assert.equal(failedTask.taskId, planned.at(-2).task_id);
+
+  // A read review whose reload fails stays shown and offers its own Reload view.
+  globalThis.taskHarness.selectTask(second);
+  await turns();
+  assert.equal(taskButton(failedTask.label).children[1].textContent, "Plan unavailable. Select the task to retry.",
+    "an unselected card never directs to the page's Reload view");
+  const secondTask = reviewRenders.at(-1);
+  const secondReview = secondTask.review;
+  assert.equal(secondReview.summary, secondSummary);
+  assert.equal(planOpens.length, openBase + 3, "selecting a read review reads nothing");
+  void globalThis.taskHarness.forceReview(secondTask, true);
+  await until(() => planOpens.length === openBase + 4);
+  planOpens.at(-1).reject(new Error("simulated read-review reload failure"));
+  await until(() => secondTask.reviewLoading === false);
+  assert.equal(secondTask.review, secondReview);
+  assert.equal(secondTask.error, "Plan unavailable. Select Reload view to retry.");
+  assert.match(secondReview.reload?.message, /Select Reload view/, "the read review's page offers the named control");
+  settingsButton().click();
+  await turns();
+  assert.equal(taskButton(secondTask.label).children[1].textContent,
+    "Plan view unavailable. Select the task, then Reload view.",
+    "selecting a read review does not reread it, so its card directs to the page's Reload view");
+  const opensBeforeReselect = planOpens.length;
+  globalThis.taskHarness.selectTask(second);
+  await turns();
+  assert.equal(planOpens.length, opensBeforeReselect, "reselecting a read review reads nothing");
+  assert.equal(taskButton(secondTask.label).children[1].textContent, PLAN_UNAVAILABLE);
+  globalThis.planReviewHarness.callbacks.onRetryOutcome(secondReview);
+  await until(() => planOpens.length === openBase + 5);
+  assert.equal(secondTask.error, null);
+  planOpens.at(-1).resolve(secondSummary);
+  await until(() => planWindows.length === windowBase + 3);
+  planWindows.at(-1).resolve(planWindow(secondSummary));
+  await until(() => secondTask.review !== secondReview && secondTask.reviewLoading === false);
+  assert.equal(secondTask.review.reload, null);
+  assert.equal(secondTask.error, null);
+
+  // Selecting a task whose first read failed reads it again.
+  globalThis.taskHarness.selectTask(failedTask.taskId);
+  await until(() => planOpens.length === openBase + 6);
+  assert.deepEqual(calls.filter(([name]) => name === "open-plan").at(-1), ["open-plan", failedTask.taskId]);
+  assert.equal(failedTask.error, null, "the retry replaces the stale failure while it reads");
+}
 
 {
   // Every routing branch: the selector's current function is the function the

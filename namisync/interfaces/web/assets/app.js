@@ -59,7 +59,7 @@ import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
-import { bulkControlAvailability, lifecycleControlState, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
+import { bulkControlAvailability, lifecycleControlState, PLAN_UNAVAILABLE, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
 import { VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
 import { renderText } from "./render.js";
 
@@ -71,7 +71,6 @@ const themeRefresh = document.querySelector("#theme-refresh");
 const settingsView = document.querySelector("#settings-view");
 const themeOptions = document.querySelector("#theme-options");
 const UNKNOWN_OUTCOME_GUIDANCE = "Original outcome cannot be confirmed. Close and reopen NamiSync to review current state.";
-const PLAN_UNAVAILABLE = "Plan unavailable. Select the task to retry.";
 
 // Fixed bridge refusals before session admission carry their own guidance.
 const START_ADMISSION_REFUSALS = new Set(["maintenance_pending", "database_maintenance", "inventory_capacity"]);
@@ -252,6 +251,7 @@ const panel = createWorkPanel({
     void controlReviewedExecution(review, action);
   },
   onRetryOutcome: (review) => { void retryReviewOutcome(review); },
+  onReloadPlan: (task) => { void loadPlanReview(task); },
   onPlanAgain: (review) => { void planAgainFromReview(review); },
   onExecutionDetail: (review, row) => { void readExecutionDetail(review, row); },
   onFollowOverride: disableReviewFollow,
@@ -1376,6 +1376,16 @@ async function refreshTasks() {
   renderTasks();
   if (selectedTaskId !== null) void loadTaskSetup(tasks.get(selectedTaskId));
   if (selectedTaskId !== null) void loadInventoryReview(tasks.get(selectedTaskId));
+  loadSelectedPlanReview();
+}
+
+// Adoption reads a Plan review only for the selected task, so a selection made
+// without selectTask reads the newly selected task's review here.
+function loadSelectedPlanReview() {
+  const task = selectedTaskId === null ? null : tasks.get(selectedTaskId) ?? null;
+  if (task?.taskKind === "sync-plan" && (task.sessionReleased || task.sessionState === "active")) {
+    void loadPlanReview(task);
+  }
 }
 
 async function createBlankTask() {
@@ -1553,6 +1563,7 @@ async function closeRetainedTask(taskId) {
       if (selectedTaskId === taskId) {
         selectedTaskId = tasks.size === 0 ? null : taskArray()[0].taskId;
         navigationRevision += 1;
+        loadSelectedPlanReview();
       }
     } else {
       remainsPending = true;
@@ -2916,8 +2927,11 @@ async function loadPlanReview(task, force = false) {
     || planReviewRefusal(task) !== null
     || task.reviewLoading
     || task.review?.pending === "selection"
+    // A review is first read only for the selected task; a read one keeps its refreshes.
+    || (task.review === null && selectedTaskId !== task.taskId)
     || (!force && task.review !== null && task.reviewSessionId === task.executionSessionId)
   ) return;
+  if (task.error === PLAN_UNAVAILABLE) task.error = null;
   const request = ++task.reviewRevision;
   const dirtyRevision = task.executionWindowDirtyRevision;
   let sessionId = task.executionSessionId;
@@ -3042,7 +3056,11 @@ async function loadPlanReview(task, force = false) {
         : null;
     }
   } catch (_error) {
-    const disposition = reads.refreshDisposition(ticket, tasks.get(task.taskId) === task
+    // A failed first read has no review to reread: it reports while its task
+    // stays selected, and selecting the task again reads it anew.
+    const disposition = reviewOwner === null
+      ? selectedTaskId === task.taskId ? "current" : "retired"
+      : reads.refreshDisposition(ticket, tasks.get(task.taskId) === task
         && task.reviewRevision === request && task.executionSessionId === sessionId
         && task.planRequestId === planRequestId
         && selectedTaskId === task.taskId && !settingsVisible && executionPaneVisible(task)
@@ -3058,11 +3076,9 @@ async function loadPlanReview(task, force = false) {
       && (task.sessionState !== "active"
         || !["sync-plan", "sync-execution"].includes(task.sessionKind))
     ) {
-      if (["sync-plan", "sync-execution"].includes(task.sessionKind)) {
-        task.error = PLAN_UNAVAILABLE;
-      } else if (task.review !== null) {
-        task.review.message = PLAN_UNAVAILABLE;
-      }
+      if (["sync-plan", "sync-execution"].includes(task.sessionKind)) task.error = PLAN_UNAVAILABLE;
+      // A read review stays shown and offers its own Reload view, as that direction says.
+      if (task.review !== null) task.review.reload ??= { source: "view", message: viewUnavailableMessage("Reload view") };
     }
   } finally {
     if (tasks.get(task.taskId) === task && task.reviewRevision === request) {

@@ -45,6 +45,14 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   cleans up. A folder's cleanup now waits for every child folder's cleanup,
   including children whose names differ only by case.
 
+#### Task bound and plan review loading (2026-12-02)
+
+- A task's Plan review is read only when the task is selected, so opening
+  many tasks no longer floods the app with review reads. A built plan that
+  has not been read shows "Plan ready" with a prompt to select it, instead
+  of a false "Completed."; a failed read shows "Plan unavailable" with
+  Reload view, and other cards say how to retry (M2-A9).
+
 #### Task start capacity (2026-12-02)
 
 - Inventory Refresh, integrity checks and visibility changes are no longer

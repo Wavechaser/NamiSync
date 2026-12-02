@@ -1,6 +1,6 @@
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
-import { bulkControlAvailability, selectTaskExecution, taskRecoveryActions, taskStatusDigest } from "./task_status.js";
+import { bulkControlAvailability, selectTaskExecution, taskErrorText, taskRecoveryActions, taskStatusDigest } from "./task_status.js";
 
 const BULK_ACTIONS = Object.freeze({
   pause: Object.freeze({ label: "Pause all", glyph: "pause", running: "Pausing all tasks…" }),
@@ -169,15 +169,17 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         entry = { row, select, title, status, source, target, progress, retry, close };
         entries.set(task.taskId, entry);
       }
-      entry.select.ariaCurrent = !settingsVisible && task.taskId === selectedTaskId ? "page" : "false";
-      const digest = taskStatusDigest(task);
+      const current = !settingsVisible && task.taskId === selectedTaskId;
+      entry.select.ariaCurrent = current ? "page" : "false";
+      const digest = taskStatusDigest(task, !current);
+      const errorText = taskErrorText(task, !current);
       const recovery = taskRecoveryActions(task);
       const {checkRelease, checkClose, closeUnavailable} = recovery;
       renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = typeof task.closeBlockReason === "string" ? task.closeBlockReason : null;
       const result = task.sessionKind === "sync-execution" ? selectTaskExecution(task).execution.result
         : task.snapshot?.session_id === task.sessionId ? task.snapshot?.terminal_result : null;
-      const detail = recovery.message ?? (task.error || task.inventoryError ? task.error ?? task.inventoryError
+      const detail = recovery.message ?? (errorText || task.inventoryError ? errorText ?? task.inventoryError
           : task.executionStarted && task.sessionKind === "sync-execution" && result?.disposition === "unrun"
             ? "Plan again to retry."
             : result?.error ? "Select task to review issues."
@@ -188,7 +190,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       renderText(entry.status, closeStatus);
       entry.status.title = task.closePending
         ? task.closeRecovery?.message ?? task.closeMessage ?? closeStatus
-        : closeReason ?? task.releaseRecovery?.message ?? task.error ?? task.inventoryError ?? digest.detail;
+        : closeReason ?? task.releaseRecovery?.message ?? errorText ?? task.inventoryError ?? digest.detail;
       renderFilesystemText(entry.source, digest.sourcePath);
       renderFilesystemText(entry.target, digest.targetPath);
       entry.source.title = digest.sourcePath;

@@ -845,7 +845,14 @@ binary-byte detail, source/target paths or -, and progress; internal ID is uncha
 Labels reserve 3.5 em tracks with 2 px gaps, detail/path/progress end 18 px inside
 the right edge below close, with equal progress spacing. Subject-only activity never
 invents a source→target pair. Ready Plan progress is inert, planning indeterminate,
-execution uses authoritative progress, never selected rows. Stable card elements
+execution uses authoritative progress, never selected rows. A Plan review is first
+read only for the selected task, including at adoption or enumeration; a read
+review keeps its own refreshes. A missing review never states an outcome or counts:
+an unselected built Plan not yet read reads Plan ready, "Select the task to review
+the plan.", and the selected one "Loading the plan…". An unselected card whose
+first read failed reads "Plan unavailable. Select the task to retry.", since
+selecting it reads again; after a failed reload of a read review, which selecting
+keeps, it reads "Plan view unavailable. Select the task, then Reload view." Stable card elements
 stay attached during same-order repaint so trusted press/release survives.
 Rail keeps its 18 rem cap, compact 14 px headlines and one-line path/detail text;
 headlines may wrap at native minimum instead of forcing horizontal overflow.
@@ -913,7 +920,11 @@ wording. A terminal lifecycle on a still-active session reads finishing with
 no controls. Once the record lands, a page can point to Details when the
 review offers it. Before Plan's review loads it
 offers no controls and words the active session by its own kind, planning or
-execution. While either page's view loads, an active session's facts show only
+execution. A failed first read of the selected task's Plan reads Plan unavailable
+with Reload view, which reads it again: "Plan unavailable. Select Reload view to
+retry." prints only while Reload view is usable. A failed reload of a read review
+keeps that review shown and offers Reload view the same way. While either page's
+view loads, an active session's facts show only
 what the status line does not state: its item counts (3 of 10 items.) and any
 inconsistent-progress note; they stay hidden otherwise. A
 held session offers Resume and reads paused before it started; a held scan, which

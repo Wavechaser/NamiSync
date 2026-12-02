@@ -485,6 +485,36 @@ for (const action of ["execute", "plan-again", "pause", "cancel"]) {
 assert.equal(findByClass(panel.element, "nami-plan-review__control-group").hidden, true);
 panel.render({ ...task, review: null, reviewLoading: false, error: "Plan unavailable" });
 assert.equal(executeButton.disabled, true, "failed review cannot leave Execute available");
+assert.equal(findAction(panel.element, "plan-reload").hidden, true, "only a failed Plan read offers Reload view");
+{
+  // A failed first read of the selected task offers Reload view, which reads that task's Plan again.
+  const { PLAN_UNAVAILABLE } = await modules.load("task_status.js");
+  assert.equal(PLAN_UNAVAILABLE, "Plan unavailable. Select Reload view to retry.");
+  const reloads = [];
+  const reloadPanel = createPlanReviewPanel({ ...callbacks, onReloadPlan: (value) => reloads.push(value) });
+  const unread = { ...task, review: null, reviewLoading: false, sessionKind: "sync-plan", sessionState: "completed",
+    sessionReleased: true, executionStarted: false, error: PLAN_UNAVAILABLE };
+  reloadPanel.render(unread);
+  const reload = findAction(reloadPanel.element, "plan-reload");
+  assert.deepEqual([reload.hidden, reload.disabled, reload.textContent], [false, false, "Reload view"]);
+  assert.equal(findByClass(reloadPanel.element, "nami-plan-review__status-title").textContent, "Plan unavailable");
+  assert.equal(findByClass(reloadPanel.element, "nami-plan-review__status").textContent, PLAN_UNAVAILABLE);
+  assert.doesNotMatch(findByClass(reloadPanel.element, "nami-plan-review__status").textContent, /Select the task/);
+  reload.dispatch("click");
+  assert.deepEqual(reloads, [unread], "Reload view reads the shown task's Plan");
+  const closing = { ...unread, closePending: true };
+  reloadPanel.render(closing);
+  assert.equal(reload.disabled, true, "Close fences Reload view");
+  assert.equal(findByClass(reloadPanel.element, "nami-plan-review__status").textContent, "Plan view unavailable.");
+  reload.dispatch("click");
+  assert.equal(reloads.length, 1);
+  // The selected task's unread Plan states no outcome while it loads.
+  reloadPanel.render({ ...unread, error: null, reviewLoading: true });
+  assert.equal(reload.hidden, true);
+  assert.equal(findByClass(reloadPanel.element, "nami-plan-review__status-title").textContent, "Plan ready");
+  assert.equal(findByClass(reloadPanel.element, "nami-plan-review__status-summary").textContent, "Loading the plan…");
+  reloadPanel.dispose();
+}
 for (const [population, axis, row_limit, byte_limit, detail] of [
   ["domain", "rows", 120000, null, /120,000 plan items/],
   ["informational", "rows", 120000, null, /120,000 notices/],

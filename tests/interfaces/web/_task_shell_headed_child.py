@@ -1336,7 +1336,8 @@ window.addEventListener("error", (event) => {
   clickSelect("Task 55");
   await until(() => selectedTitle() === "Task 55", "empty Plan selection");
   const emptyReview = await until(
-    () => statusFor("Task 55") === "Plan ready" && document.querySelector(".nami-plan-review"),
+    () => statusFor("Task 55") === "Plan ready" && detailFor("Task 55") !== "Loading the plan…"
+      && document.querySelector(".nami-plan-review"),
     "empty Plan review",
   );
   await until(
