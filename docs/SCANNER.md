@@ -293,7 +293,10 @@ record of its observed kind with its advisory attributes and any
 representable size, so planner and inventory see it exists. A folder recorded
 this way is not listed, and either kind leaves the scan incomplete. The
 location root has no unsupported record shape, so an unrepresentable root
-leaves only the warning and an incomplete scan with no records.
+leaves only its root-level warning and an incomplete scan with no records;
+nothing beneath it is listed. `unenumerated_directory_keys` reports that root
+as the unlisted key `""`, so plan review refuses changes into such a target
+(see [PREFLIGHT](PREFLIGHT.md#judgment-rules)).
 
 The stable volume key is `(serial, fs_type)`; labels are mutable corroborating
 evidence. Relabeling does not rebind, a changed filesystem type does, and

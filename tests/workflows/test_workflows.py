@@ -1374,6 +1374,84 @@ def test_entries_with_unrepresentable_times_are_blocked_while_the_rest_runs(
         runtime.close()
 
 
+def test_target_root_with_unrepresentable_times_is_refused_at_review(
+    tmp_path: Path,
+) -> None:
+    # The location root cannot be an unsupported record, so the target scan
+    # lists nothing under it. Review refuses every change there instead of
+    # showing copies that Execute refuses on every retry. Once the root's time
+    # is fixed, the next plan runs and the one after converges.
+    source, target = tmp_path / "source", tmp_path / "target"
+    (source / "folder").mkdir(parents=True)
+    target.mkdir()
+    (source / "keep.bin").write_bytes(b"keep")
+    (source / "clash.bin").write_bytes(b"source clash")
+    (source / "folder" / "nested.bin").write_bytes(b"nested")
+    (target / "clash.bin").write_bytes(b"user clash")
+    os.utime(target, (32_503_680_000, 32_503_680_000))
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+    context = RunContext(lambda _event: None, lambda: None)
+
+    def plan(request_id: str) -> PlanArtifact:
+        request = PlanRequest(request_id, str(source), str(target))
+        planned = runtime.open_plan(runtime.prepare_plan(request).checkpoint).run(context)
+        assert planned.status is SessionState.COMPLETED
+        return runtime.get_plan(request_id)
+
+    def execute(request_id: str, run_id: str) -> OperationResult:
+        execution = runtime.commit_plan(request_id, run_id=run_id, committed_at=NOW)
+        return runtime.open_execution(
+            runtime.prepare_execution(execution).checkpoint
+        ).run(context)
+
+    try:
+        refused = plan("a" * 32)
+        assert {
+            operation.target_rel_path: operation.kind
+            for operation in refused.plan.operations
+        } == {
+            "clash.bin": OperationKind.COPY,
+            "folder": OperationKind.MKDIR,
+            r"folder\nested.bin": OperationKind.COPY,
+            "keep.bin": OperationKind.COPY,
+        }
+        assert set(refused.verdict.refusals) == {
+            Refusal(
+                RefusalCode.INCOMPLETE_TARGET_SCAN,
+                operation.op_id,
+                detail=operation.target_rel_path,
+            )
+            for operation in refused.plan.operations
+        }
+        with pytest.raises(ValueError, match="refused plan"):
+            runtime.commit_plan("a" * 32, run_id="b" * 32, committed_at=NOW)
+        assert _tree_bytes(target) == {"clash.bin": b"user clash"}
+
+        os.utime(target)
+        ready = plan("c" * 32)
+        assert ready.verdict.ok
+        assert {
+            operation.target_rel_path: operation.kind
+            for operation in ready.plan.operations
+        } == {
+            "clash.bin": OperationKind.UPDATE,
+            "folder": OperationKind.MKDIR,
+            r"folder\nested.bin": OperationKind.COPY,
+            "keep.bin": OperationKind.COPY,
+        }
+        assert execute("c" * 32, "d" * 32).status is SessionState.COMPLETED
+        assert (target / "clash.bin").read_bytes() == b"source clash"
+        assert (target / "folder" / "nested.bin").read_bytes() == b"nested"
+
+        converged = plan("e" * 32)
+        assert converged.verdict.ok
+        assert {
+            operation.kind for operation in converged.plan.operations
+        } == {OperationKind.NOOP}
+    finally:
+        runtime.close()
+
+
 def test_commit_reuses_exact_selection_without_deriving_again(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

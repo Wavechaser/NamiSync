@@ -7,7 +7,7 @@ import os
 import stat as stat_module
 import subprocess
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from inspect import signature
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +21,7 @@ from namisync.core.models import (
     IgnoreSet,
     Root,
     ScanScope,
+    ScanWarning,
     ScanWarningCode,
     UnsupportedReason,
     VolumeEvidence,
@@ -1946,6 +1947,55 @@ def test_unenumerated_directory_keys_cover_an_unlisted_root() -> None:
     )
 
     assert unenumerated_directory_keys(result) == frozenset({""})
+
+
+@pytest.mark.parametrize("mtime_ns", [-1, MAX_SIGNED_64 + 1])
+def test_unenumerated_directory_keys_cover_a_root_with_unrepresentable_times(
+    mtime_ns: int,
+) -> None:
+    # The root has no unsupported record shape, so the scanner lists nothing
+    # beneath it. Other unrepresentable entries are records, not unlisted keys.
+    root = r"C:\root"
+
+    class OutOfRangeRootBackend(FakeBackend):
+        def lstat(self, path: str):
+            observed = super().lstat(path)
+            if path == root:
+                observed.st_mtime_ns = mtime_ns
+            return observed
+
+    child = _fake_stat(ino=2, directory=True)
+    child.st_mtime_ns = mtime_ns
+    entries = {root: [FakeEntry("far", root + r"\far", True, child)]}
+    unlisted_root = OutOfRangeRootBackend(entries, _profile())
+    result = WalkingScanner(unlisted_root).scan(
+        Root(root, "target"), IgnoreSet(), _ctx()
+    )
+
+    assert (result.files, result.directories, result.unsupported) == ((), (), ())
+    assert [(warning.code, warning.rel_path) for warning in result.warnings] == [
+        (ScanWarningCode.SCALAR_UNREPRESENTABLE, None)
+    ]
+    assert not result.complete
+    assert unlisted_root.scandir_calls == []
+    assert unenumerated_directory_keys(result) == frozenset({""})
+    assert unenumerated_directory_keys(
+        replace(
+            result,
+            warnings=(ScanWarning(ScanWarningCode.SCALAR_UNREPRESENTABLE, ""),),
+        )
+    ) == frozenset({""})
+
+    listed_root = FakeBackend(entries, _profile())
+    with_record = WalkingScanner(listed_root).scan(
+        Root(root, "target"), IgnoreSet(), _ctx()
+    )
+
+    assert [record.rel_path for record in with_record.unsupported] == ["far"]
+    assert [(warning.code, warning.rel_path) for warning in with_record.warnings] == [
+        (ScanWarningCode.SCALAR_UNREPRESENTABLE, "far")
+    ]
+    assert unenumerated_directory_keys(with_record) == frozenset()
 
 
 def test_enumeration_error_detail_sanitizes_native_filename() -> None:

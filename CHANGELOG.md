@@ -45,7 +45,8 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   refused it on every retry; on the source, it was skipped with only a
   warning.
   Inventory now lists it as unsupported, and a baseline or verify of chosen
-  files reports it as unsupported instead of failing the whole run.
+  files reports it as unsupported instead of failing the whole run. When it is
+  the target folder itself, review refuses the plan as for an unlisted folder.
 - Old temporary files are counted toward free space at review only when free
   space alone is short, so a nearly full target still plans. The CLI then
   shows `reclaimable-temp=not-needed` rather than a figure it did not count.

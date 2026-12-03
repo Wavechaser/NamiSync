@@ -241,10 +241,12 @@ the run. It verifies:
   noop, and non-replacing recase do not rely on proving tree-wide absence and
   remain admissible, except that review refuses any non-NOOP whose target or
   prior target lies at or below a target path the scan did not list (an
-  enumeration error, which can be partial, or a directory named in a
-  duplicate-identity warning) with `incomplete_target_scan`, whose detail is
-  the operation's own target or prior-target path: the scans say nothing
-  about what is there. A verdict refusal blocks the whole plan;
+  enumeration error, which can be partial, a directory named in a
+  duplicate-identity warning, or a root whose own times cannot be
+  represented, so the scan has no record for it) with
+  `incomplete_target_scan`, whose detail is the operation's own target or
+  prior-target path: the scans say nothing about what is there. A verdict
+  refusal blocks the whole plan;
 - roots remain distinct, non-nested, and bound to the reviewed volume evidence;
 - cloned/ambiguous volumes are not guessed;
 - selection is dependency-closed;
