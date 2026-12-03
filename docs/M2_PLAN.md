@@ -952,14 +952,23 @@ Checkpoints:
   - **Commit order.** SH-G-8 record (EV-0054); test and tool callers moved to
     the live starts; dead path deleted with both guarantees on the live
     starts; one lifecycle claim; one service start; one registry start;
-    `drop_task` with slot-held close.
+    `drop_task` with slot-held close; then the start race codes below.
+  - **Start race codes** (user decision 2026-12-03, after `drop_task`). Two
+    lifecycle refusals reach the bridge as `internal_error` today: a task
+    execution claim that loses its follow-up eligibility after the registry's
+    own checks, and a Plan-again claim that meets a pending session
+    settlement in the lifecycle replay. Map every claim, execution included,
+    through the one table (no unmapped flavour), with a reproducer for the
+    execution race, and record each wire-code change in CHANGELOG and
+    INTERFACES. The Setup and Plan-again service-replay refusals stay as they
+    are unless the same change carries them.
   - **Gate:** one `_StartResponse(` and one `abort_task_start(` call in
     product code; slot removal in one lifecycle function; each registry pop
     and tombstone write in one place; deterministic close/create
     interleaving and post-detach fault tests; both guarantees tested on
     Setup and Plan again; `tests/interfaces`, `lint-imports`, evidence check
-    and the affected headed tests green; no asset, command catalog or wire
-    change.
+    and the affected headed tests green; no asset or command catalog change,
+    and no wire change beyond the recorded start race codes.
   - **Non-goals:** review-commitment ownership (deferred to M2-B5, user
     decision 2026-12-03; A13a only merges the registry's two commitment
     marks into one under its lock); the close-to-start-response coupling;
