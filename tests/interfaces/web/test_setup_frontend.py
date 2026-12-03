@@ -40,6 +40,7 @@ SETUP_APP_SCENARIOS = (
     "navigation-retains-draft",
     "create-from-null-selection",
     "recent-pair-probe-coalescing",
+    "recent-pairs-reload-when-setup-opens",
     "create-check-original",
     "create-fixed-unknown",
     "clear-own-batch",
