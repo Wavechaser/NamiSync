@@ -1,5 +1,6 @@
 import { createFilterMenu } from "./filter_menu.js";
 import { createIcon } from "./icons.js";
+import { element } from "./render.js";
 
 // The review toolbar shared by the Plan and Inventory reviews: the labelled
 // filter group, search with its Clear and submit, and the floating Go to
@@ -15,12 +16,6 @@ import { createIcon } from "./icons.js";
 //   also needs an eligible view. Turning it off is never refused.
 const SEARCH_DELAY_MS = 150; // typing debounce and explicit-submit throttle
 const FOLLOW_INELIGIBLE = "Autoscroll needs path order with no search or filters";
-
-function element(tag, className) {
-  const value = document.createElement(tag);
-  value.className = className;
-  return value;
-}
 
 function iconButton(className, label, action, ...icons) {
   const value = element("button", className);

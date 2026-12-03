@@ -23,7 +23,7 @@ const viewSelectorUrl = moduleUrl((await readFile(join(dirname(process.argv[2]),
 const reviewDetailsUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_details.js"), "utf8"))
   .replace("./render.js", renderUrl));
 const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_toolbar.js"), "utf8"))
-  .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl));
+  .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const reviewStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
   .replaceAll("./task_status.js", taskStatusUrl)
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));

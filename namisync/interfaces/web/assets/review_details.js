@@ -1,4 +1,4 @@
-import { renderFilesystemText, renderText } from "./render.js";
+import { element, renderFilesystemText, renderText } from "./render.js";
 
 // The Details pane shared by the Plan and Inventory reviews: the Task details
 // and Item details regions, the item fact list and its placeholder state, and
@@ -12,12 +12,6 @@ const ITEM_DETAILS_PLACEHOLDER = "Highlight an item to see its details.";
 // A null or undefined value is missing; any string, even an empty one, is shown.
 export const detailText = (value) => value ?? MISSING_DETAIL_TEXT;
 export const cellText = (value) => value ?? MISSING_CELL_TEXT;
-
-function element(tag, className = "") {
-  const value = document.createElement(tag);
-  value.className = className;
-  return value;
-}
 
 // A labelled, keyboard-scrollable section: a region landmark named by its role
 // in the pane, not by the page or the item it shows.

@@ -6,7 +6,7 @@ import {
 import { createReviewToolbar } from "./review_toolbar.js";
 import { cellText, createReviewDetails, detailText } from "./review_details.js";
 import { createRowMenu } from "./row_menu.js";
-import { renderText } from "./render.js";
+import { element, renderText } from "./render.js";
 
 // The wording helpers pages use beside the surface's parts.
 export {
@@ -14,11 +14,6 @@ export {
   loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 };
 
-function element(tag, className) {
-  const value = document.createElement(tag);
-  value.className = className;
-  return value;
-}
 const classes = (...names) => names.filter(Boolean).join(" ");
 
 // The review surface shared by the Plan and Inventory reviews. It composes the

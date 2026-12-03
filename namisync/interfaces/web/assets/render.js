@@ -8,6 +8,12 @@ export function renderText(element, text) {
   element.textContent = text;
 }
 
+export function element(tag, className = "") {
+  const value = document.createElement(tag);
+  value.className = className;
+  return value;
+}
+
 export function formatLocalDateTime(value) {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const date = new Date(value);
