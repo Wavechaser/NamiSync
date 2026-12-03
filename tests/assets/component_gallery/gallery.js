@@ -1284,8 +1284,8 @@ window.addEventListener("unhandledrejection", (event) => {
   galleryMeasurementStep = "plan_review_initial_render";
   const galleryMovePath = "projects\\archive\\a-long-relative-destination-that-remains-available-in-the-tooltip";
   const galleryMoveDisplay = `…\\${galleryMovePath.split("\\").at(-1)}`;
-  planReviewTask.review.window.total = 1;
-  planReviewTask.review.window.rows = [{
+  planReviewTask.review.review.window.total = 1;
+  planReviewTask.review.review.window.rows = [{
     node_id: `node-${"8".repeat(32)}`, display: `12 items moved to ${galleryMoveDisplay}`,
     depth: 0, is_container: true, visible_index: 0, parent_visible_index: null,
     first_child_visible_index: null, position_in_set: 1, set_size: 1,
@@ -1485,17 +1485,17 @@ window.addEventListener("unhandledrejection", (event) => {
   const popup = planReviewPanel.element.querySelector(".nami-filter-menu__popup");
   const selectedFilter = popup.querySelector('[data-filter="update"]');
   selectedFilter.focus();
-  planReviewTask.review.pending = "view";
+  planReviewTask.review.review.pending = "view";
   planReviewPanel.render(planReviewTask);
   if (popup.hidden || document.activeElement !== selectedFilter) throw new Error("pending filter focus lost");
   popup.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   if (!popup.hidden || document.activeElement !== filterTrigger) throw new Error("pending Escape focus lost");
-  planReviewTask.review.pending = null;
+  planReviewTask.review.review.pending = null;
   planReviewPanel.render(planReviewTask);
-  const savedFilters = planReviewTask.review.summary.filters;
-  const savedMatchedItems = planReviewTask.review.summary.matched_item_count;
-  planReviewTask.review.summary.filters = [];
-  planReviewTask.review.summary.matched_item_count = 21;
+  const savedFilters = planReviewTask.review.review.summary.filters;
+  const savedMatchedItems = planReviewTask.review.review.summary.matched_item_count;
+  planReviewTask.review.review.summary.filters = [];
+  planReviewTask.review.review.summary.matched_item_count = 21;
   planReviewPanel.render(planReviewTask);
   if (filterTrigger.children[2].textContent !== "Filters ·"
       || filterTrigger.children[3].textContent !== "21/21" || filterTrigger.dataset.active !== "false") {
@@ -1513,8 +1513,8 @@ window.addEventListener("unhandledrejection", (event) => {
     && inactiveFilterStyle.color === neutralFilterStyle.color;
   const inactiveFilterFill = inactiveFilterStyle.backgroundColor;
   filterColorReference.remove();
-  planReviewTask.review.summary.filters = savedFilters;
-  planReviewTask.review.summary.matched_item_count = savedMatchedItems;
+  planReviewTask.review.review.summary.filters = savedFilters;
+  planReviewTask.review.review.summary.matched_item_count = savedMatchedItems;
   planReviewPanel.render(planReviewTask);
 
   const longDiagnostic = `literal terminal diagnostic ${"x".repeat(1600)}`;
@@ -1642,15 +1642,15 @@ window.addEventListener("unhandledrejection", (event) => {
       executionStarted: true,
       sessionState: populated ? "failed" : "completed",
       review: {
-        ...planReviewTask.review,
+        ...planReviewTask.review.review,
         summary: {
-          ...planReviewTask.review.summary, selection_state: "committed",
+          ...planReviewTask.review.review.summary, selection_state: "committed",
           matched_item_count: populated ? 3 : 0,
           highlight_focus_node_id: null, highlight_focus_visible_index: null,
           highlight_revision: 0,
         },
         window: {
-          ...planReviewTask.review.window,
+          ...planReviewTask.review.review.window,
           execution: {
             execution_revision: 1, session_id: "6".repeat(32), result,
             started_at: "2026-09-23T08:00:00+00:00",
@@ -1693,14 +1693,14 @@ window.addEventListener("unhandledrejection", (event) => {
         || !(detailRegion instanceof HTMLElement) || !(detailBody instanceof HTMLElement)) {
       throw new TypeError(`${caseName} diagnostic geometry is unavailable`);
     }
-    const initialOffset = renderedGalleryTask.review.window.offset;
+    const initialOffset = renderedGalleryTask.review.review.window.offset;
     if (populated) {
       viewport.scrollTop = 400 * 24;
       viewport.dispatchEvent(new Event("scroll"));
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       await new Promise((resolve) => requestAnimationFrame(resolve));
     }
-    const adoptedOffset = renderedGalleryTask.review.window.offset;
+    const adoptedOffset = renderedGalleryTask.review.review.window.offset;
     let visibleRow = populated ? [...viewport.querySelectorAll("[data-node-id]")]
       .find((row) => row.id.endsWith("-row-400")) : null;
     if (populated && visibleRow instanceof HTMLElement) {
@@ -1916,7 +1916,7 @@ window.addEventListener("unhandledrejection", (event) => {
       && disclosureBounds.bottom <= statusTextBounds.bottom + 1
       && planReviewPanel.element.querySelector(".nami-plan-review__execution-alert") === null;
     const tableState = {
-      offset: renderedGalleryTask.review.window.offset,
+      offset: renderedGalleryTask.review.review.window.offset,
       scrollTop: viewport.scrollTop,
     };
     let collapseFocusRestored = true;
@@ -1926,7 +1926,7 @@ window.addEventListener("unhandledrejection", (event) => {
       toggle.click();
       await new Promise((resolve) => requestAnimationFrame(resolve));
       collapseFocusRestored = diagnostics.hidden && document.activeElement === toggle;
-      tableStatePreserved = renderedGalleryTask.review.window.offset === tableState.offset
+      tableStatePreserved = renderedGalleryTask.review.review.window.offset === tableState.offset
         && viewport.scrollTop === tableState.scrollTop;
       toggle.click();
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -1973,7 +1973,7 @@ window.addEventListener("unhandledrejection", (event) => {
       expanded,
       populated,
       logical_rows: populated ? 1000 : 0,
-      loaded_rows: renderedGalleryTask.review.window.rows.length,
+      loaded_rows: renderedGalleryTask.review.review.window.rows.length,
       disclosure_matches: toggle.getAttribute("aria-expanded") === String(expanded),
       diagnostics_visible: diagnostics.hidden === !expanded,
       rows_overflow: !populated || viewport.scrollHeight > viewport.clientHeight,
@@ -2408,8 +2408,8 @@ window.addEventListener("unhandledrejection", (event) => {
       task_details_selectable: getComputedStyle(global).userSelect === "text",
     };
     selection.removeAllRanges();
-    planReviewPanel.render(taskWith(planReviewTask, {review:{...planReviewTask.review,
-      summary:{...planReviewTask.review.summary, highlight_focus_node_id:null}}}));
+    planReviewPanel.render(taskWith(planReviewTask, {review:{...planReviewTask.review.review,
+      summary:{...planReviewTask.review.review.summary, highlight_focus_node_id:null}}}));
     const planToggle = planReviewPanel.element.querySelector('[data-action="toggle-execution-details"]');
     if (planToggle.ariaExpanded !== "true") throw new Error("Plan did not inherit Inventory disclosure");
     planToggle.click();
@@ -4041,9 +4041,9 @@ window.addEventListener("unhandledrejection", (event) => {
       sessionId: "6".repeat(32), executionSessionId: "6".repeat(32),
       reviewSessionId: "6".repeat(32),
       review: {
-        ...planReviewTask.review, message: "",
-        summary: { ...planReviewTask.review.summary, filters: [], matched_item_count: 0, highlight_focus_node_id: null },
-        window: { ...planReviewTask.review.window, total: rows.length, rows },
+        ...planReviewTask.review.review, message: "",
+        summary: { ...planReviewTask.review.review.summary, filters: [], matched_item_count: 0, highlight_focus_node_id: null },
+        window: { ...planReviewTask.review.review.window, total: rows.length, rows },
       },
     });
   }
@@ -4057,23 +4057,23 @@ window.addEventListener("unhandledrejection", (event) => {
     const task = recentTask();
     task.snapshot.executionStarted = true;
     task.snapshot.sessionState = "refused";
-    task.review.summary.selection_state = "committed";
-    task.review.message = fixture.message;
-    task.review.window.execution = {
-      ...task.review.window.execution, session_id: task.snapshot.sessionId,
+    task.review.review.summary.selection_state = "committed";
+    task.review.review.message = fixture.message;
+    task.review.review.window.execution = {
+      ...task.review.review.window.execution, session_id: task.snapshot.sessionId,
       result: { ...calmExecutionResult, headline: "refused", filesystem: "refused", disposition: "unrun" },
       refusal: { origin: fixture.origin, codes: fixture.codes },
     };
     const panel = recentPanel(`${fixture.origin} refusal`, task);
     return {
-      origin: task.review.window.execution.refusal.origin,
-      codes: task.review.window.execution.refusal.codes,
+      origin: task.review.review.window.execution.refusal.origin,
+      codes: task.review.review.window.execution.refusal.codes,
       message: panel.element.querySelector(".nami-plan-review__status").textContent,
       title: panel.element.querySelector(".nami-plan-review__status-title").textContent,
     };
   });
   const priorRow = {
-    ...planReviewTask.review.window.rows[0], display: `1 item moved to ${galleryMoveDisplay}`,
+    ...planReviewTask.review.review.window.rows[0], display: `1 item moved to ${galleryMoveDisplay}`,
     expanded: false, position_in_set: 1, set_size: 3,
     move_group: { count: 1, destination_display: galleryMoveDisplay },
   };
@@ -4105,13 +4105,13 @@ window.addEventListener("unhandledrejection", (event) => {
     position_in_set: 3, set_size: 3,
   };
   const moveTask = recentTask();
-  moveTask.review.summary.selected_operation_count = 2;
-  moveTask.review.summary.selectable_operation_count = 2;
-  moveTask.review.summary.scope_selected_operation_count = 2;
-  moveTask.review.summary.scope_selectable_operation_count = 2;
-  moveTask.review.summary.required_bytes = "8192";
-  moveTask.review.summary.matched_item_count = 2;
-  moveTask.review.summary.filter_counts = {
+  moveTask.review.review.summary.selected_operation_count = 2;
+  moveTask.review.review.summary.selectable_operation_count = 2;
+  moveTask.review.review.summary.scope_selected_operation_count = 2;
+  moveTask.review.review.summary.scope_selectable_operation_count = 2;
+  moveTask.review.review.summary.required_bytes = "8192";
+  moveTask.review.review.summary.matched_item_count = 2;
+  moveTask.review.review.summary.filter_counts = {
     all: 2, copy: 0, mkdir: 0, move: 1, rename: 1, update: 0, move_update: 0,
     trash: 0, delete: 0, noop: 0, error: 0, unsupported: 0, blocked: 0, notice: 0,
   };
@@ -4125,9 +4125,9 @@ window.addEventListener("unhandledrejection", (event) => {
       { ...canonicalRow, parent_visible_index: destinationIndex },
       renamedRow,
     ].map((row, index) => ({ ...row, visible_index: index }));
-    moveTask.review.window = { ...moveTask.review.window, rows, total: rows.length };
-    moveTask.review.summary.highlight_focus_node_id = revealed ? destinationRow.node_id : null;
-    moveTask.review.summary.highlight_revision = (moveTask.review.summary.highlight_revision ?? 0) + 1;
+    moveTask.review.review.window = { ...moveTask.review.review.window, rows, total: rows.length };
+    moveTask.review.review.summary.highlight_focus_node_id = revealed ? destinationRow.node_id : null;
+    moveTask.review.review.summary.highlight_revision = (moveTask.review.review.summary.highlight_revision ?? 0) + 1;
     movePanel.render(moveTask);
   }
   const movePanel = recentPanel("Prior location — reveal destination preview", moveTask, {
@@ -4192,7 +4192,7 @@ window.addEventListener("unhandledrejection", (event) => {
     rename_action: movePanel.element.querySelector(`[data-node-id="${renamedRow.node_id}"] .nami-plan-row__intent`).textContent,
     annotations_purple: getComputedStyle(movedAnnotation).color === getComputedStyle(renamedAnnotation).color
       && getComputedStyle(renamedAnnotation).color === getComputedStyle(movePanel.element.querySelector(`[data-node-id="${renamedRow.node_id}"] .nami-file-state-label`)).color,
-    hierarchy: moveTask.review.window.rows.map((row) => [row.visible_index, row.depth,
+    hierarchy: moveTask.review.review.window.rows.map((row) => [row.visible_index, row.depth,
       row.parent_visible_index, row.first_child_visible_index, row.position_in_set, row.set_size]),
     row_indexes: [...movePanel.element.querySelectorAll("[data-node-id]")]
       .map((row) => row.id.match(/-row-(\d+)$/)?.[1] ?? null),
@@ -4214,14 +4214,14 @@ window.addEventListener("unhandledrejection", (event) => {
   if (savedNameWidth === "") moveGrid.style.removeProperty("--nami-file-column-name");
   else moveGrid.style.setProperty("--nami-file-column-name", savedNameWidth);
   renderMoveRows(true, true);
-  moveTask.review.message = "Click the move pill to preview revealing its destination. Expand the prior group independently.";
+  moveTask.review.review.message = "Click the move pill to preview revealing its destination. Expand the prior group independently.";
   movePanel.render(moveTask);
   const controlTask = recentTask();
   controlTask.snapshot.executionStarted = true;
   controlTask.snapshot.sessionState = "active";
   withControlState(controlTask, "running");
-  controlTask.review.summary.selection_state = "committed";
-  controlTask.review.window.execution = { ...controlTask.review.window.execution, session_id: controlTask.snapshot.sessionId };
+  controlTask.review.review.summary.selection_state = "committed";
+  controlTask.review.review.window.execution = { ...controlTask.review.review.window.execution, session_id: controlTask.snapshot.sessionId };
   const localCommands = [];
   const controlPanel = recentPanel("Pause / Resume and two-click Cancel preview", controlTask, {
     onControl: (review, action) => {
@@ -4238,7 +4238,7 @@ window.addEventListener("unhandledrejection", (event) => {
   recentSection.append(controlRail.element);
   const actionGeometry = { plan: {}, inventory: {} };
   function actionSnapshot(action) {
-    controlRail.render([controlTask], controlTask.taskId, null);
+    controlRail.render([controlTask], controlTask.id, null);
     const railCard = controlRail.element.querySelector('.nami-task-rail__row .nami-task-card');
     const button = controlPanel.element.querySelector(`[data-action="${action}"]`);
     const icon = [...button.querySelectorAll(".nami-icon")].find((glyph) => !glyph.hidden);
@@ -4279,7 +4279,7 @@ window.addEventListener("unhandledrejection", (event) => {
   };
   controlRail.element.remove();
   localCommands.length = 0;
-  controlTask.review.message = "Gallery preview only: Pause switches to Resume. Click Cancel twice within five seconds to preview cancellation.";
+  controlTask.review.review.message = "Gallery preview only: Pause switches to Resume. Click Cancel twice within five seconds to preview cancellation.";
   controlPanel.render(controlTask);
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   function rectangle(element) {
@@ -4304,7 +4304,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const review = { ...fixture.default, pending: null, message: "", detail: null, queuedSearchQuery: null,
       follow: {hasTarget: true, eligible: true, enabled: false} };
     if (kind === "plan") review.window = { ...review.window,
-      execution: planReviewTask.review.window.execution,
+      execution: planReviewTask.review.review.window.execution,
       rows: review.window.rows.map((row) => ({ ...row, execution: row.operation_id === null
         ? null : { operation: null, automatic_verification: null, evidence: null } })),
     };

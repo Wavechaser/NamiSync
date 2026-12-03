@@ -270,16 +270,16 @@ app.selectTask(taskId); await tick();
 assert.equal(calls.length, 0, "active inventory must not open terminal review");
 task.snapshot.sessionState = "completed";
 app.acceptTaskRelease(task, sessionId); await tick();
-assert.equal(task.review, null, "inventory cannot acquire Plan/execution state");
+assert.equal(task.review.review, null, "inventory cannot acquire Plan/execution state");
 assert.equal(task.snapshot.executionStarted, false);
-assert.ok(task.inventoryReview);
+assert.ok(task.review.inventoryReview);
 assert.deepEqual(calls[1], ["window", taskId, 0, 0, 256]);
-let review = task.inventoryReview;
+let review = task.review.inventoryReview;
 const cleanOpenCount = calls.filter(([name]) => name === "open").length;
 const cleanWindowCount = calls.filter(([name]) => name === "window").length;
 app.selectTask(taskId); await tick();
 app.showSettings(); app.selectTask(taskId); await tick();
-assertSameNode(task.inventoryReview, review, "clean navigation reuses the exact retained Inventory publication");
+assertSameNode(task.review.inventoryReview, review, "clean navigation reuses the exact retained Inventory publication");
 assert.equal(calls.filter(([name]) => name === "open").length, cleanOpenCount);
 assert.equal(calls.filter(([name]) => name === "window").length, cleanWindowCount);
 delayedOpen = defer();
@@ -292,9 +292,9 @@ delayedOpen = null;
 navigatingOpen.resolve(summary()); await navigatingRead; await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, cleanOpenCount + 2,
   "a retired full read preserves one current navigation reread");
-assert.equal(task.inventoryLoading, false);
-assert.equal(task.inventoryViewUnconfirmed, false);
-review = task.inventoryReview;
+assert.equal(task.review.inventoryLoading, false);
+assert.equal(task.review.inventoryViewUnconfirmed, false);
+review = task.review.inventoryReview;
 delayedOpen = defer();
 const coalescedOpen = delayedOpen;
 const coalescedRead = app.loadInventoryReview(task, true);
@@ -310,7 +310,7 @@ delayedOpen = null;
 coalescedOpen.resolve(summary()); await coalescedRead; await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, beforeCoalesced + 1,
   "multiple later invalidations coalesce behind one full read");
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 const gapReads = calls.filter(([name]) => name === "open").length;
 delayedOpen = defer();
 const beforeGap = delayedOpen;
@@ -319,88 +319,88 @@ const gapSnapshot = {session_id:sessionId, session_state:"completed", lifecycle_
   phase:"inventory", active_item:null, gap_first_missed_seq:1,
   presentation:{value:100, determinate:true, indeterminate:false, item_percent:null}};
 app.acceptTaskUpdate(task, sessionId, null, gapSnapshot);
-const gapInvalidation = task.inventoryInvalidationRevision;
+const gapInvalidation = task.review.inventoryInvalidationRevision;
 app.acceptTaskUpdate(task, sessionId, null, {...gapSnapshot});
-assert.equal(task.inventoryInvalidationRevision, gapInvalidation,
+assert.equal(task.review.inventoryInvalidationRevision, gapInvalidation,
   "the same retained Gap is one uncertainty event");
 delayedOpen = null;
 beforeGap.resolve(summary()); await gapRead; await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, gapReads + 2,
   "an older full read cannot consume a later Gap invalidation");
-assert.equal(task.inventoryViewUnconfirmed, false);
+assert.equal(task.review.inventoryViewUnconfirmed, false);
 task.snapshot.snapshot = null;
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 app.showSettings();
 const hiddenReleaseOpens = calls.filter(([name]) => name === "open").length;
 app.acceptTaskRelease(task, sessionId); await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, hiddenReleaseOpens);
-assert.equal(task.inventoryViewUnconfirmed, true, "hidden terminal release invalidates the retained view");
+assert.equal(task.review.inventoryViewUnconfirmed, true, "hidden terminal release invalidates the retained view");
 app.selectTask(taskId); await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, hiddenReleaseOpens + 1);
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 delayedOpen = defer();
 const obsoleteSessionOpen = delayedOpen;
 const obsoleteSessionRead = app.loadInventoryReview(task, true);
 delayedOpen = null;
 app.adoptTask({...taskSnapshot, session_id:"6".repeat(32), session_state:"completed", session_released:true});
 await tick();
-const replacementSessionReview = task.inventoryReview;
+const replacementSessionReview = task.review.inventoryReview;
 obsoleteSessionOpen.reject(new Error("retired session read")); await obsoleteSessionRead;
-assertSameNode(task.inventoryReview, replacementSessionReview, "a retired session read cannot replace fresh rows");
-assert.equal(task.inventoryReviewSessionId, "6".repeat(32));
-assert.equal(task.inventoryViewUnconfirmed, false);
+assertSameNode(task.review.inventoryReview, replacementSessionReview, "a retired session read cannot replace fresh rows");
+assert.equal(task.review.inventoryReviewSessionId, "6".repeat(32));
+assert.equal(task.review.inventoryViewUnconfirmed, false);
 app.adoptTask({...taskSnapshot, session_state:"completed", session_released:true}); await tick();
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 const retainedDrain = drains.at(-1);
 app.showSettings();
 task.snapshot.sessionState = "active";
 retainedDrain[3](new Error("updates unavailable"), () => {});
-assert.equal(task.inventoryViewUnconfirmed, true, "suspended delivery invalidates retained freshness");
+assert.equal(task.review.inventoryViewUnconfirmed, true, "suspended delivery invalidates retained freshness");
 task.snapshot.sessionState = "completed";
 retainedDrain[6](taskId, task.snapshot.sessionId);
 const suspendedOpens = calls.filter(([name]) => name === "open").length;
 app.selectTask(taskId); await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, suspendedOpens + 1);
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 delayedView = defer();
 const retiredViewCommand = delayedView;
 const retiredViewChange = app.changeInventoryView(review, {searchQuery:"settled-after-navigation"});
 app.showSettings(); app.selectTask(taskId); await tick();
-const publicationBeforeLateView = task.inventoryReview;
+const publicationBeforeLateView = task.review.inventoryReview;
 delayedView = null;
 viewRevision += 1; query = "settled-after-navigation";
 retiredViewCommand.resolve(summary()); await retiredViewChange; await tick();
-assert.notEqual(task.inventoryReview, publicationBeforeLateView,
+assert.notEqual(task.review.inventoryReview, publicationBeforeLateView,
   "settlement after navigation rereads even when an earlier navigation read already finished");
-assert.equal(task.inventoryReview.summary.search_query, query);
+assert.equal(task.review.inventoryReview.summary.search_query, query);
 assert.equal(calls.filter(([name]) => name === "view").length, 1,
   "freshness reconciliation cannot replay the original view command");
 viewRevision = 0; query = "";
 await app.loadInventoryReview(task, true);
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 delayedOpen = defer();
 const retainedOpen = delayedOpen;
 const oldOpen = app.loadInventoryReview(task, true);
 app.showSettings();
 retainedOpen.resolve(summary()); await oldOpen;
-assert.equal(task.inventoryReview, review, "navigation rejects a stale publication read");
+assert.equal(task.review.inventoryReview, review, "navigation rejects a stale publication read");
 delayedOpen = null;
 app.selectTask(taskId); await tick();
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 delayedOpen = defer();
 const failedOpen = app.loadInventoryReview(task, true);
 const failedRead = delayedOpen;
 delayedOpen = null;
 failedRead.resolve(Promise.reject(new Error("ledger unavailable")));
 await failedOpen;
-assert.equal(task.inventoryReview, review, "failed reload retains prior complete publication");
+assert.equal(task.review.inventoryReview, review, "failed reload retains prior complete publication");
 assert.equal(review.pending, null);
-assert.match(task.inventoryError, /Reload/);
-assert.equal(task.inventoryReloadAvailable, true);
+assert.match(task.causes.inventoryError, /Reload/);
+assert.equal(task.review.inventoryReloadAvailable, true);
 await app.loadInventoryReview(task, true);
-review = task.inventoryReview;
-assert.equal(task.inventoryError, null);
-assert.equal(task.inventoryReloadAvailable, false);
+review = task.review.inventoryReview;
+assert.equal(task.causes.inventoryError, null);
+assert.equal(task.review.inventoryReloadAvailable, false);
 assert.equal(Boolean(review.reload), false);
 const real = review.window.rows.find((row) => row.row_id === "1");
 const warning = review.window.rows.find((row) => row.warning !== null);
@@ -431,7 +431,7 @@ delayedDetail.resolve(fixture.detail); await oldDetail;
 assert.equal(review.detail, null, "navigation must retire detail before reply");
 delayedDetail = null;
 app.selectTask(taskId); await tick();
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 const staleReview = review;
 delayedWindow = defer();
 const retainedWindow = delayedWindow;
@@ -456,8 +456,8 @@ const priorQueuedWindow = app.loadInventoryWindow(review, 24);
 delayedWindow = null;
 await app.loadInventoryReview(task, true);
 assert.equal(await priorQueuedWindow, null);
-assert.notEqual(task.inventoryReview, review);
-review = task.inventoryReview;
+assert.notEqual(task.review.inventoryReview, review);
+review = task.review.inventoryReview;
 const replacementCalls = calls.filter(([name]) => name === "window").length;
 const replacementWindow = app.loadInventoryWindow(review, 48);
 globalThis.inventoryCallbacks.onWindowCancelled(staleReview);
@@ -474,7 +474,7 @@ const viewportRead = delayedWindow;
 const retiredViewport = app.loadInventoryWindow(review, 12);
 const navigationRevision = review.summary.view_revision;
 const endpointRead = app.readInventoryNavigationWindow(review,
-  () => task.inventoryReview === review && review.summary.view_revision === navigationRevision,
+  () => task.review.inventoryReview === review && review.summary.view_revision === navigationRevision,
   taskId, navigationRevision, 48, 256);
 const endpointCalls = calls.filter(([name]) => name === "window").length;
 globalThis.inventoryCallbacks.onWindowCancelled(review);
@@ -486,7 +486,7 @@ assert.equal(calls.filter(([name]) => name === "window").length, endpointCalls +
 
 // Dispatch rechecks UI eligibility rather than relying on revisions alone.
 for (const [block, unblock] of [
-  [() => { task.inventoryLoading = true; }, () => { task.inventoryLoading = false; }],
+  [() => { task.review.inventoryLoading = true; }, () => { task.review.inventoryLoading = false; }],
   [() => { task.attempts.inventoryAction = { pending: true }; }, () => { task.attempts.inventoryAction = null; }],
   [() => { review.pending = "view"; }, () => { review.pending = null; }],
   [() => { task.attempts.close.closeRecovery = { canCheck: true }; }, () => { task.attempts.close.closeRecovery = null; }],
@@ -564,7 +564,7 @@ navigationRead.resolve(windowResponse(review.summary.view_revision, 12));
 assert.equal(await navigationWindow, null);
 assert.equal(calls.filter(([name]) => name === "window").length, navigationReads);
 app.selectTask(taskId); await tick();
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 delayedView = defer();
 const retainedView = delayedView;
 const firstQuery = app.changeInventoryView(review, { searchQuery: "one" });
@@ -584,7 +584,7 @@ globalThis.inventoryHarness.listTasks = () => Promise.resolve({tasks:[{
 }]});
 await app.refreshTasks();
 globalThis.inventoryHarness.listTasks = pendingViewList;
-assertSameNode(task.inventoryReview, review, "unrelated task-list observation preserves foreground view custody");
+assertSameNode(task.review.inventoryReview, review, "unrelated task-list observation preserves foreground view custody");
 assert.equal(review.queuedSearchQuery, "two", "background refresh preserves the latest typed search");
 assert.equal(calls.filter(([name]) => name === "open").length, pendingViewOpens);
 delayedView = null; viewRevision += 1; query = "one";
@@ -643,7 +643,7 @@ const sessionQueued = app.loadInventoryWindow(review, 24);
 app.adoptTask({ task_id: taskId, session_id: "4".repeat(32), session_state: "active",
   session_released: false, task_kind: "inventory", request_id: "5".repeat(32),
   plan_request_id: null, session_kind: "inventory" });
-assert.equal(task.inventoryReview, review, "new scan preserves old publication");
+assert.equal(task.review.inventoryReview, review, "new scan preserves old publication");
 assert.equal(task.snapshot.executionStarted, false);
 assert.equal(await sessionQueued, null, "session replacement retires its queued viewport callback");
 const sessionWindowCount = calls.filter(([name]) => name === "window").length;
@@ -659,7 +659,7 @@ task.snapshot.sessionState = "completed";
 task.snapshot.sessionReleased = true;
 task.snapshot.requestId = review.summary.request_id;
 await app.loadInventoryReview(task);
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 const acknowledgedRow = fixture.views.acknowledged.window.rows.find((row) => row.row_id === "2");
 review.detail = { row: acknowledgedRow, state: "current", response: null };
 delayedVisibility = defer();
@@ -683,24 +683,24 @@ await restoreOriginal;
 delayedVisibility = null;
 assert.equal(task.attempts.inventoryAction.pending, false);
 assert.match(task.attempts.inventoryAction.message, /1 stale, 1 conflicted, 0 unresolved/);
-assert.equal(task.inventoryViewUnconfirmed, true, "navigation retains result before view recovery");
+assert.equal(task.review.inventoryViewUnconfirmed, true, "navigation retains result before view recovery");
 delayedOpen = defer();
 const failedVisibilityReload = delayedOpen;
 app.selectTask(taskId); await tick();
 failedVisibilityReload.resolve(Promise.reject(new Error("projection unavailable")));
 await tick();
-assert.equal(task.inventoryReview, review, "failed post-effect rebuild keeps prior publication");
-assert.equal(task.inventoryViewUnconfirmed, true);
+assert.equal(task.review.inventoryReview, review, "failed post-effect rebuild keeps prior publication");
+assert.equal(task.review.inventoryViewUnconfirmed, true);
 delayedOpen = null;
 await app.loadInventoryReview(task, true);
-review = task.inventoryReview;
-assert.equal(task.inventoryViewUnconfirmed, false);
+review = task.review.inventoryReview;
+assert.equal(task.review.inventoryViewUnconfirmed, false);
 review.detail = { row: acknowledgedRow, state: "current", response: null };
 await app.runInventoryAction(review, "acknowledge", acknowledgedRow.node_id);
 assert.match(task.attempts.inventoryAction.message, /1 applied, 0 already set, 1 stale, 0 conflicted, 1 unresolved/);
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 task.snapshot.requestId = "5".repeat(32);
-task.inventoryViewUnconfirmed = true;
+task.review.inventoryViewUnconfirmed = true;
 review.detail = { row: acknowledgedRow, state: "current", response: null };
 const priorRestoreCount = calls.filter(([name]) => name === "restore").length;
 await app.runInventoryAction(review, "restore", acknowledgedRow.node_id);
@@ -721,12 +721,12 @@ assert.equal(task.attempts.inventoryAction.recovery, null);
 assert.equal(task.attempts.inventoryAction.message, "maintenance-guidance-sentinel");
 refuseRefresh = false;
 const previousDrainCount = drains.length;
-await app.runInventoryAction(task.inventoryReview, "refresh", null);
+await app.runInventoryAction(task.review.inventoryReview, "refresh", null);
 const refreshCall = calls.findLast(([name]) => name === "refresh");
 assert.equal(refreshCall[2], "5".repeat(32), "Refresh uses current request with prior publication");
 assert.equal(task.snapshot.requestId, "8".repeat(32));
 assert.equal(drains.length, previousDrainCount + 1, "new same-task session attaches its own drain");
-assert.equal(task.inventoryReview.summary.request_id, review.summary.request_id,
+assert.equal(task.review.inventoryReview.summary.request_id, review.summary.request_id,
   "Refresh retains prior complete publication while scanning");
 const originalListTasks = globalThis.inventoryHarness.listTasks;
 for (const observation of ["failed", "stale"]) {
@@ -737,7 +737,7 @@ for (const observation of ["failed", "stale"]) {
   app.adoptTask(oldSnapshot);
   taskSnapshot = oldSnapshot;
   await tick();
-  const retainedPublication = task.inventoryReview;
+  const retainedPublication = task.review.inventoryReview;
   const oldList = defer();
   let olderRead;
   if (observation === "failed") {
@@ -762,7 +762,7 @@ for (const observation of ["failed", "stale"]) {
   assert.equal(drains.length, beforeDrains + 1, "Refresh attaches only its admitted drain");
   assert.equal(drains.at(-1)[1], task.snapshot.sessionId);
   assert.ok(stoppedDrains.includes(oldSnapshot.session_id), "the prior session drain is retired");
-  assert.equal(task.inventoryReview, retainedPublication, "observation failure retains the prior complete publication");
+  assert.equal(task.review.inventoryReview, retainedPublication, "observation failure retains the prior complete publication");
   assert.equal(task.attempts.inventoryAction.pending, false);
   assert.equal(task.attempts.inventoryAction.message, null, "admitted Refresh leaves progress feedback to current scan status");
   assert.equal(calls.filter(([name]) => name === "refresh").length, beforeStarts + 1, "task-list recovery cannot repeat Refresh");
@@ -777,7 +777,7 @@ await tick();
 delayedRefresh = defer();
 const lateRefresh = delayedRefresh;
 const heldRefreshCount = calls.filter(([name]) => name === "refresh").length;
-const lateStart = app.runInventoryAction(task.inventoryReview, "refresh", null);
+const lateStart = app.runInventoryAction(task.review.inventoryReview, "refresh", null);
 assertSameNode(task.attempts.inventoryAction.recovery, lateRefresh.recovery,
   "Refresh retains the exact supplied recovery handle");
 assert.equal(task.attempts.inventoryAction.message, "refresh-check-sentinel");
@@ -818,27 +818,27 @@ app.adoptTask({ task_id: taskId, session_id: "c".repeat(32), session_state: "ref
   session_released: true, task_kind: "inventory", request_id: "d".repeat(32),
   plan_request_id: null, session_kind: "inventory" });
 await tick();
-const retainedBeforeRefusal = task.inventoryReview;
+const retainedBeforeRefusal = task.review.inventoryReview;
 delayedOpen = defer();
 const refusedOpen = app.loadInventoryReview(task, true);
 delayedOpen.resolve(Promise.reject(Object.assign(new Error("details unavailable"), { code: "task_unavailable" })));
 await refusedOpen;
-assert.equal(task.inventoryReview, retainedBeforeRefusal);
-assert.match(task.inventoryError, /[Cc]heck.*location.*[Rr]econnect.*Refresh/);
-assert.doesNotMatch(task.inventoryError, /Reload/);
-assert.match(task.inventoryError, /select Refresh inventory\.$/,
+assert.equal(task.review.inventoryReview, retainedBeforeRefusal);
+assert.match(task.causes.inventoryError, /[Cc]heck.*location.*[Rr]econnect.*Refresh/);
+assert.doesNotMatch(task.causes.inventoryError, /Reload/);
+assert.match(task.causes.inventoryError, /select Refresh inventory\.$/,
   "the direction names the retained review's Refresh inventory control");
-assert.equal(task.inventoryReloadAvailable, false, "refused scan requires Refresh instead");
+assert.equal(task.review.inventoryReloadAvailable, false, "refused scan requires Refresh instead");
 assert.equal(task.attempts.inventoryAction.message, null, "refused scan retains no pending-result promise");
 delayedOpen = defer();
 const transportFailedOpen = app.loadInventoryReview(task, true);
 delayedOpen.resolve(Promise.reject(new Error("transport unavailable")));
 await transportFailedOpen;
-assert.match(task.inventoryError, /Reload/, "transport failure alone retains view retry guidance");
-assert.equal(task.inventoryReloadAvailable, true);
+assert.match(task.causes.inventoryError, /Reload/, "transport failure alone retains view retry guidance");
+assert.equal(task.review.inventoryReloadAvailable, true);
 delayedOpen = null;
 
-review = task.inventoryReview;
+review = task.review.inventoryReview;
 delayedDetail = defer();
 const closeDetail = app.readInventoryDetail(review, real.node_id);
 const retainedCloseDetail = delayedDetail;
@@ -874,10 +874,10 @@ app.selectTask(syncTaskId);
 await tick();
 const syncReview = { ...review, summary: { ...review.summary, task_id: syncTaskId,
   request_id: syncCurrentRequestId }, pending: null, message: null };
-syncTask.inventoryReview = syncReview;
+syncTask.review.inventoryReview = syncReview;
 globalThis.inventoryCallbacks.onPaneChange(syncTask, "verify");
 await tick();
-await app.runInventoryAction(syncTask.inventoryReview, "refresh", null, new HTMLElement("button"));
+await app.runInventoryAction(syncTask.review.inventoryReview, "refresh", null, new HTMLElement("button"));
 await tick();
 assert.equal(syncTask.snapshot.taskKind, "sync-plan", "ordinary auxiliary Refresh keeps the sync task kind");
 assert.equal(syncTask.snapshot.planRequestId, syncPlanRequestId,
@@ -902,8 +902,8 @@ const executionReview = {summary:{task_id:executionTaskId, request_id:planReques
     sort_column:"path", sort_direction:"ascending"},
   window:{offset:0, rows:[], execution:null},
   actionRevision:0, pending:null, message:null, follow:null};
-executionTask.review = executionReview;
-executionTask.reviewSessionId = planSessionId;
+executionTask.review.review = executionReview;
+executionTask.review.reviewSessionId = planSessionId;
 app.selectTask(executionTaskId);
 await tick();
 executionStartResult = {task_id:executionTaskId, request_id:executionRequestId,
@@ -937,14 +937,14 @@ const opensBeforeLinkedVerify = calls.filter(([name]) => name === "open").length
 app.acceptTaskUpdate(executionTask, executionSessionId, null,
   {...executeProgressSnapshot, phase:"verify", last_settled_integrity_item_id:"5".repeat(32),
     presentation:{...executeProgressSnapshot.presentation, value:0}});
-assert.equal(executionTask.workPane, "verify", "automatic verification opens its pane at first phase observation");
+assert.equal(executionTask.review.workPane, "verify", "automatic verification opens its pane at first phase observation");
 assert.equal(calls.filter(([name]) => name === "open").length, opensBeforeLinkedVerify,
   "active linked Verify does not open a ledger Inventory publication");
 app.switchTaskPane(executionTask, "plan");
 app.acceptTaskUpdate(executionTask, executionSessionId, null,
   {...executeProgressSnapshot, phase:"verify", lifecycle_state:"paused", last_settled_integrity_item_id:"5".repeat(32),
     presentation:{...executeProgressSnapshot.presentation, value:10}});
-assert.equal(executionTask.workPane, "plan", "later verification progress respects a manual return to Plan");
+assert.equal(executionTask.review.workPane, "plan", "later verification progress respects a manual return to Plan");
 app.switchTaskPane(executionTask, "verify");
 assert.equal(app.planFollowTarget(executionTask), "5".repeat(32),
   "linked Verify keeps its last real verification target between files");
@@ -965,16 +965,16 @@ assert.equal(app.planFollowTarget(executionTask), null, "a raw synthetic Gap saf
 const fastLinked = taskFixture({sessionKind:"sync-execution", linkedVerificationStarted:false, review:null,
   workPane:"plan", paneRevision:0});
 app.observeLinkedVerification(fastLinked, {phase:null, terminal_result:{phases:[{phase:"execute", items_done:1}]}}, null);
-assert.equal(fastLinked.workPane, "plan", "skipped verification does not open Verify");
+assert.equal(fastLinked.review.workPane, "plan", "skipped verification does not open Verify");
 app.observeLinkedVerification(fastLinked, {phase:null, terminal_result:{phases:[{phase:"verify", items_done:1}]}}, null);
-assert.equal(fastLinked.workPane, "verify", "a completed drain batch opens actual linked verification");
+assert.equal(fastLinked.review.workPane, "verify", "a completed drain batch opens actual linked verification");
 const phaseOnly = taskWith(fastLinked, {linkedVerificationStarted:false, workPane:"plan"});
 app.observeLinkedVerification(phaseOnly, null,
   {event:{body_type:"PhaseChanged", body:{phase:"verify"}}});
-assert.equal(phaseOnly.workPane, "verify", "reliable phase evidence survives a terminal snapshot in the same batch");
+assert.equal(phaseOnly.review.workPane, "verify", "reliable phase evidence survives a terminal snapshot in the same batch");
 const recoveredLinked = taskWith(fastLinked, {linkedVerificationStarted:false, workPane:"plan"});
 app.observeLinkedVerification(recoveredLinked, {phase:null, last_settled_integrity_item_id:"7".repeat(32)}, null);
-assert.equal(recoveredLinked.workPane, "verify", "a reliable outcome identifies linked Verify after a missed phase change");
+assert.equal(recoveredLinked.review.workPane, "verify", "a reliable outcome identifies linked Verify after a missed phase change");
 
 const firstLinkedRead = defer(), linkedAnchors = [], linkedWindows = [];
 const ordinaryPlanWindow = globalThis.inventoryHarness.getPlanWindow;
@@ -1036,7 +1036,7 @@ await tick();
 app.switchTaskPane(executionTask, "verify");
 await tick();
 globalThis.inventoryHarness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
-await app.runInventoryAction(executionTask.inventoryReview, "refresh", null, new HTMLElement("button"));
+await app.runInventoryAction(executionTask.review.inventoryReview, "refresh", null, new HTMLElement("button"));
 await tick();
 assert.deepEqual(calls.findLast(([name]) => name === "refresh").slice(1, 3),
   [executionTaskId, executionRequestId],
@@ -1057,7 +1057,7 @@ d1Task.snapshot.sessionReleased = true;
 let d1Review = {...fixture.views.default, summary:{...fixture.views.default.summary,
   task_id:d1TaskId, request_id:d1RequestId}, pending:null, message:null, detail:null,
   queuedSearchQuery:null, actionRevision:0, windowRequestRevision:0, detailRevision:0, scrollTop:19};
-d1Task.inventoryReview = d1Review;
+d1Task.review.inventoryReview = d1Review;
 const selectionCalls = calls.filter(([name]) => name === "select").length;
 delayedSelection = defer();
 const unavailableSelection = app.changeInventorySelection(d1Review, null, false);
@@ -1067,9 +1067,9 @@ delayedSelection = null;
 await tick();
 assert.equal(calls.filter(([name]) => name === "select").length, selectionCalls + 1,
   "transport recovery never replays a selection gesture");
-assert.equal(d1Task.inventoryReview, d1Review,
+assert.equal(d1Task.review.inventoryReview, d1Review,
   "transport uncertainty adopts authoritative state without discarding tree custody");
-d1Review = d1Task.inventoryReview;
+d1Review = d1Task.review.inventoryReview;
 selectionDisposition = "conflict";
 await app.changeInventorySelection(d1Review, null, false);
 assert.equal(calls.filter(([name]) => name === "select").length, selectionCalls + 2);
@@ -1143,7 +1143,7 @@ assert.equal(d1Task.snapshot.requestId, "e".repeat(32),
 assert.equal(d1Task.snapshot.sessionId, "d".repeat(32));
 globalThis.inventoryHarness.listTasks = originalListTasks;
 const controlsBefore = calls.filter(([name]) => name === "integrity-control").length;
-d1Review = d1Task.inventoryReview;
+d1Review = d1Task.review.inventoryReview;
 delayedIntegrityControl = defer();
 const heldIntegrityControl = delayedIntegrityControl;
 const pausedIntegrity = app.controlInventoryIntegrity(d1Review, "pause");
@@ -1201,7 +1201,7 @@ assert.equal(calls.filter(([name]) => name === "window").length, overlayReads + 
   "the coalesced reader performs only the latest pending overlay read");
 // A lifecycle change also releases a lost, checkable control outcome, and its
 // messages leave with it, so none names the Check outcome the release hid.
-const lostControlReview = d1Task.inventoryReview;
+const lostControlReview = d1Task.review.inventoryReview;
 delayedIntegrityControl = defer();
 const lostControl = delayedIntegrityControl;
 const lostResume = app.controlInventoryIntegrity(lostControlReview, "resume");
@@ -1223,11 +1223,11 @@ assert.equal(lostControlReview.message, null, "a late reply cannot revive its me
 d1Task.snapshot.sessionState = "completed";
 d1Task.snapshot.sessionReleased = true;
 d1Task.snapshot.requestId = "a".repeat(32);
-d1Task.inventoryReview = {...d1Review, summary:{...d1Review.summary, request_id:d1Task.snapshot.requestId,
+d1Task.review.inventoryReview = {...d1Review, summary:{...d1Review.summary, request_id:d1Task.snapshot.requestId,
   view_revision:d1Review.summary.view_revision + 1, selected_file_count:3,
   selectable_file_count:3, hidden_selected_file_count:2, selection:"all"}, pending:null,
   message:null, actionRevision:0};
-const currentD1Review = d1Task.inventoryReview;
+const currentD1Review = d1Task.review.inventoryReview;
 await app.startInventoryIntegrityAction(currentD1Review, "rebaseline", trigger);
 const confirmation = globalThis.inventoryConfirmations.at(-1).request;
 assert.equal(confirmation.destructiveOperationCount, 3);
@@ -1245,17 +1245,17 @@ function attachReleasedExecutionTask(taskId, originalSessionId, currentSessionId
     request_id:requestId, plan_request_id:requestId, session_kind:"sync-execution"});
   owner.snapshot.executionStarted = true;
   owner.snapshot.executionSessionState = "completed";
-  owner.reviewSessionId = originalSessionId;
-  owner.review = {summary:{task_id:taskId, request_id:requestId, highlight_focus_node_id:null},
+  owner.review.reviewSessionId = originalSessionId;
+  owner.review.review = {summary:{task_id:taskId, request_id:requestId, highlight_focus_node_id:null},
     window:{execution:{session_id:originalSessionId, execution_revision:7,
       has_successful_copied_files:true,
       result:{headline, disposition:"ran", recording:headline === "degraded" ? "degraded" : "ok"}}}};
-  app.observeOriginalExecution(owner, requestId, owner.review.window.execution);
+  app.observeOriginalExecution(owner, requestId, owner.review.review.window.execution);
   owner.snapshot.executionPresentation = {phase:null, activeItem:null, itemPercent:null,
     lastSettledOperationId:"a".repeat(32), lastSettledIntegrityItemId:null};
-  owner.review.follow = {enabled:false, eligible:false, hasTarget:true, generation:0};
+  owner.review.review.follow = {enabled:false, eligible:false, hasTarget:true, generation:0};
   const originalPresentation = owner.snapshot.executionPresentation;
-  owner.inventoryReview = {...currentD1Review,
+  owner.review.inventoryReview = {...currentD1Review,
     summary:{...currentD1Review.summary, task_id:taskId, request_id:requestId,
       selected_file_count:1, selectable_file_count:3, hidden_selected_file_count:0,
       selection:"partial"}, pending:null, message:null, actionRevision:0};
@@ -1264,8 +1264,8 @@ function attachReleasedExecutionTask(taskId, originalSessionId, currentSessionId
     request_id:requestId, plan_request_id:requestId, session_kind:"inventory"});
   assertSameNode(owner.snapshot.executionPresentation, originalPresentation,
     "an auxiliary session preserves the original terminal execution cursor");
-  owner.inventoryReviewSessionId = currentSessionId;
-  owner.inventoryViewUnconfirmed = false;
+  owner.review.inventoryReviewSessionId = currentSessionId;
+  owner.review.inventoryViewUnconfirmed = false;
   taskSnapshot = {task_id:taskId, session_id:currentSessionId, session_state:"completed",
     session_released:true, task_kind:"sync-plan", request_id:requestId,
     plan_request_id:requestId, session_kind:"inventory"};
@@ -1274,15 +1274,15 @@ function attachReleasedExecutionTask(taskId, originalSessionId, currentSessionId
 
 const copiedTask = attachReleasedExecutionTask("task-" + "1".repeat(32),
   "2".repeat(32), "3".repeat(32), "4".repeat(32));
-app.selectTask(copiedTask.taskId);
-assert.equal(copiedTask.review.follow.hasTarget, true);
+app.selectTask(copiedTask.id);
+assert.equal(copiedTask.review.review.follow.hasTarget, true);
 app.switchTaskPane(copiedTask, "verify");
-assert.equal(copiedTask.review.follow.hasTarget, false, "an auxiliary Verify pane has no original linked target");
+assert.equal(copiedTask.review.review.follow.hasTarget, false, "an auxiliary Verify pane has no original linked target");
 app.switchTaskPane(copiedTask, "plan");
-assert.equal(copiedTask.review.follow.hasTarget, true, "returning to Plan restores its retained operation target");
+assert.equal(copiedTask.review.review.follow.hasTarget, true, "returning to Plan restores its retained operation target");
 app.switchTaskPane(copiedTask, "verify"); await tick();
-const copiedReview = copiedTask.inventoryReview;
-const copiedFact = copiedTask.originalExecutionFact;
+const copiedReview = copiedTask.review.inventoryReview;
+const copiedFact = copiedTask.review.originalExecutionFact;
 app.observeOriginalExecution(copiedTask, copiedTask.snapshot.planRequestId,
   {...copiedFact.execution, execution_revision:8, has_successful_copied_files:false});
 const knownEmptyBase = calls.filter(([name]) => name === "integrity-start").length;
@@ -1294,65 +1294,65 @@ app.observeOriginalExecution(copiedTask, "foreign-plan",
   {...copiedFact.execution, execution_revision:9});
 app.observeOriginalExecution(copiedTask, copiedTask.snapshot.planRequestId,
   {...copiedFact.execution, session_id:"foreign-execution", execution_revision:9});
-assert.equal(copiedTask.originalExecutionFact.execution.has_successful_copied_files, false,
+assert.equal(copiedTask.review.originalExecutionFact.execution.has_successful_copied_files, false,
   "older or foreign facts cannot re-enable a known-empty action");
 app.observeOriginalExecution(copiedTask, copiedTask.snapshot.planRequestId,
   {...copiedFact.execution, execution_revision:9, has_successful_copied_files:null});
 copiedReview.summary = {...copiedReview.summary, selected_file_count:0, hidden_selected_file_count:0};
-const retainedOriginal = copiedTask.originalExecutionFact;
+const retainedOriginal = copiedTask.review.originalExecutionFact;
 const copiedStartBase = calls.filter(([name]) => name === "integrity-start").length;
 delayedIntegrityStart = defer();
 const copiedStart = app.startInventoryIntegrityAction(copiedReview, "verify", trigger, "copied");
 await tick();
 await app.startInventoryIntegrityAction(copiedReview, "verify", trigger, "copied");
 app.switchTaskPane(copiedTask, "plan");
-delayedIntegrityStart.resolve({task_id:copiedTask.taskId, session_id:"d".repeat(32), request_id:"e".repeat(32)});
+delayedIntegrityStart.resolve({task_id:copiedTask.id, session_id:"d".repeat(32), request_id:"e".repeat(32)});
 await copiedStart; delayedIntegrityStart = null;
 assert.equal(calls.filter(([name]) => name === "integrity-start").length, copiedStartBase + 1,
   "unknown copied truth preserves server admission and a double gesture starts one command");
 assert.deepEqual(calls.findLast(([name]) => name === "integrity-start").slice(5), ["verify", false, "copied"]);
 assert.equal(copiedTask.snapshot.sessionKind, "verify");
-assert.equal(copiedTask.originalExecutionFact, retainedOriginal);
+assert.equal(copiedTask.review.originalExecutionFact, retainedOriginal);
 assert.equal(drains.at(-1)[1], copiedTask.snapshot.sessionId,
   "ordinary copied session is adopted after returning to Plan");
 app.switchTaskPane(copiedTask, "verify");
 const controlsBase = calls.filter(([name]) => name === "integrity-control").length;
 delayedIntegrityControl = defer();
 const recordControl = delayedIntegrityControl;
-const recordPause = app.controlInventoryIntegrity(copiedTask.inventoryReview, "pause");
+const recordPause = app.controlInventoryIntegrity(copiedTask.review.inventoryReview, "pause");
 assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBase + 1);
-assert.equal(copiedTask.inventoryReview.message, null);
+assert.equal(copiedTask.review.inventoryReview.message, null);
 assert.equal(copiedTask.attempts.inventoryAction.actionName, "pause");
 app.acceptTaskUpdate(copiedTask, copiedTask.snapshot.sessionId, {update_type:"record"},
   {session_id:copiedTask.snapshot.sessionId, session_state:"canceled", lifecycle_state:"canceled", session_progress:null,
     phase:"verify", active_item:null, gap_first_missed_seq:null, terminal_result:null, progress_inconsistent:false,
     presentation:{value:40, determinate:true, indeterminate:false, item_percent:null}});
 assert.equal(copiedTask.attempts.inventoryAction, null, "the session record releases the control");
-assert.equal(copiedTask.inventoryReview.message, null, "the session record retires the control's stale request");
+assert.equal(copiedTask.review.inventoryReview.message, null, "the session record retires the control's stale request");
 recordControl.resolve(recordControl.result);
 await recordPause;
 delayedIntegrityControl = null;
-assert.equal(copiedTask.inventoryReview.message, null, "a late reply after the record cannot revive it");
+assert.equal(copiedTask.review.inventoryReview.message, null, "a late reply after the record cannot revive it");
 copiedTask.snapshot.sessionState = "completed"; copiedTask.snapshot.sessionReleased = true;
-copiedTask.inventoryReview.summary = {...copiedTask.inventoryReview.summary,
+copiedTask.review.inventoryReview.summary = {...copiedTask.review.inventoryReview.summary,
   selected_file_count:0, hidden_selected_file_count:0};
 copiedTask.attempts.inventoryAction = null;
-copiedTask.inventoryReview.summary = {...copiedTask.inventoryReview.summary, request_id:copiedTask.snapshot.requestId};
+copiedTask.review.inventoryReview.summary = {...copiedTask.review.inventoryReview.summary, request_id:copiedTask.snapshot.requestId};
 const selectedStartBase = calls.filter(([name]) => name === "integrity-start").length;
-await app.startInventoryIntegrityAction(copiedTask.inventoryReview, "verify", trigger);
+await app.startInventoryIntegrityAction(copiedTask.review.inventoryReview, "verify", trigger);
 assert.equal(calls.filter(([name]) => name === "integrity-start").length, selectedStartBase,
   "ordinary selected scope still requires selected files");
-copiedTask.inventoryReview.summary = {...copiedTask.inventoryReview.summary, selected_file_count:1};
-await app.startInventoryIntegrityAction(copiedTask.inventoryReview, "verify", trigger);
+copiedTask.review.inventoryReview.summary = {...copiedTask.review.inventoryReview.summary, selected_file_count:1};
+await app.startInventoryIntegrityAction(copiedTask.review.inventoryReview, "verify", trigger);
 assert.equal(calls.findLast(([name]) => name === "integrity-start").at(-1), "selected");
 
 for (const mode of ["baseline", "rebaseline"]) {
   copiedTask.snapshot.sessionState = "completed";
   copiedTask.snapshot.sessionReleased = true;
   copiedTask.attempts.inventoryAction = null;
-  copiedTask.inventoryReview.summary = {...copiedTask.inventoryReview.summary,
+  copiedTask.review.inventoryReview.summary = {...copiedTask.review.inventoryReview.summary,
     request_id:copiedTask.snapshot.requestId, selected_file_count:1};
-  await app.startInventoryIntegrityAction(copiedTask.inventoryReview, mode, trigger);
+  await app.startInventoryIntegrityAction(copiedTask.review.inventoryReview, mode, trigger);
   if (mode === "rebaseline") {
     const confirmation = globalThis.inventoryConfirmations.at(-1).request;
     assert.equal(confirmation.destructiveOperationCount, 1);
@@ -1367,7 +1367,7 @@ for (const mode of ["baseline", "rebaseline"]) {
 // Auxiliary scans supersede current evidence without changing execution truth.
 const cacheOwner = attachReleasedExecutionTask("task-" + "5".repeat(32),
   "6".repeat(32), "7".repeat(32), "8".repeat(32));
-const cacheReview = cacheOwner.review;
+const cacheReview = cacheOwner.review.review;
 const cacheRow = {node_id:"cached-node", operation_id:"9".repeat(32)};
 Object.assign(cacheReview, {actionRevision:0, detailRevision:0, scrollTop:512 * 24, follow:{enabled:false, sentinel:true},
   planDetail:{nodeId:cacheRow.node_id, actionRevision:0, viewRevision:0}, executionDetail:null});
@@ -1376,7 +1376,7 @@ Object.assign(cacheReview.summary, {view_revision:0, highlight_revision:0,
 Object.assign(cacheReview.window, {offset:512, rows:[cacheRow], disposition:"current",
   view_revision:0, highlight_revision:0});
 const cacheSummary = cacheReview.summary, cacheFollow = cacheReview.follow;
-const cacheFact = cacheOwner.originalExecutionFact;
+const cacheFact = cacheOwner.review.originalExecutionFact;
 const priorPlanWindow = globalThis.inventoryHarness.getPlanWindow;
 const staleDetail = defer(), freshWindow = defer();
 let evidenceReads = 0;
@@ -1385,7 +1385,7 @@ globalThis.inventoryHarness.getExecutionDetail = () => ++evidenceReads === 1
 globalThis.inventoryHarness.getPlanWindow = (...args) => {
   calls.push(["plan-window", ...args]); return freshWindow.promise;
 };
-app.selectTask(cacheOwner.taskId); await tick();
+app.selectTask(cacheOwner.id); await tick();
 const staleDetailWork = app.readExecutionDetail(cacheReview, cacheRow);
 cacheOwner.snapshot.sessionState = "completed";
 app.acceptTaskRelease(cacheOwner, cacheOwner.snapshot.sessionId);
@@ -1399,7 +1399,7 @@ assert.equal(calls.findLast(([name]) => name === "plan-window")[3], 512);
 assert.equal(cacheReview.summary, cacheSummary);
 assert.equal(cacheReview.follow, cacheFollow);
 assert.equal(cacheReview.scrollTop, 512 * 24);
-assert.equal(cacheOwner.originalExecutionFact, cacheFact);
+assert.equal(cacheOwner.review.originalExecutionFact, cacheFact);
 globalThis.inventoryHarness.getPlanWindow = priorPlanWindow;
 planWindowResponse = {...cacheReview.window};
 for (const kind of ["inventory", "verify"]) {
@@ -1407,18 +1407,18 @@ for (const kind of ["inventory", "verify"]) {
   cacheOwner.snapshot.sessionKind = kind;
   const beforeReturnReads = calls.filter(([name]) => name === "plan-window").length;
   app.acceptTaskRelease(cacheOwner, cacheOwner.snapshot.sessionId);
-  assert.equal(cacheOwner.executionWindowDirty, true);
+  assert.equal(cacheOwner.review.executionWindowDirty, true);
   assert.equal(cacheReview.executionDetail, null);
   await tick();
   assert.equal(calls.filter(([name]) => name === "plan-window").length, beforeReturnReads,
     "hidden Plan records dirty demand without background reads");
   app.switchTaskPane(cacheOwner, "plan"); await tick();
-  assert.equal(cacheOwner.executionWindowDirty, false);
+  assert.equal(cacheOwner.review.executionWindowDirty, false);
   assert.equal(cacheReview.executionDetail.response.evidence.state, "superseded");
   assert.equal(cacheReview.window.offset, 512);
   assert.equal(cacheReview.summary, cacheSummary);
   assert.equal(cacheReview.follow, cacheFollow);
-  assert.equal(cacheOwner.originalExecutionFact, cacheFact);
+  assert.equal(cacheOwner.review.originalExecutionFact, cacheFact);
 }
 
 // The real Inventory app queue shares mutation custody and read admission with scrolling.
@@ -1440,8 +1440,8 @@ const alignedWindow = (offset, summary = authoritativeHighlight) => ({...fixture
 const alignedReview = {summary:authoritativeHighlight, window:alignedWindow(0), pending:null, message:null,
   queuedSearchQuery:null, actionRevision:0, windowRequestRevision:0, detailRevision:0, detail:null,
   scrollTop:250*24, highlightQueue:Promise.resolve()};
-alignedTask.inventoryReview = alignedReview;
-assert.equal(alignedTask.inventoryLoading, false, "the highlight fixture starts with a released published view");
+alignedTask.review.inventoryReview = alignedReview;
+assert.equal(alignedTask.review.inventoryLoading, false, "the highlight fixture starts with a released published view");
 const rowMutations = [], rowReads = [], rangeSelections = [];
 let heldHighlight = null, heldOverlay = null;
 globalThis.inventoryHarness.openInventoryView = () => Promise.resolve(authoritativeHighlight);
@@ -1609,7 +1609,7 @@ for (const [kind, failReread] of [["window", false], ["detail", false], ["window
       `${kind}: the final result is reread without another drain update`);
     if (kind === "detail") assert.equal(alignedReview.detail.response.integrity.revision, overlayFactRevision);
   }
-  assert.equal(alignedTask.inventoryOverlayRunning, false);
+  assert.equal(alignedTask.review.inventoryOverlayRunning, false);
   assert.equal(alignedReview.keyboardRevealWindow, null);
   await tick();
   assert.equal(rowReads.length, settledReads + 1, "failure of the fresh reread cannot start error polling");
@@ -1642,7 +1642,7 @@ assert.equal(alignedReview.window.integrity.revision, retiredOverlayRevision);
 // changes the server. Navigation must reconcile both known and lost receipts.
 app.selectTask(alignedId); await tick();
 for (const outcome of ["receipt", "lost"]) {
-  const interruptedReview = alignedTask.inventoryReview;
+  const interruptedReview = alignedTask.review.inventoryReview;
   heldHighlight = defer();
   const interruptedMutation = heldHighlight;
   const interruptedWork = app.queueRowHighlight(interruptedReview, "move_down", null, true);
@@ -1673,7 +1673,7 @@ for (const outcome of ["receipt", "lost"]) {
   await tick();
   await app.changeInventoryView(interruptedReview, {searchQuery:"latest"});
   await app.refreshTasks();
-  assertSameNode(alignedTask.inventoryReview, interruptedReview,
+  assertSameNode(alignedTask.review.inventoryReview, interruptedReview,
     `${outcome}: pending foreground custody does not depend on a confirmed cache`);
   assert.equal(interruptedReview.queuedSearchQuery, "latest");
   searchResponse.resolve(authoritativeHighlight); await firstSearch; await tick();
@@ -1682,9 +1682,9 @@ for (const outcome of ["receipt", "lost"]) {
   globalThis.inventoryHarness.updateInventoryView = previousUpdate;
   globalThis.inventoryHarness.listTasks = previousList;
   app.showSettings(); app.selectTask(alignedId); await tick();
-  assert.notEqual(alignedTask.inventoryReview, interruptedReview,
+  assert.notEqual(alignedTask.review.inventoryReview, interruptedReview,
     `${outcome}: navigation replaces unresolved highlight presentation`);
-  assert.equal(alignedTask.inventoryReview.summary.highlight_revision, authoritativeHighlight.highlight_revision);
+  assert.equal(alignedTask.review.inventoryReview.summary.highlight_revision, authoritativeHighlight.highlight_revision);
   assert.equal(rowMutations.length, mutationCount, "freshness recovery observes without another highlight mutation");
 }
 authoritativeHighlight = {...authoritativeHighlight,
@@ -1693,11 +1693,11 @@ authoritativeHighlight = {...authoritativeHighlight,
 // Refresh starts directly; it no longer forfeits a copied-file opportunity.
 const refreshOwner = attachReleasedExecutionTask("task-" + "9".repeat(32),
   "a".repeat(32), "b".repeat(32), "c".repeat(32));
-app.selectTask(refreshOwner.taskId); app.switchTaskPane(refreshOwner, "verify"); await tick();
+app.selectTask(refreshOwner.id); app.switchTaskPane(refreshOwner, "verify"); await tick();
 const refreshCount = calls.filter(([name]) => name === "refresh").length;
 const confirmationCount = globalThis.inventoryConfirmations.length;
 refuseRefresh = true;
-await app.runInventoryAction(refreshOwner.inventoryReview, "refresh", null, trigger);
+await app.runInventoryAction(refreshOwner.review.inventoryReview, "refresh", null, trigger);
 assert.equal(calls.filter(([name]) => name === "refresh").length, refreshCount + 1);
 assert.equal(globalThis.inventoryConfirmations.length, confirmationCount);
 refuseRefresh = false;
@@ -1705,15 +1705,15 @@ refuseRefresh = false;
 // Ordinary Inventory Follow uses the current session and C's one read job, including pane/loading reentry.
 const followTask = attachReleasedExecutionTask("task-" + "d".repeat(32),
   "e".repeat(32), "f".repeat(32), "a".repeat(32));
-app.selectTask(followTask.taskId); await tick();
-app.adoptTask({task_id:followTask.taskId, session_id:"b".repeat(32), request_id:"c".repeat(32),
+app.selectTask(followTask.id); await tick();
+app.adoptTask({task_id:followTask.id, session_id:"b".repeat(32), request_id:"c".repeat(32),
   plan_request_id:followTask.snapshot.planRequestId, task_kind:"sync-plan", session_kind:"verify",
   session_state:"active", session_released:false});
-followTask.inventoryReview = {...currentD1Review, detail:null, pending:null, actionRevision:0,
-  summary:{...fixture.views.maximum.summary, task_id:followTask.taskId, request_id:followTask.snapshot.requestId},
+followTask.review.inventoryReview = {...currentD1Review, detail:null, pending:null, actionRevision:0,
+  summary:{...fixture.views.maximum.summary, task_id:followTask.id, request_id:followTask.snapshot.requestId},
   window:fixture.views.maximum.window, follow:null};
-followTask.inventoryReviewSessionId = followTask.snapshot.sessionId;
-followTask.inventoryViewUnconfirmed = false;
+followTask.review.inventoryReviewSessionId = followTask.snapshot.sessionId;
+followTask.review.inventoryViewUnconfirmed = false;
 const followAnchors = [], followWindows = [];
 let heldFollowWindow = null;
 let heldFollowAnchor = defer();
@@ -1723,7 +1723,7 @@ globalThis.inventoryHarness.getInventoryItemAnchor = (taskId, sessionId, revisio
     node_id:real.node_id, index:itemId.endsWith(":1") ? 40 : 300});
 };
 const followWindow = (revision, offset) => ({...fixture.views.maximum.window,
-  view_revision:revision, highlight_revision:followTask.inventoryReview.summary.highlight_revision,
+  view_revision:revision, highlight_revision:followTask.review.inventoryReview.summary.highlight_revision,
   offset, rows:fixture.views.maximum.window.rows.slice(0, Math.min(256, fixture.views.maximum.window.total - offset))
     .map((row, index) => ({...row, visible_index:offset + index}))});
 globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset) => {
@@ -1744,14 +1744,14 @@ for (let index = 20; index > 1; index -= 1) {
 }
 assert.equal(followAnchors.length, 1, "fast ordinary outcomes keep one automatic read in flight");
 heldFollowAnchor = null;
-oldFollow.resolve({disposition:"current", view_revision:followTask.inventoryReview.summary.view_revision,
+oldFollow.resolve({disposition:"current", view_revision:followTask.review.inventoryReview.summary.view_revision,
   node_id:real.node_id, index:40});
 await tick(); await tick();
 assert.equal(followAnchors.length, 2);
 assert.deepEqual(followAnchors.map(value => value.itemId), ["1:1", "1:2"]);
 assert.ok(followWindows.includes(296), "Follow requests four rows of context before the target");
 assert.ok(followWindows.includes(36), "a captured automatic read lands even when outcomes keep advancing");
-let followReview = followTask.inventoryReview;
+let followReview = followTask.review.inventoryReview;
 assert.equal(followReview.follow.anchorIndex, 300, "context offset never replaces the target index");
 followReview.window = followWindow(followReview.summary.view_revision, 300);
 const beforeContextGo = followWindows.length;
@@ -1858,9 +1858,9 @@ const followReload = app.loadInventoryReview(followTask, true);
 const duringLoad = followAnchors.length;
 app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
 assert.equal(followAnchors.length, duringLoad, "loading retains current target without reading through the old owner");
-delayedOpen.resolve({...followReview.summary, task_id:followTask.taskId, request_id:followTask.snapshot.requestId});
+delayedOpen.resolve({...followReview.summary, task_id:followTask.id, request_id:followTask.snapshot.requestId});
 await followReload; delayedOpen = null; await tick();
-followReview = followTask.inventoryReview;
+followReview = followTask.review.inventoryReview;
 assert.equal(followAnchors.length, duringLoad + 1, "load completion resolves the latest active item without another event");
 assert.equal(followReview.follow.enabled, true);
 app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("unmapped-scan", "operation"));
@@ -1902,8 +1902,8 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   await tick(); await tick();
   followReview.follow.anchorKey = null;
   followReview.follow.anchorIndex = null;
-  followTask.automaticReviewAt = clock;
-  followTask.automaticReadAt = clock;
+  followTask.review.cadence.automaticReviewAt = clock;
+  followTask.review.cadence.automaticReadAt = clock;
   const anchors = followAnchors.length;
   const paints = renders.length;
   app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90080"));
@@ -1935,7 +1935,7 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
 
   const localFile = followReview.window.rows.find(row => !row.is_container
     && row.warning === null && row.row_id !== null);
-  followTask.inventoryViewUnconfirmed = false;
+  followTask.review.inventoryViewUnconfirmed = false;
   const localWindows = followWindows.length;
   const localAnchors = followAnchors.length;
   app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null,
@@ -1967,7 +1967,7 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   await advanceClock(500); await tick(false);
   await advanceClock(2000); await tick(false);
   assert.equal(failures, 1, "background replay does not retry the failed Follow target");
-  assert.equal(followTask.inventoryOverlayDirty, false, "independent overlay demand settles");
+  assert.equal(followTask.review.inventoryOverlayDirty, false, "independent overlay demand settles");
   globalThis.inventoryHarness.getInventoryItemAnchor = priorAnchor;
 
   // The off-window highlighted detail belongs to the overlay receipt, not the
@@ -1998,13 +1998,13 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   assert.equal(followAnchors.length, beforeRecovery + 1, "recovery re-arms once without polling");
 
   // Auxiliary verification must not send retained Plan demand to an Inventory-only tick.
-  followTask.workPane = "plan";
+  followTask.review.workPane = "plan";
   const planReadsBefore = calls.filter(([name]) => name === "plan-window").length;
-  followTask.executionWindowDirty = true;
+  followTask.review.executionWindowDirty = true;
   await app.refreshExecutionWindow(followTask);
   assert.ok(calls.filter(([name]) => name === "plan-window").length > planReadsBefore,
     "retained Plan dirty read starts while auxiliary verification is active");
-  followTask.workPane = "verify";
+  followTask.review.workPane = "verify";
 
   const loadedFile = followReview.window.rows.find(row => !row.is_container
     && row.warning === null && row.row_id !== null);
@@ -2035,7 +2035,7 @@ await tick(); await tick();
 assert.equal(followReview.follow.anchorIndex, 40, "enabled Inventory Follow lands on the final settled row");
 assert.equal(followReview.follow.scrollOffset, 36);
 followReview.window = followWindow(followReview.summary.view_revision, 0);
-followTask.inventoryViewUnconfirmed = true;
+followTask.review.inventoryViewUnconfirmed = true;
 for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
   followReview.follow.enabled = false;
   app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
@@ -2047,7 +2047,7 @@ for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
   globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false);
   assert.equal(followReview.followRead?.explicit, true, "the boundary witness reaches an authoritative anchor read");
   const windowsBeforeBoundary = followWindows.length;
-  if (boundary === "pane") followTask.paneRevision += 1;
+  if (boundary === "pane") followTask.review.paneRevision += 1;
   else if (boundary === "no target") {
     app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot(null));
     assert.equal(followReview.follow.hasTarget, false,
@@ -2070,7 +2070,7 @@ for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
     `${boundary} prevents a delayed explicit anchor from dispatching its old window`);
   assert.equal(followReview.follow.scrollOffset, null, `${boundary} cannot publish the retired jump`);
 }
-followTask.inventoryViewUnconfirmed = false;
+followTask.review.inventoryViewUnconfirmed = false;
 followReview.follow.enabled = true;
 heldFollowAnchor = defer();
 app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
@@ -2085,22 +2085,22 @@ assert.equal(followWindows.length, windowsBeforeRetirement, "retired settings na
 // Refresh restores viewport identity independently of the keyboard/Refresh target.
 const restoreTask = attachReleasedExecutionTask("task-" + "7".repeat(32),
   "6".repeat(32), "5".repeat(32), "4".repeat(32));
-app.selectTask(restoreTask.taskId); app.switchTaskPane(restoreTask, "verify"); await tick();
+app.selectTask(restoreTask.id); app.switchTaskPane(restoreTask, "verify"); await tick();
 const viewportReads = [];
 let anchorIndex = 320, restoredTotal = 600, heldRestore = null;
 globalThis.inventoryHarness.openInventoryView = () => Promise.resolve({
-  ...fixture.views.maximum.summary, task_id:restoreTask.taskId,
+  ...fixture.views.maximum.summary, task_id:restoreTask.id,
   request_id:restoreTask.snapshot.requestId, visible_row_count:restoredTotal,
 });
 globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset, limit, anchor) => {
-  if (taskId === restoreTask.taskId) viewportReads.push({offset, limit, anchor});
+  if (taskId === restoreTask.id) viewportReads.push({offset, limit, anchor});
   const response = {...fixture.views.maximum.window, view_revision:revision, offset,
     total:restoredTotal, rows:[], anchor_node_id:anchor,
     anchor_visible_index:anchor === "viewport-item" ? anchorIndex : 12};
   return heldRestore?.promise ?? Promise.resolve(response);
 };
 function seedViewport(nodeId = "viewport-item") {
-  Object.assign(restoreTask.inventoryReview, {scrollTop:280 * 24 + 7,
+  Object.assign(restoreTask.review.inventoryReview, {scrollTop:280 * 24 + 7,
     viewport:{nodeId, delta:7, height:240, rowHeight:24}, activeNodeId:"keyboard-item",
     activeRefreshTarget:{node_id:"keyboard-item", viewRevision:0, publication:restoreTask.snapshot.requestId}});
 }
@@ -2110,48 +2110,48 @@ assert.deepEqual(viewportReads, [
   {offset:280, limit:1, anchor:"viewport-item"},
   {offset:320, limit:256, anchor:"keyboard-item"},
 ]);
-assert.equal(restoreTask.inventoryReview.scrollTop, 320 * 24 + 7,
+assert.equal(restoreTask.review.inventoryReview.scrollTop, 320 * 24 + 7,
   "insertions before the viewport preserve the partially visible anchored row");
-assert.equal(restoreTask.inventoryReview.activeNodeId, "keyboard-item");
-assert.equal(restoreTask.inventoryReview.passiveRevealWindow, restoreTask.inventoryReview.window);
+assert.equal(restoreTask.review.inventoryReview.activeNodeId, "keyboard-item");
+assert.equal(restoreTask.review.inventoryReview.passiveRevealWindow, restoreTask.review.inventoryReview.window);
 seedViewport(); anchorIndex = null; restoredTotal = 200; viewportReads.length = 0;
 await app.loadInventoryReview(restoreTask, true);
-assert.equal(restoreTask.inventoryReview.scrollTop, 190 * 24,
+assert.equal(restoreTask.review.inventoryReview.scrollTop, 190 * 24,
   "a deleted or filtered-out anchor falls back to the old offset clamped to the last page");
 assert.equal(viewportReads.at(-1).offset, 190);
 seedViewport(null); restoredTotal = 0; viewportReads.length = 0;
 await app.loadInventoryReview(restoreTask, true);
-assert.equal(restoreTask.inventoryReview.scrollTop, 0);
+assert.equal(restoreTask.review.inventoryReview.scrollTop, 0);
 assert.deepEqual(viewportReads.map(value => value.limit), [256], "no anchor needs no lookup");
 for (const leave of [() => app.switchTaskPane(restoreTask, "plan"),
-  () => app.selectTask(followTask.taskId)]) {
-  app.selectTask(restoreTask.taskId); app.switchTaskPane(restoreTask, "verify"); await tick();
+  () => app.selectTask(followTask.id)]) {
+  app.selectTask(restoreTask.id); app.switchTaskPane(restoreTask, "verify"); await tick();
   seedViewport(); restoredTotal = 600; heldRestore = defer(); viewportReads.length = 0;
-  const retained = restoreTask.inventoryReview;
+  const retained = restoreTask.review.inventoryReview;
   const pending = app.loadInventoryReview(restoreTask, true); await tick();
-  assertSameNode(restoreTask.inventoryReview, retained, "lookup never publishes a first-page placeholder");
+  assertSameNode(restoreTask.review.inventoryReview, retained, "lookup never publishes a first-page placeholder");
   leave();
   heldRestore.resolve({...fixture.views.maximum.window, anchor_node_id:"viewport-item",
     anchor_visible_index:320});
   await pending; heldRestore = null;
-  assertSameNode(restoreTask.inventoryReview, retained, "task/pane departure retires restoration");
+  assertSameNode(restoreTask.review.inventoryReview, retained, "task/pane departure retires restoration");
   assert.equal(viewportReads.length, 1, "retired lookup cannot launch the restored window");
 }
-app.selectTask(restoreTask.taskId); app.switchTaskPane(restoreTask, "verify"); await tick();
+app.selectTask(restoreTask.id); app.switchTaskPane(restoreTask, "verify"); await tick();
 seedViewport(null); heldRestore = defer();
-const finalReadReview = restoreTask.inventoryReview;
+const finalReadReview = restoreTask.review.inventoryReview;
 const finalRead = app.loadInventoryReview(restoreTask, true); await tick();
 app.switchTaskPane(restoreTask, "plan");
 heldRestore.resolve({...fixture.views.maximum.window});
 await finalRead; heldRestore = null;
-assertSameNode(restoreTask.inventoryReview, finalReadReview, "late final-window restoration cannot publish after leaving the pane");
+assertSameNode(restoreTask.review.inventoryReview, finalReadReview, "late final-window restoration cannot publish after leaving the pane");
 
 // A genuine refreshed publication retains the host's highlight and rereads its
 // evidence. The older detail completion cannot cross that publication boundary.
 {
 const detailFile = fixture.views.default.window.rows.find(row => row.row_id !== null);
 const detailRows = [detailFile, fixture.views.default.window.rows.find(row => row.node_id !== detailFile.node_id)];
-let detailSummary = {...fixture.views.default.summary, task_id:alignedTask.taskId,
+let detailSummary = {...fixture.views.default.summary, task_id:alignedTask.id,
   request_id:alignedTask.snapshot.requestId, view_revision:80, highlight_revision:10,
   highlight_focus_node_id:detailRows[0].node_id,
   highlight_focus_visible_index:detailRows[0].visible_index, highlighted_count:1};
@@ -2167,20 +2167,20 @@ globalThis.inventoryHarness.getInventoryDetail = (_taskId, revision, nodeId) => 
   evidenceReads.push({revision, nodeId});
   return heldEvidence?.promise ?? Promise.resolve({...fixture.detail, view_revision:revision, node_id:nodeId});
 };
-app.selectTask(alignedTask.taskId); await tick();
+app.selectTask(alignedTask.id); await tick();
 await app.loadInventoryReview(alignedTask, true); await tick();
-assert.equal(alignedTask.inventoryReview.detail.row.node_id, detailRows[0].node_id);
-const priorDetailReview = alignedTask.inventoryReview;
+assert.equal(alignedTask.review.inventoryReview.detail.row.node_id, detailRows[0].node_id);
+const priorDetailReview = alignedTask.review.inventoryReview;
 heldEvidence = defer();
 const olderEvidence = app.readInventoryDetail(priorDetailReview, detailRows[0].node_id);
 detailSummary = {...detailSummary, view_revision:81, highlight_revision:11};
 const oldEvidenceReply = heldEvidence; heldEvidence = null;
 await app.loadInventoryReview(alignedTask, true); await tick();
-const refreshedDetail = alignedTask.inventoryReview.detail;
+const refreshedDetail = alignedTask.review.inventoryReview.detail;
 assert.equal(refreshedDetail.response.view_revision, 81);
 assert.equal(refreshedDetail.row.node_id, detailRows[0].node_id);
 oldEvidenceReply.resolve({...fixture.detail, view_revision:80}); await olderEvidence;
-assertSameNode(alignedTask.inventoryReview.detail, refreshedDetail, "old detail cannot overwrite refreshed evidence");
+assertSameNode(alignedTask.review.inventoryReview.detail, refreshedDetail, "old detail cannot overwrite refreshed evidence");
 assert.ok(evidenceReads.some(read => read.revision === 81 && read.nodeId === detailRows[0].node_id));
 let heldMetadata = null;
 const metadataReads = [];
@@ -2191,15 +2191,15 @@ globalThis.inventoryHarness.getInventoryWindow = (_taskId, revision, offset, lim
     highlight_revision:detailSummary.highlight_revision, rows};
   return limit === 1 && heldMetadata !== null ? heldMetadata.promise : Promise.resolve(response);
 };
-const beforeOffwindowReload = alignedTask.inventoryReview;
+const beforeOffwindowReload = alignedTask.review.inventoryReview;
 await app.loadInventoryReview(alignedTask, true); await tick();
-assert.notEqual(alignedTask.inventoryReview, beforeOffwindowReload);
-assert.equal(alignedTask.inventoryReview.detail?.row.node_id, detailRows[0].node_id,
+assert.notEqual(alignedTask.review.inventoryReview, beforeOffwindowReload);
+assert.equal(alignedTask.review.inventoryReview.detail?.row.node_id, detailRows[0].node_id,
   "refresh rereads off-window focused item metadata without replacing the displayed window");
-assert.equal(alignedTask.inventoryReview.window.rows[0].node_id, detailRows[1].node_id);
+assert.equal(alignedTask.review.inventoryReview.window.rows[0].node_id, detailRows[1].node_id);
 assert.deepEqual(metadataReads.at(-1), {revision:81, offset:detailRows[0].visible_index, limit:1});
 heldMetadata = defer();
-const metadataReview = alignedTask.inventoryReview;
+const metadataReview = alignedTask.review.inventoryReview;
 const delayedMetadata = app.readInventoryDetail(metadataReview, detailRows[0].node_id);
 await tick();
 metadataReview.summary = {...metadataReview.summary, highlight_focus_node_id:detailRows[1].node_id,
@@ -2211,7 +2211,7 @@ heldMetadata.resolve({...fixture.views.default.window, view_revision:81,
 assertSameNode(metadataReview.detail, newerFocusDetail, "delayed metadata cannot overwrite newer focus details");
 detailSummary = {...detailSummary, view_revision:82, highlight_focus_visible_index:null};
 await app.loadInventoryReview(alignedTask, true); await tick();
-assert.equal(alignedTask.inventoryReview.detail, null, "a filter-suppressed focus has no stale details or invented neighbor");
+assert.equal(alignedTask.review.inventoryReview.detail, null, "a filter-suppressed focus has no stale details or invented neighbor");
 }
 // A reliable verification phase can arrive before the initial review load's
 // final snapshot. The retired load must reopen against the new pane revision.
@@ -2230,19 +2230,19 @@ const raceTask = app.adoptTask({task_id:raceTaskId, session_id:raceSessionId, se
   request_id:raceRequestId, plan_request_id:raceRequestId});
 raceTask.snapshot.executionStarted = true;
 app.selectTask(raceTaskId);
-assert.equal(raceTask.reviewLoading, true);
-assertSameNode(raceTask.review, null);
+assert.equal(raceTask.review.reviewLoading, true);
+assertSameNode(raceTask.review.review, null);
 const raceOpensBeforePhase = calls.filter(([name, taskId]) => name === "plan-open" && taskId === raceTaskId).length;
 app.acceptTaskUpdate(raceTask, raceSessionId,
   {update_type:"event", event:{body_type:"PhaseChanged", body:{phase:"verify"}}}, null);
-assert.equal(raceTask.workPane, "verify", "raw PhaseChanged ingress opens zero-item linked verification");
+assert.equal(raceTask.review.workPane, "verify", "raw PhaseChanged ingress opens zero-item linked verification");
 delayedPlanOpen = null;
 initialRaceOpen.resolve(planSummaryResponse);
 await tick(); await tick();
-assert.ok(raceTask.review !== null, "phase handoff during the initial load eventually installs the review");
-assert.equal(raceTask.reviewLoading, false);
-assert.equal(raceTask.reviewSessionId, raceSessionId);
-assert.equal(raceTask.workPane, "verify");
+assert.ok(raceTask.review.review !== null, "phase handoff during the initial load eventually installs the review");
+assert.equal(raceTask.review.reviewLoading, false);
+assert.equal(raceTask.review.reviewSessionId, raceSessionId);
+assert.equal(raceTask.review.workPane, "verify");
 assert.ok(calls.filter(([name, taskId]) => name === "plan-open" && taskId === raceTaskId).length > raceOpensBeforePhase,
   "the pane-retired initial read is retried against current ownership");
 // Search and an Integrity start share one authoritative view revision. Typing
@@ -2279,13 +2279,13 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   };
   const owner = app.adoptTask(taskSnapshot);
   app.selectTask(searchTaskId); await tick();
-  const initialReview = owner.inventoryReview;
+  const initialReview = owner.review.inventoryReview;
   if (outcome === "search-first") {
     const searching = app.changeInventoryView(initialReview, {searchQuery:"first"});
     await app.startInventoryIntegrityAction(initialReview, "verify", trigger);
     assert.equal(startWrites.length, 0, "an in-flight view cannot race a new start");
     viewReceipt.resolve({...current}); await searching;
-    assert.equal(owner.inventoryReview.summary.search_query, "first");
+    assert.equal(owner.review.inventoryReview.summary.search_query, "first");
     continue;
   }
   const starting = app.startInventoryIntegrityAction(initialReview, "verify", trigger);
@@ -2299,7 +2299,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     startReceipt.reject(new app.OutcomeUnavailableError("original start unresolved"));
     await starting; await tick();
     assert.equal(owner.attempts.inventoryAction.pending, true);
-    assert.equal(owner.inventoryReview.queuedSearchQuery, "latest");
+    assert.equal(owner.review.inventoryReview.queuedSearchQuery, "latest");
     assert.deepEqual(searchWrites, [], "uncertainty neither searches nor resubmits the start");
     assert.equal(startWrites.length, 1);
     continue;
@@ -2318,8 +2318,8 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   } else startReceipt.reject(new Error("start refused"));
   await starting; await tick(); await tick();
   assert.deepEqual(searchWrites, [[41, "latest"]], `${outcome}: latest search follows a confirmed view`);
-  assert.equal(owner.inventoryReview.summary.search_query, "latest");
-  assert.equal(owner.inventoryReview.summary.request_id, current.request_id);
+  assert.equal(owner.review.inventoryReview.summary.search_query, "latest");
+  assert.equal(owner.review.inventoryReview.summary.request_id, current.request_id);
   assert.equal(startWrites.length, 1);
   if (accepted) assert.equal(owner.snapshot.sessionKind, "verify", "Verify actually starts alongside search");
   else assert.equal(owner.snapshot.sessionKind, "inventory", "a refused start preserves the original session");
@@ -2366,7 +2366,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   };
   const owner = app.adoptTask(holdSnapshot);
   app.selectTask(holdId); await tick();
-  const review = owner.inventoryReview;
+  const review = owner.review.inventoryReview;
   assert.equal(review.summary.highlight_focus_visible_index, 100, "the hold fixture starts from a published view");
   holding = true;
   const presses = 12;
@@ -2413,14 +2413,14 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   replies.shift()();
   await tick(false);
   assert.equal(review.summary.highlight_focus_visible_index, 101 + presses, "the accepted step is adopted");
-  assert.equal(owner.inventoryReviewSessionId, owner.snapshot.sessionId, "adoption confirms the view's session");
+  assert.equal(owner.review.inventoryReviewSessionId, owner.snapshot.sessionId, "adoption confirms the view's session");
   assert.deepEqual([lostCalls, replies.length], [2, 1], "the newer press sends its mutation");
-  const invalidationBeforeLoss = owner.inventoryInvalidationRevision;
+  const invalidationBeforeLoss = owner.review.inventoryInvalidationRevision;
   replies.shift()();
   await review.highlightQueue;
-  assert.equal(owner.inventoryInvalidationRevision, invalidationBeforeLoss + 1,
+  assert.equal(owner.review.inventoryInvalidationRevision, invalidationBeforeLoss + 1,
     "a lost later mutation invalidates the view despite an earlier adoption");
-  assert.equal(owner.inventoryReviewSessionId, null, "a lost later mutation withdraws the session confirmation");
+  assert.equal(owner.review.inventoryReviewSessionId, null, "a lost later mutation withdraws the session confirmation");
   globalThis.inventoryHarness.mutateInventoryHighlight = strictMutation;
 }
 process.stdout.write("ok\n");

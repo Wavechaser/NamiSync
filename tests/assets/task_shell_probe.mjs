@@ -412,18 +412,18 @@ const {createTaskRail} = await railModules.load("rail.js");
   const older = taskFixture({taskId: TASK_A, label: "Task 1"});
   const newer = taskFixture({taskId: TASK_B, label: "Task 2"});
   const newest = taskFixture({taskId: TASK_C, label: "Task 3"});
-  rail.render([newer, older], newer.taskId, null);
+  rail.render([newer, older], newer.id, null);
   const [newerRow, olderRow] = list.children;
   let detachments = 0;
   for (const row of [newerRow, olderRow]) {
     row.remove = () => { detachments += 1; ElementFake.prototype.remove.call(row); };
   }
-  rail.render([taskWith(newer), taskWith(older)], newer.taskId, null);
-  rail.render([newest, newer, older], newest.taskId, null);
+  rail.render([taskWith(newer), taskWith(older)], newer.id, null);
+  rail.render([newest, newer, older], newest.id, null);
   const [newestRow] = list.children;
   assertSameNodes(list.children, [newestRow, newerRow, olderRow], "prepend preserves newest-first row identities");
   assert.equal(detachments, 0, "refresh and prepend leave existing rail rows attached");
-  rail.render([older, newer], older.taskId, null);
+  rail.render([older, newer], older.id, null);
   assertSameNodes(list.children, [olderRow, newerRow], "removal and reorder preserve retained row identities");
   assert.equal(newestRow.parentNode, null, "removed task row is detached");
 }
@@ -445,7 +445,7 @@ for (const [patch, expected] of [
   [{closeRecovery:{state:"fixed-unknown"}}, "unavailable"],
 ]) {
   const value = taskWith(headlineTask, patch);
-  headlineRail.render([value], value.taskId, null);
+  headlineRail.render([value], value.id, null);
   const card = walk(headlineRail.element).find(element => element.dataset?.taskLabel === "Headline");
   assert.equal(card.dataset.headlineStatus, expected);
   assert.equal(card.dataset.status, patch.closeRecovery ? "unavailable" : taskStatusDigest(value).state,
@@ -468,14 +468,14 @@ for (const [patch, expected, view = {}] of [
     result:{headline:"failed", disposition:"ran", error:longError}}}}}, "Select task to review issues."],
 ]) {
   const value = taskWith(headlineTask, patch);
-  headlineRail.render([value], value.taskId, null, false, null, new Map([[value.taskId, view]]));
+  headlineRail.render([value], value.id, null, false, null, new Map([[value.id, view]]));
   const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
   assert.equal(status.textContent, expected);
   assert.equal(status.title, expected === "Plan again to retry."
     ? "Execution did not start. Plan again is available." : longError);
-  assert.equal(value.attempts.close.closeRecovery?.message ?? value.closeMessage ?? view.closeBlockReason
-    ?? value.attempts.drain.releaseRecovery?.message ?? value.error ?? value.inventoryError
-    ?? value.review.window.execution.result.error, longError,
+  assert.equal(value.attempts.close.closeRecovery?.message ?? value.causes.closeMessage ?? view.closeBlockReason
+    ?? value.attempts.drain.releaseRecovery?.message ?? value.causes.error ?? value.causes.inventoryError
+    ?? value.review.review.window.execution.result.error, longError,
     "compact rail text preserves the task's full explanatory state");
 }
 {
@@ -538,7 +538,7 @@ const planReviewSource = `${taskFunctionStub}
         globalThis.planReviewHarness.onRender?.(task);
         // plan_review.js's linked-verify view rule; plan_review_probe checks the
         // real page reports it as the function shown.
-        const linkedVerify = task.workPane === "verify" && task.snapshot.sessionKind === "sync-execution" && !task.snapshot.sessionReleased;
+        const linkedVerify = task.review.workPane === "verify" && task.snapshot.sessionKind === "sync-execution" && !task.snapshot.sessionReleased;
         globalThis.planReviewHarness.functions = callbacks.taskFunctions(task, linkedVerify ? "verify" : "plan");
       },
       dispose() { globalThis.planReviewHarness.disposeCount += 1; },
@@ -626,7 +626,7 @@ const appModules = await assetModules(assetRoot, {
 });
 
 // The view app.js last rendered beside a task.
-const renderedView = (task) => globalThis.taskHarness.railViews.get(task.taskId);
+const renderedView = (task) => globalThis.taskHarness.railViews.get(task.id);
 
 function walk(root) {
   return [root, ...root.children.flatMap(walk)];
@@ -1025,7 +1025,7 @@ globalThis.taskHarness.deferTaskGSetup = true;
 taskButton("Task 7").click();
 const beforeReleaseSurface = byText("Plan review test surface");
 assert.ok(beforeReleaseSurface, "an admitted terminal Plan keeps its shell before release");
-assert.equal(reviewRenders.at(-1).reviewLoading, false, "the read waits for release");
+assert.equal(reviewRenders.at(-1).review.reviewLoading, false, "the read waits for release");
 assert.equal(taskButton("Task 7").children[1].textContent, "Loading the plan…",
   "the current unread card awaiting release is never told to select itself");
 drains.get(TASK_G).acceptRelease(TASK_G, SESSION_G);
@@ -1038,8 +1038,8 @@ assert.ok(byText("Loading the plan…"), "the selected card is never told to sel
 // Another read of the task's table in flight does not hide a failed first read.
 const releaseOtherRead = globalThis.taskHarness.planReads(reviewRenders.at(-1)).beginForeground();
 planOpens[0].reject(new Error("simulated initial plan open failure"));
-await until(() => reviewRenders.at(-1).reviewLoading === false);
-assert.equal(reviewRenders.at(-1).error, "Plan unavailable. Select Reload view to retry.");
+await until(() => reviewRenders.at(-1).review.reviewLoading === false);
+assert.equal(reviewRenders.at(-1).causes.error, "Plan unavailable. Select Reload view to retry.");
 assert.ok(byText("Plan unavailable. Select Reload view to retry.") !== undefined);
 releaseOtherRead();
 assert.ok(byText("Loading task setup…") === undefined);
@@ -1050,17 +1050,17 @@ assertSameNode(byText("Plan review test surface"), firstLoadingSurface,
 globalThis.planReviewHarness.callbacks.onReloadPlan(reviewRenders.at(-1));
 await until(() => planOpens.length === 2);
 assert.deepEqual(calls.at(-1), ["open-plan", TASK_G]);
-assert.equal(reviewRenders.at(-1).reviewLoading, true);
-assert.equal(reviewRenders.at(-1).error, null, "a retry replaces the stale failure while it reads");
+assert.equal(reviewRenders.at(-1).review.reviewLoading, true);
+assert.equal(reviewRenders.at(-1).causes.error, null, "a retry replaces the stale failure while it reads");
 planOpens[1].resolve(planSummary());
 await until(() => planWindows.length === 1);
 planWindows[0].reject(new Error("simulated initial plan window failure"));
 await until(() => byText("Plan unavailable. Select Reload view to retry.") !== undefined);
-assert.equal(reviewRenders.at(-1).error, "Plan unavailable. Select Reload view to retry.");
+assert.equal(reviewRenders.at(-1).causes.error, "Plan unavailable. Select Reload view to retry.");
 assert.ok(byText("Loading task setup…") === undefined);
 assertSameNode(byText("Plan review test surface"), firstLoadingSurface,
   "an admitted Plan retains its shell after an initial review read fails");
-assert.equal(reviewRenders.at(-1).error, "Plan unavailable. Select Reload view to retry.");
+assert.equal(reviewRenders.at(-1).causes.error, "Plan unavailable. Select Reload view to retry.");
 
 taskButton("Task 7").click();
 taskButton("Task 7").click();
@@ -1070,20 +1070,20 @@ assert.equal(planOpens.length, 3, "rapid reselection keeps one Plan retry in fli
 assert.ok(byText("Plan review test surface"), "Plan retry exposes its loading surface");
 assertSameNode(byText("Plan review test surface"), firstLoadingSurface,
   "retry reuses the same review element after refusal");
-assert.equal(reviewRenders.at(-1).reviewLoading, true);
+assert.equal(reviewRenders.at(-1).review.reviewLoading, true);
 const refusedReview = planSummary();
 planOpens[2].resolve(refusedReview);
 await until(() => planWindows.length === 2);
 planWindows[1].resolve(planWindow(refusedReview));
-await until(() => reviewRenders.at(-1)?.review?.summary === refusedReview);
+await until(() => reviewRenders.at(-1)?.review.review?.summary === refusedReview);
 assertSameNode(byText("Plan review test surface"), firstLoadingSurface,
   "loaded review remains attached after the delayed window arrives");
 function readsFor(review) {
-  return [...reviewRenders].reverse().find((task) => task.taskId === review.summary.task_id).planReads;
+  return [...reviewRenders].reverse().find((task) => task.id === review.summary.task_id).review.planReads;
 }
-const firstReview = reviewRenders.at(-1).review;
+const firstReview = reviewRenders.at(-1).review.review;
 assert.match(firstReview.message, /Plan failed review/, "actionable warnings remain");
-assert.equal(reviewRenders.at(-1).error, null, "a successful selection retry clears the rail error");
+assert.equal(reviewRenders.at(-1).causes.error, null, "a successful selection retry clears the rail error");
 assert.equal(reviewViews.at(-1).canPlanAgain, false, "Plan again waits for task setup readiness");
 globalThis.planReviewHarness.callbacks.onPlanAgain(firstReview);
 assert.equal(planAgainStarts.length, 0, "pre-readiness Plan again cannot dispatch");
@@ -1275,8 +1275,8 @@ assert.equal(
 const keyboardWindow = planWindow(offWindowHighlight, retainedHighlightOffset + 256 - 32);
 let firstKeyboardRender = null;
 globalThis.planReviewHarness.onRender = (task) => {
-  if (task.review?.window === keyboardWindow && firstKeyboardRender === null) {
-    firstKeyboardRender = task.review.keyboardRevealWindow === keyboardWindow;
+  if (task.review.review?.window === keyboardWindow && firstKeyboardRender === null) {
+    firstKeyboardRender = task.review.review.keyboardRevealWindow === keyboardWindow;
   }
 };
 planWindows[3].resolve(keyboardWindow);
@@ -1465,7 +1465,7 @@ const replacementReview = {
   }),
   pending: null,
 };
-reviewRenders.at(-1).review = replacementReview;
+reviewRenders.at(-1).review.review = replacementReview;
 globalThis.planReviewHarness.callbacks.onExecute(replacementReview, executeInvoker);
 await until(() => executionOutcomeChecks === 1);
 assert.equal(planExecutions.length, 2,
@@ -1501,7 +1501,7 @@ assert.equal(
   "running",
   "a released plan drain cannot change the execution session",
 );
-const preRefreshReview = reviewRenders.at(-1).review;
+const preRefreshReview = reviewRenders.at(-1).review.review;
 // The synthetic replacement review is not the frozen attempt review; place it at
 // the accepted-admission boundary while the forced refresh remains withheld.
 preRefreshReview.pending = null;
@@ -1536,7 +1536,7 @@ assert.equal(preRefreshReview.message, null, "recovery stores no lifecycle copy"
 const viewWindowBase = planWindows.length;
 admissionReload.reject(new Error("post-admission reload failed"));
 await until(() => planWindows.length === viewWindowBase + 1);
-const retainedAdmissionReview = reviewRenders.at(-1).review;
+const retainedAdmissionReview = reviewRenders.at(-1).review.review;
 const unchangedSelection = retainedAdmissionReview.summary;
 const unchangedAdmissionWindow = retainedAdmissionReview.window;
 assert.equal(retainedAdmissionReview.pending, null);
@@ -1554,9 +1554,9 @@ const viewUpdateBase = planViewUpdates.length;
 globalThis.planReviewHarness.callbacks.onViewChange(retainedAdmissionReview, rowCollapse);
 await until(() => readsFor(retainedAdmissionReview).foregroundReaders === 1);
 planWindows[viewWindowBase].resolve(planWindow(unchangedSelection));
-await until(() => !reviewRenders.at(-1).executionWindowRefreshRunning);
+await until(() => !reviewRenders.at(-1).review.executionWindowRefreshRunning);
 assert.equal(retainedAdmissionReview.window, unchangedAdmissionWindow, "a view change supersedes background publication");
-assert.equal(reviewRenders.at(-1).executionWindowDirty, true);
+assert.equal(reviewRenders.at(-1).review.executionWindowDirty, true);
 planViewUpdates[viewUpdateBase].reject(new Error("view response failed"));
 await until(() => planOpens.length === admissionOpenBase + 2);
 const viewRecoveryReload = planOpens.at(-1);
@@ -1572,7 +1572,7 @@ executionDrain.acceptUpdate(stateUpdate("paused"),
 const viewFeedbackDuringReload = retainedAdmissionReview.message;
 flushExecutionPaint();
 viewRecoveryReload.reject(new Error("view recovery reload failed"));
-await until(() => !reviewRenders.at(-1).reviewLoading);
+await until(() => !reviewRenders.at(-1).review.reviewLoading);
 assert.equal(retainedAdmissionReview.message, viewFeedbackDuringReload,
   "a foreground-invalidated reload rejection cannot overwrite incumbent action feedback");
 await turns();
@@ -1582,7 +1582,7 @@ await until(() => planOpens.length === admissionOpenBase + 3);
 const committedReload = planOpens.at(-1);
 assert.equal(readsFor(retainedAdmissionReview).foregroundReaders, 0);
 assert.equal(retainedAdmissionReview.summary, unchangedSelection);
-assert.equal(reviewRenders.at(-1).executionWindowDirty, true);
+assert.equal(reviewRenders.at(-1).review.executionWindowDirty, true);
 
 const committedReview = planSummary({
   request_id: unchangedSelection.request_id,
@@ -1593,31 +1593,31 @@ committedReload.resolve(committedReview);
 const committedWindowBase = planWindows.length;
 await until(() => planWindows.length === committedWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(committedReview));
-await until(() => !reviewRenders.at(-1).reviewLoading);
-assert.equal(reviewRenders.at(-1).review, retainedAdmissionReview,
+await until(() => !reviewRenders.at(-1).review.reviewLoading);
+assert.equal(reviewRenders.at(-1).review.review, retainedAdmissionReview,
   "post-admission reconciliation retains the acquired review owner");
 assert.equal(retainedAdmissionReview.summary.selection_state, "committed",
   "post-admission reconciliation keeps the summary committed");
 await until(() => planWindows.length === committedWindowBase + 2);
 planWindows.at(-1).resolve(planWindow(committedReview, unchangedAdmissionWindow.offset));
-await until(() => !reviewRenders.at(-1).executionWindowRefreshRunning);
+await until(() => !reviewRenders.at(-1).review.executionWindowRefreshRunning);
 assert.equal(retainedAdmissionReview.window.offset, unchangedAdmissionWindow.offset,
   "post-admission execution reconciliation retains the foreground viewport");
 const liveTask = reviewRenders.at(-1);
 assert.equal(liveTask.snapshot.sessionId, executionSession);
-assert.equal(liveTask.review.summary.selection_state, "committed");
+assert.equal(liveTask.review.review.summary.selection_state, "committed");
 assert.equal(
   liveTask.snapshot.executionControlState,
   "paused",
   "Plan review refresh preserves the observed live control state",
 );
-assert.equal(readsFor(liveTask.review).foregroundReaders, 0);
-assert.equal(liveTask.reviewLoading, false);
-assert.equal(liveTask.executionWindowRefreshRunning, false);
+assert.equal(readsFor(liveTask.review.review).foregroundReaders, 0);
+assert.equal(liveTask.review.reviewLoading, false);
+assert.equal(liveTask.review.executionWindowRefreshRunning, false);
 assert.equal(liveTask.snapshot.sessionKind, "sync-execution");
-assert.equal(liveTask.reviewSessionId, liveTask.snapshot.executionSessionId);
+assert.equal(liveTask.review.reviewSessionId, liveTask.snapshot.executionSessionId);
 taskButton("Task 7").click();
-assert.equal(liveTask.reviewLoading, false,
+assert.equal(liveTask.review.reviewLoading, false,
   "selecting the reconciled review does not request a redundant full reload");
 
 const conflictWindow = (reviewSummary) => ({
@@ -1652,11 +1652,11 @@ assert.equal(liveTask.snapshot.executionPresentation.lastSettledOperationId, "9"
   "a batch of fast outcomes retains only its latest processed operation before painting");
 assert.equal(planAnchors.length, burstAnchorCount, "fast settled operations launch no per-file anchor requests");
 assert.equal(executionPaints.size, 1, "ordinary snapshots share one pending presentation");
-const dirtyBeforeGap = liveTask.executionWindowDirtyRevision;
+const dirtyBeforeGap = liveTask.review.executionWindowDirtyRevision;
 executionDrain.acceptUpdate({ update_type: "event", event: { body_type: "Gap" } });
-assert.equal(liveTask.executionWindowDirtyRevision, dirtyBeforeGap + 1,
+assert.equal(liveTask.review.executionWindowDirtyRevision, dirtyBeforeGap + 1,
   "a gap before its recovery snapshot immediately invalidates prior reads");
-assert.equal(liveTask.executionWindowDirty, true);
+assert.equal(liveTask.review.executionWindowDirty, true);
 assert.equal(executionPaints.size, 1, "the pending presentation owns the reread");
 assert.equal(planWindows.length, windowCount);
 assert.equal(reviewRenders.length, renderCount);
@@ -1669,14 +1669,14 @@ const firstConflictReload = planOpens.at(-1);
 firstConflictReload.resolve(committedReview);
 await until(() => planWindows.length === conflictWindowBase + 2);
 planWindows.at(-1).resolve(conflictWindow(committedReview));
-await until(() => reviewRenders.at(-1).executionWindowRefreshRunning === false
-  && reviewRenders.at(-1).reviewLoading === false);
+await until(() => reviewRenders.at(-1).review.executionWindowRefreshRunning === false
+  && reviewRenders.at(-1).review.reviewLoading === false);
 await turns();
 assert.equal(planWindows.length, conflictWindowBase + 2, "a persistent conflict cannot self-poll");
 assert.equal(planOpens.length, conflictOpenBase + 1, "a conflict gets one forced review reopen");
-assert.match(liveTask.review.message, /refresh delayed/);
+assert.match(liveTask.review.review.message, /refresh delayed/);
 
-const conflictedReview = liveTask.review;
+const conflictedReview = liveTask.review.review;
 publishExecutionProgress();
 await until(() => planWindows.length === conflictWindowBase + 3);
 publishExecutionProgress();
@@ -1692,10 +1692,10 @@ const secondConflictReload = planOpens.at(-1);
 secondConflictReload.resolve(committedReview);
 await until(() => planWindows.length === conflictWindowBase + 4);
 planWindows.at(-1).resolve(planWindow(committedReview));
-await until(() => liveTask.review !== conflictedReview);
+await until(() => liveTask.review.review !== conflictedReview);
 await turns();
 assert.equal(planWindows.length, conflictWindowBase + 4, "the one forced reopen captures the newer live event");
-let liveReview = liveTask.review;
+let liveReview = liveTask.review.review;
 const executionWindow = (reviewSummary, offset, revision, result = null) => ({
   ...planWindow(reviewSummary, offset),
   total: 2048,
@@ -1728,7 +1728,7 @@ const executionResult = (patch = {}) => ({
 const failedResult = executionResult({ headline: "failed", filesystem: "failed" });
 const completedResult = executionResult();
 const arbitrationWindowBase = planWindows.length;
-assert.equal(liveTask.executionWindowRefreshRunning, false);
+assert.equal(liveTask.review.executionWindowRefreshRunning, false);
 
 globalThis.planReviewHarness.callbacks.onWindow(liveReview, 256);
 publishExecutionProgress();
@@ -1736,7 +1736,7 @@ assert.equal(planWindows.length, arbitrationWindowBase + 1, "scroll-first dirty 
 planWindows[arbitrationWindowBase].resolve(executionWindow(committedReview, 256, 2));
 await until(() => planWindows.length === arbitrationWindowBase + 2);
 planWindows[arbitrationWindowBase + 1].resolve(executionWindow(committedReview, 256, 2));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(liveReview.window.offset, 256);
 
 publishExecutionProgress();
@@ -1751,7 +1751,7 @@ assert.equal(liveReview.window.execution.execution_revision, 3);
 assert.deepEqual(liveReview.executionDetail, { retained: true });
 assert.notDeepEqual(liveReview.window.execution.result, failedResult);
 planWindows[arbitrationWindowBase + 4].resolve(executionWindow(committedReview, 512, 4, completedResult));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(liveReview.window.execution.execution_revision, 4);
 assert.deepEqual(liveReview.window.execution.result, completedResult);
 assert.equal(liveReview.window.execution.started_at, "2026-09-23T01:00:00+00:00");
@@ -1765,7 +1765,7 @@ planWindows[arbitrationWindowBase + 5].resolve(executionWindow(committedReview, 
 await until(() => planWindows.length === arbitrationWindowBase + 7);
 assert.equal(liveReview.window.execution.execution_revision, 4);
 planWindows[arbitrationWindowBase + 6].resolve(executionWindow(committedReview, 512, 4));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(readsFor(liveReview).foregroundReaders, 0);
 
 publishExecutionProgress();
@@ -1777,7 +1777,7 @@ assert.equal(liveReview.window.offset, 512, "refresh completion during foregroun
 planWindows[arbitrationWindowBase + 8].resolve(executionWindow(committedReview, 768, 5));
 await until(() => planWindows.length === arbitrationWindowBase + 10);
 planWindows[arbitrationWindowBase + 9].resolve(executionWindow(committedReview, 768, 5));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 
 publishExecutionProgress();
 await until(() => planWindows.length === arbitrationWindowBase + 11);
@@ -1788,7 +1788,7 @@ planWindows[arbitrationWindowBase + 10].resolve(executionWindow(committedReview,
 await until(() => planWindows.length === arbitrationWindowBase + 13);
 assert.equal(liveReview.window.offset, 1024, "late equal-revision refresh cannot replace foreground offset");
 planWindows[arbitrationWindowBase + 12].resolve(executionWindow(committedReview, 1024, 5));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 
 publishExecutionProgress();
 await until(() => planWindows.length === arbitrationWindowBase + 14);
@@ -1799,7 +1799,7 @@ planWindows[arbitrationWindowBase + 14].resolve(executionWindow(committedReview,
 await until(() => planWindows.length === arbitrationWindowBase + 16);
 assert.doesNotMatch(liveReview.message ?? "", /refresh delayed/, "a stale rejection publishes no error");
 planWindows[arbitrationWindowBase + 15].resolve(executionWindow(committedReview, 1280, 6));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(liveReview.window.offset, 1280);
 assert.equal(readsFor(liveReview).foregroundReaders, 0);
 planWindows.splice(arbitrationWindowBase);
@@ -1810,7 +1810,7 @@ const viewWindowBefore = liveReview.window;
 deferAnchor = true;
 globalThis.planReviewHarness.callbacks.onViewChange(liveReview, { sortColumn: "size" });
 publishExecutionProgress();
-await until(() => liveTask.executionWindowDirty === true);
+await until(() => liveTask.review.executionWindowDirty === true);
 assert.equal(planWindows.length, foregroundViewWindowBase, "dirty refresh defers through view mutation");
 const liveViewSummary = planSummary({
   ...committedReview, disposition: "applied", view_revision: 4,
@@ -1828,9 +1828,9 @@ planWindows[foregroundViewWindowBase].resolve(executionWindow(liveViewSummary, 1
 await until(() => planWindows.length === foregroundViewWindowBase + 2);
 assert.deepEqual(calls.at(-1), ["plan-window", TASK_G, 4, 1280, 256]);
 planWindows[foregroundViewWindowBase + 1].resolve(executionWindow(liveViewSummary, 1280, 6));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(readsFor(liveReview).foregroundReaders, 0);
-assert.equal(liveTask.executionWindowDirty, false);
+assert.equal(liveTask.review.executionWindowDirty, false);
 planWindows.splice(foregroundViewWindowBase);
 
 const foregroundHighlightWindowBase = planWindows.length;
@@ -1856,11 +1856,11 @@ await until(() => planWindows.length === foregroundHighlightWindowBase + 2);
 assert.equal(executionDetails.length, autoDetailsBefore + 1,
   "authoritative focused operation requests one bounded detail");
 planWindows[foregroundHighlightWindowBase + 1].resolve(executionWindow(liveReview.summary, 1280, 6));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(executionDetails.length, autoDetailsBefore + 1,
   "unchanged execution revision and focus do not duplicate detail reads");
 assert.equal(readsFor(liveReview).foregroundReaders, 0);
-assert.equal(liveTask.executionWindowDirty, false);
+assert.equal(liveTask.review.executionWindowDirty, false);
 planWindows.splice(foregroundHighlightWindowBase);
 
 const failedForegroundBase = planWindows.length;
@@ -1877,7 +1877,7 @@ await until(() => planWindows.length === failedForegroundBase + 1);
 assert.equal(readsFor(liveReview).foregroundReaders, 0, "rejected highlight releases its entire span");
 assert.equal(liveReview.window, windowBeforeErrors);
 planWindows[failedForegroundBase].resolve(executionWindow(liveReview.summary, 1280, 6));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 const windowBeforeScrollError = liveReview.window;
 globalThis.planReviewHarness.callbacks.onWindow(liveReview, 1536);
 publishExecutionProgress();
@@ -1887,7 +1887,7 @@ assert.equal(readsFor(liveReview).foregroundReaders, 0, "rejected scroll cannot 
 assert.equal(liveReview.window, windowBeforeScrollError);
 assert.deepEqual(calls.at(-1), ["plan-window", TASK_G, liveReview.summary.view_revision, 1280, 256]);
 planWindows[failedForegroundBase + 2].resolve(executionWindow(liveReview.summary, 1280, 6));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 planWindows.splice(failedForegroundBase);
 
 // Hidden views retain dirtiness, but a response cannot publish across navigation.
@@ -1900,18 +1900,18 @@ for (const destination of ["settings", "task"]) {
   if (destination === "settings") settingsButton().click();
   else taskButton("Task 6").click();
   planWindows[navigationBase].resolve(executionWindow(liveReview.summary, 0, 1, failedResult));
-  await until(() => !liveTask.executionWindowRefreshRunning);
+  await until(() => !liveTask.review.executionWindowRefreshRunning);
   assert.equal(liveReview.window, retainedWindow);
   assert.equal(liveReview.window.execution.result, retainedResult);
-  assert.equal(liveTask.executionWindowDirty, true);
+  assert.equal(liveTask.review.executionWindowDirty, true);
   await turns();
   assert.equal(planWindows.length, navigationBase + 1, "hidden dirty review does not self-poll");
   taskButton("Task 7").click();
   await until(() => planWindows.length === navigationBase + 2);
   assert.deepEqual(calls.at(-1), ["plan-window", TASK_G, liveReview.summary.view_revision, 1280, 256]);
   planWindows[navigationBase + 1].resolve(executionWindow(liveReview.summary, 1280, 6));
-  await until(() => !liveTask.executionWindowRefreshRunning);
-  assert.equal(liveTask.executionWindowDirty, false);
+  await until(() => !liveTask.review.executionWindowRefreshRunning);
+  assert.equal(liveTask.review.executionWindowDirty, false);
   planWindows.splice(navigationBase);
 }
 
@@ -2067,7 +2067,7 @@ assert.equal(planAnchors.length, sameTargetAnchorBase,
   "the cached visible target needs no new anchor lookup");
 await until(() => planWindows.length === sameTargetWindowBase + 1);
 planWindows[sameTargetWindowBase].resolve(contextExecutionWindow());
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(liveReview.follow.scrollOffset, null,
   "ordinary window refresh still preserves the user's within-window scroll");
 globalThis.planReviewHarness.callbacks.onNavigateCurrent(liveReview, false);
@@ -2086,8 +2086,8 @@ liveReview.window = contextWindow;
 // A new direct operation target already in the current window needs only scroll.
 {
   const saved = {window: liveReview.window, follow: {...liveReview.follow},
-    presentation: liveTask.snapshot.executionPresentation, pane: liveTask.workPane, dirty:liveTask.executionWindowDirty};
-  liveTask.executionWindowDirty = false;
+    presentation: liveTask.snapshot.executionPresentation, pane: liveTask.review.workPane, dirty:liveTask.review.executionWindowDirty};
+  liveTask.review.executionWindowDirty = false;
   const first = "d".repeat(32);
   const second = "e".repeat(32);
   const rows = [first, second].map((operation_id, index) => ({
@@ -2098,14 +2098,14 @@ liveReview.window = contextWindow;
   const retainedWindow = liveReview.window;
   const anchorCount = planAnchors.length;
   const windowCount = planWindows.length;
-  liveTask.workPane = "verify";
+  liveTask.review.workPane = "verify";
   liveTask.snapshot.executionPresentation = {phase: "verify", activeItem: null, lastSettledIntegrityItemId: first};
   liveReview.follow.scrollOffset = null;
   globalThis.taskHarness.followInSettings(liveReview);
   assert.equal(liveReview.follow.scrollOffset, null, "Settings rejects even a loaded Follow target");
   assert.equal(liveReview.follow.anchorKey, saved.follow.anchorKey);
   for (const [index, operationId] of [first, second].entries()) {
-    liveTask.workPane = "verify";
+    liveTask.review.workPane = "verify";
     liveTask.snapshot.executionPresentation = {phase: "verify", activeItem: null,
       lastSettledIntegrityItemId: operationId};
     liveReview.follow.scrollOffset = null;
@@ -2144,8 +2144,8 @@ liveReview.window = contextWindow;
   liveReview.window = saved.window;
   liveReview.follow = saved.follow;
   liveTask.snapshot.executionPresentation = saved.presentation;
-  liveTask.workPane = saved.pane;
-  liveTask.executionWindowDirty = saved.dirty;
+  liveTask.review.workPane = saved.pane;
+  liveTask.review.executionWindowDirty = saved.dirty;
 }
 
 globalThis.planReviewHarness.callbacks.onFollowOverride(liveReview, 1280, 1289);
@@ -2199,8 +2199,8 @@ await until(() => planOpens.length === replacedControlOpenBase + 1);
 planOpens.at(-1).resolve(liveReview.summary);
 await until(() => planWindows.length === replacedControlWindowBase + 1);
 planWindows.at(-1).resolve(executionWindow(liveReview.summary, 0, 6));
-await until(() => liveTask.review !== liveReview);
-const replacedReview = liveTask.review;
+await until(() => liveTask.review.review !== liveReview);
+const replacedReview = liveTask.review.review;
 assert.equal(replacedReview.pending, "resume", "review replacement retains an in-flight control");
 const duplicateControlCount = executionControls.length;
 globalThis.planReviewHarness.callbacks.onControl(replacedReview, "resume");
@@ -2224,8 +2224,8 @@ planOpens.at(-1).resolve(liveReview.summary);
 await until(() => planWindows.length === erroredWindowBase + 1);
 planWindows.at(-1).resolve(executionWindow(liveReview.summary, 0, 6));
 const priorErrorReview = liveReview;
-await until(() => liveTask.review !== priorErrorReview);
-liveReview = liveTask.review;
+await until(() => liveTask.review.review !== priorErrorReview);
+liveReview = liveTask.review.review;
 assert.equal(liveReview.pending, "resume");
 executionControls[erroredControlIndex].reject(new Error("simulated lost control reply"));
 await until(() => liveReview.pending === null);
@@ -2308,7 +2308,7 @@ executionControls[5].resolve({
 await until(() => liveReview.pending === null);
 assert.equal(liveReview.message, terminalMessage, "a late control receipt cannot replace terminal status");
 assert.equal(
-  reviewRenders.at(-1).review.summary.selection_state,
+  reviewRenders.at(-1).review.review.summary.selection_state,
   "committed",
   "post-admission refusal retains committed selection and unrun review truth",
 );
@@ -2316,7 +2316,7 @@ const releaseWindowBefore = liveReview.window;
 const releaseResultBefore = liveTask.snapshot.snapshot.terminal_result;
 const retainedSummary = liveReview.summary;
 const retiredViewUpdate = planViewUpdates.length;
-liveTask.reviewSessionId = null;
+liveTask.review.reviewSessionId = null;
 const releaseOpenBase = planOpens.length;
 executionDrain.acceptRelease(TASK_G, executionSession);
 await until(() => planOpens.length === releaseOpenBase + 1);
@@ -2324,10 +2324,10 @@ const retainedReload = planOpens.at(-1);
 assert.equal(planWindows.length, controlWindowBase + 1, "live execution updates coalesce behind one bounded window read");
 assert.equal(planWindows.at(-1), pendingControlWindow, "release retains the in-flight control window");
 pendingControlWindow.resolve(executionWindow(retainedSummary, 1280, 7, failedResult));
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(liveReview.window, releaseWindowBefore, "reload admission invalidates old refresh before review replacement");
 assert.equal(liveTask.snapshot.snapshot.terminal_result, releaseResultBefore);
-assert.equal(liveTask.reviewLoading, true);
+assert.equal(liveTask.review.reviewLoading, true);
 globalThis.planReviewHarness.callbacks.onViewChange(liveReview, { sortColumn: "path" });
 assert.equal(readsFor(liveReview).foregroundReaders, 1);
 
@@ -2347,8 +2347,8 @@ await until(() => planWindows.length === controlWindowBase + 2);
 planWindows.at(-1).resolve({
   ...executionWindow(retainedSummary, 0, 7), disposition: "conflict",
 });
-await until(() => liveTask.reviewLoading === false);
-assert.equal(liveTask.review, liveReview, "reload completion cannot retire an acquired foreground view update");
+await until(() => liveTask.review.reviewLoading === false);
+assert.equal(liveTask.review.review, liveReview, "reload completion cannot retire an acquired foreground view update");
 const appliedView = planSummary({
   ...retainedSummary, disposition: "applied", view_revision: 5,
   sort_column: "path", sort_direction: "ascending",
@@ -2360,8 +2360,8 @@ planWindows.at(-1).resolve(executionWindow(appliedView, 0, 7, failedResult));
 await until(() => readsFor(liveReview).foregroundReaders === 0);
 await until(() => planWindows.length === controlWindowBase + 4);
 planWindows.at(-1).resolve(executionWindow(appliedView, 0, 7, failedResult));
-await until(() => !liveTask.executionWindowRefreshRunning);
-assert.equal(liveTask.executionWindowDirty, false);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
+assert.equal(liveTask.review.executionWindowDirty, false);
 assert.equal(liveReview.window.execution.execution_revision, 7);
 assert.equal(liveReview.summary, appliedView, "the foreground view response keeps presentation authority");
 const postTerminalReview = liveReview;
@@ -2382,8 +2382,8 @@ await until(() => planWindows.length === activeWindowBase + 2);
 planWindows[activeWindowBase + 1].resolve(
   executionWindow(postTerminalReview.summary, 0, 7, failedResult),
 );
-await until(() => liveTask.reviewLoading === false);
-assert.equal(liveTask.review, postTerminalReview,
+await until(() => liveTask.review.reviewLoading === false);
+assert.equal(liveTask.review.review, postTerminalReview,
   "reload admission cannot retire a foreground window already in progress");
 planWindows[activeWindowBase].resolve(
   executionWindow(postTerminalReview.summary, 256, 7, failedResult),
@@ -2393,7 +2393,7 @@ await until(() => planWindows.length === activeWindowBase + 3);
 planWindows[activeWindowBase + 2].resolve(
   executionWindow(postTerminalReview.summary, 256, 7, failedResult),
 );
-await until(() => !liveTask.executionWindowRefreshRunning);
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(postTerminalReview.window.offset, 256,
   "the acquired window remains authoritative through deferred execution reconciliation");
 // A reload rejection is classified after foreground work has fully settled.
@@ -2408,12 +2408,12 @@ for (const retired of [false, true]) {
   await until(() => readsFor(postTerminalReview).foregroundReaders === 0);
   if (retired) settingsButton().click();
   const feedback = postTerminalReview.message;
-  const error = liveTask.error;
+  const error = liveTask.causes.error;
   planOpens[opensBefore].reject(new Error("reload failed after foreground settlement"));
-  await until(() => !liveTask.reviewLoading);
-  assert.equal(liveTask.review, postTerminalReview);
+  await until(() => !liveTask.review.reviewLoading);
+  assert.equal(liveTask.review.review, postTerminalReview);
   assert.equal(postTerminalReview.message, feedback);
-  assert.equal(liveTask.error, error, "obsolete reload failure cannot claim task failure");
+  assert.equal(liveTask.causes.error, error, "obsolete reload failure cannot claim task failure");
   if (retired) {
     await turns();
     assert.equal(planWindows.length, readsBefore + 1, "retired reload failure cannot revive captured demand");
@@ -2422,7 +2422,7 @@ for (const retired of [false, true]) {
     await until(() => planWindows.length === readsBefore + 2);
     assert.deepEqual(calls.at(-1), ["plan-window", TASK_G, postTerminalReview.summary.view_revision, 512, 256]);
     planWindows.at(-1).resolve(executionWindow(postTerminalReview.summary, 512, 7, failedResult));
-    await until(() => !liveTask.executionWindowRefreshRunning);
+    await until(() => !liveTask.review.executionWindowRefreshRunning);
     await turns();
     assert.equal(planWindows.length, readsBefore + 2, "the fresh reread settles without polling");
   }
@@ -2603,7 +2603,7 @@ const stoppedTask = globalThis.taskHarness.adoptTask({
 });
 await turns();
 assert.equal(planOpens.length, stoppedOpenBase, "adoption reads no review for an unselected task");
-globalThis.taskHarness.selectTask(stoppedTask.taskId);
+globalThis.taskHarness.selectTask(stoppedTask.id);
 await until(() => planOpens.length === stoppedOpenBase + 1);
 const stoppedSummary = planSummary({
   task_id: stoppedTaskId, selection_state: "committed",
@@ -2612,9 +2612,9 @@ const stoppedSummary = planSummary({
 planOpens.at(-1).resolve(stoppedSummary);
 await until(() => planWindows.length === stoppedWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(stoppedSummary));
-await until(() => stoppedTask.review !== null);
+await until(() => stoppedTask.review.review !== null);
 taskButton(stoppedTask.label).click();
-const oldStoppedReview = stoppedTask.review;
+const oldStoppedReview = stoppedTask.review.review;
 const priorSessionId = stoppedTask.snapshot.sessionId;
 const beforeStaleReviewControl = executionControls.length;
 stoppedTask.snapshot.sessionId = "9".repeat(32);
@@ -2631,8 +2631,8 @@ await until(() => planOpens.length === acceptedOpenBase + 1);
 planOpens.at(-1).resolve(oldStoppedReview.summary);
 await until(() => planWindows.length === acceptedWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(oldStoppedReview.summary));
-await until(() => stoppedTask.review !== oldStoppedReview);
-const stoppedReview = stoppedTask.review;
+await until(() => stoppedTask.review.review !== oldStoppedReview);
+const stoppedReview = stoppedTask.review.review;
 assert.equal(stoppedReview.pending, "pause");
 executionControls[acceptedControlIndex].resolve({
   code: "accepted", session_id: stoppedSessionId, before: "running",
@@ -2666,10 +2666,10 @@ await until(() => planOpens.length === stoppedRefreshOpenBase + 1);
 planOpens.at(-1).resolve(stoppedReview.summary);
 await until(() => planWindows.length === stoppedRefreshWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(stoppedReview.summary));
-await until(() => stoppedTask.review !== stoppedReview);
-assert.match(stoppedTask.error, /Retry updates/, "review refresh retains stopped-update guidance on the task card");
-assert.equal(stoppedTask.review.message, stoppedReview.message);
-globalThis.planReviewHarness.callbacks.onControl(stoppedTask.review, "cancel");
+await until(() => stoppedTask.review.review !== stoppedReview);
+assert.match(stoppedTask.causes.error, /Retry updates/, "review refresh retains stopped-update guidance on the task card");
+assert.equal(stoppedTask.review.review.message, stoppedReview.message);
+globalThis.planReviewHarness.callbacks.onControl(stoppedTask.review.review, "cancel");
 assert.equal(calls.filter(([name]) => name === "control-execution").length,
   controlCallsBeforeStop, "refreshed stopped review cannot dispatch a control");
 const stoppedRetryButton = walk(app).find((element) =>
@@ -2691,10 +2691,10 @@ const recoveredOpenBase = planOpens.length;
 const recoveredWindowBase = planWindows.length;
 void globalThis.taskHarness.forceReview(stoppedTask, true);
 await until(() => planOpens.length === recoveredOpenBase + 1);
-planOpens.at(-1).resolve(stoppedTask.review.summary);
+planOpens.at(-1).resolve(stoppedTask.review.review.summary);
 await until(() => planWindows.length === recoveredWindowBase + 1);
-planWindows.at(-1).resolve(planWindow(stoppedTask.review.summary));
-await until(() => !stoppedTask.reviewLoading);
+planWindows.at(-1).resolve(planWindow(stoppedTask.review.review.summary));
+await until(() => !stoppedTask.review.reviewLoading);
 const uncertainCloseIndex = closes.length;
 walk(app).find((element) => element.ariaLabel === `Close ${stoppedTask.label}`).click();
 await until(() => closes.length === uncertainCloseIndex + 1);
@@ -2745,7 +2745,7 @@ const earlyStoppedDrain = drains.get(earlyStoppedTaskId);
 earlyStoppedDrain.acceptRefusal(new Error("lost updates"), () => true);
 assert.equal(earlyStoppedTask.attempts.drain.drainUnavailable, true,
   "an active drain refusal is retained before execution review loads");
-assert.match(earlyStoppedTask.error, /Retry updates/);
+assert.match(earlyStoppedTask.causes.error, /Retry updates/);
 const earlyStoppedSummary = planSummary({
   task_id: earlyStoppedTaskId, selection_state: "committed",
   execution: { ...committedReview.execution, session_id: earlyStoppedSessionId },
@@ -2753,13 +2753,13 @@ const earlyStoppedSummary = planSummary({
 planOpens.at(-1).resolve(earlyStoppedSummary);
 await until(() => planWindows.length === earlyStoppedWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(earlyStoppedSummary));
-await until(() => earlyStoppedTask.review !== null);
+await until(() => earlyStoppedTask.review.review !== null);
 taskButton(earlyStoppedTask.label).click();
 assert.equal(earlyStoppedTask.snapshot.executionStarted, true);
-assert.match(earlyStoppedTask.error, /Retry updates/);
-assert.equal(earlyStoppedTask.review.message, null);
+assert.match(earlyStoppedTask.causes.error, /Retry updates/);
+assert.equal(earlyStoppedTask.review.review.message, null);
 const controlCallsBeforeEarlyStop = calls.filter(([name]) => name === "control-execution").length;
-globalThis.planReviewHarness.callbacks.onControl(earlyStoppedTask.review, "pause");
+globalThis.planReviewHarness.callbacks.onControl(earlyStoppedTask.review.review, "pause");
 assert.equal(calls.filter(([name]) => name === "control-execution").length,
   controlCallsBeforeEarlyStop,
   "early drain refusal prevents control dispatch after committed review loads");
@@ -2768,15 +2768,15 @@ walk(app).find((element) => element.ariaLabel === `Close ${earlyStoppedTask.labe
 await until(() => closes.length === failedCloseIndex + 1);
 closes.at(-1).reject(new Error("temporary close failure"));
 await until(() => earlyStoppedTask.attempts.close.closeFailed);
-const independentCloseError = earlyStoppedTask.error;
+const independentCloseError = earlyStoppedTask.causes.error;
 assert.equal(independentCloseError, "Close was refused. Retry close.");
 walk(app).find((element) =>
   element.ariaLabel === `Retry updates for ${earlyStoppedTask.label}`).click();
 earlyStoppedDrain.acceptRecovered(earlyStoppedTaskId, earlyStoppedSessionId);
-assert.equal(earlyStoppedTask.error, independentCloseError,
+assert.equal(earlyStoppedTask.causes.error, independentCloseError,
   "observation recovery cannot erase a later Close failure");
 earlyStoppedDrain.acceptRefusal(new Error("updates stopped again"), () => true);
-assert.equal(earlyStoppedTask.error, independentCloseError,
+assert.equal(earlyStoppedTask.causes.error, independentCloseError,
   "another drain refusal cannot replace Close feedback");
 const pendingCloseIndex = closes.length;
 walk(app).find((element) =>
@@ -2824,9 +2824,9 @@ const replacedSessionSummary = planSummary({
 planOpens.at(-1).resolve(replacedSessionSummary);
 await until(() => planWindows.length === replacedSessionWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(replacedSessionSummary));
-await until(() => replacedSessionTask.review !== null);
+await until(() => replacedSessionTask.review.review !== null);
 taskButton(replacedSessionTask.label).click();
-const oldSessionReview = replacedSessionTask.review;
+const oldSessionReview = replacedSessionTask.review.review;
 const staleControlIndex = executionControls.length;
 globalThis.planReviewHarness.callbacks.onControl(oldSessionReview, "cancel");
 assert.equal(oldSessionReview.pending, "cancel");
@@ -2846,8 +2846,8 @@ const replacementSummary = planSummary({
 planOpens.at(-1).resolve(replacementSummary);
 await until(() => planWindows.length === replacementWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(replacementSummary));
-await until(() => replacedSessionTask.review !== oldSessionReview);
-const newSessionReview = replacedSessionTask.review;
+await until(() => replacedSessionTask.review.review !== oldSessionReview);
+const newSessionReview = replacedSessionTask.review.review;
 assert.equal(newSessionReview.pending, null);
 const newSessionMessage = newSessionReview.message;
 executionControls[staleControlIndex].resolve({
@@ -2875,9 +2875,9 @@ const unknownSummary = planSummary({ task_id: unknownReviewTaskId });
 planOpens.at(-1).resolve(unknownSummary);
 await until(() => planWindows.length === unknownWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(unknownSummary));
-await until(() => unknownReviewTask.review !== null);
+await until(() => unknownReviewTask.review.review !== null);
 taskButton(unknownReviewTask.label).click();
-const unknownReview = unknownReviewTask.review;
+const unknownReview = unknownReviewTask.review.review;
 const unknownSelectionBase = planSelections.length;
 globalThis.planReviewHarness.callbacks.onSelect(unknownReview, unknownReview.window.rows[0], true);
 await until(() => planSelections.length === unknownSelectionBase + 1);
@@ -2914,10 +2914,10 @@ await until(() => planOpens.length === unknownReloadBase + 1);
 planOpens.at(-1).resolve(unknownSummary);
 await until(() => planWindows.length === unknownReloadWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(unknownSummary));
-await until(() => unknownReviewTask.review !== unknownReview);
-assert.equal(unknownReviewTask.review.pending, "outcome",
+await until(() => unknownReviewTask.review.review !== unknownReview);
+assert.equal(unknownReviewTask.review.review.pending, "outcome",
   "a read-only review replacement retains the fixed-unknown intent fence");
-assert.equal(unknownReviewTask.review.recovery.canCheck, false);
+assert.equal(unknownReviewTask.review.review.recovery.canCheck, false);
 const unknownCloseBase = closes.length;
 unknownClose.click();
 await until(() => closes.length === unknownCloseBase + 1);
@@ -2947,7 +2947,7 @@ async function openActiveUnknownOutcomeTask(hex) {
   planOpens.at(-1).resolve(summary);
   await until(() => planWindows.length === windowBase + 1);
   planWindows.at(-1).resolve(planWindow(summary));
-  await until(() => task.review !== null);
+  await until(() => task.review.review !== null);
   // Controls follow the live session's server capabilities.
   drains.get(taskId).acceptUpdate(stateUpdate("running"), pageSnapshot(taskId, sessionId, {
     lifecycle_state: "running", can_pause: true }));
@@ -2956,7 +2956,7 @@ async function openActiveUnknownOutcomeTask(hex) {
 }
 
 const highlightTask = await openActiveUnknownOutcomeTask("0");
-const highlightReview = highlightTask.review;
+const highlightReview = highlightTask.review.review;
 const highlightBase = planHighlights.length;
 deferHighlight = true;
 globalThis.planReviewHarness.callbacks.onHighlight(
@@ -2970,9 +2970,9 @@ assert.equal(highlightReview.recovery?.state === "fixed-unknown", false);
 assert.equal(highlightReview.pending, null);
 assert.match(highlightReview.reload?.message, /Select Reload view/);
 // While Reload view shows, a lifecycle change does not replace its direction.
-const highlightDrain = drains.get(highlightTask.taskId);
+const highlightDrain = drains.get(highlightTask.id);
 for (const lifecycle of ["paused", "running"]) {
-  highlightDrain.acceptUpdate(stateUpdate(lifecycle), pageSnapshot(highlightTask.taskId, highlightTask.snapshot.sessionId, {
+  highlightDrain.acceptUpdate(stateUpdate(lifecycle), pageSnapshot(highlightTask.id, highlightTask.snapshot.sessionId, {
     lifecycle_state: lifecycle, can_pause: lifecycle === "running" }));
   assert.equal(highlightTask.snapshot.executionControlState, lifecycle);
   assert.match(highlightReview.reload?.message, /Select Reload view/,
@@ -2981,11 +2981,11 @@ for (const lifecycle of ["paused", "running"]) {
 // An earlier lifecycle message beside Reload view (a detail conflict leaves one) still follows the lifecycle.
 const highlightDirection = highlightReview.message;
 highlightReview.message = "foreground-notice-sentinel";
-highlightDrain.acceptUpdate(stateUpdate("paused"), pageSnapshot(highlightTask.taskId, highlightTask.snapshot.sessionId, {
+highlightDrain.acceptUpdate(stateUpdate("paused"), pageSnapshot(highlightTask.id, highlightTask.snapshot.sessionId, {
   lifecycle_state: "paused" }));
 assert.equal(highlightReview.message, "foreground-notice-sentinel", "lifecycle updates preserve the foreground notice");
 highlightReview.message = highlightDirection;
-highlightDrain.acceptUpdate(stateUpdate("running"), pageSnapshot(highlightTask.taskId, highlightTask.snapshot.sessionId, {
+highlightDrain.acceptUpdate(stateUpdate("running"), pageSnapshot(highlightTask.id, highlightTask.snapshot.sessionId, {
   lifecycle_state: "running", can_pause: true }));
 assert.equal(highlightReview.message, highlightDirection);
 await turns();
@@ -2999,10 +2999,10 @@ await until(() => planOpens.length === highlightReloadBase + 1);
 planOpens.at(-1).resolve(highlightReview.summary);
 await until(() => planWindows.length === highlightReloadWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(highlightReview.summary));
-await until(() => highlightTask.review !== highlightReview);
-assert.equal(highlightTask.review.recovery?.state === "fixed-unknown", false);
+await until(() => highlightTask.review.review !== highlightReview);
+assert.equal(highlightTask.review.review.recovery?.state === "fixed-unknown", false);
 
-const revealRecoveryReview = highlightTask.review;
+const revealRecoveryReview = highlightTask.review.review;
 const retainedRevealSummary = revealRecoveryReview.summary;
 const retainedRevealWindow = revealRecoveryReview.window;
 const retainedRevealScroll = revealRecoveryReview.moveScrollOffset;
@@ -3044,17 +3044,17 @@ await until(() => planOpens.length === revealRefreshOpenBase + 1);
 planOpens.at(-1).resolve(changedRevealSummary);
 await until(() => planWindows.length === revealRefreshWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(changedRevealSummary));
-await until(() => highlightTask.review !== revealRecoveryReview);
-assert.equal(highlightTask.review.summary, changedRevealSummary);
-assert.equal(Boolean(highlightTask.review.reload), false);
+await until(() => highlightTask.review.review !== revealRecoveryReview);
+assert.equal(highlightTask.review.review.summary, changedRevealSummary);
+assert.equal(Boolean(highlightTask.review.review.reload), false);
 assert.equal(calls.filter(([name]) => name === "reveal-move").length, revealCallsBeforeRefresh,
   "Refresh reads authoritative state without replaying reveal");
-const conflictRevealReview = highlightTask.review;
+const conflictRevealReview = highlightTask.review.review;
 globalThis.planReviewHarness.callbacks.onRevealMove(conflictRevealReview, `node-${"9".repeat(32)}`);
 const conflictRevealSummary = { ...changedRevealSummary, disposition: "conflict" };
 planViewUpdates.at(-1).resolve({ summary: conflictRevealSummary, node_id: null, index: null });
 await until(() => planWindows.length === revealRefreshWindowBase + 2);
-assert.deepEqual(calls.at(-1), ["plan-window", highlightTask.taskId, changedRevealSummary.view_revision, 0, 256]);
+assert.deepEqual(calls.at(-1), ["plan-window", highlightTask.id, changedRevealSummary.view_revision, 0, 256]);
 planWindows.at(-1).resolve(planWindow(conflictRevealSummary));
 await until(() => conflictRevealReview.pending === null);
 assert.equal(conflictRevealReview.moveScrollOffset, 0, "conflict viewport follows the loaded offset");
@@ -3062,7 +3062,7 @@ assert.equal(conflictRevealReview.window.offset, 0);
 assert.equal(conflictRevealReview.message, "View changed. Click the move destination again.");
 
 const unknownPauseTask = await openActiveUnknownOutcomeTask("1");
-const pauseReview = unknownPauseTask.review;
+const pauseReview = unknownPauseTask.review.review;
 const pauseBase = executionControls.length;
 globalThis.planReviewHarness.callbacks.onControl(pauseReview, "pause");
 await until(() => executionControls.length === pauseBase + 1);
@@ -3106,8 +3106,8 @@ await until(() => planOpens.length === cancelReloadBase + 1);
 planOpens.at(-1).resolve(pauseReview.summary);
 await until(() => planWindows.length === cancelReloadWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(pauseReview.summary));
-await until(() => unknownPauseTask.review !== pauseReview);
-const reloadedPauseReview = unknownPauseTask.review;
+await until(() => unknownPauseTask.review.review !== pauseReview);
+const reloadedPauseReview = unknownPauseTask.review.review;
 assert.equal(reloadedPauseReview.pending, "outcome");
 assertSameNode(reloadedPauseReview.recovery, pauseRecovery,
   "review replacement preserves the original Pause handle");
@@ -3130,7 +3130,7 @@ assert.equal(renderedView(unknownPauseTask).canCancelAfterFixedReviewOutcome, fa
 assert.equal(reloadedPauseReview.recovery.message, "execution-fixed-outcome-sentinel");
 
 const unknownCancelTask = await openActiveUnknownOutcomeTask("4");
-const cancelReview = unknownCancelTask.review;
+const cancelReview = unknownCancelTask.review.review;
 const originalCancelBase = executionControls.length;
 globalThis.planReviewHarness.callbacks.onControl(cancelReview, "cancel");
 await until(() => executionControls.length === originalCancelBase + 1);
@@ -3146,7 +3146,7 @@ assert.equal(executionControls.length, originalCancelBase + 1,
   "unknown original Cancel cannot be treated as an independent Cancel");
 
 const pendingViewTask = await openActiveUnknownOutcomeTask("6");
-const pendingViewReview = pendingViewTask.review;
+const pendingViewReview = pendingViewTask.review.review;
 const pendingViewBase = planViewUpdates.length;
 globalThis.planReviewHarness.callbacks.onViewChange(pendingViewReview, { sortColumn: "size" });
 await until(() => planViewUpdates.length === pendingViewBase + 1);
@@ -3164,14 +3164,14 @@ planViewUpdates.at(-1).resolve(planSummary({ ...pendingViewReview.summary,
 await turns();
 assert.equal(pendingViewTask.attempts.close.closePending, true, "late view result cannot clear Close ownership");
 assert.equal(pendingViewReview.pending, "close");
-closes.at(-1).resolve({ task_id: pendingViewTask.taskId,
+closes.at(-1).resolve({ task_id: pendingViewTask.id,
   session_id: pendingViewTask.snapshot.sessionId, disposition: "closed" });
 await until(() => taskButton(pendingViewTask.label) === undefined);
 
 const pendingReleaseTask = await openActiveUnknownOutcomeTask("5");
-const pendingReleaseDrain = drains.get(pendingReleaseTask.taskId);
+const pendingReleaseDrain = drains.get(pendingReleaseTask.id);
 let releaseChecks = 0;
-pendingReleaseDrain.acceptReleaseDelay(pendingReleaseTask.taskId,
+pendingReleaseDrain.acceptReleaseDelay(pendingReleaseTask.id,
   pendingReleaseTask.snapshot.sessionId, fakeRecoveryHandle({ canCheck: true,
     message: "release-check-sentinel", check: () => {
     releaseChecks += 1;
@@ -3179,7 +3179,7 @@ pendingReleaseDrain.acceptReleaseDelay(pendingReleaseTask.taskId,
   } }));
 assert.equal(pendingReleaseTask.attempts.drain.drainUnavailable, false,
   "healthy delayed release is not a drain refusal");
-pendingReleaseDrain.acceptRecovered(pendingReleaseTask.taskId, pendingReleaseTask.snapshot.sessionId);
+pendingReleaseDrain.acceptRecovered(pendingReleaseTask.id, pendingReleaseTask.snapshot.sessionId);
 assert.equal(pendingReleaseTask.attempts.drain.releaseRecovery.message, "release-check-sentinel",
   "unrelated recovery cannot clear pending release feedback");
 const releaseCheckButton = walk(app).find((element) =>
@@ -3189,22 +3189,22 @@ releaseCheckButton.click();
 await until(() => releaseChecks === 1);
 assert.equal(pendingReleaseTask.snapshot.sessionReleased, false,
   "observation alone does not claim a release receipt");
-pendingReleaseDrain.acceptRelease(pendingReleaseTask.taskId, pendingReleaseTask.snapshot.sessionId);
+pendingReleaseDrain.acceptRelease(pendingReleaseTask.id, pendingReleaseTask.snapshot.sessionId);
 assert.equal(pendingReleaseTask.attempts.drain.releaseRecovery, null);
 assert.equal(pendingReleaseTask.snapshot.sessionReleased, true);
 
 // A pending lost control reply keeps Resume refused, so the lifecycle copy
 // that replaces its messages names no Resume.
 const lostReplyTask = await openActiveUnknownOutcomeTask("6");
-const lostReplyReview = lostReplyTask.review;
+const lostReplyReview = lostReplyTask.review.review;
 const lostReplyBase = executionControls.length;
 globalThis.planReviewHarness.callbacks.onControl(lostReplyReview, "pause");
 await until(() => executionControls.length === lostReplyBase + 1);
 executionControls.at(-1).notify({ state: "unavailable", canCheck: true,
   message: "lost-reply-sentinel", check: () => Promise.resolve(null) });
 await until(() => lostReplyReview.recovery?.canCheck === true);
-drains.get(lostReplyTask.taskId).acceptUpdate(stateUpdate("paused"),
-  pageSnapshot(lostReplyTask.taskId, lostReplyTask.snapshot.sessionId, { lifecycle_state: "paused" }));
+drains.get(lostReplyTask.id).acceptUpdate(stateUpdate("paused"),
+  pageSnapshot(lostReplyTask.id, lostReplyTask.snapshot.sessionId, { lifecycle_state: "paused" }));
 assert.equal(lostReplyTask.snapshot.executionControlState, "paused");
 assert.equal(lostReplyReview.pending, "pause", "the pending reply keeps Resume refused");
 assert.equal(lostReplyTask.attempts.executionControlAttempt.recovery.message, "lost-reply-sentinel");
@@ -3215,7 +3215,7 @@ await until(() => lostReplyReview.pending === null);
 const lostReplyCloseBase = closes.length;
 walk(app).find((element) => element.ariaLabel === `Close ${lostReplyTask.label}`).click();
 await until(() => closes.length === lostReplyCloseBase + 1);
-closes.at(-1).resolve({ task_id: lostReplyTask.taskId,
+closes.at(-1).resolve({ task_id: lostReplyTask.id,
   session_id: lostReplyTask.snapshot.sessionId, disposition: "closed" });
 await until(() => taskButton(lostReplyTask.label) === undefined);
 
@@ -3224,17 +3224,17 @@ await until(() => taskButton(lostReplyTask.label) === undefined);
 const { controlNotice } = await import(realModules.url("review_status.js"));
 const acceptedControl = (task, before, after) => ({ code: "accepted", session_id: task.snapshot.sessionId,
   before, after, detail: "Control accepted.", accepted: true });
-const moveLifecycle = (task, state) => drains.get(task.taskId).acceptUpdate(stateUpdate(state),
-  pageSnapshot(task.taskId, task.snapshot.sessionId, { lifecycle_state: state }));
+const moveLifecycle = (task, state) => drains.get(task.id).acceptUpdate(stateUpdate(state),
+  pageSnapshot(task.id, task.snapshot.sessionId, { lifecycle_state: state }));
 async function closeControlOrderTask(task) {
   const closeBase = closes.length;
   walk(app).find((element) => element.ariaLabel === `Close ${task.label}`).click();
   await until(() => closes.length === closeBase + 1);
-  closes.at(-1).resolve({ task_id: task.taskId, session_id: task.snapshot.sessionId, disposition: "closed" });
+  closes.at(-1).resolve({ task_id: task.id, session_id: task.snapshot.sessionId, disposition: "closed" });
   await until(() => taskButton(task.label) === undefined);
 }
 const orderTask = await openActiveUnknownOutcomeTask("6");
-const orderReview = orderTask.review;
+const orderReview = orderTask.review.review;
 globalThis.planReviewHarness.callbacks.onControl(orderReview, "pause");
 moveLifecycle(orderTask, "pausing");
 assert.equal(controlNotice(orderTask.attempts.executionControlAttempt), "Pause requested…",
@@ -3254,7 +3254,7 @@ assert.equal(controlNotice(orderTask.attempts.executionControlAttempt), null,
 await closeControlOrderTask(orderTask);
 for (const order of ["reply-first", "lifecycle-first"]) {
   const task = await openActiveUnknownOutcomeTask("6");
-  const review = task.review;
+  const review = task.review.review;
   globalThis.planReviewHarness.callbacks.onControl(review, "pause");
   executionControls.at(-1).notify({ state: "fixed-unknown", canCheck: false, message: "order-fixed-sentinel" });
   executionControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
@@ -3314,7 +3314,7 @@ assert.equal(closes.length, closeRaceBase + 2,
 assert.equal(closeRaceTask.attempts.close.closePending, true,
   "continued pending Close remains visible for explicit resolution");
 assert.equal(closeRaceTask.attempts.close.closeManualReady, true);
-assert.match(closeRaceTask.closeMessage, /Select Retry close/);
+assert.match(closeRaceTask.causes.closeMessage, /Select Retry close/);
 void globalThis.taskHarness.closeRetainedTask(closeRaceTaskId);
 await until(() => closes.length === closeRaceBase + 3);
 closes[closeRaceBase + 2].resolve({
@@ -3347,9 +3347,9 @@ const uncertainSummary = planSummary({
 planOpens.at(-1).resolve(uncertainSummary);
 await until(() => planWindows.length === uncertainWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(uncertainSummary));
-await until(() => uncertainExecutionTask.review?.summary === uncertainSummary);
+await until(() => uncertainExecutionTask.review.review?.summary === uncertainSummary);
 taskButton(uncertainExecutionTask.label).click();
-const uncertainExecutionReview = uncertainExecutionTask.review;
+const uncertainExecutionReview = uncertainExecutionTask.review.review;
 const uncertainExecutionBase = planExecutions.length;
 globalThis.planReviewHarness.callbacks.onExecute(uncertainExecutionReview, executeInvoker);
 await until(() => planExecutions.length === uncertainExecutionBase + 1);
@@ -3387,10 +3387,10 @@ await until(() => planOpens.length === uncertainOpenBase + 2);
 planOpens.at(-1).resolve(uncertainSummary);
 await until(() => planWindows.length === uncertainWindowBase + 2);
 planWindows.at(-1).resolve(planWindow(uncertainSummary));
-await until(() => uncertainExecutionTask.review !== uncertainExecutionReview);
+await until(() => uncertainExecutionTask.review.review !== uncertainExecutionReview);
 assert.equal(uncertainExecutionTask.attempts.executionAttempt.recovery, originalRecovery);
 assert.equal(originalRecovery.message, "execution-admission-owner-sentinel");
-globalThis.planReviewHarness.callbacks.onExecute(uncertainExecutionTask.review, executeInvoker);
+globalThis.planReviewHarness.callbacks.onExecute(uncertainExecutionTask.review.review, executeInvoker);
 assert.equal(planExecutions.length, uncertainExecutionBase + 1);
 assert.equal(fencedClose.disabled, true);
 
@@ -3413,7 +3413,7 @@ const failedPlanSummary = planSummary({ task_id: failedTaskId,
 planOpens.at(-1).resolve(failedPlanSummary);
 await until(() => planWindows.length === failedWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(failedPlanSummary));
-await until(() => failedTask.review !== null);
+await until(() => failedTask.review.review !== null);
 taskButton(failedTask.label).click();
 const failedPlanDrain = drains.get(failedTaskId);
 failedPlanDrain.acceptUpdate({ update_type: "record", record: { state: "completed" } },
@@ -3423,15 +3423,15 @@ failedPlanDrain.acceptUpdate({ update_type: "record", record: { state: "complete
 // A database-maintenance refusal is definitive: its fixed guidance shows,
 // nothing stays pending, and Execute stays available (the next submit below).
 const refusedExecuteBase = planExecutions.length;
-globalThis.planReviewHarness.callbacks.onExecute(failedTask.review, executeInvoker);
+globalThis.planReviewHarness.callbacks.onExecute(failedTask.review.review, executeInvoker);
 await until(() => planExecutions.length === refusedExecuteBase + 1);
 planExecutions.at(-1).reject(Object.assign(new Error("database-maintenance-sentinel"),
   { code: "database_maintenance" }));
-await until(() => failedTask.review.message === "database-maintenance-sentinel");
+await until(() => failedTask.review.review.message === "database-maintenance-sentinel");
 assert.equal(failedTask.attempts.executionAttempt, null);
-assert.equal(failedTask.review.pending, null);
+assert.equal(failedTask.review.review.pending, null);
 const failedExecuteBase = planExecutions.length;
-globalThis.planReviewHarness.callbacks.onExecute(failedTask.review, executeInvoker);
+globalThis.planReviewHarness.callbacks.onExecute(failedTask.review.review, executeInvoker);
 await until(() => planExecutions.length === failedExecuteBase + 1);
 planExecutions.at(-1).resolve({ task_id: failedTaskId, session_id: failedExecutionSession });
 await until(() => failedTask.snapshot.sessionId === failedExecutionSession);
@@ -3472,18 +3472,18 @@ for (const [index, refusal, expected] of [
   planOpens.at(-1).resolve(summary);
   await until(() => planWindows.length === windowBase + 1);
   planWindows.at(-1).resolve(planWindow(summary));
-  await until(() => task.review !== null);
-  for (const message of expected) assert.ok(task.review.message.includes(message));
-  assert.ok(task.review.message.includes("Plan Again"));
-  assert.equal(task.review.summary.selection_state, "committed");
-  const retainedMessage = task.review.message;
+  await until(() => task.review.review !== null);
+  for (const message of expected) assert.ok(task.review.review.message.includes(message));
+  assert.ok(task.review.review.message.includes("Plan Again"));
+  assert.equal(task.review.review.summary.selection_state, "committed");
+  const retainedMessage = task.review.review.message;
   void globalThis.taskHarness.forceReview(task, true);
   await until(() => planOpens.length === openBase + 2);
   planOpens.at(-1).resolve(summary);
   await until(() => planWindows.length === windowBase + 2);
   planWindows.at(-1).resolve(planWindow(summary));
-  await until(() => !task.reviewLoading);
-  assert.equal(task.review.message, retainedMessage, "reload preserves refusal origin and guidance");
+  await until(() => !task.review.reviewLoading);
+  assert.equal(task.review.review.message, retainedMessage, "reload preserves refusal origin and guidance");
 }
 
 // Moving highlights retain leading coverage for browser focus reveal. Pointer
@@ -3504,9 +3504,9 @@ await until(() => planOpens.length === placementOpenBase + 1);
 planOpens.at(-1).resolve(placementSummary);
 await until(() => planWindows.length === placementWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(placementSummary));
-await until(() => placementTask.review !== null);
+await until(() => placementTask.review.review !== null);
 taskButton(placementTask.label).click();
-const placementReview = placementTask.review;
+const placementReview = placementTask.review.review;
 const placementNode = (index) => `node-${index.toString(16).padStart(32, "0")}`;
 function placementWindow(summary, offset) {
   const window = planWindow(summary, offset);
@@ -3867,30 +3867,30 @@ const auxiliaryPlan = planSummary({
 planOpens[auxiliaryOpenBase].resolve(auxiliaryPlan);
 await until(() => planWindows.length === auxiliaryWindowBase + 1);
 planWindows[auxiliaryWindowBase].resolve(planWindow(auxiliaryPlan));
-await until(() => auxiliaryTask.review !== null);
+await until(() => auxiliaryTask.review.review !== null);
 assert.equal(auxiliaryTask.snapshot.requestId, auxiliaryRequestId);
 assert.equal(auxiliaryTask.snapshot.planRequestId, auxiliaryPlanId);
 assert.equal(auxiliaryTask.snapshot.executionSessionId, originalExecutionId);
-assert.equal(auxiliaryTask.originalExecutionFact.planRequestId, auxiliaryPlanId,
+assert.equal(auxiliaryTask.review.originalExecutionFact.planRequestId, auxiliaryPlanId,
   "reconstruction observes original execution facts under the retained Plan identity");
-assert.equal(auxiliaryTask.originalExecutionFact.execution.session_id, originalExecutionId);
-assert.equal(auxiliaryTask.reviewSessionId, originalExecutionId);
-assert.equal(auxiliaryTask.review.summary.request_id, auxiliaryPlanId);
+assert.equal(auxiliaryTask.review.originalExecutionFact.execution.session_id, originalExecutionId);
+assert.equal(auxiliaryTask.review.reviewSessionId, originalExecutionId);
+assert.equal(auxiliaryTask.review.review.summary.request_id, auxiliaryPlanId);
 assert.equal(selectTaskExecution(auxiliaryTask).execution.session_id, originalExecutionId);
 assert.equal(taskStatusDigest(auxiliaryTask).title, "Verifying");
-auxiliaryTask.error = "Verification updates unavailable";
+auxiliaryTask.causes.error = "Verification updates unavailable";
 const auxiliaryReloadBase = planOpens.length;
 const auxiliaryReloadWindowBase = planWindows.length;
-const auxiliaryOriginalFact = auxiliaryTask.originalExecutionFact;
+const auxiliaryOriginalFact = auxiliaryTask.review.originalExecutionFact;
 void globalThis.taskHarness.forceReview(auxiliaryTask, true);
 await until(() => planOpens.length === auxiliaryReloadBase + 1);
 planOpens[auxiliaryReloadBase].resolve(auxiliaryPlan);
 await until(() => planWindows.length === auxiliaryReloadWindowBase + 1);
 planWindows[auxiliaryReloadWindowBase].resolve(planWindow(auxiliaryPlan));
-await until(() => !auxiliaryTask.reviewLoading);
-assert.equal(auxiliaryTask.error, "Verification updates unavailable",
+await until(() => !auxiliaryTask.review.reviewLoading);
+assert.equal(auxiliaryTask.causes.error, "Verification updates unavailable",
   "an original Plan reload cannot clear current auxiliary recovery feedback");
-assert.equal(auxiliaryTask.originalExecutionFact, auxiliaryOriginalFact,
+assert.equal(auxiliaryTask.review.originalExecutionFact, auxiliaryOriginalFact,
   "an equal-revision reload does not replace original execution facts with auxiliary activity");
 taskButton(auxiliaryTask.label).click();
 const planDisposeBase = globalThis.planReviewHarness.disposeCount;
@@ -3923,7 +3923,7 @@ globalThis.planReviewHarness.callbacks.onPaneChange(auxiliaryTask, "verify");
 assert.equal(document.activeElement, globalThis.inventoryReviewHarness.taskFunction.element,
   "a focused task function selector stays focused on the page it opens");
 document.activeElement = settings;
-assert.equal(auxiliaryTask.workPane, "verify");
+assert.equal(auxiliaryTask.review.workPane, "verify");
 assert.equal(globalThis.inventoryReviewHarness.reviewRenders.at(-1), auxiliaryTask);
 assert.equal(globalThis.planReviewHarness.element.parentNode, planParent,
   "Verify keeps the same-task Plan viewport mounted");
@@ -3932,7 +3932,7 @@ const inventoryParent = globalThis.inventoryReviewHarness.element.parentNode;
 globalThis.inventoryReviewHarness.callbacks.onPaneChange(auxiliaryTask, "plan");
 assert.equal(document.activeElement, settings, "a switch from elsewhere leaves focus alone");
 delete document.activeElement;
-assert.equal(auxiliaryTask.workPane, "plan");
+assert.equal(auxiliaryTask.review.workPane, "plan");
 assert.equal(globalThis.planReviewHarness.element.parentNode, planParent);
 assert.equal(globalThis.planReviewHarness.element.hidden, false);
 assert.equal(globalThis.inventoryReviewHarness.element.parentNode, inventoryParent,
@@ -3943,7 +3943,7 @@ assert.equal(globalThis.planReviewHarness.disposeCount, planDisposeBase,
 await turns();
 auxiliaryTask.snapshot.progressPresentation = { activeItem: { item_id: "f".repeat(32), item_type: "operation" } };
 const auxiliaryAnchorBase = planAnchors.length;
-globalThis.planReviewHarness.callbacks.onNavigateCurrent(auxiliaryTask.review, false);
+globalThis.planReviewHarness.callbacks.onNavigateCurrent(auxiliaryTask.review.review, false);
 await turns();
 assert.equal(planAnchors.length, auxiliaryAnchorBase,
   "current auxiliary operation cannot become an original Plan follow target");
@@ -3977,14 +3977,14 @@ await until(() => planOpens.length === noopOpenBase + 1);
 planOpens.at(-1).resolve(noopSummary);
 await until(() => planWindows.length === noopInitialWindowBase + 1);
 planWindows.at(-1).resolve(noopWindow(0));
-await until(() => noopTask.review !== null && !noopTask.reviewLoading);
+await until(() => noopTask.review.review !== null && !noopTask.review.reviewLoading);
 taskButton(noopTask.label).click();
 const noopDrain = drains.get(noopTaskId);
 noopDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(noopTaskId, noopSessionId, {phase: "execute"}));
 await until(() => planWindows.length === noopInitialWindowBase + 2);
 planWindows.at(-1).resolve(noopWindow(0));
-await until(() => !noopTask.executionWindowRefreshRunning);
-noopTask.review.follow.enabled = true;
+await until(() => !noopTask.review.executionWindowRefreshRunning);
+noopTask.review.review.follow.enabled = true;
 deferAnchor = true;
 const enabledBurstPaintBase = reviewRenders.length;
 const enabledBurstAnchorBase = planAnchors.length;
@@ -4005,23 +4005,23 @@ assert.equal(planWindows.length, enabledBurstWindowBase,
 planAnchors.at(-1).resolve({disposition: "current", index: 1023});
 await until(() => planWindows.length === enabledBurstWindowBase + 1);
 planWindows.at(-1).resolve(noopWindow(1019));
-await until(() => noopTask.review.followRead == null);
-if (noopTask.executionWindowRefreshRunning) {
+await until(() => noopTask.review.review.followRead == null);
+if (noopTask.review.executionWindowRefreshRunning) {
   await until(() => planWindows.length === enabledBurstWindowBase + 2);
   planWindows.at(-1).resolve(noopWindow(1019));
-  await until(() => !noopTask.executionWindowRefreshRunning);
+  await until(() => !noopTask.review.executionWindowRefreshRunning);
 }
-assert.equal(noopTask.review.follow.scrollOffset, 1019);
+assert.equal(noopTask.review.review.follow.scrollOffset, 1019);
 assert.equal(planAnchors.length, enabledBurstAnchorBase + 1, "the NOOP burst has one automatic anchor lookup");
 assert.equal(planWindows.length, enabledBurstWindowBase + 1,
   "Follow's authoritative window satisfies unchanged dirty demand without a duplicate refresh");
-assert.equal(noopTask.executionWindowDirty, false);
-assert.equal(noopTask.planReads.foregroundReaders, 0);
+assert.equal(noopTask.review.executionWindowDirty, false);
+assert.equal(noopTask.review.planReads.foregroundReaders, 0);
 assert.ok(reviewRenders.length <= enabledBurstPaintBase + 4, "the NOOP burst paints only bounded tick/read settlements");
 
 // A cached target does not take the read lane: its dirty overlay must still
 // refresh on this tick without a later event or a forced scroll.
-noopTask.review.follow.scrollOffset = null;
+noopTask.review.review.follow.scrollOffset = null;
 const cachedTickWindows = planWindows.length;
 const cachedTickAnchors = planAnchors.length;
 noopDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(noopTaskId, noopSessionId,
@@ -4030,13 +4030,13 @@ flushExecutionPaint();
 await until(() => planWindows.length === cachedTickWindows + 1);
 assert.equal(planAnchors.length, cachedTickAnchors);
 planWindows.at(-1).resolve(noopWindow(1019));
-await until(() => !noopTask.executionWindowRefreshRunning);
-assert.equal(noopTask.executionWindowDirty, false, "cached Follow cannot strand dirty demand");
-assert.equal(noopTask.review.follow.scrollOffset, null, "cached automatic Follow preserves within-window scroll");
+await until(() => !noopTask.review.executionWindowRefreshRunning);
+assert.equal(noopTask.review.executionWindowDirty, false, "cached Follow cannot strand dirty demand");
+assert.equal(noopTask.review.review.follow.scrollOffset, null, "cached automatic Follow preserves within-window scroll");
 
 {
-  noopTask.automaticReviewAt = clock;
-  noopTask.automaticReadAt = clock;
+  noopTask.review.cadence.automaticReviewAt = clock;
+  noopTask.review.cadence.automaticReadAt = clock;
   const anchors = planAnchors.length;
   const paints = reviewRenders.length;
   noopDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(noopTaskId, noopSessionId,
@@ -4065,7 +4065,7 @@ assert.equal(noopTask.review.follow.scrollOffset, null, "cached automatic Follow
   assert.equal(planWindows.length, windows, "Plan loaded refresh waits through 249ms");
   await advanceClock(1);
   assert.equal(planWindows.length, windows, "loaded Plan paints at 250ms without a full read");
-  assert.equal(noopTask.review.follow.anchorIndex, 1500, "exact loaded Plan cursor lands locally at 250ms");
+  assert.equal(noopTask.review.review.follow.anchorIndex, 1500, "exact loaded Plan cursor lands locally at 250ms");
   noopDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(noopTaskId, noopSessionId,
     {phase:"execute", last_settled_operation_id:noopOperation(1500)}));
   await advanceClock(249);
@@ -4089,13 +4089,13 @@ assert.equal(noopTask.review.follow.scrollOffset, null, "cached automatic Follow
   await turns();
   assert.equal(reviewRenders.length, paintedLocal + 1, "read receipt paints its new rows once");
 
-  const heldReaderRelease = noopTask.planReads.beginForeground();
+  const heldReaderRelease = noopTask.review.planReads.beginForeground();
   const heldWindows = planWindows.length;
   noopDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(noopTaskId, noopSessionId,
     {phase:"execute", last_settled_operation_id:noopOperation(1500)}));
   await advanceClock(500);
   assert.equal(planWindows.length, heldWindows, "foreground custody blocks the automatic full read");
-  assert.equal(noopTask.executionWindowDirty, true, "blocked read retains latest demand");
+  assert.equal(noopTask.review.executionWindowDirty, true, "blocked read retains latest demand");
   heldReaderRelease();
   await advanceClock(499);
   assert.equal(planWindows.length, heldWindows, "foreground release preserves the bounded opportunity clock");
@@ -4144,7 +4144,7 @@ assert.equal(noopTask.review.follow.scrollOffset, null, "cached automatic Follow
   await turns();
   await advanceClock(2000);
   assert.equal(planAnchors.length, failuresBefore + 1, "Plan background replay does not manufacture Follow retries");
-  assert.equal(noopTask.executionWindowDirty, false);
+  assert.equal(noopTask.review.executionWindowDirty, false);
 }
 
 const terminalNoopResult = executionResult({headline: "all-noop"});
@@ -4164,15 +4164,15 @@ assert.deepEqual(calls.at(-1), ["plan-operation-anchor", noopTaskId, noopSession
 planAnchors.at(-1).resolve({disposition: "current", index: 2047});
 await until(() => planWindows.length === terminalNoopWindowBase + 1);
 planWindows.at(-1).resolve(noopWindow(2043, terminalNoopResult));
-await until(() => noopTask.review.followRead == null);
-if (noopTask.executionWindowRefreshRunning) {
+await until(() => noopTask.review.review.followRead == null);
+if (noopTask.review.executionWindowRefreshRunning) {
   await until(() => planWindows.length === terminalNoopWindowBase + 2);
   planWindows.at(-1).resolve(noopWindow(2043, terminalNoopResult));
-  await until(() => !noopTask.executionWindowRefreshRunning);
+  await until(() => !noopTask.review.executionWindowRefreshRunning);
 }
-assert.equal(noopTask.review.follow.scrollOffset, 2043, "terminal all-NOOP execution lands on its last row");
-assert.equal(noopTask.review.window.offset, 2043);
-assert.equal(noopTask.review.window.rows.at(-1).operation_id, noopOperation(2047),
+assert.equal(noopTask.review.review.follow.scrollOffset, 2043, "terminal all-NOOP execution lands on its last row");
+assert.equal(noopTask.review.review.window.offset, 2043);
+assert.equal(noopTask.review.review.window.rows.at(-1).operation_id, noopOperation(2047),
   "the final adopted window contains the last processed row");
 assert.equal(noopTask.snapshot.executionPresentation.activeItem, null);
 
@@ -4182,22 +4182,22 @@ const noopReleaseWindowBase = planWindows.length;
 const noopReleaseAnchorBase = planAnchors.length;
 noopDrain.acceptRelease(noopTaskId, noopSessionId);
 await until(() => planOpens.length === noopReleaseOpenBase + 1);
-globalThis.planReviewHarness.callbacks.onFollowOverride(noopTask.review);
-globalThis.planReviewHarness.callbacks.onWindow(noopTask.review, 256, () => true);
+globalThis.planReviewHarness.callbacks.onFollowOverride(noopTask.review.review);
+globalThis.planReviewHarness.callbacks.onWindow(noopTask.review.review, 256, () => true);
 await until(() => planWindows.length === noopReleaseWindowBase + 1);
 planWindows.at(-1).resolve(noopWindow(256, terminalNoopResult));
-await until(() => noopTask.review.window.offset === 256);
+await until(() => noopTask.review.review.window.offset === 256);
 planOpens.at(-1).resolve({...noopSummary, execution: {...noopSummary.execution, result: terminalNoopResult}});
 await until(() => planWindows.length === noopReleaseWindowBase + 2);
 planWindows.at(-1).resolve(noopWindow(0, terminalNoopResult));
-await until(() => !noopTask.reviewLoading);
-if (noopTask.executionWindowRefreshRunning) {
+await until(() => !noopTask.review.reviewLoading);
+if (noopTask.review.executionWindowRefreshRunning) {
   await until(() => planWindows.length === noopReleaseWindowBase + 3);
   planWindows.at(-1).resolve(noopWindow(256, terminalNoopResult));
-  await until(() => !noopTask.executionWindowRefreshRunning);
+  await until(() => !noopTask.review.executionWindowRefreshRunning);
 }
-assert.equal(noopTask.review.window.offset, 256, "release reload preserves newer user viewport navigation");
-assert.equal(noopTask.review.follow.enabled, false);
+assert.equal(noopTask.review.review.window.offset, 256, "release reload preserves newer user viewport navigation");
+assert.equal(noopTask.review.review.follow.enabled, false);
 assert.equal(planAnchors.length, noopReleaseAnchorBase, "release reload does not re-enable automatic landing");
 deferAnchor = false;
 
@@ -4207,23 +4207,23 @@ const limitTask = globalThis.taskHarness.adoptTask({
   session_released: false, task_kind: "sync-plan", request_id: limitSession,
   plan_request_id: limitSession, session_kind: "sync-plan",
 });
-globalThis.taskHarness.selectTask(limitTask.taskId);
+globalThis.taskHarness.selectTask(limitTask.id);
 const previousOpen = planOpens.at(-1);
 const limitOpenCount = planOpens.length;
-const limitDrain = drains.get(limitTask.taskId);
+const limitDrain = drains.get(limitTask.id);
 const limitResult = executionResult({headline: "refused", disposition: "unrun", filesystem: "refused",
   review_refusal: {reason: "review_fact_limit_exceeded", tree_kind: "plan", population: "domain",
     axis: "rows", row_limit: 120000, byte_limit: null}});
 limitDrain.acceptUpdate({update_type: "record", record: {kind: "sync-plan", state: "refused", result: limitResult}},
-  pageSnapshot(limitTask.taskId, limitSession, {session_state: "refused", terminal_result: limitResult}));
+  pageSnapshot(limitTask.id, limitSession, {session_state: "refused", terminal_result: limitResult}));
 previousOpen.reject(new Error("late response to an active planning read"));
 await turns();
-limitDrain.acceptRelease(limitTask.taskId, limitSession);
+limitDrain.acceptRelease(limitTask.id, limitSession);
 taskButton(limitTask.label).click();
 void globalThis.taskHarness.forceReview(limitTask, true);
 await turns();
 assert.equal(planOpens.length, limitOpenCount, "a typed refusal has no Plan to reload or retry");
-assert.equal(limitTask.error, null, "the obsolete open failure cannot replace the typed refusal");
+assert.equal(limitTask.causes.error, null, "the obsolete open failure cannot replace the typed refusal");
 assert.equal(taskStatusDigest(limitTask).title, "Plan limit exceeded");
 assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
 
@@ -4251,7 +4251,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planOpens.at(-1).resolve(selectedSummary);
   await until(() => planWindows.length === windowBase + 1);
   planWindows.at(-1).resolve(planWindow(selectedSummary));
-  await until(() => reviewRenders.at(-1)?.review?.summary === selectedSummary);
+  await until(() => reviewRenders.at(-1)?.review.review?.summary === selectedSummary);
   assert.equal(reviewReads().length, readBase + 2, "N adopted tasks cost one open and one window read");
   const unread = taskButtons().filter((card) => card.ariaCurrent !== "page");
   assert.equal(unread.length, planned.length - 1);
@@ -4280,7 +4280,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planOpens.at(-1).resolve(secondSummary);
   await until(() => planWindows.length === windowBase + 2);
   planWindows.at(-1).resolve(planWindow(secondSummary));
-  await until(() => reviewRenders.at(-1)?.review?.summary === secondSummary);
+  await until(() => reviewRenders.at(-1)?.review.review?.summary === secondSummary);
   globalThis.taskHarness.selectTask(selected);
   await turns();
   assert.equal(reviewReads().length, readBase + 4, "returning to a read review uses its cache");
@@ -4297,7 +4297,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planOpens.at(-1).reject(new Error("simulated plan open failure after Close"));
   await until(() => byText("Plan unavailable. Select Reload view to retry.") !== undefined);
   const failedTask = reviewRenders.at(-1);
-  assert.equal(failedTask.taskId, planned.at(-2).task_id);
+  assert.equal(failedTask.id, planned.at(-2).task_id);
 
   // A read review whose reload fails stays shown and offers its own Reload view.
   globalThis.taskHarness.selectTask(second);
@@ -4305,15 +4305,15 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   assert.equal(taskButton(failedTask.label).children[1].textContent, "Plan unavailable. Select the task to retry.",
     "an unselected card never directs to the page's Reload view");
   const secondTask = reviewRenders.at(-1);
-  const secondReview = secondTask.review;
+  const secondReview = secondTask.review.review;
   assert.equal(secondReview.summary, secondSummary);
   assert.equal(planOpens.length, openBase + 3, "selecting a read review reads nothing");
   void globalThis.taskHarness.forceReview(secondTask, true);
   await until(() => planOpens.length === openBase + 4);
   planOpens.at(-1).reject(new Error("simulated read-review reload failure"));
-  await until(() => secondTask.reviewLoading === false);
-  assert.equal(secondTask.review, secondReview);
-  assert.equal(secondTask.error, "Plan unavailable. Select Reload view to retry.");
+  await until(() => secondTask.review.reviewLoading === false);
+  assert.equal(secondTask.review.review, secondReview);
+  assert.equal(secondTask.causes.error, "Plan unavailable. Select Reload view to retry.");
   assert.match(secondReview.reload?.message, /Select Reload view/, "the read review's page offers the named control");
   settingsButton().click();
   await turns();
@@ -4327,19 +4327,19 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   assert.equal(taskButton(secondTask.label).children[1].textContent, PLAN_UNAVAILABLE);
   globalThis.planReviewHarness.callbacks.onRetryOutcome(secondReview);
   await until(() => planOpens.length === openBase + 5);
-  assert.equal(secondTask.error, null);
+  assert.equal(secondTask.causes.error, null);
   planOpens.at(-1).resolve(secondSummary);
   await until(() => planWindows.length === windowBase + 3);
   planWindows.at(-1).resolve(planWindow(secondSummary));
-  await until(() => secondTask.review !== secondReview && secondTask.reviewLoading === false);
-  assert.equal(secondTask.review.reload, null);
-  assert.equal(secondTask.error, null);
+  await until(() => secondTask.review.review !== secondReview && secondTask.review.reviewLoading === false);
+  assert.equal(secondTask.review.review.reload, null);
+  assert.equal(secondTask.causes.error, null);
 
   // Selecting a task whose first read failed reads it again.
-  globalThis.taskHarness.selectTask(failedTask.taskId);
+  globalThis.taskHarness.selectTask(failedTask.id);
   await until(() => planOpens.length === openBase + 6);
-  assert.deepEqual(calls.filter(([name]) => name === "open-plan").at(-1), ["open-plan", failedTask.taskId]);
-  assert.equal(failedTask.error, null, "the retry replaces the stale failure while it reads");
+  assert.deepEqual(calls.filter(([name]) => name === "open-plan").at(-1), ["open-plan", failedTask.id]);
+  assert.equal(failedTask.causes.error, null, "the retry replaces the stale failure while it reads");
   planOpens.at(-1).reject(new Error("settle the reread before the next scenario"));
   await turns();
 }
@@ -4363,9 +4363,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planOpens.at(-1).resolve(ready);
   await until(() => planWindows.length === readyWindowBase + 1);
   planWindows.at(-1).resolve(planWindow(ready));
-  await until(() => reviewRenders.at(-1)?.review?.summary === ready && !reviewRenders.at(-1).reviewLoading);
+  await until(() => reviewRenders.at(-1)?.review.review?.summary === ready && !reviewRenders.at(-1).review.reviewLoading);
   const staleTask = reviewRenders.at(-1);
-  const staleReview = staleTask.review;
+  const staleReview = staleTask.review.review;
   const card = () => taskButton(staleTask.label).children.slice(0, 2).map((element) => element.textContent);
   const executeBase = calls.filter(([name]) => name === "execute-plan").length;
   const executeCalls = () => calls.filter(([name]) => name === "execute-plan").length - executeBase;
@@ -4376,8 +4376,8 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planExecutions.at(-1).resolve({ task_id: staleId, session_id: executionId });
   await until(() => planOpens.length === openBase + 1);
   planOpens.at(-1).reject(new Error("post-execution refresh failed"));
-  await until(() => !staleTask.reviewLoading);
-  assert.equal(staleTask.review, staleReview);
+  await until(() => !staleTask.review.reviewLoading);
+  assert.equal(staleTask.review.review, staleReview);
   assert.equal(staleReview.summary.execution.session_id, null, "the failed refresh leaves the pre-execution summary");
   assert.equal(staleTask.snapshot.executionStarted, true);
   const selectionBase = planSelections.length;
@@ -4408,8 +4408,8 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   drain.acceptRelease(staleId, executionId);
   await until(() => planOpens.length === releaseOpenBase + 1);
   planOpens.at(-1).reject(new Error("release refresh failed"));
-  await until(() => !staleTask.reviewLoading);
-  assert.equal(staleTask.error, PLAN_UNAVAILABLE);
+  await until(() => !staleTask.review.reviewLoading);
+  assert.equal(staleTask.causes.error, PLAN_UNAVAILABLE);
   assert.deepEqual(card(), ["Execution completed", PLAN_UNAVAILABLE],
     "the card keeps the execution's outcome and directs to the page's Reload view");
   settingsButton().click();
@@ -4431,10 +4431,10 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planOpens.at(-1).resolve(committed);
   await until(() => planWindows.length === reloadWindowBase + 1);
   planWindows.at(-1).resolve(planWindow(committed));
-  await until(() => staleTask.review !== staleReview && !staleTask.reviewLoading);
-  assert.equal(staleTask.review.summary.selection_state, "committed");
-  assert.equal(staleTask.review.reload, null);
-  assert.equal(staleTask.error, null);
+  await until(() => staleTask.review.review !== staleReview && !staleTask.review.reviewLoading);
+  assert.equal(staleTask.review.review.summary.selection_state, "committed");
+  assert.equal(staleTask.review.review.reload, null);
+  assert.equal(staleTask.causes.error, null);
   assert.deepEqual(card(), ["Execution completed", "Execution completed."]);
 }
 
@@ -4455,16 +4455,16 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planOpens.at(-1).resolve(ready);
   await until(() => planWindows.length === windowBase + 1);
   planWindows.at(-1).resolve(planWindow(ready));
-  await until(() => railTask.review?.summary === ready && !railTask.reviewLoading);
-  const railReview = railTask.review;
+  await until(() => railTask.review.review?.summary === ready && !railTask.review.reviewLoading);
+  const railReview = railTask.review.review;
   globalThis.taskHarness.adoptTask({ task_id: railId, session_id: executionId, session_state: "active",
     session_released: false, task_kind: "sync-plan", request_id: "2c".repeat(16), plan_request_id: id,
     session_kind: "sync-execution" });
   await until(() => planOpens.length === openBase + 2);
   planOpens.at(-1).reject(new Error("rail refresh read failed"));
-  await until(() => !railTask.reviewLoading);
+  await until(() => !railTask.review.reviewLoading);
   assert.equal(railTask.snapshot.executionStarted, true);
-  assert.equal(railTask.review, railReview);
+  assert.equal(railTask.review.review, railReview);
   assert.equal(railReview.reload?.message, "View response unavailable. Select Reload view to retry.",
     "the running execution's pre-execution review offers Reload view");
   const selectionBase = planSelections.length;
@@ -4495,9 +4495,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     planOpens.at(-1).resolve(ready);
     await until(() => planWindows.length === windowBase + 1);
     planWindows.at(-1).resolve(planWindow(ready));
-    await until(() => task.review?.summary === ready && !task.reviewLoading);
+    await until(() => task.review.review?.summary === ready && !task.review.reviewLoading);
     const executeBase = planExecutions.length;
-    globalThis.planReviewHarness.callbacks.onExecute(task.review, executeInvoker);
+    globalThis.planReviewHarness.callbacks.onExecute(task.review.review, executeInvoker);
     await until(() => planExecutions.length === executeBase + 1);
     planExecutions.at(-1).resolve(response);
     await until(() => task.attempts.executionAttempt === null);
@@ -4506,18 +4506,18 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
       planOpens.at(-1).resolve(ready);
       await until(() => planWindows.length === windowBase + 2);
       planWindows.at(-1).resolve(planWindow(ready));
-      await until(() => !task.reviewLoading);
+      await until(() => !task.review.reviewLoading);
     }
     assert.equal(task.snapshot.executionStarted, false, `${name}: no execution was accepted`);
-    assert.equal(task.review.summary.selection_state, "reviewing", `${name}: the selection is not committed`);
+    assert.equal(task.review.review.summary.selection_state, "reviewing", `${name}: the selection is not committed`);
     const selectionBase = planSelections.length;
-    globalThis.planReviewHarness.callbacks.onSelect(task.review, task.review.window.rows[0], false);
+    globalThis.planReviewHarness.callbacks.onSelect(task.review.review, task.review.review.window.rows[0], false);
     await until(() => planSelections.length === selectionBase + 1);
     planSelections.at(-1).resolve({ ...ready, disposition: "applied", selection_revision: 1 });
     await until(() => planWindows.length === windowBase + (name === "conflict" ? 3 : 2));
     planWindows.at(-1).resolve(planWindow(ready));
-    await until(() => task.review.pending === null);
-    assert.equal(task.review.summary.selection_revision, 1, `${name}: the selection stays editable`);
+    await until(() => task.review.review.pending === null);
+    assert.equal(task.review.review.summary.selection_revision, 1, `${name}: the selection stays editable`);
   }
 }
 

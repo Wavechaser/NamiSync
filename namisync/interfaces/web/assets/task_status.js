@@ -126,12 +126,12 @@ export function taskRecoveryActions(task) {
   const message = record.closePending(task)
     ? checkClose ? record.closeRecovery(task).checking ? "Checking Close outcome…" : "Use Close to check outcome."
       : record.closeManualReady(task) ? "Use Retry close to check cleanup."
-        : record.closeRecovery(task)?.message ?? task.closeMessage
+        : record.closeRecovery(task)?.message ?? record.closeMessage(task)
           ?? (record.sessionId(task) === null ? "Closing…" : "Canceling and closing…")
     : closeUnavailable ? record.closeRecovery(task).message
     : record.releaseRecovery(task)?.message ? checkRelease
       ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Use Check outcome." : record.releaseRecovery(task).message
-    : record.closeFailed(task) && task.error ? task.error
+    : record.closeFailed(task) && record.error(task) ? record.error(task)
     : record.drainUnavailable(task) ? retryDisabled ? "Retrying task updates…"
       : retryVisible ? "Task updates stopped. Select Retry updates on this task." : "Task updates stopped."
     : null;
@@ -231,9 +231,8 @@ function terminalDigest(result, fallbackState, capacityOnly) {
 }
 
 export function planReviewRefusal(task) {
-  const fact = record.snapshot(task)?.terminal_result?.review_refusal;
-  return record.sessionKind(task) === "sync-plan" && record.snapshot(task)?.session_id === record.sessionId(task)
-    && fact?.tree_kind === "plan" ? fact : null;
+  const fact = record.currentSnapshot(task)?.terminal_result?.review_refusal;
+  return record.sessionKind(task) === "sync-plan" && fact?.tree_kind === "plan" ? fact : null;
 }
 
 function planLimitDetail(fact) {
@@ -302,7 +301,7 @@ export const PLAN_UNAVAILABLE = "Plan unavailable. Select Reload view to retry."
 // A task error as the rail words it: Reload view is on the page. Selecting a
 // task whose first Plan read failed reads it again; a read review stays shown.
 export function taskErrorText(task, unselected = false) {
-  if (!unselected || task?.error !== PLAN_UNAVAILABLE) return task?.error ?? null;
+  if (!unselected || record.error(task) !== PLAN_UNAVAILABLE) return record.error(task) ?? null;
   return record.planReview(task) == null ? "Plan unavailable. Select the task to retry."
     : "Plan view unavailable. Select the task, then Reload view.";
 }
@@ -323,7 +322,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   const execution = currentExecution ? selectTaskExecution(task).execution : EMPTY_EXECUTION;
   const attempt = ["sync-plan", "inventory"].includes(form?.attempt?.kind) ? form.attempt : null;
   const checkingFolders = attempt?.running === true && !attempt.dispatched;
-  const scanning = !TERMINAL_STATES.has(executionState) && task?.inventoryError == null && (record.sessionKind(task) === "inventory"
+  const scanning = !TERMINAL_STATES.has(executionState) && record.inventoryError(task) == null && (record.sessionKind(task) === "inventory"
       || (record.taskKind(task) === "inventory" && record.sessionKind(task) == null) || attempt?.kind === "inventory")
     && (executionState === "active"
       || (attempt?.running === true && attempt.dispatched));
@@ -332,7 +331,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   // being admitted, while a new plan view is loading, or while an active task
   // has not produced a plan yet. Once a plan is available, an existing active
   // session is a ready-to-review plan rather than an indeterminate operation.
-  const planning = !TERMINAL_STATES.has(executionState) && task?.error == null && record.taskKind(task) !== "inventory" && !record.executionStarted(task) && (
+  const planning = !TERMINAL_STATES.has(executionState) && record.error(task) == null && record.taskKind(task) !== "inventory" && !record.executionStarted(task) && (
     record.reviewLoading(task) === true
     || (summary === null && executionState === "active")
     || (["sync-plan", "plan-again"].includes(form?.attempt?.kind)
@@ -344,10 +343,10 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     && record.sessionKind(task) === "sync-plan" && executionState === "completed";
   const control = taskControls(task);
   // Pause all holds a waiting session before it starts; it is paused, not running.
-  const held = control.state === "held" && task?.error == null && record.releaseRecovery(task)?.message == null;
+  const held = control.state === "held" && record.error(task) == null && record.releaseRecovery(task)?.message == null;
   // Admitted but not yet started: queued behind other work.
   const waiting = control.state === "pending" && executionState === "active"
-    && task?.error == null && record.releaseRecovery(task)?.message == null;
+    && record.error(task) == null && record.releaseRecovery(task)?.message == null;
   const progress = snapshot !== null ? {
     value: snapshot.presentation.value,
     determinate: snapshot.presentation.determinate,
@@ -360,7 +359,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   } : held || waiting ? { value: 0, determinate: false, indeterminate: false, phase: null }
     : checkingFolders || scanning || planning
     ? { value: 0, determinate: false, indeterminate: true, phase: "plan" }
-    : (summary !== null || task?.error != null) && !record.executionStarted(task)
+    : (summary !== null || record.error(task) != null) && !record.executionStarted(task)
       ? { value: 0, determinate: false, indeterminate: false, phase: null }
       : { value: 0, determinate: false, indeterminate: executionState === "active", phase: null };
   if (record.drainUnavailable(task) || finalizing || held || waiting || control.state === "paused") progress.indeterminate = false;
@@ -381,11 +380,11 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   const releaseMessage = record.releaseRecovery(task)?.message ?? null;
   // A failed reload of an accepted execution's read review loses a view, not the
   // execution: the card keeps the execution's status, and its detail directs to Reload view.
-  const executionViewUnavailable = task?.error === PLAN_UNAVAILABLE && record.executionStarted(task) === true
+  const executionViewUnavailable = record.error(task) === PLAN_UNAVAILABLE && record.executionStarted(task) === true
     && record.planReview(task) != null;
   let title = "New task";
   let state = "new";
-  if (releaseMessage !== null || (task?.error !== null && task?.error !== undefined && !executionViewUnavailable)) {
+  if (releaseMessage !== null || (record.error(task) !== null && record.error(task) !== undefined && !executionViewUnavailable)) {
     [title, state] = ["Error", "error"];
   }
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];
@@ -421,7 +420,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   }
   let detail;
   if (releaseMessage !== null) detail = releaseMessage;
-  else if (typeof task?.error === "string") detail = taskErrorText(task, unselected);
+  else if (typeof record.error(task) === "string") detail = taskErrorText(task, unselected);
   else if (refusal !== null) detail = planLimitDetail(refusal);
   else if (attempt?.recovery?.message) detail = attempt.recovery.message;
   else if (checkingFolders) detail = "Checking the selected folders before starting.";

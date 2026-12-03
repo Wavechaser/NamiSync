@@ -923,26 +923,26 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       const control = taskControls(task);
       // An active session (planning, or execution before its review loads) is
       // worded by its own kind; this render offers no page controls.
-      const lifecycle = task.error == null && !refused && !recovery?.message && record.sessionState(task) === "active";
+      const lifecycle = record.error(task) == null && !refused && !recovery?.message && record.sessionState(task) === "active";
       // A failed first read offers Reload view; its direction prints only while Reload is usable.
-      const reloadPlan = task.error === PLAN_UNAVAILABLE;
+      const reloadPlan = record.error(task) === PLAN_UNAVAILABLE;
       const reloadUsable = reloadPlan && record.reviewLoading(task) !== true && record.closePending(task) !== true;
       reviewStatus.render({
         owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), controls: false, control,
         check: recovery?.canCheck === true
           ? { disabled: recovery.checking === true || record.form(task)?.attempt?.running !== true } : null,
         reload: reloadPlan ? { disabled: !reloadUsable } : null,
-        title: record.drainUnavailable(task) ? digest.title : task.error ? "Plan unavailable" : digest.title,
+        title: record.drainUnavailable(task) ? digest.title : record.error(task) ? "Plan unavailable" : digest.title,
         facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
-          : task.error ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
+          : record.error(task) ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
         status: record.drainUnavailable(task) ? digest.detail : recoveryNotice(recovery, recovery?.canCheck === true && !recovery.checking && record.form(task)?.attempt?.running === true) ?? (reloadPlan
           ? reloadUsable ? PLAN_UNAVAILABLE : "Plan view unavailable."
-          : task.error ? "Check the task settings and try again."
+          : record.error(task) ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
             : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", { bulkResume: view?.bulkResumeAvailable === true })
               : "Wait for the plan before reviewing changes."),
-        tone: record.drainUnavailable(task) ? digest.state : task.error ? "attention" : digest.state,
-        progress: { value: digest.progress.value, indeterminate: !task.error && digest.progress.indeterminate },
+        tone: record.drainUnavailable(task) ? digest.state : record.error(task) ? "attention" : digest.state,
+        progress: { value: digest.progress.value, indeterminate: !record.error(task) && digest.progress.indeterminate },
       });
       body.replaceChildren();
       scopeCheckbox.disabled = true;

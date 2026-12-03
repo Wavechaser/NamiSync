@@ -217,13 +217,13 @@ assert.doesNotMatch(statusSummary.textContent, /visible rows/);
 assert.doesNotMatch(statusLine.textContent, /Current scan:|completed/);
 assert.equal(progressTrack.hidden, false, "terminal track remains visible without inventing a percentage");
 assert.equal(progressTrack.classList.contains("nami-progress--indeterminate"), false);
-task.inventoryLoading = true;
+task.review.inventoryLoading = true;
 pane.render(task);
 assert.equal(find((value) => value.classList.contains("nami-plan-review__status")), statusLine);
 assert.match(statusLine.textContent, /Loading inventory view…/);
 assert.equal(progressTrack.classList.contains("nami-progress--indeterminate"), false,
   "reading a retained view does not animate completed task work");
-task.inventoryLoading = false;
+task.review.inventoryLoading = false;
 task.snapshot.sessionState = "active";
 pane.render(task);
 assert.equal(progressTrack.classList.contains("nami-progress--indeterminate"), true,
@@ -618,7 +618,7 @@ for (const [state, change, searchRefused, filtersRefused] of [
   ["loading", { inventoryLoading: true }, true, true],
 ]) {
   task.attempts.inventoryAction = change.inventoryAction ?? null;
-  task.inventoryLoading = change.inventoryLoading === true;
+  task.review.inventoryLoading = change.inventoryLoading === true;
   review.pending = change.pending ?? null;
   pane.render(task);
   for (const name of ["inventory-search", "inventory-search-submit", "inventory-search-clear"]) {
@@ -626,7 +626,7 @@ for (const [state, change, searchRefused, filtersRefused] of [
   }
   assert.equal(filterTrigger.ariaDisabled, String(filtersRefused), `${state} filters`);
 }
-task.inventoryLoading = false;
+task.review.inventoryLoading = false;
 review.pending = null;
 task.attempts.inventoryAction = { pending: true };
 pane.render(task);
@@ -647,10 +647,10 @@ pane.render(task);
   fire(fromTimer);
   review.pending = "view"; pane.render(task);
   assert.equal(search.value, "reloaded", "a view read keeps typed text");
-  review.pending = null; review.queuedSearchQuery = null; task.inventoryLoading = true; pane.render(task);
+  review.pending = null; review.queuedSearchQuery = null; task.review.inventoryLoading = true; pane.render(task);
   assert.equal(search.value, "reloaded", "a reload that cancels the view read keeps typed text");
   const fresh = { ...review, summary: { ...review.summary }, pending: null, queuedSearchQuery: null };
-  task.inventoryReview = fresh; task.inventoryLoading = false;
+  task.review.inventoryReview = fresh; task.review.inventoryLoading = false;
   fromTimer = timerId;
   pane.render(task);
   assert.equal(search.value, "reloaded", "the replacing review keeps typed text");
@@ -660,7 +660,7 @@ pane.render(task);
     "typed text is resent once to the replacing review");
   fresh.summary = { ...review.summary, search_query: "reloaded" };
   pane.render(task);
-  task.inventoryReview = review;
+  task.review.inventoryReview = review;
   pane.render(task);
   assert.equal(search.value, review.summary.search_query);
 }
@@ -672,14 +672,14 @@ pane.render(task);
   search.value = "queued by app"; search.dispatch("input");
   for (const [id, timer] of [...timers]) if (id > fromTimer) { timers.delete(id); timer.callback(); }
   const fresh = {...review, queuedSearchQuery:"queued by app"};
-  task.inventoryReview = fresh;
+  task.review.inventoryReview = fresh;
   const replacementTimer = timerId;
   pane.render(task);
   for (const [id, timer] of [...timers]) if (id > replacementTimer) { timers.delete(id); timer.callback(); }
   assert.equal(viewChanges.length, before + 1, "an app-owned queue is not resubmitted by the toolbar");
   fresh.queuedSearchQuery = null; fresh.pending = "view"; pane.render(task);
   fresh.pending = null; fresh.summary = {...review.summary, search_query:"queued by app"}; pane.render(task);
-  task.inventoryReview = review; pane.render(task);
+  task.review.inventoryReview = review; pane.render(task);
 }
 search.value = "draft"; search.dispatch("input");
 const draftTimer = timerId;
@@ -902,7 +902,7 @@ pendingPage(fixture.tail);
 await tick();
 assert.equal(rowElements().length, oldCount, "retired page reply cannot mutate tree");
 assert.equal(observers.at(-1).disconnected, true);
-task.inventoryReview = { ...fixture.views.empty, pending: null, message: null, detail: null, queuedSearchQuery: null };
+task.review.inventoryReview = { ...fixture.views.empty, pending: null, message: null, detail: null, queuedSearchQuery: null };
 pane.render(task);
 assert.equal(rowElements().length, 0);
 assert.equal(review.activeNodeId, null, "empty windows have no current action target");
@@ -912,16 +912,16 @@ assert.equal(reloadControl.parentElement.parentElement.classList.contains("nami-
   "reload is the shared cluster's outcome control");
 const { VIEW_PENDING_MESSAGE } = await import(reviewStatusUrl);
 for (const message of [VIEW_PENDING_MESSAGE, "Updating selected files…", "Current inventory view shown."]) {
-  task.inventoryReview.message = message;
+  task.review.inventoryReview.message = message;
   pane.render(task);
   assert.equal(reloadControl.hidden, true, "ordinary feedback does not expose reload");
 }
-task.inventoryReview.reload = {source:"view", message:null};
+task.review.inventoryReview.reload = {source:"view", message:null};
 pane.render(task);
 assert.equal(reloadControl.hidden, false);
-task.inventoryReview.reload = null;
-task.inventoryError = "Inventory unavailable. Select Reload view to retry.";
-task.inventoryReloadAvailable = true;
+task.review.inventoryReview.reload = null;
+task.causes.inventoryError = "Inventory unavailable. Select Reload view to retry.";
+task.review.inventoryReloadAvailable = true;
 task.snapshot.requestId = "f".repeat(32); task.snapshot.sessionState = "refused";
 pane.render(task); action("inventory-reload").click();
 assert.doesNotMatch(text(pane.element), /Current activity:/);
@@ -934,15 +934,15 @@ assert.equal(action("inventory-refresh").ariaLabel, "Refresh inventory",
 assert.equal(action("inventory-acknowledge").disabled, true, "prior publication cannot mutate visibility");
 // app.js pairs the refused-scan error, which names Refresh inventory, with no Reload view.
 const refusedScanError = "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory.";
-task.inventoryError = refusedScanError;
-task.inventoryReloadAvailable = false;
-task.inventoryReview.reload = {source:"view", message:null};
+task.causes.inventoryError = refusedScanError;
+task.review.inventoryReloadAvailable = false;
+task.review.inventoryReview.reload = {source:"view", message:null};
 pane.render(task);
 assert.equal(reloadControl.hidden, true, "a refused scan load outcome takes precedence over old view recovery");
 assert.ok(statusLine.textContent.includes(refusedScanError),
   "the page prints the refused scan's direction while Refresh inventory is usable");
 assert.deepEqual([action("inventory-refresh").hidden, action("inventory-refresh").disabled], [false, false]);
-task.inventoryReview.reload = null;
+task.review.inventoryReview.reload = null;
 task.attempts.inventoryAction = { pending: true, recovery: { canCheck: true, checking: false }, message: "Original pending" };
 pane.render(task);
 assert.match(statusLine.textContent, /Original pending/);
@@ -977,7 +977,7 @@ const work = createWorkPanel({onStartInventory: () => { startChecks += 1; }}, {}
   onViewChange: (...args) => workSearches.push(args), onControl: (...args) => workControls.push(args),
   onDetail() {}, onWindow() {}, onReload() {}, taskFunctions: inventoryTaskFunctions,
 });
-task.snapshot.sessionReleased = true; task.review = null;
+task.snapshot.sessionReleased = true; task.review.review = null;
 work.render(task);
 assert.ok(walk(work.element).some((value) => value.ariaLabel === "Inventory review"));
 const workToggle = () => walk(work.element).find(value => value.dataset.action === "inventory-details");
@@ -1009,19 +1009,19 @@ switchingSearch.value = "originating inventory query";
 const workTypingTimers = new Set(timers.keys());
 switchingSearch.dispatch("input");
 const workTypingTimer = [...timers.keys()].find(id => !workTypingTimers.has(id));
-switchingTask.workPane = "plan";
+switchingTask.review.workPane = "plan";
 work.render(switchingTask);
 assert.equal(switchingControl.ariaPressed, "false", "leaving the retained page disarms Cancel");
 assert.equal(timers.has(workTypingTimer), false,
   "a hidden page cannot submit its waiting search");
 assert.equal(workSearches.length, 0);
-switchingTask.workPane = "verify";
+switchingTask.review.workPane = "verify";
 work.render(switchingTask);
 assert.equal(switchingSearch.value, "originating inventory query");
 for (const [id, timer] of [...timers]) if (timer.delay === 0) {
   timers.delete(id); timer.callback();
 }
-assert.deepEqual(workSearches, [[switchingTask.inventoryReview, {searchQuery:"originating inventory query"}]]);
+assert.deepEqual(workSearches, [[switchingTask.review.inventoryReview, {searchQuery:"originating inventory query"}]]);
 switchingControl.click();
 assert.equal(workControls.length, 0, "the first Cancel after returning only arms");
 work.renderSettings();
@@ -1054,7 +1054,7 @@ work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Scanning", "native active start renders before session release");
 pendingInventory.snapshot.sessionId = "a".repeat(32);
 pendingInventory.snapshot.sessionState = "failed";
-pendingInventory.inventoryError = "Scan failed; reload the inventory view.";
+pendingInventory.causes.inventoryError = "Scan failed; reload the inventory view.";
 work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Inventory scan failed", "terminal failure keeps its admitted shell before release");
 assert.equal(walk(pendingPane()).find((value) => value.classList.contains("nami-plan-review__progress")).classList.contains("nami-progress--indeterminate"), false);
@@ -1149,7 +1149,7 @@ const initialTask = app.adoptTask({task_id: "task-" + "9".repeat(32), session_id
   plan_request_id: null, session_kind: null});
 initialTask.attempts.start.form = { editable: true, mode: "inventory", revision: 0, attempt: null,
   source: {text: "C:\\initial", pending: false, admissionPromise: null, candidate: {}, revision: 0, admissionRevision: 0} };
-app.selectTask(initialTask.taskId);
+app.selectTask(initialTask.id);
 const initialStart = app.startCurrentInventory();
 const initialPane = () => walk(app.panel.element).find((value) => value.ariaLabel === "Inventory review");
 const initialTitle = () => walk(initialPane()).find((value) => value.classList.contains("nami-plan-review__status-title"));
@@ -1163,7 +1163,7 @@ assert.equal(initialTitle().textContent, "Scanning");
 let initialChecks = 0;
 initialTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: "Original scan delayed", check: async () => {
   initialChecks += 1;
-  startInitial({task_id: initialTask.taskId, request_id: fixture.views.default.summary.request_id,
+  startInitial({task_id: initialTask.id, request_id: fixture.views.default.summary.request_id,
     session_id: "9".repeat(32)});
 }};
 app.panel.render(initialTask);
@@ -1178,8 +1178,8 @@ const liveTask = app.adoptTask({ task_id: fixture.views.maximum.summary.task_id,
   task_kind: "inventory", request_id: fixture.views.maximum.summary.request_id,
   plan_request_id: null, session_kind: "inventory" });
 const settle = async () => { for (let count = 0; count < 24; count += 1) await Promise.resolve(); };
-app.selectTask(liveTask.taskId); await settle();
-liveReview = liveTask.inventoryReview;
+app.selectTask(liveTask.id); await settle();
+liveReview = liveTask.review.inventoryReview;
 const treeRoot = walk(app.panel.element).find((value) => value.getAttribute("role") === "tree");
 const treeViewport = walk(app.panel.element).find((value) => value.classList.contains("nami-inventory-review__list"));
 treeViewport.clientHeight += 24;
@@ -1395,7 +1395,7 @@ liveRefreshSelected.click();
 liveRefreshSelected.click();
 await settle();
 assert.equal(liveRefreshes.length, 1, "the page submits one original Refresh despite a pending repeated click");
-assert.equal(liveRefreshes[0][0], liveTask.taskId);
+assert.equal(liveRefreshes[0][0], liveTask.id);
 assert.equal(liveRefreshes[0][1], liveTask.snapshot.requestId);
 assert.equal(liveRefreshes[0][3], liveReview.summary.view_revision);
 assert.equal(liveRefreshes[0][4], liveFile.node_id, "Refresh selected follows the current active row, not the card");
@@ -1454,7 +1454,7 @@ assertSameNode(document.activeElement, treeRoot, "a reread keeps tree focus");
 viewportReply.resolve({...fixture.tail});
 await reloadingReview;
 viewportReply = null;
-liveReview = liveTask.inventoryReview;
+liveReview = liveTask.review.inventoryReview;
 assert.notEqual(liveReview, beforeReloadReview, "explicit reload replaces the review owner");
 assertSameNode(walk(app.panel.element).find(value => value.getAttribute("role") === "tree"), treeRoot,
   "replacement publishes into the mounted tree");
@@ -1474,7 +1474,7 @@ const searchDuringReload = walk(app.panel.element).find(value => value.type === 
 searchDuringReload.focus();
 viewportReply.resolve({...fixture.tail});
 await focusMovedReload; viewportReply = null;
-liveReview = liveTask.inventoryReview;
+liveReview = liveTask.review.inventoryReview;
 assertSameNode(document.activeElement, searchDuringReload,
   "refresh completion does not steal DOM focus after the user moves to search");
 // A real manual scroll during selection settlement disables app-owned Follow.
@@ -1649,7 +1649,7 @@ staleAcknowledge.click();
 assert.equal(menuCalls.length, menuBeforeStale);
 assert.equal(menuPopup.hidden, true);
 menuReview.pending = null;
-menuTask.inventoryViewUnconfirmed = true;
+menuTask.review.inventoryViewUnconfirmed = true;
 menuPane.render(menuTask);
 menuPointer(missingRow);
 assert.deepEqual(menuPopup.children.map((item) => item.textContent), ["Show details", "Refresh selected"]);
@@ -1657,7 +1657,7 @@ menuTask.attempts.close.closePending = true;
 menuPane.render(menuTask);
 assert.equal(menuPopup.hidden, true);
 menuTask.attempts.close.closePending = false;
-menuTask.inventoryViewUnconfirmed = false;
+menuTask.review.inventoryViewUnconfirmed = false;
 menuPane.render(menuTask);
 menuPointer(missingRow);
 menuPopup.dispatch("keydown", {key: "Escape"});
@@ -1783,7 +1783,7 @@ for (const [sessionState, title] of [["completed", "Inventory scan completed"],
   presentationPane.render(taskWith(scanTitleTask, { sessionState}));
   assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-title").textContent, title);
 }
-presentationPane.render(taskWith(scanTitleTask, { sessionState:"refused", inventoryError:task.inventoryError}));
+presentationPane.render(taskWith(scanTitleTask, { sessionState:"refused", inventoryError:task.causes.inventoryError}));
 assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-title").textContent,
   "Scan did not start", "retained inventory errors keep their distinct headline");
 for (const [phase, label] of [["baseline", "Baseline"], ["verify", "Verification"], ["rebaseline", "Rebaseline"]]) {
@@ -2136,9 +2136,9 @@ assert.equal(presentationAction("inventory-verify").textContent, "Verify selecte
 assert.equal(presentationAction("verify-copied-files").hidden, false);
 presentationAction("verify-copied-files").click();
 assert.deepEqual(copiedStarts, [[presentationReview]]);
-const retainedCopiedFact = presentationTask.originalExecutionFact;
+const retainedCopiedFact = presentationTask.review.originalExecutionFact;
 presentationReview.summary = {...presentationReview.summary, selected_file_count:1};
-presentationTask.originalExecutionFact = {...retainedCopiedFact,
+presentationTask.review.originalExecutionFact = {...retainedCopiedFact,
   execution:{...retainedCopiedFact.execution, has_successful_copied_files:false}};
 presentationPane.render(presentationTask);
 assert.equal(presentationAction("verify-copied-files").disabled, true);
@@ -2161,22 +2161,22 @@ assert.equal(walk(presentationPane.element).find(value => value.classList.contai
   "Current ledger", "the ledger does not claim an inventory scan");
 assert.match(text(presentationPane.element), /There are no files available for verification/);
 assert.doesNotMatch(text(presentationPane.element), /Use Verify selected/);
-presentationTask.originalExecutionFact = retainedCopiedFact;
+presentationTask.review.originalExecutionFact = retainedCopiedFact;
 presentationPane.render(presentationTask);
 assert.equal(walk(presentationPane.element).find(value => value.classList.contains("nami-plan-review__status-title")).textContent,
   "Current ledger", "copied files also do not turn a ledger publication into a scan");
 presentationReview.summary = copiedSummary;
 for (const unknown of [null,
   {...retainedCopiedFact, execution:{...retainedCopiedFact.execution, has_successful_copied_files:null}},
-  {...presentationTask.originalExecutionFact, planRequestId:"foreign-plan"},
-  {...presentationTask.originalExecutionFact, execution:{...presentationTask.originalExecutionFact.execution, session_id:"foreign-execution"}},
+  {...presentationTask.review.originalExecutionFact, planRequestId:"foreign-plan"},
+  {...presentationTask.review.originalExecutionFact, execution:{...presentationTask.review.originalExecutionFact.execution, session_id:"foreign-execution"}},
 ]) {
-  presentationTask.originalExecutionFact = unknown;
+  presentationTask.review.originalExecutionFact = unknown;
   presentationPane.render(presentationTask);
   assert.equal(presentationAction("verify-copied-files").disabled, false, "unavailable/foreign truth is not empty");
   assert.doesNotMatch(text(presentationPane.element), /Execution copied no files successfully/);
 }
-presentationTask.originalExecutionFact = retainedCopiedFact;
+presentationTask.review.originalExecutionFact = retainedCopiedFact;
 presentationPane.render(presentationTask);
 assert.equal(presentationAction("pane-verify").disabled, false, "selected Integrity retains normal interaction");
 // The page follows the view model it receives: an unavailable function says
@@ -2415,7 +2415,7 @@ const maximumRows = fixture.views.maximum.window.rows;
 const costItems = maximumRows.filter(row => row.row_id !== null).map(row => ({...overlayItem, row_id:row.row_id}));
 alignedTask.snapshot.taskKind = "sync-plan";
 alignedTask.snapshot.executionStarted = true;
-alignedTask.workPane = "verify";
+alignedTask.review.workPane = "verify";
 alignedReview.window = {...fixture.views.maximum.window,
   integrity:{...overlay, request_id:alignedTask.snapshot.requestId, session_id:alignedTask.snapshot.sessionId,
     location_id:alignedReview.summary.location_id, items:costItems}};
@@ -2457,7 +2457,7 @@ for (const actionState of [{pending:true}, {accepted:true}]) {
 alignedTask.attempts.inventoryAction = null;
 for (const reason of ["close", "loading", "view"]) {
   alignedTask.attempts.close.closePending = reason === "close";
-  alignedTask.inventoryLoading = reason === "loading";
+  alignedTask.review.inventoryLoading = reason === "loading";
   alignedReview.pending = reason === "view" ? "view" : null;
   alignedPane.render(alignedTask);
   const beforeBlocked = followCalls.length;
@@ -2468,7 +2468,7 @@ for (const reason of ["close", "loading", "view"]) {
   assert.equal(followCalls.length, beforeBlocked, `${reason} keeps navigation fenced`);
 }
 alignedTask.attempts.close.closePending = false;
-alignedTask.inventoryLoading = false;
+alignedTask.review.inventoryLoading = false;
 alignedReview.pending = null;
 alignedReview.follow.enabled = true;
 alignedPane.render(alignedTask);

@@ -683,13 +683,13 @@ assert.ok(findText(recoveryFooter, "execution-owner-sentinel"),
 assert.equal(findText(recoveryFooter, "review-owner-sentinel"), false);
 assert.equal(findAction(recoveryPanel.element, "execute").disabled, true);
 const reconstructedReview = { ...review, window: { ...review.window } };
-task.review = reconstructedReview;
+task.review.review = reconstructedReview;
 recoveryPanel.render(task);
 assert.ok(findText(recoveryFooter, "execution-owner-sentinel"),
   "review reconstruction retains the execution owner guidance");
 assert.equal(findAction(recoveryPanel.element, "execute").disabled, true);
 recoveryPanel.dispose();
-task.review = review;
+task.review.review = review;
 task.attempts.executionAttempt = null;
 review.pending = null;
 review.message = null;
@@ -1053,7 +1053,7 @@ search.value = "carried";
 search.dispatch("input");
 filterTrigger.dispatch("click");
 const replacement = { ...review, summary: { ...summary } };
-task.review = replacement;
+task.review.review = replacement;
 panel.render(task);
 assert.equal(filterPopup.hidden, true, "a same-task review replacement closes the menu");
 assert.equal(search.value, "carried", "a same-task review replacement keeps typed text");
@@ -1062,7 +1062,7 @@ assert.deepEqual(viewCalls(beforeDraft), [["onViewChange", replacement, { search
   "typed text goes once to the replacing review");
 replacement.summary = { ...summary, search_query: "carried" };
 panel.render(task);
-task.review = review;
+task.review.review = review;
 panel.render(task);
 assert.equal(search.value, summary.search_query);
 // Another task on the reused panel drops typed text; neither task receives it.
@@ -1280,11 +1280,11 @@ cancelButton.dispatch("click");
 assert.equal(calls.length, beforeExpiry,
   "ordinary renders do not extend the deadline, even when its timer is late");
 assert.equal(cancelButton.ariaPressed, "true", "an expired click starts a fresh arm");
-const taskIdBeforeArm = task.taskId;
-task.taskId = "task-cancel-switch";
+const taskIdBeforeArm = task.id;
+task.id = "task-cancel-switch";
 panel.render(task);
 assert.equal(cancelButton.ariaPressed, "false", "switching tasks disarms");
-task.taskId = taskIdBeforeArm;
+task.id = taskIdBeforeArm;
 panel.render(task);
 cancelButton.dispatch("click");
 const sessionBeforeArm = task.snapshot.sessionId;
@@ -1682,39 +1682,39 @@ panel.render(task);
 const beforeDispose = calls.length;
 viewport.scrollTop = ROW_HEIGHT * 400;
 const nextReview = { ...review, window: { ...review.window, offset: 0 } };
-task.review = nextReview;
+task.review.review = nextReview;
 panel.render(task);
 assert.equal(viewport.scrollTop, 0, "switching reviews starts within retained rows");
 document.defaultView.flushAnimationFrame();
 assert.equal(calls.length, beforeDispose, "task switch does not fetch the old viewport");
 viewport.clientHeight = (ROW_HEIGHT * 400) + ROW_HEIGHT;
-task.review = { ...nextReview, window: { ...nextReview.window, rows: Array.from({length: 256},
+task.review.review = { ...nextReview, window: { ...nextReview.window, rows: Array.from({length: 256},
   (_, index) => ({ ...row, node_id: `node-${String(index).padStart(32, "0")}`, visible_index: index })) } };
 panel.render(task);
 document.defaultView.flushAnimationFrame();
 panel.render(task);
 document.defaultView.flushAnimationFrame();
 assert.equal(calls.length, beforeDispose, "tall viewport does not refetch the same bounded window");
-task.review = { ...review, window: { ...review.window, total: 0, rows: [] },
+task.review.review = { ...review, window: { ...review.window, total: 0, rows: [] },
   summary: { ...summary, matched_item_count: 0, filter_counts: { ...summary.filter_counts, all: 0 } } };
 panel.render(task);
 assert.ok(findText(panel.element, "Plan is empty"));
-task.review = { ...review, window: { ...review.window, total: 0, rows: [] } };
+task.review.review = { ...review, window: { ...review.window, total: 0, rows: [] } };
 panel.render(task);
 assert.ok(findText(panel.element, "No items match this view."), "search and filters share Inventory's empty text");
 search.value = "stale";
 search.dispatch("input");
-task.review = null;
+task.review.review = null;
 panel.render(task);
 assert.equal(findByClass(panel.element, "nami-plan-review__table-card").hidden, false);
 assert.equal(findByClass(panel.element, "nami-plan-review__rows").children.length, 0,
   "loading cannot retain the previous plan rows");
 assert.equal(findByClass(panel.element, "nami-plan-review__toolbar").hidden, true);
-task.review = review;
+task.review.review = review;
 panel.render(task);
 assert.equal(findByClass(panel.element, "nami-plan-review__settings").children.length, 2,
   "loading must not detach the two semantic-setting rows");
-task.review = null;
+task.review.review = null;
 panel.render(task);
 findAction(panel.element, "plan-again").dispatch("click");
 assert.equal(calls.length, beforeDispose, "loading review actions cannot reuse stale review identity");
@@ -2539,7 +2539,7 @@ for (const retainedIndex of [null, 0]) {
   // A keyboard step that also changes the rows' paint state rebuilds them.
   let stepFocus = 20;
   for (const [label, change] of [
-    ["the verification view", () => { stepTask.workPane = "verify"; }],
+    ["the verification view", () => { stepTask.review.workPane = "verify"; }],
     ["committed selection", () => { stepReview.summary = {...stepReview.summary, selection_state:"committed"}; }],
   ]) {
     const kept = shown(30);
@@ -2589,8 +2589,8 @@ livePanel.render(liveTask);
 const subjectCancel = findAction(livePanel.element, "cancel");
 subjectCancel.dispatch("click");
 assert.equal(subjectCancel.ariaPressed, "true");
-liveTask.workPane = "verify";
-liveTask.linkedVerificationStarted = true;
+liveTask.review.workPane = "verify";
+liveTask.review.linkedVerificationStarted = true;
 liveTask.snapshot.sessionKind = "sync-execution";
 liveTask.snapshot.sessionReleased = false;
 livePanel.render(taskWith(liveTask, { executionPresentation: {phase:"verify", activeItem:null, itemPercent:null}}));
@@ -2683,7 +2683,7 @@ livePanel.render(liveTask);
 assert.equal(findText(findByClass(liveElement, "nami-plan-row__intent"), "Verified"), true,
   "Verify rows replace live progress with the actual verification result");
 liveRow.execution.automatic_verification = null;
-liveTask.workPane = "plan";
+liveTask.review.workPane = "plan";
 liveTask.snapshot.progressPresentation = { phase: "verify", activeItem: null, itemPercent: null };
 liveTask.snapshot.executionPresentation = liveTask.snapshot.progressPresentation;
 livePanel.render(liveTask);
@@ -2701,7 +2701,7 @@ liveIntent = findByClass(liveElement, "nami-plan-row__intent");
 assert.equal(liveIntent.dataset.lifecycle, "completed", "retirement keeps copy outcome");
 assertSameNode(findByClass(liveIntent, "nami-plan-row__verification"), null);
 assert.ok(document.activeElement === liveElement, "retirement keeps row focus");
-liveTask.linkedVerificationStarted = false;
+liveTask.review.linkedVerificationStarted = false;
 const priorIntent = liveIntent;
 const refreshedWindow = { ...liveReview.window,
   rows: structuredClone(liveReview.window.rows) };
@@ -2760,7 +2760,7 @@ for (const [etaSeconds, remaining] of [
   assert.equal(liveFacts.textContent, [liveProgressFacts, remaining].filter(Boolean).join(" · "),
     `phase progress facts with ${etaSeconds} seconds of estimated time remaining`);
 }
-liveTask.linkedVerificationStarted = true;
+liveTask.review.linkedVerificationStarted = true;
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Execution phase finished");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__progress").hidden, true,
@@ -2776,7 +2776,7 @@ assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").te
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
   "2 of 2 execution items · Completed", "Plan uses terminal execute-phase counters");
 liveTask.snapshot.snapshot = beforeFinalSnapshot;
-liveTask.linkedVerificationStarted = false;
+liveTask.review.linkedVerificationStarted = false;
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent.includes("estimate"), false,
   "throughput and ETA omit redundant estimate suffixes");
@@ -3189,11 +3189,11 @@ globalThis.planScrollHarness = {
   },
   mutatePlanSelection: (...args) => {
     inputSelections.push(args);
-    return Promise.resolve(scrollTask.review.summary);
+    return Promise.resolve(scrollTask.review.review.summary);
   },
   updatePlanView: (...args) => {
     inputViews.push(args);
-    return Promise.resolve(scrollTask.review.summary);
+    return Promise.resolve(scrollTask.review.review.summary);
   },
 };
 let scrollAppSource = await readFile(join(dirname(process.argv[2]), "app.js"), "utf8");
@@ -3224,7 +3224,7 @@ const loadingOptions = { deletion_policy: "trash", preservation: {}, filters: []
 loadingTask.attempts.start.form = { editable: true, mode: "sync-plan", revision: 0, attempt: null, options: loadingOptions,
   source: { text: "C:\\source", pending: false, admissionPromise: null, location: {purpose: "source", choice_id: "source"} },
   target: { text: "D:\\target", pending: false, admissionPromise: null, location: {purpose: "target", choice_id: "target"} } };
-scrollApp.selectTask(loadingTask.taskId);
+scrollApp.selectTask(loadingTask.id);
 const loadingStart = scrollApp.startCurrentPlan();
 const loadingPane = () => findByClass(scrollApp.panel.element, "nami-plan-review");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__status-title").textContent, "Checking folders");
@@ -3241,7 +3241,7 @@ assert.equal(findByClass(loadingPane(), "nami-plan-review__rows").children.lengt
 let loadingChecks = 0;
 loadingTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: "Original start delayed", check: async () => {
   loadingChecks += 1;
-  acceptStart({task_id: loadingTask.taskId, request_id: summary.request_id, session_id: "9".repeat(32)});
+  acceptStart({task_id: loadingTask.id, request_id: summary.request_id, session_id: "9".repeat(32)});
 }};
 loadingTask.attempts.start.form.attempt.running = false;
 scrollApp.panel.render(loadingTask);
@@ -3255,16 +3255,16 @@ await loadingStart;
 assert.equal(loadingChecks, 1);
 assert.equal(loadingStarts, 1, "Check outcome never resubmits the start");
 assert.equal(loadingTask.snapshot.planRequestId, summary.request_id);
-assert.ok(loadingTask.review, "only the complete review publishes rows");
+assert.ok(loadingTask.review.review, "only the complete review publishes rows");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__rows").children.length > 0, true);
 const scrollTask = scrollApp.adoptTask({task_id: summary.task_id, session_id: "4".repeat(32),
   session_state: "completed", session_released: true, task_kind: "sync-plan", request_id: summary.request_id,
   plan_request_id: summary.request_id, session_kind: "sync-plan"});
 const settleScroll = async () => { for (let index = 0; index < 20; index += 1) await Promise.resolve(); };
-scrollApp.selectTask(scrollTask.taskId);
+scrollApp.selectTask(scrollTask.id);
 await settleScroll();
-assert.ok(scrollTask.review, "the real app must open the Plan review before input");
-const scrollReview = scrollTask.review;
+assert.ok(scrollTask.review.review, "the real app must open the Plan review before input");
+const scrollReview = scrollTask.review.review;
 {
   const oldSummary = scrollReview.summary;
   const rangeSummary = {...oldSummary, highlight_revision: 7,
@@ -3276,7 +3276,7 @@ const scrollReview = scrollTask.review;
   await scrollApp.changePlanSelection(scrollReview, offRange, false);
   assert.equal(inputHighlights.length, highlightsBefore, "an off-range checkbox does not clear or otherwise mutate highlighting");
   assert.deepEqual(inputSelections.at(-1).slice(0, 5),
-    [scrollTask.taskId, rangeSummary.view_revision, rangeSummary.selection_revision, offRange.node_id, false],
+    [scrollTask.id, rangeSummary.view_revision, rangeSummary.selection_revision, offRange.node_id, false],
     "the checkbox sends only its membership change with the displayed selection revision");
   assert.equal(scrollReview.summary.highlight_revision, 7);
   assert.equal(scrollReview.summary.highlight_anchor_node_id, rangeSummary.highlight_anchor_node_id);
@@ -3544,8 +3544,8 @@ assert.equal(findByClass(recallPanel.element, "nami-plan-review__cloud-advisory"
 assert.ok(!findByClass(recallPanel.element, "nami-plan-review__plan-breakdown").textContent.includes("Not fully"));
 recallPanel.render(recallTask);
 assert.equal(walk(recallPanel.element).filter((item) => item.classList.contains("nami-file-row__availability")).length, 1);
-recallTask.review.window = { ...recallTask.review.window,
-  rows: recallTask.review.window.rows.map((item) => ({ ...item, recall: false })) };
+recallTask.review.review.window = { ...recallTask.review.review.window,
+  rows: recallTask.review.review.window.rows.map((item) => ({ ...item, recall: false })) };
 recallPanel.render(recallTask);
 assert.equal(walk(recallPanel.element).filter((item) => item.classList.contains("nami-file-row__availability")).length, 0);
 recallPanel.dispose();

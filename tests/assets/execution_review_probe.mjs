@@ -60,15 +60,16 @@ const { createTaskRecord, lifecycleControlState } = await import(taskRecordUrl);
 // The fixture factory places every field where the app's record keeps it:
 // each grouped part holds exactly the fields the factory lists for it.
 const built = createTaskRecord({ task_id: "t", session_kind: "inventory" }, "Task 1");
-const parts = { snapshot: built.snapshot, attempts: built.attempts, "attempts.start": built.attempts.start,
-  "attempts.close": built.attempts.close, "attempts.drain": built.attempts.drain };
+const parts = { snapshot: built.snapshot, review: built.review, "review.cadence": built.review.cadence,
+  attempts: built.attempts, "attempts.start": built.attempts.start, "attempts.close": built.attempts.close,
+  "attempts.drain": built.attempts.drain, causes: built.causes };
 for (const [group, part] of Object.entries(parts)) {
   const fields = Object.keys(part).filter((field) => !Object.hasOwn(parts, `${group}.${field}`));
   assert.deepEqual(fields.toSorted(), taskFieldGroups()[group].toSorted(), group);
 }
-for (const field of Object.keys(built).filter((field) => !Object.hasOwn(parts, field))) {
-  assert.equal(taskFieldGroup(field), null, field);
-}
+assert.deepEqual(Object.keys(built).toSorted(),
+  ["attempts", "causes", "id", "label", "review", "snapshot"], "the record is its identity and four parts");
+for (const field of ["id", "label"]) assert.equal(taskFieldGroup(field), null, field);
 
 const digestSession = "8".repeat(32);
 const lostTask = taskFixture({sessionId:digestSession, drainUnavailable:true, recoveryRetry:() => {}});

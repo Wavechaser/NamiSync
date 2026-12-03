@@ -269,8 +269,8 @@ _APP_REFRESH = r'''  if (currentFormAttempt(task, form, attempt)) {
     task.attempts.start.startRecovery = null;
   }
   if (attempt.kind === "plan-again" && navigationRevision === navigation
-      && selectedTaskId === task.taskId && !settingsVisible) {
-    selectTask(startedTask.taskId);
+      && selectedTaskId === task.id && !settingsVisible) {
+    selectTask(startedTask.id);
   }
   renderTasks();
   try { await refreshTasks(); } catch (_error) {
@@ -283,8 +283,8 @@ _APP_REFRESH_TRACE = r'''  if (currentFormAttempt(task, form, attempt)) {
     task.attempts.start.startRecovery = null;
   }
   if (attempt.kind === "plan-again" && navigationRevision === navigation
-      && selectedTaskId === task.taskId && !settingsVisible) {
-    selectTask(startedTask.taskId);
+      && selectedTaskId === task.id && !settingsVisible) {
+    selectTask(startedTask.id);
   }
   renderTasks();
   try { await refreshTasks(); } catch (_error) {

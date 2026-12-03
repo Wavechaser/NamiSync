@@ -44,7 +44,7 @@ export function viewUnavailableMessage(reloadLabel) {
 // status line already states the activity, so only item counts and the
 // digest's inconsistent-progress note add to it.
 export function loadingFacts(task, progress) {
-  const snapshot = record.snapshot(task)?.session_id === record.sessionId(task) ? record.snapshot(task) : null;
+  const snapshot = record.currentSnapshot(task);
   return [Number.isSafeInteger(progress?.done) && Number.isSafeInteger(progress?.total)
     ? `${progress.done} of ${progress.total} items.` : null,
   snapshot?.progress_inconsistent === true ? "Some progress updates were inconsistent." : null,

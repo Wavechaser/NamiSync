@@ -181,8 +181,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = typeof view?.closeBlockReason === "string" ? view.closeBlockReason : null;
       const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
-        : record.snapshot(task)?.session_id === record.sessionId(task) ? record.snapshot(task)?.terminal_result : null;
-      const detail = recovery.message ?? (errorText || task.inventoryError ? errorText ?? task.inventoryError
+        : record.currentSnapshot(task)?.terminal_result;
+      const detail = recovery.message ?? (errorText || record.inventoryError(task) ? errorText ?? record.inventoryError(task)
           : record.executionStarted(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
             ? "Plan again to retry."
             : result?.error ? "Select task to review issues."
@@ -192,8 +192,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         : closeReason ?? detail;
       renderText(entry.status, closeStatus);
       entry.status.title = record.closePending(task)
-        ? record.closeRecovery(task)?.message ?? task.closeMessage ?? closeStatus
-        : closeReason ?? record.releaseRecovery(task)?.message ?? errorText ?? task.inventoryError ?? digest.detail;
+        ? record.closeRecovery(task)?.message ?? record.closeMessage(task) ?? closeStatus
+        : closeReason ?? record.releaseRecovery(task)?.message ?? errorText ?? record.inventoryError(task) ?? digest.detail;
       renderFilesystemText(entry.source, digest.sourcePath);
       renderFilesystemText(entry.target, digest.targetPath);
       entry.source.title = digest.sourcePath;
@@ -205,9 +205,9 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       let headlineStatus = digest.state;
       if (record.drainUnavailable(task)) headlineStatus = digest.state;
       else if (record.taskKind(task) === "inventory" || record.workPane(task) === "verify") {
-        if (task.inventoryError) headlineStatus = "attention";
+        if (record.inventoryError(task)) headlineStatus = "attention";
       } else if (record.planReview(task) == null) {
-        if (task.error) headlineStatus = "attention";
+        if (record.error(task)) headlineStatus = "attention";
       } else if (record.executionStarted(task) && record.sessionKind(task) === "sync-execution") {
         const {sessionState, execution} = selectTaskExecution(task);
         if (isTerminalState(sessionState)

@@ -1,14 +1,14 @@
-// The desktop task record and its read side. A task groups what the host told
-// the page (snapshot) and what the page has asked of the host (attempts). The
-// review and message fields stay flat until they gain their own parts. Pages,
-// the rail and the status projections read a task only through these pure
-// accessors, so stored copies can become derivations without touching its
-// readers; app.js writes the grouped fields.
+// The desktop task record and its read side. Beside its identity a task holds
+// four parts: what the host told the page (snapshot), the reviews the page
+// shows (review), what the page has asked of the host (attempts) and the
+// messages it states (causes). Pages, the rail and the status projections read
+// a task only through these pure accessors, so stored copies can become
+// derivations without touching its readers; app.js writes the parts.
 
 // A new task for a listed or admitted session summary.
 export function createTaskRecord(summary, label) {
   return {
-    taskId: summary.task_id,
+    id: summary.task_id,
     label,
     // The session the task last adopted, its live snapshot and its execution
     // session's last snapshot. executionStarted, executionControlState and the
@@ -56,35 +56,49 @@ export function createTaskRecord(summary, label) {
         releaseRecovery: null,
       },
     },
-    originalExecutionFact: null,
-    linkedVerificationStarted: false,
-    closeMessage: null,
-    error: null,
-    review: null,
-    reviewLoading: false,
-    reviewRevision: 0,
-    reviewSessionId: null,
-    inventoryReview: null,
-    inventoryReviewSessionId: null,
-    inventoryLoading: false,
-    inventoryInvalidationRevision: 0,
-    inventoryRevision: 0,
-    inventoryOverlayRevision: 0,
-    inventoryOverlayRunning: false,
-    inventoryOverlayDirty: false,
-    inventoryError: null,
-    inventoryReloadAvailable: false,
-    inventoryViewUnconfirmed: false,
-    workPane: "plan",
-    paneRevision: 0,
-    executionWindowDirty: false,
-    executionWindowDirtyRevision: 0,
-    executionWindowRefreshRunning: false,
+    // The Plan and Integrity reviews with their sessions and table reads, the
+    // pane shown, the original execution fact and the automatic-review cadence.
+    review: {
+      review: null,
+      reviewSessionId: null,
+      reviewLoading: false,
+      reviewRevision: 0,
+      planReads: null,
+      executionWindowDirty: false,
+      executionWindowDirtyRevision: 0,
+      executionWindowRefreshRunning: false,
+      inventoryReview: null,
+      inventoryReviewSessionId: null,
+      inventoryLoading: false,
+      inventoryRevision: 0,
+      inventoryInvalidationRevision: 0,
+      inventoryOverlayRevision: 0,
+      inventoryOverlayRunning: false,
+      inventoryOverlayDirty: false,
+      inventoryReloadAvailable: false,
+      inventoryViewUnconfirmed: false,
+      inventoryReads: null,
+      workPane: "plan",
+      paneRevision: 0,
+      originalExecutionFact: null,
+      linkedVerificationStarted: false,
+      cadence: {
+        automaticReviewAt: null,
+        automaticReadAt: null,
+        automaticPaintPending: false,
+        automaticFollowPending: false,
+        automaticReviewDue: null,
+        automaticReviewRunning: false,
+        automaticReviewTimer: null,
+      },
+    },
+    // The messages the task states; text until they become causes.
+    causes: { error: null, inventoryError: null, closeMessage: null },
   };
 }
 
 // Identity.
-export const taskId = (task) => task?.taskId;
+export const taskId = (task) => task?.id;
 export const taskLabel = (task) => task?.label;
 
 // The session the task last adopted.
@@ -155,15 +169,20 @@ export const recoveryRunning = (task) => task?.attempts.drain.recoveryRunning;
 export const releaseRecovery = (task) => task?.attempts.drain.releaseRecovery;
 
 // The task's reviews and how they are shown.
-export const planReview = (task) => task?.review;
-export const inventoryReview = (task) => task?.inventoryReview;
-export const reviewSessionId = (task) => task?.reviewSessionId;
-export const workPane = (task) => task?.workPane;
-export const originalExecutionFact = (task) => task?.originalExecutionFact;
-export const linkedVerificationStarted = (task) => task?.linkedVerificationStarted;
-export const reviewLoading = (task) => task?.reviewLoading;
-export const inventoryLoading = (task) => task?.inventoryLoading;
-export const inventoryViewUnconfirmed = (task) => task?.inventoryViewUnconfirmed;
-export const inventoryReloadAvailable = (task) => task?.inventoryReloadAvailable;
+export const planReview = (task) => task?.review.review;
+export const inventoryReview = (task) => task?.review.inventoryReview;
+export const reviewSessionId = (task) => task?.review.reviewSessionId;
+export const workPane = (task) => task?.review.workPane;
+export const originalExecutionFact = (task) => task?.review.originalExecutionFact;
+export const linkedVerificationStarted = (task) => task?.review.linkedVerificationStarted;
+export const reviewLoading = (task) => task?.review.reviewLoading;
+export const inventoryLoading = (task) => task?.review.inventoryLoading;
+export const inventoryViewUnconfirmed = (task) => task?.review.inventoryViewUnconfirmed;
+export const inventoryReloadAvailable = (task) => task?.review.inventoryReloadAvailable;
 export const progressPresentation = (task) => task?.snapshot.progressPresentation;
 export const executionPresentation = (task) => task?.snapshot.executionPresentation;
+
+// The messages the task states.
+export const error = (task) => task?.causes.error;
+export const inventoryError = (task) => task?.causes.inventoryError;
+export const closeMessage = (task) => task?.causes.closeMessage;

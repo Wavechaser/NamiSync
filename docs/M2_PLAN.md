@@ -886,9 +886,9 @@ Checkpoints:
     `render.js`); its ratchet ends at the one named exception. Holder
     presence, holder copies and holder-to-holder comparisons belong to the
     probe-time invariant (step 7): every message holder is null or a frozen
-    cause from the table. It covers at least `task.error`,
-    `task.inventoryError`, `task.closeMessage`, the per-render view's
-    `closeBlockReason` and `setup.batchMessage` (derived since step 4),
+    cause from the table. It covers at least `task.causes.error`,
+    `task.causes.inventoryError`, `task.causes.closeMessage`, the per-render
+    view's `closeBlockReason` and `setup.batchMessage` (derived since step 4),
     `task.form.actionMessage`, the `message` of
     `task.releaseRecovery`, `task.closeRecovery`, `task.startRecovery`,
     `review.recovery` and `bulkControl.recovery`, `review.message`,

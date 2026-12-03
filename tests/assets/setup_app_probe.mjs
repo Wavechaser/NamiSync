@@ -362,10 +362,10 @@ cases.set("create-from-null-selection", async () => {
   harness.railCallbacks.onCreate();
   harness.railCallbacks.onSettings();
   creation.resolve({ task_id: TASK_B });
-  await until(() => harness.railTasks.some((task) => task.taskId === TASK_B), "retain unselected created task");
+  await until(() => harness.railTasks.some((task) => task.id === TASK_B), "retain unselected created task");
   assert.equal(harness.settingsVisible, true);
   harness.railCallbacks.onSelect(TASK_B);
-  await until(() => harness.settingsVisible === false && harness.task?.taskId === TASK_B,
+  await until(() => harness.settingsVisible === false && harness.task?.id === TASK_B,
     "first task selection from a null prior selection");
 });
 
@@ -425,7 +425,7 @@ cases.set("recent-pairs-reload-when-setup-opens", async () => {
     target: { location_id: `${digit}2`, display: `T:\\${digit}`, last_used_at: "2026-09-11T00:00:00+00:00" },
     last_used_at: "2026-09-11T00:00:00+00:00",
   });
-  const pairIds = (taskId) => harness.railTasks.find((task) => task.taskId === taskId)
+  const pairIds = (taskId) => harness.railTasks.find((task) => task.id === taskId)
     ?.attempts.start.form?.setup.recents.pairs.map((pair) => pair.mapping_id).join(",");
   const harness = await loadScenario({ recents: { sources: [], targets: [], pairs: [recentPair("7")] } });
   await until(() => pairIds(TASK_A) === "7", "startup recents");
@@ -440,7 +440,7 @@ cases.set("recent-pairs-reload-when-setup-opens", async () => {
   await until(() => pairIds(TASK_A) === "9,8,7", "selecting an editable setup re-reads recents");
   harness.recents = { sources: [], targets: [], pairs: [recentPair("6"), recentPair("9")] };
   harness.railCallbacks.onClose(TASK_A);
-  await until(() => harness.task?.taskId === TASK_B, "closing the selected task selects the next setup");
+  await until(() => harness.task?.id === TASK_B, "closing the selected task selects the next setup");
   await until(() => pairIds(TASK_B) === "6,9", "a setup selected by a close re-reads recents");
 });
 
@@ -471,7 +471,7 @@ cases.set("create-check-original", async () => {
   harness.railCallbacks.onCreate();
   await turns();
   await until(() => createRetries >= 1, "new-task Check reaches the original owner");
-  await until(() => harness.task?.taskId === TASK_B, "original create owner adopts the result");
+  await until(() => harness.task?.id === TASK_B, "original create owner adopts the result");
   assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1);
 });
 
@@ -502,7 +502,7 @@ cases.set("clear-own-batch", async () => {
   const firstOriginResult = harness.setup.batch[0];
   firstOriginResult.state = "created";
   harness.railCallbacks.onCreate();
-  await until(() => harness.task?.taskId === TASK_B && harness.model !== null, "clear-results second origin");
+  await until(() => harness.task?.id === TASK_B && harness.model !== null, "clear-results second origin");
   callbacks.onEdit("source", "E:\\second-source");
   callbacks.onEdit("target", "F:\\second-target");
   callbacks.onAddPair();
@@ -531,7 +531,7 @@ cases.set("close-pending-fence", async () => {
   assert.equal(harness.calls.some((call) => call[0] === "prepare" || call[0] === "admit"), false);
   assert.equal(harness.setup.batch[0].state, "queued", "a pending close cannot launch queued batch work");
   closing.resolve({ task_id: TASK_A, session_id: null, disposition: "closed" });
-  await until(() => !harness.railTasks.some((task) => task.taskId === TASK_A), "origin close completion");
+  await until(() => !harness.railTasks.some((task) => task.id === TASK_A), "origin close completion");
 });
 
 cases.set("close-fixed-unknown", async () => {
@@ -547,7 +547,7 @@ cases.set("close-fixed-unknown", async () => {
   };
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.setup.closePending && harness.railTasks.find(
-    (task) => task.taskId === TASK_A)?.attempts.close.closeRecovery?.message === "close-fixed-sentinel",
+    (task) => task.id === TASK_A)?.attempts.close.closeRecovery?.message === "close-fixed-sentinel",
   "fixed-unknown Close keeps its form fence");
   callbacks.onStartPlan();
   callbacks.onStartInventory();
@@ -570,7 +570,7 @@ cases.set("page-wide-batch-cap", async () => {
   for (let index = 0; index < 48; index += 1) callbacks.onAddPair();
   assert.equal(harness.setup.batchCount, 48);
   harness.railCallbacks.onCreate();
-  await until(() => harness.task?.taskId === TASK_B && harness.model !== null, "capacity second origin");
+  await until(() => harness.task?.id === TASK_B && harness.model !== null, "capacity second origin");
   callbacks.onEdit("source", "E:\\other-source");
   callbacks.onEdit("target", "F:\\other-target");
   callbacks.onAddPair();
@@ -586,7 +586,7 @@ cases.set("batch-origin-ownership", async () => {
   callbacks.onAddPair();
   const originRow = harness.setup.batch[0];
   harness.railCallbacks.onCreate();
-  await until(() => harness.task?.taskId === TASK_B && harness.model !== null, "fresh second task");
+  await until(() => harness.task?.id === TASK_B && harness.model !== null, "fresh second task");
   assert.deepEqual(harness.setup.batch, [], "a fresh task does not inherit another Setup's batch");
   callbacks.onRemoveBatchRow(originRow);
   harness.railCallbacks.onSelect(TASK_A);
@@ -596,7 +596,7 @@ cases.set("batch-origin-ownership", async () => {
   callbacks.onAddPair();
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.calls.some((call) => call[0] === "close"), "origin close");
-  await until(() => harness.task?.taskId === TASK_B && harness.model !== null, "closed origin selection");
+  await until(() => harness.task?.id === TASK_B && harness.model !== null, "closed origin selection");
   assert.deepEqual(harness.setup.batch, [], "confirmed origin close discards its queued rows");
 });
 
@@ -982,7 +982,7 @@ cases.set("stale-edit-reply", async () => {
   };
   callbacks.onValidate("source");
   await until(() => harness.model.source.pending, "original admission pending");
-  assert.equal(harness.railViews.get(harness.task.taskId).closeBlockReason, null, "folder admission alone does not fence Close");
+  assert.equal(harness.railViews.get(harness.task.id).closeBlockReason, null, "folder admission alone does not fence Close");
   callbacks.onEdit("source", "C:\\replacement");
   callbacks.onValidate("source");
   await until(() => harness.model.source.location?.choice_id === CHOICE("4"), "fresh choice admitted");
@@ -1103,7 +1103,7 @@ cases.set("serial-batch", async () => {
   callbacks.onStartBatch();
   await until(() => harness.setup.batch[0].stage === "starting" &&
     harness.setup.batch[0].state === "submitting" && harness.setup.batchRunning &&
-    harness.railTasks.some((task) => task.taskId === TASK_B), "start uncertainty and child retained");
+    harness.railTasks.some((task) => task.id === TASK_B), "start uncertainty and child retained");
   assert.equal(createRetries, 1);
   assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1);
   harness.railCallbacks.onSelect(TASK_B);
@@ -1323,7 +1323,7 @@ for (const action of ["remove", "close"]) {
       return Promise.resolve({ task_id: TASK_A, session_id: null, disposition: "closed" });
     };
     harness.railCallbacks.onClose(TASK_A);
-    await until(() => !harness.railTasks.some((task) => task.taskId === TASK_A), "origin Close during folder admission");
+    await until(() => !harness.railTasks.some((task) => task.id === TASK_A), "origin Close during folder admission");
   }
   admission.resolve(choice("source", "1"));
   await turns();
@@ -1424,27 +1424,27 @@ cases.set("plan-again", async () => {
     task_kind: "sync-plan", session_state: "completed", session_released: true };
   const harness = await loadScenario({ snapshot, initialSummary: originalSummary });
   const original = harness.task;
-  original.review = { pending: null };
-  const originalReview = original.review;
+  original.review.review = { pending: null };
+  const originalReview = original.review.review;
   const shell = harness.adoptTask({ ...summary(TASK_B), session_id: "6".repeat(32),
     request_id: "7".repeat(32), plan_request_id: "7".repeat(32), session_kind: "sync-plan",
     task_kind: "sync-plan", session_state: "completed", session_released: true });
-  shell.review = { pending: null, summary: { highlight_focus_node_id: null } };
+  shell.review.review = { pending: null, summary: { highlight_focus_node_id: null } };
   const previousDrain = harness.drains.at(-1);
   harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
   let dispatchError;
   try { await harness.startPlanAgain(original); } catch (error) { dispatchError = error; }
   assert.equal(harness.calls.filter((call) => call[0] === "plan-again").length, 1);
-  assert.equal(original.review, originalReview);
+  assert.equal(original.review.review, originalReview);
   assert.equal(original.snapshot.sessionId, originalSummary.session_id);
   assert.equal(shell.snapshot.sessionId, "9".repeat(32));
   assert.equal(shell.snapshot.requestId, "8".repeat(32));
   assert.equal(shell.snapshot.executionStarted, false, "fresh Plan-again admission cannot imply execution");
-  assert.equal(shell.executionWindowDirty, false);
+  assert.equal(shell.review.executionWindowDirty, false);
   assert.equal(previousDrain.stopped, true, "session replacement stops its old drain");
   assert.equal(harness.drains.at(-1).args[1], shell.snapshot.sessionId);
   assert.equal(dispatchError, undefined, "Plan-again admission also survives observation failure");
-  assert.equal(harness.task.taskId, TASK_B, "Plan again activates the admitted tab");
+  assert.equal(harness.task.id, TASK_B, "Plan again activates the admitted tab");
   previousDrain.args[5](TASK_B, "6".repeat(32));
   assert.equal(shell.snapshot.sessionReleased, false, "the superseded drain cannot release the new session");
   assert.equal(shell.snapshot.sessionState, "active");
@@ -1453,7 +1453,7 @@ cases.set("plan-again", async () => {
     request_id: shell.snapshot.requestId, plan_request_id: shell.snapshot.planRequestId,
     session_kind: "sync-execution", task_kind: "sync-plan", session_state: "active", session_released: false });
   assert.equal(shell.snapshot.executionStarted, true, "execution's same-request transition remains intact");
-  assert.equal(shell.executionWindowDirty, true);
+  assert.equal(shell.review.executionWindowDirty, true);
 });
 
 for (const destination of ["settings", "task"]) {
@@ -1481,7 +1481,7 @@ for (const destination of ["settings", "task"]) {
   await started;
   assert.equal(harness.tasks.has(TASK_B), true);
   assert.equal(harness.settingsVisible, destination === "settings");
-  if (destination === "task") assert.equal(harness.task.taskId, TASK_A);
+  if (destination === "task") assert.equal(harness.task.id, TASK_A);
   });
 }
 

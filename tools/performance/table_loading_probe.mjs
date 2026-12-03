@@ -7,8 +7,8 @@ globalThis.__tableLoading = (() => {
   const byId = (id) => requests.find((row) => row.request_id === id);
   function coverage(component, fixture) {
     const task = globalThis.__tableLoadingApp?.currentTask();
-    if (task?.taskId !== fixture.task_id || task.snapshot.sessionId !== fixture.session_id) return null;
-    const current = component === "plan" ? task.review : task.inventoryReview;
+    if (task?.id !== fixture.task_id || task.snapshot.sessionId !== fixture.session_id) return null;
+    const current = component === "plan" ? task.review.review : task.review.inventoryReview;
     const panel = document.querySelector(component === "plan" ? ".nami-plan-review" : ".nami-inventory-review");
     const root = panel?.querySelector(component === "plan" ? ".nami-plan-review__list" : ".nami-inventory-review__list");
     if (!current || !root || root.clientHeight <= 24) return null;
@@ -26,7 +26,7 @@ globalThis.__tableLoading = (() => {
       active_index: current.window.rows.find((row) => row.node_id === activeNode)?.visible_index ?? null,
       first_node_id: current.window.rows.find((row) => row.visible_index === first)?.node_id ?? null,
       active_node_id: activeNode ?? null,
-      ownership: globalThis.__tableLoadingApp.snapshot(task.taskId, component),
+      ownership: globalThis.__tableLoadingApp.snapshot(task.id, component),
       pending, visibility_state: document.visibilityState, document_has_focus: document.hasFocus()};
   }
   const parse = JSON.parse;
@@ -49,10 +49,10 @@ globalThis.__tableLoading = (() => {
     restore() { JSON.parse = parse; },
     initialRead(component, task) {
       if (initial === null && task?.snapshot.taskKind === (component === "plan" ? "sync-plan" : "inventory")
-          && task.snapshot.sessionReleased && !(task.reviewLoading || task.inventoryLoading)) {
+          && task.snapshot.sessionReleased && !(task.review.reviewLoading || task.review.inventoryLoading)) {
         initial = {kind: "initial", iteration: 1, started: now(), component, frames: [], finished: false};
         gesture = initial;
-        const fixture = {task_id: task.taskId, session_id: task.snapshot.sessionId};
+        const fixture = {task_id: task.id, session_id: task.snapshot.sessionId};
         const observeFrame = () => {
           if (initial.finished) return;
           if (initial.frames.length >= 1800) { fatal = "initial frame observation incomplete"; return; }
@@ -149,14 +149,14 @@ globalThis.__tableLoading = (() => {
   const fixture = response?.result;
   if (native.response_token !== null) await window.pywebview.api.dispatch(`ack:${native.response_token}`);
   if (response?.request_id !== id || response?.ok !== true || !fixture?.task_id) throw new Error("fixture metadata refused");
-  if (api.currentTask()?.taskId !== fixture.task_id) api.selectTask(fixture.task_id);
+  if (api.currentTask()?.id !== fixture.task_id) api.selectTask(fixture.task_id);
   const component = fixture.case === "plan-base" ? "plan" : "inventory";
   const panel = () => document.querySelector(component === "plan" ? ".nami-plan-review" : ".nami-inventory-review");
   const body = () => panel()?.querySelector(component === "plan" ? ".nami-plan-review__list" : ".nami-inventory-review__list");
   const owner = () => {
     const task = api.currentTask();
-    if (task?.taskId !== fixture.task_id || task.snapshot.sessionId !== fixture.session_id) return null;
-    return component === "plan" ? task.review : task.inventoryReview;
+    if (task?.id !== fixture.task_id || task.snapshot.sessionId !== fixture.session_id) return null;
+    return component === "plan" ? task.review.review : task.review.inventoryReview;
   };
   function coverage() {
     const value = trace.coverage(component, fixture);

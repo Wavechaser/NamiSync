@@ -375,7 +375,7 @@ function planRecovery() {
   task.attempts.executionControlAttempt = { sessionId: PLAN_SESSION, actionName: "pause", pending: true,
     refusal: null, recovery: LOST, independent: false, accepted: false,
     controlRevision: 0, controlState: "running" };
-  Object.assign(task.review, { pending: "pause", recovery: LOST });
+  Object.assign(task.review.review, { pending: "pause", recovery: LOST });
   return task;
 }
 function inventoryRecovery() {
@@ -430,10 +430,10 @@ const SCENARIOS = [
     () => inventoryActivity(terminalSnapshot(INVENTORY_SESSION, "verify"), "completed")],
   ["reload", () => {
     const task = planTask({ review: planReview(undefined, { reload: {source:"view",message:null} }) });
-    return withReloadMessage(createPlanReviewPanel, PLAN_CALLBACKS, task, task.review);
+    return withReloadMessage(createPlanReviewPanel, PLAN_CALLBACKS, task, task.review.review);
   }, () => {
     const task = inventoryTask({ inventoryReview: inventoryReview(undefined, { reload: {source:"view",message:null} }) });
-    return withReloadMessage(createInventoryReviewPanel, INVENTORY_CALLBACKS, task, task.inventoryReview);
+    return withReloadMessage(createInventoryReviewPanel, INVENTORY_CALLBACKS, task, task.review.inventoryReview);
   }],
   ["no-match", () => planTask({ review: planReview(fixture.plan.empty) }),
     () => inventoryTask({ inventoryReview: inventoryReview(inventoryViews.empty) })],
@@ -453,7 +453,7 @@ function taskFunctions(task, shown) {
   const sync = shown === "plan" || task.snapshot.taskKind === "sync-plan";
   const integrity = shown === "verify" || !sync || (task.snapshot.taskKind === "sync-plan" && task.snapshot.executionStarted
     && task.snapshot.executionSessionId !== null
-    && (task.snapshot.sessionKind !== "sync-execution" || task.snapshot.sessionReleased || task.linkedVerificationStarted));
+    && (task.snapshot.sessionKind !== "sync-execution" || task.snapshot.sessionReleased || task.review.linkedVerificationStarted));
   const unreleasedRun = task.snapshot.sessionKind === "sync-execution" && !task.snapshot.sessionReleased;
   return [
     { id: "plan", label: "Sync", available: sync, current: shown === "plan",

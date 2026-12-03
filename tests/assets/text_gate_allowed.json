@@ -46,7 +46,7 @@
     {
       "file": "app.js",
       "rule": "compare",
-      "anchor": "task.error === PLAN_UNAVAILABLE",
+      "anchor": "task.causes.error === PLAN_UNAVAILABLE",
       "count": 2,
       "class": "A",
       "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
@@ -54,7 +54,7 @@
     {
       "file": "app.js",
       "rule": "membership",
-      "anchor": "TASK_RECOVERY_MESSAGES.has(task.error)",
+      "anchor": "TASK_RECOVERY_MESSAGES.has(task.causes.error)",
       "count": 2,
       "class": "A",
       "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
@@ -110,7 +110,7 @@
     {
       "file": "plan_review.js",
       "rule": "compare",
-      "anchor": "task.error === PLAN_UNAVAILABLE",
+      "anchor": "record.error(task) === PLAN_UNAVAILABLE",
       "count": 1,
       "class": "A",
       "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
@@ -142,7 +142,7 @@
     {
       "file": "task_status.js",
       "rule": "compare",
-      "anchor": "task?.error !== PLAN_UNAVAILABLE",
+      "anchor": "record.error(task) !== PLAN_UNAVAILABLE",
       "count": 1,
       "class": "A",
       "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
@@ -150,7 +150,7 @@
     {
       "file": "task_status.js",
       "rule": "compare",
-      "anchor": "task?.error === PLAN_UNAVAILABLE",
+      "anchor": "record.error(task) === PLAN_UNAVAILABLE",
       "count": 1,
       "class": "A",
       "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
