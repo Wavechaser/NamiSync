@@ -58,6 +58,7 @@ from tests.interfaces.web._drain_fixtures import (
     _record,
     _registry,
     _start,
+    _start_wire_intent,
     _wait_terminal,
 )
 
@@ -212,11 +213,12 @@ def test_m1_7_fast_refused_execution_reaches_task_drain_and_release(
         ))
 
     try:
-        planned = registry.start_plan(
-            str(source),
-            str(target),
-            deletion_policy=None,
-            command_id=f"{1:032x}",
+        planned = _start(
+            registry,
+            f"{1:032x}",
+            source=str(source),
+            target=str(target),
+            options=registry.read_setup_options(),
         )
         _wait_terminal(service._dispatcher, planned.session_id)
         _drain_until_record(
@@ -304,14 +306,8 @@ def test_m1_7_fast_refused_execution_reaches_task_drain_and_release(
 def test_m1_7_execution_reuses_plan_task_and_preserves_original_start_replay() -> None:
     registry, service = _registry()
     plan_command = "4" * 32
-    wire_intent = ("source-slot", "target-slot", None)
-    plan_start = registry.start_plan(
-        "source",
-        "target",
-        deletion_policy=None,
-        command_id=plan_command,
-        wire_intent=wire_intent,
-    )
+    wire_intent = _start_wire_intent()
+    plan_start = _start(registry, plan_command)
     _mark_terminal_drained(registry, plan_start)
     registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
 

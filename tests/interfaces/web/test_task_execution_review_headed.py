@@ -333,7 +333,9 @@ def test_execution_review_phase_uses_distinct_plan_and_run_identities_and_real_b
     phase = child._ExecutionReviewPhase(tmp_path / "source", tmp_path / "target")
     started = SimpleNamespace(task_id="1" * 32, request_id="2" * 32, session_id="3" * 32)
     registry = SimpleNamespace(
-        start_plan=lambda *_args, **_kwargs: started,
+        create_task_shell=lambda _command_id: SimpleNamespace(task_id=started.task_id),
+        read_setup_options=lambda: None,
+        start_setup_plan=lambda *_args, **_kwargs: started,
         list_tasks=lambda: SimpleNamespace(tasks=(SimpleNamespace(
             task_id=started.task_id, session_released=True,
         ),)),

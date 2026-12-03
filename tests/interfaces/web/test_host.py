@@ -3364,9 +3364,15 @@ def _shutdown_view(*, complete: bool):
 
 
 def test_disc_b2_delivery_shutdown_wakes_offer_before_observer_release() -> None:
-    from namisync.interfaces.task_port import TaskStartView
+    from namisync.interfaces.task_port import (
+        TaskShellView,
+        TaskStartOutcome,
+        TaskStartView,
+    )
     from namisync.interfaces.web.drain import TaskRegistry
+    from namisync.workflows import LocationCandidate
     from namisync.workflows.views import SessionEventView
+    from tests.interfaces.web._drain_fixtures import SETUP_OPTIONS, _setup_snapshot
 
     task_id = "task-" + "a" * 32
     request_id = "b" * 32
@@ -3385,18 +3391,28 @@ def test_disc_b2_delivery_shutdown_wakes_offer_before_observer_release() -> None
     class Lifecycle:
         sink: object | None = None
 
-        def start_task_plan(
+        def create_task_shell(self, command_id: str, delivery_factory) -> TaskShellView:
+            del command_id
+            delivery_factory(task_id)
+            return TaskShellView(task_id)
+
+        def start_task_setup_plan(
             self,
-            source: str,
-            target: str,
+            shell_task_id: str,
+            source,
+            target,
+            options,
             *,
-            deletion_policy: str | None,
             command_id: str,
+            signature,
             delivery_factory,
-        ) -> TaskStartView:
-            del source, target, deletion_policy, command_id
-            self.sink = delivery_factory(task_id)
-            return TaskStartView(task_id, request_id, session_id)
+        ) -> TaskStartOutcome:
+            del command_id, signature
+            self.sink = delivery_factory(shell_task_id)
+            return TaskStartOutcome(
+                TaskStartView(shell_task_id, request_id, session_id),
+                _setup_snapshot(source.path, target.path, options),
+            )
 
         def close(self):
             order.append("service.close")
@@ -3417,11 +3433,14 @@ def test_disc_b2_delivery_shutdown_wakes_offer_before_observer_release() -> None
             bridge_module._consume_task_drain_response,
         ),
     )
-    started = registry.start_plan(
-        "source",
-        "target",
-        deletion_policy=None,
+    shell = registry.create_task_shell("f" * 32)
+    started = registry.start_setup_plan(
+        shell.task_id,
+        LocationCandidate.literal("source"),
+        LocationCandidate.literal("target"),
+        SETUP_OPTIONS,
         command_id=command_id,
+        wire_intent=("start-plan", shell.task_id, "source", "target"),
     )
     task = registry._tasks[started.task_id]
     task.condition = ObservedCondition()

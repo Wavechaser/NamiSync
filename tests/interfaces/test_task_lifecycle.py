@@ -48,7 +48,7 @@ from namisync.interfaces.web.bridge import (
     _peek_task_drain_response,
 )
 from namisync.interfaces.web.drain import TaskRegistry, _TaskDrainResponseCodec
-from namisync.workflows import PLAN_KIND
+from namisync.workflows import PLAN_KIND, LocationCandidate
 from namisync.workflows.views import (
     SessionEventView,
     SessionRecordView,
@@ -459,11 +459,14 @@ def test_disc_b2_adapter_shutdown_wakes_offer_before_service_observer_release(
     target = tmp_path / "target"
     source.mkdir()
     target.mkdir()
-    start = registry.start_plan(
-        str(source),
-        str(target),
-        deletion_policy=None,
+    shell = registry.create_task_shell("d" * 32)
+    start = registry.start_setup_plan(
+        shell.task_id,
+        LocationCandidate.literal(str(source)),
+        LocationCandidate.literal(str(target)),
+        registry.read_setup_options(),
         command_id="b" * 32,
+        wire_intent=("start-plan", shell.task_id, str(source), str(target)),
     )
     assert workflow_entered.wait(1)
     task = registry._tasks[start.task_id]

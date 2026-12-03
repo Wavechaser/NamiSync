@@ -1091,8 +1091,8 @@ def test_execution_inventory_real_ledger_read_selection_and_close(tmp_path, monk
             _wait_terminal(service._dispatcher, start.session_id)
             _drain_until_record(registry, start.task_id, start.session_id, ids)
             registry.release_terminal_session(start.task_id, start.session_id)
-        planned = registry.start_plan(str(source), str(target), deletion_policy=None,
-            command_id="1" * 32)
+        planned = _start(registry, "1" * 32, source=str(source), target=str(target),
+            options=registry.read_setup_options())
         finish(planned)
         with pytest.raises(TaskUnavailableError):
             registry.open_inventory_view(planned.task_id)
@@ -1194,8 +1194,8 @@ def test_execution_inventory_visibility_preserves_original_review(tmp_path, refr
             _wait_terminal(service._dispatcher, start.session_id)
             _drain_until_record(registry, start.task_id, start.session_id, ids)
             registry.release_terminal_session(start.task_id, start.session_id)
-        planned = registry.start_plan(str(source), str(target), deletion_policy=None,
-            command_id="1" * 32)
+        planned = _start(registry, "1" * 32, source=str(source), target=str(target),
+            options=registry.read_setup_options())
         finish(planned)
         execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
             expected_revision=0, destructive_acknowledged=False, command_id="2" * 32,
@@ -1444,8 +1444,8 @@ def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, m
                 assert manual_state.gap and not manual_state.complete
                 assert manual_state.items == {}
             registry.release_terminal_session(start.task_id, start.session_id)
-        planned = registry.start_plan(str(source), str(target), deletion_policy=None,
-            command_id="1" * 32)
+        planned = _start(registry, "1" * 32, source=str(source), target=str(target),
+            options=registry.read_setup_options())
         finish(planned)
         execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
             expected_revision=0, destructive_acknowledged=False,

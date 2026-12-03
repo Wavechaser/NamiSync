@@ -392,14 +392,20 @@ def _benchmark_specs(
     def start(payload: object) -> object:
         if type(payload) is not _Payload or payload.kind != "start":
             raise TypeError("benchmark start received unvalidated data")
+        from namisync.workflows import LocationCandidate
+
+        options = registry.read_setup_options()
         starts = []
         for index, (source, target) in enumerate(roots):
+            shell = registry.create_task_shell(f"{index + 10_001:032x}")
             starts.append(
-                registry.start_plan(
-                    source,
-                    target,
-                    deletion_policy=None,
+                registry.start_setup_plan(
+                    shell.task_id,
+                    LocationCandidate.literal(source),
+                    LocationCandidate.literal(target),
+                    options,
                     command_id=f"{index + 1:032x}",
+                    wire_intent=("start-plan", shell.task_id, source, target),
                 )
             )
         return tuple(starts)

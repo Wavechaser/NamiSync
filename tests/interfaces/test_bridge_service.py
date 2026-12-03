@@ -1965,20 +1965,41 @@ def test_task_receipt_publication_does_not_reread_dispatcher_after_attach(
     source.mkdir()
     target.mkdir()
 
+    binding = LocationBinding(
+        VolumeId("receipt", "NTFS"), "receipt", "C:\\", ("C:\\",), False
+    )
+    options = SetupOptionsView(
+        (), "additive", True, PreservationSettingsView(False, True, False), False, False,
+    )
+
     class Runtime:
+        def prepare_setup_options(self, value):
+            return value
+
+        def admit_location_candidate(self, candidate):
+            return LocationCandidateResult(
+                candidate,
+                LocationCandidateState.RESOLVED,
+                binding,
+                candidate.path,
+                ("C:\\",),
+            )
+
+        def admit_plan_locations(self, source_path, target_path):
+            del source_path, target_path
+
         def create_plan_request(
             self,
             request_id: str,
             source_path: str,
             target_path: str,
-            *,
-            deletion_policy: str | None,
+            **kwargs,
         ):
             return SimpleNamespace(
                 request_id=request_id,
                 source_path=source_path,
                 target_path=target_path,
-                deletion_policy=deletion_policy,
+                **kwargs,
             )
 
     class Dispatcher(_Dispatcher):
@@ -1996,13 +2017,17 @@ def test_task_receipt_publication_does_not_reread_dispatcher_after_attach(
         delivery_tasks.append(task_id)
         return lambda _update: None
 
-    started = service.start_task_plan(
-        str(source),
-        str(target),
-        deletion_policy=None,
+    shell = service.create_task_shell(_opaque_id(211), lambda _task_id: None)
+    outcome = service.start_task_setup_plan(
+        shell.task_id,
+        LocationCandidate.literal(str(source)),
+        LocationCandidate.literal(str(target)),
+        options,
         command_id=_opaque_id(212),
+        signature=("start-plan", shell.task_id, "source", "target"),
         delivery_factory=delivery_factory,
     )
+    started = outcome.start
 
     assert started.session_id == _opaque_id(91_001)
     assert delivery_tasks == [started.task_id]

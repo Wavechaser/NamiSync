@@ -157,10 +157,16 @@ class _ExecutionReviewPhase:
             raise RuntimeError("execution review roots must start empty")
         for name, contents in self.fixture.items():
             (self.source / name).write_bytes(contents)
-        started = registry.start_plan(
-            str(self.source), str(self.target), deletion_policy=None,
+        from namisync.workflows import LocationCandidate
+
+        shell = registry.create_task_shell(("c" if self.branch == "exact" else "d") * 32)
+        started = registry.start_setup_plan(
+            shell.task_id,
+            LocationCandidate.literal(str(self.source)),
+            LocationCandidate.literal(str(self.target)),
+            registry.read_setup_options(),
             command_id=("a" if self.branch == "exact" else "b") * 32,
-            wire_intent=None,
+            wire_intent=("start-plan", shell.task_id, str(self.source), str(self.target)),
         )
         self.plan = {
             "task_id": started.task_id,

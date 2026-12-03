@@ -1230,7 +1230,7 @@ def _run_fixture(
     import namisync.interfaces.web.bridge as bridge_module
     import namisync.interfaces.web.drain as drain_module
     from namisync.interfaces.web.drain import TaskRegistry
-    from namisync.workflows import PLAN_KIND
+    from namisync.workflows import PLAN_KIND, LocationCandidate
 
     states = _states(mode, variant)
     state_by_checkpoint: dict[object, _RunState] = {}
@@ -1272,13 +1272,17 @@ def _run_fixture(
     drain_ids = iter(f"{index:032x}" for index in range(20_000, 40_000))
     starts = []
     try:
+        options = registry.read_setup_options()
         for index, (source, target) in enumerate(roots):
+            shell = registry.create_task_shell(f"{index + 10_001:032x}")
             starts.append(
-                registry.start_plan(
-                    source,
-                    target,
-                    deletion_policy=None,
+                registry.start_setup_plan(
+                    shell.task_id,
+                    LocationCandidate.literal(source),
+                    LocationCandidate.literal(target),
+                    options,
                     command_id=f"{index + 1:032x}",
+                    wire_intent=("start-plan", shell.task_id, source, target),
                 )
             )
         for state in states:

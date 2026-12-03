@@ -1552,13 +1552,16 @@ class _HeadedFixtureController:
         target = review_root / "target"
         source.mkdir(parents=True, exist_ok=True)
         target.mkdir(parents=True, exist_ok=True)
-        command_id = uuid4().hex
-        start = registry.start_plan(
-            str(source),
-            str(target),
-            deletion_policy=None,
-            command_id=command_id,
-            wire_intent=(str(source), str(target), None),
+        from namisync.workflows import LocationCandidate
+
+        shell = registry.create_task_shell(uuid4().hex)
+        start = registry.start_setup_plan(
+            shell.task_id,
+            LocationCandidate.literal(str(source)),
+            LocationCandidate.literal(str(target)),
+            registry.read_setup_options(),
+            command_id=uuid4().hex,
+            wire_intent=("start-plan", shell.task_id, str(source), str(target)),
         )
         self._drain_and_release(registry, start)
         service = registry._lifecycle

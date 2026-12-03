@@ -34,12 +34,16 @@ from namisync.interfaces.task_port import (
     TaskCloseView,
     TaskDrainView,
     TaskSessionReleaseView,
+    TaskSetupLocationView,
+    TaskSetupSnapshotView,
     TaskShellView,
+    TaskStartOutcome,
     TaskStartView,
 )
 from namisync.workflows import (
     EXECUTION_KIND,
     ExecutionEvidenceWindow,
+    LocationCandidate,
     PLAN_KIND,
     PlanProjection,
     PlanProjectionNode,
@@ -48,14 +52,26 @@ from namisync.workflows import (
     RetainedIntegrityItemWindow,
 )
 from namisync.workflows.views import (
+    PreservationSettingsView,
     SessionEventView,
     SessionRecordView,
+    SetupOptionsView,
     operation_result_view,
     session_event_view,
 )
 
 
 REQUEST = "1" * 32
+
+
+SETUP_OPTIONS = SetupOptionsView(
+    (),
+    "trash",
+    True,
+    PreservationSettingsView(False, True, False),
+    False,
+    False,
+)
 
 
 SESSION = "2" * 32
@@ -223,25 +239,30 @@ class _Service:
         self.lifecycle_calls.append(("resume_all_task_sessions",))
         return service_module.BulkControlView(0, 0, 0, 0, 3)
 
-    def start_task_plan(
+    def start_task_setup_plan(
         self,
+        task_id,
         source,
         target,
+        options,
         *,
-        deletion_policy,
         command_id,
+        signature,
         delivery_factory,
     ):
-        task_id = f"task-{self._task_token()}"
+        del signature
         sink = delivery_factory(task_id)
         candidate = self.start_plan(
-            source,
-            target,
-            deletion_policy=deletion_policy,
+            source.path,
+            target.path,
+            deletion_policy=options.deletion_policy,
             command_id=command_id,
             observation_sink=sink,
         )
-        return TaskStartView(task_id, candidate.request_id, candidate.session_id)
+        return TaskStartOutcome(
+            TaskStartView(task_id, candidate.request_id, candidate.session_id),
+            _setup_snapshot(source.path, target.path, options),
+        )
 
     def start_plan(self, source, target, **kwargs):
         self.start_calls.append(
@@ -479,12 +500,55 @@ def _progress_wait(
         waiting.stop()
 
 
-def _start(registry: TaskRegistry, command_id: str = "4" * 32):
-    return registry.start_plan(
-        "source",
-        "target",
-        deletion_policy=None,
+def _setup_snapshot(
+    source: str,
+    target: str,
+    options: SetupOptionsView,
+) -> TaskSetupSnapshotView:
+    return TaskSetupSnapshotView(
+        "frozen",
+        "sync-plan",
+        TaskSetupLocationView(source, None),
+        TaskSetupLocationView(target, None),
+        None,
+        options,
+    )
+
+
+def _shell_command_id(command_id: str) -> str:
+    return f"{int(command_id, 16) ^ (1 << 127):032x}"
+
+
+def _start_wire_intent(
+    source: str = "source",
+    target: str = "target",
+    options: SetupOptionsView = SETUP_OPTIONS,
+) -> tuple[object, ...]:
+    return ("start-plan", source, target, options.deletion_policy)
+
+
+def _start(
+    registry: TaskRegistry,
+    command_id: str = "4" * 32,
+    *,
+    source: str = "source",
+    target: str = "target",
+    options: SetupOptionsView = SETUP_OPTIONS,
+) -> TaskStartView:
+    """Start a plan through the desktop Setup path: replay, shell, attach."""
+
+    wire_intent = _start_wire_intent(source, target, options)
+    replay = registry.replay_start(command_id, wire_intent)
+    if replay is not None:
+        return replay
+    shell = registry.create_task_shell(_shell_command_id(command_id))
+    return registry.start_setup_plan(
+        shell.task_id,
+        LocationCandidate.literal(source),
+        LocationCandidate.literal(target),
+        options,
         command_id=command_id,
+        wire_intent=wire_intent,
     )
 
 

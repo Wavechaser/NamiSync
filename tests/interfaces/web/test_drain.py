@@ -56,6 +56,7 @@ from namisync.interfaces.task_port import (
     TaskRecordUpdateView,
     TaskSessionReleaseView,
     TaskShellView,
+    TaskStartOutcome,
     TaskStartView,
     TaskTerminalDelivery,
     TaskUnavailableError,
@@ -71,6 +72,7 @@ from tests.interfaces.web._drain_fixtures import (
     DRAIN,
     REQUEST,
     SESSION,
+    SETUP_OPTIONS,
     _ManualClock,
     _Service,
     _drain_until_record,
@@ -82,7 +84,9 @@ from tests.interfaces.web._drain_fixtures import (
     _progress_wait,
     _record,
     _registry,
+    _setup_snapshot,
     _start,
+    _start_wire_intent,
     _wait_terminal,
 )
 
@@ -171,6 +175,51 @@ def _raw_task_start_view(
     return candidate
 
 
+# Plan again is the start path that publishes a provisional adapter task.
+_PLAN_AGAIN_SOURCE_COMMAND = "6" * 32
+_PLAN_AGAIN_TASK = "task-" + "b" * 32
+
+
+def _plan_again_registry(service: _Service) -> tuple[TaskRegistry, TaskStartView]:
+    registry, _ = _registry(service)
+    return registry, _start(registry, _PLAN_AGAIN_SOURCE_COMMAND)
+
+
+def _plan_again(
+    registry: TaskRegistry,
+    source: TaskStartView,
+    command_id: str = "4" * 32,
+) -> TaskStartView:
+    return registry.start_plan_again(
+        source.task_id,
+        source_mount=None,
+        target_mount=None,
+        command_id=command_id,
+        wire_intent=("plan-again", source.task_id, None, None),
+    )
+
+
+def _plan_again_outcome(
+    task_id: str = _PLAN_AGAIN_TASK,
+    session_id: str = SESSION,
+) -> TaskStartOutcome:
+    """Return a fresh Plan-again start as the application does."""
+
+    return TaskStartOutcome(
+        TaskStartView(task_id, REQUEST, session_id),
+        _setup_snapshot("source", "target", SETUP_OPTIONS),
+    )
+
+
+def _assert_source_transition_reset(
+    registry: TaskRegistry,
+    source: TaskStartView,
+) -> None:
+    task = registry._tasks[source.task_id]
+    with task.condition:
+        assert task.transition is False
+
+
 def test_task_shell_create_list_replay_and_exact_close() -> None:
     service = _Service()
     registry = _make_registry(service)
@@ -249,11 +298,11 @@ def test_shell_and_session_closes_share_one_bounded_receipt_population() -> None
 def test_busy_task_close_requests_cancel_and_retains_task() -> None:
     service = _Service()
     registry = _make_registry(service)
-    started = registry.start_plan(
-        r"C:\source",
-        r"D:\target",
-        deletion_policy=None,
-        command_id="5" * 32,
+    started = _start(
+        registry,
+        "5" * 32,
+        source=r"C:\source",
+        target=r"D:\target",
     )
 
     result = registry.request_task_close(started.task_id, started.session_id)
@@ -331,11 +380,12 @@ def test_repeated_busy_task_close_is_pending_without_duplicate_cancel_event(
     target.mkdir()
 
     try:
-        started = registry.start_plan(
-            str(source),
-            str(target),
-            deletion_policy=None,
-            command_id="5" * 32,
+        started = _start(
+            registry,
+            "5" * 32,
+            source=str(source),
+            target=str(target),
+            options=registry.read_setup_options(),
         )
         assert entered.wait(1)
         registry.drain(
@@ -950,29 +1000,22 @@ class _EnvelopeInvocation:
 
 def test_failed_application_admission_discards_provisional_delivery_state() -> None:
     class Service(_Service):
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
-            del source, target, deletion_policy, command_id
-            sink = delivery_factory("task-" + "a" * 32)
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
+            sink = delivery_factory(_PLAN_AGAIN_TASK)
             sink(_event(1))
             raise RuntimeError("application admission failed")
 
-    registry, service = _registry(Service())
+    service = Service()
+    registry, source = _plan_again_registry(service)
 
     with pytest.raises(RuntimeError, match="task start failed"):
-        _start(registry)
+        _plan_again(registry, source)
 
     assert service.lifecycle_calls == []
     assert registry._provisional == {}
-    assert registry._tasks == {}
-    assert registry._start_responses == {}
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
+    assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
 
 
 def test_br_g_33_integrated_admission_and_visible_overflow_gap(
@@ -1048,17 +1091,19 @@ def test_br_g_33_integrated_admission_and_visible_overflow_gap(
         assert drain_module._CAPACITY == 64
 
         source, target = roots("overflow")
+        setup_options = registry.read_setup_options()
         start_results = []
         start_errors = []
 
         def start_first() -> None:
             try:
                 start_results.append(
-                    registry.start_plan(
-                        source,
-                        target,
-                        deletion_policy=None,
-                        command_id=f"{1:032x}",
+                    _start(
+                        registry,
+                        f"{1:032x}",
+                        source=source,
+                        target=target,
+                        options=setup_options,
                     )
                 )
             except BaseException as error:
@@ -1285,11 +1330,12 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
             target = tmp_path / "targets" / name
             source.mkdir(parents=True)
             target.mkdir(parents=True)
-            start = registry.start_plan(
-                str(source),
-                str(target),
-                deletion_policy=None,
-                command_id=f"{index + 1:032x}",
+            start = _start(
+                registry,
+                f"{index + 1:032x}",
+                source=str(source),
+                target=str(target),
+                options=registry.read_setup_options(),
             )
             starts.append(start)
             task = registry._tasks[start.task_id]
@@ -1452,17 +1498,9 @@ def test_start_response_is_singleflight_and_wire_policy_conflicts() -> None:
     results = []
     errors = []
 
-    def call(source="source"):
+    def call():
         try:
-            results.append(
-                registry.start_plan(
-                    source,
-                    "target",
-                    deletion_policy=None,
-                    command_id="4" * 32,
-                    wire_intent=("source-slot", "target-slot", None),
-                )
-            )
+            results.append(_start(registry))
         except BaseException as error:
             errors.append(error)
 
@@ -1472,12 +1510,10 @@ def test_start_response_is_singleflight_and_wire_policy_conflicts() -> None:
     assert service.start_entered.wait(1)
     second.start()
     with pytest.raises(TaskIntentConflictError):
-        registry.start_plan(
-            "different",
-            "target",
-            deletion_policy="mirror",
-            command_id="4" * 32,
-            wire_intent=("source-slot", "target-slot", "mirror"),
+        _start(
+            registry,
+            source="different",
+            options=replace(SETUP_OPTIONS, deletion_policy="additive"),
         )
     service.release_start.set()
     first.join(1)
@@ -1530,22 +1566,23 @@ def test_failed_start_raises_fresh_closed_failure_category(
     expected_message: str,
 ) -> None:
     class Service(_Service):
-        def start_plan(self, source, target, **kwargs):
-            del source, target, kwargs
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
+            delivery_factory(_PLAN_AGAIN_TASK)
             raise failure
 
-    registry, _ = _registry(Service())
+    registry, source = _plan_again_registry(Service())
 
     with pytest.raises(expected_type) as raised:
-        _start(registry)
+        _plan_again(registry, source)
 
     assert raised.value is not failure
     assert str(raised.value) == expected_message
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
-    assert registry._start_responses == {}
+    assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
     assert registry._provisional == {}
-    assert registry._tasks == {}
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
 
 
 def test_invalid_task_start_view_discards_only_provisional_delivery_state(
@@ -1570,7 +1607,12 @@ def test_invalid_task_start_view_discards_only_provisional_delivery_state(
     registry, _ = _registry(service)
 
     with pytest.raises(RuntimeError) as raised:
-        _start(registry)
+        registry.start_plan(
+            "source",
+            "target",
+            deletion_policy=None,
+            command_id="4" * 32,
+        )
 
     assert str(raised.value) == "task start failed"
     assert raised.value.__cause__ is None
@@ -1611,7 +1653,12 @@ def test_exact_task_start_with_graph_string_discards_provisional_state() -> None
     registry, _ = _registry(service)
 
     with pytest.raises(RuntimeError, match="task start failed") as raised:
-        _start(registry)
+        registry.start_plan(
+            "source",
+            "target",
+            deletion_policy=None,
+            command_id="4" * 32,
+        )
 
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
@@ -1633,50 +1680,41 @@ def test_invalid_task_start_ids_discard_provisional_delivery_state(
     session_id: str,
 ) -> None:
     class Service(_Service):
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
-            del source, target, deletion_policy, command_id
-            task_id = "task-" + "a" * 32
-            delivery_factory(task_id)
-            return _raw_task_start_view(task_id, request_id, session_id)
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
+            delivery_factory(_PLAN_AGAIN_TASK)
+            return _raw_task_start_view(_PLAN_AGAIN_TASK, request_id, session_id)
 
     service = Service()
-    registry, _ = _registry(service)
+    registry, source = _plan_again_registry(service)
 
     with pytest.raises(RuntimeError, match="task start failed"):
-        _start(registry)
+        _plan_again(registry, source)
 
     assert service.lifecycle_calls == []
-    assert registry._start_responses == {}
+    assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
     assert registry._provisional == {}
-    assert registry._tasks == {}
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
 
 
 def test_concurrent_failed_start_retires_private_exception_graph() -> None:
     graph_references: list[object] = []
 
     class Service(_Service):
-        def start_plan(self, source, target, **kwargs):
-            del source, target, kwargs
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
+            delivery_factory(_PLAN_AGAIN_TASK)
             self.start_entered.set()
             assert self.release_start.wait(2)
             _raise_private_failure(graph_references)
 
     service = Service()
+    registry, source = _plan_again_registry(service)
     service.release_start.clear()
-    registry, _ = _registry(service)
     errors: list[BaseException] = []
 
     def start() -> None:
         try:
-            _start(registry)
+            _plan_again(registry, source)
         except BaseException as error:
             errors.append(error)
 
@@ -1710,8 +1748,9 @@ def test_concurrent_failed_start_retires_private_exception_graph() -> None:
     gc.collect()
     assert graph_references
     assert all(reference() is None for reference in graph_references)
-    assert registry._start_responses == {}
-    assert registry._tasks == {}
+    assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
 
 
 def test_br_g_33_recovered_progress_bypasses_progress_linger() -> None:
@@ -2231,14 +2270,8 @@ def test_terminal_session_release_refuses_before_record_delivery() -> None:
 def test_terminal_session_release_retains_start_response_replay() -> None:
     registry, service = _registry()
     command_id = "4" * 32
-    wire_intent = ("source-slot", "target-slot", None)
-    start = registry.start_plan(
-        "source",
-        "target",
-        deletion_policy=None,
-        command_id=command_id,
-        wire_intent=wire_intent,
-    )
+    wire_intent = _start_wire_intent()
+    start = _start(registry, command_id)
     _mark_terminal_drained(registry, start)
 
     released = registry.release_terminal_session(
@@ -2894,45 +2927,34 @@ def test_close_task_refuses_before_terminal_record_is_drained() -> None:
 
 
 def test_failed_candidate_discard_does_not_block_later_start() -> None:
-    task_tokens = iter(("a" * 32, "b" * 32))
+    task_tokens = iter(("a" * 32, "b" * 32, "c" * 32))
 
     class Service(_Service):
         def __init__(self) -> None:
             super().__init__(task_token=lambda: next(task_tokens))
             self.return_mismatch = True
 
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
             task_id = f"task-{self._task_token()}"
             sink = delivery_factory(task_id)
             sink(_event(1))
             if self.return_mismatch:
                 self.return_mismatch = False
-                return TaskStartView(task_id, REQUEST, "8" * 32)
-            return TaskStartView(task_id, REQUEST, SESSION)
+                return _plan_again_outcome(task_id, "8" * 32)
+            return _plan_again_outcome(task_id)
 
-    registry, service = _registry(Service())
+    service = Service()
+    registry, source = _plan_again_registry(service)
 
     with pytest.raises(ObservationConflictError):
-        _start(registry)
+        _plan_again(registry, source)
 
     assert registry._provisional == {}
-    assert registry._tasks == {}
-    assert registry._start_responses == {}
-    admitted = registry.start_plan(
-        "other-source",
-        "other-target",
-        deletion_policy=None,
-        command_id="5" * 32,
-    )
-    assert admitted == TaskStartView("task-" + "b" * 32, REQUEST, SESSION)
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
+    assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
+    admitted = _plan_again(registry, source, "5" * 32)
+    assert admitted == TaskStartView("task-" + "c" * 32, REQUEST, SESSION)
     assert service.lifecycle_calls == []
 
 
@@ -2940,94 +2962,70 @@ def test_shutdown_during_start_discards_provisional_delivery_locally() -> None:
     registry: TaskRegistry | None = None
 
     class Service(_Service):
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
-            del source, target, deletion_policy, command_id
-            task_id = "task-" + "a" * 32
-            delivery_factory(task_id)
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
+            delivery_factory(_PLAN_AGAIN_TASK)
             assert registry is not None
             registry.begin_close()
-            return TaskStartView(task_id, REQUEST, SESSION)
+            return _plan_again_outcome()
 
     service = Service()
-    registry, _ = _registry(service)
+    registry, source = _plan_again_registry(service)
 
     with pytest.raises(TaskUnavailableError):
-        _start(registry)
+        _plan_again(registry, source)
 
     assert service.lifecycle_calls == []
     assert registry._provisional == {}
-    assert registry._tasks == {}
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
     assert registry._start_responses == {}
 
 
 def test_interrupted_application_start_discards_provisional_delivery_state() -> None:
     class Service(_Service):
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
-            del source, target, deletion_policy, command_id
-            delivery_factory("task-" + "a" * 32)
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
+            delivery_factory(_PLAN_AGAIN_TASK)
             raise KeyboardInterrupt("application start interrupted")
 
-    registry, service = _registry(Service())
+    service = Service()
+    registry, source = _plan_again_registry(service)
 
     with pytest.raises(KeyboardInterrupt, match="task start was interrupted") as raised:
-        _start(registry)
+        _plan_again(registry, source)
 
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
     assert service.lifecycle_calls == []
     assert registry._provisional == {}
-    assert registry._tasks == {}
-    assert registry._start_responses == {}
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
+    assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
 
 
 def test_failed_provisional_start_retires_private_interruption_graph() -> None:
     graph_references: list[object] = []
 
     class Service(_Service):
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
-            del source, target, deletion_policy, command_id
-            delivery_factory("task-" + "a" * 32)
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
+            delivery_factory(_PLAN_AGAIN_TASK)
             _raise_private_failure(
                 graph_references,
                 exception_base=BaseException,
             )
 
-    registry, _ = _registry(Service())
+    registry, source = _plan_again_registry(Service())
 
     with pytest.raises(KeyboardInterrupt) as raised:
-        _start(registry)
+        _plan_again(registry, source)
 
     assert str(raised.value) == "task start was interrupted"
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
     assert all(reference() is None for reference in graph_references[2:])
     assert registry._provisional == {}
-    assert registry._tasks == {}
-    assert registry._start_responses == {}
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
+    assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
     del raised
     gc.collect()
     assert graph_references
@@ -3040,22 +3038,16 @@ def test_retained_start_response_replays_without_reentering_application() -> Non
             super().__init__()
             self.task_start_calls = 0
 
-        def start_task_plan(self, *args, **kwargs):
+        def start_task_setup_plan(self, *args, **kwargs):
             self.task_start_calls += 1
             if self.task_start_calls > 1:
                 raise AssertionError("transport replay reentered application")
-            return super().start_task_plan(*args, **kwargs)
+            return super().start_task_setup_plan(*args, **kwargs)
 
     service = Service()
     registry, _ = _registry(service)
-    wire_intent = ("source-slot", "target-slot", None)
-    started = registry.start_plan(
-        "source",
-        "target",
-        deletion_policy=None,
-        command_id="4" * 32,
-        wire_intent=wire_intent,
-    )
+    wire_intent = _start_wire_intent()
+    started = _start(registry)
 
     replayed = registry.replay_start("4" * 32, wire_intent)
 
@@ -3074,36 +3066,21 @@ def test_concurrent_failed_provisional_start_is_one_response_flight() -> None:
             super().__init__()
             self.task_start_calls = 0
 
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
-            del source, target, deletion_policy, command_id
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
             self.task_start_calls += 1
-            delivery_factory("task-" + "a" * 32)
+            delivery_factory(_PLAN_AGAIN_TASK)
             self.start_entered.set()
             assert self.release_start.wait(2)
             raise OSError("private application failure")
 
     service = Service()
+    registry, source = _plan_again_registry(service)
     service.release_start.clear()
-    registry, _ = _registry(service)
     errors: list[BaseException] = []
 
     def start() -> None:
         try:
-            registry.start_plan(
-                "source",
-                "target",
-                deletion_policy=None,
-                command_id="4" * 32,
-                wire_intent=("source-slot", "target-slot", None),
-            )
+            _plan_again(registry, source)
         except BaseException as error:
             errors.append(error)
 
@@ -3124,8 +3101,9 @@ def test_concurrent_failed_provisional_start_is_one_response_flight() -> None:
     assert all(error.__cause__ is None for error in errors)
     assert all(error.__context__ is None for error in errors)
     assert registry._provisional == {}
-    assert registry._tasks == {}
-    assert registry._start_responses == {}
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
+    assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
 
 
 def test_close_failure_retires_private_graph_before_high_level_retry() -> None:
@@ -3282,11 +3260,12 @@ def test_application_task_capacity_and_adapter_response_replay_converge() -> Non
             super().__init__(task_token=lambda: next(task_tokens))
             self.active = 0
 
-        def start_task_plan(self, *args, **kwargs):
-            if self.active >= 2:
+        def create_task_shell(self, command_id, delivery_factory):
+            fresh = command_id not in self.shells
+            if fresh and self.active >= 2:
                 raise TaskUnavailableError("task capacity is exhausted")
-            result = super().start_task_plan(*args, **kwargs)
-            self.active += 1
+            result = super().create_task_shell(command_id, delivery_factory)
+            self.active += fresh
             return result
 
         def close_task(self, task_id, session_id, delivery):
@@ -3299,25 +3278,21 @@ def test_application_task_capacity_and_adapter_response_replay_converge() -> Non
     first_command = "1" * 32
     second_command = "2" * 32
     third_command = "3" * 32
-    first = registry.start_plan(
-        "source-1", "target-1", deletion_policy=None, command_id=first_command,
+    first = _start(
+        registry, first_command, source="source-1", target="target-1",
     )
-    registry.start_plan(
-        "source-2", "target-2", deletion_policy=None, command_id=second_command,
-    )
+    _start(registry, second_command, source="source-2", target="target-2")
 
-    assert registry.start_plan(
-        "source-1", "target-1", deletion_policy=None, command_id=first_command,
+    assert _start(
+        registry, first_command, source="source-1", target="target-1",
     ) == first
     with pytest.raises(TaskUnavailableError, match="capacity"):
-        registry.start_plan(
-            "source-3", "target-3", deletion_policy=None, command_id=third_command,
-        )
+        _start(registry, third_command, source="source-3", target="target-3")
 
     _mark_terminal_drained(registry, first)
     registry.close_task(first.task_id, first.session_id)
-    admitted = registry.start_plan(
-        "source-3", "target-3", deletion_policy=None, command_id=third_command,
+    admitted = _start(
+        registry, third_command, source="source-3", target="target-3",
     )
     assert admitted.task_id == "task-" + f"{3:032x}"
 
@@ -3329,29 +3304,19 @@ def test_begin_close_during_factory_discards_provisional_before_publish() -> Non
             self.factory_returned = Event()
             self.release_candidate = Event()
 
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
-            del source, target, deletion_policy, command_id
-            task_id = "task-" + "a" * 32
-            delivery_factory(task_id)
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
+            delivery_factory(_PLAN_AGAIN_TASK)
             self.factory_returned.set()
             assert self.release_candidate.wait(2)
-            return TaskStartView(task_id, REQUEST, SESSION)
+            return _plan_again_outcome()
 
     service = Service()
-    registry, _ = _registry(service)
+    registry, source = _plan_again_registry(service)
     failures: list[BaseException] = []
 
     def start() -> None:
         try:
-            _start(registry)
+            _plan_again(registry, source)
         except BaseException as error:
             failures.append(error)
 
@@ -3366,7 +3331,8 @@ def test_begin_close_during_factory_discards_provisional_before_publish() -> Non
     assert type(failures[0]) is TaskUnavailableError
     assert service.lifecycle_calls == []
     assert registry._provisional == {}
-    assert registry._tasks == {}
+    assert set(registry._tasks) == {source.task_id}
+    _assert_source_transition_reset(registry, source)
     assert registry._start_responses == {}
 
 
@@ -3377,11 +3343,11 @@ def test_repeated_task_close_bounds_active_state_and_close_receipts() -> None:
     closed = []
     for value in range(drain_module._CLOSE_RECEIPT_CAPACITY + 1):
         command_id = f"{value + 1:032x}"
-        started = registry.start_plan(
-            f"source-{value}",
-            f"target-{value}",
-            deletion_policy=None,
-            command_id=command_id,
+        started = _start(
+            registry,
+            command_id,
+            source=f"source-{value}",
+            target=f"target-{value}",
         )
         _mark_terminal_drained(registry, started)
         closed.append(registry.close_task(started.task_id, started.session_id))
@@ -3701,8 +3667,8 @@ def test_database_maintenance_refuses_task_starts_definitively(tmp_path):
         finish(baseline)
 
         # Execution: refused, and service and plan view both keep the selection in review.
-        planned = registry.start_plan(str(source), str(target), deletion_policy=None,
-            command_id=next(ids))
+        planned = _start(registry, next(ids), source=str(source), target=str(target),
+            options=registry.read_setup_options())
         finish(planned)
         with hold_maintenance_claims(ledger, history):
             with pytest.raises(TaskDatabaseMaintenanceError, match=refused):
@@ -3742,8 +3708,8 @@ def test_plan_reviewed_before_a_ledger_replacement_is_refused_at_start(tmp_path)
             registry.release_terminal_session(start.task_id, start.session_id)
             return updates
 
-        planned = registry.start_plan(str(source), str(target), deletion_policy=None,
-            command_id=next(ids))
+        planned = _start(registry, next(ids), source=str(source), target=str(target),
+            options=registry.read_setup_options())
         finish(planned)
         # A CLI restore while the plan waits in review.
         replace_ledger_instance(ledger)
