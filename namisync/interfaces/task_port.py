@@ -34,6 +34,7 @@ from namisync.workflows.views import (
 )
 
 
+TASK_EFFECT_CAPACITY = 128
 _TASK_DRAIN_CAPACITY = 64
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _TASK_ID = re.compile(r"task-[0-9a-f]{32}")
@@ -254,7 +255,7 @@ class TaskListView:
     tasks: tuple[TaskSummaryView, ...]
 
     def __post_init__(self) -> None:
-        if type(self.tasks) is not tuple or len(self.tasks) > 128:
+        if type(self.tasks) is not tuple or len(self.tasks) > TASK_EFFECT_CAPACITY:
             raise ValueError("task list is invalid")
         seen: set[str] = set()
         for task in self.tasks:
@@ -628,6 +629,7 @@ def _require_task_id(value: object) -> None:
 
 
 __all__ = [
+    "TASK_EFFECT_CAPACITY",
     "TaskCapacityError",
     "TaskCloseView",
     "TaskCloseRequestView",

@@ -11,8 +11,9 @@ from time import monotonic
 from typing import Literal
 from uuid import uuid4
 
+from namisync.interfaces.task_port import TASK_EFFECT_CAPACITY
 
-TASK_EFFECT_CAPACITY = 128
+
 IDLE_MAINTENANCE_ADMISSION_TIMEOUT_SECONDS = 5.0
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _ANY_TASK = object()
