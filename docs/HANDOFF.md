@@ -60,6 +60,10 @@ rule: accept what normal use cannot plausibly trigger).
 
 **In flight: M2-A9e plan review from scan evidence.** The user's decision,
 design and gate are in the [M2_PLAN](M2_PLAN.md) A9e row; A9 closes after it.
+Shipped: `5e466e63`, remeasure `b567b875` (EV-0053), F1 `3c307ca5`. Paused
+on the A9e row's recurrence pause (scanner-dropped target entries); F2 (CLI
+drift hint) is decided but not built; then closeout and a merge with
+`milestone2`, which has A6 commits.
 Design scratch (profiler, prototype, differentials) is in the session
 scratchpad, not the repository. A6 is editing frontend files in parallel, so
 expect `milestone2` to move; merge rather than rebase.

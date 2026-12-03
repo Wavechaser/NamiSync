@@ -775,6 +775,20 @@ Checkpoints:
       enumerate, and review refuses changed items at or under them with
       `incomplete_target_scan`, no I/O. This widens the design to the
       workflow's preflight call and the Preflight protocol.
+      Fixed in `3c307ca5`. A review refusal blocks the whole plan, so one
+      change into an unlisted folder now stops unrelated work too
+      (FEATURES "Validated Safe-Subset Execution" says so).
+    - Recurrence pause (2026-12-03, awaiting the user): F1's review found a
+      second instance of its mechanism. A9e left review with no evidence for
+      target entries the scanner drops without an unsupported record, so
+      such a plan shows ready and Execute refuses on every retry. Instance:
+      `scalar_unrepresentable` (`scanner.py` ~955-957 folders, ~998-1000
+      files), reproduced with the real CLI for a target file dated before
+      1970 and a folder dated 3000; pre-A9e review refused both. Common
+      choke point: which scanner warnings mean "no evidence for this target
+      path", now hard-coded to two codes in `unenumerated_directory_keys`
+      (`core/models.py`). The owner fix would be the scanner recording such
+      entries as unsupported (a scanner contract change).
     - F2, pre-existing, now the usual drift path: a drift refusal at Execute
       gives no next step; fix in A9 with the existing "rerun to review a new
       plan" line.
