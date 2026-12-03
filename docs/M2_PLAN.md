@@ -848,9 +848,16 @@ Checkpoints:
     go. One function turns a cause into wording; the shared Plan and Inventory
     flows come only after that. Closes on: no code compares message texts.
   - **Facts and owners:** recorded at the row's design.
-  - **Decision needed before A13a's tests migrate:** the frozen SH-G-8 custody
-    cluster's current-source child and the `tools/performance` plan and
-    bridge-event drivers call the dead path.
+  - **SH-G-8 corpus** (user decision, 2026-12-03). Its current-source child
+    calls the dead path. A13a moves the historical receipt (the calibration
+    and holdout JSON and their hashes) into `evidence/` as a closed record;
+    unpins the child and keeps it as an ordinary helper for the live guard,
+    starting through `start_setup_plan`; and deletes the tests that guard the
+    frozen authority itself (source-blob drift, holdout commit rules, receipt
+    schema corruption), most of `test_bridge_transport_custody.py` and the
+    holdout test, about 5,000 lines.
+  - **Open:** the `tools/performance` plan and bridge-event drivers also call
+    the dead path.
 
 ### Segment B — See And Act On What Happened
 
@@ -1230,7 +1237,8 @@ Kept outside Git until the user decides or the named closeout releases them:
   assessment's witnesses before A11 are under `build/checkpoint-review-9042449b/`;
   `build/history/` holds two pre-existing HTML files.
 - Keep: the frozen `tests/interfaces/web/sh_g_8_*` artifacts and
-  `tests/bridge_transport_custody.py` in place, `F:\NamiSyncExecutorBenchSource`,
+  `tests/bridge_transport_custody.py` in place until M2-A13a moves the
+  receipt to `evidence/` and unpins the child, `F:\NamiSyncExecutorBenchSource`,
   `H:\test_dir`, `dist/v0.1.0/` and `build/inventory-cold/`.
 - `evidence/EV-0045` scripts run only at their recorded revision (`880c3ad7`).
 
