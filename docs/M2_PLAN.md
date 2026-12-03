@@ -980,6 +980,10 @@ Checkpoints:
   split off as B5b. Reconciles FEATURES' Plan Again. Depends on A5 and B1. Closes
   on: routing tests for unrun, ran, degraded and unknown attempts, retry on a full
   rail, and two tasks never running together.
+  - **Inherited from M2-A13a** (user decision, 2026-12-03; no consequence
+    accepted beyond today's behavior): review commitment has three holders,
+    the service's selection phase, the lifecycle's execution binding and the
+    review view's `selection_state`. B5's in-place retry gives it one owner.
 - **M2-B6 Rail actions** (proposed). Stop all, batch Close, the rail filter, the
   batch runner's pause, and Stop while checking, scanning or planning, with a
   stoppable planner (user decision, 2026-11-24). Depends on A5, B2 and B5.
