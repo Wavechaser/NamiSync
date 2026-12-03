@@ -66,6 +66,7 @@ from namisync.workflows import (
     EXECUTION_KIND,
     INVENTORY_KIND,
     PLAN_KIND,
+    LocationCandidate,
     SessionAdmissionRefused,
 )
 from namisync.workflows.views import SessionEventView, SessionRecordView
@@ -3152,6 +3153,89 @@ def test_concurrent_failed_provisional_start_is_one_response_flight() -> None:
     assert set(registry._tasks) == {source.task_id}
     _assert_source_transition_reset(registry, source)
     assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
+
+
+def test_same_command_retry_replaces_a_failed_original_its_owner_has_not_left() -> None:
+    command_id = "4" * 32
+    retry_entered, original_parked, release_original = Event(), Event(), Event()
+
+    class Service(_Service):
+        calls = 0
+
+        def start_task_setup_plan(self, task_id, *args, delivery_factory, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                assert retry_entered.wait(2)
+                delivery_factory(task_id)
+                raise OSError("private application failure")
+            retry_entered.set()
+            assert original_parked.wait(2)
+            return super().start_task_setup_plan(
+                task_id, *args, delivery_factory=delivery_factory, **kwargs,
+            )
+
+    service = Service()
+    registry, _ = _registry(service)
+    shell = registry.create_task_shell(_shell_command_id(command_id))
+    leave = registry._leave_start_response
+
+    def parked_leave(entry):
+        if entry.result is None:
+            original_parked.set()
+            assert release_original.wait(2)
+        leave(entry)
+
+    registry._leave_start_response = parked_leave
+    outcomes: dict[str, object] = {}
+
+    def start(name: str) -> None:
+        try:
+            outcomes[name] = registry.start_setup_plan(
+                shell.task_id,
+                LocationCandidate.literal("source"),
+                LocationCandidate.literal("target"),
+                SETUP_OPTIONS,
+                command_id=command_id,
+                wire_intent=_start_wire_intent(),
+            )
+        except BaseException as error:
+            outcomes[name] = error
+
+    original = Thread(target=start, args=("original",))
+    retry = Thread(target=start, args=("retry",))
+    original.start()
+    retry.start()
+    retry.join(2)
+    release_original.set()
+    original.join(2)
+
+    assert not original.is_alive() and not retry.is_alive()
+    assert type(outcomes["original"]) is RuntimeError
+    assert str(outcomes["original"]) == "task start failed"
+    assert type(outcomes["retry"]) is TaskStartView
+    assert registry._start_responses[command_id].result == outcomes["retry"]
+    assert registry.replay_start(command_id, _start_wire_intent()) == outcomes["retry"]
+
+
+def test_repeated_delivery_factory_cannot_replace_a_live_original() -> None:
+    class Service(_Service):
+        refused = False
+
+        def start_task_setup_plan(self, task_id, *args, delivery_factory, **kwargs):
+            outcome = super().start_task_setup_plan(
+                task_id, *args, delivery_factory=delivery_factory, **kwargs,
+            )
+            with pytest.raises(RuntimeError, match="repeated a task delivery factory"):
+                delivery_factory(task_id)
+            self.refused = True
+            return outcome
+
+    service = Service()
+    registry, _ = _registry(service)
+    started = _start(registry)
+
+    assert service.refused
+    assert registry._start_responses["4" * 32].result == started
 
 
 def test_close_failure_retires_private_graph_before_high_level_retry() -> None:

@@ -545,6 +545,27 @@ class _StartResponse:
 
 
 @dataclass(frozen=True, slots=True)
+class _StartFlavour:
+    """The five per-flavour hooks of one registry start.
+
+    ``TaskRegistry._start`` owns replay, the response, the delivery factory,
+    failure classification and completion. ``reserve`` checks eligibility; an
+    ``eager`` flavour opens its response there, under the registry lock and
+    atomically with replay. ``attach`` runs inside the delivery factory and a
+    lazy flavour opens its response there. ``rollback(opened)`` undoes the
+    flavour's state, told whether a response was opened, and may return a
+    recovered result.
+    """
+
+    reserve: Callable[[Callable[..., _StartResponse]], object]
+    invoke: Callable[[Callable[[str], object]], object]
+    attach: Callable[[str, Callable[..., _StartResponse]], object] | None
+    publish: Callable[[object], object]
+    rollback: Callable[[bool], object | None]
+    eager: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class _TaskDrainResponseCodec:
     """Narrow bridge-response capability supplied by the web composition root."""
 
@@ -805,21 +826,115 @@ class TaskRegistry:
     ) -> TaskStartView | None:
         """Return an exact retained wire replay before volatile slots resolve."""
 
+        return self._start(command_id, wire_intent, None)
+
+    def _start(
+        self,
+        command_id: str,
+        wire_intent: tuple[object, ...],
+        flavour: _StartFlavour | None,
+    ) -> object:
+        """Run one start: replay, reserve, attach, publish, cleanup, complete.
+
+        With no flavour this only replays, returning None when nothing is
+        retained. A failure before a response exists propagates raw.
+        """
+
         _require_opaque_id(command_id, "task command id")
+        response: _StartResponse | None = None
+
+        def open_response(
+            task: _TaskState | None = None,
+            inventory: bool = False,
+        ) -> _StartResponse:
+            # The one response constructor; callers hold the registry lock.
+            nonlocal response
+            response = self._open_start_response_locked(
+                command_id, wire_intent, task, inventory,
+            )
+            self._condition.notify_all()
+            return response
+
         with self._condition:
             if self._closing:
                 raise TaskUnavailableError("task registry is closing")
-            entry = self._start_responses.get(command_id)
-            if entry is None:
-                return None
-            if entry.wire_intent != wire_intent:
-                raise TaskIntentConflictError("task command intent conflicts")
-            entry.participants += 1
-            self._start_responses.move_to_end(command_id)
+            retained = self._start_responses.get(command_id)
+            if retained is not None:
+                if retained.wire_intent != wire_intent:
+                    raise TaskIntentConflictError("task command intent conflicts")
+                retained.participants += 1
+                self._start_responses.move_to_end(command_id)
+            elif flavour is not None and flavour.eager:
+                flavour.reserve(open_response)
+        if retained is not None:
+            try:
+                return self._await_start_response(retained)
+            finally:
+                self._leave_start_response(retained)
+        if flavour is None:
+            return None
+        if not flavour.eager:
+            flavour.reserve(open_response)
+
+        def delivery_factory(delivered_task_id: str) -> object:
+            assert flavour.attach is not None
+            return flavour.attach(delivered_task_id, open_response)
+
+        candidate: object | None = None
+        result: object | None = None
+        failure_code: str | None = None
         try:
-            return self._await_start_response(entry)
+            candidate = flavour.invoke(delivery_factory)
+            result = flavour.publish(candidate)
+        except BaseException as error:
+            if response is None:
+                flavour.rollback(False)
+                raise
+            failure_code = _classify_start_failure(error)
+            _retire_exception_graph(error)
+            candidate = None
+            # A recovered result wins: every reader consults result first.
+            result = flavour.rollback(True)
+        if response is None:
+            return result
+        with self._condition:
+            response.result = result
+            response.failure_code = failure_code
+            response.complete = True
+            self._condition.notify_all()
+        try:
+            if result is not None:
+                return result
+            assert failure_code is not None
+            _raise_start_failure(failure_code)
         finally:
-            self._leave_start_response(entry)
+            self._leave_start_response(response)
+
+    def _open_start_response_locked(
+        self,
+        command_id: str,
+        wire_intent: tuple[object, ...],
+        task: _TaskState | None,
+        inventory: bool,
+    ) -> _StartResponse:
+        prior = self._start_responses.get(command_id)
+        # A failed, unretained original that its owner has not yet left is
+        # replaced, as a retry of the same command may attach in that window.
+        if prior is not None and not (
+            prior.complete and prior.result is None and not prior.retain_failure
+        ):
+            raise RuntimeError("application repeated a task delivery factory")
+        # The inventory command pool's only admission; callers hold both locks.
+        if inventory and self._inventory_command_count_locked() >= _INVENTORY_COMMAND_CAPACITY:
+            raise InventoryCommandCapacityError("Inventory command capacity is full")
+        response = _StartResponse(
+            command_id, wire_intent, participants=1,
+            retain_failure=inventory, inventory_command=inventory,
+        )
+        self._start_responses[command_id] = response
+        if task is not None:
+            task.start_response_ids.add(command_id)
+        return response
 
     def read_setup_options(self) -> SetupOptionsView:
         return self._lifecycle.read_setup_options()
@@ -1152,64 +1267,53 @@ class TaskRegistry:
         node_id: str | None, command_id: str, wire_intent: tuple[object, ...],
         mode: str | None = None, accept_current_evidence: bool = False, scope: str = "selected",
     ) -> TaskStartView:
-        _require_opaque_id(command_id, "task command id")
-        with self._condition:
-            if self._closing:
-                raise TaskUnavailableError("inventory task is unavailable")
-            retained = self._start_responses.get(command_id)
-            if retained is not None:
-                if retained.wire_intent != wire_intent:
-                    raise TaskIntentConflictError("task command intent conflicts")
-                retained.participants += 1
-            else:
-                task = self._tasks.get(task_id)
-                view = self._inventory_views.get(task_id)
-                if task is None or view is None:
-                    raise TaskUnavailableError("inventory view is unavailable")
-                with task.condition:
-                    self._require_inventory_task_locked(task)
-                    if (request_id != task.request_id
-                            or expected_revision != view.view_revision or not task.session_released
-                            or task.delivered_terminal_record is None or task.inventory_view_loading
-                            or task.transition or (mode is not None and (
-                                task.inventory_view_dirty or view.request_id != request_id))):
-                        raise TaskUnavailableError("inventory activity requires the current released view")
-                    node = view.projection.nodes[0] if node_id is None else view.projection.node_for_id(node_id)
-                    if node.warning is not None:
-                        raise ValueError("inventory warnings cannot refresh")
-                    selected_paths = () if node.is_container else (node.rel_path,)
-                    subtree_roots = (node.rel_path,) if node.is_container and node.position != 0 else ()
-                    membership = None
-                    copied_scope = None
-                    if mode is not None:
-                        if scope == "copied":
-                            if task.task_kind != "sync-plan" or task.execution_terminal_record is None:
-                                raise TaskUnavailableError("copied-file scope requires a released execution")
-                            selected_paths = self._lifecycle.read_task_copied_paths(task_id)
-                            membership = {}
-                            copied_scope = CopiedSubjectScope(selected_paths)
-                        else:
-                            membership = {row_id: view.projection.row_for_id(row_id).rel_path
-                                          for row_id in sorted(view.selected_row_ids)}
-                            selected_paths = tuple(membership.values())
-                        if not selected_paths:
-                            raise ValueError("ordinary integrity requires selected files")
-                    # Reserve retained original-result capacity before lifecycle claim or effect.
-                    response = self._reserve_inventory_command_locked(
-                        task, command_id, wire_intent,
-                        "Inventory command capacity is full",
-                    )
-                    prior_request, prior_start = task.request_id, task.start_command_id
-                    prior_integrity = task.ordinary_integrity
-                    task.transition = True
-                    task.condition.notify_all()
-        if retained is not None:
-            try:
-                return self._await_start_response(retained)
-            finally:
-                self._leave_start_response(retained)
+        task = view = membership = copied_scope = None
+        selected_paths: tuple[str, ...] = ()
+        subtree_roots: tuple[str, ...] = ()
+        prior_request = prior_start = prior_integrity = None
 
-        def delivery_factory(delivered_task_id: str):
+        def reserve(open_response) -> None:
+            # Runs under the registry lock, atomically with replay.
+            nonlocal task, view, membership, copied_scope, selected_paths, subtree_roots
+            nonlocal prior_request, prior_start, prior_integrity
+            task = self._tasks.get(task_id)
+            view = self._inventory_views.get(task_id)
+            if task is None or view is None:
+                raise TaskUnavailableError("inventory view is unavailable")
+            with task.condition:
+                self._require_inventory_task_locked(task)
+                if (request_id != task.request_id
+                        or expected_revision != view.view_revision or not task.session_released
+                        or task.delivered_terminal_record is None or task.inventory_view_loading
+                        or task.transition or (mode is not None and (
+                            task.inventory_view_dirty or view.request_id != request_id))):
+                    raise TaskUnavailableError("inventory activity requires the current released view")
+                node = view.projection.nodes[0] if node_id is None else view.projection.node_for_id(node_id)
+                if node.warning is not None:
+                    raise ValueError("inventory warnings cannot refresh")
+                selected_paths = () if node.is_container else (node.rel_path,)
+                subtree_roots = (node.rel_path,) if node.is_container and node.position != 0 else ()
+                if mode is not None:
+                    if scope == "copied":
+                        if task.task_kind != "sync-plan" or task.execution_terminal_record is None:
+                            raise TaskUnavailableError("copied-file scope requires a released execution")
+                        selected_paths = self._lifecycle.read_task_copied_paths(task_id)
+                        membership = {}
+                        copied_scope = CopiedSubjectScope(selected_paths)
+                    else:
+                        membership = {row_id: view.projection.row_for_id(row_id).rel_path
+                                      for row_id in sorted(view.selected_row_ids)}
+                        selected_paths = tuple(membership.values())
+                    if not selected_paths:
+                        raise ValueError("ordinary integrity requires selected files")
+                # Reserve retained original-result capacity before lifecycle claim or effect.
+                open_response(task, inventory=True)
+                prior_request, prior_start = task.request_id, task.start_command_id
+                prior_integrity = task.ordinary_integrity
+                task.transition = True
+                task.condition.notify_all()
+
+        def attach(delivered_task_id: str, _open_response):
             if delivered_task_id != task_id:
                 raise ObservationConflictError("inventory lifecycle changed its task")
             with task.condition:
@@ -1236,16 +1340,16 @@ class TaskRegistry:
                         frozenset(membership), copied_scope=copied_scope)
                 return task.sink(task.generation)
 
-        result = None
-        failure_code = None
-        try:
+        def invoke(delivery_factory):
             start = (self._lifecycle.start_task_inventory_refresh if mode is None
                      else self._lifecycle.start_task_inventory_integrity)
             options = ({"subtree_roots": subtree_roots} if mode is None
                        else {"mode": mode, "accept_current_evidence": accept_current_evidence})
-            candidate = start(task_id, request_id, location_id=view.projection.location_id,
+            return start(task_id, request_id, location_id=view.projection.location_id,
                 selected_paths=selected_paths, command_id=command_id, signature=wire_intent,
                 delivery_factory=delivery_factory, **options)
+
+        def publish(candidate: object) -> TaskStartView:
             if type(candidate) is not TaskStartView or candidate.task_id != task_id:
                 raise RuntimeError("inventory lifecycle returned invalid start data")
             candidate.__post_init__()
@@ -1261,95 +1365,88 @@ class TaskRegistry:
                 task.prior_session_id = task.prior_delivery = None
                 task.transition = False
                 task.condition.notify_all()
-            result = candidate
-        except BaseException as error:
-            failure_code = _classify_start_failure(error)
-            _retire_exception_graph(error)
+            return candidate
+
+        def rollback(_opened: bool) -> None:
             self._restore_plan_delivery(task)
             with task.condition:
                 task.request_id, task.start_command_id = prior_request, prior_start
                 task.ordinary_integrity = prior_integrity
                 task.transition = False
                 task.condition.notify_all()
-        with self._condition:
-            response.result, response.failure_code, response.complete = result, failure_code, True
-            self._condition.notify_all()
-        try:
-            return self._await_start_response(response)
-        finally:
-            self._leave_start_response(response)
+            return None
+
+        return self._start(command_id, wire_intent, _StartFlavour(
+            reserve, invoke, attach, publish, rollback, eager=True,
+        ))
 
     def change_inventory_visibility(
         self, task_id: str, request_id: str, *, action: str, expected_revision: int,
         node_id: str | None, command_id: str, wire_intent: tuple[object, ...],
     ) -> dict[str, object]:
-        _require_opaque_id(command_id, "inventory command id")
-        with self._condition:
-            if self._closing:
-                raise TaskUnavailableError("inventory task is unavailable")
-            response = self._start_responses.get(command_id)
-            retained = response is not None
-            if retained:
-                if response.wire_intent != wire_intent:
-                    raise TaskIntentConflictError("inventory command intent conflicts")
-                response.participants += 1
-            else:
-                task = self._tasks.get(task_id)
-                view = self._inventory_views.get(task_id)
-                if task is None or view is None:
-                    raise TaskUnavailableError("inventory view is unavailable")
-                with task.condition:
-                    self._require_inventory_task_locked(task)
-                    if (task.transition or request_id != task.request_id or view.request_id != request_id
-                            or expected_revision != view.view_revision or not task.session_released
-                            or task.delivered_terminal_record is None or task.inventory_view_loading
-                            or task.inventory_view_dirty):
-                        raise TaskUnavailableError("inventory visibility requires the current released publication")
-                    node = view.projection.nodes[0] if node_id is None else view.projection.node_for_id(node_id)
-                    if node.warning is not None:
-                        raise ValueError("inventory warnings cannot change visibility")
-                    row_ids = tuple(row_id for row_id in view.projection.domain_row_ids(node.node_id)
-                        if view.projection.node_for_id(view.projection.node_id_by_row_id[row_id]).row.presence.value == "missing")
-                    response = self._reserve_inventory_command_locked(
-                        task, command_id, wire_intent, "Inventory command capacity is full")
-                    task.transition = task.inventory_visibility_pending = True
-        if not retained:
-            try:
-                result = self._lifecycle.change_task_inventory_visibility(
-                    task_id, request_id, action=action, location_id=view.projection.location_id,
-                    row_ids=row_ids, expected_revision=expected_revision, command_id=command_id,
-                    signature=wire_intent,
-                )
-                with self._condition:
-                    # Retain the original outcome before any rebuild or delivery can fail.
-                    response.result = dict(result)
-                with task.condition:
-                    task.inventory_view_dirty = True
-            except BaseException as error:
-                failure_code = _classify_start_failure(error)
-                _retire_exception_graph(error)
-                with self._condition:
-                    response.failure_code = failure_code
-            finally:
-                with task.condition:
-                    task.transition = task.inventory_visibility_pending = False
-                    task.condition.notify_all()
-            if response.result is not None:
-                try:
-                    self.open_inventory_view(task_id)
-                except BaseException as error:
-                    # A failed complete replacement preserves the prior readable publication.
-                    _retire_exception_graph(error)
+        task = view = response = None
+        row_ids: tuple[str, ...] = ()
+
+        def reserve(open_response) -> None:
+            # Runs under the registry lock, atomically with replay.
+            nonlocal task, view, response, row_ids
+            task = self._tasks.get(task_id)
+            view = self._inventory_views.get(task_id)
+            if task is None or view is None:
+                raise TaskUnavailableError("inventory view is unavailable")
+            with task.condition:
+                self._require_inventory_task_locked(task)
+                if (task.transition or request_id != task.request_id or view.request_id != request_id
+                        or expected_revision != view.view_revision or not task.session_released
+                        or task.delivered_terminal_record is None or task.inventory_view_loading
+                        or task.inventory_view_dirty):
+                    raise TaskUnavailableError("inventory visibility requires the current released publication")
+                node = view.projection.nodes[0] if node_id is None else view.projection.node_for_id(node_id)
+                if node.warning is not None:
+                    raise ValueError("inventory warnings cannot change visibility")
+                row_ids = tuple(row_id for row_id in view.projection.domain_row_ids(node.node_id)
+                    if view.projection.node_for_id(view.projection.node_id_by_row_id[row_id]).row.presence.value == "missing")
+                response = open_response(task, inventory=True)
+                task.transition = task.inventory_visibility_pending = True
+
+        def publish(result: object) -> dict[str, object]:
             with self._condition:
-                response.complete = True
-                self._condition.notify_all()
-        try:
-            result = self._await_start_response(response)
-            if type(result) is not dict:
-                raise RuntimeError("inventory visibility returned an invalid result")
-            return dict(result)
-        finally:
-            self._leave_start_response(response)
+                # Retain the original outcome before any rebuild or delivery can fail.
+                response.result = dict(result)
+            with task.condition:
+                task.inventory_view_dirty = True
+            clear_transition()
+            try:
+                self.open_inventory_view(task_id)
+            except BaseException as error:
+                # A failed complete replacement preserves the prior readable publication.
+                _retire_exception_graph(error)
+            return response.result
+
+        def clear_transition() -> None:
+            with task.condition:
+                task.transition = task.inventory_visibility_pending = False
+                task.condition.notify_all()
+
+        def rollback(_opened: bool) -> None:
+            clear_transition()
+            return None
+
+        result = self._start(command_id, wire_intent, _StartFlavour(
+            reserve,
+            lambda _factory: self._lifecycle.change_task_inventory_visibility(
+                task_id, request_id, action=action, location_id=view.projection.location_id,
+                row_ids=row_ids, expected_revision=expected_revision, command_id=command_id,
+                signature=wire_intent,
+            ),
+            None,
+            publish,
+            rollback,
+            eager=True,
+        ))
+        if type(result) is not dict:
+            raise RuntimeError("inventory visibility returned an invalid result")
+        return dict(result)
 
     def get_inventory_window(self, task_id: str, *, expected_revision: int, offset: int, limit: int,
                              anchor_node_id: str | None = None) -> dict[str, object]:
@@ -2030,60 +2127,46 @@ class TaskRegistry:
 
         _require_opaque_id(request_id, "plan request id")
         _require_opaque_id(command_id, "task command id")
-        with self._condition:
-            if self._closing:
-                raise TaskUnavailableError("task registry is closing")
-            retained = self._start_responses.get(command_id)
-            if retained is not None:
-                if retained.wire_intent != wire_intent:
-                    raise TaskIntentConflictError("task command intent conflicts")
-                retained.participants += 1
-            task = self._tasks.get(task_id)
-        if retained is not None:
-            try:
-                return self._await_start_response(retained)
-            finally:
-                self._leave_start_response(retained)
-        if task is None:
-            raise TaskUnavailableError("task is unavailable")
-        with task.condition:
-            plan_view_missing = self._plan_views.get(task_id) is None
-        if plan_view_missing:
-            self.open_plan_view(task_id)
-        with task.condition:
-            plan_view = self._plan_views.get(task_id)
-            if (
-                task.task_kind != "sync-plan"
-                or task.plan_request_id != request_id
-                or task.session_kind != "sync-plan"
-                or task.execution_session_id is not None
-                or task.session_id is None
-                or task.delivered_terminal_record is None
-                or not task.session_released
-                or task.transition
-                or task.retiring
-                or plan_view is None
-                or plan_view.request_id != request_id
-            ):
+        task: _TaskState | None = None
+        execution_membership = None
+
+        def reserve(_open_response) -> None:
+            nonlocal task, execution_membership
+            with self._condition:
+                task = self._tasks.get(task_id)
+            if task is None:
                 raise TaskUnavailableError("task is unavailable")
-            execution_membership = plan_view.projection.operation_node_id_by_id
-            task.transition = True
-            task.condition.notify_all()
+            with task.condition:
+                plan_view_missing = self._plan_views.get(task_id) is None
+            if plan_view_missing:
+                self.open_plan_view(task_id)
+            with task.condition:
+                plan_view = self._plan_views.get(task_id)
+                if (
+                    task.task_kind != "sync-plan"
+                    or task.plan_request_id != request_id
+                    or task.session_kind != "sync-plan"
+                    or task.execution_session_id is not None
+                    or task.session_id is None
+                    or task.delivered_terminal_record is None
+                    or not task.session_released
+                    or task.transition
+                    or task.retiring
+                    or plan_view is None
+                    or plan_view.request_id != request_id
+                ):
+                    raise TaskUnavailableError("task is unavailable")
+                execution_membership = plan_view.projection.operation_node_id_by_id
+                task.transition = True
+                task.condition.notify_all()
 
-        response: _StartResponse | None = None
-
-        def delivery_factory(delivered_task_id: str):
-            nonlocal response
+        def attach(delivered_task_id: str, open_response):
             if delivered_task_id != task_id:
                 raise ObservationConflictError("task lifecycle changed its task")
             with self._condition:
                 if self._closing or self._tasks.get(task_id) is not task:
                     raise TaskUnavailableError("task is unavailable")
-                if command_id in self._start_responses:
-                    raise RuntimeError("application repeated a task delivery factory")
-                response = _StartResponse(command_id, wire_intent, participants=1)
-                self._start_responses[command_id] = response
-                self._condition.notify_all()
+                open_response()
             with task.condition:
                 if (
                     task.task_kind != "sync-plan"
@@ -2136,36 +2219,23 @@ class TaskRegistry:
                 task.session_kind = "sync-execution"
                 return task.sink(task.generation)
 
-        result: object | None = None
-        failure_code: str | None = None
-        try:
-            candidate = self._lifecycle.start_task_execution(
-                task_id,
-                request_id,
-                expected_revision=expected_revision,
-                destructive_acknowledged=destructive_acknowledged,
-                command_id=command_id,
-                delivery_factory=delivery_factory,
-            )
-            if type(candidate) is TaskStartView:
-                candidate.__post_init__()
-                self._publish_execution_start(
-                    task,
-                    task_id,
-                    command_id,
-                    candidate,
-                )
+        def publish(candidate: object) -> object:
+            if type(candidate) is not TaskStartView:
+                # A declined start never attached; release its reservation.
+                self._abandon_execution_transition(task)
+                return candidate
+            candidate.__post_init__()
+            self._publish_execution_start(task, task_id, command_id, candidate)
+            with self._condition:
                 plan_view = self._plan_views.get(task_id)
                 if plan_view is not None:
                     plan_view.mark_selection_committed()
-                result = candidate
-            else:
-                result = candidate
-        except BaseException as error:
-            if response is None:
+            return candidate
+
+        def rollback(opened: bool) -> object | None:
+            if not opened:
                 self._abandon_execution_transition(task)
-                raise
-            _retire_exception_graph(error)
+                return None
             recovered = self._lifecycle.recover_task_execution(
                 task_id,
                 request_id,
@@ -2174,38 +2244,24 @@ class TaskRegistry:
                 command_id=command_id,
             )
             if recovered is None:
-                failure_code = _classify_start_failure(error)
                 self._restore_plan_delivery(task)
-            else:
-                recovered.__post_init__()
-                self._publish_execution_start(
-                    task,
-                    task_id,
-                    command_id,
-                    recovered,
-                )
-                plan_view = self._plan_views.get(task_id)
-                if plan_view is not None:
-                    plan_view.mark_selection_committed()
-                result = recovered
+                return None
+            return publish(recovered)
 
-        if response is None:
-            self._abandon_execution_transition(task)
-
-        if response is None:
-            return result
-        with self._condition:
-            response.result = result if type(result) is TaskStartView else None
-            response.failure_code = failure_code
-            response.complete = True
-            self._condition.notify_all()
-        try:
-            if result is not None:
-                return result
-            assert failure_code is not None
-            _raise_start_failure(failure_code)
-        finally:
-            self._leave_start_response(response)
+        return self._start(command_id, wire_intent, _StartFlavour(
+            reserve,
+            lambda factory: self._lifecycle.start_task_execution(
+                task_id,
+                request_id,
+                expected_revision=expected_revision,
+                destructive_acknowledged=destructive_acknowledged,
+                command_id=command_id,
+                delivery_factory=factory,
+            ),
+            attach,
+            publish,
+            rollback,
+        ))
 
     def control_integrity(self, task_id: str, session_id: str, action: str) -> object:
         task = self._require_task(task_id, session_id)
@@ -2360,38 +2416,22 @@ class TaskRegistry:
         wire_intent: tuple[object, ...],
         starter: Callable[[TaskDeliveryFactory], object],
     ) -> TaskStartView:
-        _require_opaque_id(command_id, "task command id")
-        with self._condition:
-            if self._closing:
-                raise TaskUnavailableError("task registry is closing")
-            retained = self._start_responses.get(command_id)
-            if retained is not None:
-                if retained.wire_intent != wire_intent:
-                    raise TaskIntentConflictError("task command intent conflicts")
-                retained.participants += 1
-        if retained is not None:
-            try:
-                return self._await_start_response(retained)
-            finally:
-                self._leave_start_response(retained)
-        response: _StartResponse | None = None
-        with self._condition:
-            task = self._tasks.get(task_id)
-        if task is None:
-            raise TaskUnavailableError("task is unavailable")
+        task: _TaskState | None = None
 
-        def delivery_factory(delivered_task_id: str):
-            nonlocal response
+        def reserve(_open_response) -> None:
+            nonlocal task
+            with self._condition:
+                task = self._tasks.get(task_id)
+            if task is None:
+                raise TaskUnavailableError("task is unavailable")
+
+        def attach(delivered_task_id: str, open_response):
             if delivered_task_id != task_id:
                 raise ObservationConflictError("task lifecycle changed its task")
             with self._condition:
                 if self._closing or self._tasks.get(task_id) is not task:
                     raise TaskUnavailableError("task is unavailable")
-                if command_id in self._start_responses:
-                    raise RuntimeError("application repeated a task delivery factory")
-                response = _StartResponse(command_id, wire_intent, participants=1)
-                self._start_responses[command_id] = response
-                self._condition.notify_all()
+                open_response()
             with task.condition:
                 if task.session_id is not None or task.closing:
                     raise TaskUnavailableError("task is unavailable")
@@ -2399,45 +2439,24 @@ class TaskRegistry:
                 task.start_command_id = command_id
                 return task.sink(task.generation)
 
-        candidate: object | None = None
-        result: TaskStartView | None = None
-        failure_code: str | None = None
-        try:
-            candidate = starter(delivery_factory)
-            result = self._publish_setup_start(command_id, candidate, task)
-        except BaseException as error:
-            if response is None:
-                raise
-            failure_code = _classify_start_failure(error)
-            _retire_exception_graph(error)
-            candidate = None
+        def rollback(opened: bool) -> None:
+            if not opened:
+                return None
             with task.condition:
                 task.generation += 1
                 task.queue.clear()
                 task.transition = False
                 task.start_command_id = None
                 task.condition.notify_all()
-        if response is None:
-            if type(candidate) is TaskStartView:
-                return self._validate_and_publish_start(
-                    command_id,
-                    candidate,
-                    None,
-                )
-            assert result is not None
-            return result
-        with self._condition:
-            response.result = result
-            response.failure_code = failure_code
-            response.complete = True
-            self._condition.notify_all()
-        try:
-            if result is not None:
-                return result
-            assert failure_code is not None
-            _raise_start_failure(failure_code)
-        finally:
-            self._leave_start_response(response)
+            return None
+
+        return self._start(command_id, wire_intent, _StartFlavour(
+            reserve,
+            starter,
+            attach,
+            lambda candidate: self._publish_setup_start(command_id, candidate, task),
+            rollback,
+        ))
 
     def _start_new_task(
         self,
@@ -2445,63 +2464,45 @@ class TaskRegistry:
         wire_intent: tuple[object, ...],
         starter: Callable[[TaskDeliveryFactory], object],
     ) -> TaskStartView:
-        retained = self.replay_start(command_id, wire_intent)
-        if retained is not None:
-            return retained
-        response: _StartResponse | None = None
         provisional: _TaskState | None = None
 
-        def delivery_factory(task_id: str):
-            nonlocal response, provisional
+        def attach(task_id: str, open_response):
+            nonlocal provisional
             with self._condition:
                 if self._closing:
                     raise TaskUnavailableError("task registry is closing")
-                response = _StartResponse(command_id, wire_intent, participants=1)
+                open_response()
                 provisional = _TaskState(task_id, command_id, self._clock)
                 provisional.start_command_id = command_id
-                self._start_responses[command_id] = response
                 self._provisional[task_id] = provisional
                 self._condition.notify_all()
                 return provisional.sink(provisional.generation)
 
-        result: TaskStartView | None = None
-        failure_code: str | None = None
-        try:
-            candidate = starter(delivery_factory)
+        def publish(candidate: object) -> TaskStartView:
             if type(candidate) is TaskStartOutcome:
                 assert provisional is not None
                 provisional.setup = candidate.snapshot
                 provisional.task_kind = candidate.snapshot.task_kind
                 provisional.request_id = candidate.start.request_id
                 candidate = candidate.start
-            result = self._validate_and_publish_start(
+            return self._validate_and_publish_start(
                 command_id,
                 candidate,
                 provisional,
             )
-        except BaseException as error:
-            if response is None:
-                raise
-            failure_code = _classify_start_failure(error)
-            _retire_exception_graph(error)
-            candidate = None
+
+        def rollback(_opened: bool) -> None:
             if provisional is not None:
                 self._discard_provisional(provisional)
-        if response is None:
-            assert result is not None
-            return result
-        with self._condition:
-            response.result = result
-            response.failure_code = failure_code
-            response.complete = True
-            self._condition.notify_all()
-        try:
-            if result is not None:
-                return result
-            assert failure_code is not None
-            _raise_start_failure(failure_code)
-        finally:
-            self._leave_start_response(response)
+            return None
+
+        return self._start(command_id, wire_intent, _StartFlavour(
+            lambda _open_response: None,
+            starter,
+            attach,
+            publish,
+            rollback,
+        ))
 
     def _publish_setup_start(
         self,
@@ -2547,19 +2548,6 @@ class TaskRegistry:
 
     def _inventory_command_count_locked(self) -> int:
         return sum(entry.inventory_command for entry in self._start_responses.values())
-
-    def _reserve_inventory_command_locked(
-        self, task: _TaskState, command_id: str, wire_intent: tuple[object, ...], refusal: str,
-    ) -> _StartResponse:
-        # The only admission to the inventory command pool; callers hold both locks.
-        if self._inventory_command_count_locked() >= _INVENTORY_COMMAND_CAPACITY:
-            raise InventoryCommandCapacityError(refusal)
-        response = _StartResponse(
-            command_id, wire_intent, participants=1, retain_failure=True, inventory_command=True,
-        )
-        self._start_responses[command_id] = response
-        task.start_response_ids.add(command_id)
-        return response
 
     def _leave_start_response(self, entry: _StartResponse) -> None:
         with self._condition:

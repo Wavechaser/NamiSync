@@ -1311,6 +1311,32 @@ def test_m1_7_execution_publication_failure_restores_released_plan_delivery() ->
     assert after == before
     assert after.session_id == plan_start.session_id
     assert after.session_released is True
+    assert registry._tasks[plan_start.task_id].transition is False
+
+
+def test_m1_7_execution_failure_before_attach_stays_raw_and_releases_the_plan() -> None:
+    class Service(_Service):
+        def start_task_execution(self, task_id, request_id, **kwargs):
+            raise RuntimeError("claim refused before attach")
+
+    service = Service()
+    registry, _ = _registry(service)
+    plan_start = _start(registry)
+    _mark_terminal_drained(registry, plan_start)
+    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+
+    with pytest.raises(RuntimeError, match="claim refused before attach"):
+        registry.start_execution(
+            plan_start.task_id,
+            request_id=plan_start.request_id,
+            expected_revision=0,
+            destructive_acknowledged=False,
+            command_id="5" * 32,
+            wire_intent=(plan_start.task_id, plan_start.request_id, 0, False),
+        )
+
+    assert registry._tasks[plan_start.task_id].transition is False
+    assert "5" * 32 not in registry._start_responses
 
 
 def test_m1_7_execution_response_failure_recovers_admitted_receipt() -> None:

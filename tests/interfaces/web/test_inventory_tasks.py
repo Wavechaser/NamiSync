@@ -656,6 +656,21 @@ def test_inventory_visibility_failed_rebuild_keeps_reads_but_blocks_effect_until
     assert len(service.visibility_calls) == 2
 
 
+def test_inventory_visibility_failed_effect_retains_its_category_and_releases_the_view():
+    registry, service, start, projection = _inventory_visibility_registry()
+    original = service.change_task_inventory_visibility
+    def refused(*args, **kwargs):
+        raise TaskUnavailableError("private lifecycle refusal")
+    service.change_task_inventory_visibility = refused
+    for _ in range(2):  # the original, then its retained replay
+        with pytest.raises(TaskUnavailableError, match="task became unavailable during start"):
+            _visibility(registry, start)
+    task = registry._tasks[start.task_id]
+    assert not task.transition and not task.inventory_visibility_pending
+    service.change_task_inventory_visibility = original
+    assert _visibility(registry, start, command_id="7" * 32)["applied"] == 4
+
+
 def test_inventory_visibility_replay_waits_for_rebuild_and_preserves_concurrent_view_gesture():
     registry, service, start, projection = _inventory_visibility_registry()
     entered, release, rebuilding, publish = Event(), Event(), Event(), Event()
