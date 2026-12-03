@@ -1237,6 +1237,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         task_id: str,
         session_id: str,
         delivery: object,
+        detach: object,
     ) -> object:
         if browser_gate is not None and browser_gate.is_controlled_session(
             session_id
@@ -1247,12 +1248,14 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             )
             from namisync.interfaces.task_port import TaskCloseView
 
+            detach()
             return TaskCloseView(task_id, session_id)
         return original_close_task(
             service,
             task_id,
             session_id,
             delivery,
+            detach,
         )
 
     def log_renderer(browser_version: str) -> None:

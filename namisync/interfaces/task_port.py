@@ -50,6 +50,8 @@ TaskDeliveryUpdate = SessionEventView | SessionRecordView
 TaskDeliverySink = Callable[[TaskDeliveryUpdate], None]
 TaskDeliveryFactory = Callable[[str], TaskDeliverySink]
 TaskShellDeliveryFactory = Callable[[str], None]
+# Removes the adapter's delivery state for one retired task.
+TaskDetach = Callable[[], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,7 +387,7 @@ class TaskLifecyclePort(Protocol):
         delivery_factory: TaskShellDeliveryFactory,
     ) -> TaskShellView: ...
 
-    def close_task_shell(self, task_id: str) -> TaskShellView: ...
+    def close_task_shell(self, task_id: str, detach: TaskDetach) -> TaskShellView: ...
 
     def cancel_task_session(self, task_id: str, session_id: str) -> object: ...
 
@@ -519,6 +521,7 @@ class TaskLifecyclePort(Protocol):
         task_id: str,
         session_id: str,
         delivery: TaskTerminalDelivery,
+        detach: TaskDetach,
     ) -> TaskCloseView: ...
 
     def read_task_execution_summary(self, task_id: str) -> RetainedExecutionSummary: ...
@@ -626,6 +629,7 @@ __all__ = [
     "TaskDeliveryFactory",
     "TaskDeliverySink",
     "TaskDeliveryUpdate",
+    "TaskDetach",
     "TaskDrainView",
     "TaskEventUpdateView",
     "TaskIntentConflictError",

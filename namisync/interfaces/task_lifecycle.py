@@ -219,6 +219,8 @@ class TaskLifecycle:
         self._admissions: dict[int, _SessionAssociation] = {}
         self._sessions: dict[str, _SessionAssociation] = {}
         self._tasks: dict[str, _TaskEffect] = {}
+        # Retired tasks whose slots still count against capacity.
+        self._retired_slots: set[str] = set()
         self._next_identity = 0
         self._next_claim_id = 0
         self._closed = False
@@ -394,8 +396,7 @@ class TaskLifecycle:
             raise LifecycleTaskStartPendingError(
                 "task start cleanup remains pending"
             )
-        if len(self._tasks) >= self._task_capacity:
-            raise LifecycleTaskCapacityError("task capacity is exhausted")
+        self._require_free_slot_locked()
         return _TaskEffect(self._mint_task_id_locked(), command_id, signature)
 
     def _blank_shell_locked(self, task_id: str) -> _TaskEffect:
@@ -583,8 +584,7 @@ class TaskLifecycle:
                 if task.session_id is not None or task.admission_identity is not None:
                     raise LifecycleAssociationError("task shell is unavailable")
                 return TaskShellClaim(task.task_id, True)
-            if len(self._tasks) >= self._task_capacity:
-                raise LifecycleTaskCapacityError("task capacity is exhausted")
+            self._require_free_slot_locked()
             task_id = self._mint_task_id_locked()
             self._tasks[task_id] = _TaskEffect(
                 task_id,
@@ -622,11 +622,10 @@ class TaskLifecycle:
                 and task.session_id is None
                 and task.admission_identity is None
             ):
-                self._tasks.pop(claim.task_id, None)
-                self._condition.notify_all()
+                self._release_slot_locked(claim.task_id)
 
     def close_task_shell(self, task_id: str) -> None:
-        """Retire one exact published task that never owned a session."""
+        """Retire one exact published task that never owned a session; its slot stays counted."""
 
         if type(task_id) is not str or re.fullmatch(r"task-[0-9a-f]{32}", task_id) is None:
             raise LifecycleAssociationError("task shell is unavailable")
@@ -643,8 +642,14 @@ class TaskLifecycle:
                 or task.start_command_id is not None
             ):
                 raise LifecycleAssociationError("task shell is unavailable")
-            self._tasks.pop(task_id, None)
-            self._condition.notify_all()
+            self._retire_task_locked(task_id)
+
+    def release_task_slot(self, task_id: str) -> None:
+        """Free one retired task's slot."""
+
+        with self._condition:
+            if task_id in self._retired_slots:
+                self._release_slot_locked(task_id)
 
     def require_plan(self, request_id: str) -> PlanToken:
         """Return the token installed by an admitted plan start."""
@@ -1360,7 +1365,8 @@ class TaskLifecycle:
             self._plans.clear()
             self._admissions.clear()
             self._sessions.clear()
-            self._tasks.clear()
+            for task_id in (*self._tasks, *self._retired_slots):
+                self._release_slot_locked(task_id)
             self._condition.notify_all()
 
     @staticmethod
@@ -1556,7 +1562,7 @@ class TaskLifecycle:
         if task is not None:
             for command_id in task.inventory_start_command_ids:
                 self._start_receipts.pop(command_id, None)
-            self._tasks.pop(task.task_id, None)
+            self._retire_task_locked(task.task_id)
 
     def _task_for_association_locked(
         self,
@@ -1603,8 +1609,25 @@ class TaskLifecycle:
         while True:
             token = uuid4().hex
             task_id = f"task-{token}"
-            if task_id not in self._tasks:
+            if task_id not in self._tasks and task_id not in self._retired_slots:
                 return task_id
+
+    def _require_free_slot_locked(self) -> None:
+        if len(self._tasks) + len(self._retired_slots) >= self._task_capacity:
+            raise LifecycleTaskCapacityError("task capacity is exhausted")
+
+    def _retire_task_locked(self, task_id: str) -> None:
+        """Remove a task while its slot stays counted."""
+
+        self._release_slot_locked(task_id)
+        self._retired_slots.add(task_id)
+
+    def _release_slot_locked(self, task_id: str) -> None:
+        """The only removal of a task slot."""
+
+        self._tasks.pop(task_id, None)
+        self._retired_slots.discard(task_id)
+        self._condition.notify_all()
 
     def _finish_failed_task_start_locked(self, task: _TaskEffect) -> None:
         if (
@@ -1616,7 +1639,7 @@ class TaskLifecycle:
             task.start_kind = None
             task.start_failed = False
             return
-        self._tasks.pop(task.task_id, None)
+        self._release_slot_locked(task.task_id)
 
     @staticmethod
     def _require_command_id(command_id: str) -> None:

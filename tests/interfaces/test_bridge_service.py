@@ -1970,7 +1970,8 @@ def test_m1_6_task_inventory_has_no_plan_and_retires_exact_details(has_details) 
         with pytest.raises(service_module.TaskUnavailableError):
             service.get_task_inventory_projection(shell.task_id, started.start.request_id)
     service.close_task(shell.task_id, started.start.session_id,
-                       TaskTerminalDelivery(session_record_view(dispatcher.record)))
+                       TaskTerminalDelivery(session_record_view(dispatcher.record)),
+                       lambda: None)
     assert service._task_inventory_details == {}
 
 def test_br_g_16_shutdown_does_not_repopulate_a_late_session_receipt() -> None:

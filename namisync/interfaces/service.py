@@ -128,6 +128,7 @@ from namisync.interfaces.task_port import (
     TaskIntentConflictError,
     PlanAgainReadinessView,
     TaskSessionReleaseView,
+    TaskDetach,
     TaskShellDeliveryFactory,
     TaskShellView,
     TaskStartView,
@@ -2060,11 +2061,14 @@ class NamiSyncService:
             if self._closed:
                 raise TaskUnavailableError("task is unavailable")
 
-    def close_task_shell(self, task_id: str) -> TaskShellView:
+    def close_task_shell(self, task_id: str, detach: TaskDetach) -> TaskShellView:
+        if not callable(detach):
+            raise TypeError("task detach must be callable")
         try:
             self._lifecycle.close_task_shell(task_id)
         except LifecycleAssociationError:
             raise TaskUnavailableError("task is unavailable") from None
+        self._drop_task(task_id, detach)
         return TaskShellView(task_id)
 
     def close_task(
@@ -2072,6 +2076,7 @@ class NamiSyncService:
         task_id: str,
         session_id: str,
         delivery: TaskTerminalDelivery,
+        detach: TaskDetach,
     ) -> TaskCloseView:
         if type(delivery) is not TaskTerminalDelivery:
             raise TypeError("task terminal delivery is invalid")
@@ -2081,10 +2086,25 @@ class NamiSyncService:
                 task_id=task_id,
                 retire_plan=True,
                 delivery=delivery,
+                detach=detach,
             )
         except LifecycleAssociationError:
             raise TaskUnavailableError("task is unavailable") from None
         return TaskCloseView(task_id, session_id)
+
+    def _drop_task(self, task_id: str, detach: TaskDetach) -> None:
+        """Detach the adapter, free the slot, then retire per-task service state."""
+
+        detach()
+        self._lifecycle.release_task_slot(task_id)
+        self._runtime.retire_inventory_integrity(task_id)
+        self._runtime.retire_captured_execution_review(task_id)
+        with self._lock:
+            self._task_execution_bindings.pop(task_id, None)
+            self._task_inventory_details.pop(task_id, None)
+            for command_id, receipt in tuple(self._visibility_receipts.items()):
+                if type(receipt) is _TaskInventoryVisibilityReceipt and receipt.task_id == task_id:
+                    self._visibility_receipts.pop(command_id, None)
 
     def get_execution_details(self, run_id: str):
         self._require_open()
@@ -2612,7 +2632,10 @@ class NamiSyncService:
         task_id: str | None,
         retire_plan: bool,
         delivery: TaskTerminalDelivery | None = None,
+        detach: TaskDetach | None = None,
     ) -> None:
+        if retire_plan and not callable(detach):
+            raise TypeError("task detach must be callable")
         claim = self._lifecycle.begin_settlement(
             session_id,
             task_id=task_id,
@@ -2677,14 +2700,7 @@ class NamiSyncService:
                         retirement = None
             self._lifecycle.complete_settlement(work)
             if retire_plan and task_id is not None:
-                self._runtime.retire_inventory_integrity(task_id)
-                self._runtime.retire_captured_execution_review(task_id)
-                with self._lock:
-                    self._task_execution_bindings.pop(task_id, None)
-                    self._task_inventory_details.pop(task_id, None)
-                    for command_id, receipt in tuple(self._visibility_receipts.items()):
-                        if type(receipt) is _TaskInventoryVisibilityReceipt and receipt.task_id == task_id:
-                            self._visibility_receipts.pop(command_id, None)
+                self._drop_task(task_id, detach)
         except BaseException:
             if retirement is not None:
                 self._lifecycle.abandon_plan_retirement(retirement)

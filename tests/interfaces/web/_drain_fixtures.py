@@ -209,8 +209,9 @@ class _Service:
         delivery_factory(task_id)
         return TaskShellView(task_id)
 
-    def close_task_shell(self, task_id):
+    def close_task_shell(self, task_id, detach):
         self.lifecycle_calls.append(("close_task_shell", task_id))
+        detach()
         return TaskShellView(task_id)
 
     def cancel_task_session(self, task_id, session_id):
@@ -384,8 +385,9 @@ class _Service:
     def read_task_execution_evidence(self, task_id, operation_ids):
         return ExecutionEvidenceWindow("d" * 32, ())
 
-    def close_task(self, task_id, session_id, delivery):
+    def close_task(self, task_id, session_id, delivery, detach):
         self.lifecycle_calls.append(("close_task", task_id, session_id, delivery))
+        detach()
         return TaskCloseView(task_id, session_id)
 
 

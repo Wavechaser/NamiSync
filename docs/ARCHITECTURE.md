@@ -915,8 +915,8 @@ Application admission is bounded to 128 active desktop task effects before any
 delivery factory or lower work begins. Adapter start-response state holds at
 most 48 task-owned inventory command entries, reserved before effects, and at
 most two task start (Setup plan or inventory start, or Plan again) and
-execution entries per task under the task bound, 304 in total for live
-registry tasks (2 × 128 + 48; a closing task can briefly hold its two beyond);
+execution entries per task under the task bound, 304 in total
+(2 × 128 + 48; a closing task's entries retire before its slot frees);
 successful entries retire with their task and failed start or execution
 entries after their participants leave. Close-response tombstones are a separate
 48-entry least-recently-used cache. These are count bounds only;
@@ -925,7 +925,8 @@ from them.
 
 Adapter-bound terminal teardown is ordered as delivery fact → application
 settlement → confirmed observer release → dispatcher close → exact runtime
-detail retirement → optional plan/task retirement. Those fixed cleanup owners
+detail retirement → optional plan/task retirement, then the task drop that
+[INTERFACES](INTERFACES.md#task-lifecycle-ownership) orders. Those fixed cleanup owners
 are independently idempotent or monotone. After failure or interruption, the
 whole cleanup call sequence may repeat from current owner truth; each completed
 observable effect remains unique. Observer and runtime absence operations

@@ -4108,7 +4108,7 @@ def test_ls_3_terminal_reconciliation_matches_dispatcher_truth() -> None:
             RuntimeError,
             match="delivered terminal truth disagrees",
         ):
-            service.close_task(task_id, session_id, mismatch)
+            service.close_task(task_id, session_id, mismatch, lambda: None)
         assert not lifecycle._tasks[task_id].retiring
 
     released = service.release_task_session(
@@ -4130,7 +4130,7 @@ def test_ls_3_terminal_reconciliation_matches_dispatcher_truth() -> None:
     assert dispatcher.close_attempts == 1
     assert dispatcher.close_transitions == 1
 
-    closed = service.close_task(task_id, session_id, exact_delivery)
+    closed = service.close_task(task_id, session_id, exact_delivery, lambda: None)
     assert (closed.task_id, closed.session_id) == (task_id, session_id)
     assert dispatcher.close_attempts == 2
     assert dispatcher.close_transitions == 1
@@ -4370,12 +4370,12 @@ def test_p1_capture_precedes_effects_and_close_retry_survives_retired_plan(
 
     monkeypatch.setattr(lifecycle, "complete_plan_retirement", interrupt_retirement)
     with pytest.raises(RuntimeError, match="acknowledgement lost"):
-        service.close_task(task_id, execution_session, delivery)
+        service.close_task(task_id, execution_session, delivery, lambda: None)
     assert request_id not in service._plan_selections
     assert not dispatcher.present
     assert runtime.read_task_execution_summary(task_id).run_id == run_id
 
-    service.close_task(task_id, execution_session, delivery)
+    service.close_task(task_id, execution_session, delivery, lambda: None)
     with pytest.raises(KeyError):
         runtime.read_task_execution_summary(task_id)
     runtime.close()
@@ -4492,6 +4492,7 @@ def test_task_association_gates_reobserve_release_and_close_effects() -> None:
                 candidate_task,
                 candidate_session,
                 delivery,
+                lambda: None,
             )
     assert observer.reobserved == []
     assert observer.release_calls == []
@@ -4516,7 +4517,7 @@ def test_task_association_gates_reobserve_release_and_close_effects() -> None:
     assert dispatcher.close_calls == [session_id]
     assert dispatcher.close_transitions == [session_id]
 
-    closed = service.close_task(task_id, session_id, delivery)
+    closed = service.close_task(task_id, session_id, delivery, lambda: None)
     assert closed.task_id == task_id
     assert observer.release_calls == [session_id, session_id]
     assert observer.release_transitions == [session_id]
@@ -4532,7 +4533,7 @@ def test_task_association_gates_reobserve_release_and_close_effects() -> None:
             1,
         ),
         lambda: service.release_task_session(task_id, session_id, delivery),
-        lambda: service.close_task(task_id, session_id, delivery),
+        lambda: service.close_task(task_id, session_id, delivery, lambda: None),
     ):
         with pytest.raises(TaskUnavailableError):
             retired_operation()
@@ -4623,9 +4624,9 @@ def test_ls_4b_whole_operation_cleanup_replay_converges(
     service._lifecycle = lifecycle
 
     with pytest.raises(RuntimeError, match=f"{fault_step} fault"):
-        service.close_task(task_id, session_id, delivery)
+        service.close_task(task_id, session_id, delivery, lambda: None)
     assert lifecycle._tasks[task_id].retiring
-    assert service.close_task(task_id, session_id, delivery) == TaskCloseView(
+    assert service.close_task(task_id, session_id, delivery, lambda: None) == TaskCloseView(
         task_id,
         session_id,
     )
@@ -4926,7 +4927,7 @@ def test_s6_cleanup_replay_repeats_owner_calls_not_effects() -> None:
     }
 
     with pytest.raises(RuntimeError, match="before caller acknowledgement"):
-        service.close_task(task_id, session_id, delivery)
+        service.close_task(task_id, session_id, delivery, lambda: None)
 
     assert runtime.detail_calls == [detail_id]
     assert runtime.detail_transitions == [detail_id]
@@ -4935,7 +4936,7 @@ def test_s6_cleanup_replay_repeats_owner_calls_not_effects() -> None:
     assert service._plan_selections[request_id] is selection
     assert lifecycle.require_plan(request_id) == plan_token
 
-    assert service.close_task(task_id, session_id, delivery) == TaskCloseView(
+    assert service.close_task(task_id, session_id, delivery, lambda: None) == TaskCloseView(
         task_id,
         session_id,
     )
@@ -5276,7 +5277,10 @@ def test_selection_liveness_retry_preserves_concurrent_successor() -> None:
 
 def test_create_task_shell_replays_identity_without_domain_work_and_closes() -> None:
     service = make_service(
-        runtime=SimpleNamespace(),
+        runtime=SimpleNamespace(
+            retire_inventory_integrity=lambda _task_id: None,
+            retire_captured_execution_review=lambda _task_id: None,
+        ),
         dispatcher=SimpleNamespace(),
         observer=SimpleNamespace(),
     )
@@ -5294,13 +5298,16 @@ def test_create_task_shell_replays_identity_without_domain_work_and_closes() -> 
     assert service._lifecycle._sessions == {}
     assert service._lifecycle._plans == {}
     assert service._lifecycle._start_receipts == {}
-    assert service.close_task_shell(created.task_id) == TaskShellView(created.task_id)
+    assert service.close_task_shell(created.task_id, lambda: None) == TaskShellView(created.task_id)
     with pytest.raises(TaskUnavailableError):
-        service.close_task_shell(created.task_id)
+        service.close_task_shell(created.task_id, lambda: None)
 
 
 def test_create_task_shell_delivery_failure_rolls_back_fresh_claim_only() -> None:
-    service = make_service()
+    service = make_service(runtime=SimpleNamespace(
+        retire_inventory_integrity=lambda _task_id: None,
+        retire_captured_execution_review=lambda _task_id: None,
+    ))
     service._lifecycle = TaskLifecycle(task_capacity=1)
     command_id = f"{53_101:032x}"
 
@@ -5317,7 +5324,7 @@ def test_create_task_shell_delivery_failure_rolls_back_fresh_claim_only() -> Non
         f"{53_102:032x}",
         lambda _task_id: None,
     )
-    assert service.close_task_shell(created.task_id) == TaskShellView(created.task_id)
+    assert service.close_task_shell(created.task_id, lambda: None) == TaskShellView(created.task_id)
 
     published = service.create_task_shell(command_id, lambda _task_id: None)
     with pytest.raises(RuntimeError, match="replay delivery failed"):
@@ -5325,7 +5332,7 @@ def test_create_task_shell_delivery_failure_rolls_back_fresh_claim_only() -> Non
             command_id,
             fail("replay delivery failed"),
         )
-    assert service.close_task_shell(published.task_id) == TaskShellView(
+    assert service.close_task_shell(published.task_id, lambda: None) == TaskShellView(
         published.task_id
     )
 

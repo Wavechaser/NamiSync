@@ -638,6 +638,9 @@ class TaskRegistry:
         self._close_receipts: OrderedDict[
             tuple[str, str | None], TaskCloseView | TaskShellView
         ] = OrderedDict()
+        # Detached closes whose port call has not returned: their tombstone
+        # is withheld until the slot is released.
+        self._closes_in_flight: set[tuple[str, str | None]] = set()
         self._closing = False
 
     def bind_response_codec(
@@ -3106,11 +3109,10 @@ class TaskRegistry:
         self._require_task_identity(task_id, session_id)
         receipt_key = (task_id, session_id)
         with self._condition:
-            receipt = self._close_receipts.get(receipt_key)
+            receipt = self._close_receipt_locked(receipt_key)
             if receipt is not None:
                 if type(receipt) is not TaskCloseView:
                     raise RuntimeError("task close receipt has invalid ownership")
-                self._close_receipts.move_to_end(receipt_key)
                 return TaskCloseRequestView(task_id, session_id, "closed")
             task = self._tasks.get(task_id)
         if task is None:
@@ -3138,11 +3140,10 @@ class TaskRegistry:
             raise TaskUnavailableError("task is unavailable")
         receipt_key = (task_id, None)
         with self._condition:
-            receipt = self._close_receipts.get(receipt_key)
+            receipt = self._close_receipt_locked(receipt_key)
             if receipt is not None:
                 if type(receipt) is not TaskShellView:
                     raise RuntimeError("task shell close receipt has invalid ownership")
-                self._close_receipts.move_to_end(receipt_key)
                 return TaskCloseRequestView(task_id, None, "closed")
             task = self._tasks.get(task_id)
         if task is None:
@@ -3153,8 +3154,16 @@ class TaskRegistry:
             task.closing = True
             task.generation += 1
             task.condition.notify_all()
+
+        detached = False
+
+        def detach() -> None:
+            nonlocal detached
+            detached = True
+            self._drop_task(task, receipt_key, TaskShellView(task_id), None)
+
         try:
-            result = self._lifecycle.close_task_shell(task_id)
+            result = self._lifecycle.close_task_shell(task_id, detach)
             if type(result) is not TaskShellView or result.task_id != task_id:
                 raise RuntimeError("task lifecycle returned invalid shell close data")
             result.__post_init__()
@@ -3163,16 +3172,10 @@ class TaskRegistry:
                 task.closing = False
                 task.condition.notify_all()
             raise
-        with self._condition:
-            if self._tasks.get(task_id) is task:
-                self._tasks.pop(task_id, None)
-            self._plan_views.pop(task_id, None)
-            self._inventory_views.pop(task_id, None)
-            self._close_receipts[receipt_key] = result
-            self._close_receipts.move_to_end(receipt_key)
-            while len(self._close_receipts) > _CLOSE_RECEIPT_CAPACITY:
-                self._close_receipts.popitem(last=False)
-            self._condition.notify_all()
+        finally:
+            if detached:
+                self._end_close_in_flight(receipt_key)
+        self._require_detached(task)
         return TaskCloseRequestView(task_id, None, "closed")
 
     def close_task(self, task_id: str, session_id: str) -> TaskCloseView:
@@ -3181,11 +3184,10 @@ class TaskRegistry:
         self._require_task_identity(task_id, session_id)
         receipt_key = (task_id, session_id)
         with self._condition:
-            receipt = self._close_receipts.get(receipt_key)
+            receipt = self._close_receipt_locked(receipt_key)
             if receipt is not None:
                 if type(receipt) is not TaskCloseView:
                     raise RuntimeError("task close receipt has invalid ownership")
-                self._close_receipts.move_to_end(receipt_key)
                 return receipt
             task = self._tasks.get(task_id)
         if task is None:
@@ -3207,11 +3209,10 @@ class TaskRegistry:
         response: _StartResponse | None = None
         with self._condition:
             while True:
-                receipt = self._close_receipts.get(receipt_key)
+                receipt = self._close_receipt_locked(receipt_key)
                 if receipt is not None:
                     if type(receipt) is not TaskCloseView:
                         raise RuntimeError("task close receipt has invalid ownership")
-                    self._close_receipts.move_to_end(receipt_key)
                     return receipt
                 if self._closing:
                     raise TaskUnavailableError("task registry is closing")
@@ -3225,11 +3226,21 @@ class TaskRegistry:
                     break
                 self._condition.wait()
 
+        detached = False
+
+        def detach() -> None:
+            nonlocal detached
+            detached = True
+            self._drop_task(
+                task, receipt_key, TaskCloseView(task_id, session_id), response,
+            )
+
         try:
             result = self._lifecycle.close_task(
                 task_id,
                 session_id,
                 delivery,
+                detach,
             )
             if (
                 type(result) is not TaskCloseView
@@ -3249,22 +3260,59 @@ class TaskRegistry:
                     self._start_responses.pop(response_key, None)
                 self._condition.notify_all()
             raise
+        finally:
+            if detached:
+                self._end_close_in_flight(receipt_key)
+        self._require_detached(task)
+        return result
+
+    def _drop_task(
+        self,
+        task: _TaskState,
+        receipt_key: tuple[str, str | None],
+        tombstone: TaskCloseView | TaskShellView,
+        response: _StartResponse | None,
+    ) -> None:
+        """Remove the task's entry, views and responses; write its tombstone."""
+
         with self._condition:
-            self._close_receipts[receipt_key] = result
+            self._closes_in_flight.add(receipt_key)
+            self._close_receipts[receipt_key] = tombstone
             self._close_receipts.move_to_end(receipt_key)
             while len(self._close_receipts) > _CLOSE_RECEIPT_CAPACITY:
                 self._close_receipts.popitem(last=False)
-            if self._tasks.get(task_id) is task:
-                self._tasks.pop(task_id, None)
-            self._plan_views.pop(task_id, None)
-            self._inventory_views.pop(task_id, None)
-            response.delivery_retiring = False
+            if self._tasks.get(task.task_id) is task:
+                self._tasks.pop(task.task_id, None)
+            self._plan_views.pop(task.task_id, None)
+            self._inventory_views.pop(task.task_id, None)
             for command_id in task.start_response_ids:
                 self._start_responses.pop(command_id, None)
-            if self._start_responses.get(response_key) is response:
-                self._start_responses.pop(response_key, None)
+            if response is not None:
+                response.delivery_retiring = False
+                if self._start_responses.get(response.command_id) is response:
+                    self._start_responses.pop(response.command_id, None)
             self._condition.notify_all()
-        return result
+
+    def _require_detached(self, task: _TaskState) -> None:
+        with self._condition:
+            if self._tasks.get(task.task_id) is task:
+                raise RuntimeError("task lifecycle did not detach the task")
+
+    def _end_close_in_flight(self, receipt_key: tuple[str, str | None]) -> None:
+        with self._condition:
+            self._closes_in_flight.discard(receipt_key)
+            self._condition.notify_all()
+
+    def _close_receipt_locked(
+        self, receipt_key: tuple[str, str | None],
+    ) -> TaskCloseView | TaskShellView | None:
+        # A concurrent closer sees the tombstone only once the slot is released.
+        while receipt_key in self._closes_in_flight:
+            self._condition.wait()
+        receipt = self._close_receipts.get(receipt_key)
+        if receipt is not None:
+            self._close_receipts.move_to_end(receipt_key)
+        return receipt
 
     @staticmethod
     def _terminal_delivery_locked(task: _TaskState) -> TaskTerminalDelivery:

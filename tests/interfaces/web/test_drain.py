@@ -48,6 +48,8 @@ from namisync.interfaces.web.drain import (
     TaskRegistry,
 )
 from namisync.interfaces.task_port import (
+    TASK_EFFECT_CAPACITY,
+    TaskCapacityError,
     TaskCloseRequestView,
     TaskDatabaseMaintenanceError,
     TaskIntentConflictError,
@@ -2473,13 +2475,14 @@ def test_close_failure_retains_delivery_state_for_high_level_retry() -> None:
             super().__init__()
             self.close_attempts = 0
 
-        def close_task(self, task_id, session_id, delivery):
+        def close_task(self, task_id, session_id, delivery, detach):
             self.close_attempts += 1
             self.lifecycle_calls.append(
                 ("close_task", task_id, session_id, delivery)
             )
             if self.close_attempts == 1:
                 raise OSError("injected close failure")
+            detach()
             return TaskCloseView(task_id, session_id)
 
     service = Service()
@@ -2696,12 +2699,13 @@ def test_close_and_delayed_release_race_converges_through_close_receipt() -> Non
             self.release_entered = Event()
             self.allow_release_failure = Event()
 
-        def close_task(self, task_id, session_id, delivery):
+        def close_task(self, task_id, session_id, delivery, detach):
             self.lifecycle_calls.append(
                 ("close_task", task_id, session_id, delivery)
             )
             self.close_entered.set()
             assert self.allow_close.wait(2)
+            detach()
             return TaskCloseView(task_id, session_id)
 
         def release_task_session(self, task_id, session_id, delivery):
@@ -2756,20 +2760,23 @@ def test_close_and_delayed_release_race_converges_through_close_receipt() -> Non
     ]
 
 
-def test_release_waits_for_post_service_close_receipt_publication(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_release_waits_for_close_detach_publication() -> None:
     class Service(_Service):
         def __init__(self) -> None:
             super().__init__()
-            self.close_result = TaskCloseView("task-" + "a" * 32, SESSION)
+            self.retired = Event()
+            self.allow_detach = Event()
             self.release_entered = Event()
 
-        def close_task(self, task_id, session_id, delivery):
+        def close_task(self, task_id, session_id, delivery, detach):
             self.lifecycle_calls.append(
                 ("close_task", task_id, session_id, delivery)
             )
-            return self.close_result
+            # The lifecycle has retired the task; the adapter is not detached.
+            self.retired.set()
+            assert self.allow_detach.wait(2)
+            detach()
+            return TaskCloseView(task_id, session_id)
 
         def release_task_session(self, task_id, session_id, delivery):
             self.lifecycle_calls.append(
@@ -2782,21 +2789,10 @@ def test_release_waits_for_post_service_close_receipt_publication(
     registry, _ = _registry(service)
     start = _start(registry)
     _mark_terminal_drained(registry, start)
-    post_service_entered = Event()
-    allow_receipt_publication = Event()
     release_done = Event()
     closed: list[TaskCloseView] = []
     released: list[TaskSessionReleaseView] = []
     errors: list[BaseException] = []
-    real_post_init = TaskCloseView.__post_init__
-
-    def block_before_publication(result: TaskCloseView) -> None:
-        real_post_init(result)
-        if result is service.close_result:
-            post_service_entered.set()
-            assert allow_receipt_publication.wait(2)
-
-    monkeypatch.setattr(TaskCloseView, "__post_init__", block_before_publication)
 
     def release() -> None:
         try:
@@ -2815,16 +2811,16 @@ def test_release_waits_for_post_service_close_receipt_publication(
     )
     releasing = Thread(target=release)
     closing.start()
-    assert post_service_entered.wait(1)
+    assert service.retired.wait(1)
     releasing.start()
     assert service.release_entered.wait(1)
     assert not release_done.wait(0.05)
-    allow_receipt_publication.set()
+    service.allow_detach.set()
     closing.join(1)
     releasing.join(1)
 
     assert errors == []
-    assert closed == [service.close_result]
+    assert closed == [TaskCloseView(start.task_id, start.session_id)]
     assert released == [TaskSessionReleaseView(start.task_id, start.session_id)]
 
 
@@ -2836,7 +2832,7 @@ def test_release_waiting_for_close_publication_wakes_on_close_failure() -> None:
             self.allow_close_failure = Event()
             self.release_entered = Event()
 
-        def close_task(self, task_id, session_id, delivery):
+        def close_task(self, task_id, session_id, delivery, detach):
             self.lifecycle_calls.append(
                 ("close_task", task_id, session_id, delivery)
             )
@@ -2898,12 +2894,13 @@ def test_shutdown_wakes_release_waiting_for_close_publication() -> None:
             self.allow_close = Event()
             self.release_entered = Event()
 
-        def close_task(self, task_id, session_id, delivery):
+        def close_task(self, task_id, session_id, delivery, detach):
             self.lifecycle_calls.append(
                 ("close_task", task_id, session_id, delivery)
             )
             self.close_entered.set()
             assert self.allow_close.wait(2)
+            detach()
             return TaskCloseView(task_id, session_id)
 
         def release_task_session(self, task_id, session_id, delivery):
@@ -2973,6 +2970,226 @@ def test_close_task_refuses_before_terminal_record_is_drained() -> None:
 
     assert service.lifecycle_calls == []
     assert start.task_id in registry._tasks
+
+
+def _shell_registry(
+    capacity: int, *, retire: Callable[[str], None] = lambda _task_id: None,
+) -> tuple[TaskRegistry, NamiSyncService]:
+    from _service_fixtures import make_service
+    from namisync.interfaces.task_lifecycle import TaskLifecycle
+
+    service = make_service(runtime=SimpleNamespace(
+        retire_inventory_integrity=retire,
+        retire_captured_execution_review=lambda _task_id: None,
+    ))
+    service._lifecycle = TaskLifecycle(task_capacity=capacity)
+    return _make_registry(service), service
+
+
+def _slots(service: NamiSyncService) -> tuple[set[str], set[str]]:
+    lifecycle = service._lifecycle
+    with lifecycle._condition:
+        return set(lifecycle._tasks), set(lifecycle._retired_slots)
+
+
+def test_create_during_close_sees_capacity_until_the_registry_detaches() -> None:
+    registry, service = _shell_registry(1)
+    first = registry.create_task_shell("1" * 32)
+    detaching, allow_detach = Event(), Event()
+    drop = registry._drop_task
+
+    def gated_drop(*args) -> None:
+        detaching.set()
+        assert allow_detach.wait(2)
+        drop(*args)
+
+    registry._drop_task = gated_drop
+    closed: list[TaskCloseRequestView] = []
+    closing = Thread(
+        target=lambda: closed.append(registry.request_task_close(first.task_id, None))
+    )
+    closing.start()
+    assert detaching.wait(1)
+    # Retired in the lifecycle, still attached in the registry: no slot is free.
+    assert _slots(service) == (set(), {first.task_id})
+    assert set(registry._tasks) == {first.task_id}
+    with pytest.raises(TaskCapacityError):
+        registry.create_task_shell("2" * 32)
+    assert set(registry._tasks) == {first.task_id}
+    allow_detach.set()
+    closing.join(1)
+
+    assert not closing.is_alive()
+    assert closed == [TaskCloseRequestView(first.task_id, None, "closed")]
+    second = registry.create_task_shell("2" * 32)
+    assert set(registry._tasks) == {second.task_id}
+    assert _slots(service) == ({second.task_id}, set())
+
+
+@pytest.mark.parametrize("release_fails", [False, True])
+def test_concurrent_close_answers_closed_only_after_the_slot_is_released(
+    release_fails: bool,
+) -> None:
+    registry, service = _shell_registry(1)
+    first = registry.create_task_shell("1" * 32)
+    lifecycle = service._lifecycle
+    releasing, allow_release = Event(), Event()
+    release = lifecycle.release_task_slot
+
+    def gated_release(task_id: str) -> None:
+        releasing.set()
+        assert allow_release.wait(2)
+        if release_fails:
+            raise RuntimeError("release fault")
+        release(task_id)
+
+    lifecycle.release_task_slot = gated_release
+    outcomes: dict[str, object] = {}
+
+    def close(name: str) -> None:
+        try:
+            outcomes[name] = registry.request_task_close(first.task_id, None)
+        except BaseException as error:
+            outcomes[name] = error
+
+    original = Thread(target=close, args=("original",))
+    original.start()
+    assert releasing.wait(1)
+    # Detached, slot not yet released: a duplicate close must not answer yet.
+    duplicate = Thread(target=close, args=("duplicate",))
+    duplicate.start()
+    duplicate.join(0.1)
+    assert duplicate.is_alive() and "duplicate" not in outcomes
+    with pytest.raises(TaskCapacityError):
+        registry.create_task_shell("2" * 32)
+    allow_release.set()
+    original.join(1)
+    duplicate.join(1)
+
+    assert not original.is_alive() and not duplicate.is_alive()
+    assert outcomes["duplicate"] == TaskCloseRequestView(first.task_id, None, "closed")
+    if release_fails:
+        assert type(outcomes["original"]) is RuntimeError
+        assert _slots(service) == (set(), {first.task_id})
+        return
+    assert outcomes["original"] == TaskCloseRequestView(first.task_id, None, "closed")
+    assert registry.create_task_shell("2" * 32).task_id in registry._tasks
+
+
+def test_session_close_frees_its_slot_only_after_detach() -> None:
+    class Service(_Service):
+        def __init__(self) -> None:
+            super().__init__()
+            self.slot_held_at_detach: bool | None = None
+
+        def close_task(self, task_id, session_id, delivery, detach):
+            self.lifecycle_calls.append(("close_task", task_id, session_id, delivery))
+            # The registry entry is still present while the slot is retired.
+            assert task_id in registry._tasks
+            detach()
+            assert task_id not in registry._tasks
+            assert registry._close_receipts[(task_id, session_id)] == TaskCloseView(
+                task_id, session_id,
+            )
+            return TaskCloseView(task_id, session_id)
+
+    service = Service()
+    registry, _ = _registry(service)
+    start = _start(registry)
+    _mark_terminal_drained(registry, start)
+
+    assert registry.close_task(start.task_id, start.session_id) == TaskCloseView(
+        start.task_id, start.session_id,
+    )
+    assert start.task_id not in registry._tasks
+    assert "4" * 32 not in registry._start_responses
+
+
+def test_detach_failure_holds_the_slot_and_reports_capacity_at_the_bound() -> None:
+    registry, service = _shell_registry(TASK_EFFECT_CAPACITY)
+    shells = [
+        registry.create_task_shell(f"{index + 1:032x}")
+        for index in range(TASK_EFFECT_CAPACITY)
+    ]
+    victim = shells[0].task_id
+
+    def failing_drop(*_args) -> None:
+        raise RuntimeError("detach fault")
+
+    registry._drop_task = failing_drop
+    with pytest.raises(RuntimeError, match="detach fault"):
+        registry.request_task_close(victim, None)
+    del registry._drop_task
+
+    live, retired = _slots(service)
+    assert retired == {victim} and len(live) == TASK_EFFECT_CAPACITY - 1
+    # The leaked slot stays visible as a task, so the refusal is truthful.
+    assert len(registry.list_tasks().tasks) == TASK_EFFECT_CAPACITY
+    with pytest.raises(TaskCapacityError):
+        registry.create_task_shell("f" * 32)
+    with pytest.raises(TaskUnavailableError):
+        registry.request_task_close(victim, None)
+    registry.request_task_close(shells[1].task_id, None)
+    registry.create_task_shell("f" * 32)
+    assert len(registry.list_tasks().tasks) == TASK_EFFECT_CAPACITY
+
+
+def test_shell_fault_after_detach_keeps_the_registry_consistent() -> None:
+    faults = ["retirement fault"]
+
+    def retire(_task_id: str) -> None:
+        if faults:
+            raise RuntimeError(faults.pop())
+
+    registry, service = _shell_registry(1, retire=retire)
+    first = registry.create_task_shell("1" * 32)
+
+    with pytest.raises(RuntimeError, match="retirement fault"):
+        registry.request_task_close(first.task_id, None)
+
+    assert first.task_id not in registry._tasks
+    assert _slots(service) == (set(), set())
+    assert registry.request_task_close(first.task_id, None) == TaskCloseRequestView(
+        first.task_id, None, "closed",
+    )
+    assert registry.create_task_shell("2" * 32).task_id in registry._tasks
+
+
+def test_close_refuses_a_lifecycle_that_returns_without_detaching() -> None:
+    class Service(_Service):
+        def close_task(self, task_id, session_id, delivery, detach):
+            return TaskCloseView(task_id, session_id)
+
+    registry, _ = _registry(Service())
+    start = _start(registry)
+    _mark_terminal_drained(registry, start)
+
+    with pytest.raises(RuntimeError, match="did not detach"):
+        registry.close_task(start.task_id, start.session_id)
+    assert start.task_id in registry._tasks
+
+
+def test_session_fault_after_detach_replays_the_close_tombstone() -> None:
+    class Service(_Service):
+        def close_task(self, task_id, session_id, delivery, detach):
+            self.lifecycle_calls.append(("close_task", task_id, session_id, delivery))
+            detach()
+            raise OSError("fault after detach")
+
+    service = Service()
+    registry, _ = _registry(service)
+    start = _start(registry)
+    _mark_terminal_drained(registry, start)
+
+    with pytest.raises(OSError, match="after detach"):
+        registry.close_task(start.task_id, start.session_id)
+
+    assert start.task_id not in registry._tasks
+    assert "4" * 32 not in registry._start_responses
+    assert registry.close_task(start.task_id, start.session_id) == TaskCloseView(
+        start.task_id, start.session_id,
+    )
+    assert [call[0] for call in service.lifecycle_calls] == ["close_task"]
 
 
 def test_failed_candidate_discard_does_not_block_later_start() -> None:
@@ -3246,13 +3463,14 @@ def test_close_failure_retires_private_graph_before_high_level_retry() -> None:
             super().__init__()
             self.close_attempts = 0
 
-        def close_task(self, task_id, session_id, delivery):
+        def close_task(self, task_id, session_id, delivery, detach):
             self.close_attempts += 1
             self.lifecycle_calls.append(
                 ("close_task", task_id, session_id, delivery)
             )
             if self.close_attempts == 1:
                 _raise_private_failure(graph_references)
+            detach()
             return TaskCloseView(task_id, session_id)
 
     service = Service()
@@ -3296,13 +3514,14 @@ def test_invalid_close_result_clears_publication_marker_for_retry() -> None:
             super().__init__()
             self.invalid = True
 
-        def close_task(self, task_id, session_id, delivery):
+        def close_task(self, task_id, session_id, delivery, detach):
             self.lifecycle_calls.append(
                 ("close_task", task_id, session_id, delivery)
             )
             if self.invalid:
                 self.invalid = False
                 return object()
+            detach()
             return TaskCloseView(task_id, session_id)
 
     service = Service()
@@ -3344,12 +3563,13 @@ def test_concurrent_task_close_is_one_response_flight_and_echoes_both_callers(
             self.close_call_entered = Event()
             self.release_close_calls = Event()
 
-        def close_task(self, task_id, session_id, delivery):
+        def close_task(self, task_id, session_id, delivery, detach):
             self.lifecycle_calls.append(
                 ("close_task", task_id, session_id, delivery)
             )
             self.close_call_entered.set()
             assert self.release_close_calls.wait(2)
+            detach()
             return TaskCloseView(task_id, session_id)
 
     service = Service()
@@ -3400,8 +3620,8 @@ def test_application_task_capacity_and_adapter_response_replay_converge() -> Non
             self.active += fresh
             return result
 
-        def close_task(self, task_id, session_id, delivery):
-            result = super().close_task(task_id, session_id, delivery)
+        def close_task(self, task_id, session_id, delivery, detach):
+            result = super().close_task(task_id, session_id, delivery, detach)
             self.active -= 1
             return result
 

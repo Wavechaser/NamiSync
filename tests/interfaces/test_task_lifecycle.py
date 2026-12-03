@@ -1402,6 +1402,10 @@ def test_lifecycle_task_shell_replays_then_closes_without_session_effects() -> N
         lifecycle.begin_task_shell(f"{39_002:032x}")
 
     lifecycle.close_task_shell(first.task_id)
+    # The retired slot counts until the adapter detaches and releases it.
+    with pytest.raises(LifecycleTaskCapacityError, match="capacity"):
+        lifecycle.begin_task_shell(f"{39_002:032x}")
+    lifecycle.release_task_slot(first.task_id)
     successor = lifecycle.begin_task_shell(f"{39_002:032x}")
     assert successor.task_id != first.task_id
     with pytest.raises(LifecycleAssociationError, match="unavailable"):
@@ -1481,6 +1485,7 @@ def test_lifecycle_blank_shell_start_abort_restores_same_shell() -> None:
     lifecycle.abort_task_start(shell.task_id)
 
     lifecycle.close_task_shell(shell.task_id)
+    lifecycle.release_task_slot(shell.task_id)
     replacement = lifecycle.begin_task_shell(f"{39_303:032x}")
     assert replacement.task_id != shell.task_id
 

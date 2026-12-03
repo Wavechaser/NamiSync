@@ -432,6 +432,23 @@ connection, delivery-generation, terminal-delivery, and presentation state.
 Its process-live task binds at most one current session and keeps a published
 H2 plan immutable without inventing domain lifecycle or volume locks.
 
+The lifecycle owns task existence and its capacity slot; the adapter attaches
+delivery state to a slot holder through the delivery factory. This paragraph
+owns the task drop order. Shell close and task close retire the task in the
+lifecycle, which keeps its slot counted until the slot is released after
+detach: the service's one `_drop_task` calls the adapter's `detach` callable,
+passed in by that close call, then frees the slot, then retires per-task
+service and runtime state. `detach` removes, under the registry lock, the task
+entry, both view maps and every start response the task owns, and writes the
+close tombstone; a concurrent close of the same task waits until the first close
+returns before it answers `closed`. A create racing a close therefore meets
+truthful capacity until the slot is released and never finds an adapter entry
+without a slot. If `detach` raises, the slot stays leaked for the process
+lifetime, the task stays listed, and a retried close answers unavailable. A
+failure after `detach` leaves the adapter consistent and a retried close
+replays its tombstone. The lifecycle never calls the adapter under its
+condition.
+
 Only complete review generations and compact overlays become task state.
 Terminal reconciliation repairs delivery gaps; full result items and transient
 hashes never enter JavaScript. Server projections own hierarchy, scope, paging,
@@ -831,10 +848,9 @@ task (Setup plan or inventory start, or Plan again, then one execution) under
 the task bound, retiring task-associated entries with their tasks, and one
 shared population of 48 shell/session close-response tombstones with
 least-recently-used eviction. Start responses therefore total at most 304
-(2 × 128 + 48). These are exact count bounds (the two-per-task
-bound counts live registry tasks; a closing task's entries retire just after
-its application slot frees, so each Close in progress can briefly hold its two
-entries beyond 304) and make no retained-byte or whole-runtime memory claim.
+(2 × 128 + 48). These are exact count bounds (a closing task's entries
+retire at detach, before its application slot frees) and make no retained-byte
+or whole-runtime memory claim.
 Terminal-session release closes observer and Dispatcher custody while
 retaining the task and its actual terminal headline; only explicit task close
 retires the card and remaining

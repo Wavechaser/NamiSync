@@ -1423,10 +1423,11 @@ def test_m1_7_close_first_fences_plan_consumers_and_execution() -> None:
             self.close_entered = Event()
             self.allow_close = Event()
 
-        def close_task(self, task_id, session_id, delivery):
+        def close_task(self, task_id, session_id, delivery, detach):
             self.lifecycle_calls.append(("close_task", task_id, session_id, delivery))
             self.close_entered.set()
             assert self.allow_close.wait(2)
+            detach()
             return TaskCloseView(task_id, session_id)
 
     service = Service()
@@ -1600,10 +1601,10 @@ def test_m1_7_close_first_refuses_fresh_plan_again_without_new_work() -> None:
     allow_close = Event()
     original_close = service.close_task
 
-    def close_task(task_id, session_id, delivery):
+    def close_task(task_id, session_id, delivery, detach):
         close_entered.set()
         assert allow_close.wait(2)
-        return original_close(task_id, session_id, delivery)
+        return original_close(task_id, session_id, delivery, detach)
 
     service.close_task = close_task
     close_results = []

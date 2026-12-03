@@ -1548,7 +1548,7 @@ class _Control:
                 self.create_waiting.clear()
             return result
 
-        def close_task_shell(_service: object, task_id: str) -> object:
+        def close_task_shell(_service: object, task_id: str, detach: object) -> object:
             if self.fail_close_remaining > 0:
                 self.fail_close_remaining -= 1
                 self.close_failures += 1
@@ -1556,7 +1556,7 @@ class _Control:
 
                 raise CommandAdmissionError("injected pre-effect close refusal")
             self.close_original_calls += 1
-            return original_close_shell(task_id)
+            return original_close_shell(task_id, detach)
 
         def release_task_session(_service: object, *args: object, **kwargs: object) -> object:
             self.release_calls += 1

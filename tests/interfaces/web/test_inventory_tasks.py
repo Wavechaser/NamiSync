@@ -526,7 +526,7 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
                 with task.condition:
                     delivery = registry._terminal_delivery_locked(task)
                 def close():
-                    service.close_task(current.task_id, current.session_id, delivery)
+                    service.close_task(current.task_id, current.session_id, delivery, lambda: None)
                     closed.set()
                 closer = Thread(target=close)
                 closers.append(closer)
@@ -587,6 +587,86 @@ def _visibility(registry, start, *, action="acknowledge", revision=0, node_id=No
     return registry.change_inventory_visibility(start.task_id, start.request_id,
         action=action, expected_revision=revision, node_id=node_id, command_id=command_id,
         wire_intent=("inventory-visibility", action, start.task_id, start.request_id, revision, node_id))
+
+
+def _released_inventory_task(tmp_path):
+    """A real service at capacity 1 holding one released inventory task."""
+    from namisync.interfaces.service import SessionObserver, _dispatcher
+    from namisync.interfaces.task_lifecycle import TaskLifecycle
+    from namisync.workflows import LocationCandidate
+    from _inventory_fixtures import _Resolver, _Scanner, _file, _runtime
+    from _service_fixtures import make_service
+    mount = tmp_path / "mount"
+    (mount / "managed").mkdir(parents=True)
+    scanner = _Scanner(mount, (_file("one.bin", 1),))
+    runtime, location_id = _runtime(tmp_path, _Resolver(mount), scanner, {})
+    dispatcher = _dispatcher(runtime)
+    service = make_service(runtime=runtime, dispatcher=dispatcher, observer=SessionObserver(dispatcher))
+    service._lifecycle = TaskLifecycle(task_capacity=1)
+    registry = _make_registry(service, drain_wait=0.1)
+    shell = registry.create_task_shell("1" * 32)
+    start = registry.start_setup_inventory(shell.task_id,
+        LocationCandidate.remembered(location_id, selected_mount=str(mount)),
+        command_id="2" * 32, wire_intent=("inventory", "root"))
+    _wait_terminal(dispatcher, start.session_id)
+    for value in range(100, 150):
+        registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
+        if registry._tasks[start.task_id].delivered_terminal_record is not None:
+            break
+    return registry, service, runtime, start
+
+
+def _lifecycle_slots(service):
+    with service._lifecycle._condition:
+        return set(service._lifecycle._tasks), set(service._lifecycle._retired_slots)
+
+
+def test_real_session_close_releases_its_slot(tmp_path):
+    from namisync.interfaces.task_port import TaskCapacityError
+    registry, service, runtime, start = _released_inventory_task(tmp_path)
+    try:
+        with pytest.raises(TaskCapacityError):
+            registry.create_task_shell("3" * 32)
+        registry.close_task(start.task_id, start.session_id)
+        assert _lifecycle_slots(service) == (set(), set())
+        created = registry.create_task_shell("3" * 32)
+        assert set(registry._tasks) == {created.task_id}
+        assert _lifecycle_slots(service) == ({created.task_id}, set())
+    finally:
+        service.close()
+
+
+def test_real_session_close_holds_its_slot_until_the_registry_detaches(tmp_path):
+    from namisync.interfaces.task_port import TaskCapacityError
+    registry, service, runtime, start = _released_inventory_task(tmp_path)
+    detaching, allow_detach = Event(), Event()
+    drop = registry._drop_task
+
+    def gated_drop(*args):
+        detaching.set()
+        assert allow_detach.wait(2)
+        drop(*args)
+
+    registry._drop_task = gated_drop
+    closed = []
+    closing = Thread(target=lambda: closed.append(registry.close_task(start.task_id, start.session_id)))
+    try:
+        closing.start()
+        assert detaching.wait(2)
+        assert _lifecycle_slots(service) == (set(), {start.task_id})
+        assert set(registry._tasks) == {start.task_id}
+        with pytest.raises(TaskCapacityError):
+            registry.create_task_shell("3" * 32)
+        allow_detach.set()
+        closing.join(2)
+        assert not closing.is_alive() and len(closed) == 1
+        created = registry.create_task_shell("3" * 32)
+        assert set(registry._tasks) == {created.task_id}
+        assert _lifecycle_slots(service) == ({created.task_id}, set())
+    finally:
+        allow_detach.set()
+        closing.join(2)
+        service.close()
 
 
 def _inventory_visibility_registry(count=3):
