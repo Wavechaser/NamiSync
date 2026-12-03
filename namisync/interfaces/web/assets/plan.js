@@ -1,7 +1,6 @@
 import { renderFileProgress } from "./file_row.js";
 import { createAvailabilityGlyph } from "./integrity.js";
-import { renderText } from "./render.js";
-import { cellText } from "./review_details.js";
+import { renderText, updateText } from "./render.js";
 
 const STRING_FIELDS = Object.freeze([
   "selectionLabel",
@@ -82,6 +81,7 @@ function validRowView(rowView) {
     rowView.depth >= 0 &&
     typeof rowView.folder === "boolean" &&
     typeof rowView.expanded === "boolean" &&
+    typeof rowView.modifiedKnown === "boolean" &&
     STRING_FIELDS.every((name) => typeof rowView[name] === "string") &&
     validProgressPercent(rowView) &&
     validVerificationProgress(rowView) &&
@@ -176,15 +176,15 @@ export function decoratePlanRow(element, rowView) {
   const intent = createCell(ownerDocument, "nami-plan-row__intent", "primary");
   renderIntent(intent, rowView);
   const checksum = createCell(ownerDocument, "nami-plan-row__checksum", "secondary");
-  renderText(checksum, rowView.checksumText);
+  updateText(checksum, rowView.checksumText);
   const size = createCell(ownerDocument, "nami-file-row__size", "size");
   renderText(size, rowView.sizeText);
   const modified = createCell(ownerDocument, "nami-plan-row__modified", "secondary");
   renderText(modified, rowView.modifiedText);
   // Only a real time gets a tooltip; the missing-cell marker does not.
-  if (rowView.modifiedText !== cellText(null)) modified.title = rowView.modifiedText;
+  if (rowView.modifiedKnown) modified.title = rowView.modifiedText;
   const notes = createCell(ownerDocument, "nami-file-row__notes", "notes");
-  renderText(notes, rowView.notesText);
+  updateText(notes, rowView.notesText);
   element.replaceChildren(selection, name, intent, checksum, size, modified, notes);
   renderedRows.set(element, {intent, checksum, notes, view: {...rowView}});
 }
@@ -195,7 +195,7 @@ export function updatePlanRowExecution(element, rowView) {
   }
   const rendered = renderedRows.get(element);
   if (INTENT_FIELDS.some(key => rendered.view[key] !== rowView[key])) renderIntent(rendered.intent, rowView);
-  if (rendered.view.checksumText !== rowView.checksumText) renderText(rendered.checksum, rowView.checksumText);
-  if (rendered.view.notesText !== rowView.notesText) renderText(rendered.notes, rowView.notesText);
+  updateText(rendered.checksum, rowView.checksumText);
+  updateText(rendered.notes, rowView.notesText);
   rendered.view = {...rowView};
 }

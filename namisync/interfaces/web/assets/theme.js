@@ -1,7 +1,10 @@
 import { readCosmeticSection, replaceCosmeticSection } from "./bridge.js";
 import { renderText } from "./render.js";
 
-const THEMES = Object.freeze(["system", "light", "dark"]);
+// Each theme's label, as index.html's options show it; the trigger shows the
+// selected one without reading it back from the option.
+const THEME_LABELS = Object.freeze({ system: "System", light: "Light", dark: "Dark" });
+const THEMES = Object.freeze(Object.keys(THEME_LABELS));
 const VIEWPORT_INSET = 8;
 
 function isTheme(value) {
@@ -50,7 +53,7 @@ export function installThemeCombobox(root) {
     }
     value = theme;
     root.dataset.value = theme;
-    renderText(valueElement, selected.textContent.trim());
+    renderText(valueElement, THEME_LABELS[theme]);
     for (const option of options) {
       const current = option === selected;
       option.ariaSelected = String(current);

@@ -105,16 +105,13 @@ document.addEventListener?.("focusout", (event) => {
   }
 }, true);
 
-function renderHostStatus(message) {
-  hostStatusCause = null;
-  renderText(status, message);
-  status.hidden = message === "Ready";
-}
-
-// The host status line showing a cause; hostStatusCause names it until the
-// line changes.
+// The host status line shows one cause, held in hostStatusCause; the idle cause
+// hides the line. Any page write ends the page's starting state, which index.html
+// marks and the host's own status writes also clear.
 function renderHostCause(value) {
-  renderHostStatus(wording(value));
+  delete status.dataset.state;
+  renderText(status, wording(value));
+  status.hidden = value.code === "host_ready";
   hostStatusCause = value;
 }
 
@@ -124,7 +121,7 @@ function renderHostCause(value) {
 // text instead (the host status goes idle) unless another message replaced it.
 // A refusal that lands after a slot freed since its request went out is stale
 // and shows the lasting text.
-const HOST_IDLE = "Ready";
+const HOST_IDLE = cause("host_ready");
 let hostStatusCause = null;
 let railFull = null;
 let freedTaskSlots = 0;
@@ -143,7 +140,7 @@ function railFullShownAt(owner, key, fallback) {
 
 function clearRailFull() {
   if (railFull === null) return;
-  if (hostStatusCause === railFull.cause) renderHostStatus(HOST_IDLE);
+  if (hostStatusCause === railFull.cause) renderHostCause(HOST_IDLE);
   for (const { owner, key, fallback } of railFull.places) {
     if (owner[key] === railFull.cause) owner[key] = fallback;
   }
@@ -4715,8 +4712,8 @@ async function finishStartup() {
   }
   void loadDefaultSetup();
   void theme.open(appliedPresentationRevision);
-  if (status.textContent === "Starting...") {
-    renderHostStatus("Ready");
+  if (status.dataset.state === "starting") {
+    renderHostCause(HOST_IDLE);
   }
 }
 

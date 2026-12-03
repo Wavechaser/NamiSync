@@ -24,7 +24,7 @@ FakeElement.prototype.replaceChildren = function replaceChildren(...values) {
 };
 const modules = await assetModules(process.argv[2], {
   "icons.js": 'export function createIcon(document, name, size) { const icon = document.createElement("svg"); icon.dataset.icon = name; icon.dataset.size = size; return icon; }',
-  "render.js": 'export function renderText(element, text) { element.textContent = text; } export function renderFilesystemText(element, text) { element.textContent = text; }',
+  "render.js": 'export function renderText(element, text) { element.textContent = text; } export function renderFilesystemText(element, text) { element.textContent = text; } export function updateText(element, text) { element.textContent = text; }',
 });
 const { createSetupPanel: createRawSetupPanel } = await modules.load("setup.js");
 const { cause, wording } = await modules.load("causes.js");

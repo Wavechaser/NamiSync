@@ -13,6 +13,8 @@ globalThis.HTMLElement = ElementFake;
 globalThis.HTMLSelectElement = ElementFake;
 const app = new ElementFake("main");
 const status = new ElementFake("p", "Starting...");
+// index.html marks the status line while the page starts.
+status.dataset = { state: "starting" };
 const theme = new ElementFake("div");
 const settings = new ElementFake("div");
 const themeOptions = new ElementFake("div");
@@ -494,6 +496,21 @@ for (const [patch, expected, view = {}] of [
     ?? value.attempts.drain.releaseRecovery?.message ?? value.causes.error ?? value.causes.inventoryError)
     ?? value.review.review.window.execution.result.error, longError,
     "compact rail text preserves the task's full explanatory state");
+}
+{
+  // The rail points a created baseline at its details, by the digest's kind;
+  // once its updates stop, the digest is no longer that kind.
+  const baselineTask = taskFixture({taskId: "baseline", label: "Baseline", taskKind: "inventory", sessionKind: "verify",
+    sessionId: "7".repeat(32), sessionState: "completed", snapshot: {session_id: "7".repeat(32),
+      session_state: "completed", terminal_result: baselineVerifyResult, phase: "verify",
+      presentation: {value: 1, determinate: true, indeterminate: false, items_done: 1, items_total: 1}}});
+  assert.equal(taskStatusDigest(baselineTask).kind, "baseline_created");
+  headlineRail.render([baselineTask], baselineTask.id, null);
+  const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
+  assert.equal(status.textContent, "Review baseline details.");
+  const stopped = taskStatusDigest(taskWith(baselineTask, {drainUnavailable: true, recoveryRetry: () => {}}));
+  assert.equal(stopped.title, "Updates unavailable");
+  assert.equal(stopped.kind, null, "a stopped baseline task is not shown as a created baseline");
 }
 {
   // The rail words an unread Plan and a failed first read by whether the card is current.

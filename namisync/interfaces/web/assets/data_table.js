@@ -1,5 +1,5 @@
 import { createIcon } from "./icons.js";
-import { renderFilesystemText, renderText } from "./render.js";
+import { renderFilesystemText, updateText } from "./render.js";
 import { keyboardHighlightGesture, pointerHighlightGesture } from "./row_highlight.js";
 import { createTableColumns } from "./table_columns.js";
 import { createTableController } from "./table_controller.js";
@@ -21,11 +21,11 @@ export function createTableHeader(header, grid, columns, onSort, disabledFocus =
   const cells = columns.map((column, index) => {
     const cell = document.createElement("div");
     cell.classList.add("nami-file-list__header-cell");
-    const named = {label: column.label, cell: null, text: null, resizer: null, sort: null};
+    const named = {cell: null, text: null, resizer: null, sort: null};
     labelled.set(column.name, named);
     if (column.control !== undefined) cell.append(column.control);
     else if (column.sort === undefined) {
-      renderText(cell, column.label);
+      updateText(cell, column.label);
       named.cell = cell;
     } else {
       const button = document.createElement("button");
@@ -33,7 +33,7 @@ export function createTableHeader(header, grid, columns, onSort, disabledFocus =
       button.classList.add("nami-plan-review__sort");
       button.dataset.sortColumn = column.sort;
       const text = document.createElement("span");
-      renderText(text, column.label);
+      updateText(text, column.label);
       const up = createIcon(document, "chevron-up", "sm");
       const down = createIcon(document, "chevron-down", "sm");
       up.hidden = true;
@@ -74,14 +74,12 @@ export function createTableHeader(header, grid, columns, onSort, disabledFocus =
   function relabel(labels) {
     for (const [name, label] of Object.entries(labels)) {
       const named = labelled.get(name);
-      if (named === undefined || typeof label !== "string" || named.label === label) continue;
-      named.label = label;
-      if (named.cell !== null) {
-        named.resizer?.remove();
-        renderText(named.cell, label);
-        if (named.resizer !== null) named.cell.append(named.resizer);
+      if (named === undefined || typeof label !== "string") continue;
+      // Rewriting the cell's text drops its resizer, so it goes back after.
+      if (named.cell !== null && updateText(named.cell, label) && named.resizer !== null) {
+        named.cell.append(named.resizer);
       }
-      if (named.text !== null) renderText(named.text, label);
+      if (named.text !== null) updateText(named.text, label);
       if (named.sort !== null) named.sort.label = label;
       if (named.resizer !== null) named.resizer.ariaLabel = `Resize ${label} column`;
     }
@@ -163,7 +161,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   if (emptyText !== null) {
     empty = document.createElement("p");
     empty.classList.add("nami-shell__guidance");
-    renderText(empty, emptyText);
+    updateText(empty, emptyText);
   }
 
   let renderedByIndex = new Map();
@@ -721,7 +719,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   // Replaces the opted-in empty text, whether or not it is shown.
   function setEmptyText(text) {
     if (empty === null || typeof text !== "string") throw new TypeError("tree empty text must be a string");
-    if (empty.textContent !== text) renderText(empty, text);
+    updateText(empty, text);
   }
   function setPassiveScrollOffset(offset) {
     passiveReveal = true;

@@ -1628,6 +1628,7 @@ def _render_reloaded_window_status(window: object) -> None:
         status = window.dom.get_element("#host-status")
         if status is None:
             raise RuntimeError("reloaded desktop status element is unavailable")
+        _end_page_starting_state(status)
         status.text = _RELOADED_WINDOW_MESSAGE
         status.attributes["hidden"] = None
     except Exception as error:
@@ -1645,8 +1646,16 @@ def _render_close_status_target(status: object, phase: _ClosePhase) -> None:
         message = messages[phase]
     except KeyError as error:
         raise ValueError("unsupported desktop close presentation state") from error
+    _end_page_starting_state(status)
     status.text = message
     status.attributes["hidden"] = None
+
+
+def _end_page_starting_state(status: object) -> None:
+    # index.html marks the status line while the page starts; the page's
+    # startup shows its idle status only while that marker remains. Clear it
+    # before writing, so the page never replaces this host text.
+    status.attributes["data-state"] = None
 
 
 _ORIGINAL_CLOSE_STATUS_RENDERER = _render_close_status

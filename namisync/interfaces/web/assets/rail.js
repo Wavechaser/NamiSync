@@ -188,7 +188,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
           : record.executionStarted(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
             ? "Plan again to retry."
             : result?.error ? "Select task to review issues."
-              : digest.title === "Baseline created" ? "Review baseline details." : digest.detail);
+              : digest.kind === "baseline_created" ? "Review baseline details." : digest.detail);
       const closeStatus = record.closePending(task)
         ? recovery.message
         : closeReason ?? detail;

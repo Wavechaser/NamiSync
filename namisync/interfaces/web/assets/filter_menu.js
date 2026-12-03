@@ -26,6 +26,7 @@ export function createFilterMenu(categories, onChange) {
   menu.hidden = true;
   root.append(trigger, menu);
   const items = new Map();
+  const labels = new Map();
   let selected = new Set();
   let disabled = true;
   const view = document.defaultView;
@@ -53,6 +54,7 @@ export function createFilterMenu(categories, onChange) {
       onChange(next);
     });
     items.set(key, item);
+    labels.set(key, label);
     menu.append(item);
   }
 
@@ -131,7 +133,7 @@ export function createFilterMenu(categories, onChange) {
       const count = counts[key];
       renderText(item.children[2], count === undefined ? "" : String(count));
       item.children[2].hidden = count === undefined;
-      item.ariaLabel = `${item.children[1].textContent}${count === undefined ? "" : ` ${count}`}`;
+      item.ariaLabel = `${labels.get(key)}${count === undefined ? "" : ` ${count}`}`;
     }
   }
   render([], {}, true);

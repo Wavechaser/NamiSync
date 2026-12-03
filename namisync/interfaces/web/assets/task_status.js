@@ -261,7 +261,7 @@ function ordinaryTerminalDigest(result, fallbackState, mode) {
   }
   if (mode === "verify" && result?.headline === "verification-incomplete"
       && result.integrity === "baselined" && result.recording === "ok" && result.audit === "ok") {
-    return {title: "Baseline created", state: "completed",
+    return {title: "Baseline created", state: "completed", kind: "baseline_created",
       detail: "Files without prior checksums received new baselines, not verification. Any existing baselines matched."};
   }
   if (["verification-incomplete", "degraded"].includes(result?.headline)) {
@@ -382,6 +382,8 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     && record.planReview(task) != null;
   let title = "New task";
   let state = "new";
+  // A code naming a digest that a reader treats specially; null for the rest.
+  let kind = null;
   if (releaseMessage !== null || (record.error(task) != null && !executionViewUnavailable)) {
     [title, state] = ["Error", "error"];
   }
@@ -398,7 +400,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (summary !== null && !record.executionStarted(task) && record.sessionKind(task) !== "inventory") [title, state] = ["Plan ready", "plan"];
   else if (unreadPlan) [title, state] = ["Plan ready", "plan"];
   else if (terminal !== null) ({ title, state } = terminal);
-  else if (ordinaryTerminal !== null) ({ title, state } = ordinaryTerminal);
+  else if (ordinaryTerminal !== null) ({ title, state, kind = null } = ordinaryTerminal);
   else if (isTerminalState(executionState)) {
     const operation = currentExecution ? "Execution" : record.taskKind(task) === "inventory" ? "Inventory scan" : null;
     title = operation === null ? ({completed: "Completed", canceled: "Canceled"})[executionState] ?? "Error"
@@ -448,6 +450,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   if (record.drainUnavailable(task)) {
     const recovery = taskRecoveryActions(task);
     title = recovery.closeUnavailable ? "Outcome unavailable" : "Updates unavailable";
+    kind = null;
     state = recovery.closeUnavailable ? "unavailable" : "error";
     detail = recovery.message;
   }
@@ -455,7 +458,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     detail = `${detail} Some progress updates were inconsistent.`;
   }
   return Object.freeze({
-    title, state, detail,
+    title, state, kind, detail,
     sourcePath: pathValue(summary?.source_path ?? form?.source?.text),
     targetPath: pathValue(summary?.target_path ?? form?.target?.text),
     progress,

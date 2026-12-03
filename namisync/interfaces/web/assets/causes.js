@@ -233,6 +233,9 @@ const CAUSES = Object.freeze({
   inventory_refresh_refused: { text: "Inventory refresh was refused. Review this task and try again." },
   visibility_refused: { text: "Visibility change was refused. Review this task and try again." },
 
+  // The host status line once the page is idle; the line is hidden then.
+  host_ready: { text: "Ready" },
+
   // Starting tasks from Setup, Plan again and the pair batch.
   task_create_refused: { text: "A task could not be created. Close an unused task or wait, then try again." },
   plan_again_wait: { text: "Wait for the current action, then try Plan again." },

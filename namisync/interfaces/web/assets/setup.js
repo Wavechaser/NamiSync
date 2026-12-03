@@ -699,9 +699,10 @@ export function createSetupPanel(callbacks) {
       button.tabIndex = value === selectedMode ? 0 : -1;
       button.disabled = !controlsEditable;
     });
-    renderText(actionMessage, wording(model.attempt?.recovery?.message
-      ?? view.startRecovery?.message ?? model.actionMessage ?? view.batchMessage) ?? "");
-    actionMessage.hidden = actionMessage.textContent.length === 0;
+    const actionText = wording(model.attempt?.recovery?.message
+      ?? view.startRecovery?.message ?? model.actionMessage ?? view.batchMessage) ?? "";
+    renderText(actionMessage, actionText);
+    actionMessage.hidden = actionText.length === 0;
     renderLocation(source, model.source, recents.sources, controlsEditable, selectedMode === "inventory" ? "Root" : "Source");
     renderLocation(target, model.target, recents.targets, controlsEditable, "Target");
     target.field.hidden = selectedMode === "inventory";

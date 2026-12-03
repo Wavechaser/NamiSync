@@ -138,8 +138,9 @@ export function installSetupDefaults(root) {
     save.disabled = !enabled || changed().length === 0;
     refresh.hidden = !recovery;
     refresh.disabled = pending !== null;
-    renderText(status, message || (changed().length > 0 ? "Unsaved changes." : ""));
-    status.hidden = status.textContent.length === 0;
+    const statusText = message || (changed().length > 0 ? "Unsaved changes." : "");
+    renderText(status, statusText);
+    status.hidden = statusText.length === 0;
   }
 
   async function open() {

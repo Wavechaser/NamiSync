@@ -12,13 +12,14 @@ places shipped desktop assets decide something by comparing text:
 - ``switch``: ``switch`` on text, or a ``case`` labelled with text.
 - ``set``: ``new Set`` or ``new Map`` built with text other than literals;
   a literal element alone (a display label) does not count. Display-only
-  dedupe of rendered text belongs in one render.js helper, like render
-  memoization; step 7 moves the inventory/plan dedupe there as wording() output.
+  dedupe of rendered text belongs in one render.js helper (joinDistinctText),
+  like render memoization (updateText).
 - ``causes-literal``: a causes.js prose literal repeated in another asset.
 
 Text is a prose literal (a letter, and whitespace or sentence punctuation at
 its end; templates count), a wording constant, a single-word literal bound to
-a wording constant anywhere (``"Ready"`` because ``HOST_IDLE = "Ready"``), a
+a wording constant anywhere (``"Ready"`` once ``IDLE = "Ready"`` binds it) or
+named as the whole ``text:`` of a causes.js entry (``{ text: "Ready" }``), a
 ``wording(`` call, a ``textContent``/``innerText`` read outside render.js
 (render memoization belongs in one render.js helper), or a file-local
 ``const``/``let``/``var`` whose whole initializer is one chain that starts
@@ -268,7 +269,11 @@ def _snippet(tokens: list[Token], start: int, end: int) -> str:
 def _wording(scripts: Mapping[str, list[Token]]) -> tuple[frozenset[str], frozenset[str]]:
     """Wording constant names, and the single-word literals bound to them."""
     names: set[str] = set()
-    words: set[str] = set()
+    causes = scripts.get("causes.js", [])
+    words: set[str] = {  # a causes.js entry's single-word text is wording too: { text: "Ready" }
+        causes[index + 2].text[1:-1] for index in range(len(causes) - 2)
+        if causes[index].text == "text" and causes[index + 1].text == ":" and causes[index + 2].kind == "str"
+        and re.fullmatch(r"[A-Z][a-z]+", causes[index + 2].text[1:-1])}
     changed = True
     while changed:
         changed = False

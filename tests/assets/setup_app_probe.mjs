@@ -118,6 +118,7 @@ async function loadScenario({
   scenarioId += 1;
   const app = new ElementFake();
   const status = new ElementFake("Starting...");
+  status.dataset.state = "starting"; // index.html's starting marker
   const theme = new ElementFake();
   const themeRefresh = new ElementFake();
   themeRefresh.addEventListener = () => {};

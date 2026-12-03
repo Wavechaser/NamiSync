@@ -330,7 +330,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "filter_menu.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
         "inventory_review.js": ["./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./render.js", "./causes.js"],
-        "plan.js": ["./file_row.js", "./integrity.js", "./render.js", "./review_details.js"],
+        "plan.js": ["./file_row.js", "./integrity.js", "./render.js"],
         "table_columns.js": [],
         "table_controller.js": [],
         "plan_review.js": ["./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js", "./causes.js"],
@@ -500,7 +500,7 @@ def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: 
     ("compare", 'if (task.error === "Plan unavailable.") {}'),
     ("compare", 'if ("Plan unavailable." !== value) {}'),
     ("compare", 'if (message === "Ready") {}'),
-    ("compare", "if (value === HOST_IDLE) {}"),
+    ("compare", 'const IDLE = "Ready"; if (value === IDLE) {}'),
     ("compare", "const PLAN_UNAVAILABLE = wording(cause(\"plan_unavailable\")); if (value === PLAN_UNAVAILABLE) {}"),
     ("compare", "if (wording(cause, context) === other) {}"),
     ("compare", "const worded = wording(cause); if (worded === other) {}"),
@@ -1185,10 +1185,12 @@ def test_br_g_32_production_inert_text_helper_owns_text_writes(
     assert renderer.count(".textContent =") == 1
     assert "element.textContent = text;" in renderer
     assert 'import { renderText } from "./render.js";' in assets["app.js"]
-    assert "function renderHostStatus(message)" in assets["app.js"]
-    assert "renderText(status, message);" in assets["app.js"]
-    assert 'status.hidden = message === "Ready";' in assets["app.js"]
-    assert 'renderHostStatus("Ready");' in assets["app.js"]
+    assert "function renderHostCause(value)" in assets["app.js"]
+    assert "renderText(status, wording(value));" in assets["app.js"]
+    # Any page write ends the starting state, so startup never replaces it with Ready.
+    assert assets["app.js"].split("function renderHostCause(value) {", 1)[1].lstrip().startswith("delete status.dataset.state;")
+    assert 'status.hidden = value.code === "host_ready";' in assets["app.js"]
+    assert "renderHostCause(HOST_IDLE);" in assets["app.js"]
     assert re.search(r"\.textContent\s*=(?!=)", assets["app.js"]) is None
     assert "export function renderFilesystemText(element, text)" in renderer
     assert (
@@ -1197,19 +1199,20 @@ def test_br_g_32_production_inert_text_helper_owns_text_writes(
         r"\u27e6-\u27e7]/gu;"
     ) in renderer
     assert "`⟦U+${character.codePointAt(0)" in renderer
-    assert "renderText(element, visibleText);" in renderer
+    assert "renderText(element, visibleFilesystemText(text));" in renderer
     assert (
-        'import { renderFilesystemText, renderText } from "./render.js";' in tree
+        'import { renderFilesystemText, updateText } from "./render.js";' in tree
     )
     assert "renderFilesystemText(label, row.display);" in tree
     # Page-supplied header labels and empty text are plain text; rows are not.
-    assert re.findall(r"renderText\([^)]*\)", tree) == [
-        "renderText(cell, column.label)",
-        "renderText(text, column.label)",
-        "renderText(named.cell, label)",
-        "renderText(named.text, label)",
-        "renderText(empty, emptyText)",
-        "renderText(empty, text)",
+    assert re.findall(r"renderText\([^)]*\)", tree) == []
+    assert re.findall(r"updateText\([^)]*\)", tree) == [
+        "updateText(cell, column.label)",
+        "updateText(text, column.label)",
+        "updateText(named.cell, label)",
+        "updateText(named.text, label)",
+        "updateText(empty, emptyText)",
+        "updateText(empty, text)",
     ]
     assert len(re.findall(r"\bdisplay\b", tree)) == 3
     assert [
@@ -1220,12 +1223,12 @@ def test_br_g_32_production_inert_text_helper_owns_text_writes(
     ]
     assert re.search(r"\.textContent\s*=(?!=)", tree) is None
     assert "renderText(size, rowView.sizeText);" in plan
-    assert "renderText(notes, rowView.notesText);" in plan
+    assert "updateText(notes, rowView.notesText);" in plan
     assert 'intentLabel.className = "nami-file-state-label";' in plan
     assert "renderText(intentLabel, rowView.intentText);" in plan
     assert "intent.append(intentLabel);" in plan
     assert "renderFileProgress(" in plan
-    assert "renderText(checksum, rowView.checksumText);" in plan
+    assert "updateText(checksum, rowView.checksumText);" in plan
     assert "renderText(cell, text);" in integrity
     assert 'label.className = "nami-file-state-label";' in integrity
     assert "renderText(label, text);" in integrity
@@ -1728,15 +1731,15 @@ def test_ready_transition_cannot_overwrite_a_native_close_status(
     )
     assert startup.index(
         "void theme.open(appliedPresentationRevision);"
-    ) < startup.index('renderHostStatus("Ready");')
+    ) < startup.index("renderHostCause(HOST_IDLE);")
     assert "await theme.open()" not in startup
     assert "void theme.refresh(revision);" in app
     assert 'window.addEventListener("pywebviewready"' not in app
     assert "const readinessBaseline = readiness.revision();" in startup
     assert "StartupSupersededError" not in app
     assert "error instanceof BridgeTransportError" in app
-    assert 'status.textContent === "Starting..."' in app
-    assert app.count('renderHostStatus("Ready")') == 1
+    assert 'status.dataset.state === "starting"' in startup
+    assert startup.count("renderHostCause(HOST_IDLE)") == 1
 
 
 def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(
@@ -1751,7 +1754,7 @@ def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(
 
     assert '<main id="app">' in index
     assert index.count('id="host-status"') == 1
-    assert '<p id="host-status" role="status" aria-live="polite">' in index
+    assert '<p id="host-status" role="status" aria-live="polite" data-state="starting">Starting...</p>' in index
     assert '<span class="nami-field__label" id="theme-mode-label">Theme</span>' in index
     assert '<div class="nami-combobox" data-value="system" id="theme-mode">' in index
     assert 'class="nami-combobox__trigger"' in index
@@ -1786,9 +1789,12 @@ def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(
     assert '"./plan_review.js"' in panels
     assert '"./integrity.js"' not in app + panels
     assert "createPlanReviewPanel" in panels
-    assert 'status.textContent === "Starting..."' in app
+    assert 'status.dataset.state === "starting"' in app
 
     theme = assets["theme.js"]
+    # The trigger shows the selected theme's label from theme.js, as the options show it.
+    assert 'const THEME_LABELS = Object.freeze({ system: "System", light: "Light", dark: "Dark" });' in theme
+    assert "renderText(valueElement, THEME_LABELS[theme]);" in theme
     assert "export function installThemeCombobox(root)" in theme
     assert "popup.style.inlineSize" in theme
     assert "window.innerHeight - popupBounds.height" in theme

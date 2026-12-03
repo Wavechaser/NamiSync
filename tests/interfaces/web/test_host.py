@@ -4170,6 +4170,39 @@ def test_close_status_uses_only_fixed_page_text() -> None:
     assert element.attributes["hidden"] is None
 
 
+def test_host_status_writers_clear_the_page_starting_marker_before_text() -> None:
+    # The page shows its idle status at startup only while index.html's
+    # starting marker remains; a host write clears it first, so the page
+    # cannot replace the host's text.
+    events: list[str] = []
+
+    class Attributes(dict):
+        def __setitem__(self, key: str, value: object) -> None:
+            events.append(f"{key}={value}")
+            super().__setitem__(key, value)
+
+    class Status:
+        def __init__(self) -> None:
+            self.attributes = Attributes({"data-state": "starting", "hidden": ""})
+
+        @property
+        def text(self) -> str:
+            raise AssertionError("host writers do not read the status text")
+
+        @text.setter
+        def text(self, value: str) -> None:
+            events.append("text")
+
+    host._render_close_status_target(Status(), host._ClosePhase.CLOSING)
+    assert events == ["data-state=None", "text", "hidden=None"]
+    events.clear()
+    status = Status()
+    host._render_reloaded_window_status(
+        SimpleNamespace(dom=SimpleNamespace(get_element=lambda _selector: status))
+    )
+    assert events == ["data-state=None", "text", "hidden=None"]
+
+
 def test_close_status_binds_each_loaded_document_before_async_render() -> None:
     first = SimpleNamespace(text="first", attributes={"hidden": ""})
     second = SimpleNamespace(text="second", attributes={"hidden": ""})
@@ -4213,10 +4246,16 @@ def test_close_status_binds_each_loaded_document_before_async_render() -> None:
 def test_close_status_write_failure_is_sanitized_and_does_not_change_truth(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    class Attributes(dict):
+        # Clearing the page's starting marker precedes the text write; only
+        # visibility must stay untouched when that write fails.
+        def __setitem__(self, key: str, value: object) -> None:
+            if key != "data-state":
+                pytest.fail("a failed text write must not change visibility")
+            super().__setitem__(key, value)
+
     class FailedStatus:
-        @property
-        def attributes(self) -> object:
-            pytest.fail("a failed text write must not change visibility")
+        attributes = Attributes()
 
         @property
         def text(self) -> str:

@@ -1065,6 +1065,7 @@ window.addEventListener("unhandledrejection", (event) => {
             ...definition.rowView,
             expanded,
             modifiedText: definition.rowView.modifiedText ?? "2026-09-17 12:34",
+            modifiedKnown: true,
           },
         };
       });

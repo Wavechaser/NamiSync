@@ -6,7 +6,7 @@ import {
   cellText, createReviewSurface, controlNotice, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
   NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
-import { formatByteCount, formatFilesystemPath, formatLocalDateTime, joinDistinctText, renderFilesystemText, renderText } from "./render.js";
+import { formatByteCount, formatFilesystemPath, formatLocalDateTime, joinDistinctText, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
 import {
   executionHeadline,
   isCapacityOnlyExecution,
@@ -175,7 +175,8 @@ function rowView(row, busy, committed, progressPresentation = null, verification
   const intent = row.presentation_kind ?? (row.row_kind === "notice" ? "notice" : "");
   const modified = modifiedText(row.mtime_ns);
   // A notice or a move group label is not an item, so its item cells stay empty.
-  const itemCell = (value) => row.row_kind === "notice" || row.row_kind === "prior-group" ? "" : cellText(value);
+  const item = row.row_kind !== "notice" && row.row_kind !== "prior-group";
+  const itemCell = (value) => item ? cellText(value) : "";
   const activeProgress = projectActiveOperationProgress(progressPresentation, row.operation_id);
   const lifecycle = activeProgress?.lifecycleKey ?? execution.lifecycle;
   const view = {
@@ -196,6 +197,7 @@ function rowView(row, busy, committed, progressPresentation = null, verification
     ...(activeProgress ?? {}),
     checksumText: itemCell(execution.checksum),
     modifiedText: itemCell(modified),
+    modifiedKnown: item && modified !== null,
     notesText: notes === "" ? risk : risk === "" ? notes : `${risk} · ${notes}`,
   };
   if (verificationView) {
@@ -269,6 +271,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   executionIssues.hidden = true;
   executionIssues.tabIndex = 0;
   executionIssues.ariaLabel = "Execution issues";
+  // The issues line as last rendered; the linked Verify status repeats it.
+  let executionIssuesText = "";
   const executionTrash = document.createElement("p");
   executionTrash.className = "nami-plan-review__execution-trash";
   executionTrash.hidden = true;
@@ -380,14 +384,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     planAgain.disabled = true;
   }
   disableActions();
-  const renderedText = new WeakMap();
-  function updateText(node, value, filesystem = false) {
-    const previous = renderedText.get(node);
-    if (previous?.value === value && previous.filesystem === filesystem) return;
-    renderedText.set(node, {value, filesystem});
-    if (filesystem) renderFilesystemText(node, value);
-    else renderText(node, value);
-  }
   const viewChange = (patch) => {
     if (current !== null) callbacks.onViewChange(current, patch);
   };
@@ -439,10 +435,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       const previous = document.createElement("span");
       previous.className = "nami-plan-row__previous";
       const renamed = row.presentation_kind === "rename";
-      renderFilesystemText(previous, renamed ? `renamed from ${row.prior_name}`
+      const previousText = renamed ? `renamed from ${row.prior_name}`
         : row.presentation_kind === "move" ? "moved from another folder"
-          : "previous location available in details");
-      previous.title = previous.textContent;
+          : "previous location available in details";
+      renderFilesystemText(previous, previousText);
+      previous.title = visibleFilesystemText(previousText);
       name.append(previous);
     }
     if (row.row_kind === "prior-group" && row.move_peer_id !== null) {
@@ -643,7 +640,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         : `Gaps observed from event ${gap.minimum_first_missed_seq} through ${gap.maximum_first_missed_seq}`);
     }
     updateText(executionAxes, axes.join(" · "));
-    updateText(executionIssues, issues.join(" · "));
+    executionIssuesText = issues.join(" · ");
+    updateText(executionIssues, executionIssuesText);
     executionIssues.hidden = issues.length === 0;
     const trashText = execution.trash_location === null ? "" : `Trash location: ${execution.trash_location}`;
     updateText(executionTrash, trashText, execution.trash_location !== null);
@@ -952,7 +950,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       executionReview.hidden = true;
       executionReview.dataset.status = "none";
       diagnostics.dataset.status = "none";
-      updateText(executionIssues, "");
+      executionIssuesText = "";
+      updateText(executionIssues, executionIssuesText);
       executionIssues.hidden = true;
       updateText(executionTrash, "");
       executionTrash.hidden = true;
@@ -1032,7 +1031,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const linkedWarnings = linkedVerify ? [
       displayExecution.result?.recording === "degraded" ? "Item recording: Degraded" : null,
       displayExecution.result?.audit === "degraded" ? "Audit: Degraded" : null,
-      executionIssues.textContent,
+      executionIssuesText,
     ].filter(Boolean).join(" · ") : "";
     const control = taskControls(task);
     const subject = linkedVerify ? "Verification" : "Execution";

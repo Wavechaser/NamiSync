@@ -1790,6 +1790,9 @@ for (const operation_kind of ["recase", "move"]) {
   assert.ok(findText(renamed, "Rename"));
   assert.equal(findByClass(renamed, "nami-plan-row__previous").textContent, "renamed from old-name.txt");
 }
+// The old-location title shows a prior name's layout characters as visible codes, like its text.
+const hostileRename = terminologyRow({ operation_kind: "move", presentation_kind: "rename", prior_name: "old‮name.txt" });
+assert.equal(findByClass(hostileRename, "nami-plan-row__previous").title, "renamed from old⟦U+202E⟧name.txt");
 const moved = terminologyRow({ operation_kind: "move", presentation_kind: "move" });
 assert.equal(findByClass(moved, "nami-plan-row__previous").textContent, "moved from another folder");
 assert.equal(findByClass(moved, "nami-plan-row__previous").title, "moved from another folder");
@@ -2601,10 +2604,21 @@ assert.equal(findByClass(liveElement, "nami-file-state-label").textContent, "Pen
   "Verify shows the pending label for a completed copy awaiting verification");
 livePanel.render(liveTask);
 assert.equal(subjectCancel.ariaPressed, "false", "switching from Execution to Verification disarms Cancel");
+// Relabelling the primary header cell rewrites its text; its resizer stays in the cell under the new name.
+const assertPrimaryResizer = (label) => {
+  const cell = walk(livePanel.element).find((item) => item.classList.contains("nami-file-list__header-cell")
+    && item.textContent === label);
+  assert.ok(cell, `missing ${label} header cell`);
+  const resizer = findByClass(cell, "nami-file-list__column-resizer");
+  assert.ok(resizer, `the ${label} header cell keeps its resizer`);
+  assert.equal(resizer.ariaLabel, `Resize ${label} column`);
+};
+assertPrimaryResizer("Verification");
 subjectCancel.dispatch("click");
 assert.equal(subjectCancel.ariaPressed, "true", "Verification requires a fresh first click");
 livePanel.render(taskWith(liveTask, { workPane:"plan"}));
 assert.equal(subjectCancel.ariaPressed, "false", "switching back to Execution disarms Cancel");
+assertPrimaryResizer("Action");
 livePanel.render(liveTask);
 liveIntent = findByClass(liveElement, "nami-plan-row__intent");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__rows").ariaLabel, "Automatic verification");

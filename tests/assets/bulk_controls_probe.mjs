@@ -8,6 +8,8 @@ globalThis.HTMLElement = ElementFake;
 globalThis.HTMLSelectElement = ElementFake;
 const app = new ElementFake("main");
 const status = new ElementFake("p", "Starting...");
+// index.html marks the status line while the page starts.
+status.dataset = { state: "starting" };
 const theme = new ElementFake("div");
 const settings = new ElementFake("div");
 const themeOptions = new ElementFake("div");

@@ -645,7 +645,7 @@ const baseRenderedRow = {
   checked: true, mixed: false, selectionDisabled: true, depth: 0,
   folder: false, expanded: false, selectionLabel: "Select copy", nameText: "copy.bin",
   sizeText: "100 B", intentText: "Completed", intentKey: "", checksumText: "",
-  modifiedText: "", notesText: "", lifecycleKey: "completed",
+  modifiedText: "", modifiedKnown: false, notesText: "", lifecycleKey: "completed",
 };
 const descendants = (element) => [element, ...element.children.flatMap(descendants)];
 for (const projected of operationPresentations) {

@@ -460,7 +460,15 @@ are the causes `app.js` stores and the causes `bridge.js`'s recovery getter
 builds afresh, frozen, on each read; the reload cause names the page's reload
 control, read from the page. `joinDistinctText` in `render.js` is the one
 sanctioned display-only dedupe of rendered text; the text-gate ratchet does not
-detect it.
+detect it. `render.js`'s `updateText` memoizes one element's rendered text, and
+no other asset reads DOM text; Plan's row intent cell and Inventory's presence
+cell skip a redraw by comparing their own row-view values instead. The text
+gate's allowlist holds only the bridge's error-envelope check. The host status
+line shows one cause; the idle cause (`Ready`) hides it. `index.html` marks the
+line `data-state="starting"`; any page write and the host's close and reload
+writes remove the marker, the host's before its text, and startup shows the idle
+cause only while the marker remains. If the host removes the marker and its text
+write then fails, the line stays "Starting...".
 
 Automatic post-copy Verify opens once when observed, then respects manual return
 to Plan. Before original release it uses bounded execution review/operation identity

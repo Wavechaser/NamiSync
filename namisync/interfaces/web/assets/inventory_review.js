@@ -308,6 +308,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (!live && ordinaryItem !== null) state.dataset.integrityState = ordinaryItem.result;
     state.title = title;
     renderedPresence.set(state, key);
+    return stateText;
   }
 
   function paintHighlight(rowElement, checkbox, row) {
@@ -614,13 +615,13 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const ordinary = matchingIntegrity(selected.response.integrity) ?? currentIntegrity();
     const ordinaryItem = ordinary?.items.find((item) => item.row_id === row.row_id) ?? null;
     const detailStatus = details.statusSlot();
-    renderPresence(detailStatus, { ...row, presence: value.row.presence,
+    const detailStateText = renderPresence(detailStatus, { ...row, presence: value.row.presence,
       verification_state: value.row.verification_state, reappeared: value.row.reappeared_at !== null },
     !row.is_container && isCurrentIntegrity(ordinary)
       ? {item:ordinaryItem, mode:ordinary.mode, sessionId:ordinary.session_id, outcome:ordinary.outcome ?? null} : undefined);
     const stateLabel = detailStatus.querySelector(".nami-file-state-label");
     if (!row.is_container && value.row.presence === "present" && stateLabel !== null) {
-      renderText(stateLabel, `Present · ${stateLabel.textContent}`);
+      renderText(stateLabel, `Present · ${detailStateText}`);
     }
     details.fact("Path", formatFilesystemPath(current.summary.root_path, value.row.path), { filesystem: true });
     if (row.is_container) appendFolderScope(row);
@@ -720,7 +721,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const activityKind = (ordinary != null && ordinary.session_id === record.sessionId(value) ? ordinary.mode : null)
       ?? record.snapshot(value)?.terminal_result?.phases?.find(phase => ["baseline", "verify", "rebaseline"].includes(phase.phase))?.phase
       ?? record.snapshot(value)?.phase;
-    const activity = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[activityKind] ?? "Inventory scan";
+    const activityLabel = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[activityKind];
+    const activity = activityLabel ?? "Inventory scan";
     const digest = taskStatusDigest(value, false, view);
     const auxiliarySession = ["baseline", "verify", "rebaseline"].includes(record.sessionKind(value));
     // Only baseline and Verify activity has page controls; a scan's live controls are the rail's.
@@ -734,7 +736,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       : currentAuxiliary ? lifecycleTitle(control.state, sessionSubject(record.sessionKind(value)))
       : auxiliarySession || ordinaryScan ? digest.title
       : startAttempt !== null || record.sessionState(value) === "active" ? digest.title
-      : record.sessionState(value) === "refused" ? `${activity === "Inventory scan" ? "Scan" : activity} did not start`
+      : record.sessionState(value) === "refused" ? `${activityLabel ?? "Scan"} did not start`
         : record.sessionState(value) === "failed" ? `${activity} failed`
           : record.sessionState(value) === "canceled" ? `${activity} canceled` : `${activity} completed`;
     const selectionText = available
@@ -768,7 +770,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       : [review.summary.scan_request_id === record.requestId(value) ? "" : "Showing the previous published scan.",
         review.summary.scan_complete ? "" : "The displayed scan is incomplete.",
         scanScope.kind === "location" ? "" : "Only the selected scope was rescanned."].filter(Boolean).join(" ");
-    const activityAdvice = auxiliarySession && digest.title === "Baseline created" ? digest.detail
+    const activityAdvice = auxiliarySession && digest.kind === "baseline_created" ? digest.detail
       : auxiliarySession && record.currentSnapshot(value)?.terminal_result?.error
         ? record.currentSnapshot(value).terminal_result.error : "";
     const lifecycleSubject = sessionSubject(record.sessionKind(value)) ?? "Inventory scan";
@@ -849,10 +851,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     acknowledge.disabled = actionBlocked || !currentPublication;
     restore.hidden = !domain || acknowledgedCount === 0;
     restore.disabled = actionBlocked || !currentPublication;
-    renderText(scopeHint, domain && selected.is_container
+    const scopeHintText = domain && selected.is_container
       ? "Includes all missing items below this folder, even hidden items. Restore changes visibility only."
-      : domain && acknowledgedCount > 0 ? "Restore visibility does not restore the missing file." : "");
-    scopeHint.hidden = detailActions.hidden || scopeHint.textContent === "";
+      : domain && acknowledgedCount > 0 ? "Restore visibility does not restore the missing file." : "";
+    renderText(scopeHint, scopeHintText);
+    scopeHint.hidden = detailActions.hidden || scopeHintText === "";
     const counts = Object.fromEntries(FACETS.map(([key]) => [key,
       key === "notice" ? review.summary.warning_count
         : key === "recall" ? review.summary.recall_item_count : review.summary.rollup[key]]));

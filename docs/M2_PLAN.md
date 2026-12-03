@@ -899,7 +899,8 @@ Checkpoints:
       attempt, generation and demand tokens). Wire revisions stay.
     - Exceptions: the bridge's wire-envelope check is the one named exception
       to the text-comparison gate; the `"Starting..."` check becomes a
-      `data-state` marker that the host's two writers set.
+      `data-state="starting"` marker that `index.html` sets and that the
+      host's two writers and every page write clear.
   - **A13b gate:** a static test and probe-time invariant with a ratchet
     allowlist that ends at the one exception; no `executionControlState`,
     `railFull`, `freedTaskSlots` or client revision field; every counter's

@@ -19,6 +19,8 @@ globalThis.HTMLElement = HTMLElementFake;
 globalThis.HTMLSelectElement = HTMLSelectElementFake;
 const app = new HTMLElementFake();
 const status = new HTMLElementFake("Starting...");
+// index.html marks the status line while the page starts.
+status.dataset = { state: "starting" };
 const theme = new HTMLSelectElementFake();
 const settings = new HTMLElementFake();
 const themeOptions = new HTMLElementFake();

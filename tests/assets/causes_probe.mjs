@@ -15,6 +15,7 @@ const GOLDEN = [
   ["outcome_unavailable", {}, null, "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state."],
   ["outcome_delayed", {}, null, "Response delayed. Waiting for the original outcome; Check outcome is available."],
   ["outcome_pending", {}, null, "Original result is still pending. Select Check outcome to observe the original request."],
+  ["host_ready", {}, null, "Ready"],
   ["task_create_refused", {}, null, "A task could not be created. Close an unused task or wait, then try again."],
   ["task_updates_stopped", {}, null, "Task updates stopped. Select Retry updates on this task to restore execution controls."],
   ["task_updates_stopped_close", {}, null, "Task updates stopped. Close can be retried."],

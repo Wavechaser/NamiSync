@@ -1,4 +1,4 @@
-import { renderText } from "./render.js";
+import { updateText } from "./render.js";
 
 // The task function selector atop both review pages. The view model lists every
 // function of the task in order as {id, label, available, current, reason}.
@@ -64,7 +64,7 @@ export function createViewSelector(onSelect) {
       ?? model.find((option) => option.available);
     for (const option of model) {
       const button = buttons.get(option.id);
-      if (button.textContent !== option.label) renderText(button, option.label);
+      updateText(button, option.label);
       button.ariaChecked = String(option.current);
       button.disabled = !option.available;
       button.title = option.available ? "" : option.reason ?? "";
