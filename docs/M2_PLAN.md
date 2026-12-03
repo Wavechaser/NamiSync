@@ -778,7 +778,8 @@ Checkpoints:
       Fixed in `3c307ca5`. A review refusal blocks the whole plan, so one
       change into an unlisted folder now stops unrelated work too
       (FEATURES "Validated Safe-Subset Execution" says so).
-    - Recurrence pause (2026-12-03, awaiting the user): F1's review found a
+    - Recurrence pause (2026-12-03; user decision: the scanner records
+      them): F1's review found a
       second instance of its mechanism. A9e left review with no evidence for
       target entries the scanner drops without an unsupported record, so
       such a plan shows ready and Execute refuses on every retry. Instance:
@@ -787,8 +788,12 @@ Checkpoints:
       1970 and a folder dated 3000; pre-A9e review refused both. Common
       choke point: which scanner warnings mean "no evidence for this target
       path", now hard-coded to two codes in `unenumerated_directory_keys`
-      (`core/models.py`). The owner fix would be the scanner recording such
-      entries as unsupported (a scanner contract change).
+      (`core/models.py`). Decision: the owner fix. The scanner records an
+      entry it cannot represent as an unsupported record instead of
+      dropping it, so the planner blocks or quarantines that item and the
+      rest of the plan still runs. It applies to both sides; a source
+      entry dated before 1970 then shows as blocked instead of being
+      silently left out (inferred before the build).
     - F2, pre-existing, now the usual drift path: a drift refusal at Execute
       gives no next step; fix in A9 with the existing "rerun to review a new
       plan" line.
