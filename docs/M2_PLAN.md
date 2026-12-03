@@ -824,6 +824,33 @@ Checkpoints:
       trash names add length (pre-existing, safe); the over-long refusal
       prints the whole path without "at", "Phase: execution-preflight"
       prints on the prompt line, and review shows NFC and NFD twins alike.
+- **M2-A13 Ownership consolidation** (accepted and active, user direction
+  2026-12-03; high risk). Segment A's three recurrence pauses shared one
+  mechanism: a fact kept in several places, each copy outliving it. The
+  consolidation review after A9 found the same structure in the desktop adapter
+  and the frontend, which Segment B builds on next (task starts and closes, the
+  task object). Each fact gets one owner, so a further copy cannot be written
+  without touching it. Two outcomes run in parallel; the wire does not change.
+  - **M2-A13a Desktop adapter.** Delete the dead `start_task_plan` path first
+    (resumes `c58094b7`, see Workspace Holds), then one start function per
+    layer (reserve, claim, admit, publish, cleanup) and one `drop_task` that
+    removes the slot, registry entry, views and responses together. The
+    lifecycle owns task existence; the registry attaches delivery state to it.
+    The dead path's two guarantees missing on the live starts (a failed
+    candidate dropped before raising; a failed start's queued events
+    discarded, without which a retry on that task fails with
+    `ObservationConflictError`) become properties of the one start function.
+    Closes on: `_StartResponse` constructed in one place, `abort_task_start`
+    called in one place, and B6's close/create race gone by construction.
+  - **M2-A13b Frontend task record.** The task becomes snapshot, review,
+    attempts and causes, read through accessor functions;
+    `executionControlState`, the revision counters and the full-rail registry
+    go. One function turns a cause into wording; the shared Plan and Inventory
+    flows come only after that. Closes on: no code compares message texts.
+  - **Facts and owners:** recorded at the row's design.
+  - **Decision needed before A13a's tests migrate:** the frozen SH-G-8 custody
+    cluster's current-source child and the `tools/performance` plan and
+    bridge-event drivers call the dead path.
 
 ### Segment B — See And Act On What Happened
 
@@ -842,6 +869,15 @@ Checkpoints:
   Open in Setup carrying paths only. Reconciles FEATURES' Restorable Task Setup.
   Closes on: [INTERFACES](INTERFACES.md) SH-G-9, and pruned or degraded runs
   shown as what History holds.
+  - **Inherited from the Segment A consolidation review** (user direction,
+    2026-12-03; less pressing, no consequence accepted). Before the first B
+    row that changes a schema, consider a staged migration design: steps
+    N to N+1 instead of one hop from each source into the current schema, so
+    a new step does not re-edit the v0.1.0 step. The A3 stamp condition (to be
+    narrowed to the 0.1.0 step at the first post-M2 schema step) belongs to the
+    same design. Design inputs here and for B3: the run list has no cursor or
+    filter (`HistoryRepository.list_summaries`), and History's delete triggers
+    block pruning.
 - **M2-B2 Queue ownership and policy** (proposed). Settled in early-mid B, before
   rail actions and durability build on the queue, so B and C never fight over
   queue policy (user direction, 2026-11-23). Records one contract: the desktop
@@ -904,11 +940,9 @@ Checkpoints:
   bounds (64 browser command attempts and 144 admitted handlers since M2-A9),
   stop latency against A2's measurement, and a stop during
   planning ending canceled with volume custody released.
-  - **Rides along (user decision, 2026-12-03; judged unlikely in real use):**
-    the registry's `close_task` frees the lifecycle slot before removing the
-    task from its own list (`drain.py` ~3337, ~3366), so a create in that
-    window can leave one task over the bound and a `list_tasks` then fails
-    transiently. Batch Close makes this window wider.
+  - The registry's close/create race (the slot freed before the task leaves
+    the registry's list) moved to M2-A13a (user direction, 2026-12-03), which
+    removes it by construction before Batch Close widens it.
 - **M2-B7 CLI parity** (proposed). JSON output, plan-only and commit tokens,
   per-run options, operation selection, settings, ledger browsing, acknowledge
   and restore, history filters, `verify --run`, `recent` and agent-usable review
@@ -943,6 +977,21 @@ Checkpoints:
   (user decision, 2026-11-24). Depends on A3 and A5;
   B3's restore refusal extends to stored plans here. Closes on: restore after restart, a corrupt or mismatched store losing only
   tabs, and a used plan returning as needing attention.
+  - **Inherited from the Segment A consolidation review** (user direction,
+    2026-12-03; design inputs for C1 and C2, no consequence accepted):
+    - Adding a session kind edits about six places (runtime constants and
+      prepare/open/settle, the audit observer, disk scheduling, the service's
+      registry, per-kind deps). A per-kind descriptor gives it one owner.
+    - Ledger-instance custody is held three ways: plans carry it in the
+      request and commitment, execution in runtime memory
+      (`LocalWorkflowRuntime._execution_ledger`), which cannot survive a
+      restart, and integrity in its checkpoint. Stored plans and continuations
+      need it carried in what they store.
+    - What a scan could not see has four decoders (`unenumerated_directory_keys`,
+      inventory's local-incompleteness and publication warnings, the planner),
+      and the incomplete-scan destructive rule is written in both selection
+      and preflight. The scanner should publish the coverage fact on its
+      result for every consumer to read.
 - **M2-C2 Paused continuations and crash rules** (proposed). Paused state saved
   once at pause and marked resuming before filesystem work; launch reads the
   most specific evidence first; interrupted runs offer Retry. Depends on C1 and
@@ -1145,23 +1194,12 @@ Deferred work that fits no row yet, under
     paths (`cli.py` ~326-331).
   - A fully blocked plan still prompts `execute`, then exits 4 with "Nothing
     is selected".
-- **Segment A consolidation cleanup, held** (found 2026-12-03 during the
-  low-risk cleanup after Segment A; awaiting the user):
-  - Removing the dead `start_task_plan` path (registry `start_plan`) is
-    half done on `claude/wip-20261203-1700-dead-start-path` (`c58094b7`). It
-    reaches the frozen SH-G-8 custody cluster and the `tools/performance`
-    plan and bridge-event drivers. The dead path had two guarantees the live
-    Setup and Plan-again starts lack: it dropped a failed candidate before
-    raising, so the held error does not keep it alive, and it discarded a
-    failed start's queued events. On the Setup path an event delivered before
-    a failed start stays queued, and a retry on that task then fails with
-    `ObservationConflictError` (reproduced by a probe; whether the service
-    can deliver an event and then fail the start is inferred).
-  - `bridge.js` declares a retry rule per command in `COMMAND_POLICY_JSON`
-    but no code reads it; each wrapper hand-writes its retry and all agree
-    except `readiness_echo`, whose retry lives in `app.js` `finishStartup`
-    as [BRIDGE](BRIDGE.md) documents. Driving the wrappers from the policy
-    needs a decision for that command.
+- **Bridge retry policy unread** (found 2026-12-03 during the cleanup after
+  Segment A; awaiting the user). `bridge.js` declares a retry rule per
+  command in `COMMAND_POLICY_JSON` but no code reads it; each wrapper
+  hand-writes its retry, and all agree except `readiness_echo`, whose retry
+  lives in `app.js` `finishStartup` as [BRIDGE](BRIDGE.md) documents.
+  Driving the wrappers from the policy needs a decision for that command.
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
@@ -1180,8 +1218,8 @@ Kept outside Git until the user decides or the named closeout releases them:
   probe and A6a work, which reached `milestone2` through reviewed commits.
   Compare them before removing at final closeout.
 - Recovery branch `claude/wip-20261203-1700-dead-start-path` in worktree
-  `.claude/worktrees/agent-a504b46ff04a1eb35`, until the held dead-path
-  removal under Unowned is decided.
+  `.claude/worktrees/agent-a504b46ff04a1eb35`, until M2-A13a rebuilds it into
+  reviewed commits.
 - Fixtures awaiting the user: `M:\NamiSyncA8` (384 files, 52 MB, seed
   20261127) and `J:\NamiSyncSpike\stop-latency` (read only; M2-A2).
 - `build\venv-cp313-old`, the old 3.13 venv, until the user clears it.

@@ -18,7 +18,9 @@ Read this before each commit and at every session or stop boundary.
 
 ## Review
 
-Review each atomic outcome independently. After corrections, review the changed
+Review each atomic outcome independently. Look for new copies of an owned fact
+(a state, bound, cause or text kept outside its owner), not only for wrong
+behavior. After corrections, review the changed
 delta and affected dependencies against the prior review; do not repeat
 unchanged reviews or gates without a dependency reason.
 
