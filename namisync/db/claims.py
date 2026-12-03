@@ -81,6 +81,13 @@ def claim_path(main: str | Path) -> Path:
     return Path(f"{validate_database_path(main)}{CLAIM_SUFFIX}")
 
 
+def require_exclusive_claim(claim: DatabaseClaim, resolved: Path, message: str) -> None:
+    """Raise ValueError(message) unless claim is the held exclusive claim for resolved."""
+
+    if not claim.held or not claim.exclusive or claim.path != claim_path(resolved):
+        raise ValueError(message)
+
+
 class DatabaseClaim:
     """One held claim; releasing it unlocks and closes its own handle."""
 

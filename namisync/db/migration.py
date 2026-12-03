@@ -22,7 +22,7 @@ from typing import Callable, Mapping
 
 from namisync.core.pathing import fold_validated_path, to_extended_length_path
 
-from .claims import DatabaseClaim, DatabaseInUse, claim_path
+from .claims import DatabaseClaim, DatabaseInUse, require_exclusive_claim
 from .connections import validate_database_path
 from .schema import (
     HISTORY_SCHEMA_VERSION,
@@ -392,8 +392,9 @@ def migrate_database(
     """
 
     resolved = validate_database_path(path)
-    if not claim.held or not claim.exclusive or claim.path != claim_path(resolved):
-        raise ValueError("migration requires this database's held exclusive maintenance claim")
+    require_exclusive_claim(
+        claim, resolved, "migration requires this database's held exclusive maintenance claim",
+    )
     require_no_open_handles(resolved)
     connection = _open_exclusive(resolved)
     try:
@@ -541,7 +542,7 @@ def _open_exclusive(path: Path) -> sqlite3.Connection:
 
 def _row_counts(connection: sqlite3.Connection, tables) -> dict[str, int]:
     return {
-        table: int(connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+        table: int(connection.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0])
         for table in tables
     }
 

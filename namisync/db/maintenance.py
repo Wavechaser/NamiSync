@@ -23,12 +23,13 @@ import sqlite3
 import stat
 from typing import Callable, Collection, TypeVar
 
-from .claims import DatabaseClaim, DatabaseInUse, claim_path
+from .claims import DatabaseClaim, DatabaseInUse, require_exclusive_claim
 from .connections import DEFAULT_BUSY_TIMEOUT_MS, validate_database_path
 from .contracts import _validate_file_contract, retry_database_validation
 from .migration import (
     DatabaseBackupFailed,
     _BackupVerificationFailed,
+    _row_counts,
     publish_verified_copy,
     require_no_open_handles,
 )
@@ -41,6 +42,7 @@ from .schema import (
     LedgerIsBackup,
     SchemaResetRequired,
     _metadata_rows,
+    _role,
     _schema_statements,
     _validate_reader_contract,
     classify_database,
@@ -172,14 +174,11 @@ class _SourceFacts:
     cut_at: datetime | None
 
 
-def _role(history: bool) -> str:
-    return "history" if history else "ledger"
-
-
 def _require_claim(path: str | Path, claim: DatabaseClaim) -> Path:
     resolved = validate_database_path(path)
-    if not claim.held or not claim.exclusive or claim.path != claim_path(resolved):
-        raise ValueError("maintenance requires this database's held exclusive maintenance claim")
+    require_exclusive_claim(
+        claim, resolved, "maintenance requires this database's held exclusive maintenance claim",
+    )
     return resolved
 
 
@@ -235,13 +234,6 @@ def _tables(connection: sqlite3.Connection) -> tuple[str, ...]:
             "AND name NOT LIKE 'sqlite_%' ORDER BY name"
         )
     )
-
-
-def _row_counts(connection: sqlite3.Connection, tables) -> dict[str, int]:
-    return {
-        table: int(connection.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0])
-        for table in tables
-    }
 
 
 def _lineage(connection: sqlite3.Connection) -> tuple[tuple, ...]:

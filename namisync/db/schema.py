@@ -1330,12 +1330,11 @@ def _create_schema(
     """
 
     # Deferred import: claim refusals extend this module's admission error.
-    from .claims import acquire_database_claim, claim_path
+    from .claims import acquire_database_claim, require_exclusive_claim
 
     resolved.parent.mkdir(parents=True, exist_ok=True)
     if claim is not None:
-        if not claim.held or not claim.exclusive or claim.path != claim_path(resolved):
-            raise ValueError("creation requires this database's held exclusive claim")
+        require_exclusive_claim(claim, resolved, "creation requires this database's held exclusive claim")
         return _create_claimed_schema(resolved, history=history, busy_timeout_ms=busy_timeout_ms)
     # Released before return, so a caller may take its shared writer claim next.
     with acquire_database_claim(resolved, exclusive=True):
