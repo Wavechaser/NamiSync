@@ -1,8 +1,8 @@
-"""Scoped read-only observation and pure M0 execution judgment."""
+"""Scoped read-only observation and pure execution judgment."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -776,14 +776,7 @@ def _observe(
             reclaimable = 0
     else:
         reclaimable = 0
-    needs_trash = any(
-        operation.kind is OperationKind.TRASH
-        or (
-            review.plan.trash_on_update
-            and operation.kind in {OperationKind.UPDATE, OperationKind.MOVE_UPDATE}
-        )
-        for operation in review.remaining()
-    )
+    needs_trash = _needs_trash(review.plan.trash_on_update, review.remaining())
     if needs_trash and admitted_roots.get(target.root_id, False):
         try:
             trash = fs.observe_trash(
@@ -1081,6 +1074,19 @@ def _paths_overlap(first: str, second: str) -> bool:
     except ValueError:
         return False
     return common in {first_norm, second_norm}
+
+
+def _needs_trash(
+    trash_on_update: bool, operations: Iterable[PlanOperation]
+) -> bool:
+    return any(
+        operation.kind is OperationKind.TRASH
+        or (
+            trash_on_update
+            and operation.kind in {OperationKind.UPDATE, OperationKind.MOVE_UPDATE}
+        )
+        for operation in operations
+    )
 
 
 def _at_or_below_any(rel_path: str, keys: frozenset[str]) -> bool:
@@ -1406,12 +1412,7 @@ def preflight(
             )
         )
 
-    needs_trash = any(
-        operation.kind is OperationKind.TRASH
-        or (plan.trash_on_update and operation.kind in {OperationKind.UPDATE, OperationKind.MOVE_UPDATE})
-        for operation in remaining
-    )
-    if needs_trash:
+    if _needs_trash(plan.trash_on_update, remaining):
         trash = world.trash
         if trash is None or not trash.available:
             refusals.append(Refusal(RefusalCode.TRASH_UNAVAILABLE, detail=trash.error if trash else "missing trash observation"))
