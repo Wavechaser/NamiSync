@@ -2766,6 +2766,23 @@ def test_br_g_32_real_task_commands_use_domain_blind_scalar_signatures() -> None
     assert service._lifecycle.replay_start(
         "b4" * 16, "task-inventory", inventory_signature
     ).task_id == inventory_shell.task_id
+    other_root_id, _ = slots.store(
+        LocationCandidate.literal(r"F:\other"), purpose="inventory"
+    )
+    for changed in (
+        {"root_id": other_root_id},
+        {"task_id": plan_shell.task_id},
+    ):
+        with pytest.raises(CommandConflictError):
+            _invoke(
+                commands["start_inventory"],
+                {
+                    "task_id": inventory_shell.task_id,
+                    "command_id": "b4" * 16,
+                    "root_id": root_id,
+                    **changed,
+                },
+            )
 
     plan_again_signature = (
         "plan-again",

@@ -316,16 +316,6 @@ class TaskAuthority(Protocol):
         wire_intent: tuple[object, ...],
     ) -> TaskStartView | None: ...
 
-    def start_plan(
-        self,
-        source: str,
-        target: str,
-        *,
-        deletion_policy: str | None = None,
-        command_id: str,
-        wire_intent: tuple[str, str, str | None] | None = None,
-    ) -> TaskStartView: ...
-
     def drain_for_bridge(
         self,
         task_id: str,

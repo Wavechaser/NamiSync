@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 import gc
 import json
@@ -85,6 +86,7 @@ from tests.interfaces.web._drain_fixtures import (
     _record,
     _registry,
     _setup_snapshot,
+    _shell_command_id,
     _start,
     _start_wire_intent,
     _wait_terminal,
@@ -1492,7 +1494,7 @@ def test_sh_g_8_observation_attaches_before_start_returns_and_pending_is_drained
     assert all(item.update_type == "event" for item in drained.updates)
 
 
-def test_start_response_is_singleflight_and_wire_policy_conflicts() -> None:
+def test_start_response_is_singleflight_and_changed_intent_conflicts() -> None:
     registry, service = _registry()
     service.release_start.clear()
     results = []
@@ -1585,34 +1587,73 @@ def test_failed_start_raises_fresh_closed_failure_category(
     _assert_source_transition_reset(registry, source)
 
 
-def test_invalid_task_start_view_discards_only_provisional_delivery_state(
-) -> None:
-    graph_references: list[object] = []
+_FAILED_START_FLAVOURS = ("setup", "plan-again")
+
+
+def _failing_start(
+    flavour: str,
+    candidate: Callable[[str], object],
+) -> tuple[TaskRegistry, _Service, Callable[[], TaskStartView], TaskStartView | None]:
+    """Start through Setup or Plan again; the application returns ``candidate``."""
 
     class Service(_Service):
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
-            del source, target, deletion_policy, command_id
-            delivery_factory("task-" + "a" * 32)
-            return _private_invalid_plan(graph_references)
+        def start_task_setup_plan(self, task_id, *args, delivery_factory, **kwargs):
+            if flavour != "setup":
+                return super().start_task_setup_plan(
+                    task_id, *args, delivery_factory=delivery_factory, **kwargs
+                )
+            delivery_factory(task_id)
+            return candidate(task_id)
+
+        def start_task_plan_again(self, *_args, delivery_factory, **_kwargs):
+            delivery_factory(_PLAN_AGAIN_TASK)
+            return candidate(_PLAN_AGAIN_TASK)
 
     service = Service()
+    if flavour == "plan-again":
+        registry, source = _plan_again_registry(service)
+        return registry, service, lambda: _plan_again(registry, source), source
     registry, _ = _registry(service)
+    return registry, service, lambda: _start(registry), None
+
+
+def _assert_failed_start_discarded(
+    registry: TaskRegistry,
+    service: _Service,
+    source: TaskStartView | None,
+) -> None:
+    assert service.lifecycle_calls == []
+    assert registry._provisional == {}
+    if source is not None:
+        assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
+        assert set(registry._tasks) == {source.task_id}
+        _assert_source_transition_reset(registry, source)
+        return
+    shell_id = service.shells[_shell_command_id("4" * 32)]
+    assert registry._start_responses == {}
+    assert set(registry._tasks) == {shell_id}
+    task = registry._tasks[shell_id]
+    with task.condition:
+        assert (task.transition, task.start_command_id, task.session_id) == (
+            False,
+            None,
+            None,
+        )
+        assert not task.queue
+
+
+@pytest.mark.parametrize("flavour", _FAILED_START_FLAVOURS)
+def test_invalid_task_start_view_discards_only_provisional_delivery_state(
+    flavour: str,
+) -> None:
+    graph_references: list[object] = []
+    registry, service, start, source = _failing_start(
+        flavour,
+        lambda _task_id: _private_invalid_plan(graph_references),
+    )
 
     with pytest.raises(RuntimeError) as raised:
-        registry.start_plan(
-            "source",
-            "target",
-            deletion_policy=None,
-            command_id="4" * 32,
-        )
+        start()
 
     assert str(raised.value) == "task start failed"
     assert raised.value.__cause__ is None
@@ -1620,55 +1661,62 @@ def test_invalid_task_start_view_discards_only_provisional_delivery_state(
     gc.collect()
     assert graph_references
     assert all(reference() is None for reference in graph_references)
-    assert service.lifecycle_calls == []
-    assert registry._start_responses == {}
-    assert registry._provisional == {}
-    assert registry._tasks == {}
+    _assert_failed_start_discarded(registry, service, source)
 
 
-def test_exact_task_start_with_graph_string_discards_provisional_state() -> None:
+@pytest.mark.parametrize("flavour", _FAILED_START_FLAVOURS)
+def test_exact_task_start_with_graph_string_discards_provisional_state(
+    flavour: str,
+) -> None:
     graph_references: list[object] = []
 
-    class Service(_Service):
-        def start_task_plan(
-            self,
-            source,
-            target,
-            *,
-            deletion_policy,
-            command_id,
-            delivery_factory,
-        ):
-            del source, target, deletion_policy, command_id
-            task_id = "task-" + "a" * 32
-            delivery_factory(task_id)
-            private = _private_plan_with_graph_string(graph_references)
-            return _raw_task_start_view(
-                task_id,
-                private.request_id,
-                private.session_id,
-            )
+    def candidate(task_id: str) -> TaskStartView:
+        private = _private_plan_with_graph_string(graph_references)
+        return _raw_task_start_view(task_id, private.request_id, private.session_id)
 
-    service = Service()
-    registry, _ = _registry(service)
+    registry, service, start, source = _failing_start(flavour, candidate)
 
     with pytest.raises(RuntimeError, match="task start failed") as raised:
-        registry.start_plan(
-            "source",
-            "target",
-            deletion_policy=None,
-            command_id="4" * 32,
-        )
+        start()
 
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
     gc.collect()
     assert graph_references
     assert all(reference() is None for reference in graph_references)
-    assert service.lifecycle_calls == []
-    assert registry._start_responses == {}
-    assert registry._provisional == {}
-    assert registry._tasks == {}
+    _assert_failed_start_discarded(registry, service, source)
+
+
+def test_event_before_failed_setup_start_does_not_block_retry() -> None:
+    stale_sinks = []
+
+    class Service(_Service):
+        def start_task_setup_plan(self, task_id, *args, delivery_factory, **kwargs):
+            if not stale_sinks:
+                sink = delivery_factory(task_id)
+                stale_sinks.append(sink)
+                sink(replace(_event(1), session_id="e" * 32))
+                raise ValueError("private start failure")
+            return super().start_task_setup_plan(
+                task_id, *args, delivery_factory=delivery_factory, **kwargs
+            )
+
+    registry, service = _registry(Service())
+
+    with pytest.raises(RuntimeError, match="task start failed"):
+        _start(registry)
+    shell_id = service.shells[_shell_command_id("4" * 32)]
+    task = registry._tasks[shell_id]
+    stale_sinks[0](replace(_event(2), session_id="e" * 32))
+    with task.condition:
+        assert not task.queue
+
+    retried = _start(registry)
+
+    assert retried == TaskStartView(shell_id, REQUEST, SESSION)
+    with task.condition:
+        assert task.session_id == SESSION
+        assert [update.session_id for update in task.queue] == [SESSION]
 
 
 @pytest.mark.parametrize(

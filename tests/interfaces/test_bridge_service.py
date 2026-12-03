@@ -1418,21 +1418,41 @@ def test_task_plan_receipt_replay_does_not_recreate_delivery_or_observation(
     target = tmp_path / "target"
     source.mkdir()
     target.mkdir()
+    binding = LocationBinding(
+        VolumeId("replay", "NTFS"), "replay", "C:\\", ("C:\\",), False
+    )
+    options = SetupOptionsView(
+        (), "additive", True, PreservationSettingsView(False, True, False), False, False,
+    )
 
     class Runtime:
+        def prepare_setup_options(self, value):
+            return value
+
+        def admit_location_candidate(self, candidate):
+            return LocationCandidateResult(
+                candidate,
+                LocationCandidateState.RESOLVED,
+                binding,
+                candidate.path,
+                ("C:\\",),
+            )
+
+        def admit_plan_locations(self, source_path, target_path):
+            del source_path, target_path
+
         def create_plan_request(
             self,
             request_id: str,
             source_path: str,
             target_path: str,
-            *,
-            deletion_policy: str | None,
+            **kwargs,
         ):
             return SimpleNamespace(
                 request_id=request_id,
                 source_path=source_path,
                 target_path=target_path,
-                deletion_policy=deletion_policy,
+                **kwargs,
             )
 
     class Dispatcher:
@@ -1471,32 +1491,35 @@ def test_task_plan_receipt_replay_does_not_recreate_delivery_or_observation(
         factory_calls.append(("replay", task_id))
         return lambda _update: None
 
-    first = service.start_task_plan(
-        str(source),
-        str(target),
-        deletion_policy=None,
-        command_id=_opaque_id(210),
-        delivery_factory=first_factory,
-    )
+    shell = service.create_task_shell(_opaque_id(209), lambda _task_id: None)
+    signature = ("start-plan", shell.task_id, "source", "target")
+
+    def start(delivery_factory):
+        return service.start_task_setup_plan(
+            shell.task_id,
+            LocationCandidate.literal(str(source)),
+            LocationCandidate.literal(str(target)),
+            options,
+            command_id=_opaque_id(210),
+            signature=signature,
+            delivery_factory=delivery_factory,
+        )
+
+    first = start(first_factory)
 
     def unexpected_candidate_probe(*_args):
         pytest.fail("a receipted task must replay without candidate admission")
 
+    service._runtime.admit_location_candidate = unexpected_candidate_probe
     service._runtime.admit_plan_locations = unexpected_candidate_probe
-    replay = service.start_task_plan(
-        str(source),
-        str(target),
-        deletion_policy=None,
-        command_id=_opaque_id(210),
-        delivery_factory=replay_factory,
-    )
+    replay = start(replay_factory)
 
-    assert replay == first
+    assert replay == first.start
     assert len(dispatcher.submissions) == 1
     assert len(observer.adoptions) == 1
     assert observer.adoptions[0][0] == _opaque_id(95_001)
     assert observer.adoptions[0][1] is first_sink
-    assert factory_calls == [("first", first.task_id)]
+    assert factory_calls == [("first", shell.task_id)]
 
 
 @pytest.mark.parametrize(

@@ -534,7 +534,7 @@ class _TaskState:
 @dataclass(slots=True)
 class _StartResponse:
     command_id: str
-    wire_intent: tuple[object, ...] | None
+    wire_intent: tuple[object, ...]
     participants: int = 0
     complete: bool = False
     delivery_retiring: bool = False
@@ -798,104 +798,6 @@ class TaskRegistry:
             "execution": cls._execution_summary_locked(task),
         }
 
-    def start_plan(
-        self,
-        source: str,
-        target: str,
-        *,
-        deletion_policy: str | None,
-        command_id: str,
-        wire_intent: tuple[str, str, str | None] | None = None,
-    ) -> TaskStartView:
-        """Bind application-owned admission to adapter-local delivery state."""
-
-        _require_opaque_id(command_id, "task command id")
-        retained: _StartResponse | None
-        with self._condition:
-            if self._closing:
-                raise TaskUnavailableError("task registry is closing")
-            retained = self._start_responses.get(command_id)
-            if retained is not None and retained.wire_intent == wire_intent:
-                retained.participants += 1
-            elif retained is not None and _wire_policy_conflicts(
-                retained.wire_intent,
-                wire_intent,
-            ):
-                raise TaskIntentConflictError("task command intent conflicts")
-
-        if retained is not None and retained.wire_intent == wire_intent:
-            try:
-                return self._await_start_response(retained)
-            finally:
-                self._leave_start_response(retained)
-
-        response: _StartResponse | None = None
-        provisional: _TaskState | None = None
-
-        def delivery_factory(task_id: str) -> Callable[[TaskDeliveryUpdate], None]:
-            nonlocal provisional, response
-            if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
-                raise RuntimeError("application task id is invalid")
-            with self._condition:
-                if self._closing:
-                    raise TaskUnavailableError("task registry is closing")
-                if task_id in self._tasks or task_id in self._provisional:
-                    raise RuntimeError("application reused an adapter task id")
-                if command_id in self._start_responses:
-                    raise RuntimeError("application repeated a task delivery factory")
-                response = _StartResponse(
-                    command_id,
-                    wire_intent,
-                    participants=1,
-                )
-                provisional = _TaskState(task_id, command_id, self._clock)
-                self._start_responses[command_id] = response
-                self._provisional[task_id] = provisional
-                self._condition.notify_all()
-                return provisional.sink(provisional.generation)
-
-        failure_code: str | None = None
-        result: TaskStartView | None = None
-        candidate: object | None = None
-        try:
-            candidate = self._lifecycle.start_task_plan(
-                source,
-                target,
-                deletion_policy=deletion_policy,
-                command_id=command_id,
-                delivery_factory=delivery_factory,
-            )
-            result = self._validate_and_publish_start(
-                command_id,
-                candidate,
-                provisional,
-            )
-        except BaseException as error:
-            if response is None:
-                raise
-            failure_code = _classify_start_failure(error)
-            _retire_exception_graph(error)
-            candidate = None
-            if provisional is not None:
-                self._discard_provisional(provisional)
-
-        if response is None:
-            assert result is not None
-            return result
-
-        with self._condition:
-            response.result = result
-            response.failure_code = failure_code
-            response.complete = True
-            self._condition.notify_all()
-        try:
-            if result is not None:
-                return result
-            assert failure_code is not None
-            _raise_start_failure(failure_code)
-        finally:
-            self._leave_start_response(response)
-
     def replay_start(
         self,
         command_id: str,
@@ -911,9 +813,7 @@ class TaskRegistry:
             if entry is None:
                 return None
             if entry.wire_intent != wire_intent:
-                if _wire_policy_conflicts(entry.wire_intent, wire_intent):
-                    raise TaskIntentConflictError("task command intent conflicts")
-                return None
+                raise TaskIntentConflictError("task command intent conflicts")
             entry.participants += 1
             self._start_responses.move_to_end(command_id)
         try:
@@ -2510,7 +2410,10 @@ class TaskRegistry:
                 raise
             failure_code = _classify_start_failure(error)
             _retire_exception_graph(error)
+            candidate = None
             with task.condition:
+                task.generation += 1
+                task.queue.clear()
                 task.transition = False
                 task.start_command_id = None
                 task.condition.notify_all()
@@ -2581,6 +2484,7 @@ class TaskRegistry:
                 raise
             failure_code = _classify_start_failure(error)
             _retire_exception_graph(error)
+            candidate = None
             if provisional is not None:
                 self._discard_provisional(provisional)
         if response is None:
@@ -3591,17 +3495,6 @@ def _tag_update(update: TaskDeliveryUpdate) -> TaskUpdateView:
     if type(update) is SessionRecordView:
         return TaskRecordUpdateView("record", update)
     raise TypeError("task updates must be exact service view types")
-
-
-def _wire_policy_conflicts(
-    first: tuple[object, ...] | None,
-    second: tuple[object, ...] | None,
-) -> bool:
-    if first is None or second is None:
-        return False
-    if len(first) == len(second) == 3:
-        return first[2] != second[2]
-    return first != second
 
 
 def _require_opaque_id(value: object, label: str) -> None:

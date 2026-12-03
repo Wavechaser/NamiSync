@@ -31,7 +31,7 @@ from namisync.core.events import (
 from namisync.core.evidence import Outcome, RecordingStatus
 from namisync.core.integrity import IntegrityOutcome, IntegrityResult
 from namisync.core.models import ScanWarning, ScanWarningCode, VolumeId
-from namisync.core.planning import OperationKind
+from namisync.core.planning import OperationKind, SyncOptions
 from namisync.core.session import (
     OperationResult,
     SessionId,
@@ -65,6 +65,7 @@ from namisync.interfaces.task_port import (
     TaskCloseView,
     TaskShellView,
     TaskSessionReleaseView,
+    TaskStartOutcome,
     TaskStartView,
     TaskTerminalDelivery,
     TaskCapacityError,
@@ -3482,6 +3483,10 @@ def test_ambiguous_resolution_preserves_only_a_real_explicit_choice() -> None:
     assert raised.value.resolution.selected_mount == "F:\\"
 
 
+_REVIEWED_TASK = "task-" + "c" * 32
+_REVIEWED_REQUEST = "d" * 32
+
+
 def _task_capacity_service(
     lifecycle: TaskLifecycle | None = None,
     stage: Callable[[str], None] | None = None,
@@ -3498,16 +3503,41 @@ def _task_capacity_service(
             setattr(counts, name, value)
             return value
 
+    reviewed = SimpleNamespace(
+        request=SimpleNamespace(
+            source_binding=LocationBinding(
+                VolumeId("source", "NTFS"), "source", "C:\\", ("C:\\",), False
+            ),
+            target_binding=LocationBinding(
+                VolumeId("target", "NTFS"), "target", "D:\\", ("D:\\",), False
+            ),
+            options=SyncOptions(),
+            verify_after_execute=False,
+        )
+    )
+
     class Runtime:
+        def get_plan(self, request_id: str) -> object:
+            assert request_id == _REVIEWED_REQUEST
+            return reviewed
+
+        def resolve_reviewed_location(self, binding, *, selected_mount=None):
+            del selected_mount
+            return VolumeResolution(
+                VolumeResolutionState.RESOLVED,
+                binding,
+                binding.selected_mount + binding.volume_relative_path,
+                binding.selected_mount,
+            )
+
         def create_plan_request(
             self,
             request_id: str,
             source_path: str,
             target_path: str,
-            *,
-            deletion_policy: str | None,
+            **kwargs,
         ) -> object:
-            del source_path, target_path, deletion_policy
+            del source_path, target_path, kwargs
             if stage is not None:
                 stage("runtime")
             increment("requests")
@@ -3541,15 +3571,31 @@ def _task_capacity_service(
     return service, counts
 
 
+def _start_plan_again(
+    service: NamiSyncService,
+    command_id: str,
+    delivery_factory,
+) -> TaskStartView:
+    """Start one new task through the live Plan-again application path."""
+
+    started = service.start_task_plan_again(
+        _REVIEWED_TASK,
+        _REVIEWED_REQUEST,
+        source_mount=None,
+        target_mount=None,
+        command_id=command_id,
+        signature=("plan-again", _REVIEWED_TASK, None, None),
+        delivery_factory=delivery_factory,
+    )
+    return started.start if type(started) is TaskStartOutcome else started
+
+
 def test_task_start_maintenance_timeout_retires_claim_without_submission(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from namisync.interfaces import task_lifecycle as lifecycle_module
     from namisync.interfaces.task_port import TaskMaintenancePendingError
 
-    source, target = tmp_path / "source", tmp_path / "target"
-    source.mkdir()
-    target.mkdir()
     service, counts = _task_capacity_service()
     lifecycle = service._lifecycle
     assert lifecycle.begin_idle_maintenance()
@@ -3557,9 +3603,8 @@ def test_task_start_maintenance_timeout_retires_claim_without_submission(
     command_id = f"{97_999:032x}"
 
     def start():
-        return service.start_task_plan(
-            str(source), str(target), deletion_policy=None,
-            command_id=command_id, delivery_factory=lambda _task_id: lambda _update: None,
+        return _start_plan_again(
+            service, command_id, lambda _task_id: lambda _update: None
         )
 
     with pytest.raises(TaskMaintenancePendingError):
@@ -3573,83 +3618,8 @@ def test_task_start_maintenance_timeout_retires_claim_without_submission(
     assert (counts.adoptions, counts.submissions) == (1, 1)
 
 
-@pytest.mark.parametrize("oversized_role", ("source", "target"))
-def test_task_location_bound_precedes_claim_and_native_admission(
-    oversized_role: str,
-) -> None:
-    class UnclaimedLifecycle(TaskLifecycle):
-        def begin_task_start(self, *_args):
-            pytest.fail("oversized input must not enter task custody")
-
-    service, counts = _task_capacity_service(UnclaimedLifecycle())
-
-    def unexpected_admission(*_args):
-        pytest.fail("oversized input must not reach native candidate admission")
-
-    service._runtime.admit_plan_locations = unexpected_admission
-    paths = {"source": "F:\\source", "target": "F:\\target"}
-    paths[oversized_role] = "F:\\" + "x" * 32768
-    with pytest.raises(service_module.SyncPathInputError):
-        service.start_task_plan(
-            **paths, deletion_policy=None, command_id=f"{97_000:032x}",
-            delivery_factory=lambda _task_id: pytest.fail("unexpected delivery"),
-        )
-    assert (counts.requests, counts.adoptions, counts.submissions) == (0, 0, 0)
-
-
-def test_task_location_refusal_releases_claim_before_retry(tmp_path: Path) -> None:
-    from namisync.workflows import (
-        LocationCandidate,
-        LocationCandidateResult,
-        LocationCandidateState,
-    )
-
-    source, target = tmp_path / "source", tmp_path / "target"
-    source.mkdir()
-    target.mkdir()
-    service, counts = _task_capacity_service()
-    original_admit = service._runtime.admit_plan_locations
-    refusal = LocationCandidateResult(
-        LocationCandidate.literal(str(source)),
-        LocationCandidateState.UNAVAILABLE,
-        detail="Reconnect the source and retry",
-    )
-    deliveries = []
-
-    def factory(task_id):
-        deliveries.append(task_id)
-        return lambda _update: None
-
-    service._runtime.admit_plan_locations = lambda *_args: (refusal, refusal)
-    command_id = f"{97_001:032x}"
-    with pytest.raises(service_module.SyncPathInputError) as captured:
-        service.start_task_plan(
-            str(source), str(target), deletion_policy=None,
-            command_id=command_id, delivery_factory=factory,
-        )
-    assert captured.value.result is refusal
-    assert deliveries == []
-    assert (counts.requests, counts.adoptions, counts.submissions) == (0, 0, 0)
-
-    # Every slot remains available, including a retry of the refused command.
-    service._runtime.admit_plan_locations = original_admit
-    for index in range(TASK_EFFECT_CAPACITY):
-        service.start_task_plan(
-            str(source), str(target), deletion_policy=None,
-            command_id=f"{97_001 + index:032x}", delivery_factory=factory,
-        )
-    assert len(deliveries) == TASK_EFFECT_CAPACITY
-    assert counts.submissions == TASK_EFFECT_CAPACITY
-
-
 def test_application_same_command_joiner_replays_single_task_effect_at_capacity(
-    tmp_path: Path,
 ) -> None:
-    source = tmp_path / "source"
-    target = tmp_path / "target"
-    source.mkdir()
-    target.mkdir()
-
     service, counts = _task_capacity_service()
     delivery_calls: list[str] = []
     final_factory_entered = Event()
@@ -3663,12 +3633,8 @@ def test_application_same_command_joiner_replays_single_task_effect_at_capacity(
         return lambda _update: None
 
     for index in range(TASK_EFFECT_CAPACITY - 1):
-        started = service.start_task_plan(
-            str(source),
-            str(target),
-            deletion_policy=None,
-            command_id=f"{40_100 + index:032x}",
-            delivery_factory=delivery_factory,
+        started = _start_plan_again(
+            service, f"{40_100 + index:032x}", delivery_factory
         )
         assert started.task_id == delivery_calls[-1]
 
@@ -3680,13 +3646,7 @@ def test_application_same_command_joiner_replays_single_task_effect_at_capacity(
     def start_final(*, joiner: bool) -> None:
         try:
             results.append(
-                service.start_task_plan(
-                    str(source),
-                    str(target),
-                    deletion_policy=None,
-                    command_id=final_command_id,
-                    delivery_factory=delivery_factory,
-                )
+                _start_plan_again(service, final_command_id, delivery_factory)
             )
         except BaseException as error:
             failures.append(error)
@@ -3716,13 +3676,7 @@ def test_application_same_command_joiner_replays_single_task_effect_at_capacity(
     assert counts.adoptions == TASK_EFFECT_CAPACITY
 
 
-def test_disjoint_task_starts_overlap_all_lower_application_work(
-    tmp_path: Path,
-) -> None:
-    source = tmp_path / "source"
-    target = tmp_path / "target"
-    source.mkdir()
-    target.mkdir()
+def test_disjoint_task_starts_overlap_all_lower_application_work() -> None:
     lifecycle = TaskLifecycle()
     first_command_id = f"{40_601:032x}"
     second_command_id = f"{40_602:032x}"
@@ -3750,13 +3704,7 @@ def test_disjoint_task_starts_overlap_all_lower_application_work(
     def start(command_id: str) -> None:
         try:
             results.append(
-                service.start_task_plan(
-                    str(source),
-                    str(target),
-                    deletion_policy=None,
-                    command_id=command_id,
-                    delivery_factory=delivery_factory,
-                )
+                _start_plan_again(service, command_id, delivery_factory)
             )
         except BaseException as error:
             failures.append(error)
@@ -3779,12 +3727,7 @@ def test_disjoint_task_starts_overlap_all_lower_application_work(
 
 
 def test_application_refuses_distinct_task_past_capacity_before_lower_effects(
-    tmp_path: Path,
 ) -> None:
-    source = tmp_path / "source"
-    target = tmp_path / "target"
-    source.mkdir()
-    target.mkdir()
     service, counts = _task_capacity_service()
     delivery_calls: list[str] = []
 
@@ -3793,13 +3736,7 @@ def test_application_refuses_distinct_task_past_capacity_before_lower_effects(
         return lambda _update: None
 
     for index in range(TASK_EFFECT_CAPACITY):
-        service.start_task_plan(
-            str(source),
-            str(target),
-            deletion_policy=None,
-            command_id=f"{41_100 + index:032x}",
-            delivery_factory=delivery_factory,
-        )
+        _start_plan_again(service, f"{41_100 + index:032x}", delivery_factory)
 
     before = (
         len(delivery_calls),
@@ -3808,13 +3745,7 @@ def test_application_refuses_distinct_task_past_capacity_before_lower_effects(
         counts.adoptions,
     )
     with pytest.raises(TaskCapacityError, match="capacity"):
-        service.start_task_plan(
-            str(source),
-            str(target),
-            deletion_policy=None,
-            command_id=f"{40_999:032x}",
-            delivery_factory=delivery_factory,
-        )
+        _start_plan_again(service, f"{40_999:032x}", delivery_factory)
 
     assert (
         len(delivery_calls),
@@ -5413,13 +5344,10 @@ def test_create_task_shell_refuses_past_capacity_before_delivery() -> None:
     assert len(delivered) == TASK_EFFECT_CAPACITY
 
 
-def test_pending_start_cleanup_is_task_unavailable_not_capacity(tmp_path: Path) -> None:
-    source, target = tmp_path / "source", tmp_path / "target"
-    source.mkdir()
-    target.mkdir()
+def test_pending_start_cleanup_is_task_unavailable_not_capacity() -> None:
     service, _counts = _task_capacity_service()
     command_id = f"{52_100:032x}"
-    signature = (str(source), str(target), None)
+    signature = ("plan-again", _REVIEWED_TASK, None, None)
     lifecycle = service._lifecycle
     claim = lifecycle.begin_task_start(command_id, signature)
     token = lifecycle.begin_admission(
@@ -5429,12 +5357,8 @@ def test_pending_start_cleanup_is_task_unavailable_not_capacity(tmp_path: Path) 
     lifecycle.abort_task_start(claim.task_id)
 
     with pytest.raises(TaskUnavailableError, match="cleanup") as refused:
-        service.start_task_plan(
-            str(source),
-            str(target),
-            deletion_policy=None,
-            command_id=command_id,
-            delivery_factory=lambda _task: (lambda _update: None),
+        _start_plan_again(
+            service, command_id, lambda _task: (lambda _update: None)
         )
     assert not isinstance(refused.value, TaskCapacityError)
 

@@ -174,11 +174,11 @@ for the same serialized retry.
 
 `start_plan` delegates fresh root admission to the shared workflow candidate
 route after checking command replay and before creating a request or session.
-`start_task_plan` bounds both literal inputs before task custody, claims its
-existing task-start identity, returns an equal
-replay immediately, then admits both candidates before creating delivery or
-session work. Refusal aborts that fresh claim. An equal retry therefore performs
-no new root probe or effect. The workflow checks distinct, nonnested roots and
+`start_task_setup_plan` and `start_task_plan_again` return an equal receipt
+replay immediately, then admit the fresh Setup candidates or resolve the
+reviewed identities before claiming task-start custody or creating delivery or
+session work, so refusal leaves no claim. An equal retry therefore performs no
+new root probe or effect. Setup admission checks distinct, nonnested roots and
 uses extended-length native I/O while returning ordinary logical paths; the
 service owns no path policy and does not expose native prefixes as user paths.
 
@@ -328,8 +328,12 @@ backup_databases() -> DatabasePairBackup
 restore_database(role, backup) -> DatabasePairRestore
 start_plan(source, target, *, deletion_policy=None, command_id=None)
     -> PlanSession
-start_task_plan(source, target, *, deletion_policy, command_id,
-                delivery_factory) -> TaskStartView
+start_task_setup_plan(task_id, source, target, options, *, command_id,
+                      signature, delivery_factory)
+    -> TaskStartView | TaskStartOutcome
+start_task_plan_again(old_task_id, request_id, *, source_mount, target_mount,
+                      command_id, signature, delivery_factory)
+    -> TaskStartView | TaskStartOutcome
 reobserve(session_id, sink, from_sequence) -> SessionRecordView
 unsubscribe(session_id) -> None
 close_session(session_id) -> None
@@ -398,11 +402,12 @@ The plan/session lifecycle deliberately has two live service surfaces. The
 session-oriented family is `start_plan`, `reobserve`, `unsubscribe`,
 `close_session`, and `drop_plan`; the CLI currently calls `start_plan`,
 `unsubscribe`, and `close_session`, while the other two remain supported direct
-service operations. The task-bound family is `start_task_plan`,
-`reobserve_task`, `release_task_session`, and `close_task`; the desktop bridge
-reaches only those four through `TaskLifecyclePort`. Neither family is dead
-code. Both delegate to the same application authority: starts use the
-`TaskLifecycle` command/admission path, both reobservation forms share
+service operations. The task-bound family is `start_task_setup_plan`,
+`start_task_plan_again`, `reobserve_task`, `release_task_session`, and
+`close_task`; the desktop bridge reaches them through `TaskLifecyclePort`.
+Neither family is dead code. Both delegate to the same application authority:
+starts use the `TaskLifecycle` command/admission path, both reobservation forms
+share
 `_reobserve_session`, session/task settlement shares `_settle_session`, and
 direct plan drop uses the same exact plan-retirement owner as task settlement.
 
@@ -651,7 +656,7 @@ the adapter until task Close, preventing the same command from becoming a new
 activity after admission conditions change. Other start refusals are not cached.
 
 `TaskLifecyclePort` exposes lifecycle-only shell create/close; Setup option
-reads, preparation and default commits; task-bound starts (plan, Setup plan and
+reads, preparation and default commits; task-bound starts (Setup plan and
 inventory, inventory refresh and integrity, Plan again and execution) and
 execution recovery; task-bound reads of plan setup, projections, selection
 membership, inventory detail, execution summary, items and evidence, integrity

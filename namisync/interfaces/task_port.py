@@ -389,16 +389,6 @@ class TaskLifecyclePort(Protocol):
 
     def cancel_task_session(self, task_id: str, session_id: str) -> object: ...
 
-    def start_task_plan(
-        self,
-        source: str,
-        target: str,
-        *,
-        deletion_policy: str | None,
-        command_id: str,
-        delivery_factory: TaskDeliveryFactory,
-    ) -> TaskStartView: ...
-
     def read_setup_options(self) -> SetupOptionsView: ...
 
     def commit_setup_defaults(self, patch: SemanticSettingsPatchView) -> SetupOptionsView: ...

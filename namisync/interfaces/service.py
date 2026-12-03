@@ -1060,78 +1060,6 @@ class NamiSyncService:
             result = PlanSession(request.request_id, str(session_id))
             return result
 
-    def start_task_plan(
-        self,
-        source: str,
-        target: str,
-        *,
-        deletion_policy: str | None,
-        command_id: str,
-        delivery_factory: TaskDeliveryFactory,
-    ) -> TaskStartView:
-        """Start one task-bound plan while application state owns its effect."""
-
-        if not callable(delivery_factory):
-            raise TypeError("task delivery factory must be callable")
-        signature = (source, target, deletion_policy)
-        guard = self._lifecycle.command_guard(command_id)
-        with guard:
-            self._require_plan_location_bounds(source, target)
-            try:
-                claim = self._lifecycle.begin_task_start(command_id, signature)
-            except LifecycleReceiptConflictError:
-                raise TaskIntentConflictError(
-                    "task command intent conflicts"
-                ) from None
-            except LifecycleTaskCapacityError as error:
-                raise TaskCapacityError(str(error)) from None
-            except LifecycleTaskStartPendingError as error:
-                raise TaskUnavailableError(str(error)) from None
-            if claim.replay is not None:
-                replay = claim.replay
-                return TaskStartView(
-                    claim.task_id,
-                    replay.request_id,
-                    replay.session_id,
-                )
-
-            try:
-                source_path, target_path = self._admit_plan_locations(
-                    source,
-                    target,
-                )
-                sink = delivery_factory(claim.task_id)
-                if not callable(sink):
-                    raise TypeError("task delivery factory must return a sink")
-                request = self._runtime.create_plan_request(
-                    uuid4().hex,
-                    source_path,
-                    target_path,
-                    deletion_policy=deletion_policy,
-                )
-                session_id, receipt = self._submit_session(
-                    PLAN_KIND,
-                    request,
-                    effect_kind="task-plan",
-                    command_id=command_id,
-                    signature=signature,
-                    request_id=request.request_id,
-                    observation_sink=sink,
-                    task_id=claim.task_id,
-                )
-                if receipt.task_id != claim.task_id:
-                    raise RuntimeError(
-                        "task start receipt changed application task identity"
-                    )
-                return TaskStartView(
-                    claim.task_id,
-                    receipt.request_id,
-                    str(session_id),
-                )
-            except BaseException:
-                self._lifecycle.abort_task_start(claim.task_id)
-                raise
-
     def create_task_shell(
         self,
         command_id: str,
@@ -3018,19 +2946,6 @@ class NamiSyncService:
         assert source_result.root_path is not None
         assert target_result.root_path is not None
         return source_result.root_path, target_result.root_path
-
-    def _require_plan_location_bounds(self, source: str, target: str) -> None:
-        failure_detail = None
-        try:
-            LocationCandidate.literal(source)
-            LocationCandidate.literal(target)
-        except (OSError, ValueError) as error:
-            try:
-                failure_detail = str(error)
-            finally:
-                retire_exception_graph(error)
-        if failure_detail is not None:
-            raise SyncPathInputError(failure_detail) from None
 
     def _require_open(self) -> None:
         lock = getattr(self, "_lock", None)
