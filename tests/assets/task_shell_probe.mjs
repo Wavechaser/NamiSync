@@ -7,7 +7,7 @@ import { ElementFake } from "./task_shell_dom.mjs";
 import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
 import { assetModules } from "./asset_modules.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
-import { taskFixture, taskWith } from "./task_fixture.mjs";
+import { liveSnapshot, taskFixture, taskWith } from "./task_fixture.mjs";
 
 globalThis.HTMLElement = ElementFake;
 globalThis.HTMLSelectElement = ElementFake;
@@ -273,6 +273,7 @@ const realModules = await assetModules(assetRoot);
 const taskStatusUrl = realModules.url("task_status.js");
 const { selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await realModules.load("causes.js");
+const { controlState } = await realModules.load("task_record.js");
 // Every render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
 const PLAN_UNAVAILABLE = wording(cause("plan_unavailable"));
@@ -329,7 +330,7 @@ assert.equal(taskStatusDigest(taskFixture({ sessionState: "completed", review: {
   filter_counts: { all: 2 }, required_bytes: "1024", operation_count: 2,
 } } })).title, "Plan ready");
 assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionStarted: true, sessionState: "active",
-  executionControlState: "paused" })).title, "Execution paused");
+  sessionId: "8".repeat(32), snapshot: liveSnapshot("8".repeat(32), "paused") })).title, "Execution paused");
 assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionStarted: true, sessionState: "active",
   sessionId: "8".repeat(32),
   snapshot: { wire_version: 5, session_id: "8".repeat(32),
@@ -448,11 +449,11 @@ const headlineRail = createTaskRail(Object.fromEntries(
   ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
 const headlineTask = taskFixture({taskId:"headline", label:"Headline", taskKind:"sync-plan", workPane:"plan",
   sessionId:"8".repeat(32), sessionKind:"sync-execution", sessionState:"active",
-  executionStarted:true, executionControlState:"running", error:null,
+  executionStarted:true, error:null,
   review:{window:{execution:{session_id:"8".repeat(32), result:null}}}});
 for (const [patch, expected] of [
   [{}, "executing"],
-  [{executionControlState:"paused"}, "paused"],
+  [{snapshot:liveSnapshot("8".repeat(32), "paused")}, "paused"],
   [{sessionState:"completed"}, "error"],
   [{sessionState:"canceled"}, "error"],
   [{review:null, error:cause("review_unavailable")}, "attention"],
@@ -1532,7 +1533,7 @@ const stateUpdate = (state) => ({
 });
 planDrain.acceptUpdate(stateUpdate("paused"));
 assert.equal(
-  reviewRenders.at(-1).snapshot.executionControlState,
+  controlState(reviewRenders.at(-1)),
   "running",
   "a released plan drain cannot change the execution session",
 );
@@ -1552,13 +1553,13 @@ executionControls[0].resolve({
   after: "pausing", detail: "Pause requested; custody is reaching a checkpoint.", accepted: true,
 });
 await until(() => preRefreshReview.pending === null);
-assert.equal(reviewRenders.at(-1).snapshot.executionControlState, "running",
+assert.equal(controlState(reviewRenders.at(-1)), "running",
   "the accepted control receipt does not replace snapshot state");
 assert.equal(preRefreshReview.message, null);
 assert.equal(reviewRenders.at(-1).attempts.executionControlAttempt.accepted, true);
 executionDrain.acceptUpdate(stateUpdate("paused"),
   pageSnapshot(TASK_G, executionSession, { lifecycle_state: "paused" }));
-assert.equal(reviewRenders.at(-1).snapshot.executionControlState, "paused");
+assert.equal(controlState(reviewRenders.at(-1)), "paused");
 executionDrain.acceptRefusal(new Error("drain interrupted"), () => true);
 assert.match(taskStatusDigest(reviewRenders.at(-1)).detail, /Task updates stopped/);
 executionDrain.acceptRecovered(TASK_G, executionSession);
@@ -1642,7 +1643,7 @@ const liveTask = reviewRenders.at(-1);
 assert.equal(liveTask.snapshot.sessionId, executionSession);
 assert.equal(liveTask.review.review.summary.selection_state, "committed");
 assert.equal(
-  liveTask.snapshot.executionControlState,
+  controlState(liveTask),
   "paused",
   "Plan review refresh preserves the observed live control state",
 );
@@ -1662,7 +1663,7 @@ const executionDirtyUpdate = { update_type: "event", event: { body_type: "Progre
 const conflictOpenBase = planOpens.length;
 function publishExecutionProgress() {
   executionDrain.acceptUpdate(executionDirtyUpdate,
-    pageSnapshot(TASK_G, executionSession, { lifecycle_state: liveTask.snapshot.executionControlState,
+    pageSnapshot(TASK_G, executionSession, { lifecycle_state: controlState(liveTask),
       active_item: liveTask.snapshot.executionPresentation?.activeItem ?? null }));
   flushExecutionPaint();
 }
@@ -1680,7 +1681,7 @@ for (let index = 0; index < 20; index += 1) executionDrain.acceptUpdate(executio
 assert.equal(executionPaints.size, pendingPaintCount, "intermediate events add no presentation work");
 for (let index = 0; index < 10; index += 1) {
   executionDrain.acceptUpdate(executionDirtyUpdate,
-    pageSnapshot(TASK_G, executionSession, { lifecycle_state: liveTask.snapshot.executionControlState,
+    pageSnapshot(TASK_G, executionSession, { lifecycle_state: controlState(liveTask),
       last_settled_operation_id: index.toString(16).padStart(32, "0") }));
 }
 assert.equal(liveTask.snapshot.executionPresentation.lastSettledOperationId, "9".padStart(32, "0"),
@@ -2283,7 +2284,7 @@ executionControls[1].resolve({
 });
 await until(() => liveReview.pending === null);
 assert.equal(
-  reviewRenders.at(-1).snapshot.executionControlState,
+  controlState(reviewRenders.at(-1)),
   "running",
   "a late resume receipt cannot regress the observed running state",
 );
@@ -2296,7 +2297,7 @@ executionControls[2].resolve({
   after: null, detail: "Pause was not accepted.", accepted: false,
 });
 await until(() => liveReview.pending === null);
-assert.equal(reviewRenders.at(-1).snapshot.executionControlState, "running");
+assert.equal(controlState(reviewRenders.at(-1)), "running");
 assert.equal(wording(reviewRenders.at(-1).attempts.executionControlAttempt.refusal), "Pause was not accepted.");
 
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "pause");
@@ -2304,7 +2305,7 @@ executionDrain.acceptUpdate(stateUpdate("running"),
   pageSnapshot(TASK_G, executionSession, { lifecycle_state: "running" }));
 executionControls[3].reject(new Error("simulated uncertain control receipt"));
 await until(() => liveReview.pending === null);
-assert.equal(reviewRenders.at(-1).snapshot.executionControlState, "running");
+assert.equal(controlState(reviewRenders.at(-1)), "running");
 assert.equal(wording(reviewRenders.at(-1).attempts.executionControlAttempt.refusal), "Pause refused. Follow live status.");
 
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "pause");
@@ -2312,7 +2313,7 @@ executionDrain.acceptUpdate(stateUpdate("pausing"),
   pageSnapshot(TASK_G, executionSession, { lifecycle_state: "pausing" }));
 executionControls[4].reject(new Error("simulated late uncertain control receipt"));
 await until(() => liveReview.pending === null);
-assert.equal(reviewRenders.at(-1).snapshot.executionControlState, "pausing");
+assert.equal(controlState(reviewRenders.at(-1)), "pausing");
 assert.equal(liveReview.message, null, "lifecycle wording is projected from the snapshot");
 
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "cancel");
@@ -2675,7 +2676,7 @@ executionControls[acceptedControlIndex].resolve({
 });
 await until(() => stoppedReview.pending === null);
 assert.equal(stoppedTask.attempts.executionControlAttempt.accepted, true, "accepted control survives review replacement");
-assert.equal(stoppedTask.snapshot.executionControlState, "running",
+assert.equal(controlState(stoppedTask), "running",
   "the receipt leaves control state with the last snapshot");
 const stoppedDrain = drains.get(stoppedTaskId);
 assert.ok(stoppedDrain);
@@ -2892,7 +2893,7 @@ executionControls[staleControlIndex].resolve({
 await turns();
 assert.equal(newSessionReview.message, newSessionMessage,
   "a prior session's control reply cannot overwrite replacement review feedback");
-assert.equal(replacedSessionTask.snapshot.executionControlState, "running");
+assert.equal(controlState(replacedSessionTask), "running");
 
 const unknownReviewTaskId = `task-${"3".repeat(32)}`;
 const unknownReviewSessionId = "3".repeat(32);
@@ -3009,7 +3010,7 @@ const highlightDrain = drains.get(highlightTask.id);
 for (const lifecycle of ["paused", "running"]) {
   highlightDrain.acceptUpdate(stateUpdate(lifecycle), pageSnapshot(highlightTask.id, highlightTask.snapshot.sessionId, {
     lifecycle_state: lifecycle, can_pause: lifecycle === "running" }));
-  assert.equal(highlightTask.snapshot.executionControlState, lifecycle);
+  assert.equal(controlState(highlightTask), lifecycle);
   assert.match(wording(highlightReview.reload?.message), /Select Reload view/,
     `a ${lifecycle} lifecycle keeps the Reload view direction`);
 }
@@ -3240,7 +3241,7 @@ executionControls.at(-1).notify({ state: "unavailable", canCheck: true,
 await until(() => lostReplyReview.recovery?.canCheck === true);
 drains.get(lostReplyTask.id).acceptUpdate(stateUpdate("paused"),
   pageSnapshot(lostReplyTask.id, lostReplyTask.snapshot.sessionId, { lifecycle_state: "paused" }));
-assert.equal(lostReplyTask.snapshot.executionControlState, "paused");
+assert.equal(controlState(lostReplyTask), "paused");
 assert.equal(lostReplyReview.pending, "pause", "the pending reply keeps Resume refused");
 assert.equal(lostReplyTask.attempts.executionControlAttempt.recovery.message, LOST_REPLY_SENTINEL);
 assert.equal(lostReplyTask.attempts.executionControlAttempt.message, undefined, "control attempts retain facts and recovery, not lifecycle text");
@@ -3287,6 +3288,67 @@ moveLifecycle(orderTask, "running");
 assert.equal(controlNotice(orderTask.attempts.executionControlAttempt), null,
   "the lifecycle after an accepted reply retires its notice");
 await closeControlOrderTask(orderTask);
+// A reply that lands after the observed lifecycle moved past its request is
+// superseded by that lifecycle: neither a refusal nor a lost reply states one.
+// A reply while the lifecycle stands still is stated (the live task above).
+{
+  const task = await openActiveUnknownOutcomeTask("6");
+  const review = task.review.review;
+  globalThis.planReviewHarness.callbacks.onControl(review, "pause");
+  moveLifecycle(task, "pausing");
+  executionControls.at(-1).resolve({ code: "not-found", session_id: task.snapshot.sessionId,
+    before: "running", after: "pausing", detail: "Stale pause refusal.", accepted: false });
+  await until(() => review.pending === null);
+  assert.equal(task.attempts.executionControlAttempt.refusal, null,
+    "a refusal after the lifecycle moved past its request states nothing");
+  globalThis.planReviewHarness.callbacks.onControl(review, "resume");
+  moveLifecycle(task, "running");
+  executionControls.at(-1).reject(new Error("simulated lost reply after the lifecycle moved"));
+  await until(() => review.pending === null);
+  assert.equal(task.attempts.executionControlAttempt.refusal, null,
+    "a lost reply after the lifecycle moved past its request states no refusal");
+  await closeControlOrderTask(task);
+}
+// A terminal lifecycle that arrives while the session is still active ends the
+// session without moving its controls, so a later reply is still stated.
+for (const [lifecycle, settle, expected] of [
+  ["completed", (task) => executionControls.at(-1).resolve({ code: "not-found", session_id: task.snapshot.sessionId,
+    before: "completed", after: null, detail: "Session already completed.", accepted: false }),
+  "Session already completed."],
+  ["canceled", () => executionControls.at(-1).reject(new Error("simulated control error after a terminal lifecycle")),
+    "Pause refused. Follow live status."],
+]) {
+  const task = await openActiveUnknownOutcomeTask("6");
+  const review = task.review.review;
+  globalThis.planReviewHarness.callbacks.onControl(review, "pause");
+  drains.get(task.id).acceptUpdate(stateUpdate(lifecycle), pageSnapshot(task.id, task.snapshot.sessionId,
+    { lifecycle_state: lifecycle, session_progress: null, can_stop: false }));
+  assert.equal(task.snapshot.sessionState, "active", `${lifecycle}: the record has not arrived`);
+  settle(task);
+  await until(() => review.pending === null);
+  assert.equal(controlNotice(task.attempts.executionControlAttempt), expected,
+    `${lifecycle}: a reply after a terminal lifecycle is still stated`);
+  await closeControlOrderTask(task);
+}
+// The last live lifecycle decides: a live move followed by a terminal one still
+// supersedes the reply, while a live move back to the request's state does not.
+for (const [moves, expected] of [[["pausing", "completed"], null], [["paused", "running"], "Stale pause refusal."]]) {
+  const task = await openActiveUnknownOutcomeTask("6");
+  const review = task.review.review;
+  globalThis.planReviewHarness.callbacks.onControl(review, "pause");
+  for (const lifecycle of moves) {
+    const terminal = ["completed", "failed", "canceled"].includes(lifecycle);
+    drains.get(task.id).acceptUpdate(stateUpdate(lifecycle), pageSnapshot(task.id, task.snapshot.sessionId,
+      terminal ? { lifecycle_state: lifecycle, session_progress: null, can_stop: false } : { lifecycle_state: lifecycle }));
+  }
+  assert.equal(task.snapshot.sessionState, "active", `${moves}: the record has not arrived`);
+  executionControls.at(-1).resolve({ code: "not-found", session_id: task.snapshot.sessionId,
+    before: moves.at(-1), after: null, detail: "Stale pause refusal.", accepted: false });
+  await until(() => review.pending === null);
+  assert.equal(controlNotice(task.attempts.executionControlAttempt), expected,
+    `${moves}: the last live lifecycle decides whether the reply is stated`);
+  await closeControlOrderTask(task);
+}
 for (const order of ["reply-first", "lifecycle-first"]) {
   const task = await openActiveUnknownOutcomeTask("6");
   const review = task.review.review;

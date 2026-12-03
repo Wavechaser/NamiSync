@@ -11,8 +11,8 @@ export function createTaskRecord(summary, label) {
     id: summary.task_id,
     label,
     // The session the task last adopted, its live snapshot and its execution
-    // session's last snapshot. executionStarted, executionControlState and the
-    // session state copies are stored until they become derivations.
+    // session's last snapshot. executionStarted and the session state copies
+    // are stored until they become derivations; the control state is derived.
     snapshot: {
       sessionId: summary.session_id,
       sessionState: summary.session_state,
@@ -28,8 +28,6 @@ export function createTaskRecord(summary, label) {
       executionSnapshot: null,
       executionPresentation: null,
       executionStarted: false,
-      executionControlState: "running",
-      executionControlRevision: 0,
     },
     // What the page has asked of the host for this task. start is the Setup
     // form being composed; its startRecovery repeats form.attempt.recovery.
@@ -143,13 +141,13 @@ export function lifecycleControlState(value) {
   return lifecycle;
 }
 
-// The lifecycle the task's controls word: the active snapshot's; a session
-// past its live lifecycle words that lifecycle; else the last live state.
+// The lifecycle the task's controls word, derived from the current session's
+// snapshot: running before its first one; a session past its live lifecycle
+// words that lifecycle; else the live lifecycle.
 export function controlState(task) {
-  const active = activeSnapshot(task);
-  if (active !== null) return lifecycleControlState(active);
   const current = currentSnapshot(task);
-  return current?.session_progress === null ? current.lifecycle_state : task?.snapshot.executionControlState ?? null;
+  if (current === null) return "running";
+  return current.session_progress === null ? current.lifecycle_state : lifecycleControlState(current);
 }
 
 // What the page has asked of the host: the Setup form being composed, the

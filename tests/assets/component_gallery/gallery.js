@@ -654,8 +654,9 @@ window.addEventListener("unhandledrejection", (event) => {
       planRequestId: "1".repeat(32), sessionKind: "sync-execution",
       sessionId: "1".repeat(32), executionSessionId: "1".repeat(32),
       form: { source: { text: "C:\\source" }, target: { text: "D:\\target" } },
-      sessionState: "active", executionStarted: true, executionControlState: "running",
-      snapshot: { session_id: "1".repeat(32), session_state: "active", phase: "execute", presentation: {
+      sessionState: "active", executionStarted: true,
+      snapshot: { session_id: "1".repeat(32), session_state: "active", lifecycle_state: "running",
+        session_progress: "continuation", phase: "execute", presentation: {
         value: 40, determinate: true, indeterminate: false,
         items_done: 4, items_total: 10,
         throughput_bytes_per_second: null, eta_seconds: null,
@@ -670,7 +671,7 @@ window.addEventListener("unhandledrejection", (event) => {
       planRequestId: "2".repeat(32), sessionKind: "sync-plan",
       sessionId: "2".repeat(32), executionSessionId: "2".repeat(32),
       form: { source: { text: "C:\\source" }, target: { text: "D:\\target" } },
-      sessionState: "completed", executionStarted: false, executionControlState: "running",
+      sessionState: "completed", executionStarted: false,
       snapshot: null,
       error: null, closePending: false, executionAttempt: null,
     }),
@@ -680,8 +681,9 @@ window.addEventListener("unhandledrejection", (event) => {
       planRequestId: "3".repeat(32), sessionKind: "sync-execution",
       sessionId: "3".repeat(32), executionSessionId: "3".repeat(32),
       form: { source: { text: "C:\\source" }, target: { text: "D:\\target" } },
-      sessionState: "completed", executionStarted: true, executionControlState: "running",
-      snapshot: {session_id:"3".repeat(32), session_state:"completed", phase:"execute",
+      sessionState: "completed", executionStarted: true,
+      snapshot: {session_id:"3".repeat(32), session_state:"completed", lifecycle_state:"completed",
+        session_progress:null, phase:"execute",
         terminal_result:{headline:"degraded", disposition:"ran", integrity:"not-run",
           recording:"degraded", audit:"ok", error:null},
         presentation:{value:100, determinate:true, indeterminate:false,
@@ -1278,7 +1280,6 @@ window.addEventListener("unhandledrejection", (event) => {
     error: null,
     executionStarted: false,
     sessionState: "completed",
-    executionControlState: "running",
     closePending: false,
     executionAttempt: null,
     form: { options: { verify_after_execute: true, deletion_policy: "trash" } },
@@ -4028,7 +4029,6 @@ window.addEventListener("unhandledrejection", (event) => {
   }
   // Pages word the live snapshot's lifecycle and act from its capabilities; restate them for a previewed state.
   function withControlState(task, controlState) {
-    task.snapshot.executionControlState = controlState;
     task.snapshot.snapshot = {
       phase: null, terminal_result: null, progress_inconsistent: false,
       presentation: { item_percent: null, items_done: null, items_total: null, value: 0,

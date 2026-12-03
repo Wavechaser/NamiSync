@@ -368,7 +368,6 @@ const task = taskFixture({
   error: null,
   executionStarted: false,
   sessionState: "completed",
-  executionControlState: "running",
   closePending: false,
   executionAttempt: null,
 });
@@ -378,7 +377,6 @@ const task = taskFixture({
 // waiting to start; "held" is paused before it ever started.
 function withControl(value, state) {
   const lifecycle = state === "held" ? "paused" : state;
-  value.snapshot.executionControlState = state;
   value.snapshot.snapshot = {
     phase: null, terminal_result: null, progress_inconsistent: false,
     presentation: { value: 0, determinate: false, indeterminate: false, items_done: null,
@@ -2355,7 +2353,6 @@ const liveTask = taskWith(executionTask, {
   sessionId: "8".repeat(32),
   executionSessionId: "8".repeat(32),
   reviewSessionId: "8".repeat(32),
-  executionControlState: "running",
   progressPresentation: {
     phase: "execute", activeItem: { item_id: operationId, item_type: "operation" },
     itemPercent: 10,
@@ -3495,7 +3492,7 @@ if (process.argv[5] === "--sort-fixture") {
   const receipts = JSON.parse(await readFile(process.argv[6], "utf8"));
   const sortReview = { ...receipts[0], pending: null, message: null };
   const sortTask = taskFixture({ review: sortReview, error: null,
-    executionStarted: false, sessionState: "completed", executionControlState: "running",
+    executionStarted: false, sessionState: "completed",
     closePending: false, executionAttempt: null });
   const sortCalls = [];
   const sortPanel = createPlanReviewPanel({ ...callbacks,

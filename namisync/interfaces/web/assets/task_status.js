@@ -17,7 +17,7 @@ export function sessionSubject(sessionKind) {
 
 // state is taskControls(task).state: a lifecycle_state worded by
 // lifecycleControlState (paused before the first run reads "held";
-// interrupted reads as paused), or the last live state without a snapshot.
+// interrupted reads as paused), or running without a current snapshot.
 // A terminal lifecycle precedes its record; report settlement without
 // claiming a final result before that record arrives.
 export function lifecycleTitle(state, subject) {

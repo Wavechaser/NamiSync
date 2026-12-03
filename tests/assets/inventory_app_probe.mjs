@@ -208,6 +208,7 @@ const bridgeUrl = url(bridgeNames.map((name) => /^[A-Z]/.test(name)
     ? `(...args) => globalThis.inventoryHarness.${name}(...args)` : "() => Promise.reject(new Error('unused bridge command'))")};`).join("\n"));
 const renderUrl = url(await readFile(join(process.argv[2], "render.js"), "utf8"));
 const taskRecordUrl = url(await readFile(join(process.argv[2], "task_record.js"), "utf8"));
+const { controlState } = await import(taskRecordUrl);
 const causesUrl = url(await readFile(join(process.argv[2], "causes.js"), "utf8"));
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await import(causesUrl);
 // Every render's message holders are null or table causes (cause_holders.mjs).
@@ -1197,11 +1198,11 @@ heldIntegrityControl.notify();
 assert.equal(d1Task.attempts.inventoryAction, null, "a retired callback cannot attach to current ordinary state");
 assert.equal(ordinaryControlAttempt.message, retiredControlMessage);
 assert.equal(renders.length, retiredControlRenders, "a retired callback cannot repaint the task");
-assert.equal(d1Task.snapshot.executionControlState, "pausing");
+assert.equal(controlState(d1Task), "pausing");
 app.acceptTaskUpdate(d1Task, d1Task.snapshot.sessionId, {update_type:"progress"},
   {...activeSnapshot, lifecycle_state:"paused",
     presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
-assert.equal(d1Task.snapshot.executionControlState, "paused",
+assert.equal(controlState(d1Task), "paused",
   "only the later checkpoint snapshot makes Resume available");
 assert.equal(calls.filter(([name]) => name === "window").length, overlayReads + 1,
   "one live overlay read runs while a latest update queues");
@@ -1225,7 +1226,7 @@ assert.equal(d1Task.attempts.inventoryAction.actionName, "resume");
 app.acceptTaskUpdate(d1Task, d1Task.snapshot.sessionId, {update_type:"state"},
   {...activeSnapshot, lifecycle_state:"running", presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
 await tick();
-assert.equal(d1Task.snapshot.executionControlState, "running");
+assert.equal(controlState(d1Task), "running");
 assert.equal(d1Task.attempts.inventoryAction, null, "the live lifecycle releases a lost control outcome");
 assert.equal(lostControlReview.message, null, "the released control's request message leaves with it");
 lostControl.resolve(lostControl.result);

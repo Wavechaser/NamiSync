@@ -60,7 +60,7 @@ import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { bulkControlAvailability, isTerminalState, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
-import { createTaskRecord, lifecycleControlState } from "./task_record.js";
+import { controlState as taskControlState, createTaskRecord, lifecycleControlState } from "./task_record.js";
 import { renderText } from "./render.js";
 import { cause, causeCodes, wording } from "./causes.js";
 
@@ -1022,8 +1022,6 @@ function adoptTask(summary) {
       task.attempts.close.closeFailed = false;
       task.snapshot.snapshot = null;
       task.snapshot.progressPresentation = null;
-      task.snapshot.executionControlState = "running";
-      task.snapshot.executionControlRevision += 1;
     }
     if (task.snapshot.sessionId !== summary.session_id || summary.session_state !== "active") {
       const controlAttempt = task.attempts.executionControlAttempt;
@@ -1148,11 +1146,11 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
     }
     return;
   }
-  // The stored control state follows the live wire lifecycle; a terminal
-  // snapshot keeps the last live one.
+  // A live snapshot whose lifecycle the task's controls do not yet word is a
+  // control change; a terminal snapshot changes the derived state but is none.
   const controlState = snapshot === null || snapshot.session_progress == null
     ? null : lifecycleControlState(snapshot);
-  const controlChanged = controlState !== null && task.snapshot.executionControlState !== controlState;
+  const controlChanged = controlState !== null && taskControlState(task) !== controlState;
   const immediate = task.snapshot.snapshot === null || controlChanged
     || task.snapshot.snapshot?.session_state !== snapshot?.session_state
     || task.snapshot.snapshot?.phase !== snapshot?.phase
@@ -1181,9 +1179,10 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
       task.snapshot.executionSessionState = snapshot.session_state;
     }
     if (controlChanged) {
-      task.snapshot.executionControlRevision += 1;
-      task.snapshot.executionControlState = controlState;
       if (task.attempts.executionControlAttempt?.sessionId === sessionId) {
+        // Whether the last live lifecycle words another control state than the
+        // request saw; a return to that state clears it.
+        task.attempts.executionControlAttempt.liveMoved = controlState !== task.attempts.executionControlAttempt.controlState;
         if (!task.attempts.executionControlAttempt.pending
             && !checkableOutcome(task.attempts.executionControlAttempt.recovery)
             && !fixedOutcome(task.attempts.executionControlAttempt.recovery)
@@ -3750,8 +3749,6 @@ async function submitReviewedExecution(task, attempt) {
       markExecutionAccepted(task);
       task.review.executionWindowDirty = true;
       task.review.executionWindowDirtyRevision += 1;
-      task.snapshot.executionControlRevision += 1;
-      task.snapshot.executionControlState = "running";
       task.review.reviewSessionId = result.session_id;
       if (attempt.review.follow !== null) {
         attempt.review.follow.eligible = followEligible(attempt.review);
@@ -3815,10 +3812,17 @@ async function submitReviewedExecution(task, attempt) {
   }
 }
 
+// A control reply is superseded while the last live lifecycle words a control
+// state other than the one its request saw. A terminal lifecycle ends the
+// session without moving its controls, so it neither supersedes a reply nor
+// clears an earlier live move.
+function controlReplySuperseded(attempt) {
+  return attempt.liveMoved;
+}
+
 function recordExecutionControlResult(task, attempt, result) {
   if (result.accepted) attempt.accepted = true;
-  if (task.snapshot.executionControlRevision !== attempt.controlRevision
-      && task.snapshot.executionControlState !== attempt.controlState) return;
+  if (controlReplySuperseded(attempt)) return;
   attempt.refusal = result.accepted ? null : cause("control_not_accepted", { action: attempt.actionName, detail: result.detail });
 }
 
@@ -3843,8 +3847,6 @@ async function controlReviewedExecution(review, actionName) {
   ) return;
   review.actionRevision += 1;
   const sessionId = task.snapshot.sessionId;
-  const controlRevision = task.snapshot.executionControlRevision;
-  const controlState = task.snapshot.executionControlState;
   const attempt = {
     sessionId,
     actionName,
@@ -3854,8 +3856,8 @@ async function controlReviewedExecution(review, actionName) {
     independent: independentCancel,
     accepted: false,
     superseded: false,
-    controlRevision,
-    controlState,
+    controlState: taskControlState(task),
+    liveMoved: false,
   };
   task.attempts.executionControlAttempt = attempt;
   if (!independentCancel) {
@@ -3874,10 +3876,8 @@ async function controlReviewedExecution(review, actionName) {
   } catch (error) {
     if (
       stillOwned() && task.snapshot.sessionState === "active" && !task.attempts.drain.drainUnavailable
-      && (independentCancel || error instanceof OutcomeUnavailableError || (
-        task.snapshot.executionControlRevision === controlRevision
-        || task.snapshot.executionControlState === controlState
-      ))
+      && (independentCancel || error instanceof OutcomeUnavailableError
+        || !controlReplySuperseded(attempt))
     ) {
       if (independentCancel && error instanceof OutcomeUnavailableError) {
         attempt.refusal = null;

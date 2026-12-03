@@ -309,14 +309,14 @@ const planTask = (patch = {}) => taskFixture({
   taskId: "task-plan", label: "Plan", taskKind: "sync-plan", sessionKind: "sync-plan", sessionState: "completed",
   sessionId: "a".repeat(32), sessionReleased: true, review: planReview(), reviewLoading: false, error: null,
   form: { source: { text: "C:\\root" }, target: { text: "D:\\target" }, options: null },
-  executionStarted: false, executionAttempt: null, executionControlState: null, closePending: false,
+  executionStarted: false, executionAttempt: null, closePending: false,
   workPane: "plan", executionSessionId: null, reviewSessionId: null, snapshot: null, ...patch,
 });
 const inventoryTask = (patch = {}) => taskFixture({
   taskId: "task-inventory", label: "Inventory", taskKind: "inventory", sessionKind: "inventory",
   sessionState: "completed", sessionId: "b".repeat(32), sessionReleased: true, requestId: inventoryRequest,
   inventoryReview: inventoryReview(), inventoryLoading: false, inventoryError: null, inventoryViewUnconfirmed: false,
-  inventoryAction: null, closePending: false, form: null, snapshot: null, executionControlState: null, ...patch,
+  inventoryAction: null, closePending: false, form: null, snapshot: null, ...patch,
 });
 // Task snapshot wire v5, shaped as task_snapshot.py emits it: lifecycle_state
 // words the session and capabilities follow it. phase and progress come only
@@ -348,8 +348,6 @@ const terminalSnapshot = (sessionId, phase) => ({
     phases: [{ phase, status: "completed", error: null }], error: null, recording_issues: [],
     recording_degraded_items: 0, omitted_detail_count: 0, presentation_omitted_detail_count: 0, review_refusal: null },
 });
-// app.js stores the live lifecycle as the control state; a terminal snapshot keeps the last live one.
-const controlState = (snapshot) => snapshot.session_progress === null ? "running" : snapshot.lifecycle_state;
 const FOLLOW = { hasTarget: true, eligible: true, enabled: false, scrollOffset: null };
 // An active page activity: Plan's execution, Inventory's Verify (both offer page controls).
 function planActivity(snapshot, state) {
@@ -358,12 +356,12 @@ function planActivity(snapshot, state) {
   review.window.execution = noExecution(PLAN_SESSION);
   return planTask({ review, executionStarted: true, sessionKind: "sync-execution", sessionState: state,
     sessionReleased: state === "completed", sessionId: PLAN_SESSION, executionSessionId: PLAN_SESSION,
-    reviewSessionId: PLAN_SESSION, executionControlState: controlState(snapshot), snapshot });
+    reviewSessionId: PLAN_SESSION, snapshot });
 }
 function inventoryActivity(snapshot, state) {
   return inventoryTask({ inventoryReview: inventoryReview(inventoryViews.default,
     state === "completed" ? {} : { follow: { ...FOLLOW } }), sessionKind: "verify", sessionState: state,
-  sessionReleased: state === "completed", sessionId: INVENTORY_SESSION, executionControlState: controlState(snapshot), snapshot });
+  sessionReleased: state === "completed", sessionId: INVENTORY_SESSION, snapshot });
 }
 // A Pause request whose outcome is unavailable while the session runs. The
 // recovery shape and message are bridge.js's observed-command recovery; app.js
@@ -374,7 +372,7 @@ function planRecovery() {
   const task = planActivity(liveSnapshot(PLAN_SESSION, "execute", "running"), "active");
   task.attempts.executionControlAttempt = { sessionId: PLAN_SESSION, actionName: "pause", pending: true,
     refusal: null, recovery: LOST, independent: false, accepted: false,
-    controlRevision: 0, controlState: "running" };
+    controlState: "running" };
   Object.assign(task.review.review, { pending: "pause", recovery: LOST });
   return task;
 }

@@ -21,8 +21,7 @@ export function taskFieldGroups() {
     causes: ["error", "inventoryError", "closeMessage"],
     snapshot: ["sessionId", "sessionKind", "taskKind", "requestId", "planRequestId", "sessionReleased",
       "sessionState", "snapshot", "progressPresentation", "executionSessionId", "executionSessionState",
-      "executionSnapshot", "executionPresentation", "executionStarted", "executionControlState",
-      "executionControlRevision"],
+      "executionSnapshot", "executionPresentation", "executionStarted"],
     attempts: ["executionAttempt", "executionControlAttempt", "inventoryAction"],
     "attempts.start": ["form", "startRecovery", "setupRevision"],
     "attempts.close": ["closePending", "closeRecovery", "closeAwaitingTerminal", "closeTerminalSeen",
@@ -68,4 +67,27 @@ export function taskWith(task, fields = {}) {
     attempts: { ...attempts, start: { ...attempts.start }, close: { ...attempts.close }, drain: { ...attempts.drain } },
     causes: { ...task.causes },
   }, fields);
+}
+
+// A wire v5 snapshot of sessionId while it is live, whose lifecycle the task's
+// controls word as state (task_record.js controlState): "held" is a session
+// paused before it started, and "pending" one not yet started. Capabilities
+// follow the server's control matrix for that lifecycle, for a session kind
+// that supports pause; it reports no progress. fields override any key.
+export function liveSnapshot(sessionId, state, fields = {}) {
+  const lifecycle = state === "held" ? "paused" : state;
+  const progress = state === "held" || state === "pending" ? "none" : "continuation";
+  return {
+    wire_version: 5, task_id: `task-${sessionId}`, session_id: sessionId, revision: 1,
+    session_state: "active", lifecycle_state: lifecycle, session_progress: progress,
+    phase: null, active_item: null, last_settled_operation_id: null, last_settled_integrity_item_id: null,
+    progress_inconsistent: false, gap_first_missed_seq: null,
+    terminal_result: null, started_at: null, ended_at: null,
+    can_pause: lifecycle === "running" && progress === "continuation",
+    can_resume: lifecycle === "paused" || lifecycle === "interrupted",
+    can_stop: lifecycle !== "canceling",
+    presentation: { item_percent: null, value: 0, determinate: false, indeterminate: false,
+      items_done: null, items_total: null, throughput_bytes_per_second: null, eta_seconds: null },
+    ...fields,
+  };
 }

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { assetModules } from "./asset_modules.mjs";
 import { viewportBridgeSource } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
-import { taskAssign, taskFixture, taskWith } from "./task_fixture.mjs";
+import { liveSnapshot, taskAssign, taskFixture, taskWith } from "./task_fixture.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 
 process.env.TZ = "UTC";
@@ -194,7 +194,6 @@ const task = taskFixture({ taskId: "inventory", taskKind: "inventory", sessionSt
   inventoryViewUnconfirmed: false, inventoryAction: null });
 // Controls follow the live snapshot's capabilities and wording its lifecycle.
 const setControl = (value, state) => {
-  value.snapshot.executionControlState = state;
   value.snapshot.snapshot = { session_id: value.snapshot.sessionId, session_state: "active", phase: "verify", terminal_result: null,
     presentation: { value: 0, determinate: false, indeterminate: false },
     lifecycle_state: state === "held" ? "paused" : state, session_progress: state === "held" ? "none" : "continuation",
@@ -510,7 +509,6 @@ task.snapshot.sessionId = null;
 task.snapshot.sessionKind = "inventory";
 task.snapshot.sessionState = "completed";
 task.snapshot.sessionReleased = true;
-task.snapshot.executionControlState = "running";
 pane.render(task);
 assert.equal(find((value) => value.getAttribute("role") === "tree").style.values.get("--row-h"), "24px");
 const filterTrigger = action("filter-menu");
@@ -1814,8 +1812,12 @@ assert.equal(walk(presentationPane.element).some(value => Object.hasOwn(value.da
   "task details omit the retained-window result paragraph");
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent,
   /Integrity event history has gaps/);
-// Without a snapshot no capability offers Resume, so the paused wording names none.
-presentationPane.render(taskWith(presentationTask, { executionControlState:"paused"}));
+// While a Resume request is pending the toggle refuses Resume, so the paused
+// wording names none.
+presentationPane.render(taskWith(presentationTask, {
+  snapshot:liveSnapshot(overlay.session_id, "paused"),
+  inventoryAction:{kind:"integrity-control", sessionId:overlay.session_id, actionName:"resume",
+    pending:true, accepted:false, recovery:null, refusal:null}}));
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent,
   /Verification is paused\. Inventory/);
 presentationPane.render(presentationTask);
