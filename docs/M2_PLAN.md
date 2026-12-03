@@ -1314,6 +1314,14 @@ Deferred work that fits no row yet, under
   wait). It did not recur in 11 isolated runs at `7a9b6e25`, `5da37424` and
   `5da37424` plus step 8. Inferred mechanism; A13b step 11 rewrites these
   counters.
+- **Close blocked after a fixed-unknown selection** (found 2026-12-04 at
+  the M2-A13b step 9 build; pre-existing, awaiting the user). Under a Plan
+  session, a selection whose outcome is fixed unknown leaves Close blocked.
+  The fence survives the read-only review reload, and the task renders no
+  Close control. The Close exemption (`app.js`
+  `reviewSessionId === sessionId`) applies only under an execution session.
+  Not established: whether a reload or restart clears it. Possible user dead
+  end (inferred).
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
