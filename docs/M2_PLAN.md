@@ -880,6 +880,23 @@ Checkpoints:
     protection kept, proven by a probe that fails when its guard is removed;
     every expected text byte-identical; wire untouched; the ordinary suite,
     `lint-imports` and the headed gate green.
+  - **A13b gate layers** (settled at step 2, 2026-12-03). The static scan
+    finds comparisons, membership, switches and sets on text (prose
+    literals, wording constants, `wording(` calls, DOM text read outside
+    `render.js`); its ratchet ends at the one named exception. Holder
+    presence, holder copies and holder-to-holder comparisons belong to the
+    probe-time invariant (step 7): every message holder is null or a frozen
+    cause from the table. It covers at least `task.error`,
+    `task.inventoryError`, `task.closeMessage`, `task.closeBlockReason`,
+    `task.form.actionMessage`, `task.form.batchMessage`, the `message` of
+    `task.releaseRecovery`, `task.closeRecovery`, `task.startRecovery`,
+    `review.recovery` and `bulkControl.recovery`, `review.message`,
+    `review.follow.message`, `review.reload.message`, the plan and execution
+    detail `message`, `attempt.message`, `attempt.recovery.message` and the
+    batch rows' `message`; the invariant walks the record rather than trust
+    this list where it can. The `railFull` text equality (`app.js` ~130,
+    ~139) is retired by the "no `railFull`" clause, with a static check that
+    lands in the step that removes it.
   - **A13b non-goals:** Setup form internals beyond their messages becoming
     causes; status titles and labels that are not causes; any wording
     change.
