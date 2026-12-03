@@ -59,7 +59,7 @@ import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
-import { bulkControlAvailability, lifecycleControlState, PLAN_UNAVAILABLE, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
+import { bulkControlAvailability, isTerminalState, lifecycleControlState, PLAN_UNAVAILABLE, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
 import { VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
 import { renderText } from "./render.js";
 
@@ -1309,12 +1309,12 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
     if (["baseline", "verify", "rebaseline"].includes(task.sessionKind)
         && task.inventoryAction?.kind === "integrity-control") releaseIntegrityControl(task);
     if (task.form !== null) task.form.sessionState = task.sessionState;
-    if (task.closePending && ["completed", "failed", "canceled", "refused"].includes(task.sessionState)) {
+    if (task.closePending && isTerminalState(task.sessionState)) {
       task.closeTerminalSeen = true;
       continuePendingClose(task);
     }
     renderTasks();
-    if (["completed", "failed", "canceled", "refused"].includes(task.sessionState)) {
+    if (isTerminalState(task.sessionState)) {
       void loadTaskSetup(task);
     }
   } else if (!execution && !integrity) {

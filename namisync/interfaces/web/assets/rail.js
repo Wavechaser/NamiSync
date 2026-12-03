@@ -1,6 +1,6 @@
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
-import { bulkControlAvailability, selectTaskExecution, taskErrorText, taskRecoveryActions, taskStatusDigest } from "./task_status.js";
+import { bulkControlAvailability, isTerminalState, selectTaskExecution, taskErrorText, taskRecoveryActions, taskStatusDigest } from "./task_status.js";
 
 const BULK_ACTIONS = Object.freeze({
   pause: Object.freeze({ label: "Pause all", glyph: "pause", running: "Pausing all tasks…" }),
@@ -207,7 +207,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         if (task.error) headlineStatus = "attention";
       } else if (task.executionStarted && task.sessionKind === "sync-execution") {
         const {sessionState, execution} = selectTaskExecution(task);
-        if (["completed", "failed", "refused", "canceled"].includes(sessionState)
+        if (isTerminalState(sessionState)
             && execution.result === null) headlineStatus = "error";
       }
       entry.select.dataset.headlineStatus = closeUnavailable ? "unavailable" : headlineStatus;

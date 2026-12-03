@@ -1,4 +1,4 @@
-import { usableToggle, sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice } from "./task_status.js";
+import { isTerminalState, usableToggle, sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice } from "./task_status.js";
 export { sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice };
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
@@ -29,7 +29,6 @@ import { renderFilesystemText, renderText } from "./render.js";
 // The server's fixed per-kind pause support (task_port.py
 // _TASK_RECORD_PAUSE_SUPPORT; bridge.js TASK_SESSION_PAUSE_SUPPORT validates it).
 const PAUSABLE_KINDS = new Set(["sync-execution", "baseline", "verify", "rebaseline"]);
-const TERMINAL_STATES = new Set(["completed", "failed", "canceled", "refused"]);
 const CANCEL_CONFIRM_MS = 5000;
 const CHECK_OUTCOME_LABEL = "Check outcome";
 const RELOAD_LABEL = "Reload view";
@@ -227,7 +226,7 @@ export function createReviewStatus({ actions, leading = [], trailing = [], meta 
   // ({ value, indeterminate, hidden, lifecycle }).
   function render(model) {
     const control = model.control;
-    const shown = model.controls === true && !TERMINAL_STATES.has(control.state);
+    const shown = model.controls === true && !isTerminalState(control.state);
     const nextNoun = shown && typeof model.subject === "string" ? model.subject.toLowerCase() : null;
     if (model.owner !== owner || noun !== nextNoun) disarm();
     owner = model.owner;

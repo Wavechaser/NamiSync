@@ -9,6 +9,7 @@ import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFiles
 import {
   executionHeadline,
   isCapacityOnlyExecution,
+  isTerminalState,
   PLAN_UNAVAILABLE,
   planReviewRefusal,
   projectActiveOperationProgress,
@@ -1013,7 +1014,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const digest = taskStatusDigest(task);
     const displayExecution = execution;
     const terminalState = task.executionStarted
-      && ["completed", "failed", "refused", "canceled"].includes(executionState);
+      && isTerminalState(executionState);
     const settledExecute = task.linkedVerificationStarted && !linkedVerify;
     const executePhase = displayExecution.result?.phases?.find(phase => phase.phase === "execute");
     const verifyPhase = displayExecution.result?.phases?.find(phase => phase.phase === "verify");
@@ -1073,7 +1074,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       ? "error" : task.executionStarted && !terminalState && ["paused", "held"].includes(control.state)
         ? "paused" : executionPresentation.status ?? (task.executionStarted ? "executing" : digest.state);
     const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
-      lifecycle: executionState ?? "completed", indeterminate: !task.drainUnavailable && !settledExecute && !["completed", "failed", "canceled", "refused"].includes(control.state) && executionProgress?.indeterminate === true };
+      lifecycle: executionState ?? "completed", indeterminate: !task.drainUnavailable && !settledExecute && !isTerminalState(control.state) && executionProgress?.indeterminate === true };
     header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,
       disabled: review.pending !== null, labels });
     const scopeSelectable = review.summary.scope_selectable_operation_count;

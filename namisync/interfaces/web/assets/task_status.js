@@ -5,6 +5,7 @@ const SUBJECTS = Object.freeze({
   baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline",
 });
 const TERMINAL_STATES = new Set(["completed", "failed", "canceled", "refused"]);
+export const isTerminalState = (state) => TERMINAL_STATES.has(state);
 // Lifecycles whose guidance is advice the status line keeps beside other messages.
 const ADVICE_STATES = new Set(["pending", "held", "paused", "pausing", "canceling"]);
 
@@ -268,7 +269,7 @@ function planLimitDetail(fact) {
 
 function ordinaryTerminalDigest(result, fallbackState, mode) {
   const label = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[mode];
-  if (label === undefined || !["completed", "failed", "refused", "canceled"].includes(fallbackState)) return null;
+  if (label === undefined || !isTerminalState(fallbackState)) return null;
   if (result?.disposition === "unrun" || fallbackState === "refused") {
     return {title: `${label} did not start`, state: "error", detail: `${label} did not start.`};
   }
@@ -291,7 +292,7 @@ function ordinaryTerminalDigest(result, fallbackState, mode) {
 
 export function terminalStatusLine(execution, sessionState = null) {
   const result = execution.result;
-  if (result === null && !["completed", "failed", "refused", "canceled"].includes(sessionState)) return null;
+  if (result === null && !isTerminalState(sessionState)) return null;
   const outcome = result === null
     ? ({ completed: "Execution completed", failed: "Execution failed",
       refused: "Execution did not start", canceled: "Execution canceled" })[sessionState]
@@ -421,7 +422,7 @@ export function taskStatusDigest(task, unselected = false) {
   else if (unreadPlan) [title, state] = ["Plan ready", "plan"];
   else if (terminal !== null) ({ title, state } = terminal);
   else if (ordinaryTerminal !== null) ({ title, state } = ordinaryTerminal);
-  else if (["completed", "failed", "refused", "canceled"].includes(executionState)) {
+  else if (isTerminalState(executionState)) {
     const operation = currentExecution ? "Execution" : task?.taskKind === "inventory" ? "Inventory scan" : null;
     title = operation === null ? ({completed: "Completed", canceled: "Canceled"})[executionState] ?? "Error"
       : `${operation} ${executionState === "refused" ? "did not start" : executionState}`;
@@ -456,7 +457,7 @@ export function taskStatusDigest(task, unselected = false) {
     ? "Select the task to review the plan." : "Loading the plan…";
   else if (terminal !== null) detail = terminal.detail;
   else if (ordinaryTerminal !== null) detail = ordinaryTerminal.detail;
-  else if (["completed", "failed", "refused", "canceled"].includes(executionState)) detail = `${title}.`;
+  else if (isTerminalState(executionState)) detail = `${title}.`;
   else if (summary === null && task?.executionStarted && currentExecution) detail = progress.total == null
     ? "Execution in progress." : `${progress.done} of ${progress.total} items.`;
   else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(task?.sessionKind)) detail = progress.total == null

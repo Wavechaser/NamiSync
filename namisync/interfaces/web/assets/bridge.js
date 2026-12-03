@@ -3105,7 +3105,7 @@ function validateInventoryIntegrity(value, rowIds) {
     && ["baseline", "verify", "rebaseline"].includes(value.mode)
     && isScalar64(value.location_id) && value.location_id !== "0" && isNonnegativeInteger(value.revision)
     && typeof value.complete === "boolean" && typeof value.gap === "boolean" && !(value.complete && value.gap)
-    && (value.complete ? ["completed", "failed", "canceled", "refused"].includes(value.outcome) : value.outcome === null)
+    && (value.complete ? TERMINAL_STATES.includes(value.outcome) : value.outcome === null)
     && Array.isArray(value.items) && value.items.length <= 256 && Array.isArray(rowIds)
     && new Set(value.items.map((item) => item?.row_id)).size === value.items.length
     && value.items.every((item) => {
