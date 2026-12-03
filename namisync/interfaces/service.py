@@ -118,6 +118,7 @@ from namisync.interfaces.task_lifecycle import (
     PlanToken,
     StartReceipt,
     TaskLifecycle,
+    TaskStartClaim,
 )
 from namisync.interfaces.task_port import (
     _PlanSelectionSummary,
@@ -180,6 +181,47 @@ class SyncPathInputError(ValueError):
 
 class CommandIdConflictError(ValueError):
     """A receipted command id was reused for different admitted intent."""
+
+
+@dataclass(frozen=True, slots=True)
+class _TaskSubmission:
+    """One claimed task start's admission request and its publication."""
+
+    workflow_kind: str
+    request: object
+    request_id: str
+    sink: SessionSink
+    publish: Callable[[StartReceipt, SessionId], object]
+    detail_owner: tuple[str, str] | None = None
+
+
+class _DeclinedTaskStart(Exception):
+    """Carry a declined start view to the single task-start cleanup site."""
+
+    def __init__(self, view: object) -> None:
+        super().__init__("task start was declined")
+        self.view = view
+
+
+def _task_start_error(
+    error: Exception,
+    unavailable: str | None,
+) -> Exception | None:
+    """Map one lifecycle claim refusal to its port error; None keeps it raw.
+
+    ``unavailable`` is the flavour's association text; None leaves an
+    association error raw, as Plan again always has.
+    """
+
+    if type(error) is LifecycleReceiptConflictError:
+        return TaskIntentConflictError("task command intent conflicts")
+    if type(error) is LifecycleTaskCapacityError:
+        return TaskCapacityError(str(error))
+    if type(error) is LifecycleTaskStartPendingError:
+        return TaskUnavailableError(str(error))
+    if type(error) is LifecycleAssociationError and unavailable is not None:
+        return TaskUnavailableError(unavailable)
+    return None
 
 
 @dataclass(slots=True)
@@ -517,6 +559,109 @@ class NamiSyncService:
         self._require_open()
         return self._runtime.prepare_setup_options(value)
 
+    @staticmethod
+    def _mapped_claim(
+        claim: Callable[[], TaskStartClaim],
+        unavailable: str | None,
+    ) -> Callable[[], TaskStartClaim]:
+        """Wrap a lifecycle claim so its refusals surface as port errors.
+
+        ``unavailable`` is the flavour's association text; None leaves an
+        association error raw.
+        """
+
+        def mapped() -> TaskStartClaim:
+            try:
+                return claim()
+            except (
+                LifecycleReceiptConflictError,
+                LifecycleAssociationError,
+                LifecycleTaskCapacityError,
+                LifecycleTaskStartPendingError,
+            ) as error:
+                port_error = _task_start_error(error, unavailable)
+                if port_error is None:
+                    raise
+                raise port_error from (
+                    error if type(error) is LifecycleAssociationError else None
+                )
+
+        return mapped
+
+    def _start_task_session(
+        self,
+        command_id: str,
+        kind: str,
+        signature: tuple[object, ...],
+        *,
+        claim: Callable[[], TaskStartClaim],
+        build: Callable[
+            [str, Callable[[], SessionSink], object],
+            _TaskSubmission | ExecutionAdmissionView,
+        ],
+        delivery_factory: TaskDeliveryFactory,
+        replay: bool = False,
+        task_id: str | None = None,
+        prepare: Callable[[], object] | None = None,
+        settle: Callable[[], None] | None = None,
+    ) -> object:
+        """Run one task start: guard, receipt replay, prepare, claim, build,
+        admit and publish, with one cleanup for every failure after the claim.
+
+        ``build`` runs after the claim and calls ``attach`` where its flavour
+        creates the delivery sink; it returns the submission or a declined
+        execution view.
+        """
+
+        with self._lifecycle.command_guard(command_id):
+            if replay:
+                receipt = self._lifecycle.replay_start(command_id, kind, signature)
+                if receipt is not None:
+                    if task_id is not None and receipt.task_id != task_id:
+                        raise TaskIntentConflictError("task command intent conflicts")
+                    return TaskStartView(
+                        receipt.task_id, receipt.request_id, receipt.session_id
+                    )
+            prepared = None if prepare is None else prepare()
+            started = claim()
+            if started.replay is not None:
+                return TaskStartView(
+                    started.task_id,
+                    started.replay.request_id,
+                    started.replay.session_id,
+                )
+
+            def attach() -> SessionSink:
+                sink = delivery_factory(started.task_id)
+                if not callable(sink):
+                    raise TypeError("task delivery factory must return a sink")
+                return sink
+
+            try:
+                built = build(started.task_id, attach, prepared)
+                if type(built) is ExecutionAdmissionView:
+                    raise _DeclinedTaskStart(built)
+                session_id, receipt = self._submit_session(
+                    built.workflow_kind,
+                    built.request,
+                    effect_kind=kind,
+                    command_id=command_id,
+                    signature=signature,
+                    request_id=built.request_id,
+                    detail_owner=built.detail_owner,
+                    observation_sink=built.sink,
+                    task_id=started.task_id,
+                )
+                return built.publish(receipt, session_id)
+            except BaseException as error:
+                self._lifecycle.abort_task_start(started.task_id)
+                if type(error) is _DeclinedTaskStart:
+                    return error.view
+                raise
+            finally:
+                if settle is not None:
+                    settle()
+
     def start_task_setup_plan(
         self,
         task_id: str,
@@ -532,16 +677,8 @@ class NamiSyncService:
 
         if not callable(delivery_factory):
             raise TypeError("task delivery factory must be callable")
-        with self._lifecycle.command_guard(command_id):
-            replay = self._lifecycle.replay_start(
-                command_id,
-                "task-plan",
-                signature,
-            )
-            if replay is not None:
-                if replay.task_id != task_id:
-                    raise TaskIntentConflictError("task command intent conflicts")
-                return TaskStartView(task_id, replay.request_id, replay.session_id)
+
+        def prepare():
             canonical = self._runtime.prepare_setup_options(options)
             source_result = self._runtime.admit_location_candidate(source)
             target_result = self._runtime.admit_location_candidate(target)
@@ -569,41 +706,25 @@ class NamiSyncService:
             assert target_result.root_path is not None
             assert source_result.binding is not None
             assert target_result.binding is not None
-            try:
-                self._lifecycle.begin_task_shell_start(
-                    task_id,
-                    command_id,
-                    "task-plan",
-                    signature,
+            return canonical, source_result, target_result
+
+        def build(claimed_task_id, attach, prepared):
+            canonical, source_result, target_result = prepared
+            sink = attach()
+            request = self._runtime.create_plan_request(
+                uuid4().hex,
+                source_result.root_path,
+                target_result.root_path,
+                options=_setup_sync_options(canonical),
+                source_binding=source_result.binding,
+                target_binding=target_result.binding,
+                verify_after_execute=canonical.verify_after_execute,
+            )
+
+            def publish(receipt, session_id):
+                start = TaskStartView(
+                    claimed_task_id, receipt.request_id, str(session_id)
                 )
-            except LifecycleReceiptConflictError:
-                raise TaskIntentConflictError("task command intent conflicts") from None
-            except LifecycleAssociationError as error:
-                raise TaskUnavailableError("task is unavailable") from error
-            try:
-                sink = delivery_factory(task_id)
-                if not callable(sink):
-                    raise TypeError("task delivery factory must return a sink")
-                request = self._runtime.create_plan_request(
-                    uuid4().hex,
-                    source_result.root_path,
-                    target_result.root_path,
-                    options=_setup_sync_options(canonical),
-                    source_binding=source_result.binding,
-                    target_binding=target_result.binding,
-                    verify_after_execute=canonical.verify_after_execute,
-                )
-                session_id, receipt = self._submit_session(
-                    PLAN_KIND,
-                    request,
-                    effect_kind="task-plan",
-                    command_id=command_id,
-                    signature=signature,
-                    request_id=request.request_id,
-                    observation_sink=sink,
-                    task_id=task_id,
-                )
-                start = TaskStartView(task_id, receipt.request_id, str(session_id))
                 snapshot = TaskSetupSnapshotView(
                     "frozen",
                     "sync-plan",
@@ -613,9 +734,27 @@ class NamiSyncService:
                     canonical,
                 )
                 return TaskStartOutcome(start, snapshot)
-            except BaseException:
-                self._lifecycle.abort_task_start(task_id)
-                raise
+
+            return _TaskSubmission(
+                PLAN_KIND, request, request.request_id, sink, publish
+            )
+
+        return self._start_task_session(
+            command_id,
+            "task-plan",
+            signature,
+            replay=True,
+            task_id=task_id,
+            prepare=prepare,
+            claim=self._mapped_claim(
+                lambda: self._lifecycle.begin_task_shell_start(
+                    task_id, command_id, "task-plan", signature,
+                ),
+                "task is unavailable",
+            ),
+            build=build,
+            delivery_factory=delivery_factory,
+        )
 
     def start_task_setup_inventory(
         self,
@@ -630,16 +769,8 @@ class NamiSyncService:
 
         if not callable(delivery_factory):
             raise TypeError("task delivery factory must be callable")
-        with self._lifecycle.command_guard(command_id):
-            replay = self._lifecycle.replay_start(
-                command_id,
-                "task-inventory",
-                signature,
-            )
-            if replay is not None:
-                if replay.task_id != task_id:
-                    raise TaskIntentConflictError("task command intent conflicts")
-                return TaskStartView(task_id, replay.request_id, replay.session_id)
+
+        def prepare():
             admitted = self._runtime.admit_location_candidate(root)
             if admitted.state is not LocationCandidateState.RESOLVED:
                 raise SyncPathInputError(
@@ -648,44 +779,26 @@ class NamiSyncService:
                 )
             assert admitted.root_path is not None
             assert admitted.binding is not None
-            try:
-                self._lifecycle.begin_task_shell_start(
-                    task_id,
-                    command_id,
-                    "task-inventory",
-                    signature,
+            return admitted
+
+        def build(claimed_task_id, attach, admitted):
+            sink = attach()
+            request_id = uuid4().hex
+            request = InventoryRequest(
+                request_id=request_id,
+                root_path=(
+                    admitted.root_path
+                    if admitted.binding.location_id is None
+                    else None
+                ),
+                location_id=admitted.binding.location_id,
+                selected_mount=admitted.binding.selected_mount,
+            )
+
+            def publish(receipt, session_id):
+                start = TaskStartView(
+                    claimed_task_id, receipt.request_id, str(session_id)
                 )
-            except LifecycleReceiptConflictError:
-                raise TaskIntentConflictError("task command intent conflicts") from None
-            except LifecycleAssociationError as error:
-                raise TaskUnavailableError("task is unavailable") from error
-            try:
-                sink = delivery_factory(task_id)
-                if not callable(sink):
-                    raise TypeError("task delivery factory must return a sink")
-                request_id = uuid4().hex
-                request = InventoryRequest(
-                    request_id=request_id,
-                    root_path=(
-                        admitted.root_path
-                        if admitted.binding.location_id is None
-                        else None
-                    ),
-                    location_id=admitted.binding.location_id,
-                    selected_mount=admitted.binding.selected_mount,
-                )
-                session_id, receipt = self._submit_session(
-                    INVENTORY_KIND,
-                    request,
-                    effect_kind="task-inventory",
-                    command_id=command_id,
-                    signature=signature,
-                    request_id=request_id,
-                    observation_sink=sink,
-                    task_id=task_id,
-                    detail_owner=("inventory", request_id),
-                )
-                start = TaskStartView(task_id, receipt.request_id, str(session_id))
                 snapshot = TaskSetupSnapshotView(
                     "frozen",
                     "inventory",
@@ -695,9 +808,28 @@ class NamiSyncService:
                     None,
                 )
                 return TaskStartOutcome(start, snapshot)
-            except BaseException:
-                self._lifecycle.abort_task_start(task_id)
-                raise
+
+            return _TaskSubmission(
+                INVENTORY_KIND, request, request_id, sink, publish,
+                ("inventory", request_id),
+            )
+
+        return self._start_task_session(
+            command_id,
+            "task-inventory",
+            signature,
+            replay=True,
+            task_id=task_id,
+            prepare=prepare,
+            claim=self._mapped_claim(
+                lambda: self._lifecycle.begin_task_shell_start(
+                    task_id, command_id, "task-inventory", signature,
+                ),
+                "task is unavailable",
+            ),
+            build=build,
+            delivery_factory=delivery_factory,
+        )
 
     def start_task_inventory_refresh(
         self, task_id: str, request_id: str, *, location_id: int,
@@ -706,45 +838,44 @@ class NamiSyncService:
         delivery_factory: TaskDeliveryFactory,
     ) -> TaskStartView:
         """Attach a fresh location-scoped scan to a released inventory task."""
-        with self._lifecycle.command_guard(command_id):
-            try:
-                claim = self._lifecycle.begin_task_inventory_refresh(
-                    task_id, request_id, command_id, signature,
-                )
-            except LifecycleReceiptConflictError:
-                raise TaskIntentConflictError("task command intent conflicts") from None
-            except LifecycleAssociationError as error:
-                raise TaskUnavailableError("inventory refresh is unavailable") from error
-            if claim.replay is not None:
-                return TaskStartView(task_id, claim.replay.request_id, claim.replay.session_id)
-            try:
-                with self._lock:
-                    captured = self._task_inventory_details.get(task_id)
-                if (captured is not None and captured[1] is not None
-                        and captured[1].location_id != location_id):
+
+        def build(claimed_task_id, attach, _prepared):
+            with self._lock:
+                captured = self._task_inventory_details.get(task_id)
+            if (captured is not None and captured[1] is not None
+                    and captured[1].location_id != location_id):
+                raise TaskUnavailableError("inventory location is unavailable")
+            if captured is None or captured[1] is None:
+                binding = self._task_execution_bindings.get(task_id)
+                if binding is None or self.get_task_execution_inventory(
+                        task_id, binding.request_id, binding.session_id).projection.location_id != location_id:
                     raise TaskUnavailableError("inventory location is unavailable")
-                if captured is None or captured[1] is None:
-                    binding = self._task_execution_bindings.get(task_id)
-                    if binding is None or self.get_task_execution_inventory(
-                            task_id, binding.request_id, binding.session_id).projection.location_id != location_id:
-                        raise TaskUnavailableError("inventory location is unavailable")
-                fresh_id = uuid4().hex
-                request = InventoryRequest(fresh_id, location_id=location_id,
-                    selected_paths=selected_paths, subtree_roots=subtree_roots,
-                    selected_mount=None if captured is None or captured[1] is None else captured[1].resolution.selected_mount)
-                sink = delivery_factory(task_id)
-                if not callable(sink):
-                    raise TypeError("task delivery factory must return a sink")
-                session_id, receipt = self._submit_session(
-                    INVENTORY_KIND, request, effect_kind="task-inventory",
-                    command_id=command_id, signature=signature, request_id=fresh_id,
-                    observation_sink=sink, task_id=task_id,
-                    detail_owner=("inventory", fresh_id),
-                )
-                return TaskStartView(task_id, receipt.request_id, str(session_id))
-            except BaseException:
-                self._lifecycle.abort_task_start(task_id)
-                raise
+            fresh_id = uuid4().hex
+            request = InventoryRequest(fresh_id, location_id=location_id,
+                selected_paths=selected_paths, subtree_roots=subtree_roots,
+                selected_mount=None if captured is None or captured[1] is None else captured[1].resolution.selected_mount)
+            sink = attach()
+            return _TaskSubmission(
+                INVENTORY_KIND, request, fresh_id, sink,
+                lambda receipt, session_id: TaskStartView(
+                    claimed_task_id, receipt.request_id, str(session_id)
+                ),
+                ("inventory", fresh_id),
+            )
+
+        return self._start_task_session(
+            command_id,
+            "task-inventory",
+            signature,
+            claim=self._mapped_claim(
+                lambda: self._lifecycle.begin_task_inventory_refresh(
+                    task_id, request_id, command_id, signature,
+                ),
+                "inventory refresh is unavailable",
+            ),
+            build=build,
+            delivery_factory=delivery_factory,
+        )
 
     def start_task_inventory_integrity(
         self, task_id: str, request_id: str, *, location_id: int,
@@ -759,40 +890,46 @@ class NamiSyncService:
             raise ValueError("rebaseline requires explicit acceptance of current evidence")
         if not selected_paths:
             raise ValueError("ordinary integrity requires selected file paths")
-        with self._lifecycle.command_guard(command_id):
-            try:
-                claim = self._lifecycle.begin_task_inventory_integrity(task_id, request_id, command_id, signature)
-            except LifecycleReceiptConflictError:
-                raise TaskIntentConflictError("task command intent conflicts") from None
-            except LifecycleAssociationError as error:
-                raise TaskUnavailableError("inventory integrity is unavailable") from error
-            if claim.replay is not None:
-                return TaskStartView(task_id, claim.replay.request_id, claim.replay.session_id)
-            try:
-                with self._lock:
-                    captured = self._task_inventory_details.get(task_id)
-                if captured is None or captured[1] is None:
-                    binding = self._task_execution_bindings.get(task_id)
-                    if binding is None or self.get_task_execution_inventory(
-                            task_id, binding.request_id, binding.session_id).projection.location_id != location_id:
-                        raise TaskUnavailableError("inventory location is unavailable")
-                elif captured[1].location_id != location_id:
+
+        def build(claimed_task_id, attach, _prepared):
+            with self._lock:
+                captured = self._task_inventory_details.get(task_id)
+            if captured is None or captured[1] is None:
+                binding = self._task_execution_bindings.get(task_id)
+                if binding is None or self.get_task_execution_inventory(
+                        task_id, binding.request_id, binding.session_id).projection.location_id != location_id:
                     raise TaskUnavailableError("inventory location is unavailable")
-                fresh_id = uuid4().hex
-                request = integrity_request(mode, fresh_id, location_id=location_id,
-                    selected_paths=selected_paths, selected_mount=None if captured is None or captured[1] is None else captured[1].resolution.selected_mount,
-                    accept_current_evidence=accept_current_evidence)
-                sink = delivery_factory(task_id)
-                if not callable(sink):
-                    raise TypeError("task delivery factory must return a sink")
-                session_id, receipt = self._submit_session(mode, request, effect_kind="task-integrity",
-                    command_id=command_id, signature=signature, request_id=fresh_id,
-                    observation_sink=sink, task_id=task_id, detail_owner=("inventory", fresh_id))
+            elif captured[1].location_id != location_id:
+                raise TaskUnavailableError("inventory location is unavailable")
+            fresh_id = uuid4().hex
+            request = integrity_request(mode, fresh_id, location_id=location_id,
+                selected_paths=selected_paths, selected_mount=None if captured is None or captured[1] is None else captured[1].resolution.selected_mount,
+                accept_current_evidence=accept_current_evidence)
+            sink = attach()
+
+            def publish(receipt, session_id):
                 self._runtime.retire_inventory_integrity(task_id)
-                return TaskStartView(task_id, receipt.request_id, str(session_id))
-            except BaseException:
-                self._lifecycle.abort_task_start(task_id)
-                raise
+                return TaskStartView(
+                    claimed_task_id, receipt.request_id, str(session_id)
+                )
+
+            return _TaskSubmission(
+                mode, request, fresh_id, sink, publish, ("inventory", fresh_id),
+            )
+
+        return self._start_task_session(
+            command_id,
+            "task-integrity",
+            signature,
+            claim=self._mapped_claim(
+                lambda: self._lifecycle.begin_task_inventory_integrity(
+                    task_id, request_id, command_id, signature,
+                ),
+                "inventory integrity is unavailable",
+            ),
+            build=build,
+            delivery_factory=delivery_factory,
+        )
 
     def read_task_inventory_integrity(self, task_id: str) -> RetainedInventoryIntegrity:
         self._require_open()
@@ -909,18 +1046,8 @@ class NamiSyncService:
 
         if not callable(delivery_factory):
             raise TypeError("task delivery factory must be callable")
-        with self._lifecycle.command_guard(command_id):
-            replay = self._lifecycle.replay_start(
-                command_id,
-                "task-plan",
-                signature,
-            )
-            if replay is not None:
-                return TaskStartView(
-                    replay.task_id,
-                    replay.request_id,
-                    replay.session_id,
-                )
+
+        def prepare():
             artifact = self._runtime.get_plan(request_id)
             old = artifact.request
             if (
@@ -952,46 +1079,24 @@ class NamiSyncService:
                 )
             assert source.root_path is not None
             assert target.root_path is not None
-            try:
-                claim = self._lifecycle.begin_task_start(command_id, signature)
-            except LifecycleReceiptConflictError:
-                raise TaskIntentConflictError("task command intent conflicts") from None
-            except LifecycleTaskCapacityError as error:
-                raise TaskCapacityError(str(error)) from None
-            except LifecycleTaskStartPendingError as error:
-                raise TaskUnavailableError(str(error)) from None
-            if claim.replay is not None:
-                replay = claim.replay
-                return TaskStartView(
-                    claim.task_id,
-                    replay.request_id,
-                    replay.session_id,
-                )
-            try:
-                sink = delivery_factory(claim.task_id)
-                if not callable(sink):
-                    raise TypeError("task delivery factory must return a sink")
-                request = self._runtime.create_plan_request(
-                    uuid4().hex,
-                    source.root_path,
-                    target.root_path,
-                    options=old.options,
-                    source_binding=source.binding,
-                    target_binding=target.binding,
-                    verify_after_execute=old.verify_after_execute,
-                )
-                session_id, receipt = self._submit_session(
-                    PLAN_KIND,
-                    request,
-                    effect_kind="task-plan",
-                    command_id=command_id,
-                    signature=signature,
-                    request_id=request.request_id,
-                    observation_sink=sink,
-                    task_id=claim.task_id,
-                )
+            return old, source, target
+
+        def build(claimed_task_id, attach, prepared):
+            old, source, target = prepared
+            sink = attach()
+            request = self._runtime.create_plan_request(
+                uuid4().hex,
+                source.root_path,
+                target.root_path,
+                options=old.options,
+                source_binding=source.binding,
+                target_binding=target.binding,
+                verify_after_execute=old.verify_after_execute,
+            )
+
+            def publish(receipt, session_id):
                 start = TaskStartView(
-                    claim.task_id,
+                    claimed_task_id,
                     receipt.request_id,
                     str(session_id),
                 )
@@ -1017,9 +1122,24 @@ class NamiSyncService:
                     ),
                 )
                 return TaskStartOutcome(start, snapshot)
-            except BaseException:
-                self._lifecycle.abort_task_start(claim.task_id)
-                raise
+
+            return _TaskSubmission(
+                PLAN_KIND, request, request.request_id, sink, publish
+            )
+
+        return self._start_task_session(
+            command_id,
+            "task-plan",
+            signature,
+            replay=True,
+            prepare=prepare,
+            claim=self._mapped_claim(
+                lambda: self._lifecycle.begin_task_start(command_id, signature),
+                None,
+            ),
+            build=build,
+            delivery_factory=delivery_factory,
+        )
 
     def start_plan(
         self,
@@ -1314,111 +1434,100 @@ class NamiSyncService:
             destructive_acknowledged,
         )
 
-        with self._lifecycle.command_guard(command_id):
-            claim = self._lifecycle.begin_task_followup(
-                task_id,
+        # Set once preflight flips the selection to committing. Only then does
+        # settle seal it: committed with the session on success, else reviewing.
+        committing: _PlanSelectionState | None = None
+        result: ExecutionSession | None = None
+
+        def build(claimed_task_id, attach, _prepared):
+            nonlocal committing, result
+            state, artifact = self._selection_state(request_id)
+            with self._lock:
+                if state.phase == "committing":
+                    return ExecutionAdmissionView(
+                        "in-flight", state.revision, state.phase
+                    )
+                if state.phase == "committed":
+                    return ExecutionAdmissionView(
+                        "frozen",
+                        state.revision,
+                        state.phase,
+                        state.execution_session,
+                    )
+                if expected_revision != state.revision:
+                    return ExecutionAdmissionView(
+                        "conflict", state.revision, state.phase
+                    )
+                if not artifact.verdict.ok:
+                    return ExecutionAdmissionView(
+                        "preflight-refused", state.revision, state.phase,
+                        refusal=ExecutionRefusalView("preflight", tuple(dict.fromkeys(
+                            refusal.code.value for refusal in artifact.verdict.refusals
+                        ))),
+                    )
+                decision = self._selection_decision_locked(
+                    state,
+                    artifact,
+                )
+                if not decision.selection:
+                    raise ValueError(
+                        "Nothing is selected to synchronize"
+                    )
+                if (
+                    decision.requires_destructive_confirmation
+                    and not destructive_acknowledged
+                ):
+                    return ExecutionAdmissionView(
+                        "confirmation-required",
+                        state.revision,
+                        state.phase,
+                    )
+                user_deselected = state.user_deselected
+                state.phase = "committing"
+                committing = state
+            sink = attach()
+            request = self._runtime.commit_plan(
                 request_id,
-                command_id,
-                "task-execution",
-                signature,
+                verify_after_execute=artifact.request.verify_after_execute,
+                user_deselected=user_deselected,
+                expected_artifact=artifact,
+                selection_decision=decision,
             )
-            if claim.replay is not None:
-                replay = claim.replay
-                return TaskStartView(task_id, replay.request_id, replay.session_id)
+            run_id = str(request.execution_set.run_id)
 
-            preflight_response: ExecutionAdmissionView | None = None
-            try:
-                state, artifact = self._selection_state(request_id)
-                with self._lock:
-                    if state.phase == "committing":
-                        preflight_response = ExecutionAdmissionView(
-                            "in-flight", state.revision, state.phase
-                        )
-                    elif state.phase == "committed":
-                        preflight_response = ExecutionAdmissionView(
-                            "frozen",
-                            state.revision,
-                            state.phase,
-                            state.execution_session,
-                        )
-                    elif expected_revision != state.revision:
-                        preflight_response = ExecutionAdmissionView(
-                            "conflict", state.revision, state.phase
-                        )
-                    elif not artifact.verdict.ok:
-                        preflight_response = ExecutionAdmissionView(
-                            "preflight-refused", state.revision, state.phase,
-                            refusal=ExecutionRefusalView("preflight", tuple(dict.fromkeys(
-                                refusal.code.value for refusal in artifact.verdict.refusals
-                            ))),
-                        )
-                    else:
-                        decision = self._selection_decision_locked(
-                            state,
-                            artifact,
-                        )
-                        if not decision.selection:
-                            raise ValueError(
-                                "Nothing is selected to synchronize"
-                            )
-                        if (
-                            decision.requires_destructive_confirmation
-                            and not destructive_acknowledged
-                        ):
-                            preflight_response = ExecutionAdmissionView(
-                                "confirmation-required",
-                                state.revision,
-                                state.phase,
-                            )
-                        else:
-                            user_deselected = state.user_deselected
-                            state.phase = "committing"
-            except BaseException:
-                self._lifecycle.abort_task_start(task_id)
-                raise
-            if preflight_response is not None:
-                self._lifecycle.abort_task_start(task_id)
-                return preflight_response
+            def publish(receipt, session_id):
+                nonlocal result
+                result = ExecutionSession(run_id, str(session_id))
+                return TaskStartView(
+                    claimed_task_id, receipt.request_id, receipt.session_id
+                )
 
-            succeeded = False
-            result: ExecutionSession | None = None
-            try:
-                sink = delivery_factory(task_id)
-                if not callable(sink):
-                    raise TypeError("task delivery factory must return a sink")
-                request = self._runtime.commit_plan(
-                    request_id,
-                    verify_after_execute=artifact.request.verify_after_execute,
-                    user_deselected=user_deselected,
-                    expected_artifact=artifact,
-                    selection_decision=decision,
-                )
-                session_id, receipt = self._submit_session(
-                    EXECUTION_KIND,
-                    request,
-                    effect_kind="task-execution",
-                    command_id=command_id,
-                    signature=signature,
-                    request_id=str(request.execution_set.run_id),
-                    detail_owner=("execution", str(request.execution_set.run_id)),
-                    observation_sink=sink,
-                    task_id=task_id,
-                )
-                result = ExecutionSession(
-                    str(request.execution_set.run_id),
-                    str(session_id),
-                )
-                succeeded = True
-                return TaskStartView(task_id, receipt.request_id, receipt.session_id)
-            except BaseException:
-                self._lifecycle.abort_task_start(task_id)
-                raise
-            finally:
-                with self._lock:
-                    current = self._plan_selections.get(request_id)
-                    if current is state:
-                        state.phase = "committed" if succeeded else "reviewing"
-                        state.execution_session = result if succeeded else None
+            return _TaskSubmission(
+                EXECUTION_KIND, request, run_id, sink, publish,
+                ("execution", run_id),
+            )
+
+        def settle():
+            if committing is None:
+                return
+            succeeded = result is not None
+            with self._lock:
+                current = self._plan_selections.get(request_id)
+                if current is committing:
+                    committing.phase = "committed" if succeeded else "reviewing"
+                    committing.execution_session = result if succeeded else None
+
+        return self._start_task_session(
+            command_id,
+            "task-execution",
+            signature,
+            claim=lambda: self._lifecycle.begin_task_followup(
+                task_id, request_id, command_id, "task-execution", signature,
+            ),
+            build=build,
+            delivery_factory=delivery_factory,
+            settle=settle,
+        )
 
     def get_plan_projection(
         self,

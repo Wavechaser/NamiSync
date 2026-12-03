@@ -1018,6 +1018,34 @@ def test_m1_7_task_execution_preflight_failure_releases_followup_claim() -> None
     assert retained.start_kind is None
 
 
+def test_task_execution_declined_preflight_releases_followup_claim() -> None:
+    noop = operation(
+        OperationKind.NOOP,
+        reason=OperationReason.METADATA_MATCH,
+    )
+    runtime = _PlanRuntime(_artifact(plan((noop,))))
+    service, task_id, _command, _signature, _receipt = (
+        _released_task_plan_service(runtime)
+    )
+
+    declined = service.start_task_execution(
+        task_id,
+        REQUEST_ID,
+        expected_revision=5,
+        destructive_acknowledged=False,
+        command_id=_opaque_id(90_013),
+        delivery_factory=lambda _task_id: pytest.fail("declined start attached"),
+    )
+
+    assert type(declined) is ExecutionAdmissionView
+    assert declined.disposition == "conflict"
+    retained = service._lifecycle._tasks[task_id]
+    assert retained.session_id == PLAN_SESSION_ID
+    assert retained.start_command_id is None
+    assert retained.start_kind is None
+    assert service._plan_selections[REQUEST_ID].phase == "reviewing"
+
+
 def test_br_g_21_commitment_states_are_named_and_always_resolve() -> None:
     noop = operation(
         OperationKind.NOOP,
@@ -1520,6 +1548,91 @@ def test_task_plan_receipt_replay_does_not_recreate_delivery_or_observation(
     assert observer.adoptions[0][0] == _opaque_id(95_001)
     assert observer.adoptions[0][1] is first_sink
     assert factory_calls == [("first", shell.task_id)]
+
+
+def test_setup_plan_failure_after_claim_restores_the_shell_for_retry(
+    tmp_path: Path,
+) -> None:
+    binding = LocationBinding(
+        VolumeId("retry", "NTFS"), "retry", "C:\\", ("C:\\",), False
+    )
+    options = SetupOptionsView(
+        (), "additive", True, PreservationSettingsView(False, True, False), False, False,
+    )
+
+    class Runtime:
+        fail = True
+
+        def prepare_setup_options(self, value):
+            return value
+
+        def admit_location_candidate(self, candidate):
+            return LocationCandidateResult(
+                candidate, LocationCandidateState.RESOLVED, binding,
+                candidate.path, ("C:\\",),
+            )
+
+        def admit_plan_locations(self, source_path, target_path):
+            del source_path, target_path
+
+        def create_plan_request(self, request_id, source_path, target_path, **kwargs):
+            if self.fail:
+                raise RuntimeError("plan request failed")
+            return SimpleNamespace(
+                request_id=request_id, source_path=source_path,
+                target_path=target_path, **kwargs,
+            )
+
+    class Dispatcher:
+        def __init__(self) -> None:
+            self.submissions = []
+
+        def submit(self, kind: str, request: object, *, attach=None) -> str:
+            self.submissions.append((kind, request))
+            if attach is not None:
+                attach(_opaque_id(95_101), object())
+            return _opaque_id(95_101)
+
+    class Observer:
+        def adopt(self, session_id, sink, stream):
+            del session_id, sink, stream
+            return lambda: None
+
+        def unsubscribe(self, session_id):
+            del session_id
+
+    runtime = Runtime()
+    dispatcher = Dispatcher()
+    service = _service(runtime, dispatcher)
+    service._observer = Observer()
+    shell = service.create_task_shell(_opaque_id(211), lambda _task_id: None)
+    source = tmp_path / "source"
+    target = tmp_path / "target"
+    command_id = _opaque_id(212)
+    signature = ("start-plan", shell.task_id, "source", "target")
+
+    def start():
+        return service.start_task_setup_plan(
+            shell.task_id,
+            LocationCandidate.literal(str(source)),
+            LocationCandidate.literal(str(target)),
+            options,
+            command_id=command_id,
+            signature=signature,
+            delivery_factory=lambda _task_id: (lambda _update: None),
+        )
+
+    with pytest.raises(RuntimeError, match="plan request failed"):
+        start()
+    retained = service._lifecycle._tasks[shell.task_id]
+    assert retained.start_command_id is None
+    assert dispatcher.submissions == []
+
+    runtime.fail = False
+    started = start()
+    assert type(started) is TaskStartOutcome
+    assert started.start.task_id == shell.task_id
+    assert len(dispatcher.submissions) == 1
 
 
 @pytest.mark.parametrize(
