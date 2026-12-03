@@ -23,8 +23,10 @@ stays valid.
     after an Execute refusal `a3051a1f`.
 - **Verified:** each outcome had a fresh adversarial review with mutants; a
   whole-checkpoint review drove the real CLI (drift before and after review,
-  junction to outside the root, ACLs, Unicode). Suite counts per outcome are
-  in the reports; the merged tree's run is below.
+  junction to outside the root, ACLs, Unicode). Merged tree `1a2266f1`:
+  ordinary suite 8247 passed, 4 skipped, 36 deselected, with only the 12
+  `tests/tools/test_gui.py` failures below; `lint-imports` 13 kept; evidence
+  check clean (53 records).
 - **Context and traps:**
   - The A9 worktree has no `.venv`; use `F:\GitHubRepositories\NamiSync\.venv`
     with `PYTHONPATH` set to the worktree (the editable install points at the
