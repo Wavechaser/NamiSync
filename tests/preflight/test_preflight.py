@@ -3104,3 +3104,99 @@ def test_partial_remaining_selection_recomputes_capacity_from_shared_formula() -
     assert required == 70
     assert RefusalCode.INSUFFICIENT_SPACE in _codes(remaining, _world(remaining, free_space=69))
     assert preflight(remaining, _world(remaining, free_space=70)).ok
+
+
+def _unlisted_review() -> ExecutionReview:
+    # The target scan listed ``locked`` itself but not its children.
+    return _xset(
+        source_files=(
+            _file("keep.bin", index=1),
+            _file(r"locked\clash.bin", index=2),
+            _file(r"locked\deep\new.bin", index=3),
+            _file(r"lockedx\near.bin", index=4),
+            _file(r"locked\same.bin", index=5),
+        ),
+        target_files=(_file(r"locked\same.bin", volume="DST", index=5),),
+        source_directories=(
+            _dir("locked"),
+            _dir(r"locked\deep"),
+            _dir(r"locked\sub"),
+            _dir("lockedx"),
+        ),
+        target_directories=(_dir("locked"),),
+        target_complete=False,
+    )
+
+
+@pytest.mark.parametrize("key", ("locked", ""), ids=("folder", "root"))
+def test_plan_review_refuses_changes_inside_an_unlisted_target_subtree(key: str) -> None:
+    review = _unlisted_review()
+    by_path = {operation.target_rel_path: operation for operation in review.plan.operations}
+    assert by_path[r"locked\same.bin"].kind is OperationKind.NOOP
+    assert by_path[r"locked\sub"].kind is OperationKind.MKDIR
+    inside = {
+        operation.op_id: operation.target_rel_path
+        for operation in review.plan.operations
+        if operation.kind is not OperationKind.NOOP
+        and (key == "" or operation.target_rel_path.startswith("locked\\"))
+    }
+    assert {by_path[r"locked\clash.bin"].op_id, by_path[r"locked\sub"].op_id} <= set(inside)
+    if key:
+        assert by_path["keep.bin"].op_id not in inside
+        assert by_path[r"lockedx\near.bin"].op_id not in inside
+    keys = frozenset({normalize_relative_path(key, allow_root=True)})
+
+    filesystem = InstrumentedFileSystem(review)
+    world = observe(review, filesystem, plan_review=True)
+    assert preflight(review, world, plan_review=True).ok
+    verdict = preflight(
+        review, world, plan_review=True, unenumerated_target_keys=keys,
+    )
+
+    assert filesystem.stat_calls == []
+    assert set(verdict.refusals) == {
+        Refusal(RefusalCode.INCOMPLETE_TARGET_SCAN, op_id, detail=path)
+        for op_id, path in inside.items()
+    }
+    admission = PlanReviewProducerAdmission()
+    assert preflight_module.adopt_plan_verdict(
+        verdict, world, review, admission, plan_review=True
+    ) is verdict
+    # Execution judges the same operations from fresh observation alone.
+    assert preflight(review, _world(review)).ok
+    with pytest.raises(ValueError, match="plan-review evidence"):
+        preflight(review, _world(review), unenumerated_target_keys=keys)
+
+
+@pytest.mark.parametrize(
+    ("key", "refused"),
+    ((r"old", r"old\data.bin"), (r"new", r"new\data.bin"), ("other", None)),
+)
+def test_plan_review_refuses_a_move_whose_prior_target_is_unlisted(
+    key: str, refused: str | None,
+) -> None:
+    review = _move_review()
+    move = review.plan.operations[0]
+    world = observe(review, InstrumentedFileSystem(review), plan_review=True)
+    verdict = preflight(
+        review,
+        world,
+        plan_review=True,
+        unenumerated_target_keys=frozenset({normalize_relative_path(key)}),
+    )
+    assert verdict.refusals == (
+        (Refusal(RefusalCode.INCOMPLETE_TARGET_SCAN, move.op_id, detail=refused),)
+        if refused
+        else ()
+    )
+
+
+def test_unenumerated_target_keys_require_exact_text_set() -> None:
+    review = _unlisted_review()
+    world = observe(review, InstrumentedFileSystem(review), plan_review=True)
+    for value in ({"LOCKED"}, frozenset({1})):
+        with pytest.raises(TypeError, match="frozenset of text"):
+            preflight(
+                review, world, plan_review=True,
+                unenumerated_target_keys=value,  # type: ignore[arg-type]
+            )

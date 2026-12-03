@@ -54,6 +54,7 @@ from namisync.core.models import (
     ScanResult,
     ScanScopeKind,
     snapshot_ignore_set,
+    unenumerated_directory_keys,
 )
 from namisync.core.pathing import (
     from_extended_length_path,
@@ -273,6 +274,7 @@ class Preflight(Protocol):
         *,
         plan_review: bool = False,
         review_admission: PlanReviewProducerAdmission | None = None,
+        unenumerated_target_keys: frozenset[str] = frozenset(),
     ) -> Verdict: ...
 
 
@@ -531,6 +533,7 @@ def _run_plan(
             world,
             plan_review=True,
             review_admission=producer_admission,
+            unenumerated_target_keys=unenumerated_directory_keys(target_scan),
         )
         verdict = adopt_plan_verdict(
             raw_verdict,

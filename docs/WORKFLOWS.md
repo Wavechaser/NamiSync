@@ -341,7 +341,9 @@ construction or the other unmodeled construction/callback costs.
    parent subject and judges those facts from the scans; it observes roots, free
    space and trash fresh, counts orphan temps only when free space alone is
    short, and keeps the judgments that need no observation
-   ([PREFLIGHT](PREFLIGHT.md#repetition-and-freshness)). Execution and resume
+   ([PREFLIGHT](PREFLIGHT.md#repetition-and-freshness)). Judgment also receives
+   the target scan's unlisted path keys, so review refuses changes landing
+   beneath them ([PREFLIGHT](PREFLIGHT.md#judgment-rules)). Execution and resume
    retain the full default observation/judgment scope.
 8. Return the immutable plan/verdict with reviewed authority and typed warning/
    refusal facts intact after all disposable collaborator copies retire;

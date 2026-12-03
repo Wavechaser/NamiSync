@@ -25,8 +25,13 @@ from namisync.core.models import (
     UnsupportedReason,
     VolumeEvidence,
     VolumeId,
+    unenumerated_directory_keys,
 )
-from namisync.core.pathing import PathValidationError, to_extended_length_path
+from namisync.core.pathing import (
+    PathValidationError,
+    normalize_relative_path,
+    to_extended_length_path,
+)
 from namisync.core.scalars import MAX_SIGNED_64
 from namisync.core.session import Canceled, RunContext
 from namisync.modules.scanner import (
@@ -1800,6 +1805,70 @@ def test_mid_enumeration_failure_keeps_already_reached_records() -> None:
     assert [record.rel_path for record in result.files] == ["reached.bin"]
     assert not result.complete
     assert any(warning.code is ScanWarningCode.ENUMERATION_ERROR for warning in result.warnings)
+
+
+def test_unenumerated_directory_keys_name_subtrees_the_scan_did_not_list() -> None:
+    root = r"C:\root"
+    entries = {
+        root: [
+            FakeEntry("Locked", root + r"\Locked", True, _fake_stat(ino=2, directory=True)),
+            FakeEntry("a", root + r"\a", True, _fake_stat(ino=3, directory=True)),
+            FakeEntry("b", root + r"\b", True, _fake_stat(ino=3, directory=True)),
+            FakeEntry("one.bin", root + r"\one.bin", False, _fake_stat(ino=4, nlink=2)),
+            FakeEntry("two.bin", root + r"\two.bin", False, _fake_stat(ino=4, nlink=2)),
+            FakeEntry("private.bin", root + r"\private.bin", False, PermissionError("denied")),
+        ],
+    }
+
+    class PartialBackend(FakeBackend):
+        @contextmanager
+        def scandir(self, path: str):
+            if path != root + r"\Locked":
+                with super().scandir(path) as listed:
+                    yield listed
+                return
+
+            def listed():
+                yield FakeEntry("seen.bin", path + r"\seen.bin", False, _fake_stat(ino=5))
+                raise PermissionError("enumeration denied")
+
+            yield listed()
+
+    result = WalkingScanner(PartialBackend(entries, _profile())).scan(
+        Root(root, "target"), IgnoreSet(), _ctx()
+    )
+
+    warnings = {(warning.code, warning.rel_path) for warning in result.warnings}
+    assert (ScanWarningCode.ENUMERATION_ERROR, "Locked") in warnings
+    assert (ScanWarningCode.DUPLICATE_IDENTITY, "b") in warnings
+    assert (ScanWarningCode.DUPLICATE_IDENTITY, "one.bin") in warnings
+    assert (ScanWarningCode.ACCESS_DENIED, "private.bin") in warnings
+    assert "Locked\\seen.bin" in {record.rel_path for record in result.files}
+    # ``b`` was not descended; the identity group also names ``a``, which is
+    # kept conservatively. Duplicate files and an unreadable file are not
+    # unlisted subtrees.
+    assert unenumerated_directory_keys(result) == frozenset(
+        normalize_relative_path(path) for path in ("Locked", "a", "b")
+    )
+
+
+def test_unenumerated_directory_keys_cover_an_unlisted_root() -> None:
+    class DeniedBackend(FakeBackend):
+        @contextmanager
+        def scandir(self, path: str):
+            del path
+
+            def entries():
+                raise PermissionError("enumeration denied")
+                yield
+
+            yield entries()
+
+    result = WalkingScanner(DeniedBackend({}, _profile())).scan(
+        Root(r"C:\root", "target"), IgnoreSet(), _ctx()
+    )
+
+    assert unenumerated_directory_keys(result) == frozenset({""})
 
 
 def test_enumeration_error_detail_sanitizes_native_filename() -> None:

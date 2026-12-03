@@ -60,6 +60,7 @@ from tests._plan_review_fixtures import (
     _ObservationFileSystem,
     _PrivatePlanFrameValue,
     _ScannerBackend,
+    _directory,
     _file,
     _mapping,
     _parity_case,
@@ -214,6 +215,59 @@ def _run(deps: object) -> object:
         _workflow_request(),
         RunContext(lambda event: None, lambda: None),
         deps,  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.parametrize(
+    "warning",
+    (
+        ScanWarning(ScanWarningCode.ENUMERATION_ERROR, "locked", "denied"),
+        ScanWarning(ScanWarningCode.ACCESS_DENIED, "locked", "denied"),
+    ),
+    ids=("unlisted", "not-a-listing-failure"),
+)
+def test_plan_review_refuses_changes_inside_a_target_folder_the_scan_could_not_list(
+    monkeypatch: pytest.MonkeyPatch,
+    warning: ScanWarning,
+) -> None:
+    _patch_workflow_roots(monkeypatch)
+    saved: list[PlanArtifact] = []
+
+    def scanner(
+        root: Root,
+        ignores: IgnoreSet,
+        ctx: RunContext,
+        *,
+        population_admission: PlanReviewProducerAdmission | None = None,
+    ) -> ScanResult:
+        del ignores, ctx, population_admission
+        if root.root_id == "source":
+            return _scan(
+                root,
+                files=(_file("keep.bin"), _file(r"locked\clash.bin")),
+                directories=(_directory(""), _directory("locked")),
+            )
+        return _scan(
+            root,
+            directories=(_directory(""), _directory("locked")),
+            warnings=(warning,),
+            complete=False,
+        )
+
+    result = _run(_workflow_dependencies(saved, scanner=scanner))
+
+    assert result.status is SessionState.COMPLETED
+    [artifact] = saved
+    clash = next(
+        operation
+        for operation in artifact.plan.operations
+        if operation.target_rel_path == r"locked\clash.bin"
+    )
+    assert clash.kind is OperationKind.COPY
+    assert artifact.verdict.refusals == (
+        (Refusal(RefusalCode.INCOMPLETE_TARGET_SCAN, clash.op_id, detail=r"locked\clash.bin"),)
+        if warning.code is ScanWarningCode.ENUMERATION_ERROR
+        else ()
     )
 
 
@@ -418,6 +472,7 @@ def test_each_raw_population_refuses_first_excess_before_save(
         *,
         plan_review: bool = False,
         review_admission: PlanReviewProducerAdmission | None = None,
+        unenumerated_target_keys: frozenset[str] = frozenset(),
     ) -> Verdict:
         del execution_set, review_admission
         calls.append("preflight")
@@ -950,9 +1005,10 @@ def test_workflow_producers_receive_only_counter_free_admission_capability(
         *,
         plan_review: bool = False,
         review_admission: PlanReviewProducerAdmission | None = None,
+        unenumerated_target_keys: frozenset[str] = frozenset(),
     ) -> Verdict:
         capture(review_admission)
-        return preflight(execution_set, world, plan_review=plan_review)
+        return preflight(execution_set, world, plan_review=plan_review, unenumerated_target_keys=unenumerated_target_keys)
 
     deps = _workflow_dependencies(
         saved,
@@ -1087,6 +1143,7 @@ def test_workflow_adopts_immutable_results_once_and_detaches_mapping(
         *,
         plan_review: bool = False,
         review_admission: PlanReviewProducerAdmission | None = None,
+        unenumerated_target_keys: frozenset[str] = frozenset(),
     ) -> Verdict:
         del review_admission
         assert review is raw["review"]
@@ -1096,7 +1153,7 @@ def test_workflow_adopts_immutable_results_once_and_detaches_mapping(
         with pytest.raises(TypeError):
             world.roots[root_id] = world.roots[root_id]
         raw["adopted_world"] = world
-        value = preflight(review, world, plan_review=plan_review)
+        value = preflight(review, world, plan_review=plan_review, unenumerated_target_keys=unenumerated_target_keys)
         raw["verdict"] = value
         return value
 
@@ -1143,12 +1200,13 @@ def test_workflow_admitted_world_refuses_ordinary_mapping_mutation(
         *,
         plan_review: bool = False,
         review_admission: PlanReviewProducerAdmission | None = None,
+        unenumerated_target_keys: frozenset[str] = frozenset(),
     ) -> Verdict:
         del review_admission
         root_id = next(iter(world.roots))
         with pytest.raises(TypeError):
             world.roots[root_id] = world.roots[root_id]
-        return preflight(review, world, plan_review=plan_review)
+        return preflight(review, world, plan_review=plan_review, unenumerated_target_keys=unenumerated_target_keys)
 
     deps.preflight = read_only_preflight
     assert _run(deps).status is SessionState.COMPLETED
@@ -1169,6 +1227,7 @@ def test_preflight_equal_replacement_world_is_ordinary_identity_failure(
         *,
         plan_review: bool = False,
         review_admission: PlanReviewProducerAdmission | None = None,
+        unenumerated_target_keys: frozenset[str] = frozenset(),
     ) -> Verdict:
         del execution_set, review_admission
         replacement = replace(world)
@@ -1278,6 +1337,7 @@ def test_workflow_accepts_exact_final_retention_and_refuses_first_extra(
         *,
         plan_review: bool = False,
         review_admission: PlanReviewProducerAdmission | None = None,
+        unenumerated_target_keys: frozenset[str] = frozenset(),
     ) -> Verdict:
         del execution_set, review_admission
         return Verdict(

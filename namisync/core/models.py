@@ -673,6 +673,28 @@ class ScanResult:
         return self.scope.kind is ScanScopeKind.FULL
 
 
+def unenumerated_directory_keys(scan: ScanResult) -> frozenset[str]:
+    """Return path keys whose descendants the scan may not have listed.
+
+    An enumeration error leaves that path's listing missing or partial (the
+    root's key is ``""``). A scanned directory reported with a duplicate
+    identity may not have been descended at that path.
+    """
+
+    directory_keys = {record.rel_path_key for record in scan.directories}
+    keys: set[str] = set()
+    for warning in scan.warnings:
+        if warning.rel_path is None:
+            continue
+        key = normalize_relative_path(warning.rel_path, allow_root=True)
+        if warning.code is ScanWarningCode.ENUMERATION_ERROR or (
+            warning.code is ScanWarningCode.DUPLICATE_IDENTITY
+            and key in directory_keys
+        ):
+            keys.add(key)
+    return frozenset(keys)
+
+
 def validate_scan_warning(value: object) -> ScanWarning:
     """Validate and adopt one exact immutable warning without rebuilding it."""
 

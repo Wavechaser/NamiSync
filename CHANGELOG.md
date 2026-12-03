@@ -34,6 +34,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   changed since the scans can therefore leave review ready; Execute still
   re-checks every selected item and refuses the whole run before any target
   change (M2-A9e).
+- A copy, update or new folder that lands inside a target folder the scan
+  could not list is refused at review with `incomplete_target_scan`. Before,
+  review could show it ready while an unseen file there made every Execute
+  refuse it.
 - Old temporary files are counted toward free space at review only when free
   space alone is short, so a nearly full target still plans. The CLI then
   shows `reclaimable-temp=not-needed` rather than a figure it did not count.

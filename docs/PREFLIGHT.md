@@ -18,7 +18,8 @@ Preflight separates current-world observation from pure judgment:
 observe(review: ExecutionReview, fs: FileSystem, *, plan_review: bool = False,
         review_admission: PlanReviewProducerAdmission | None = None) -> ObservedWorld
 preflight(review: ExecutionReview, world: ObservedWorld, *, plan_review: bool = False,
-          review_admission: PlanReviewProducerAdmission | None = None) -> Verdict
+          review_admission: PlanReviewProducerAdmission | None = None,
+          unenumerated_target_keys: frozenset[str] = frozenset()) -> Verdict
 ```
 
 Plan-review producers and result-adoption gates accept only the exact counter-
@@ -43,7 +44,10 @@ The full execution scope is the default. Planning explicitly sets
 `plan_review=True` through observation, scope derivation, judgment and both
 result-adoption gates. That mode observes no source, target, prior-target or
 parent subject and makes no per-subject judgment; it judges those facts from
-the scans the plan was built from. It still observes both roots and their volume
+the scans the plan was built from. The plan workflow also passes judgment the
+target path keys the target scan did not list, from
+`core.models.unenumerated_directory_keys`; only review accepts them. It still
+observes both roots and their volume
 binding, free space, and trash when the selection needs it, and retains every
 check that needs no observation. Empty execution status and review-capacity
 authority do not select this mode.
@@ -235,7 +239,12 @@ the run. It verifies:
 - move, move-update, trash, and delete are selected only when both original
   scans were complete modulo recorded ignores; guarded copy, update, mkdir,
   noop, and non-replacing recase do not rely on proving tree-wide absence and
-  remain admissible;
+  remain admissible, except that review refuses any non-NOOP whose target or
+  prior target lies at or below a target path the scan did not list (an
+  enumeration error, which can be partial, or a directory named in a
+  duplicate-identity warning) with `incomplete_target_scan`, whose detail is
+  the operation's own target or prior-target path: the scans say nothing
+  about what is there. A verdict refusal blocks the whole plan;
 - roots remain distinct, non-nested, and bound to the reviewed volume evidence;
 - cloned/ambiguous volumes are not guessed;
 - selection is dependency-closed;

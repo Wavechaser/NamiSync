@@ -35,6 +35,7 @@ from namisync.core.pathing import (
     lexical_absolute_path,
     logical_error_text,
     normalize_relative_path,
+    relative_path_parent,
     to_extended_length_path,
     validate_relative_path,
 )
@@ -1082,6 +1083,17 @@ def _paths_overlap(first: str, second: str) -> bool:
     return common in {first_norm, second_norm}
 
 
+def _at_or_below_any(rel_path: str, keys: frozenset[str]) -> bool:
+    if "" in keys:
+        return True
+    current: str | None = normalize_relative_path(rel_path)
+    while current is not None:
+        if current in keys:
+            return True
+        current = relative_path_parent(current)
+    return False
+
+
 def _add_stat_refusals(
     refusals: _PlanRefusalList,
     operation: PlanOperation,
@@ -1131,14 +1143,25 @@ def preflight(
     *,
     plan_review: bool = False,
     review_admission: PlanReviewProducerAdmission | None = None,
+    unenumerated_target_keys: frozenset[str] = frozenset(),
 ) -> Verdict:
-    """Purely judge all applicable refusal reasons for an execution set."""
+    """Purely judge all applicable refusal reasons for an execution set.
+
+    ``unenumerated_target_keys`` is review-only scan evidence: target path keys
+    whose descendants the target scan may not have listed.
+    """
 
     if (
         review_admission is not None
         and type(review_admission) is not PlanReviewProducerAdmission
     ):
         raise TypeError("preflight review admission has the wrong type")
+    if type(unenumerated_target_keys) is not frozenset or any(
+        type(key) is not str for key in unenumerated_target_keys
+    ):
+        raise TypeError("unenumerated target keys must be a frozenset of text")
+    if unenumerated_target_keys and not plan_review:
+        raise ValueError("unenumerated target keys are plan-review evidence")
     review = _require_execution_review(review)
     refusals = _PlanRefusalList(review_admission)
     plan = review.plan
@@ -1223,6 +1246,7 @@ def preflight(
         Outcome.BLOCKED,
     }
     for operation in remaining:
+        incomplete_target_refused = False
         if operation.kind in {
             OperationKind.MOVE,
             OperationKind.MOVE_UPDATE,
@@ -1237,6 +1261,7 @@ def preflight(
                 refusals.append(
                     Refusal(RefusalCode.INCOMPLETE_TARGET_SCAN, operation.op_id)
                 )
+                incomplete_target_refused = True
         if operation.blocked:
             refusals.append(Refusal(RefusalCode.OPERATION_BLOCKED, operation.op_id, detail=operation.blocked_reason.value))
         elif operation.op_id in quarantined:
@@ -1267,6 +1292,34 @@ def preflight(
                         RefusalCode.PATH_UNREPRESENTABLE,
                         operation.op_id,
                         detail=operation.target_rel_path,
+                    )
+                )
+            # The scans prove nothing beneath a target path they could not
+            # list, so a change landing there is not reviewed as ready.
+            unlisted = (
+                next(
+                    (
+                        path
+                        for path in (
+                            operation.target_rel_path,
+                            operation.prior_target_rel_path,
+                        )
+                        if path is not None
+                        and _at_or_below_any(path, unenumerated_target_keys)
+                    ),
+                    None,
+                )
+                if unenumerated_target_keys
+                and not incomplete_target_refused
+                and operation.kind is not OperationKind.NOOP
+                else None
+            )
+            if unlisted is not None:
+                refusals.append(
+                    Refusal(
+                        RefusalCode.INCOMPLETE_TARGET_SCAN,
+                        operation.op_id,
+                        detail=unlisted,
                     )
                 )
             continue
