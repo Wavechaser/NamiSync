@@ -150,12 +150,14 @@ def test_path_local_unrepresentable_scalars_become_typed_scan_warnings(
         VolumeEvidence(device_id="fixture"),
         CapabilityProfile("NTFS", 100, True, False, 32_767, True, True),
     )
+    unsupported = []
     warnings = []
 
     observed = scanner_module._to_stat_or_warning(
         SimpleNamespace(**values),
         EntryKind.FILE,
         volume,
+        unsupported,
         warnings,
         r"folder\subject.bin",
     )
@@ -165,6 +167,81 @@ def test_path_local_unrepresentable_scalars_become_typed_scan_warnings(
     assert warnings[0].code is ScanWarningCode.SCALAR_UNREPRESENTABLE
     assert warnings[0].rel_path == r"folder\subject.bin"
     assert detail in (warnings[0].detail or "")
+    [record] = unsupported
+    assert record.rel_path == r"folder\subject.bin"
+    assert record.kind is EntryKind.FILE
+    assert record.reason is UnsupportedReason.UNKNOWN_TYPE
+    assert record.observed_size == (None if field == "st_size" else 1)
+
+
+def test_native_entries_with_unrepresentable_times_are_recorded_not_dropped(
+    tmp_path: Path,
+) -> None:
+    # Windows exposes times outside the nonnegative signed-64 domain: before
+    # 1970, or past 2262. Such an entry stays visible as an unsupported record
+    # of its kind, and a folder's contents are not listed.
+    (tmp_path / "far").mkdir()
+    (tmp_path / "far" / "inside.txt").write_bytes(b"inside")
+    (tmp_path / "old.txt").write_bytes(b"old")
+    (tmp_path / "keep.txt").write_bytes(b"keep")
+    os.utime(tmp_path / "old.txt", ns=(-315_532_800_000_000_000,) * 2)
+    os.utime(tmp_path / "far", (32_503_680_000, 32_503_680_000))
+
+    result = WalkingScanner().scan(Root(str(tmp_path), "target"), IgnoreSet(), _ctx())
+
+    assert [record.rel_path for record in result.files] == ["keep.txt"]
+    assert [record.rel_path for record in result.directories] == [""]
+    assert {
+        (record.rel_path, record.kind, record.reason, record.observed_size)
+        for record in result.unsupported
+    } == {
+        ("far", EntryKind.DIRECTORY, UnsupportedReason.UNKNOWN_TYPE, None),
+        ("old.txt", EntryKind.FILE, UnsupportedReason.UNKNOWN_TYPE, 3),
+    }
+    assert {
+        warning.rel_path
+        for warning in result.warnings
+        if warning.code is ScanWarningCode.SCALAR_UNREPRESENTABLE
+    } == {"far", "old.txt"}
+    assert not result.complete
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [ScanScope.full(), ScanScope.selected(("far",)), ScanScope.subtrees(("far",))],
+)
+@pytest.mark.parametrize("directory", [False, True])
+@pytest.mark.parametrize("mtime_ns", [-1, MAX_SIGNED_64 + 1])
+def test_unrepresentable_entry_is_recorded_in_every_scope(
+    scope: ScanScope,
+    directory: bool,
+    mtime_ns: int,
+) -> None:
+    path = r"C:\root\far"
+    observed = _fake_stat(ino=2, directory=directory, attributes=0x20)
+    observed.st_mtime_ns = mtime_ns
+    backend = ScopedAdmissionBackend(
+        {path: observed},
+        {r"C:\root": [FakeEntry("far", path, directory, observed)]},
+    )
+
+    result = WalkingScanner(backend).scan(
+        Root(r"C:\root", "target"), IgnoreSet(), _ctx(), scope
+    )
+
+    record, = result.unsupported
+    assert record.rel_path == "far"
+    assert record.kind is (EntryKind.DIRECTORY if directory else EntryKind.FILE)
+    assert record.reason is UnsupportedReason.UNKNOWN_TYPE
+    assert record.observed_attributes == 0x20
+    assert record.observed_size == (None if directory else 5)
+    assert result.files == ()
+    assert "far" not in {item.rel_path for item in result.directories}
+    assert [(warning.code, warning.rel_path) for warning in result.warnings] == [
+        (ScanWarningCode.SCALAR_UNREPRESENTABLE, "far")
+    ]
+    assert not result.complete
+    assert path not in backend.scandir_calls
 
 
 def test_scanner_never_opens_file_content_and_built_in_ignores_preserve_user_files(

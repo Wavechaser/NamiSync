@@ -38,6 +38,14 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   could not list is refused at review with `incomplete_target_scan`. Before,
   review could show it ready while an unseen file there made every Execute
   refuse it.
+- A file or folder whose time NamiSync cannot record, such as one dated before
+  1970, now shows in the plan as blocked and unsupported; nothing at or inside
+  it runs, and the rest of the plan runs. Before, the scan left it out: on the
+  target, review showed a copy or new folder there as ready and Execute
+  refused it on every retry; on the source, it was skipped with only a
+  warning.
+  Inventory now lists it as unsupported, and a baseline or verify of chosen
+  files reports it as unsupported instead of failing the whole run.
 - Old temporary files are counted toward free space at review only when free
   space alone is short, so a nearly full target still plans. The CLI then
   shows `reclaimable-temp=not-needed` rather than a figure it did not count.

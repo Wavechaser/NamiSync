@@ -652,6 +652,71 @@ def test_source_unsupported_file_keeps_raw_removal_intent_but_defers_execution(
     assert unrelated_removal.op_id in decision.selection
 
 
+@pytest.mark.parametrize("side", ("target", "source"))
+def test_unsupported_folder_withholds_its_whole_subtree_on_either_side(
+    side: str,
+) -> None:
+    # The scanner records a folder it cannot represent and does not list its
+    # contents. No operation at or below it runs from either side, including
+    # the other side's apparently one-sided entries; other work stays runnable.
+    far = UnsupportedRecord(
+        "far", "FAR", UnsupportedReason.UNKNOWN_TYPE, EntryKind.DIRECTORY
+    )
+    if side == "target":
+        source = _scan(
+            "source",
+            SOURCE_VOLUME,
+            files=(_file("keep.bin"), _file(r"far\clash.bin")),
+            directories=(_dir("far"),),
+        )
+        target = _scan("target", TARGET_VOLUME, unsupported=(far,), complete=False)
+    else:
+        source = _scan(
+            "source", SOURCE_VOLUME, files=(_file("keep.bin"),),
+            unsupported=(far,), complete=False,
+        )
+        target = _scan(
+            "target",
+            TARGET_VOLUME,
+            files=(_file(r"far\user.bin"),),
+            directories=(_dir("far"),),
+        )
+    result = _plan(
+        source, target, options=SyncOptions(deletion_policy=DeletionPolicy.TRASH)
+    )
+    decision = derive_execution_selection(result)
+    exclusions = {item.op_id: item for item in decision.exclusions}
+
+    assert [
+        (operation.target_rel_path, operation.blocked_reason)
+        for operation in result.operations
+        if operation.blocked
+    ] == [("far", BlockedReason.UNSUPPORTED)]
+    subtree = {
+        operation.kind: operation
+        for operation in result.operations
+        if not operation.blocked
+        and (operation.target_rel_path + "\\").startswith("far\\")
+    }
+    assert set(subtree) == (
+        {OperationKind.MKDIR, OperationKind.COPY}
+        if side == "target"
+        else {OperationKind.TRASH, OperationKind.DELETE}
+    )
+    assert all(
+        exclusions[operation.op_id].reason
+        == ExclusionReason.BLOCKED_CORRESPONDENCE
+        for operation in subtree.values()
+    )
+    [keep] = [
+        operation
+        for operation in result.operations
+        if operation.target_rel_path == "keep.bin"
+    ]
+    assert keep.kind is OperationKind.COPY
+    assert keep.op_id in decision.selection
+
+
 @pytest.mark.parametrize(
     ("target_mtime", "expected_kind", "expected_bytes"),
     [

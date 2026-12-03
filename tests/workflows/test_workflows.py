@@ -1316,6 +1316,64 @@ def test_composed_plan_review_is_ready_without_subject_observation(
         runtime.close()
 
 
+def test_entries_with_unrepresentable_times_are_blocked_while_the_rest_runs(
+    tmp_path: Path,
+) -> None:
+    # Times before 1970 or past 2262 cannot enter a scan record. Review must
+    # block those items from the scans instead of showing changes that Execute
+    # refuses on every retry; the rest runs and an immediate rerun converges.
+    source, target = tmp_path / "source", tmp_path / "target"
+    (source / "far").mkdir(parents=True)
+    (target / "far").mkdir(parents=True)
+    (source / "keep.bin").write_bytes(b"keep")
+    (source / "old.bin").write_bytes(b"source old")
+    (source / "stale.bin").write_bytes(b"source stale")
+    (source / "far" / "clash.bin").write_bytes(b"source clash")
+    (target / "stale.bin").write_bytes(b"user stale")
+    (target / "far" / "clash.bin").write_bytes(b"user clash")
+    before_1970 = (-315_532_800_000_000_000,) * 2
+    os.utime(source / "old.bin", ns=before_1970)
+    os.utime(target / "stale.bin", ns=before_1970)
+    os.utime(target / "far", (32_503_680_000, 32_503_680_000))
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+    context = RunContext(lambda _event: None, lambda: None)
+    try:
+        for request_id, run_id, keep_kind in (
+            ("a" * 32, "b" * 32, OperationKind.COPY),
+            ("c" * 32, "d" * 32, OperationKind.NOOP),
+        ):
+            request = PlanRequest(request_id, str(source), str(target))
+            planned = runtime.open_plan(runtime.prepare_plan(request).checkpoint).run(context)
+            assert planned.status is SessionState.COMPLETED
+            artifact = runtime.get_plan(request_id)
+            assert artifact.verdict.ok
+            assert {
+                operation.target_rel_path: operation.blocked_reason
+                for operation in artifact.plan.operations
+                if operation.blocked
+            } == dict.fromkeys(("far", "old.bin", "stale.bin"), BlockedReason.UNSUPPORTED)
+            selection = derive_execution_selection(artifact.plan)
+            assert {
+                operation.target_rel_path: operation.kind
+                for operation in artifact.plan.operations
+                if operation.op_id in selection.selection
+            } == {"keep.bin": keep_kind}
+
+            execution = runtime.commit_plan(request_id, run_id=run_id, committed_at=NOW)
+            result = runtime.open_execution(
+                runtime.prepare_execution(execution).checkpoint
+            ).run(context)
+
+            assert result.status is SessionState.COMPLETED
+            assert result.disposition is Disposition.RAN
+            assert (target / "keep.bin").read_bytes() == b"keep"
+            assert (target / "stale.bin").read_bytes() == b"user stale"
+            assert (target / "far" / "clash.bin").read_bytes() == b"user clash"
+            assert not (target / "old.bin").exists()
+    finally:
+        runtime.close()
+
+
 def test_commit_reuses_exact_selection_without_deriving_again(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

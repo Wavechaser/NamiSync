@@ -200,7 +200,8 @@ while incomplete dispatcher or runtime shutdown preserves them.
 
 Every incomplete full or stale-scope integrity refresh refuses before hashing.
 An exact integrity pre-scan may continue only when all incompleteness is
-explained by warning-backed unreadable frozen subjects. Those rows enter the
+explained by warning-backed unreadable frozen subjects, or subjects whose times
+the scan cannot record (recorded as unsupported). Those rows enter the
 verifier once as `unsupported`, receive no attestation, and keep the integrity
 result incomplete without suppressing readable siblings. An ignored subject, a
 root/global warning, cancellation, or any other unaccounted scope gap still

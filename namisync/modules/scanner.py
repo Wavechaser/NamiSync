@@ -308,9 +308,17 @@ def _to_stat_or_warning(
     stat: os.stat_result,
     kind: EntryKind,
     volume: VolumeSnapshot,
+    unsupported: list[UnsupportedRecord],
     warnings: list[ScanWarning],
     rel_path: str | None,
 ) -> FileStat | None:
+    """Return representable metadata, or record the entry as unsupported.
+
+    An entry whose size or time cannot enter the signed-64 domain is kept as an
+    unsupported record of its observed kind, so consumers see that the path
+    exists. The location root (``rel_path`` None) has no unsupported shape.
+    """
+
     try:
         return _to_stat(stat, kind, volume)
     except ScalarDomainError as error:
@@ -321,6 +329,12 @@ def _to_stat_or_warning(
                 str(error),
             )
         )
+        if rel_path is not None:
+            unsupported.append(
+                _unsupported_observation(
+                    rel_path, UnsupportedReason.UNKNOWN_TYPE, stat, kind
+                )
+            )
         return None
 
 
@@ -676,6 +690,7 @@ class WalkingScanner:
                     root_stat,
                     EntryKind.DIRECTORY,
                     volume,
+                    unsupported,
                     warnings,
                     None,
                 )
@@ -739,6 +754,7 @@ class WalkingScanner:
                     root_stat,
                     EntryKind.DIRECTORY,
                     volume,
+                    unsupported,
                     warnings,
                     relative_start,
                 )
@@ -779,6 +795,7 @@ class WalkingScanner:
                     root_stat,
                     EntryKind.FILE,
                     volume,
+                    unsupported,
                     warnings,
                     relative_start,
                 )
@@ -949,6 +966,7 @@ class WalkingScanner:
                         stat,
                         EntryKind.DIRECTORY,
                         volume,
+                        unsupported,
                         warnings,
                         rel_path,
                     )
@@ -992,6 +1010,7 @@ class WalkingScanner:
                         stat,
                         EntryKind.FILE,
                         volume,
+                        unsupported,
                         warnings,
                         rel_path,
                     )
@@ -1097,6 +1116,7 @@ class WalkingScanner:
                     stat,
                     EntryKind.DIRECTORY,
                     volume,
+                    unsupported,
                     warnings,
                     rel_path,
                 )
@@ -1111,6 +1131,7 @@ class WalkingScanner:
                     stat,
                     EntryKind.FILE,
                     volume,
+                    unsupported,
                     warnings,
                     rel_path,
                 )

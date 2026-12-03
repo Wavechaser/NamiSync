@@ -103,6 +103,7 @@ matching, metadata access, or record construction. A name that the filesystem
 can expose but the root-relative path contract cannot represent is skipped,
 reported as `PATH_UNREPRESENTABLE` with an escaped display spelling and nearest
 valid parent, and makes the scan incomplete; safe siblings remain reviewable.
+It gets no unsupported record, because the record cannot hold its path.
 Valid Unicode filenames are retained byte-for-code-point as observed. Scanner
 does not normalize NFC/NFD spelling; planner may annotate a one-to-one
 canonically equivalent source/target pair without changing either name.
@@ -286,7 +287,13 @@ the active exact typed outcomes in
 local numeric domain or fallback. Stable NTFS/ReFS identity comes from the
 shared complete-file-id adapter, and a path-local
 `scalar_unrepresentable` warning marks an otherwise observable entry whose
-size or timestamp cannot enter the signed-64 domain.
+size or timestamp cannot enter the signed-64 domain, such as a time before
+1970. The entry is not dropped: it becomes an `unknown_type` unsupported
+record of its observed kind with its advisory attributes and any
+representable size, so planner and inventory see it exists. A folder recorded
+this way is not listed, and either kind leaves the scan incomplete. The
+location root has no unsupported record shape, so an unrepresentable root
+leaves only the warning and an incomplete scan with no records.
 
 The stable volume key is `(serial, fs_type)`; labels are mutable corroborating
 evidence. Relabeling does not rebind, a changed filesystem type does, and
