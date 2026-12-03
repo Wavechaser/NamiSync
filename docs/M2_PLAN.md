@@ -855,9 +855,49 @@ Checkpoints:
     starting through `start_setup_plan`; and deletes the tests that guard the
     frozen authority itself (source-blob drift, holdout commit rules, receipt
     schema corruption), most of `test_bridge_transport_custody.py` and the
-    holdout test, about 5,000 lines.
-  - **Open:** the `tools/performance` plan and bridge-event drivers also call
-    the dead path.
+    holdout test, about 5,000 lines. The ceiling and v2 authority JSON move
+    with them; the producer in `tests/bridge_transport_custody.py` is deleted;
+    the `tools/performance` plan and bridge-event drivers move to the Setup
+    start (user decisions, 2026-12-03).
+  - **A13a design** (2026-12-03, at `f4d00fe5`). Facts and owners:
+    - Task existence and slot: `TaskLifecycle`, one insert and one release
+      site. The registry holds delivery state only for lifecycle slot
+      holders, attached through the delivery factory and removed only by
+      `drop_task`. Close keeps the slot counted until the registry detaches,
+      then releases it.
+    - Start claim: one lifecycle `begin_start` with a predicate per flavour
+      (new task, blank shell, plan follow-up, inventory).
+    - Start response and wire replay: the registry, one constructor; the
+      eager (inventory) and lazy (other starts) reservation timings both
+      stay. The lifecycle's start receipt is a separate fact and stays.
+    - Failed-start cleanup: the registry start function drops the candidate
+      and bumps the generation and clears or restores the queue on every
+      flavour. Service cleanup: one `abort_task_start` call.
+    - Close tombstone and both view maps: written or popped only in
+      `drop_task`.
+    - Per-task service state (inventory details, execution bindings,
+      visibility receipts): the service, dropped only by its `_drop_task`.
+    - Capacity: `TASK_EFFECT_CAPACITY` in `task_port.py`, enforced only by the
+      lifecycle.
+  - **Found at design.** The close/create race is wider than recorded:
+    shell close has the same window, and a failure after the slot release
+    leaves a permanent registry entry with no slot. The Setup start lacks the
+    queue cleanup today; Plan again lacks the candidate drop.
+  - **Commit order.** SH-G-8 record (EV-0054); test and tool callers moved to
+    the live starts; dead path deleted with both guarantees on the live
+    starts; one lifecycle claim; one service start; one registry start;
+    `drop_task` with slot-held close.
+  - **Gate:** one `_StartResponse(` and one `abort_task_start(` call in
+    product code; slot removal in one lifecycle function; each registry pop
+    and tombstone write in one place; deterministic close/create
+    interleaving and post-detach fault tests; both guarantees tested on
+    Setup and Plan again; `tests/interfaces`, `lint-imports`, evidence check
+    and the affected headed tests green; no asset, command catalog or wire
+    change.
+  - **Non-goals:** review-commitment ownership (deferred to M2-B5, user
+    decision 2026-12-03; A13a only merges the registry's two commitment
+    marks into one under its lock); the close-to-start-response coupling;
+    the service's unlocked dict reads; recalibrating custody.
 
 ### Segment B — See And Act On What Happened
 
