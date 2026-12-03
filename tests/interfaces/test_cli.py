@@ -22,6 +22,7 @@ import namisync.db.contracts as file_contracts
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome
 from namisync.core.evidence import Outcome, RecordingStatus
 from namisync.core.execution import TaskRecordingIssue, TaskRecordingIssueReason
+from namisync.core.preflight import RefusalCode
 from namisync.core.integrity import (
     IntegrityOutcome,
     IntegrityReason,
@@ -2388,7 +2389,115 @@ def test_execution_fresh_preflight_refuses_drift_without_mutation(tmp_path: Path
     assert history.exists()
     with NamiSyncService(ledger, history) as service:
         assert service.validate_database_contracts().state == "ready"
-    assert "destination_appeared" in stderr.getvalue()
+    assert (
+        "Refused: destination_appeared at payload.txt\n"
+        "Rerun the same sync command to review a new plan.\n"
+    ) in stderr.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("codes", "guidance", "absent"),
+    [
+        (
+            ("destination_appeared", "size_changed"),
+            "Rerun the same sync command to review a new plan.",
+            "Resolve the listed refusals",
+        ),
+        (
+            ("insufficient_space",),
+            "Resolve the listed refusals, then plan again.",
+            "Rerun the same sync command",
+        ),
+        (
+            ("size_changed", "trash_not_writable"),
+            "Resolve the listed refusals, then plan again.",
+            "Rerun the same sync command",
+        ),
+        ((), None, "Rerun the same sync command"),
+    ],
+)
+def test_execution_preflight_refusal_guides_by_what_a_new_plan_can_settle(
+    codes: tuple[str, ...],
+    guidance: str | None,
+    absent: str,
+) -> None:
+    refused = bool(codes)
+    record = _record_for_result(
+        OperationResult(
+            SessionState.REFUSED if refused else SessionState.COMPLETED,
+            disposition=Disposition.UNRUN if refused else Disposition.RAN,
+        )
+    )
+    details = SimpleNamespace(
+        commitment_error=None,
+        refusals=tuple(
+            SimpleNamespace(code=code, path=None, detail="") for code in codes
+        ),
+    )
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+
+    _render_execution(record, details, (), stdout, stderr)
+
+    lines = stderr.getvalue().splitlines()
+    assert lines[: len(codes)] == [f"Refused: {code}" for code in codes]
+    assert (guidance in lines) is (guidance is not None)
+    assert absent not in stderr.getvalue()
+    assert guidance is None or guidance not in stdout.getvalue()
+
+
+# Every RefusalCode is classified here or in the CLI's rerun set; a new or
+# renamed code fails the partition test until someone decides which it is.
+_RESOLVE_FIRST_REFUSALS = frozenset(
+    {
+        "incomplete_source_scan",
+        "incomplete_target_scan",
+        "root_unavailable",
+        "root_changed",
+        "roots_overlap",
+        "volume_clone_ambiguous",
+        "selection_not_closed",
+        "operation_blocked",
+        "blocked_correspondence",
+        "dependency_unavailable",
+        "insufficient_space",
+        "trash_unavailable",
+        "trash_escape",
+        "trash_off_volume",
+        "trash_not_writable",
+        "trash_reparse",
+        "path_escape",
+        "path_unrepresentable",
+    }
+)
+
+
+def _execution_refusal_guidance(code: str) -> list[str]:
+    record = _record_for_result(
+        OperationResult(SessionState.REFUSED, disposition=Disposition.UNRUN)
+    )
+    details = SimpleNamespace(
+        commitment_error=None,
+        refusals=(SimpleNamespace(code=code, path=None, detail=""),),
+    )
+    stderr = io.StringIO()
+    _render_execution(record, details, (), io.StringIO(), stderr)
+    return stderr.getvalue().splitlines()[1:]
+
+
+def test_every_refusal_code_is_classified_for_execution_guidance() -> None:
+    rerun = cli_module._CHANGED_SINCE_PLAN_REFUSALS
+
+    assert rerun.isdisjoint(_RESOLVE_FIRST_REFUSALS)
+    assert rerun | _RESOLVE_FIRST_REFUSALS == {code.value for code in RefusalCode}
+    for code in sorted(rerun):
+        assert _execution_refusal_guidance(code) == [
+            "Rerun the same sync command to review a new plan."
+        ], code
+    for code in sorted(_RESOLVE_FIRST_REFUSALS):
+        assert _execution_refusal_guidance(code) == [
+            "Resolve the listed refusals, then plan again."
+        ], code
 
 
 def test_database_inside_managed_root_is_rejected_before_planning(tmp_path: Path) -> None:

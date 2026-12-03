@@ -52,6 +52,23 @@ _POWERSHELL_SINGLE_QUOTE = re.compile("['\u2018-\u201b]")
 # the command line the same review comes from running the command again.
 _DESKTOP_PLAN_AGAIN = "Plan again to review it against the current ledger."
 _SYNC_PLAN_AGAIN = "Rerun the same sync command to review a new plan."
+_RESOLVE_THEN_PLAN_AGAIN = "Resolve the listed refusals, then plan again."
+# Refusals that execution preflight alone judges, by comparing the entries the
+# plan reviewed with the live ones. Only a new scan can settle them; any other
+# code (space, trash, roots) is judged at review too and needs the cause fixed.
+_CHANGED_SINCE_PLAN_REFUSALS = frozenset(
+    {
+        "destination_appeared",
+        "identity_changed",
+        "metadata_changed",
+        "mtime_changed",
+        "observation_unavailable",
+        "size_changed",
+        "source_drift",
+        "target_drift",
+        "type_changed",
+    }
+)
 
 
 class _OutputStream:
@@ -351,7 +368,7 @@ def _run_sync(
         _render_plan(review, stdout)
         if not review.can_commit:
             print(
-                "Plan is not executable. Resolve the listed refusals, then plan again.",
+                f"Plan is not executable. {_RESOLVE_THEN_PLAN_AGAIN}",
                 file=stderr,
             )
             return EXIT_REFUSED
@@ -1681,6 +1698,17 @@ def _render_execution(
         path = "" if refusal.path is None else f" at {_safe(refusal.path)}"
         detail = "" if not refusal.detail else f": {_safe(refusal.detail)}"
         print(f"Refused: {refusal.code}{path}{detail}", file=errors)
+    if details.refusals:
+        # The reviewed plan had no refusals, so these arose after review.
+        print(
+            _SYNC_PLAN_AGAIN
+            if all(
+                refusal.code in _CHANGED_SINCE_PLAN_REFUSALS
+                for refusal in details.refusals
+            )
+            else _RESOLVE_THEN_PLAN_AGAIN,
+            file=errors,
+        )
     if result.error is not None:
         print(_safe(_sync_wording(result.error)), file=errors)
     _render_result_warnings(result, errors)

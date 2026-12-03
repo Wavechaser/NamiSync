@@ -47,6 +47,9 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   Inventory now lists it as unsupported, and a baseline or verify of chosen
   files reports it as unsupported instead of failing the whole run. When it is
   the target folder itself, review refuses the plan as for an unlisted folder.
+- When Execute refuses because something changed since the plan, the CLI now
+  says "Rerun the same sync command to review a new plan."; other Execute
+  refusals say "Resolve the listed refusals, then plan again."
 - Old temporary files are counted toward free space at review only when free
   space alone is short, so a nearly full target still plans. The CLI then
   shows `reclaimable-temp=not-needed` rather than a figure it did not count.
