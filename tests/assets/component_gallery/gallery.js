@@ -317,7 +317,7 @@ window.addEventListener("unhandledrejection", (event) => {
     dispatchInteractive,
     readCosmeticSection,
     replaceCosmeticSection,
-  }, { renderText }, iconModule, { decoratePlanRow }, { createIntegrityCell }, { createTableHeader, createTree }, { createTaskRail }, { createExecutionConfirmation }, { createPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent] = await Promise.all([
+  }, { renderText }, iconModule, { decoratePlanRow }, { createIntegrityCell }, { createTableHeader, createTree }, { createTaskRail }, { createExecutionConfirmation }, { createPlanReviewPanel: createRawPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent] = await Promise.all([
     import("/bridge.js"),
     import("/render.js"),
     import("/icons.js"),
@@ -333,6 +333,13 @@ window.addEventListener("unhandledrejection", (event) => {
     import("/legal_content.js"),
   ]);
   const { createIcon, ICON_NAMES } = iconModule;
+  // app.js derives a view beside each task for every render; every gallery task
+  // is a ready review that can plan again and shows no Setup.
+  const galleryView = Object.freeze({ canPlanAgain: true, setup: null });
+  const createPlanReviewPanel = (...args) => {
+    const panel = createRawPlanReviewPanel(...args);
+    return { ...panel, render: (task, view = galleryView) => panel.render(task, view) };
+  };
   if (
     typeof createIcon !== "function"
     || !Array.isArray(ICON_NAMES)
@@ -1267,7 +1274,6 @@ window.addEventListener("unhandledrejection", (event) => {
       message: "",
     },
     error: null,
-    canPlanAgain: true,
     executionStarted: false,
     sessionState: "completed",
     executionControlState: "running",
@@ -2435,24 +2441,24 @@ window.addEventListener("unhandledrejection", (event) => {
     const work = newWorkPanel();
     work.element.style.blockSize = "640px";
     app.append(work.element);
-    work.render(planReviewTask);
+    work.render(planReviewTask, galleryView);
     const workToggle = (action) => work.element.querySelector(`[data-action="${action}"]`);
     if (workToggle("toggle-execution-details").ariaExpanded !== "false") throw new Error("new work panel starts open");
     workToggle("toggle-execution-details").click();
-    work.render(inventoryTask);
+    work.render(inventoryTask, galleryView);
     if (workToggle("inventory-details").ariaExpanded !== "true") throw new Error("work panel did not share Plan disclosure");
     work.renderSettings();
-    work.render(taskWith(inventoryTask, {taskId:"gallery-fresh-inventory", inventoryReview:{...review, detail:null}}));
+    work.render(taskWith(inventoryTask, {taskId:"gallery-fresh-inventory", inventoryReview:{...review, detail:null}}), galleryView);
     if (workToggle("inventory-details").ariaExpanded !== "true"
         || work.element.querySelector(".nami-plan-review__detail-body").children.length !== 0) {
       throw new Error("new task lost disclosure or reused another task's item facts");
     }
     workToggle("inventory-details").click();
-    work.render(planReviewTask);
+    work.render(planReviewTask, galleryView);
     if (workToggle("toggle-execution-details").ariaExpanded !== "false") throw new Error("manual close did not reach Plan");
     const restarted = newWorkPanel();
     app.append(restarted.element);
-    restarted.render(inventoryTask);
+    restarted.render(inventoryTask, galleryView);
     if (restarted.element.querySelector('[data-action="inventory-details"]').ariaExpanded !== "false") {
       throw new Error("new app work panel retained prior disclosure");
     }

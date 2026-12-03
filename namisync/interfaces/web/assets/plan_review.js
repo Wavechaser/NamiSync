@@ -877,7 +877,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     restoreControlFocus(focused);
   }
 
-  function render(task) {
+  function render(task, view) {
     ensureHeader();
     currentTask = task;
     planAgain.hidden = (record.sessionState(task) === "active" && (record.executionStarted(task) || record.planReview(task) === null))
@@ -918,7 +918,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       targetPath.title = task.form?.target?.text ?? "";
       updateSetting(verifySetting, verifyIcon, verifyLabel, "arrow-sync", "", "muted");
       updateSetting(deletionSetting, deletionIcon, deletionLabel, "delete", "", "muted");
-      const digest = taskStatusDigest(task);
+      const digest = taskStatusDigest(task, false, view);
       const recovery = task.form?.attempt?.recovery;
       const control = taskControls(task);
       // An active session (planning, or execution before its review loads) is
@@ -939,7 +939,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
           ? reloadUsable ? PLAN_UNAVAILABLE : "Plan view unavailable."
           : task.error ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
-            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", { bulkResume: task.bulkResumeAvailable === true })
+            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", { bulkResume: view?.bulkResumeAvailable === true })
               : "Wait for the plan before reviewing changes."),
         tone: task.drainUnavailable ? digest.state : task.error ? "attention" : digest.state,
         progress: { value: digest.progress.value, indeterminate: !task.error && digest.progress.indeterminate },
@@ -1012,7 +1012,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const canExecuteSelection = !record.executionStarted(task) && review.summary.preflight_ready
       && review.summary.selected_operation_count > 0
       && review.summary.selection_state === "reviewing";
-    const digest = taskStatusDigest(task);
+    const digest = taskStatusDigest(task, false, view);
     const displayExecution = execution;
     const terminalState = record.executionStarted(task)
       && isTerminalState(executionState);
@@ -1113,7 +1113,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const planAgainLabel = checkPlanAgain ? "Check outcome" : "Plan again";
     planAgain.ariaLabel = planAgainLabel;
     planAgain.title = planAgainLabel;
-    planAgain.disabled = (review.pending !== null && !checkPlanAgain) || task.canPlanAgain !== true;
+    planAgain.disabled = (review.pending !== null && !checkPlanAgain) || view?.canPlanAgain !== true;
     const controlAttempt = task.executionControlAttempt?.sessionId === record.sessionId(task)
       ? task.executionControlAttempt : null;
     const checkOutcome = review.recovery?.canCheck || controlAttempt?.recovery?.canCheck;
@@ -1132,7 +1132,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       : review.pending === "plan-again" ? task.form?.attempt?.recovery : review.recovery;
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
     const toggleModel = { controls: activeExecution, control, pauseBlocked: review.pending !== null || controlUnavailable };
-    const page = activeExecution ? { ...toggleModel, details: true } : { bulkResume: task.bulkResumeAvailable === true, details: true };
+    const page = activeExecution ? { ...toggleModel, details: true } : { bulkResume: view?.bulkResumeAvailable === true, details: true };
     const advice = lifecycleAdvice(control.state, subject, page);
     const guidance = advice
       || `${lifecycleGuidance(control.state, subject, page)}${linkedVerify ? " The Plan's tree and filters apply." : ""}`;
@@ -1162,7 +1162,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     reviewStatus.render({
       owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), subject,
       ...toggleModel,
-      cancelBlocked: (review.pending !== null && !task.canCancelAfterFixedReviewOutcome) || controlUnavailable,
+      cancelBlocked: (review.pending !== null && !view?.canCancelAfterFixedReviewOutcome) || controlUnavailable,
       check: checkOutcome && !reloadOutcome ? { disabled: outcomeDisabled } : null,
       reload: reloadOutcome ? { disabled: outcomeDisabled } : null,
       title: statusTitle, facts: factsText, status: actionMessage, tone: task.drainUnavailable ? digest.state : tone, progress: progressBar,

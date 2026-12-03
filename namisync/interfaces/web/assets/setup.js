@@ -647,7 +647,9 @@ export function createSetupPanel(callbacks) {
     }
   }
 
-  function render(model) {
+  // view: the Setup facts app.js derives beside the form (page batch, recent-pair
+  // probes, start and close outcomes).
+  function render(model, view) {
     const setup = model.setup;
     if (setup === null) {
       root.hidden = true;
@@ -676,8 +678,8 @@ export function createSetupPanel(callbacks) {
     }
     const editable = model.editable;
     const locked = model.attempt !== null;
-    const controlsEditable = editable && !locked && !model.batchRunning
-      && !model.closePending;
+    const controlsEditable = editable && !locked && !view.batchRunning
+      && !view.closePending;
     const selectedMode = setup.task_kind ?? model.mode;
     const recents = setup.recents ?? { sources: [], targets: [], pairs: [] };
     const nextLocationContext = `${selectedMode}\u0000${controlsEditable}\u0000${model.source.text}\u0000${model.target.text}`;
@@ -696,7 +698,7 @@ export function createSetupPanel(callbacks) {
       button.disabled = !controlsEditable;
     });
     renderText(actionMessage, model.attempt?.recovery?.message
-      ?? model.startRecovery?.message ?? model.actionMessage ?? model.batchMessage ?? "");
+      ?? view.startRecovery?.message ?? model.actionMessage ?? view.batchMessage ?? "");
     actionMessage.hidden = actionMessage.textContent.length === 0;
     renderLocation(source, model.source, recents.sources, controlsEditable, selectedMode === "inventory" ? "Root" : "Source");
     renderLocation(target, model.target, recents.targets, controlsEditable, "Target");
@@ -704,7 +706,7 @@ export function createSetupPanel(callbacks) {
     if (selectedMode === "inventory") target.status.hidden = true;
     actionStatus.hidden = [actionMessage, source.status, target.status, guidance].every((item) => item.hidden);
     recentCard.hidden = selectedMode === "inventory";
-    renderRecentPairs(recents.pairs ?? [], model.recentPairAvailability, controlsEditable && selectedMode === "sync-plan");
+    renderRecentPairs(recents.pairs ?? [], view.recentPairAvailability, controlsEditable && selectedMode === "sync-plan");
     refreshRecents.disabled = !controlsEditable;
     const hasOptions = model.options !== null;
     options.hidden = !hasOptions || selectedMode === "inventory";
@@ -735,39 +737,39 @@ export function createSetupPanel(callbacks) {
     renderText(planAgain, retryKind === "plan-again" ? "Check outcome" : "Plan again");
     startPlan.hidden = selectedMode !== "sync-plan" || !editable;
     startPlan.disabled = retryKind === "sync-plan"
-      ? model.batchRunning || model.closePending
-      : !controlsEditable || sourceChoosing || targetChoosing || model.batchPending || !model.source.text || !model.target.text || sourceNeedsMount || targetNeedsMount;
+      ? view.batchRunning || view.closePending
+      : !controlsEditable || sourceChoosing || targetChoosing || view.batchPending || !model.source.text || !model.target.text || sourceNeedsMount || targetNeedsMount;
     startInventory.hidden = selectedMode !== "inventory" || !editable;
     startInventory.disabled = retryKind === "inventory"
-      ? model.batchRunning || model.closePending
-      : !controlsEditable || sourceChoosing || model.batchPending || !model.source.text || sourceNeedsMount;
+      ? view.batchRunning || view.closePending
+      : !controlsEditable || sourceChoosing || view.batchPending || !model.source.text || sourceNeedsMount;
     addPair.hidden = selectedMode !== "sync-plan" || !editable;
-    addPair.disabled = !controlsEditable || model.batchRunning || sourceChoosing || targetChoosing
-      || model.batch.some((row) => row.state === "unknown")
+    addPair.disabled = !controlsEditable || view.batchRunning || sourceChoosing || targetChoosing
+      || view.batch.some((row) => row.state === "unknown")
       || (!model.source.text && !model.target.text)
-      || (model.batchCount ?? model.batch.length) >= MAX_BATCH_PAIRS;
-    const checkableBatch = model.batch.find((row) => row.state === "submitting"
+      || (view.batchCount ?? view.batch.length) >= MAX_BATCH_PAIRS;
+    const checkableBatch = view.batch.find((row) => row.state === "submitting"
       && row.recovery?.canCheck && !row.recovery.checking);
     renderText(startBatch, checkableBatch ? "Check outcome" : "Create batch");
-    startBatch.disabled = !editable || selectedMode !== "sync-plan" || model.closePending
-      || (model.batchRunning && checkableBatch === undefined) || locked
-      || model.batch.some((row) => row.state === "unknown")
-      || (checkableBatch === undefined && model.batch.every((row) => row.state !== "queued"));
+    startBatch.disabled = !editable || selectedMode !== "sync-plan" || view.closePending
+      || (view.batchRunning && checkableBatch === undefined) || locked
+      || view.batch.some((row) => row.state === "unknown")
+      || (checkableBatch === undefined && view.batch.every((row) => row.state !== "queued"));
     planAgain.hidden = !model.canPlanAgain;
     const unresolved = setup.plan_again !== null && [
       [setup.plan_again.source_state, model.planAgainMounts.source],
       [setup.plan_again.target_state, model.planAgainMounts.target],
     ].some(([state, mount]) => state === "ambiguous" && mount === null);
     planAgain.disabled = retryKind === "plan-again"
-      ? model.batchRunning || model.closePending
-      : model.closePending || !model.canPlanAgain || locked || model.batchRunning || model.batchPending || unresolved;
-    renderPlanAgain(setup.plan_again, model.planAgainMounts, !locked && !model.batchRunning);
-    const originBatchPending = model.batch.some((row) => ["queued", "submitting", "unknown"].includes(row.state));
+      ? view.batchRunning || view.closePending
+      : view.closePending || !model.canPlanAgain || locked || view.batchRunning || view.batchPending || unresolved;
+    renderPlanAgain(setup.plan_again, model.planAgainMounts, !locked && !view.batchRunning);
+    const originBatchPending = view.batch.some((row) => ["queued", "submitting", "unknown"].includes(row.state));
     if (originBatchPending) {
       startInventory.hidden = true;
       planAgain.hidden = true;
     }
-    renderBatch(model.batch.slice(0, MAX_BATCH_PAIRS));
+    renderBatch(view.batch.slice(0, MAX_BATCH_PAIRS));
   }
   return Object.freeze({ element: root, render });
 }

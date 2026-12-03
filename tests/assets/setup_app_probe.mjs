@@ -244,7 +244,7 @@ async function loadScenario({
       harness.callbacks = callbacks;
       return {
         element: new HTMLElement("div", document),
-        render(task) { harness.task = task; harness.model = task?.form ?? null; harness.settingsVisible = false; },
+        render(task, view) { harness.task = task; harness.model = task?.form ?? null; harness.setup = view?.setup ?? null; harness.settingsVisible = false; },
         renderSettings() { harness.settingsVisible = true; },
       };
     }
@@ -256,7 +256,8 @@ async function loadScenario({
       harness.railCallbacks = callbacks;
       return {
         element: new HTMLElement("div", document),
-        render(tasks, _selected, creating) {
+        render(tasks, _selected, creating, _settingsVisible, _bulkControl, views) {
+          harness.railViews = views;
           harness.createStates.push(creating);
           harness.railTasks = tasks;
           harness.dispatchedPlanningRendered = tasks.some((task) =>
@@ -375,8 +376,8 @@ cases.set("recent-pair-probe-coalescing", async () => {
     last_used_at: "2026-09-11T00:00:00+00:00",
   };
   const harness = await loadScenario({ recents: { sources: [], targets: [], pairs: [pair] } });
-  await until(() => harness.model.recentPairAvailability["91"]?.source === "online" &&
-    harness.model.recentPairAvailability["91"]?.target === "online", "initial online pair");
+  await until(() => harness.setup.recentPairAvailability["91"]?.source === "online" &&
+    harness.setup.recentPairAvailability["91"]?.target === "online", "initial online pair");
   const observation = (sourceState, targetState, targetId = "93") => ({ pairs: [{
     mapping_id: "91", source_id: "92", target_id: targetId,
     source_state: sourceState, target_state: targetState,
@@ -386,7 +387,7 @@ cases.set("recent-pair-probe-coalescing", async () => {
   let probes = 0;
   harness.probeRecentPairs = () => (++probes === 1 ? old : fresh).promise;
   harness.callbacks.onRefreshRecents();
-  assert.deepEqual(harness.model.recentPairAvailability["91"], { source: "checking", target: "checking" });
+  assert.deepEqual(harness.setup.recentPairAvailability["91"], { source: "checking", target: "checking" });
   const admissions = () => harness.calls.filter((call) => call[0] === "admit").length;
   const before = admissions();
   await harness.callbacks.onRecentPair(pair);
@@ -396,24 +397,24 @@ cases.set("recent-pair-probe-coalescing", async () => {
   assert.equal(probes, 1, "refreshes coalesce behind the pending request");
   old.resolve(observation("resolved", "resolved"));
   await until(() => probes === 2, "coalesced refresh");
-  assert.deepEqual(harness.model.recentPairAvailability["91"], { source: "checking", target: "checking" }, "superseded online reply ignored");
+  assert.deepEqual(harness.setup.recentPairAvailability["91"], { source: "checking", target: "checking" }, "superseded online reply ignored");
   fresh.resolve(observation("resolved", "offline"));
-  await until(() => harness.model.recentPairAvailability["91"]?.source === "online" &&
-    harness.model.recentPairAvailability["91"]?.target === "offline", "offline target");
+  await until(() => harness.setup.recentPairAvailability["91"]?.source === "online" &&
+    harness.setup.recentPairAvailability["91"]?.target === "offline", "offline target");
   await harness.callbacks.onRecentPair(pair);
   assert.equal(admissions(), before, "offline rows cannot acquire choices");
   harness.probeRecentPairs = () => Promise.resolve(observation("resolved", "resolved", "94"));
   harness.callbacks.onRefreshRecents();
-  await until(() => harness.model.recentPairAvailability["91"]?.source === "unknown" &&
-    harness.model.recentPairAvailability["91"]?.target === "unknown", "mismatched pair identity ignored");
+  await until(() => harness.setup.recentPairAvailability["91"]?.source === "unknown" &&
+    harness.setup.recentPairAvailability["91"]?.target === "unknown", "mismatched pair identity ignored");
   harness.probeRecentPairs = () => Promise.resolve(observation("ambiguous", "resolved"));
   harness.callbacks.onRefreshRecents();
-  await until(() => harness.model.recentPairAvailability["91"]?.source === "unavailable" &&
-    harness.model.recentPairAvailability["91"]?.target === "online", "ambiguous is not offline");
+  await until(() => harness.setup.recentPairAvailability["91"]?.source === "unavailable" &&
+    harness.setup.recentPairAvailability["91"]?.target === "online", "ambiguous is not offline");
   harness.probeRecentPairs = () => Promise.reject(new Error("probe failed"));
   harness.callbacks.onRefreshRecents();
-  await until(() => harness.model.recentPairAvailability["91"]?.source === "unknown" &&
-    harness.model.recentPairAvailability["91"]?.target === "unknown", "failed probe stays unknown");
+  await until(() => harness.setup.recentPairAvailability["91"]?.source === "unknown" &&
+    harness.setup.recentPairAvailability["91"]?.target === "unknown", "failed probe stays unknown");
   assert.equal(admissions(), before, "status probing never admits a UI choice");
 });
 
@@ -433,7 +434,7 @@ cases.set("recent-pairs-reload-when-setup-opens", async () => {
   harness.railCallbacks.onCreate();
   await until(() => pairIds(TASK_B) === "8,7", "a new setup reads current recents");
   assert.equal(pairIds(TASK_A), "8,7", "an open editable setup takes the same recents");
-  await until(() => harness.model.recentPairAvailability["8"]?.source === "online", "the new pair is probed");
+  await until(() => harness.setup.recentPairAvailability["8"]?.source === "online", "the new pair is probed");
   harness.recents = { sources: [], targets: [], pairs: [recentPair("9"), recentPair("8"), recentPair("7")] };
   harness.railCallbacks.onSelect(TASK_A);
   await until(() => pairIds(TASK_A) === "9,8,7", "selecting an editable setup re-reads recents");
@@ -498,18 +499,18 @@ cases.set("clear-own-batch", async () => {
   callbacks.onEdit("source", "C:\\first-source");
   callbacks.onEdit("target", "D:\\first-target");
   callbacks.onAddPair();
-  const firstOriginResult = harness.model.batch[0];
+  const firstOriginResult = harness.setup.batch[0];
   firstOriginResult.state = "created";
   harness.railCallbacks.onCreate();
   await until(() => harness.task?.taskId === TASK_B && harness.model !== null, "clear-results second origin");
   callbacks.onEdit("source", "E:\\second-source");
   callbacks.onEdit("target", "F:\\second-target");
   callbacks.onAddPair();
-  harness.model.batch[0].state = "refused";
+  harness.setup.batch[0].state = "refused";
   callbacks.onClearBatchResults();
-  assert.deepEqual(harness.model.batch, [], "Clear results removes this origin's terminal rows");
+  assert.deepEqual(harness.setup.batch, [], "Clear results removes this origin's terminal rows");
   harness.railCallbacks.onSelect(TASK_A);
-  assert.equal(harness.model.batch[0], firstOriginResult, "Clear results retains terminal rows from other origins");
+  assert.equal(harness.setup.batch[0], firstOriginResult, "Clear results retains terminal rows from other origins");
 });
 
 cases.set("close-pending-fence", async () => {
@@ -524,11 +525,11 @@ cases.set("close-pending-fence", async () => {
     return closing.promise;
   };
   harness.railCallbacks.onClose(TASK_A);
-  await until(() => harness.model.closePending, "origin close pending");
+  await until(() => harness.setup.closePending, "origin close pending");
   callbacks.onStartBatch();
   await turns();
   assert.equal(harness.calls.some((call) => call[0] === "prepare" || call[0] === "admit"), false);
-  assert.equal(harness.model.batch[0].state, "queued", "a pending close cannot launch queued batch work");
+  assert.equal(harness.setup.batch[0].state, "queued", "a pending close cannot launch queued batch work");
   closing.resolve({ task_id: TASK_A, session_id: null, disposition: "closed" });
   await until(() => !harness.railTasks.some((task) => task.taskId === TASK_A), "origin close completion");
 });
@@ -545,7 +546,7 @@ cases.set("close-fixed-unknown", async () => {
     return Promise.reject(new harness.TaskCloseUncertainError());
   };
   harness.railCallbacks.onClose(TASK_A);
-  await until(() => harness.model.closePending && harness.railTasks.find(
+  await until(() => harness.setup.closePending && harness.railTasks.find(
     (task) => task.taskId === TASK_A)?.closeRecovery?.message === "close-fixed-sentinel",
   "fixed-unknown Close keeps its form fence");
   callbacks.onStartPlan();
@@ -558,7 +559,7 @@ cases.set("close-fixed-unknown", async () => {
     "fixed-unknown Close offers no replay");
   assert.equal(harness.calls.some((call) => ["prepare", "admit", "start-plan", "start-inventory"].includes(call[0])),
     false, "unresolved Close fences every start and batch replacement");
-  assert.equal(harness.model.batch.length, 1);
+  assert.equal(harness.setup.batch.length, 1);
 });
 
 cases.set("page-wide-batch-cap", async () => {
@@ -567,14 +568,14 @@ cases.set("page-wide-batch-cap", async () => {
   callbacks.onEdit("source", "C:\\capacity-source");
   callbacks.onEdit("target", "D:\\capacity-target");
   for (let index = 0; index < 48; index += 1) callbacks.onAddPair();
-  assert.equal(harness.model.batchCount, 48);
+  assert.equal(harness.setup.batchCount, 48);
   harness.railCallbacks.onCreate();
   await until(() => harness.task?.taskId === TASK_B && harness.model !== null, "capacity second origin");
   callbacks.onEdit("source", "E:\\other-source");
   callbacks.onEdit("target", "F:\\other-target");
   callbacks.onAddPair();
-  assert.equal(harness.model.batchCount, 48, "the 48-pair cap is page-wide across origins");
-  assert.deepEqual(harness.model.batch, []);
+  assert.equal(harness.setup.batchCount, 48, "the 48-pair cap is page-wide across origins");
+  assert.deepEqual(harness.setup.batch, []);
 });
 
 cases.set("batch-origin-ownership", async () => {
@@ -583,20 +584,20 @@ cases.set("batch-origin-ownership", async () => {
   callbacks.onEdit("source", "C:\\origin-source");
   callbacks.onEdit("target", "D:\\origin-target");
   callbacks.onAddPair();
-  const originRow = harness.model.batch[0];
+  const originRow = harness.setup.batch[0];
   harness.railCallbacks.onCreate();
   await until(() => harness.task?.taskId === TASK_B && harness.model !== null, "fresh second task");
-  assert.deepEqual(harness.model.batch, [], "a fresh task does not inherit another Setup's batch");
+  assert.deepEqual(harness.setup.batch, [], "a fresh task does not inherit another Setup's batch");
   callbacks.onRemoveBatchRow(originRow);
   harness.railCallbacks.onSelect(TASK_A);
-  assert.equal(harness.model.batch[0], originRow, "cross-origin removal is refused and navigation restores the origin batch");
+  assert.equal(harness.setup.batch[0], originRow, "cross-origin removal is refused and navigation restores the origin batch");
   callbacks.onRemoveBatchRow(originRow);
-  assert.deepEqual(harness.model.batch, [], "queued origin row is removable");
+  assert.deepEqual(harness.setup.batch, [], "queued origin row is removable");
   callbacks.onAddPair();
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.calls.some((call) => call[0] === "close"), "origin close");
   await until(() => harness.task?.taskId === TASK_B && harness.model !== null, "closed origin selection");
-  assert.deepEqual(harness.model.batch, [], "confirmed origin close discards its queued rows");
+  assert.deepEqual(harness.setup.batch, [], "confirmed origin close discards its queued rows");
 });
 
 cases.set("sync-batch-retained-in-inventory", async () => {
@@ -605,16 +606,16 @@ cases.set("sync-batch-retained-in-inventory", async () => {
   callbacks.onEdit("source", "C:\\sync-source");
   callbacks.onEdit("target", "D:\\sync-target");
   callbacks.onAddPair();
-  assert.equal(harness.model.batch.length, 1, "sync Setup owns its queued row");
+  assert.equal(harness.setup.batch.length, 1, "sync Setup owns its queued row");
   callbacks.onMode("inventory");
-  assert.deepEqual(harness.model.batch, [], "Inventory hides the sync batch rows");
-  assert.equal(harness.model.batchCount, 0, "Inventory has no batch count");
-  assert.equal(harness.model.batchPending, false, "Inventory is not batch-pending");
+  assert.deepEqual(harness.setup.batch, [], "Inventory hides the sync batch rows");
+  assert.equal(harness.setup.batchCount, 0, "Inventory has no batch count");
+  assert.equal(harness.setup.batchPending, false, "Inventory is not batch-pending");
   callbacks.onEdit("source", "I:\\inventory");
   callbacks.onStartInventory();
   await until(() => harness.calls.some((call) => call[0] === "start-inventory"), "inventory start with queued sync row");
   callbacks.onMode("sync-plan");
-  assert.equal(harness.model.batch.length, 1, "returning to Sync restores the retained row");
+  assert.equal(harness.setup.batch.length, 1, "returning to Sync restores the retained row");
 });
 
 for (const mode of ["sync-plan", "inventory"]) {
@@ -715,8 +716,8 @@ cases.set("queued-snapshot-drops-live-admission", async () => {
   harness.admitLocation = () => check.promise;
   callbacks.onValidate("target");
   callbacks.onAddPair();
-  assert.equal(harness.model.batch.length, 1, "Add pair remains a local snapshot while blur admission runs");
-  const queued = harness.model.batch[0];
+  assert.equal(harness.setup.batch.length, 1, "Add pair remains a local snapshot while blur admission runs");
+  const queued = harness.setup.batch[0];
   callbacks.onEdit("target", "D:\\later-target");
   check.resolve(choice("target", "8"));
   await turns();
@@ -734,7 +735,7 @@ for (const rowName of ["source", "target"]) {
   callbacks.onEdit("target", "D:\\queued-target");
   callbacks.onAddPair();
   const form = harness.model;
-  const queued = form.batch[0];
+  const queued = harness.setup.batch[0];
   callbacks.onOption("deletion_policy", "additive");
   const editedPath = "E:\\editable-folder";
   callbacks.onEdit(rowName, editedPath);
@@ -748,7 +749,7 @@ for (const rowName of ["source", "target"]) {
   callbacks.onValidate(rowName); // textbox blur immediately before activation
   callbacks.onStartBatch();
   callbacks.onStartBatch();
-  assert.equal(form.batchRunning, true, `${rowName} blur does not refuse Create batch`);
+  assert.equal(harness.setup.batchRunning, true, `${rowName} blur does not refuse Create batch`);
   await until(() => queued.state === "created", "saved pair starts while live check remains pending");
   assert.equal(form[rowName].pending, true);
   assert.deepEqual(harness.calls.filter((call) => call[0] === "admit").map((call) => call.slice(1)), [
@@ -888,8 +889,8 @@ cases.set("gesture-and-retry-owner", async () => {
   };
   harness.recents.pairs.push(pair);
   callbacks.onRefreshRecents();
-  await until(() => harness.model.recentPairAvailability["21"]?.source === "online" &&
-    harness.model.recentPairAvailability["21"]?.target === "online", "recent pair probe");
+  await until(() => harness.setup.recentPairAvailability["21"]?.source === "online" &&
+    harness.setup.recentPairAvailability["21"]?.target === "online", "recent pair probe");
   callbacks.onRecentPair(pair);
   await until(() => firstModel.target.location?.state === "resolved", "recent pair admission");
   const recentAdmissions = harness.calls.filter((call) => call[0] === "admit").slice(-2);
@@ -962,7 +963,7 @@ cases.set("plan-fixed-unknown", async () => {
   await turns();
   assert.equal(harness.model, form, "the same form retains the unknown intent");
   assert.equal(form.mode, "sync-plan", "mode replacement stays fenced");
-  assert.equal(form.batch.length, 0, "unknown plan cannot seed a batch");
+  assert.equal(harness.setup.batch.length, 0, "unknown plan cannot seed a batch");
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1,
     "unknown plan cannot submit another effect");
   assert.equal(harness.calls.some((call) => call[0] === "start-inventory"), false);
@@ -981,7 +982,7 @@ cases.set("stale-edit-reply", async () => {
   };
   callbacks.onValidate("source");
   await until(() => harness.model.source.pending, "original admission pending");
-  assert.equal(harness.task.closeBlockReason, null, "folder admission alone does not fence Close");
+  assert.equal(harness.railViews.get(harness.task.taskId).closeBlockReason, null, "folder admission alone does not fence Close");
   callbacks.onEdit("source", "C:\\replacement");
   callbacks.onValidate("source");
   await until(() => harness.model.source.location?.choice_id === CHOICE("4"), "fresh choice admitted");
@@ -1090,23 +1091,23 @@ cases.set("serial-batch", async () => {
   callbacks.onStartBatch();
   callbacks.onStartBatch();
   callbacks.onAddPair();
-  assert.equal(harness.model.batch.length, 1, "running batch rejects add and reentrant Start");
+  assert.equal(harness.setup.batch.length, 1, "running batch rejects add and reentrant Start");
   prepare.resolve(structuredClone(DEFAULT_OPTIONS));
-  await until(() => harness.model.batch[0].stage === "creating"
-    && harness.model.batch[0].recovery?.canCheck === true, "create uncertainty retained");
-  assert.equal(harness.model.batch[0].stage, "creating");
-  assert.ok(harness.railTasks.find((task) => task.taskId === TASK_A).closeBlockReason);
+  await until(() => harness.setup.batch[0].stage === "creating"
+    && harness.setup.batch[0].recovery?.canCheck === true, "create uncertainty retained");
+  assert.equal(harness.setup.batch[0].stage, "creating");
+  assert.ok(harness.railViews.get(TASK_A).closeBlockReason);
   harness.railCallbacks.onClose(TASK_A);
   await turns();
   assert.equal(harness.calls.some((call) => call[0] === "close"), false, "uncertain origin cannot be closed");
   callbacks.onStartBatch();
-  await until(() => harness.model.batch[0].stage === "starting" &&
-    harness.model.batch[0].state === "submitting" && harness.model.batchRunning &&
+  await until(() => harness.setup.batch[0].stage === "starting" &&
+    harness.setup.batch[0].state === "submitting" && harness.setup.batchRunning &&
     harness.railTasks.some((task) => task.taskId === TASK_B), "start uncertainty and child retained");
   assert.equal(createRetries, 1);
   assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1);
   harness.railCallbacks.onSelect(TASK_B);
-  assert.match(harness.model.batchMessage, /Task 1/, "the child points back to its batch origin");
+  assert.match(harness.setup.batchMessage, /Task 1/, "the child points back to its batch origin");
   const startsBeforeBlockedChild = harness.calls.filter((call) => call[0] === "start-plan").length;
   callbacks.onStartPlan();
   callbacks.onMode("inventory");
@@ -1114,9 +1115,9 @@ cases.set("serial-batch", async () => {
   const inventoryStartsBeforeBlockedChild = harness.calls.filter((call) => call[0] === "start-inventory").length;
   callbacks.onStartInventory();
   await turns();
-  assert.deepEqual(harness.model.batch, [], "Inventory does not expose the uncertain sync row");
-  assert.equal(harness.model.batchPending, true, "uncertain child ownership still guards Inventory");
-  assert.match(harness.model.batchMessage, /Task 1/, "Inventory directs the child back to its batch origin");
+  assert.deepEqual(harness.setup.batch, [], "Inventory does not expose the uncertain sync row");
+  assert.equal(harness.setup.batchPending, true, "uncertain child ownership still guards Inventory");
+  assert.match(harness.setup.batchMessage, /Task 1/, "Inventory directs the child back to its batch origin");
   assert.equal(harness.calls.filter((call) => call[0] === "start-inventory").length,
     inventoryStartsBeforeBlockedChild, "uncertain batch child cannot start Inventory");
   harness.railCallbacks.onClose(TASK_B);
@@ -1127,7 +1128,7 @@ cases.set("serial-batch", async () => {
     "the uncertain batch child cannot close before exact retry settles");
   harness.railCallbacks.onSelect(TASK_A);
   callbacks.onStartBatch();
-  await until(() => startRetries === 1 && harness.model.batch[0].state === "created", "batch start retry");
+  await until(() => startRetries === 1 && harness.setup.batch[0].state === "created", "batch start retry");
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
   assert.equal(harness.calls.filter((call) => call[0] === "admit").length, 0, "resolved picker rows need no candidate");
 });
@@ -1151,9 +1152,9 @@ cases.set("form-owner", async () => {
   callbacks.onStartPlan();
   await turns();
   assert.equal(prepareCalls, 0, "a pending origin batch blocks a separate form start");
-  assert.equal(harness.model.batchPending, true);
-  assert.equal(harness.model.batchMessage, null, "ordinary origin batch state needs no generic instruction");
-  callbacks.onRemoveBatchRow(harness.model.batch[0]);
+  assert.equal(harness.setup.batchPending, true);
+  assert.equal(harness.setup.batchMessage, null, "ordinary origin batch state needs no generic instruction");
+  callbacks.onRemoveBatchRow(harness.setup.batch[0]);
   callbacks.onStartPlan();
   await until(() => prepareCalls === 1, "form starts after queued batch removal");
   formPrepare.resolve(structuredClone(DEFAULT_OPTIONS));
@@ -1175,15 +1176,15 @@ cases.set("batch-owner", async () => {
     return batchPrepare.promise;
   };
   callbacks.onStartBatch();
-  await until(() => harness.model.batchRunning, "active batch owner");
+  await until(() => harness.setup.batchRunning, "active batch owner");
   callbacks.onStartPlan();
   await turns();
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 0,
     "active batch blocks form submission");
   harness.model.options.deletion_policy = "additive";
   batchPrepare.resolve(structuredClone(DEFAULT_OPTIONS));
-  await until(() => !harness.model.batchRunning, "batch owner released");
-  assert.equal(harness.model.batch[0].options.deletion_policy, "trash",
+  await until(() => !harness.setup.batchRunning, "batch owner released");
+  assert.equal(harness.setup.batch[0].options.deletion_policy, "trash",
     "the row retains the exact options frozen when it was added");
   callbacks.onStartPlan();
   await until(() => harness.calls.some((call) => call[0] === "start-plan" && call[1] === TASK_A),
@@ -1208,10 +1209,10 @@ cases.set("removed-later-row", async () => {
   callbacks.onStartBatch();
   await until(() => harness.calls.filter((call) => call[0] === "create").length === 1, "first serial create");
   assert.equal(harness.calls.some((call) => call[0] === "start-plan"), false);
-  callbacks.onRemoveBatchRow(harness.model.batch[1]);
-  assert.equal(harness.model.batch.length, 1, "a later queued row is removable during the serial run");
+  callbacks.onRemoveBatchRow(harness.setup.batch[1]);
+  assert.equal(harness.setup.batch.length, 1, "a later queued row is removable during the serial run");
   firstCreate.resolve({ task_id: TASK_B });
-  await until(() => harness.model.batch.every((row) => row.state === "created"), "retained row completes after create");
+  await until(() => harness.setup.batch.every((row) => row.state === "created"), "retained row completes after create");
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
   assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1);
 });
@@ -1237,7 +1238,7 @@ cases.set("option-snapshot-canonicalization", async () => {
   callbacks.onAddPair();
   harness.model.options.filters[0] = "draft-after-add/**";
 
-  assert.deepEqual(harness.model.batch.map((row) => [
+  assert.deepEqual(harness.setup.batch.map((row) => [
     row.options.filters[0], row.options.deletion_policy, row.options.verify_after_execute,
   ]), [
     ["remove-while-preparing/**", "trash", false],
@@ -1271,11 +1272,11 @@ cases.set("option-snapshot-canonicalization", async () => {
 
   callbacks.onStartBatch();
   await until(() => harness.calls.some((call) => call[0] === "prepare"), "first row preparation");
-  callbacks.onRemoveBatchRow(harness.model.batch[0]);
-  assert.equal(harness.model.batch.length, 3, "the queued row being prepared remains removable");
+  callbacks.onRemoveBatchRow(harness.setup.batch[0]);
+  assert.equal(harness.setup.batch.length, 3, "the queued row being prepared remains removable");
   harness.model.options.filters[0] = "draft-while-preparing/**";
   firstPrepare.resolve({ ...structuredClone(harness.calls.find((call) => call[0] === "prepare")[1]), filters: ["remove-while-preparing/**", "canonical/**"] });
-  await until(() => harness.model.batch.at(-1).recovery?.canCheck === true, "pair-owned batch waits for original outcome");
+  await until(() => harness.setup.batch.at(-1).recovery?.canCheck === true, "pair-owned batch waits for original outcome");
 
   assert.deepEqual(harness.calls.filter((call) => call[0] === "prepare").map((call) => call[1].filters),
     [["remove-while-preparing/**"], ["reject/**"], ["first/**"], ["second/**"]],
@@ -1285,7 +1286,7 @@ cases.set("option-snapshot-canonicalization", async () => {
     [["first/**", "canonical/**"], "trash", false],
     [["second/**", "canonical/**"], "additive", true],
   ], "submission uses each row's canonical prepared options");
-  assert.equal(harness.model.batch.find((row) => row.options.filters[0] === "reject/**").state, "refused",
+  assert.equal(harness.setup.batch.find((row) => row.options.filters[0] === "reject/**").state, "refused",
     "one preparation refusal does not stop later serial settlement");
   const preparesBeforeRetry = harness.calls.filter((call) => call[0] === "prepare").length;
   callbacks.onStartBatch();
@@ -1302,7 +1303,7 @@ for (const action of ["remove", "close"]) {
   callbacks.onEdit("target", "D:\\pending-batch-target");
   callbacks.onAddPair();
   const form = harness.model;
-  const row = form.batch[0];
+  const row = harness.setup.batch[0];
   const admission = deferred();
   harness.admitLocation = (purpose, candidate, onDelayed) => {
     harness.calls.push(["admit", purpose, structuredClone(candidate)]);
@@ -1314,7 +1315,7 @@ for (const action of ["remove", "close"]) {
   assert.equal(harness.calls.some((call) => call[0] === "create"), false);
   if (action === "remove") {
     callbacks.onRemoveBatchRow(row);
-    await until(() => !form.batchRunning && form.batch.length === 0, "explicit row removal releases coordinator");
+    await until(() => !harness.setup.batchRunning && harness.setup.batch.length === 0, "explicit row removal releases coordinator");
   } else {
     harness.closeTask = (...values) => {
       harness.calls.push(["close", ...values.slice(0, 2)]);
@@ -1527,7 +1528,7 @@ for (const observation of ["failed", "stale"]) {
   assert.equal(child?.sessionState, "active");
   assert.equal(child?.sessionReleased, false);
   assert.equal(harness.drains.at(-1).args[1], start.session_id);
-  assert.equal(harness.model.batch[0].state, "created");
+  assert.equal(harness.setup.batch[0].state, "created");
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
   assert.equal(dispatchError, undefined, "batch observation failure cannot reject an admitted start");
   });
@@ -1541,8 +1542,8 @@ cases.set("batch-maintenance-refusal", async () => {
   harness.startPlan = () => Promise.reject(Object.assign(new Error("maintenance-guidance-sentinel"),
     { code: "maintenance_pending" }));
   await harness.startPairBatch();
-  assert.equal(harness.model.batch[0].state, "refused");
-  assert.equal(harness.model.batch[0].message,
+  assert.equal(harness.setup.batch[0].state, "refused");
+  assert.equal(harness.setup.batch[0].message,
     "maintenance-guidance-sentinel");
 });
 
@@ -1554,8 +1555,8 @@ cases.set("batch-capacity-refusal", async () => {
   harness.createTask = () => Promise.reject(Object.assign(new Error("capacity-guidance-sentinel"),
     { code: "task_capacity" }));
   await harness.startPairBatch();
-  assert.equal(harness.model.batch[0].state, "refused");
-  assert.equal(harness.model.batch[0].message, "capacity-guidance-sentinel");
+  assert.equal(harness.setup.batch[0].state, "refused");
+  assert.equal(harness.setup.batch[0].message, "capacity-guidance-sentinel");
 });
 
 // One state owns the full-rail fact. Each place that reported a task_capacity
@@ -1596,7 +1597,7 @@ const railFullSurfaces = {
       harness.createTask = reply;
       void harness.startPairBatch();
     },
-    shown: (harness) => harness.model.batch.at(-1)?.message,
+    shown: (harness) => harness.setup.batch.at(-1)?.message,
   },
 };
 for (const [surface, { cleared, late, refuse, shown }] of Object.entries(railFullSurfaces)) {

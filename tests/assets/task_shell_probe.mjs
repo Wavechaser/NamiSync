@@ -119,6 +119,7 @@ const setupReads = [];
 const executionDetails = [];
 const planDetails = [];
 const reviewRenders = [];
+const reviewViews = [];
 const confirmationRequests = [];
 const executeInvoker = new HTMLElement("button");
 let StartPlanUncertainErrorType = null;
@@ -255,7 +256,7 @@ globalThis.taskHarness = {
   },
   deferTaskGSetup: false,
 };
-globalThis.planReviewHarness = { callbacks: null, reviewRenders, disposeCount: 0 };
+globalThis.planReviewHarness = { callbacks: null, reviewRenders, reviewViews, disposeCount: 0 };
 globalThis.inventoryReviewHarness = { callbacks: null, reviewRenders: [], disposeCount: 0 };
 globalThis.executionConfirmationHarness = { confirmationRequests, roots: null };
 
@@ -451,7 +452,7 @@ for (const [patch, expected] of [
     "headline color never changes progress/lifecycle ownership");
 }
 const longError = "Execution preflight refused. ".repeat(30);
-for (const [patch, expected] of [
+for (const [patch, expected, view = {}] of [
   [{error:longError}, longError],
   [{inventoryError:longError}, longError],
   [{releaseRecovery:{message:longError}}, longError],
@@ -460,19 +461,19 @@ for (const [patch, expected] of [
   [{closePending:true, closeRecovery:{message:longError, canCheck:true}}, "Use Close to check outcome."],
   [{closePending:true, closeManualReady:true, closeMessage:longError}, "Use Retry close to check cleanup."],
   [{closePending:true, closeRecovery:{message:longError, state:"fixed-unknown"}}, longError],
-  [{closeBlockReason:longError}, longError],
+  [{}, longError, {closeBlockReason:longError}],
   [{review:{window:{execution:{session_id:headlineTask.sessionId,
     result:{headline:"refused", disposition:"unrun", error:longError}}}}}, "Plan again to retry."],
   [{review:{window:{execution:{session_id:headlineTask.sessionId,
     result:{headline:"failed", disposition:"ran", error:longError}}}}}, "Select task to review issues."],
 ]) {
   const value = taskWith(headlineTask, patch);
-  headlineRail.render([value], value.taskId, null);
+  headlineRail.render([value], value.taskId, null, false, null, new Map([[value.taskId, view]]));
   const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
   assert.equal(status.textContent, expected);
   assert.equal(status.title, expected === "Plan again to retry."
     ? "Execution did not start. Plan again is available." : longError);
-  assert.equal(value.closeRecovery?.message ?? value.closeMessage ?? value.closeBlockReason
+  assert.equal(value.closeRecovery?.message ?? value.closeMessage ?? view.closeBlockReason
     ?? value.releaseRecovery?.message ?? value.error ?? value.inventoryError
     ?? value.review.window.execution.result.error, longError,
     "compact rail text preserves the task's full explanatory state");
@@ -531,8 +532,9 @@ const planReviewSource = `${taskFunctionStub}
     return {
       element,
       taskFunction,
-      render(task) {
+      render(task, view) {
         globalThis.planReviewHarness.reviewRenders.push(task);
+        globalThis.planReviewHarness.reviewViews.push(view);
         globalThis.planReviewHarness.onRender?.(task);
         // plan_review.js's linked-verify view rule; plan_review_probe checks the
         // real page reports it as the function shown.
@@ -614,9 +616,17 @@ const appModules = await assetModules(assetRoot, {
   "execution_confirmation.js": executionConfirmationSource,
   "task_status.js": `export * from ${JSON.stringify(taskStatusUrl)};`,
   "icons.js": iconsSource, "render.js": renderSource,
-  "rail.js": `export * from ${JSON.stringify(railModules.url("rail.js"))};`,
+  // The app's rail, recording the render views app.js derives for each task.
+  "rail.js": `import { createTaskRail as createRail } from ${JSON.stringify(railModules.url("rail.js"))};
+    export function createTaskRail(callbacks) {
+      const rail = createRail(callbacks);
+      return { ...rail, render(...args) { globalThis.taskHarness.railViews = args[5]; rail.render(...args); } };
+    }`,
   "panels.js": `export * from ${JSON.stringify(panelModules.url("panels.js"))};`,
 });
+
+// The view app.js last rendered beside a task.
+const renderedView = (task) => globalThis.taskHarness.railViews.get(task.taskId);
 
 function walk(root) {
   return [root, ...root.children.flatMap(walk)];
@@ -1074,7 +1084,7 @@ function readsFor(review) {
 const firstReview = reviewRenders.at(-1).review;
 assert.match(firstReview.message, /Plan failed review/, "actionable warnings remain");
 assert.equal(reviewRenders.at(-1).error, null, "a successful selection retry clears the rail error");
-assert.equal(reviewRenders.at(-1).canPlanAgain, false, "Plan again waits for task setup readiness");
+assert.equal(reviewViews.at(-1).canPlanAgain, false, "Plan again waits for task setup readiness");
 globalThis.planReviewHarness.callbacks.onPlanAgain(firstReview);
 assert.equal(planAgainStarts.length, 0, "pre-readiness Plan again cannot dispatch");
 assert.match(firstReview.message, /current action/);
@@ -1082,9 +1092,9 @@ assert.equal(setupReads.length, 3, "Reload view reads only the Plan, not task se
 globalThis.taskHarness.deferTaskGSetup = false;
 setupReads[0].resolve(setupReads[0].result);
 await turns();
-assert.equal(reviewRenders.at(-1).canPlanAgain, false, "an older Setup read stays stale");
+assert.equal(reviewViews.at(-1).canPlanAgain, false, "an older Setup read stays stale");
 setupReads[2].resolve(setupReads[2].result);
-await until(() => reviewRenders.at(-1).canPlanAgain === true);
+await until(() => reviewViews.at(-1).canPlanAgain === true);
 const cachedPlanOpenCount = planOpens.length;
 taskButton("Task 7").click();
 await turns();
@@ -3066,7 +3076,7 @@ executionControls.at(-1).notify({ state: "fixed-unknown", canCheck: false,
 executionControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
 await until(() => pauseReview.recovery?.state === "fixed-unknown");
 assert.equal(pauseReview.outcomeAction, "pause");
-assert.equal(unknownPauseTask.canCancelAfterFixedReviewOutcome, true);
+assert.equal(renderedView(unknownPauseTask).canCancelAfterFixedReviewOutcome, true);
 globalThis.planReviewHarness.callbacks.onControl(pauseReview, "cancel");
 await until(() => executionControls.length === pauseBase + 2);
 assert.equal(pauseReview.pending, "outcome");
@@ -3116,7 +3126,7 @@ executionControls.at(-1).resolve({
 });
 await until(() => unknownPauseTask.executionControlAttempt.pending === false);
 assert.equal(unknownPauseTask.executionControlAttempt.accepted, true);
-assert.equal(unknownPauseTask.canCancelAfterFixedReviewOutcome, false);
+assert.equal(renderedView(unknownPauseTask).canCancelAfterFixedReviewOutcome, false);
 assert.equal(reloadedPauseReview.recovery.message, "execution-fixed-outcome-sentinel");
 
 const unknownCancelTask = await openActiveUnknownOutcomeTask("4");
@@ -3129,7 +3139,7 @@ executionControls.at(-1).notify({ state: "fixed-unknown", canCheck: false,
 executionControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
 await until(() => cancelReview.recovery?.state === "fixed-unknown");
 assert.equal(cancelReview.outcomeAction, "cancel");
-assert.equal(unknownCancelTask.canCancelAfterFixedReviewOutcome, false);
+assert.equal(renderedView(unknownCancelTask).canCancelAfterFixedReviewOutcome, false);
 globalThis.planReviewHarness.callbacks.onControl(cancelReview, "cancel");
 await turns();
 assert.equal(executionControls.length, originalCancelBase + 1,
@@ -3249,7 +3259,7 @@ for (const order of ["reply-first", "lifecycle-first"]) {
   executionControls.at(-1).notify({ state: "fixed-unknown", canCheck: false, message: "order-fixed-sentinel" });
   executionControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
   await until(() => review.recovery?.state === "fixed-unknown");
-  assert.equal(task.canCancelAfterFixedReviewOutcome, true, order);
+  assert.equal(renderedView(task).canCancelAfterFixedReviewOutcome, true, order);
   globalThis.planReviewHarness.callbacks.onControl(review, "cancel");
   assert.equal(task.executionControlAttempt.independent, true, order);
   // The lost Pause taking effect moves the lifecycle while Cancel stays
@@ -3263,7 +3273,7 @@ for (const order of ["reply-first", "lifecycle-first"]) {
   }
   assert.equal(task.executionControlAttempt.superseded, true, order);
   assert.equal(task.snapshot.can_stop, true, `${order}: the lifecycle alone would allow Cancel`);
-  assert.equal(task.canCancelAfterFixedReviewOutcome, false, `${order}: accepted Cancel still fences another`);
+  assert.equal(renderedView(task).canCancelAfterFixedReviewOutcome, false, `${order}: accepted Cancel still fences another`);
   assert.equal(controlNotice(task.executionControlAttempt), null,
     `${order}: independent Cancel's notice leaves once its lifecycle moved`);
   await closeControlOrderTask(task);
@@ -3368,7 +3378,7 @@ assert.equal(planExecutions.length, uncertainExecutionBase + 1);
 const fencedClose = taskButton(uncertainExecutionTask.label).parentNode.children.find(
   (element) => element.classList.values.has("nami-task-rail__close"));
 assert.equal(fencedClose?.disabled, true);
-assert.equal(fencedClose.ariaLabel, uncertainExecutionTask.closeBlockReason);
+assert.equal(fencedClose.ariaLabel, renderedView(uncertainExecutionTask).closeBlockReason);
 const closeBase = closes.length;
 fencedClose.click();
 assert.equal(closes.length, closeBase);

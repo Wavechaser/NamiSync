@@ -26,7 +26,13 @@ const modules = await assetModules(process.argv[2], {
   "icons.js": 'export function createIcon(document, name, size) { const icon = document.createElement("svg"); icon.dataset.icon = name; icon.dataset.size = size; return icon; }',
   "render.js": 'export function renderText(element, text) { element.textContent = text; } export function renderFilesystemText(element, text) { element.textContent = text; }',
 });
-const { createSetupPanel } = await modules.load("setup.js");
+const { createSetupPanel: createRawSetupPanel } = await modules.load("setup.js");
+// Each fixture model also carries the facts app.js derives beside the form
+// (page batch, recent-pair probes, outcomes), so it renders as its own view.
+const createSetupPanel = (...args) => {
+  const panel = createRawSetupPanel(...args);
+  return { ...panel, render: (model) => panel.render(model, model) };
+};
 function byClass(root, className) {
   if (root.classList?.contains(className)) return root;
   for (const child of root.children ?? []) {

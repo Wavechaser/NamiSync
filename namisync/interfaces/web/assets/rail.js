@@ -92,7 +92,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       : bulkControl?.message ?? "");
   }
 
-  function render(tasks, selectedTaskId, createAttempt, settingsVisible = false, bulkControl = null) {
+  // views: each task's render view from app.js, by task id.
+  function render(tasks, selectedTaskId, createAttempt, settingsVisible = false, bulkControl = null, views = new Map()) {
     const checkCreate = createAttempt?.recovery?.canCheck === true;
     create.disabled = createAttempt?.recovery?.state === "fixed-unknown"
       || (createAttempt?.running === true && (!checkCreate || createAttempt.recovery.checking));
@@ -172,12 +173,13 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       }
       const current = !settingsVisible && record.taskId(task) === selectedTaskId;
       entry.select.ariaCurrent = current ? "page" : "false";
-      const digest = taskStatusDigest(task, !current);
+      const view = views.get(record.taskId(task));
+      const digest = taskStatusDigest(task, !current, view);
       const errorText = taskErrorText(task, !current);
       const recovery = taskRecoveryActions(task);
       const {checkRelease, checkClose, closeUnavailable} = recovery;
       renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
-      const closeReason = typeof task.closeBlockReason === "string" ? task.closeBlockReason : null;
+      const closeReason = typeof view?.closeBlockReason === "string" ? view.closeBlockReason : null;
       const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
         : record.snapshot(task)?.session_id === record.sessionId(task) ? record.snapshot(task)?.terminal_result : null;
       const detail = recovery.message ?? (errorText || task.inventoryError ? errorText ?? task.inventoryError

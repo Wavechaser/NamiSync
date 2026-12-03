@@ -411,33 +411,50 @@ function taskCloseBlockReason(task) {
   return batchTaskBlockReason(task.taskId);
 }
 
+const batchRunning = () => pageBatch !== null && pageBatch.running !== null;
+
+// What the Setup form shows beside its own state: the page batch, recent-pair
+// probes and the task's start and close outcomes. Derived for each render.
+function setupView(task) {
+  const syncBatchOwner = task.form.editable && task.form.mode === "sync-plan";
+  const batchBlockReason = batchTaskBlockReason(task.taskId);
+  return Object.freeze({
+    startRecovery: task.startRecovery,
+    recentPairAvailability,
+    batchRunning: batchRunning(),
+    batch: syncBatchOwner && pageBatch !== null
+      ? pageBatch.rows.filter((row) => row.originTaskId === task.taskId)
+      : [],
+    batchCount: syncBatchOwner ? pageBatch?.rows.length ?? 0 : 0,
+    batchPending: (syncBatchOwner && (pageBatch?.rows.some((row) => row.originTaskId === task.taskId
+      && ["queued", "submitting", "unknown"].includes(row.state)) ?? false)) || batchBlockReason !== null,
+    batchMessage: syncBatchOwner ? batchTaskStartMessage(task.taskId)
+      : batchBlockReason === null ? null
+        : batchTaskStartMessage(task.taskId)
+          ?? "Return to Sync to resolve its in-flight batch request before starting Inventory.",
+    closePending: task.closePending || checkableOutcome(task.closeRecovery)
+      || fixedOutcome(task.closeRecovery) || fixedOutcome(task.startRecovery),
+  });
+}
+
+// What the rail and the work panel show beside a task's record, derived from
+// app state for each render and never stored on the task.
+function taskView(task, bulkResumeAvailable) {
+  const setup = task.form === null ? null : setupView(task);
+  return Object.freeze({
+    bulkResumeAvailable,
+    canCancelAfterFixedReviewOutcome: canCancelAfterFixedReviewOutcome(task, task.review),
+    closeBlockReason: taskCloseBlockReason(task),
+    canPlanAgain: canStartPlanAgain(task),
+    setup,
+  });
+}
+
 function renderTasks() {
   const bulkResumeAvailable = bulkControl?.running !== true && bulkControlAvailability(taskArray()).resume;
+  const views = new Map();
   for (const task of tasks.values()) {
-    if (task.form !== null) {
-      task.form.startRecovery = task.startRecovery;
-      task.form.recentPairAvailability = recentPairAvailability;
-      task.form.batchRunning = pageBatch !== null && pageBatch.running !== null;
-      const syncBatchOwner = task.form.editable && task.form.mode === "sync-plan";
-      const batchBlockReason = batchTaskBlockReason(task.taskId);
-      task.form.batch = syncBatchOwner && pageBatch !== null
-        ? pageBatch.rows.filter((row) => row.originTaskId === task.taskId)
-        : [];
-      task.form.batchCount = syncBatchOwner ? pageBatch?.rows.length ?? 0 : 0;
-      task.form.batchPending = syncBatchOwner && (pageBatch?.rows.some((row) => row.originTaskId === task.taskId
-        && ["queued", "submitting", "unknown"].includes(row.state)) ?? false);
-      task.form.batchPending ||= batchBlockReason !== null;
-      task.form.batchMessage = syncBatchOwner ? batchTaskStartMessage(task.taskId)
-        : batchBlockReason === null ? null
-          : batchTaskStartMessage(task.taskId)
-            ?? "Return to Sync to resolve its in-flight batch request before starting Inventory.";
-      task.form.closePending = task.closePending || checkableOutcome(task.closeRecovery)
-        || fixedOutcome(task.closeRecovery) || fixedOutcome(task.startRecovery);
-    }
-    task.bulkResumeAvailable = bulkResumeAvailable;
-    task.canCancelAfterFixedReviewOutcome = canCancelAfterFixedReviewOutcome(task, task.review);
-    task.closeBlockReason = taskCloseBlockReason(task);
-    task.canPlanAgain = canStartPlanAgain(task);
+    views.set(task.taskId, taskView(task, bulkResumeAvailable));
   }
   rail.render(
     taskArray(),
@@ -445,9 +462,13 @@ function renderTasks() {
     createAttempt,
     settingsVisible,
     bulkControl,
+    views,
   );
   if (settingsVisible) panel.renderSettings();
-  else panel.render(selectedTaskId === null ? null : tasks.get(selectedTaskId) ?? null);
+  else {
+    const task = selectedTaskId === null ? null : tasks.get(selectedTaskId) ?? null;
+    panel.render(task, task === null ? null : views.get(task.taskId));
+  }
 }
 
 function originalExecution(task) {
@@ -1721,12 +1742,6 @@ function createForm(snapshot, recents) {
     options: snapshot.options === null ? null : cloneOptions(snapshot.options),
     source: root(inventory ? snapshot.root : snapshot.source),
     target: root(snapshot.target),
-    batch: [],
-    batchCount: 0,
-    batchPending: false,
-    batchMessage: null,
-    closePending: false,
-    batchRunning: false,
     editable: snapshot.setup_state === "default" && snapshot.task_kind === null,
     mode: inventory ? "inventory" : "sync-plan",
     revision: 0,
@@ -4199,7 +4214,7 @@ async function chooseRecentPair(pair) {
   const form = task?.form;
   if (task === null || !formIsEditable(form) || form.mode !== "sync-plan") return;
   const availability = recentPairAvailability[pair.mapping_id];
-  if (form.batchRunning || availability?.source !== "online" || availability?.target !== "online"
+  if (batchRunning() || availability?.source !== "online" || availability?.target !== "online"
     || !form.setup.recents.pairs.some((item) => item.mapping_id === pair.mapping_id
       && item.source.location_id === pair.source.location_id
       && item.target.location_id === pair.target.location_id)) return;

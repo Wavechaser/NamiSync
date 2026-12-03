@@ -206,8 +206,9 @@ assert.equal(heldDigest.state, "paused");
 assert.equal(heldDigest.detail, "Paused before it started.");
 assert.equal(heldDigest.progress.indeterminate, false, "a held task shows no running progress");
 const heldScan = taskStatusDigest(taskFixture({ sessionId: digestSession, taskKind: "inventory", sessionKind: "inventory",
-  sessionState: "active", bulkResumeAvailable: true,
-  snapshot: capability({ lifecycle_state: "paused", session_progress: "none", can_resume: true }) }));
+  sessionState: "active",
+  snapshot: capability({ lifecycle_state: "paused", session_progress: "none", can_resume: true }) }), false,
+  { bulkResumeAvailable: true });
 assert.equal(heldScan.title, "Paused, not started");
 assert.equal(heldScan.detail, "Paused before it started. Use Resume all to start it.");
 // Lost observation preserves last progress while withdrawing session and bulk controls.

@@ -308,7 +308,7 @@ const inventoryReview = (view = inventoryViews.default, patch = {}) => ({
 const planTask = (patch = {}) => taskFixture({
   taskId: "task-plan", label: "Plan", taskKind: "sync-plan", sessionKind: "sync-plan", sessionState: "completed",
   sessionId: "a".repeat(32), sessionReleased: true, review: planReview(), reviewLoading: false, error: null,
-  form: { source: { text: "C:\\root" }, target: { text: "D:\\target" }, options: null }, canPlanAgain: true,
+  form: { source: { text: "C:\\root" }, target: { text: "D:\\target" }, options: null },
   executionStarted: false, executionAttempt: null, executionControlState: null, closePending: false,
   workPane: "plan", executionSessionId: null, reviewSessionId: null, snapshot: null, ...patch,
 });
@@ -358,7 +358,7 @@ function planActivity(snapshot, state) {
   review.window.execution = noExecution(PLAN_SESSION);
   return planTask({ review, executionStarted: true, sessionKind: "sync-execution", sessionState: state,
     sessionReleased: state === "completed", sessionId: PLAN_SESSION, executionSessionId: PLAN_SESSION,
-    reviewSessionId: PLAN_SESSION, executionControlState: controlState(snapshot), snapshot, canPlanAgain: state === "completed" });
+    reviewSessionId: PLAN_SESSION, executionControlState: controlState(snapshot), snapshot });
 }
 function inventoryActivity(snapshot, state) {
   return inventoryTask({ inventoryReview: inventoryReview(inventoryViews.default,
@@ -404,6 +404,9 @@ function inventoryDetails() {
 // app.js changePlanView and changeInventoryView set the status module's view
 // messages; the reload message names the page's reload control, read from it.
 const reloadLabels = new Set();
+// app.js derives canPlanAgain beside each task; these Plan tasks can plan
+// again unless an execution is still live.
+const planView = (task) => ({ canPlanAgain: task.sessionKind !== "sync-execution" || task.sessionState === "completed" });
 function withReloadMessage(create, callbacks, task, review) {
   const panel = create(callbacks, { expanded: false });
   panel.render(task);
@@ -471,7 +474,8 @@ for (const [scenario, plan, inventory, expanded = false] of SCENARIOS) {
   const panels = [createPlanReviewPanel(PLAN_CALLBACKS, detailsState),
     createInventoryReviewPanel(INVENTORY_CALLBACKS, detailsState)];
   document.body.replaceChildren(...panels.map((panel) => panel.element));
-  panels[0].render(plan());
+  const planned = plan();
+  panels[0].render(planned, planView(planned));
   panels[1].render(inventory());
   const [planParts, inventoryParts] = [extract(panels[0].element, "plan"), extract(panels[1].element, "inventory")];
   for (const { name } of PARTS) {

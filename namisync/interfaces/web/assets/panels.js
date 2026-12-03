@@ -32,7 +32,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
 
   // Swapping between the two review pages keeps a focused task function
   // selector focused on the newly shown page.
-  function showTaskPane(page, peerPage, task) {
+  function showTaskPane(page, peerPage, task, view) {
     const value = page.element;
     const peer = peerPage.element;
     const selectorFocused = content === peer && peerPage.taskFunction.element.contains(document.activeElement);
@@ -45,11 +45,12 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
         content = value;
       } else show(value);
     }
-    page.render(task);
+    page.render(task, view);
     if (selectorFocused) page.taskFunction.focus();
   }
 
-  function render(task) {
+  // view: the task's render view from app.js.
+  function render(task, view) {
     panel.ariaLabel = task === null ? "Work area" : `Work area — ${record.taskLabel(task)}`;
     if (task === null) {
       review.dispose();
@@ -69,25 +70,25 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     const starting = task.form?.attempt?.kind;
     if (record.taskKind(task) === "sync-plan" && record.executionStarted(task) && record.workPane(task) === "verify"
         && (record.sessionKind(task) !== "sync-execution" || record.sessionReleased(task))) {
-      showTaskPane(inventory, review, task);
+      showTaskPane(inventory, review, task, view);
       return;
     }
     if (record.taskKind(task) === "sync-plan" && (starting === "sync-plan" || record.planReview(task) !== null
         || record.reviewLoading(task) || record.executionStarted(task) || record.sessionId(task) != null)) {
-      showTaskPane(review, inventory, task);
+      showTaskPane(review, inventory, task, view);
       return;
     }
     if (starting === "inventory" || (record.taskKind(task) === "inventory" && (record.inventoryReview(task) != null
         || record.inventoryLoading(task) || record.sessionReleased(task) || record.sessionId(task) != null || record.sessionState(task) === "active"))) {
       review.dispose();
       show(inventory.element);
-      inventory.render(task);
+      inventory.render(task, view);
       return;
     }
     inventory.dispose();
     if (starting === "sync-plan" || record.planReview(task) !== null || record.reviewLoading(task) || record.executionStarted(task)) {
       show(review.element);
-      review.render(task);
+      review.render(task, view);
       return;
     }
     if (task.form === null) {
@@ -100,7 +101,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     }
     review.dispose();
     show(setup.element);
-    setup.render(task.form);
+    setup.render(task.form, view.setup);
   }
 
   function renderSettings() {

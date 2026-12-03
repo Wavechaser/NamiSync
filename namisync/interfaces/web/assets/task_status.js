@@ -308,7 +308,8 @@ export function taskErrorText(task, unselected = false) {
 }
 
 // unselected: the rail shows this task while another task or Settings is current.
-export function taskStatusDigest(task, unselected = false) {
+// view: the task's render view from app.js (bulkResumeAvailable).
+export function taskStatusDigest(task, unselected = false, view = null) {
   const summary = record.planReview(task)?.summary ?? null;
   const refusal = planReviewRefusal(task);
   const form = task?.form ?? null;
@@ -425,9 +426,9 @@ export function taskStatusDigest(task, unselected = false) {
   else if (attempt?.recovery?.message) detail = attempt.recovery.message;
   else if (checkingFolders) detail = "Checking the selected folders before starting.";
   else if (finalizing) detail = lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task", {});
-  else if (held) detail = task?.bulkResumeAvailable === true ? "Paused before it started. Use Resume all to start it." : "Paused before it started.";
+  else if (held) detail = view?.bulkResumeAvailable === true ? "Paused before it started. Use Resume all to start it." : "Paused before it started.";
   else if (waiting) detail = "Queued behind other work; it starts automatically.";
-  else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: task?.bulkResumeAvailable === true });
+  else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: view?.bulkResumeAvailable === true });
   else if (scanning) detail = "Inventory scan in progress.";
   else if (planning) detail = "Planning in progress.";
   else if (summary !== null && !record.executionStarted(task)) detail = planItemCount === 0 && !planHasItems ? "Plan is empty."

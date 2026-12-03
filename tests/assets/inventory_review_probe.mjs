@@ -162,7 +162,7 @@ const inventoryTaskFunctions = (value, shown) => [
 ];
 const createInventoryReviewPanel = (callbacks, ...rest) => {
   const panel = createPanel({ taskFunctions: inventoryTaskFunctions, ...callbacks }, ...rest);
-  return { ...panel, render(task) { panel.render(task); assertReviewDirections(panel.element, task.bulkResumeAvailable === true); } };
+  return { ...panel, render(task, view) { panel.render(task, view); assertReviewDirections(panel.element, view?.bulkResumeAvailable === true); } };
 };
 assert.throws(() => createPanel({ onPaneChange() {} }), TypeError, "the page needs its task function view model");
 const fixture = JSON.parse(await readFile(process.argv[3], "utf8"));
@@ -1047,7 +1047,7 @@ work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Outcome unknown");
 assert.equal(walk(pendingPane()).find((value) => value.classList.contains("nami-plan-review__progress")).classList.contains("nami-progress--indeterminate"), false);
 pendingInventory.form.attempt = null;
-work.render(pendingInventory);
+work.render(pendingInventory, { setup: null });
 assert.equal(walk(work.element).some((value) => value.ariaLabel === "Inventory review"), false,
   "refused admission returns to Setup");
 pendingInventory.taskKind = "inventory"; pendingInventory.sessionState = "active";

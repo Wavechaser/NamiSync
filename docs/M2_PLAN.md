@@ -887,13 +887,15 @@ Checkpoints:
     presence, holder copies and holder-to-holder comparisons belong to the
     probe-time invariant (step 7): every message holder is null or a frozen
     cause from the table. It covers at least `task.error`,
-    `task.inventoryError`, `task.closeMessage`, `task.closeBlockReason`,
-    `task.form.actionMessage`, `task.form.batchMessage`, the `message` of
+    `task.inventoryError`, `task.closeMessage`, the per-render view's
+    `closeBlockReason` and `setup.batchMessage` (derived since step 4),
+    `task.form.actionMessage`, the `message` of
     `task.releaseRecovery`, `task.closeRecovery`, `task.startRecovery`,
     `review.recovery` and `bulkControl.recovery`, `review.message`,
     `review.follow.message`, `review.reload.message`, the plan and execution
     detail `message`, `attempt.message`, `attempt.recovery.message` and the
-    batch rows' `message`; the invariant walks the record rather than trust
+    batch rows' `message`; the invariant walks the record and each task's
+    per-render view rather than trust
     this list where it can. Display-only dedupe of rendered text (the
     inventory and plan status lines) moves into one `render.js` helper, as
     render memoization does, so it needs no exception. The `railFull` text equality (`app.js` ~130,

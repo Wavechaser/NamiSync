@@ -172,9 +172,9 @@ _PLAN_CLICK_TRACE = r'''  planAgain.addEventListener("click", (event) => {
   });
 '''
 
-_PLAN_RENDER = r'''    planAgain.disabled = (review.pending !== null && !checkPlanAgain) || task.canPlanAgain !== true;
+_PLAN_RENDER = r'''    planAgain.disabled = (review.pending !== null && !checkPlanAgain) || view?.canPlanAgain !== true;
 '''
-_PLAN_RENDER_TRACE = r'''    planAgain.disabled = (review.pending !== null && !checkPlanAgain) || task.canPlanAgain !== true;
+_PLAN_RENDER_TRACE = r'''    planAgain.disabled = (review.pending !== null && !checkPlanAgain) || view?.canPlanAgain !== true;
     globalThis.__namiPlanAgainTrace?.record("button-projection", !planAgain.disabled ? "enabled" : review.pending !== null ? "pending" : "ineligible");
 '''
 

@@ -239,7 +239,12 @@ const rowMenuUrl = modules.url("row_menu.js");
 const { createPlanReviewPanel: rawReviewPanel } = await modules.load("plan_review.js");
 const createPlanReviewPanel = (...args) => {
   const panel = rawReviewPanel(...args);
-  return { ...panel, render(task) { panel.render(task); assertReviewDirections(panel.element, task.bulkResumeAvailable === true); } };
+  // app.js derives a view beside the task for each render; this probe's tasks
+  // can plan again unless a case's view says otherwise.
+  return { ...panel, render(task, view = {}) {
+    panel.render(task, { canPlanAgain: true, ...view });
+    assertReviewDirections(panel.element, view.bulkResumeAvailable === true);
+  } };
 };
 
 const calls = [];
@@ -357,7 +362,6 @@ const review = {
 const task = taskFixture({
   review,
   error: null,
-  canPlanAgain: true,
   executionStarted: false,
   sessionState: "completed",
   executionControlState: "running",
@@ -1151,10 +1155,8 @@ firstExecuteButton.dispatch("click");
 assert.ok(calls.at(-1)[0] === "onExecute" && calls.at(-1)[1] === review
   && calls.at(-1)[2] === firstExecuteButton, "Execute preserves review and invoker identity");
 
-task.canPlanAgain = false;
-panel.render(task);
+panel.render(task, { canPlanAgain: false });
 assert.equal(findAction(panel.element, "plan-again").disabled, true);
-task.canPlanAgain = true;
 
 review.summary = {
   ...summary,
@@ -2846,7 +2848,7 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
     "Some progress updates were inconsistent."],
 ]) {
   livePanel.render(withControl(taskWith(liveTask, { review: null, error: null, sessionKind: kind, sessionState: "active",
-    bulkResumeAvailable: ["held", "paused"].includes(lifecycle), snapshot}), lifecycle));
+    snapshot}), lifecycle), { bulkResumeAvailable: ["held", "paused"].includes(lifecycle) });
   assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent, advisory,
     `${kind} ${lifecycle} before its review`);
   const facts = findByClass(livePanel.element, "nami-plan-review__status-summary");
@@ -2856,7 +2858,7 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
 }
 for (const review of [null, liveReview]) {
   const lost = withControl(taskWith(liveTask, { review, error:null, sessionKind:"sync-execution", sessionState:"active",
-    drainUnavailable:true, recoveryRetry:() => {}, bulkResumeAvailable:false}), "running");
+    drainUnavailable:true, recoveryRetry:() => {}}), "running");
   livePanel.render(lost);
   assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Updates unavailable");
   assert.equal(findByClass(livePanel.element, "nami-plan-review__summary").dataset.status, "error");
@@ -3475,7 +3477,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
 if (process.argv[5] === "--sort-fixture") {
   const receipts = JSON.parse(await readFile(process.argv[6], "utf8"));
   const sortReview = { ...receipts[0], pending: null, message: "" };
-  const sortTask = taskFixture({ review: sortReview, error: null, canPlanAgain: true,
+  const sortTask = taskFixture({ review: sortReview, error: null,
     executionStarted: false, sessionState: "completed", executionControlState: "running",
     closePending: false, executionAttempt: null });
   const sortCalls = [];

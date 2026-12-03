@@ -675,7 +675,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     task = null;
   }
 
-  function render(value) {
+  function render(value, view) {
     const focusInDetails = surface.detailsHasFocus();
     const review = record.inventoryReview(value) ?? null;
     if (record.taskId(task) !== record.taskId(value)) dispose();
@@ -721,7 +721,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       ?? record.snapshot(value)?.terminal_result?.phases?.find(phase => ["baseline", "verify", "rebaseline"].includes(phase.phase))?.phase
       ?? record.snapshot(value)?.phase;
     const activity = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[activityKind] ?? "Inventory scan";
-    const digest = taskStatusDigest(value);
+    const digest = taskStatusDigest(value, false, view);
     const auxiliarySession = ["baseline", "verify", "rebaseline"].includes(record.sessionKind(value));
     // Only baseline and Verify activity has page controls; a scan's live controls are the rail's.
     const currentAuxiliary = record.sessionState(value) === "active" && auxiliarySession;
@@ -774,7 +774,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const lifecycleSubject = sessionSubject(record.sessionKind(value)) ?? "Inventory scan";
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
     const toggleModel = { controls: available && currentAuxiliary, control, pauseBlocked: Boolean(blocked() || value.drainUnavailable) };
-    const page = currentAuxiliary ? { ...toggleModel, details: available } : { bulkResume: value.bulkResumeAvailable === true, details: available };
+    const page = currentAuxiliary ? { ...toggleModel, details: available } : { bulkResume: view?.bulkResumeAvailable === true, details: available };
     const controlAdvice = record.sessionState(value) === "active"
       ? lifecycleAdvice(control.state, lifecycleSubject, page) : "";
     const statusText = value.drainUnavailable ? digest.detail : [...new Set([
