@@ -1325,9 +1325,7 @@ Kept outside Git until the user decides or the named closeout releases them:
   under `build/a3-review-25/` and `build/a3-fix-review/`. The read-only
   assessment's witnesses before A11 are under `build/checkpoint-review-9042449b/`;
   `build/history/` holds two pre-existing HTML files.
-- Keep: the frozen `tests/interfaces/web/sh_g_8_*` artifacts and
-  `tests/bridge_transport_custody.py` in place until M2-A13a moves the
-  receipt to `evidence/` and unpins the child, `F:\NamiSyncExecutorBenchSource`,
+- Keep: `F:\NamiSyncExecutorBenchSource`,
   `H:\test_dir`, `dist/v0.1.0/` and `build/inventory-cold/`.
 - `evidence/EV-0045` scripts run only at their recorded revision (`880c3ad7`).
 
