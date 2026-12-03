@@ -313,6 +313,7 @@ def test_modules_use_only_local_explicit_js_imports(
             "./panels.js",
             "./rail.js",
             "./task_status.js",
+            "./task_record.js",
             "./review_status.js",
             "./render.js",
         ],
@@ -324,16 +325,17 @@ def test_modules_use_only_local_explicit_js_imports(
         "file_row.js": [],
         "icons.js": [],
         "integrity.js": ["./file_row.js", "./icons.js", "./render.js"],
-        "panels.js": ["./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
+        "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
-        "inventory_review.js": ["./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./render.js"],
+        "inventory_review.js": ["./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./render.js"],
         "plan.js": ["./file_row.js", "./integrity.js", "./render.js", "./review_details.js"],
         "table_columns.js": [],
         "table_controller.js": [],
-        "plan_review.js": ["./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js"],
-        "rail.js": ["./icons.js", "./render.js", "./task_status.js"],
-        "task_status.js": ["./render.js"],
+        "plan_review.js": ["./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js"],
+        "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./task_status.js"],
+        "task_status.js": ["./task_record.js", "./render.js"],
+        "task_record.js": [],
         "readiness.js": [],
         "render.js": [],
         "setup.js": ["./icons.js", "./render.js", "./data_table.js"],
@@ -344,7 +346,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "view_selector.js": ["./render.js"],
         "review_details.js": ["./render.js"],
         "review_toolbar.js": ["./filter_menu.js", "./icons.js", "./render.js"],
-        "review_status.js": ["./task_status.js", "./icons.js", "./render.js"],
+        "review_status.js": ["./task_record.js", "./task_status.js", "./icons.js", "./render.js"],
         "review_surface.js": ["./view_selector.js", "./review_status.js", "./review_toolbar.js", "./review_details.js", "./row_menu.js", "./render.js"],
     }
     assert all(
@@ -365,6 +367,7 @@ _PAGE_NEUTRAL_IMPORTS = {
     "./render.js": "inert text rendering and value formatting; builds no chrome",
     "./icons.js": "icon element factory for page-supplied buttons",
     "./task_status.js": "read-only projections of task state into wording, progress and controls",
+    "./task_record.js": "pure accessors over the task record; builds no chrome",
     "./data_table.js": "the shared data table, which owns its header row, body window, column sizing and row travel",
 }
 _PAGE_FORBIDDEN = {
@@ -1754,7 +1757,7 @@ def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(
     assert 'renderText(heading, "Tasks");' in rail
     assert 'renderText(emptyText, "New Task");' in rail
     assert 'emptySlot.classList.add("nami-button", "nami-task-rail__empty-slot");' in rail
-    assert 'panel.ariaLabel = task === null ? "Work area" : `Work area — ${task.label}`;' in panels
+    assert 'panel.ariaLabel = task === null ? "Work area" : `Work area — ${record.taskLabel(task)}`;' in panels
     assert 'panel.setAttribute("role", "region");' in panels
     assert 'renderText(empty, "No task selected.");' in panels
     assert "tabIndex" not in rail

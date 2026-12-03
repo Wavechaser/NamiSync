@@ -1,3 +1,4 @@
+import * as record from "./task_record.js";
 import { renderText } from "./render.js";
 import { createSetupPanel } from "./setup.js";
 import { createPlanReviewPanel } from "./plan_review.js";
@@ -49,7 +50,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
   }
 
   function render(task) {
-    panel.ariaLabel = task === null ? "Work area" : `Work area — ${task.label}`;
+    panel.ariaLabel = task === null ? "Work area" : `Work area — ${record.taskLabel(task)}`;
     if (task === null) {
       review.dispose();
       inventory.dispose();
@@ -60,31 +61,31 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
       show(empty);
       return;
     }
-    if (renderedTaskId !== null && renderedTaskId !== task.taskId) {
+    if (renderedTaskId !== null && renderedTaskId !== record.taskId(task)) {
       review.dispose();
       inventory.dispose();
     }
-    renderedTaskId = task.taskId;
+    renderedTaskId = record.taskId(task);
     const starting = task.form?.attempt?.kind;
-    if (task.taskKind === "sync-plan" && task.executionStarted && task.workPane === "verify"
-        && (task.sessionKind !== "sync-execution" || task.sessionReleased)) {
+    if (record.taskKind(task) === "sync-plan" && record.executionStarted(task) && record.workPane(task) === "verify"
+        && (record.sessionKind(task) !== "sync-execution" || record.sessionReleased(task))) {
       showTaskPane(inventory, review, task);
       return;
     }
-    if (task.taskKind === "sync-plan" && (starting === "sync-plan" || task.review !== null
-        || task.reviewLoading || task.executionStarted || task.sessionId != null)) {
+    if (record.taskKind(task) === "sync-plan" && (starting === "sync-plan" || record.planReview(task) !== null
+        || record.reviewLoading(task) || record.executionStarted(task) || record.sessionId(task) != null)) {
       showTaskPane(review, inventory, task);
       return;
     }
-    if (starting === "inventory" || (task.taskKind === "inventory" && (task.inventoryReview != null
-        || task.inventoryLoading || task.sessionReleased || task.sessionId != null || task.sessionState === "active"))) {
+    if (starting === "inventory" || (record.taskKind(task) === "inventory" && (record.inventoryReview(task) != null
+        || record.inventoryLoading(task) || record.sessionReleased(task) || record.sessionId(task) != null || record.sessionState(task) === "active"))) {
       review.dispose();
       show(inventory.element);
       inventory.render(task);
       return;
     }
     inventory.dispose();
-    if (starting === "sync-plan" || task.review !== null || task.reviewLoading || task.executionStarted) {
+    if (starting === "sync-plan" || record.planReview(task) !== null || record.reviewLoading(task) || record.executionStarted(task)) {
       show(review.element);
       review.render(task);
       return;

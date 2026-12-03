@@ -59,7 +59,8 @@ import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
-import { bulkControlAvailability, isTerminalState, lifecycleControlState, PLAN_UNAVAILABLE, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
+import { bulkControlAvailability, isTerminalState, PLAN_UNAVAILABLE, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
+import { lifecycleControlState } from "./task_record.js";
 import { VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
 import { renderText } from "./render.js";
 

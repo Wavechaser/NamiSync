@@ -1,3 +1,4 @@
+import * as record from "./task_record.js";
 import { isTerminalState, usableToggle, sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice } from "./task_status.js";
 export { sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice };
 import { createIcon } from "./icons.js";
@@ -43,7 +44,7 @@ export function viewUnavailableMessage(reloadLabel) {
 // status line already states the activity, so only item counts and the
 // digest's inconsistent-progress note add to it.
 export function loadingFacts(task, progress) {
-  const snapshot = task?.snapshot?.session_id === task?.sessionId ? task.snapshot : null;
+  const snapshot = record.snapshot(task)?.session_id === record.sessionId(task) ? record.snapshot(task) : null;
   return [Number.isSafeInteger(progress?.done) && Number.isSafeInteger(progress?.total)
     ? `${progress.done} of ${progress.total} items.` : null,
   snapshot?.progress_inconsistent === true ? "Some progress updates were inconsistent." : null,

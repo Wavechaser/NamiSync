@@ -1,3 +1,4 @@
+import * as record from "./task_record.js";
 import { formatByteCount, formatLocalDateTime } from "./render.js";
 
 const SUBJECTS = Object.freeze({
@@ -85,32 +86,11 @@ export function projectActiveOperationProgress(presentation, operationId) {
   });
 }
 
-function liveSnapshot(task) {
-  const snapshot = task?.snapshot;
-  return snapshot != null && snapshot.session_id === task.sessionId
-    && snapshot.session_state === "active" && snapshot.session_progress != null ? snapshot : null;
-}
-
-// Words the wire lifecycle; session_progress tells a session paused before it
-// started (held) from one paused after work. Interrupted keeps the paused
-// wording until it has its own.
-export function lifecycleControlState(snapshot) {
-  const lifecycle = snapshot.lifecycle_state;
-  if (lifecycle === "paused" || lifecycle === "interrupted") {
-    return snapshot.session_progress === "none" ? "held" : "paused";
-  }
-  return lifecycle;
-}
-
 // Presentation only: the dispatcher still decides every control command.
 export function taskControls(task) {
-  const snapshot = task?.drainUnavailable ? null : liveSnapshot(task);
-  const current = task?.snapshot != null && task.snapshot.session_id === task.sessionId ? task.snapshot : null;
+  const snapshot = record.activeSnapshot(task);
   return Object.freeze({
-    // A session past its live lifecycle words that lifecycle, not the last live one.
-    state: snapshot !== null ? lifecycleControlState(snapshot)
-      : current?.session_progress === null ? current.lifecycle_state
-        : task?.executionControlState ?? null,
+    state: record.controlState(task),
     canPause: snapshot?.can_pause === true,
     canResume: snapshot?.can_resume === true,
     canStop: snapshot?.can_stop === true,
@@ -124,7 +104,7 @@ export function bulkControlAvailability(tasks) {
   let pause = false;
   let resume = false;
   for (const task of tasks) {
-    const snapshot = task?.drainUnavailable ? null : liveSnapshot(task);
+    const snapshot = record.activeSnapshot(task);
     if (snapshot === null) continue;
     pause ||= snapshot.can_pause || snapshot.lifecycle_state === "pending";
     resume ||= snapshot.can_resume;
@@ -147,7 +127,7 @@ export function taskRecoveryActions(task) {
     ? checkClose ? task.closeRecovery.checking ? "Checking Close outcome…" : "Use Close to check outcome."
       : task.closeManualReady ? "Use Retry close to check cleanup."
         : task.closeRecovery?.message ?? task.closeMessage
-          ?? (task.sessionId === null ? "Closing…" : "Canceling and closing…")
+          ?? (record.sessionId(task) === null ? "Closing…" : "Canceling and closing…")
     : closeUnavailable ? task.closeRecovery.message
     : task?.releaseRecovery?.message ? checkRelease
       ? task.releaseRecovery.checking ? "Checking outcome…" : "Use Check outcome." : task.releaseRecovery.message
@@ -177,23 +157,23 @@ const EMPTY_EXECUTION = Object.freeze({
 });
 
 export function selectTaskExecution(task) {
-  const executionSessionId = task?.executionSessionId ?? task?.sessionId ?? null;
-  const snapshot = task?.executionSnapshot != null
-    && task.executionSnapshot.session_id === executionSessionId
-    ? task.executionSnapshot
-    : task?.sessionKind === "sync-execution" && task?.snapshot?.session_id === executionSessionId
-      ? task.snapshot : null;
-  const retained = task?.review?.window?.execution ?? null;
-  if (!task?.executionStarted) {
-    return { snapshot, sessionState: snapshot?.session_state ?? task?.executionSessionState ?? task?.sessionState ?? null,
+  const executionSessionId = record.executionSessionId(task) ?? record.sessionId(task) ?? null;
+  const snapshot = record.executionSnapshot(task) != null
+    && record.executionSnapshot(task).session_id === executionSessionId
+    ? record.executionSnapshot(task)
+    : record.sessionKind(task) === "sync-execution" && record.snapshot(task)?.session_id === executionSessionId
+      ? record.snapshot(task) : null;
+  const retained = record.planReview(task)?.window?.execution ?? null;
+  if (!record.executionStarted(task)) {
+    return { snapshot, sessionState: snapshot?.session_state ?? record.executionSessionState(task) ?? record.sessionState(task) ?? null,
       execution: EMPTY_EXECUTION };
   }
   if (snapshot === null) {
     const execution = retained !== null
       && (executionSessionId == null || retained.session_id === executionSessionId)
       ? retained : EMPTY_EXECUTION;
-    return { snapshot: null, sessionState: task?.executionSessionState
-      ?? (task?.sessionKind === "sync-execution" ? task?.sessionState : null) ?? null, execution };
+    return { snapshot: null, sessionState: record.executionSessionState(task)
+      ?? (record.sessionKind(task) === "sync-execution" ? record.sessionState(task) : null) ?? null, execution };
   }
   const sameSession = retained?.session_id === snapshot.session_id;
   const terminalWindow = sameSession && retained.result != null
@@ -251,8 +231,8 @@ function terminalDigest(result, fallbackState, capacityOnly) {
 }
 
 export function planReviewRefusal(task) {
-  const fact = task?.snapshot?.terminal_result?.review_refusal;
-  return task?.sessionKind === "sync-plan" && task.snapshot?.session_id === task.sessionId
+  const fact = record.snapshot(task)?.terminal_result?.review_refusal;
+  return record.sessionKind(task) === "sync-plan" && record.snapshot(task)?.session_id === record.sessionId(task)
     && fact?.tree_kind === "plan" ? fact : null;
 }
 
@@ -323,28 +303,27 @@ export const PLAN_UNAVAILABLE = "Plan unavailable. Select Reload view to retry."
 // task whose first Plan read failed reads it again; a read review stays shown.
 export function taskErrorText(task, unselected = false) {
   if (!unselected || task?.error !== PLAN_UNAVAILABLE) return task?.error ?? null;
-  return task.review == null ? "Plan unavailable. Select the task to retry."
+  return record.planReview(task) == null ? "Plan unavailable. Select the task to retry."
     : "Plan view unavailable. Select the task, then Reload view.";
 }
 
 // unselected: the rail shows this task while another task or Settings is current.
 export function taskStatusDigest(task, unselected = false) {
-  const summary = task?.review?.summary ?? null;
+  const summary = record.planReview(task)?.summary ?? null;
   const refusal = planReviewRefusal(task);
   const form = task?.form ?? null;
-  const snapshot = task?.snapshot != null && task.snapshot.session_id === task?.sessionId
-    ? task.snapshot : null;
-  const executionState = snapshot?.session_state ?? task?.sessionState ?? null;
+  const snapshot = record.currentSnapshot(task);
+  const executionState = snapshot?.session_state ?? record.sessionState(task) ?? null;
   const lifecycle = taskControls(task).state;
   const finalizing = executionState === "active" && TERMINAL_STATES.has(lifecycle);
-  const currentExecution = task?.sessionKind === "sync-execution";
-  const currentOrdinary = ["baseline", "verify", "rebaseline"].includes(task?.sessionKind)
-    ? task.sessionKind : null;
+  const currentExecution = record.sessionKind(task) === "sync-execution";
+  const currentOrdinary = ["baseline", "verify", "rebaseline"].includes(record.sessionKind(task))
+    ? record.sessionKind(task) : null;
   const execution = currentExecution ? selectTaskExecution(task).execution : EMPTY_EXECUTION;
   const attempt = ["sync-plan", "inventory"].includes(form?.attempt?.kind) ? form.attempt : null;
   const checkingFolders = attempt?.running === true && !attempt.dispatched;
-  const scanning = !TERMINAL_STATES.has(executionState) && task?.inventoryError == null && (task?.sessionKind === "inventory"
-      || (task?.taskKind === "inventory" && task?.sessionKind == null) || attempt?.kind === "inventory")
+  const scanning = !TERMINAL_STATES.has(executionState) && task?.inventoryError == null && (record.sessionKind(task) === "inventory"
+      || (record.taskKind(task) === "inventory" && record.sessionKind(task) == null) || attempt?.kind === "inventory")
     && (executionState === "active"
       || (attempt?.running === true && attempt.dispatched));
   // Planning has no item-level progress, but the shell can still tell us that
@@ -352,16 +331,16 @@ export function taskStatusDigest(task, unselected = false) {
   // being admitted, while a new plan view is loading, or while an active task
   // has not produced a plan yet. Once a plan is available, an existing active
   // session is a ready-to-review plan rather than an indeterminate operation.
-  const planning = !TERMINAL_STATES.has(executionState) && task?.error == null && task?.taskKind !== "inventory" && !task?.executionStarted && (
-    task?.reviewLoading === true
+  const planning = !TERMINAL_STATES.has(executionState) && task?.error == null && record.taskKind(task) !== "inventory" && !record.executionStarted(task) && (
+    record.reviewLoading(task) === true
     || (summary === null && executionState === "active")
     || (["sync-plan", "plan-again"].includes(form?.attempt?.kind)
       && form.attempt.dispatched === true && form.attempt.running === true)
   );
   // A completed plan session has built its plan; its review is read only once
   // the task is selected, so an unread review states no counts or outcome.
-  const unreadPlan = summary === null && !task?.executionStarted
-    && task?.sessionKind === "sync-plan" && executionState === "completed";
+  const unreadPlan = summary === null && !record.executionStarted(task)
+    && record.sessionKind(task) === "sync-plan" && executionState === "completed";
   const control = taskControls(task);
   // Pause all holds a waiting session before it starts; it is paused, not running.
   const held = control.state === "held" && task?.error == null && task?.releaseRecovery?.message == null;
@@ -380,7 +359,7 @@ export function taskStatusDigest(task, unselected = false) {
   } : held || waiting ? { value: 0, determinate: false, indeterminate: false, phase: null }
     : checkingFolders || scanning || planning
     ? { value: 0, determinate: false, indeterminate: true, phase: "plan" }
-    : (summary !== null || task?.error != null) && !task?.executionStarted
+    : (summary !== null || task?.error != null) && !record.executionStarted(task)
       ? { value: 0, determinate: false, indeterminate: false, phase: null }
       : { value: 0, determinate: false, indeterminate: executionState === "active", phase: null };
   if (task?.drainUnavailable || finalizing || held || waiting || control.state === "paused") progress.indeterminate = false;
@@ -401,8 +380,8 @@ export function taskStatusDigest(task, unselected = false) {
   const releaseMessage = task?.releaseRecovery?.message ?? null;
   // A failed reload of an accepted execution's read review loses a view, not the
   // execution: the card keeps the execution's status, and its detail directs to Reload view.
-  const executionViewUnavailable = task?.error === PLAN_UNAVAILABLE && task?.executionStarted === true
-    && task?.review != null;
+  const executionViewUnavailable = task?.error === PLAN_UNAVAILABLE && record.executionStarted(task) === true
+    && record.planReview(task) != null;
   let title = "New task";
   let state = "new";
   if (releaseMessage !== null || (task?.error !== null && task?.error !== undefined && !executionViewUnavailable)) {
@@ -411,32 +390,32 @@ export function taskStatusDigest(task, unselected = false) {
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];
   else if (checkingFolders) [title, state] = ["Checking folders", "planning"];
   else if (attempt !== null && !attempt.running) [title, state] = ["Outcome unknown", "error"];
-  else if (finalizing) [title, state] = [lifecycleTitle(lifecycle, sessionSubject(task?.sessionKind) ?? "Task"), "waiting"];
+  else if (finalizing) [title, state] = [lifecycleTitle(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task"), "waiting"];
   else if (held) [title, state] = ["Paused, not started", "paused"];
   else if (waiting) [title, state] = ["Waiting to start", "waiting"];
-  else if (changing) [title, state] = [lifecycleTitle(control.state, sessionSubject(task?.sessionKind) ?? "Task"),
+  else if (changing) [title, state] = [lifecycleTitle(control.state, sessionSubject(record.sessionKind(task)) ?? "Task"),
     control.state === "paused" ? "paused" : currentOrdinary !== null ? "verifying" : currentExecution ? "executing" : "planning"];
   else if (scanning) [title, state] = ["Scanning", "planning"];
   else if (planning) [title, state] = ["Planning", "planning"];
-  else if (summary !== null && !task?.executionStarted && task?.sessionKind !== "inventory") [title, state] = ["Plan ready", "plan"];
+  else if (summary !== null && !record.executionStarted(task) && record.sessionKind(task) !== "inventory") [title, state] = ["Plan ready", "plan"];
   else if (unreadPlan) [title, state] = ["Plan ready", "plan"];
   else if (terminal !== null) ({ title, state } = terminal);
   else if (ordinaryTerminal !== null) ({ title, state } = ordinaryTerminal);
   else if (isTerminalState(executionState)) {
-    const operation = currentExecution ? "Execution" : task?.taskKind === "inventory" ? "Inventory scan" : null;
+    const operation = currentExecution ? "Execution" : record.taskKind(task) === "inventory" ? "Inventory scan" : null;
     title = operation === null ? ({completed: "Completed", canceled: "Canceled"})[executionState] ?? "Error"
       : `${operation} ${executionState === "refused" ? "did not start" : executionState}`;
     state = ({completed: "completed", canceled: "canceled"})[executionState] ?? "error";
   }
-  else if (task?.executionStarted && currentExecution) {
+  else if (record.executionStarted(task) && currentExecution) {
     title = progress.phase === "verify" ? "Verifying" : "Execution in progress";
     state = progress.phase === "verify" ? "verifying" : "executing";
-  } else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(task?.sessionKind)) {
+  } else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(record.sessionKind(task))) {
     title = ({inventory: "Scanning", baseline: "Baselining", verify: "Verifying",
-      rebaseline: "Rebaselining"})[task.sessionKind];
-    state = ({inventory: "planning", baseline: "verifying", verify: "verifying", rebaseline: "verifying"})[task.sessionKind];
+      rebaseline: "Rebaselining"})[record.sessionKind(task)];
+    state = ({inventory: "planning", baseline: "verifying", verify: "verifying", rebaseline: "verifying"})[record.sessionKind(task)];
   } else if (executionState === "active") {
-    title = task?.taskKind === "inventory" ? "Inventory" : "Planning";
+    title = record.taskKind(task) === "inventory" ? "Inventory" : "Planning";
     state = "planning";
   }
   let detail;
@@ -445,27 +424,27 @@ export function taskStatusDigest(task, unselected = false) {
   else if (refusal !== null) detail = planLimitDetail(refusal);
   else if (attempt?.recovery?.message) detail = attempt.recovery.message;
   else if (checkingFolders) detail = "Checking the selected folders before starting.";
-  else if (finalizing) detail = lifecycleGuidance(lifecycle, sessionSubject(task?.sessionKind) ?? "Task", {});
+  else if (finalizing) detail = lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task", {});
   else if (held) detail = task?.bulkResumeAvailable === true ? "Paused before it started. Use Resume all to start it." : "Paused before it started.";
   else if (waiting) detail = "Queued behind other work; it starts automatically.";
-  else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(task?.sessionKind) ?? "Task", { bulkResume: task?.bulkResumeAvailable === true });
+  else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: task?.bulkResumeAvailable === true });
   else if (scanning) detail = "Inventory scan in progress.";
   else if (planning) detail = "Planning in progress.";
-  else if (summary !== null && !task?.executionStarted) detail = planItemCount === 0 && !planHasItems ? "Plan is empty."
+  else if (summary !== null && !record.executionStarted(task)) detail = planItemCount === 0 && !planHasItems ? "Plan is empty."
     : `${planItemCount} items, ${formatByteCount(summary.required_bytes)} required.`;
-  else if (unreadPlan) detail = unselected && task?.reviewLoading !== true
+  else if (unreadPlan) detail = unselected && record.reviewLoading(task) !== true
     ? "Select the task to review the plan." : "Loading the plan…";
   else if (terminal !== null) detail = terminal.detail;
   else if (ordinaryTerminal !== null) detail = ordinaryTerminal.detail;
   else if (isTerminalState(executionState)) detail = `${title}.`;
-  else if (summary === null && task?.executionStarted && currentExecution) detail = progress.total == null
+  else if (summary === null && record.executionStarted(task) && currentExecution) detail = progress.total == null
     ? "Execution in progress." : `${progress.done} of ${progress.total} items.`;
-  else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(task?.sessionKind)) detail = progress.total == null
+  else if (executionState === "active" && ["inventory", "baseline", "verify", "rebaseline"].includes(record.sessionKind(task))) detail = progress.total == null
     ? "Inventory activity in progress." : `${progress.done} of ${progress.total} items.`;
-  else if (summary === null && executionState === "active") detail = task?.taskKind === "inventory"
+  else if (summary === null && executionState === "active") detail = record.taskKind(task) === "inventory"
     ? "Inventory in progress." : "Planning in progress.";
   else if (summary === null) detail = "Choose a source and target.";
-  else if (task?.executionStarted && currentExecution) detail = progress.total == null
+  else if (record.executionStarted(task) && currentExecution) detail = progress.total == null
     ? "Execution in progress." : `${progress.done} of ${progress.total} items.`;
   else detail = "Choose a source and target.";
   if (task?.drainUnavailable) {

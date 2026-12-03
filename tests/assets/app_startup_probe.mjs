@@ -210,10 +210,12 @@ let taskStatusSource = await readFile(
   "utf8",
 );
 const taskStatusRender = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "render.js"), "utf8"));
-taskStatusSource = taskStatusSource.replace("./render.js", taskStatusRender);
+const taskRecordUrl = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "task_record.js"), "utf8"));
+taskStatusSource = taskStatusSource.replace("./render.js", taskStatusRender).replace("./task_record.js", taskRecordUrl);
 const taskStatusStub = moduleUrl(taskStatusSource);
 const reviewStatusUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "review_status.js"), "utf8"))
   .replaceAll("./task_status.js", taskStatusStub)
+  .replace("./task_record.js", taskRecordUrl)
   .replace("./icons.js", moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "icons.js"), "utf8")))
   .replace("./render.js", taskStatusRender));
 source = source.replace(
@@ -231,6 +233,7 @@ source = source
   .replace("./rail.js", railStub)
   .replace("./render.js", renderStub)
   .replace("./task_status.js", taskStatusStub)
+  .replace("./task_record.js", taskRecordUrl)
   .replace("./review_status.js", reviewStatusUrl);
 
 window.addEventListener("pywebviewready", () => {

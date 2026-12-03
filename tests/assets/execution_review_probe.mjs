@@ -12,8 +12,10 @@ const renderUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "rende
 const planUrl = moduleUrl("export const decoratePlanRow = () => {}; export const updatePlanRowExecution = () => {};");
 const dataTableUrl = moduleUrl("export const createTableHeader = () => ({}); export const createTree = () => ({});");
 const iconsUrl = moduleUrl("export const createIcon = () => ({});");
+const taskRecordUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "task_record.js"), "utf8"));
 const taskStatusSource = (await readFile(process.argv[3], "utf8"))
-  .replace("./render.js", renderUrl);
+  .replace("./render.js", renderUrl)
+  .replace("./task_record.js", taskRecordUrl);
 const taskStatusUrl = moduleUrl(taskStatusSource);
 const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filter_menu.js"), "utf8"))
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
@@ -27,6 +29,7 @@ const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2])
   .replace("./filter_menu.js", filterUrl).replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const reviewStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
   .replaceAll("./task_status.js", taskStatusUrl)
+  .replace("./task_record.js", taskRecordUrl)
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const reviewSurfaceUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_surface.js"), "utf8"))
   .replace("./view_selector.js", viewSelectorUrl)
@@ -41,17 +44,18 @@ const source =(await readFile(process.argv[2], "utf8"))
   .replace("./plan.js", planUrl)
   .replace("./icons.js", iconsUrl)
   .replace("./render.js", renderUrl)
-  .replace("./task_status.js", taskStatusUrl);
+  .replace("./task_status.js", taskStatusUrl)
+  .replace("./task_record.js", taskRecordUrl);
 const { projectExecutionRow, projectExecutionSummary } = await import(moduleUrl(source));
 const {
   bulkControlAvailability,
   projectActiveOperationProgress,
-  lifecycleControlState,
   taskControls,
   taskRecoveryActions,
   taskStatusDigest,
   terminalStatusLine,
 } = await import(taskStatusUrl);
+const { lifecycleControlState } = await import(taskRecordUrl);
 
 const digestSession = "8".repeat(32);
 const lostTask = taskFixture({sessionId:digestSession, drainUnavailable:true, recoveryRetry:() => {}});

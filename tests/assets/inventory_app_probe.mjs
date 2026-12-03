@@ -206,10 +206,13 @@ const bridgeUrl = url(bridgeNames.map((name) => /^[A-Z]/.test(name)
   : `export const ${name} = ${implementations[name] ?? (name in globalThis.inventoryHarness
     ? `(...args) => globalThis.inventoryHarness.${name}(...args)` : "() => Promise.reject(new Error('unused bridge command'))")};`).join("\n"));
 const renderUrl = url(await readFile(join(process.argv[2], "render.js"), "utf8"));
-const taskStatusUrl = url((await readFile(join(process.argv[2], "task_status.js"), "utf8")).replace("./render.js", renderUrl));
+const taskRecordUrl = url(await readFile(join(process.argv[2], "task_record.js"), "utf8"));
+const taskStatusUrl = url((await readFile(join(process.argv[2], "task_status.js"), "utf8")).replace("./render.js", renderUrl)
+  .replace("./task_record.js", taskRecordUrl));
 const { taskStatusDigest } = await import(taskStatusUrl);
 const reviewStatusUrl = url((await readFile(join(process.argv[2], "review_status.js"), "utf8"))
   .replaceAll("./task_status.js", taskStatusUrl)
+  .replace("./task_record.js", taskRecordUrl)
   .replace("./icons.js", url(await readFile(join(process.argv[2], "icons.js"), "utf8")))
   .replace("./render.js", renderUrl));
 const reviewStatus = await import(reviewStatusUrl);
@@ -217,6 +220,7 @@ const replacements = {
   "./bridge.js": bridgeUrl,
   "./render.js": renderUrl,
   "./task_status.js": taskStatusUrl,
+  "./task_record.js": taskRecordUrl,
   "./review_status.js": reviewStatusUrl,
   "./readiness.js": url("export const installReadinessReceiver = () => ({ revision: () => 0 });"),
   "./appearance.js": url("export const installAppearanceReceiver = () => {};"),

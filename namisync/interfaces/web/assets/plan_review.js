@@ -1,3 +1,4 @@
+import * as record from "./task_record.js";
 import { createTableHeader, createTree } from "./data_table.js";
 import { decoratePlanRow, updatePlanRowExecution } from "./plan.js";
 import { createIcon } from "./icons.js";
@@ -215,8 +216,8 @@ function rowView(row, busy, committed, progressPresentation = null, verification
 }
 
 function rowProgress(task) {
-  return task?.workPane !== "verify" && task?.executionPresentation?.phase === "verify"
-    ? null : task?.executionPresentation;
+  return record.workPane(task) !== "verify" && record.executionPresentation(task)?.phase === "verify"
+    ? null : record.executionPresentation(task);
 }
 
 export function createPlanReviewPanel(callbacks, detailsState = { expanded: false }) {
@@ -573,11 +574,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const actionRevision = review.actionRevision;
     const viewRevision = review.summary.view_revision;
     const selectionState = review.summary.selection_state;
-    const sessionId = owner?.sessionId;
+    const sessionId = record.sessionId(owner);
     const isCurrent = () => current === review && currentTask === owner
       && review.window === window && review.actionRevision === actionRevision
       && review.summary.view_revision === viewRevision && review.summary.selection_state === selectionState
-      && owner?.sessionId === sessionId
+      && record.sessionId(owner) === sessionId
       && review.pending === null && owner?.executionAttempt == null
       && !owner?.closePending && owner?.closeRecovery == null
       && element.contains(rowElement);
@@ -661,7 +662,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       return;
     }
     details.setTitle(row.display);
-    if (currentTask?.workPane === "verify") {
+    if (record.workPane(currentTask) === "verify") {
       const automatic = row.execution?.automatic_verification;
       details.fact("Verification", automatic == null ? "Awaiting verification result" : executionLabel(automatic.result));
       details.fact("Target", current.summary.target_path, { filesystem: true });
@@ -824,7 +825,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const highlightRevision = review.summary.highlight_revision ?? review.window.highlight_revision ?? 0;
     const progress = rowProgress(task);
     rowState = {
-      disabled, committed, highlightRevision, progress, verificationView: task.workPane === "verify",
+      disabled, committed, highlightRevision, progress, verificationView: record.workPane(task) === "verify",
       activeOperationId: progress?.activeItem?.item_id ?? null,
     };
     tree.setEmptyText(review.summary.filter_counts?.all === 0 ? "Plan is empty" : NO_MATCH_MESSAGE);
@@ -834,12 +835,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const focused = focusedControl();
     if (previous !== window || keyboard) {
       const compatibleProjection = previous !== null && !keyboard
-        && task.executionStarted && task.sessionState === "active"
+        && record.executionStarted(task) && record.sessionState(task) === "active"
         && committed && painted.committed && painted.highlightRevision === highlightRevision
         && previous.view_revision === window.view_revision && previous.total === window.total
         && previous.execution.session_id === window.execution.session_id
         && window.execution.session_id !== null
-        && window.execution.session_id === task.executionSessionId;
+        && window.execution.session_id === record.executionSessionId(task);
       // A keyboard step in the same view repaints highlight in place instead
       // of rebuilding every row.
       const highlightStep = keyboard && previous !== null
@@ -879,9 +880,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   function render(task) {
     ensureHeader();
     currentTask = task;
-    planAgain.hidden = (task.sessionState === "active" && (task.executionStarted || task.review === null))
+    planAgain.hidden = (record.sessionState(task) === "active" && (record.executionStarted(task) || record.planReview(task) === null))
       || task.executionAttempt != null;
-    const linkedVerify = task.workPane === "verify" && task.sessionKind === "sync-execution" && !task.sessionReleased;
+    const linkedVerify = record.workPane(task) === "verify" && record.sessionKind(task) === "sync-execution" && !record.sessionReleased(task);
     if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();
     element.dataset.view = linkedVerify ? "linked-verify" : "plan";
     body.ariaLabel = linkedVerify ? "Automatic verification" : "Reviewed plan";
@@ -892,22 +893,22 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       notes: linkedVerify ? "Verification detail" : "Notes",
     };
     scopeCheckbox.hidden = linkedVerify;
-    if (controlTaskId !== task.taskId || controlSessionId !== task.sessionId) {
+    if (controlTaskId !== record.taskId(task) || controlSessionId !== record.sessionId(task)) {
       reviewToolbar.closeFilters();
-      controlTaskId = task.taskId;
-      controlSessionId = task.sessionId;
+      controlTaskId = record.taskId(task);
+      controlSessionId = record.sessionId(task);
     }
     const focusInDetails = surface.detailsHasFocus();
-    if (current !== task.review) {
+    if (current !== record.planReview(task)) {
       focusedPlanRow = null;
       focusedPlanRequestId = null;
     }
-    if (treeOwner !== task.review) disposeTree();
-    current = task.review;
+    if (treeOwner !== record.planReview(task)) disposeTree();
+    current = record.planReview(task);
     rowMenu.reconcile();
     surface.restoreDetailsFocus(focusInDetails, current !== null);
     if (current === null) {
-      reviewToolbar.render({ scope: task.taskId });
+      reviewToolbar.render({ scope: record.taskId(task) });
       disableActions();
       delete element.dataset.pending;
       const refused = planReviewRefusal(task) !== null;
@@ -922,12 +923,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       const control = taskControls(task);
       // An active session (planning, or execution before its review loads) is
       // worded by its own kind; this render offers no page controls.
-      const lifecycle = task.error == null && !refused && !recovery?.message && task.sessionState === "active";
+      const lifecycle = task.error == null && !refused && !recovery?.message && record.sessionState(task) === "active";
       // A failed first read offers Reload view; its direction prints only while Reload is usable.
       const reloadPlan = task.error === PLAN_UNAVAILABLE;
-      const reloadUsable = reloadPlan && task.reviewLoading !== true && task.closePending !== true;
+      const reloadUsable = reloadPlan && record.reviewLoading(task) !== true && task.closePending !== true;
       reviewStatus.render({
-        owner: `${task.taskId}\u0000${task.sessionId}`, sessionKind: task.sessionKind, controls: false, control,
+        owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), controls: false, control,
         check: recovery?.canCheck === true
           ? { disabled: recovery.checking === true || task.form?.attempt?.running !== true } : null,
         reload: reloadPlan ? { disabled: !reloadUsable } : null,
@@ -938,7 +939,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
           ? reloadUsable ? PLAN_UNAVAILABLE : "Plan view unavailable."
           : task.error ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
-            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(task.sessionKind) ?? "Planning", { bulkResume: task.bulkResumeAvailable === true })
+            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", { bulkResume: task.bulkResumeAvailable === true })
               : "Wait for the plan before reviewing changes."),
         tone: task.drainUnavailable ? digest.state : task.error ? "attention" : digest.state,
         progress: { value: digest.progress.value, indeterminate: !task.error && digest.progress.indeterminate },
@@ -964,7 +965,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const review = current;
     ensureTree(review);
     reviewToolbar.render({
-      scope: task.taskId, owner: review, query: review.summary.search_query, queued: review.queuedSearchQuery,
+      scope: record.taskId(task), owner: review, query: review.summary.search_query, queued: review.queuedSearchQuery,
       viewPending: review.pending === "view",
       // app.js: changePlanView refuses while a review request holds the slot (a view
       // read queues search); queueReviewFollow also refuses while closing or loading.
@@ -972,7 +973,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       admits: {
         search: review.pending === null || review.pending === "view",
         filters: review.pending === null && !linkedVerify,
-        navigation: !task.closePending && !task.reviewLoading && review.pending === null,
+        navigation: !task.closePending && !record.reviewLoading(task) && review.pending === null,
       },
       selected: review.summary.filters, counts: review.summary.filter_counts,
       matched: review.summary.matched_item_count, follow: review.follow,
@@ -1001,21 +1002,21 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const planningIssues = review.summary.preflight_refusal_count + review.summary.warning_count;
     const planFacts = `${review.summary.selected_operation_count} of ${review.summary.selectable_operation_count} selected · ${formatByteCount(review.summary.required_bytes)} required · ${planningIssues} planning issues`;
     updateText(planDiagnostics, `Plan: ${review.summary.preflight_refusal_count} refusals · ${review.summary.warning_count} warnings · ${review.summary.destructive_operation_count} destructive operations`);
-    planDiagnostics.hidden = task.executionStarted;
+    planDiagnostics.hidden = record.executionStarted(task);
     const breakdown = FILTERS.filter((key) => key !== "recall" && review.summary.filter_counts?.[key] > 0)
       .map((key) => `${displayLabel(key)} ${review.summary.filter_counts[key]}`);
     updateText(planBreakdown, `Plan actions: ${breakdown.join(" · ")}`);
     planBreakdown.hidden = linkedVerify || breakdown.length === 0;
     const { snapshot, sessionState, execution } = selectTaskExecution(task);
-    const executionState = task.executionStarted ? sessionState : null;
-    const canExecuteSelection = !task.executionStarted && review.summary.preflight_ready
+    const executionState = record.executionStarted(task) ? sessionState : null;
+    const canExecuteSelection = !record.executionStarted(task) && review.summary.preflight_ready
       && review.summary.selected_operation_count > 0
       && review.summary.selection_state === "reviewing";
     const digest = taskStatusDigest(task);
     const displayExecution = execution;
-    const terminalState = task.executionStarted
+    const terminalState = record.executionStarted(task)
       && isTerminalState(executionState);
-    const settledExecute = task.linkedVerificationStarted && !linkedVerify;
+    const settledExecute = record.linkedVerificationStarted(task) && !linkedVerify;
     const executePhase = displayExecution.result?.phases?.find(phase => phase.phase === "execute");
     const verifyPhase = displayExecution.result?.phases?.find(phase => phase.phase === "verify");
     const verifyOutcome = verifyPhase?.status === "completed"
@@ -1027,7 +1028,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       ?? "Verification needs review";
     const displaySnapshot = settledExecute ? null : snapshot;
     const executionPresentation = renderExecution(displayExecution, terminalState,
-      task.executionStarted ? snapshot : null);
+      record.executionStarted(task) ? snapshot : null);
     const linkedWarnings = linkedVerify ? [
       displayExecution.result?.recording === "degraded" ? "Item recording: Degraded" : null,
       displayExecution.result?.audit === "degraded" ? "Audit: Degraded" : null,
@@ -1036,16 +1037,16 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const control = taskControls(task);
     const subject = linkedVerify ? "Verification" : "Execution";
     // The page's live session words its lifecycle; settled results keep their headlines.
-    const lifecycleActive = task.executionStarted && executionState === "active" && !settledExecute;
+    const lifecycleActive = record.executionStarted(task) && executionState === "active" && !settledExecute;
     const executeTitle = executePhase == null ? "Execution phase finished"
       : ({completed: "Execution completed", failed: "Execution failed", canceled: "Execution canceled",
         incomplete: "Execution needs review"})[executePhase.status] ?? "Execution needs review";
     const statusTitle = task.drainUnavailable ? digest.title : settledExecute ? executeTitle : lifecycleActive ? lifecycleTitle(control.state, subject)
       : linkedVerify ? terminalState ? verifyTitle : "Verifying"
       : terminalState && displayExecution.result === null
-      ? digest.title : executionPresentation.title ?? (task.executionStarted ? "Execution" : digest.title);
+      ? digest.title : executionPresentation.title ?? (record.executionStarted(task) ? "Execution" : digest.title);
     const executionProgress = displaySnapshot?.presentation ?? null;
-    const progressFacts = task.executionStarted && displaySnapshot?.phase != null
+    const progressFacts = record.executionStarted(task) && displaySnapshot?.phase != null
       ? [
         settledExecute ? "Execution phase finished" : displaySnapshot.phase === "verify" ? "Verifying" : "Executing",
         executionProgress.items_total == null ? null : `${executionProgress.items_done} of ${executionProgress.items_total} items`,
@@ -1071,8 +1072,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       : linkedVerify ? terminalState ? ({completed: linkedWarnings === "" ? "completed" : "attention", canceled: "canceled", incomplete: "attention"})[verifyOutcome] ?? "error"
         : control.state === "paused" ? "paused" : "verifying"
       : terminalState && displayExecution.result === null
-      ? "error" : task.executionStarted && !terminalState && ["paused", "held"].includes(control.state)
-        ? "paused" : executionPresentation.status ?? (task.executionStarted ? "executing" : digest.state);
+      ? "error" : record.executionStarted(task) && !terminalState && ["paused", "held"].includes(control.state)
+        ? "paused" : executionPresentation.status ?? (record.executionStarted(task) ? "executing" : digest.state);
     const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
       lifecycle: executionState ?? "completed", indeterminate: !task.drainUnavailable && !settledExecute && !isTerminalState(control.state) && executionProgress?.indeterminate === true };
     header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,
@@ -1093,15 +1094,15 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     scopeCheckbox.checked = scopeAvailable && scopeSelected === scopeSelectable;
     scopeCheckbox.indeterminate = scopeAvailable
       && scopeSelected > 0 && scopeSelected < scopeSelectable;
-    const activeExecution = task.executionStarted && task.sessionKind === "sync-execution" && task.sessionState === "active";
+    const activeExecution = record.executionStarted(task) && record.sessionKind(task) === "sync-execution" && record.sessionState(task) === "active";
     const controlUnavailable = task.drainUnavailable
-      || task.reviewSessionId !== task.executionSessionId;
+      || record.reviewSessionId(task) !== record.executionSessionId(task);
     const checkExecution = task.executionAttempt?.state === "submitting"
       && task.executionAttempt.recovery?.canCheck
       && !task.executionAttempt.recovery.checking;
     // An accepted execution ends Execute for this Plan, even while a failed
     // refresh still shows the pre-execution summary; a pending admission keeps its Check.
-    execute.hidden = linkedVerify || (task.executionStarted && !checkExecution)
+    execute.hidden = linkedVerify || (record.executionStarted(task) && !checkExecution)
       || review.summary.selection_state !== "reviewing";
     updateText(execute, checkExecution ? "Check outcome" : "Execute");
     execute.disabled = (review.pending !== null && !checkExecution)
@@ -1113,7 +1114,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     planAgain.ariaLabel = planAgainLabel;
     planAgain.title = planAgainLabel;
     planAgain.disabled = (review.pending !== null && !checkPlanAgain) || task.canPlanAgain !== true;
-    const controlAttempt = task.executionControlAttempt?.sessionId === task.sessionId
+    const controlAttempt = task.executionControlAttempt?.sessionId === record.sessionId(task)
       ? task.executionControlAttempt : null;
     const checkOutcome = review.recovery?.canCheck || controlAttempt?.recovery?.canCheck;
     // One app.js handler (retryReviewOutcome) serves both controls, so Plan
@@ -1152,14 +1153,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       executionPresentation.advisory,
       lifecycleActive ? advice : "",
       isCapacityOnlyExecution(displayExecution) ? "Free target space, then restart task with Plan Again." : ""].filter(Boolean))].join(" ")
-      || (task.executionStarted ? terminalState ? lifecycleGuidance(control.state, subject, page, true)
+      || (record.executionStarted(task) ? terminalState ? lifecycleGuidance(control.state, subject, page, true)
         : settledExecute ? "Automatic verification is running. Select Integrity for its live progress." : guidance
           : "Review the selected changes before executing.");
     updateText(globalStatus, [factsText, actionMessage].filter(Boolean).join(" · "));
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({
-      owner: `${task.taskId}\u0000${task.sessionId}`, sessionKind: task.sessionKind, subject,
+      owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), subject,
       ...toggleModel,
       cancelBlocked: (review.pending !== null && !task.canCancelAfterFixedReviewOutcome) || controlUnavailable,
       check: checkOutcome && !reloadOutcome ? { disabled: outcomeDisabled } : null,

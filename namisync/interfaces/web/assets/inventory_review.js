@@ -1,3 +1,4 @@
+import * as record from "./task_record.js";
 import { taskControls, taskStatusDigest } from "./task_status.js";
 import { createIcon } from "./icons.js";
 import { createTableHeader, createTree } from "./data_table.js";
@@ -185,7 +186,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   }
   list.addEventListener("scroll", saveViewport, {passive: true});
 
-  function blocked() { return task?.closePending || task?.inventoryLoading || current?.pending
+  function blocked() { return task?.closePending || record.inventoryLoading(task) || current?.pending
     || task?.inventoryAction?.pending || task?.inventoryAction?.accepted; }
   function matchingIntegrity(candidate) {
     const result = candidate ?? null;
@@ -195,8 +196,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   }
   function currentIntegrity() { return matchingIntegrity(current?.window?.integrity); }
   function selectionBlocked() {
-    return Boolean(blocked() || !task?.sessionReleased || task.sessionState === "active"
-      || current?.summary.request_id !== task?.requestId || task?.inventoryViewUnconfirmed);
+    return Boolean(blocked() || !record.sessionReleased(task) || record.sessionState(task) === "active"
+      || current?.summary.request_id !== record.requestId(task) || record.inventoryViewUnconfirmed(task));
   }
   function refreshTarget(row) {
     return {node_id:row.node_id, warning:row.warning === null ? null : true,
@@ -234,11 +235,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const publication = review.summary.request_id;
     const revision = review.summary.view_revision;
     const actionRevision = review.actionRevision;
-    const sessionId = owner.sessionId;
+    const sessionId = record.sessionId(owner);
     const isCurrent = () => current === review && task === owner && !baselineGroup.hidden
       && !baselineMenuTrigger.disabled && !blocked()
       && review.summary.request_id === publication && review.summary.view_revision === revision
-      && review.actionRevision === actionRevision && owner.sessionId === sessionId;
+      && review.actionRevision === actionRevision && record.sessionId(owner) === sessionId;
     baselineMenu.open(event, baselineGroup, baselineMenuTrigger,
       [{id: "inventory-rebaseline", label: "Rebaseline", run: () => callbacks.onStart?.(review, "rebaseline", baselineMenuTrigger)}], isCurrent);
   }
@@ -268,15 +269,15 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // only its error/canceled items stay on the row; Details keep the rest.
     const ordinaryItem = ordinary.item !== null && runEnded(ordinary.sessionId, ordinary.outcome)
       && !["error", "canceled"].includes(ordinary.item.result) ? null : ordinary.item;
-    const presentation = task?.progressPresentation;
+    const presentation = record.progressPresentation(task);
     const active = presentation?.activeItem;
     const live = !row.is_container && row.warning === null && row.row_id !== null
-      && task.sessionState === "active" && task.snapshot?.session_id === task.sessionId
-      && task.snapshot.session_state === "active"
-      && ["baseline", "verify", "rebaseline"].includes(task.sessionKind)
+      && record.sessionState(task) === "active" && record.snapshot(task)?.session_id === record.sessionId(task)
+      && record.snapshot(task).session_state === "active"
+      && ["baseline", "verify", "rebaseline"].includes(record.sessionKind(task))
       && active?.item_type === "integrity"
       && active.item_id === `${current.summary.location_id}:${row.row_id}`
-      && !(ordinary.sessionId === task.sessionId && ordinaryItem !== null);
+      && !(ordinary.sessionId === record.sessionId(task) && ordinaryItem !== null);
     const stateKey = row.warning !== null || row.row_id === null ? ""
       : row.presence !== "present" ? row.presence
       : row.is_container ? row.reappeared ? "reappeared"
@@ -284,7 +285,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       : row.verification_state === "mismatched" ? "mismatched"
       : row.reappeared ? "reappeared" : row.verification_state;
     const owner = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[ordinary.mode] ?? "Integrity";
-    const liveLabel = ({baseline: "Baselining", verify: "Verifying", rebaseline: "Rebaselining"})[task?.sessionKind];
+    const liveLabel = ({baseline: "Baselining", verify: "Verifying", rebaseline: "Rebaselining"})[record.sessionKind(task)];
     const percent = live && Number.isFinite(presentation.itemPercent) ? presentation.itemPercent : undefined;
     const stateText = live ? liveLabel : ordinaryItem !== null ? integrityLabel(ordinaryItem.result)
       : row.warning !== null ? "Notice" : integrityLabel(stateKey);
@@ -427,13 +428,13 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         const actionRevision = review.actionRevision;
         const viewRevision = review.summary.view_revision;
         const publication = review.summary.request_id;
-        const sessionId = owner.sessionId;
+        const sessionId = record.sessionId(owner);
         const isCurrent = () => current === review && task === owner
           && review.activeNodeId === nodeId && review.actionRevision === actionRevision
           && review.summary.view_revision === viewRevision && review.summary.request_id === publication
-          && owner.sessionId === sessionId
+          && record.sessionId(owner) === sessionId
           && !blocked() && owner.closeRecovery == null;
-        const actionBlocked = !owner.sessionReleased || owner.sessionState === "active";
+        const actionBlocked = !record.sessionReleased(owner) || record.sessionState(owner) === "active";
         const actions = [{ id: "row-details", label: "Show details", run: () => {
           surface.showDetails();
           callbacks.onDetail(review, nodeId);
@@ -447,12 +448,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
             run: () => callbacks.onRefresh(review, nodeId,
               [...rows.children].find(value => value.dataset.nodeId === nodeId) ?? rows) });
           if (row.presence === "missing" && !row.acknowledged
-              && review.summary.request_id === owner.requestId && !owner.inventoryViewUnconfirmed) {
+              && review.summary.request_id === record.requestId(owner) && !record.inventoryViewUnconfirmed(owner)) {
             actions.push({ id: "row-acknowledge", label: "Acknowledge missing",
               run: () => callbacks.onVisibility(review, "acknowledge", nodeId) });
           }
           if (row.presence === "missing" && row.acknowledged
-              && review.summary.request_id === owner.requestId && !owner.inventoryViewUnconfirmed) {
+              && review.summary.request_id === record.requestId(owner) && !record.inventoryViewUnconfirmed(owner)) {
             actions.push({ id: "row-restore", label: "Restore missing",
               run: () => callbacks.onVisibility(review, "restore", nodeId) });
           }
@@ -496,8 +497,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
 
   function commitTreeWindow(controller, generation, window, preferredNodeId = null, reveal = true, passive = false) {
     reuseRows = committedReview === current && committedPublication === current.summary.request_id
-      && committedSessionId === task.sessionId && task.sessionId != null && task.sessionState === "active"
-      && ["baseline", "verify", "rebaseline"].includes(task.sessionKind)
+      && committedSessionId === record.sessionId(task) && record.sessionId(task) != null && record.sessionState(task) === "active"
+      && ["baseline", "verify", "rebaseline"].includes(record.sessionKind(task))
       && committedWindow?.view_revision === window.view_revision
       && window.view_revision === current.summary.view_revision
       && committedWindow.highlight_revision === window.highlight_revision
@@ -506,7 +507,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // A keyboard step in the same view repaints highlight in place instead of
     // rebuilding every row.
     reuseHighlight = preferredNodeId !== null && committedReview === current
-      && committedPublication === current.summary.request_id && committedSessionId === task.sessionId
+      && committedPublication === current.summary.request_id && committedSessionId === record.sessionId(task)
       && committedWindow?.view_revision === window.view_revision
       && window.view_revision === current.summary.view_revision && committedWindow.total === window.total;
     const retained = matchingIntegrity(window.integrity);
@@ -524,7 +525,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (accepted) {
       committedWindow = window;
       committedReview = current;
-      committedSessionId = task.sessionId;
+      committedSessionId = record.sessionId(task);
       committedPublication = current.summary.request_id;
       const retainedIds = new Set(window.rows.map(row => row.node_id));
       for (const nodeId of selectionControls.keys()) {
@@ -551,8 +552,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   // null) only the run's own terminal session state is known; both come from
   // the same terminal record, so the fallback cannot contradict the payload.
   function runOutcome(sessionId, outcome) {
-    return outcome ?? (sessionId != null && sessionId === task?.sessionId
-      && task.sessionState !== "active" ? task.sessionState : null);
+    return outcome ?? (sessionId != null && sessionId === record.sessionId(task)
+      && record.sessionState(task) !== "active" ? record.sessionState(task) : null);
   }
   function runEnded(sessionId, outcome) {
     return ["failed", "canceled", "refused"].includes(runOutcome(sessionId, outcome));
@@ -560,7 +561,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
 
   function isCurrentIntegrity(value) {
     const latest = currentIntegrity();
-    return value !== null && (value.session_id === task?.sessionId
+    return value !== null && (value.session_id === record.sessionId(task)
       || value.request_id === current.summary.scan_request_id)
       && !(latest !== null && latest.session_id === value.session_id
         && latest.request_id === value.request_id && latest.revision > value.revision);
@@ -676,8 +677,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
 
   function render(value) {
     const focusInDetails = surface.detailsHasFocus();
-    const review = value.inventoryReview ?? null;
-    if (task?.taskId !== value.taskId) dispose();
+    const review = record.inventoryReview(value) ?? null;
+    if (record.taskId(task) !== record.taskId(value)) dispose();
     if (current !== review) {
       rowMenu.close();
       baselineMenu.close();
@@ -700,15 +701,15 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     surface.syncDetails(review !== null);
     surface.restoreDetailsFocus(focusInDetails, review !== null);
     const available = review !== null;
-    const syncTask = value.taskKind === "sync-plan" && value.executionStarted;
-    const executionFact = value.originalExecutionFact;
-    const copiedScopeEmpty = executionFact?.planRequestId === value.planRequestId
-      && value.executionSessionId != null
-      && executionFact?.execution?.session_id === value.executionSessionId
+    const syncTask = record.taskKind(value) === "sync-plan" && record.executionStarted(value);
+    const executionFact = record.originalExecutionFact(value);
+    const copiedScopeEmpty = executionFact?.planRequestId === record.planRequestId(value)
+      && record.executionSessionId(value) != null
+      && executionFact?.execution?.session_id === record.executionSessionId(value)
       && executionFact.execution.has_successful_copied_files === false;
     taskFunction.render(callbacks.taskFunctions(value, "verify"));
-    const reloadAvailable = value.inventoryError ? value.inventoryReloadAvailable === true : review?.reload != null;
-    const actionBlocked = !available || blocked() || !value.sessionReleased || value.sessionState === "active";
+    const reloadAvailable = value.inventoryError ? record.inventoryReloadAvailable(value) === true : review?.reload != null;
+    const actionBlocked = !available || blocked() || !record.sessionReleased(value) || record.sessionState(value) === "active";
     refresh.disabled = actionBlocked;
     refresh.hidden = !available;
     const startAttempt = value.form?.attempt?.kind === "inventory" ? value.form.attempt : null;
@@ -716,26 +717,26 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     renderFilesystemText(rootPath, review?.summary.root_path ?? value.form?.source?.text ?? "");
     rootLine.title = review?.summary.root_path ?? value.form?.source?.text ?? "";
     const ordinary = currentIntegrity();
-    const activityKind = (ordinary != null && ordinary.session_id === value.sessionId ? ordinary.mode : null)
-      ?? value.snapshot?.terminal_result?.phases?.find(phase => ["baseline", "verify", "rebaseline"].includes(phase.phase))?.phase
-      ?? value.snapshot?.phase;
+    const activityKind = (ordinary != null && ordinary.session_id === record.sessionId(value) ? ordinary.mode : null)
+      ?? record.snapshot(value)?.terminal_result?.phases?.find(phase => ["baseline", "verify", "rebaseline"].includes(phase.phase))?.phase
+      ?? record.snapshot(value)?.phase;
     const activity = ({baseline: "Baseline", verify: "Verification", rebaseline: "Rebaseline"})[activityKind] ?? "Inventory scan";
     const digest = taskStatusDigest(value);
-    const auxiliarySession = ["baseline", "verify", "rebaseline"].includes(value.sessionKind);
+    const auxiliarySession = ["baseline", "verify", "rebaseline"].includes(record.sessionKind(value));
     // Only baseline and Verify activity has page controls; a scan's live controls are the rail's.
-    const currentAuxiliary = value.sessionState === "active" && auxiliarySession;
+    const currentAuxiliary = record.sessionState(value) === "active" && auxiliarySession;
     const control = taskControls(value);
-    const ordinaryScan = !value.inventoryError && value.sessionKind === "inventory"
+    const ordinaryScan = !value.inventoryError && record.sessionKind(value) === "inventory"
       && !["baseline", "verify", "rebaseline"].includes(activityKind);
-    const ledgerOnly = syncTask && value.sessionKind === "sync-execution" && value.sessionReleased
+    const ledgerOnly = syncTask && record.sessionKind(value) === "sync-execution" && record.sessionReleased(value)
       && available && review.summary.scan_request_id === null;
     const statusTitle = value.drainUnavailable ? digest.title : ledgerOnly ? "Current ledger"
-      : currentAuxiliary ? lifecycleTitle(control.state, sessionSubject(value.sessionKind))
+      : currentAuxiliary ? lifecycleTitle(control.state, sessionSubject(record.sessionKind(value)))
       : auxiliarySession || ordinaryScan ? digest.title
-      : startAttempt !== null || value.sessionState === "active" ? digest.title
-      : value.sessionState === "refused" ? `${activity === "Inventory scan" ? "Scan" : activity} did not start`
-        : value.sessionState === "failed" ? `${activity} failed`
-          : value.sessionState === "canceled" ? `${activity} canceled` : `${activity} completed`;
+      : startAttempt !== null || record.sessionState(value) === "active" ? digest.title
+      : record.sessionState(value) === "refused" ? `${activity === "Inventory scan" ? "Scan" : activity} did not start`
+        : record.sessionState(value) === "failed" ? `${activity} failed`
+          : record.sessionState(value) === "canceled" ? `${activity} canceled` : `${activity} completed`;
     const selectionText = available
       ? `${review.summary.selected_file_count} of ${review.summary.selectable_file_count} files selected`
         + (review.summary.hidden_selected_file_count > 0
@@ -749,7 +750,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const detailScopeLabel = scanScope?.kind === "item" ? `Item: ${formatFilesystemPath(review.summary.root_path, scanScope.path)}`
       : scanScope?.kind === "folder" ? `Folder: ${formatFilesystemPath(review.summary.root_path, scanScope.path)} (including subfolders)` : scopeLabel;
     const detailPublication = available
-      ? hasScan ? `${review.summary.scan_request_id === value.requestId ? "Displayed scan" : "Previous published scan"}: ${detailScopeLabel}` : "Current ledger · No inventory scan" : "";
+      ? hasScan ? `${review.summary.scan_request_id === record.requestId(value) ? "Displayed scan" : "Previous published scan"}: ${detailScopeLabel}` : "Current ledger · No inventory scan" : "";
     const scanCounts = hasScan
       ? `${review.summary.observed_count} observed · ${review.summary.missing_count} missing · ${review.summary.warning_count} notices from this scan.${scanScope.kind === "location" ? "" : " Other inventory items were not rescanned."}` : "";
     const action = value.inventoryAction;
@@ -757,51 +758,51 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       && (startAttempt === null || startAttempt.running === true);
     // A load error directs to Reload view when it offers one, otherwise to Refresh
     // inventory; it prints only while that control is usable.
-    const errorControlUsable = reloadAvailable ? !value.inventoryLoading && !value.closePending : !actionBlocked;
+    const errorControlUsable = reloadAvailable ? !record.inventoryLoading(value) && !value.closePending : !actionBlocked;
     const guidance = (value.inventoryError ? errorControlUsable
       ? value.inventoryError : "Inventory view unavailable." : null) ?? recoveryNotice(startAttempt?.recovery, checkEnabled)
-      ?? review?.message ?? (value.inventoryLoading ? "Loading inventory view…" : "");
+      ?? review?.message ?? (record.inventoryLoading(value) ? "Loading inventory view…" : "");
     const actionNotice = action?.kind === "integrity-control"
       ? controlNotice(action, checkEnabled) : recoveryNotice(action?.recovery, checkEnabled) ?? action?.message;
     const publicationAdvice = !available ? "" : !hasScan ? actionBlocked ? "Current ledger; no inventory scan." : "Current ledger; use Refresh to scan this location."
-      : [review.summary.scan_request_id === value.requestId ? "" : "Showing the previous published scan.",
+      : [review.summary.scan_request_id === record.requestId(value) ? "" : "Showing the previous published scan.",
         review.summary.scan_complete ? "" : "The displayed scan is incomplete.",
         scanScope.kind === "location" ? "" : "Only the selected scope was rescanned."].filter(Boolean).join(" ");
     const activityAdvice = auxiliarySession && digest.title === "Baseline created" ? digest.detail
-      : auxiliarySession && value.snapshot?.session_id === value.sessionId && value.snapshot?.terminal_result?.error
-        ? value.snapshot.terminal_result.error : "";
-    const lifecycleSubject = sessionSubject(value.sessionKind) ?? "Inventory scan";
+      : auxiliarySession && record.snapshot(value)?.session_id === record.sessionId(value) && record.snapshot(value)?.terminal_result?.error
+        ? record.snapshot(value).terminal_result.error : "";
+    const lifecycleSubject = sessionSubject(record.sessionKind(value)) ?? "Inventory scan";
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
     const toggleModel = { controls: available && currentAuxiliary, control, pauseBlocked: Boolean(blocked() || value.drainUnavailable) };
     const page = currentAuxiliary ? { ...toggleModel, details: available } : { bulkResume: value.bulkResumeAvailable === true, details: available };
-    const controlAdvice = value.sessionState === "active"
+    const controlAdvice = record.sessionState(value) === "active"
       ? lifecycleAdvice(control.state, lifecycleSubject, page) : "";
     const statusText = value.drainUnavailable ? digest.detail : [...new Set([
       publicationAdvice, activityAdvice, controlAdvice,
       guidance, actionNotice,
-      reloadAvailable && !value.inventoryLoading && !value.closePending ? review?.reload?.message : null,
+      reloadAvailable && !record.inventoryLoading(value) && !value.closePending ? review?.reload?.message : null,
       ordinary?.gap ? "Integrity event history has gaps; live results may be incomplete." : "",
-      available && syncTask && copiedScopeEmpty && value.sessionReleased
+      available && syncTask && copiedScopeEmpty && record.sessionReleased(value)
         ? review.summary.selectable_file_count === 0
           ? "Execution copied no files successfully. There are no files available for verification."
-          : review.summary.selected_file_count > 0 && !blocked() && !value.inventoryViewUnconfirmed
-            && review.summary.request_id === value.requestId
+          : review.summary.selected_file_count > 0 && !blocked() && !record.inventoryViewUnconfirmed(value)
+            && review.summary.request_id === record.requestId(value)
             ? "Execution copied no files successfully. Use Verify selected to check the selected files."
             : "Execution copied no files successfully. Select available files for verification." : "",
-    ].filter(Boolean))].join(" ") || (value.sessionState === "active"
+    ].filter(Boolean))].join(" ") || (record.sessionState(value) === "active"
       ? lifecycleGuidance(control.state, lifecycleSubject, page)
       : auxiliarySession ? lifecycleGuidance(control.state, lifecycleSubject, page, true)
         : "Review items or select files for integrity checks.");
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({
-      owner: `${value.taskId}\u0000${value.sessionId}`, sessionKind: value.sessionKind,
-      subject: sessionSubject(value.sessionKind), ...toggleModel, cancelBlocked: Boolean(blocked() || value.drainUnavailable),
+      owner: `${record.taskId(value)}\u0000${record.sessionId(value)}`, sessionKind: record.sessionKind(value),
+      subject: sessionSubject(record.sessionKind(value)), ...toggleModel, cancelBlocked: Boolean(blocked() || value.drainUnavailable),
       check: recovery?.canCheck === true
         ? { disabled: recovery.checking === true || (startAttempt !== null && !startAttempt.running) } : null,
-      reload: reloadAvailable ? { disabled: Boolean(value.inventoryLoading || value.closePending) } : null,
+      reload: reloadAvailable ? { disabled: Boolean(record.inventoryLoading(value) || value.closePending) } : null,
       title: statusTitle, facts: available ? rollupText(review.summary.rollup)
-        : value.sessionState === "active" && !value.inventoryError ? loadingFacts(value, digest.progress) : null,
+        : record.sessionState(value) === "active" && !value.inventoryError ? loadingFacts(value, digest.progress) : null,
       factsTitle: available && !review.summary.filters.includes("acknowledged")
         ? `${review.summary.rollup.acknowledged} acknowledged items hidden as matches; folder context may remain. Show them with the Acknowledged filter.` : "",
       status: statusText, tone: value.drainUnavailable ? digest.state : value.inventoryError ? "attention" : digest.state,
@@ -810,7 +811,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     renderFilesystemText(globalScanFacts, available
       ? `${detailPublication}${hasScan ? ` · ${review.summary.scan_complete ? "complete" : "incomplete"} · ${scanCounts}` : ""}` : "");
     if (!available) {
-      reviewToolbar.render({ scope: value.taskId });
+      reviewToolbar.render({ scope: record.taskId(value) });
       rows.replaceChildren();
       list.ariaRowCount = "1";
       header.render({ disabled: true });
@@ -825,18 +826,18 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     renderText(globalFacts, `${selectionText}. ${rollupText(review.summary.rollup, false)}. ${review.summary.rollup.acknowledged} acknowledged items.`);
     const selected = review.detail?.row ?? null;
     const domain = selected !== null && selected.warning === null;
-    const currentPublication = review.summary.request_id === value.requestId && !value.inventoryViewUnconfirmed;
+    const currentPublication = review.summary.request_id === record.requestId(value) && !record.inventoryViewUnconfirmed(value);
     const currentOrdinary = currentAuxiliary;
-    const canStart = value.sessionReleased && currentPublication
+    const canStart = record.sessionReleased(value) && currentPublication
       && review.summary.selected_file_count > 0 && !blocked();
     baselineGroup.hidden = currentOrdinary;
     baseline.disabled = baselineMenuTrigger.disabled = !canStart;
     verify.hidden = currentOrdinary;
-    verify.disabled = !value.sessionReleased || !currentPublication
+    verify.disabled = !record.sessionReleased(value) || !currentPublication
       || review.summary.selected_file_count === 0 || Boolean(blocked());
     renderText(verify, syncTask ? "Verify selected" : "Verify");
     copiedVerify.hidden = !syncTask || currentAuxiliary;
-    copiedVerify.disabled = copiedScopeEmpty || !value.sessionReleased || !currentPublication || Boolean(blocked());
+    copiedVerify.disabled = copiedScopeEmpty || !record.sessionReleased(value) || !currentPublication || Boolean(blocked());
     const missingCount = selected?.is_container ? selected.rollup.missing
       : selected?.presence === "missing" && !selected.acknowledged ? 1 : 0;
     const acknowledgedCount = selected?.is_container ? selected.rollup.acknowledged
@@ -862,9 +863,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // do not hold that slot. Search queues behind an unresolved Integrity start;
     // filters also wait while an action is pending or accepted, because a start
     // is bound to the reviewed view revision and counts.
-    const admitted = !value.closePending && !value.inventoryLoading;
+    const admitted = !value.closePending && !record.inventoryLoading(value);
     reviewToolbar.render({
-      scope: value.taskId, owner: review, query: review.summary.search_query, queued: review.queuedSearchQuery,
+      scope: record.taskId(value), owner: review, query: review.summary.search_query, queued: review.queuedSearchQuery,
       viewPending: review.pending === "view",
       admits: {
         search: admitted && (review.pending === null || review.pending === "view"),
@@ -901,10 +902,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       }
       review.keyboardRevealWindow = null;
     }
-    const active = value.progressPresentation?.activeItem;
-    const progressKey = JSON.stringify([value.sessionId, value.sessionKind, value.sessionState,
-      value.snapshot?.session_id, value.snapshot?.session_state, active?.item_type,
-      active?.item_id, value.progressPresentation?.itemPercent]);
+    const active = record.progressPresentation(value)?.activeItem;
+    const progressKey = JSON.stringify([record.sessionId(value), record.sessionKind(value), record.sessionState(value),
+      record.snapshot(value)?.session_id, record.snapshot(value)?.session_state, active?.item_type,
+      active?.item_id, record.progressPresentation(value)?.itemPercent]);
     const ended = runEnded(rowOrdinarySessionId, rowOrdinaryOutcome);
     if (!replacingRows && renderedProgress?.key !== progressKey) {
       for (const row of review.window.rows) {

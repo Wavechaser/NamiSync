@@ -1,3 +1,4 @@
+import * as record from "./task_record.js";
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
 import { bulkControlAvailability, isTerminalState, selectTaskExecution, taskErrorText, taskRecoveryActions, taskStatusDigest } from "./task_status.js";
@@ -113,7 +114,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       return;
     }
     emptySlot.remove();
-    const retained = new Set(tasks.map((task) => task.taskId));
+    const retained = new Set(tasks.map((task) => record.taskId(task)));
     for (const [taskId, entry] of entries) {
       if (!retained.has(taskId)) {
         entry.row.remove();
@@ -121,7 +122,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       }
     }
     for (const [index, task] of tasks.entries()) {
-      let entry = entries.get(task.taskId);
+      let entry = entries.get(record.taskId(task));
       if (entry === undefined) {
         const row = document.createElement("div");
         row.classList.add("nami-task-rail__row");
@@ -154,22 +155,22 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         progressBar.classList.add("nami-progress__bar");
         progress.append(progressBar);
         select.append(title, status, paths, progress);
-        select.addEventListener("click", () => onSelect(task.taskId));
+        select.addEventListener("click", () => onSelect(record.taskId(task)));
         const close = document.createElement("button");
         close.classList.add("nami-icon-button", "nami-task-rail__close");
         close.type = "button";
         close.append(createIcon(document, "dismiss", "sm"));
-        close.addEventListener("click", () => onClose(task.taskId));
+        close.addEventListener("click", () => onClose(record.taskId(task)));
         const retry = document.createElement("button");
         retry.classList.add("nami-button", "nami-task-rail__retry");
         retry.type = "button";
         renderText(retry, "Retry updates");
-        retry.addEventListener("click", () => onRetryUpdates(task.taskId));
+        retry.addEventListener("click", () => onRetryUpdates(record.taskId(task)));
         row.append(select, retry, close);
         entry = { row, select, title, status, source, target, progress, retry, close };
-        entries.set(task.taskId, entry);
+        entries.set(record.taskId(task), entry);
       }
-      const current = !settingsVisible && task.taskId === selectedTaskId;
+      const current = !settingsVisible && record.taskId(task) === selectedTaskId;
       entry.select.ariaCurrent = current ? "page" : "false";
       const digest = taskStatusDigest(task, !current);
       const errorText = taskErrorText(task, !current);
@@ -177,10 +178,10 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const {checkRelease, checkClose, closeUnavailable} = recovery;
       renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = typeof task.closeBlockReason === "string" ? task.closeBlockReason : null;
-      const result = task.sessionKind === "sync-execution" ? selectTaskExecution(task).execution.result
-        : task.snapshot?.session_id === task.sessionId ? task.snapshot?.terminal_result : null;
+      const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
+        : record.snapshot(task)?.session_id === record.sessionId(task) ? record.snapshot(task)?.terminal_result : null;
       const detail = recovery.message ?? (errorText || task.inventoryError ? errorText ?? task.inventoryError
-          : task.executionStarted && task.sessionKind === "sync-execution" && result?.disposition === "unrun"
+          : record.executionStarted(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
             ? "Plan again to retry."
             : result?.error ? "Select task to review issues."
               : digest.title === "Baseline created" ? "Review baseline details." : digest.detail);
@@ -196,16 +197,16 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       entry.source.title = digest.sourcePath;
       entry.target.title = digest.targetPath;
       entry.select.dataset ??= {};
-      entry.select.dataset.taskLabel = task.label;
-      entry.select.ariaLabel = `${task.label}: ${digest.title}`;
+      entry.select.dataset.taskLabel = record.taskLabel(task);
+      entry.select.ariaLabel = `${record.taskLabel(task)}: ${digest.title}`;
       entry.select.dataset.status = closeUnavailable ? "unavailable" : digest.state;
       let headlineStatus = digest.state;
       if (task.drainUnavailable) headlineStatus = digest.state;
-      else if (task.taskKind === "inventory" || task.workPane === "verify") {
+      else if (record.taskKind(task) === "inventory" || record.workPane(task) === "verify") {
         if (task.inventoryError) headlineStatus = "attention";
-      } else if (task.review == null) {
+      } else if (record.planReview(task) == null) {
         if (task.error) headlineStatus = "attention";
-      } else if (task.executionStarted && task.sessionKind === "sync-execution") {
+      } else if (record.executionStarted(task) && record.sessionKind(task) === "sync-execution") {
         const {sessionState, execution} = selectTaskExecution(task);
         if (isTerminalState(sessionState)
             && execution.result === null) headlineStatus = "error";
@@ -222,10 +223,10 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       renderText(entry.retry, checkRelease ? task.releaseRecovery.checking ? "Checking outcome…" : "Check outcome"
         : task.recoveryRunning ? "Retrying updates…" : "Retry updates");
       entry.retry.ariaLabel = `${checkRelease ? "Check release outcome for"
-        : task.recoveryRunning ? "Retrying updates for" : "Retry updates for"} ${task.label}`;
+        : task.recoveryRunning ? "Retrying updates for" : "Retry updates for"} ${record.taskLabel(task)}`;
       entry.close.disabled = closeReason !== null && (!checkClose || task.closeRecovery.checking);
-      entry.close.ariaLabel = checkClose ? `Check Close outcome for ${task.label}` : closeReason ?? `${closeUnavailable ? "Retry close outcome for"
-        : task.closeFailed ? "Retry close for" : "Close"} ${task.label}`;
+      entry.close.ariaLabel = checkClose ? `Check Close outcome for ${record.taskLabel(task)}` : closeReason ?? `${closeUnavailable ? "Retry close outcome for"
+        : task.closeFailed ? "Retry close for" : "Close"} ${record.taskLabel(task)}`;
       entry.close.title = entry.close.ariaLabel;
       const next = list.children[index] ?? null;
       if (next !== entry.row) list.insertBefore(entry.row, next);
