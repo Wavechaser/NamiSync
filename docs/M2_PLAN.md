@@ -889,7 +889,7 @@ Checkpoints:
     follow-adapter precedent. Closes on: one flow per pair with the review
     parity probe extended to each, and any guard difference between the two
     copies listed as intended or as a finding.
-  - **Shared between A13a and A13b:** `tests/assets/_plan_again_trace.py`
+  - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
   - **Facts and owners:** recorded at the row's design.
