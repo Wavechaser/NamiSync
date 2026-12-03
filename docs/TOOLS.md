@@ -516,16 +516,17 @@ from these numbers. Repetition, structured output, and drift checks make the
 observations more interpretable; they do not promote them into release evidence
 or a performance gate.
 
-The existing SH-G-8 transport-custody authority remains frozen in place as an
-accepted historical exception, not a template. Its fixed corpus and structural
-sizer form a deterministic calculation; identical fresh children strengthened
-provenance but supplied no statistical power. It and the Tier-1 live check guard
-only the named realistic corpus, not a complete-domain hard wall. Do not extend
-or recalibrate that v1 apparatus by default.
+The SH-G-8 transport-custody authority is closed in
+[EV-0054](../evidence/EV-0054/README.md) as an accepted historical exception,
+not a template. Its fixed corpus and structural sizer form a deterministic
+calculation; identical fresh children strengthened provenance but supplied no
+statistical power. It and the Tier-1 live check guard only the named realistic
+corpus, not a complete-domain hard wall. Do not revive, extend or recalibrate
+that v1 apparatus by default.
 
 When a current event representation changes without changing the named scale
-axes, correct the live fixture, preserve the frozen calibration/holdout/ceiling,
-and rerun the installed-wheel event harness plus the one-child Tier-1 custody
+axes, correct the live fixture, leave the EV-0054 record and the live guard's
+ceiling and corpus hash unchanged, and rerun the installed-wheel event harness plus the one-child Tier-1 custody
 guard from clean committed source. Record the live drift and its ceiling margin;
 passing that guard is regression evidence, not a new calibration or acceptance
 artifact.
@@ -810,7 +811,9 @@ helpers are shared only where used. These drivers may compose the real
 interface and database endpoints they measure. They may reuse uncollected
 native test helpers; they must not import collected test modules. Tests stay
 under `tests/`, including independent fixture/action and failure controls.
-The frozen custody memory helper remains at its existing test path.
+The custody memory helper `tests/interfaces/web/_bridge_retained_memory.py` is
+an ordinary uncollected helper shared by the live custody guard and the
+bridge-event benchmark tests.
 
 Use `python -m tools performance --list` to discover cases, then
 `python -m tools performance FAMILY CASE --json OUTPUT` to run one. Installed

@@ -1,22 +1,18 @@
-"""Produce three fresh-process SH-G-8 custody calibration/holdout runs."""
+"""Run and validate one fresh-process SH-G-8 custody child for the live guard."""
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from types import ModuleType
 
 
 REPOSITORY_ROOT = Path(__file__).parents[1]
 CHILD = Path(__file__).parent / "interfaces" / "web" / "_bridge_transport_custody.py"
-RETAINED = CHILD.with_name("_bridge_retained_memory.py")
-FROZEN_PYTHON = (3, 13)
 LIVE_PYTHON = (3, 15, 2)
 MEASUREMENT_KEYS = {
     "adapter_queue_bytes",
@@ -30,32 +26,6 @@ MEASUREMENT_KEYS = {
     "transport_custody_bytes",
     "transport_custody_objects",
 }
-
-
-def _load_child_contract(
-    source_authority: dict[str, object] | None = None,
-) -> ModuleType:
-    name = "bridge_transport_custody_contract"
-    source = CHILD.read_bytes()
-    relative = CHILD.relative_to(REPOSITORY_ROOT).as_posix()
-    if source_authority is not None and hashlib.sha256(source).hexdigest() != (
-        source_authority["source_files"].get(relative)
-    ):
-        raise RuntimeError("transport-custody child source changed before load")
-    module = ModuleType(name)
-    module.__file__ = str(CHILD)
-    sys.modules[name] = module
-    exec(compile(source, str(CHILD), "exec"), module.__dict__)
-    if source_authority is not None:
-        expected_sources = tuple(
-            Path(path) for path in source_authority["source_files"]
-        )
-        if (
-            module._SOURCE_FILES != expected_sources
-            or module._RETAINED.resolve() != RETAINED.resolve()
-        ):
-            raise RuntimeError("transport-custody child source closure drifted")
-    return module
 
 
 def _canonical_hash(value: object) -> str:
@@ -75,37 +45,6 @@ def _dependency_root() -> Path:
     if not root.is_dir():
         raise RuntimeError("custody dependency root is not the active venv")
     return root
-
-
-def _dependency_authority(root: Path | None = None) -> dict[str, object]:
-    root = _dependency_root() if root is None else root.resolve()
-    if root != _dependency_root():
-        raise RuntimeError("custody dependency root is not the active venv")
-    package = root / "xxhash"
-    extensions = tuple(package.glob("_xxhash*.pyd"))
-    if len(extensions) != 1:
-        raise RuntimeError("custody xxhash extension set is not exact")
-    paths = (package / "__init__.py", package / "version.py", extensions[0])
-    if any(not path.is_file() for path in paths):
-        raise RuntimeError("custody xxhash dependency is incomplete")
-    files = {
-        path.relative_to(root).as_posix(): hashlib.sha256(
-            path.read_bytes()
-        ).hexdigest()
-        for path in paths
-    }
-    return {
-        "root": str(root),
-        "files": files,
-        "sha256": _canonical_hash(files),
-    }
-
-
-def _verify_dependency_authority(expected: dict[str, object]) -> None:
-    if _dependency_authority(Path(expected["root"])) != expected:
-        raise RuntimeError(
-            "custody dependency authority changed during runs"
-        )
 
 
 def _runtime_qualifier(runtime: dict[str, object]) -> dict[str, object]:
@@ -220,31 +159,6 @@ def _validate_measurement(
         raise ValueError("terminal-result path-cut witness is invalid")
 
 
-def _read_run_artifact(
-    path: Path,
-    contract: ModuleType,
-    *,
-    variant: str,
-    source_authority: dict[str, object],
-    dependency_authority: dict[str, object],
-    expected_pycache_prefix: Path,
-) -> dict[str, object]:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
-        raise ValueError(f"custody run artifact is unreadable: {path.name}") from error
-    _validate_run_artifact(
-        value,
-        contract,
-        variant=variant,
-        source_authority=source_authority,
-        dependency_authority=dependency_authority,
-        expected_pycache_prefix=expected_pycache_prefix,
-        expected_python=FROZEN_PYTHON,
-    )
-    return value
-
-
 def _validate_run_artifact(
     value: object,
     contract: ModuleType,
@@ -253,7 +167,6 @@ def _validate_run_artifact(
     source_authority: dict[str, object],
     dependency_authority: dict[str, object],
     expected_pycache_prefix: Path,
-    expected_python: tuple[int, ...],
 ) -> None:
     if set(source_authority) != {
         "tested_commit",
@@ -405,7 +318,7 @@ def _validate_run_artifact(
         or runtime["python"] != contract.sys.version
         or type(version_info) is not list
         or len(version_info) != 5
-        or version_info[:len(expected_python)] != list(expected_python)
+        or version_info[:len(LIVE_PYTHON)] != list(LIVE_PYTHON)
         or version_info[3:] != ["final", 0]
         or runtime["pointer_bits"] != 64
         or runtime["py_debug"] != 0
@@ -664,304 +577,3 @@ def _run_child(
 
 def _child_pycache_prefix(root: Path) -> Path:
     return (root.parent / f"{root.name}-pycache").resolve()
-
-
-def _measurement_maxima(runs: list[dict[str, object]]) -> dict[str, object]:
-    ordinary_keys = tuple(runs[0]["ordinary"]["ordinary_quiescent_peak"])
-    maximum_keys = tuple(runs[0]["maximum_no_gap"]["custody"])
-    return {
-        "ordinary_quiescent_peak": {
-            key: max(
-                run["ordinary"]["ordinary_quiescent_peak"][key]
-                for run in runs
-            )
-            for key in ordinary_keys
-        },
-        "maximum_no_gap_custody": {
-            key: max(run["maximum_no_gap"]["custody"][key] for run in runs)
-            for key in maximum_keys
-        },
-    }
-
-
-def _influencing_paths(source_files: tuple[Path, ...]) -> tuple[str, ...]:
-    return tuple(
-        sorted(
-            {
-                *(path.as_posix() for path in source_files),
-                RETAINED.relative_to(REPOSITORY_ROOT).as_posix(),
-            }
-        )
-    )
-
-
-def _tracked_source_files(tested_commit: str) -> tuple[Path, ...]:
-    tree = subprocess.run(
-        [
-            "git",
-            "ls-tree",
-            "-r",
-            "--full-tree",
-            "--name-only",
-            tested_commit,
-            "--",
-            "namisync",
-        ],
-        cwd=REPOSITORY_ROOT,
-        text=True,
-        capture_output=True,
-        timeout=10,
-        check=True,
-    )
-    project = {
-        path
-        for path in tree.stdout.splitlines()
-        if path.startswith("namisync/") and path.endswith(".py")
-    }
-    required = {
-        CHILD.relative_to(REPOSITORY_ROOT).as_posix(),
-        Path(__file__).resolve().relative_to(REPOSITORY_ROOT).as_posix(),
-    }
-    paths = tuple(Path(path) for path in sorted(project | required))
-    if not project or len(paths) != len(project) + len(required):
-        raise RuntimeError("custody tested source closure is incomplete")
-    return paths
-
-
-def _require_head_blob_match(
-    paths: tuple[str, ...],
-    tested_commit: str,
-) -> None:
-    tree = subprocess.run(
-        [
-            "git",
-            "ls-tree",
-            "-r",
-            "--full-tree",
-            tested_commit,
-            "--",
-            *paths,
-        ],
-        cwd=REPOSITORY_ROOT,
-        text=True,
-        capture_output=True,
-        timeout=10,
-        check=True,
-    )
-    head_paths = []
-    head_objects = []
-    for line in tree.stdout.splitlines():
-        try:
-            metadata, path = line.split("\t", 1)
-            _mode, object_type, object_id = metadata.split()
-        except ValueError as error:
-            raise RuntimeError("custody HEAD blob manifest is malformed") from error
-        if (
-            object_type != "blob"
-            or len(object_id) != 40
-            or any(character not in "0123456789abcdef" for character in object_id)
-        ):
-            raise RuntimeError("custody HEAD blob manifest is malformed")
-        head_paths.append(path)
-        head_objects.append(object_id)
-    if tuple(head_paths) != paths:
-        raise RuntimeError("custody evidence source set does not match tested commit")
-
-    working = subprocess.run(
-        ["git", "hash-object", "--stdin-paths"],
-        cwd=REPOSITORY_ROOT,
-        input="".join(f"{path}\n" for path in paths),
-        text=True,
-        capture_output=True,
-        timeout=10,
-        check=True,
-    )
-    working_objects = tuple(working.stdout.splitlines())
-    if (
-        len(working_objects) != len(paths)
-        or any(
-            len(object_id) != 40
-            or any(
-                character not in "0123456789abcdef"
-                for character in object_id
-            )
-            for object_id in working_objects
-        )
-    ):
-        raise RuntimeError("custody working blob manifest is malformed")
-    if working_objects != tuple(head_objects):
-        raise RuntimeError("custody working source differs from tested commit")
-
-
-def _source_authority() -> dict[str, object]:
-    status = subprocess.run(
-        ["git", "status", "--porcelain", "--untracked-files=all"],
-        cwd=REPOSITORY_ROOT,
-        text=True,
-        capture_output=True,
-        timeout=10,
-        check=True,
-    )
-    if status.stdout:
-        raise RuntimeError(
-            "custody evidence requires a completely clean worktree and index"
-        )
-    commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=REPOSITORY_ROOT,
-        text=True,
-        capture_output=True,
-        timeout=10,
-        check=True,
-    ).stdout.strip()
-    if len(commit) != 40 or any(character not in "0123456789abcdef" for character in commit):
-        raise RuntimeError("custody evidence could not resolve a full tested commit")
-    source_paths = _tracked_source_files(commit)
-    _require_head_blob_match(_influencing_paths(source_paths), commit)
-    source_files = {
-        path.as_posix(): hashlib.sha256(
-            (REPOSITORY_ROOT / path).read_bytes()
-        ).hexdigest()
-        for path in source_paths
-    }
-    return {
-        "tested_commit": commit,
-        "source_files": source_files,
-        "source_sha256": _canonical_hash(source_files),
-        "instrument_sha256": hashlib.sha256(
-            RETAINED.read_bytes()
-        ).hexdigest(),
-    }
-
-
-def _verify_source_authority(expected: dict[str, object]) -> None:
-    if _source_authority() != expected:
-        raise RuntimeError("custody evidence source authority changed during runs")
-
-
-def _require_authoritative_parent() -> None:
-    if not (
-        sys.flags.isolated == 1
-        and sys.flags.ignore_environment == 1
-        and sys.flags.no_site == 1
-        and sys.flags.safe_path is True
-    ):
-        raise RuntimeError(
-            "custody evidence parent must be launched with Python -I -S"
-        )
-
-
-def build_dataset(kind: str, temporary_root: Path) -> dict[str, object]:
-    _require_authoritative_parent()
-    if kind not in {"calibration", "holdout"}:
-        raise ValueError("dataset kind must be calibration or holdout")
-    if sys.version_info[:2] != FROZEN_PYTHON:
-        raise RuntimeError("custody calibration and holdout require CPython 3.13")
-    variant = "calibration-a" if kind == "calibration" else "holdout-b"
-    source_authority = _source_authority()
-    dependency_authority = _dependency_authority()
-    contract = _load_child_contract(source_authority)
-    tested_commit = source_authority["tested_commit"]
-    runs = []
-    receipts = []
-    for index in range(3):
-        run_root = temporary_root / f"run-{index + 1}"
-        output = temporary_root / f"run-{index + 1}.json"
-        _verify_source_authority(source_authority)
-        _verify_dependency_authority(dependency_authority)
-        completed = _run_child(
-            run_root,
-            output,
-            variant=variant,
-            tested_commit=tested_commit,
-            dependency_root=Path(dependency_authority["root"]),
-        )
-        if completed.returncode != 0:
-            raise RuntimeError(
-                f"custody child {index + 1} failed with {completed.returncode}: "
-                f"{completed.stdout}{completed.stderr}"
-            )
-        _verify_source_authority(source_authority)
-        _verify_dependency_authority(dependency_authority)
-        receipt = _read_child_receipt(
-            completed.stdout,
-            variant=variant,
-            tested_commit=tested_commit,
-        )
-        artifact = _read_run_artifact(
-            output,
-            contract,
-            variant=variant,
-            source_authority=source_authority,
-            dependency_authority=dependency_authority,
-            expected_pycache_prefix=_child_pycache_prefix(run_root),
-        )
-        _validate_child_receipt(receipt, artifact)
-        runs.append(artifact)
-        receipts.append(receipt)
-
-    process_ids = [run["process_id"] for run in runs]
-    if len(set(process_ids)) != 3:
-        raise RuntimeError("custody dataset did not use three fresh child processes")
-    stable_hash_names = (
-        "runtime_qualifier_sha256",
-        "source_sha256",
-        "corpus_sha256",
-        "instrument_sha256",
-    )
-    for name in stable_hash_names:
-        if len({run["hashes"][name] for run in runs}) != 1:
-            raise RuntimeError(f"custody run {name} values are inconsistent")
-    _verify_source_authority(source_authority)
-    _verify_dependency_authority(dependency_authority)
-
-    first = runs[0]
-    return {
-        "schema_version": 1,
-        "gate": "SH-G-8 transport custody",
-        "dataset_kind": kind,
-        "dataset_variant": variant,
-        "tested_commit": tested_commit,
-        "dependency_authority": dependency_authority,
-        "corpus_version": contract.CORPUS_VERSION,
-        "run_count": 3,
-        "headroom_policy": contract.HEADROOM_POLICY,
-        "hashes": first["hashes"],
-        "structural_facts": contract._structural_facts(variant),
-        "measurement_maxima": _measurement_maxima(runs),
-        "run_receipts": receipts,
-        "runs": runs,
-    }
-
-
-def _arguments() -> argparse.Namespace:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("kind", choices=("calibration", "holdout"))
-    parser.add_argument("--output", required=True, type=Path)
-    return parser.parse_args()
-
-
-def main() -> int:
-    arguments = _arguments()
-    with tempfile.TemporaryDirectory(prefix="namisync-sh-g-8-custody-") as raw:
-        result = build_dataset(arguments.kind, Path(raw))
-    arguments.output.parent.mkdir(parents=True, exist_ok=True)
-    arguments.output.write_text(
-        json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-    print(
-        json.dumps(
-            {
-                "dataset_kind": result["dataset_kind"],
-                "measurement_maxima": result["measurement_maxima"],
-            },
-            indent=2,
-            sort_keys=True,
-        )
-    )
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -163,12 +163,9 @@ existing BR-G-42 checker. Keep failed attempts and do not retry individual
 children. Record results with distinct filenames and preserve the 2026-11-09
 receipts, budgets, fixture and statistics. The live SH-G-8 custody drift guard
 runs on CPython 3.15.2 and xxhash 4.1.0 against the same frozen ceiling.
-The [v2 authority](../tests/interfaces/web/sh_g_8_transport_authority_v2.json)
-authenticates the working verifier against its Git introduction and the
-original v1 verifier and artifacts against their historical Git identities.
-Calibration and holdout retain their CPython 3.13 qualifier, original raw
-receipts and source closure. The current guard leaves that empirical claim
-scoped to the historical profile. SH-G-15 runs separately on the rebuilt
+Calibration and holdout, closed in [EV-0054](../evidence/EV-0054/README.md),
+retain their CPython 3.13 qualifier, original raw receipts and source closure.
+The current guard leaves that empirical claim scoped to the historical profile. SH-G-15 runs separately on the rebuilt
 release package.
 
 ### R3 release repair result — 2026-11-10
@@ -909,8 +906,8 @@ retains ordered ItemOutcome IDs as its independent item witness. Its bounded
 native child publishes the first browser report failure before Close and keeps
 partial sample and producer streams when cancellation ends the fixture early.
 An incomplete or v4-only observation does not satisfy current event-v5
-transport correctness or the frozen SH-G-8 custody claim. Use the unchanged
-custody tests and their authority below for that gate.
+transport correctness or the frozen SH-G-8 custody claim; that claim's record
+is below.
 
 The 2026-10-04 command-catalog repair run used archived product `5b62ee5` and
 the corrected working-tree driver. `installed.json` ([EV-0007](../evidence/EV-0007/README.md))
@@ -929,10 +926,10 @@ the original error and report metadata, and a `raw_evidence` directory containin
 failure/final milestones, authenticated samples and four unfinished producer
 timing streams. Earlier failed receipts remain alongside the final evidence.
 
-The frozen v1 [calibration](../tests/interfaces/web/sh_g_8_transport_calibration.json),
-[ceiling](../tests/interfaces/web/sh_g_8_transport_ceiling.json) and
-[holdout](../tests/interfaces/web/sh_g_8_transport_holdout.json) belong to
-tested commit `56c50b43dc19090ad33af031891503bfec80599b` and the named
+The frozen v1 [calibration](../evidence/EV-0054/sh_g_8_transport_calibration.json),
+[ceiling](../evidence/EV-0054/sh_g_8_transport_ceiling.json) and
+[holdout](../evidence/EV-0054/sh_g_8_transport_holdout.json), closed in
+[EV-0054](../evidence/EV-0054/README.md), belong to tested commit `56c50b43dc19090ad33af031891503bfec80599b` and the named
 realistic transport corpus. Calibration-a measured 1,376,690 bytes/4,890
 objects ordinary and 1,534,946 bytes/5,499 objects at the exact maximum
 without Gap. The separately frozen ceiling is 1,966,080 bytes (1.875 MiB).

@@ -1,11 +1,4 @@
 /LICENSE text eol=lf
-/tests/bridge_transport_custody.py text eol=lf
-/tests/interfaces/web/test_bridge_transport_custody.py text eol=lf
-/tests/interfaces/web/test_bridge_transport_custody_holdout.py text eol=lf
-/tests/interfaces/web/sh_g_8_transport_calibration.json text eol=crlf
-/tests/interfaces/web/sh_g_8_transport_ceiling.json text eol=lf
-/tests/interfaces/web/sh_g_8_transport_holdout.json text eol=crlf
-/tests/interfaces/web/sh_g_8_transport_authority_v2.json text eol=lf
 /tests/assets/identity_epoch5_vectors.json text eol=lf
 /tests/assets/fluent_tokens/* -text
 /tests/assets/v0_1_0/* -text

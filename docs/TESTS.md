@@ -41,7 +41,7 @@ local when it explains the guarantee. Share a helper when its consumers rely
 on the same meaning, not merely because their code looks alike. A shared
 helper that builds values uses the real constructors and leaves the values a
 scenario depends on visible at its call site. Existing shared
-support and `assets/` stay at their current paths, including the frozen custody
+support and `assets/` stay at their current paths, including the custody
 helper. Never import a collected test module for its helpers. Update active
 commands and source locators when moving tests; historical evidence keeps the
 paths of its recorded revision.
@@ -216,11 +216,10 @@ collected test without a department filter.
 .\.venv\Scripts\lint-imports.exe
 ```
 
-Use a checkout with complete Git history for the SH-G-8 authority and drift
-checks. The ordinary suite authenticates the original v1 holdout and the active
-v2 verifier blobs. Run the live custody child with the selected release Python
-and a temporary directory outside the source tree. A new verifier authority
-must be committed in its isolated candidate before these checks can pass.
+The SH-G-8 v1 record is closed in
+[EV-0054](../evidence/EV-0054/README.md); the ordinary suite keeps only its
+current-source drift guard. Run the live custody child with the selected
+release Python and a temporary directory outside the source tree.
 
 ## Markers and skips
 
@@ -571,7 +570,7 @@ through `python -m tools performance`; methods and commands belong in
 [PERFORMANCE](PERFORMANCE.md). Ordinary pytest does not collect demoted Plan/UI
 latency or empirical representation-memory benchmarks, require their historical
 certificates, or replay retired validators. It retains independent fixture,
-action, failure and scale-behavior checks. Frozen transport custody, SH-G-15,
+action, failure and scale-behavior checks. The transport-custody drift guard, SH-G-15,
 history write/readback and release limits, lifecycle/resource containment and
 executor settlement are not demoted by moving measurement tools.
 

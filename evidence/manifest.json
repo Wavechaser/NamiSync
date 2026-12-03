@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 54,
+  "next_id": 55,
   "records": [
     {
       "id": "EV-0001",
@@ -1763,6 +1763,39 @@
           "path": "summary.json",
           "bytes": 63792,
           "sha256": "e3aa1222ed4fbdfc3e29dde68a0379f808e30732723a58ec284d9dcc100a8a7a"
+        }
+      ]
+    },
+    {
+      "id": "EV-0054",
+      "title": "SH-G-8 v1 transport-custody calibration, ceiling and holdout",
+      "date": "2026-12-03",
+      "origin": "tests/interfaces/web at 07883ce6",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 3208,
+          "sha256": "8904852c85408e37f3800c915ba59cf5694b08d728417b69c886045c2533623d"
+        },
+        {
+          "path": "sh_g_8_transport_authority_v2.json",
+          "bytes": 734,
+          "sha256": "c9d0287ccc87745e5019ca335f55a900866c716798acf5ee424c97b268cfac0c"
+        },
+        {
+          "path": "sh_g_8_transport_calibration.json",
+          "bytes": 72353,
+          "sha256": "13589307538eb90f05da2322c7e0ba627234e060c8455d9b7e3013aa575cece8"
+        },
+        {
+          "path": "sh_g_8_transport_ceiling.json",
+          "bytes": 1881,
+          "sha256": "09170695e6b8b2404c220289213d998fbef9b721f140e3e7c0090d6328b0302d"
+        },
+        {
+          "path": "sh_g_8_transport_holdout.json",
+          "bytes": 72305,
+          "sha256": "96ec4003c74fa5ca2800ae2ec5672d3c509ceaaf79bca23ad0c864112e9d32d1"
         }
       ]
     }
