@@ -9,6 +9,13 @@ const { cause, causeCodes, wording } = await import(pathToFileURL(causesPath).hr
 
 // [code, params, context, expected text]
 const GOLDEN = [
+  ["outcome_unconfirmed", {}, null, "Original outcome cannot be confirmed. Close and reopen NamiSync to review current state."],
+  ["outcome_invalid_result", {}, null, "Original desktop result failed validation (invalid_result). Close and reopen NamiSync to review current state."],
+  ["outcome_checking", {}, null, "Checking the original outcome…"],
+  ["outcome_unavailable", {}, null, "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state."],
+  ["outcome_delayed", {}, null, "Response delayed. Waiting for the original outcome; Check outcome is available."],
+  ["outcome_pending", {}, null, "Original result is still pending. Select Check outcome to observe the original request."],
+  ["task_create_refused", {}, null, "A task could not be created. Close an unused task or wait, then try again."],
   ["task_updates_stopped", {}, null, "Task updates stopped. Select Retry updates on this task to restore execution controls."],
   ["task_updates_stopped_close", {}, null, "Task updates stopped. Close can be retried."],
   ["task_recovery_paused", {}, null, "Task recovery paused. Select Retry updates on this task."],
@@ -177,4 +184,6 @@ assert.ok(Object.isFrozen(frozen) && Object.isFrozen(frozen.params) && Object.is
 assert.throws(() => cause("no_such_cause"), TypeError);
 assert.throws(() => wording({ code: "no_such_cause", params: {} }), TypeError);
 assert.throws(() => wording(cause("close_wait"), "rail-unread"), TypeError);
+// No cause has no wording.
+assert.equal(wording(null), null);
 process.stdout.write(`ok ${GOLDEN.length}\n`);

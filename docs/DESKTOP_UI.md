@@ -455,10 +455,12 @@ check has no page-specific exemptions. The review parity probe
 renders both pages in paired states and compares each shared part's role,
 label, classes, text, hidden and disabled state and child order; every
 difference must be a recorded page option or a recorded departure. It does not
-witness timing, click behavior or missing-value text. It reads the
-view-pending message and the reload message from
-`review_status.js`; its other scenario messages are fixture copies of `app.js`
-and `bridge.js` text.
+witness timing, click behavior or missing-value text. Its scenario messages
+are the causes `app.js` stores and the causes `bridge.js`'s recovery getter
+builds afresh, frozen, on each read; the reload cause names the page's reload
+control, read from the page. `joinDistinctText` in `render.js` is the one
+sanctioned display-only dedupe of rendered text; the text-gate ratchet does not
+detect it.
 
 Automatic post-copy Verify opens once when observed, then respects manual return
 to Plan. Before original release it uses bounded execution review/operation identity

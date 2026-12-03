@@ -92,7 +92,7 @@ export function createTaskRecord(summary, label) {
         automaticReviewTimer: null,
       },
     },
-    // The messages the task states; text until they become causes.
+    // The messages the task states, each null or a cause; pages word them.
     causes: { error: null, inventoryError: null, closeMessage: null },
   };
 }

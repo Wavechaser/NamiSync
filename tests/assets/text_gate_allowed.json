@@ -36,46 +36,6 @@
       "reason": "Rendered text read back from the DOM and compared; the owner keeps the value or cause instead (step 7)."
     },
     {
-      "file": "app.js",
-      "rule": "compare",
-      "anchor": "status.textContent === railFull.text",
-      "count": 1,
-      "class": "D",
-      "reason": "Rendered text read back from the DOM and compared; the owner keeps the value or cause instead (step 7)."
-    },
-    {
-      "file": "app.js",
-      "rule": "compare",
-      "anchor": "task.causes.error === PLAN_UNAVAILABLE",
-      "count": 2,
-      "class": "A",
-      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
-    },
-    {
-      "file": "app.js",
-      "rule": "membership",
-      "anchor": "TASK_RECOVERY_MESSAGES.has(task.causes.error)",
-      "count": 2,
-      "class": "A",
-      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
-    },
-    {
-      "file": "app.js",
-      "rule": "membership",
-      "anchor": "[`No ${adapter.subject} is active.`, `The current ${adapter.subject} is excluded from this view.`, `Current ${adapter.subject} navigation is unavailable. Try...",
-      "count": 2,
-      "class": "A",
-      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
-    },
-    {
-      "file": "app.js",
-      "rule": "set",
-      "anchor": "new Set(causeCodes(\"task-recovery\").map((code) => wording(cause(code))))",
-      "count": 1,
-      "class": "A",
-      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
-    },
-    {
       "file": "data_table.js",
       "rule": "compare",
       "anchor": "empty.textContent !== text",
@@ -108,14 +68,6 @@
       "reason": "Rendered text read back from the DOM and compared; the owner keeps the value or cause instead (step 7)."
     },
     {
-      "file": "plan_review.js",
-      "rule": "compare",
-      "anchor": "record.error(task) === PLAN_UNAVAILABLE",
-      "count": 1,
-      "class": "A",
-      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
-    },
-    {
       "file": "rail.js",
       "rule": "compare",
       "anchor": "digest.title === \"Baseline created\"",
@@ -138,22 +90,6 @@
       "count": 1,
       "class": "D",
       "reason": "Rendered text read back from the DOM and compared; the owner keeps the value or cause instead (step 7)."
-    },
-    {
-      "file": "task_status.js",
-      "rule": "compare",
-      "anchor": "record.error(task) !== PLAN_UNAVAILABLE",
-      "count": 1,
-      "class": "A",
-      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
-    },
-    {
-      "file": "task_status.js",
-      "rule": "compare",
-      "anchor": "record.error(task) === PLAN_UNAVAILABLE",
-      "count": 1,
-      "class": "A",
-      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
     },
     {
       "file": "view_selector.js",

@@ -8,6 +8,11 @@ export function renderText(element, text) {
   element.textContent = text;
 }
 
+// A status line from its parts: the non-empty texts, each once, in order.
+export function joinDistinctText(parts) {
+  return [...new Set(parts.filter(Boolean))].join(" ");
+}
+
 export function element(tag, className = "") {
   const value = document.createElement(tag);
   value.className = className;

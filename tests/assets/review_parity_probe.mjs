@@ -45,7 +45,7 @@ const document = installFakeDom();
 const modules = new Map();
 const { createPlanReviewPanel } = await importAsset(assetRoot, "plan_review.js", modules);
 const { createInventoryReviewPanel } = await importAsset(assetRoot, "inventory_review.js", modules);
-const { VIEW_PENDING_MESSAGE, viewUnavailableMessage } = await importAsset(assetRoot, "review_status.js", modules);
+const { cause } = await importAsset(assetRoot, "causes.js", modules);
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 const allowed = JSON.parse(await readFile(allowedPath, "utf8"));
 
@@ -369,7 +369,7 @@ function inventoryActivity(snapshot, state) {
 // recovery shape and message are bridge.js's observed-command recovery; app.js
 // stores it on the control attempt and, for Plan, on the review.
 const LOST = Object.freeze({ state: "unavailable", checking: false, canCheck: true,
-  message: "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state." });
+  message: cause("outcome_unavailable") });
 function planRecovery() {
   const task = planActivity(liveSnapshot(PLAN_SESSION, "execute", "running"), "active");
   task.attempts.executionControlAttempt = { sessionId: PLAN_SESSION, actionName: "pause", pending: true,
@@ -401,8 +401,8 @@ function inventoryDetails() {
   review.detail = { row, state: "current", response: clone(fixture.inventory.detail) };
   return inventoryTask({ inventoryReview: review });
 }
-// app.js changePlanView and changeInventoryView set the status module's view
-// messages; the reload message names the page's reload control, read from it.
+// app.js changePlanView and changeInventoryView store the view causes; the
+// reload message names the page's reload control, read from it.
 const reloadLabels = new Set();
 // app.js derives canPlanAgain beside each task; these Plan tasks can plan
 // again unless an execution is still live.
@@ -413,15 +413,15 @@ function withReloadMessage(create, callbacks, task, review) {
   const label = visibleText(select(panel.element, "[data-control=reload]")).replace(/\s+/g, " ").trim();
   reloadLabels.add(label);
   panel.dispose();
-  review.reload = { source:"view", message:viewUnavailableMessage(label) };
+  review.reload = { source:"view", message:cause("view_unavailable", { reload: label }) };
   return task;
 }
 const SCENARIOS = [
   ["loading", () => planTask({ review: null, sessionState: "active", sessionReleased: false }),
     () => inventoryTask({ inventoryReview: null, sessionState: "active", sessionReleased: false })],
   ["idle", () => planTask(), () => inventoryTask()],
-  ["view-pending", () => planTask({ review: planReview(undefined, { pending: "view", message: VIEW_PENDING_MESSAGE }) }),
-    () => inventoryTask({ inventoryReview: inventoryReview(undefined, { pending: "view", message: VIEW_PENDING_MESSAGE }) })],
+  ["view-pending", () => planTask({ review: planReview(undefined, { pending: "view", message: cause("view_pending") }) }),
+    () => inventoryTask({ inventoryReview: inventoryReview(undefined, { pending: "view", message: cause("view_pending") }) })],
   ...["pending", "running", "pausing", "paused"].map((lifecycle) => [lifecycle,
     () => planActivity(liveSnapshot(PLAN_SESSION, "execute", lifecycle), "active"),
     () => inventoryActivity(liveSnapshot(INVENTORY_SESSION, "verify", lifecycle), "active")]),
@@ -533,10 +533,11 @@ for (const [entry, scenarios] of valid ? used : []) {
   if (missing.length > 0) problems.push(`stale entry (no difference in ${missing.join(", ")}): ${JSON.stringify(entry)}`);
 }
 // app.js names the shared reload control in its view-unavailable messages, and
-// causes.js in every other message that sends the user to it ("Select <label> to …").
+// causes.js in every other message that sends the user to it ("Select <label> to …");
+// Retry and Check outcome are other controls.
 const appReloadLabels = [...new Set([...((await readFile(`${assetRoot}/app.js`, "utf8"))
   + (await readFile(`${assetRoot}/causes.js`, "utf8")))
-  .matchAll(/viewUnavailableMessage\("([^"]+)"\)|Select (?!Retry )([A-Z][a-z]*(?: [a-z]+)*) to /g)]
+  .matchAll(/cause\("view_unavailable", \{ reload: "([^"]+)" \}\)|Select (?!Retry |Check outcome )([A-Z][a-z]*(?: [a-z]+)*) to /g)]
   .map((match) => match[1] ?? match[2]))].sort();
 if (JSON.stringify(appReloadLabels) !== JSON.stringify([...reloadLabels].sort())) {
   problems.push(`app.js reload labels ${JSON.stringify(appReloadLabels)} differ from the pages' ${JSON.stringify([...reloadLabels].sort())}`);

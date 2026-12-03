@@ -1,5 +1,6 @@
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
+import { wording } from "./causes.js";
 import { createTree } from "./data_table.js";
 
 const MAX_BATCH_PAIRS = 48;
@@ -600,8 +601,9 @@ export function createSetupPanel(callbacks) {
     renderText(deletionSetting, `Deletion: ${displayedOptions?.deletion_policy === "additive" ? "Additive" : "Trash"}`);
     settings.append(verifySetting, deletionSetting);
     renderText(message, batchStatus(value));
-    message.title = value.recovery?.message ?? value.message;
-    statusCell.ariaDescription = value.recovery?.message ?? value.message;
+    const statusMessage = wording(value.recovery?.message ?? value.message);
+    message.title = statusMessage;
+    statusCell.ariaDescription = statusMessage;
     const removable = value.state === "queued" || (value.state === "submitting"
       && value.stage?.startsWith("admitting-"));
     remove.disabled = !removable;
@@ -697,8 +699,8 @@ export function createSetupPanel(callbacks) {
       button.tabIndex = value === selectedMode ? 0 : -1;
       button.disabled = !controlsEditable;
     });
-    renderText(actionMessage, model.attempt?.recovery?.message
-      ?? view.startRecovery?.message ?? model.actionMessage ?? view.batchMessage ?? "");
+    renderText(actionMessage, wording(model.attempt?.recovery?.message
+      ?? view.startRecovery?.message ?? model.actionMessage ?? view.batchMessage) ?? "");
     actionMessage.hidden = actionMessage.textContent.length === 0;
     renderLocation(source, model.source, recents.sources, controlsEditable, selectedMode === "inventory" ? "Root" : "Source");
     renderLocation(target, model.target, recents.targets, controlsEditable, "Target");

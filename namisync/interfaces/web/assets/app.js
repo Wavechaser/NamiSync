@@ -59,9 +59,8 @@ import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
-import { bulkControlAvailability, isTerminalState, PLAN_UNAVAILABLE, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
+import { bulkControlAvailability, isTerminalState, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
 import { createTaskRecord, lifecycleControlState } from "./task_record.js";
-import { VIEW_PENDING_MESSAGE, viewUnavailableMessage } from "./review_status.js";
 import { renderText } from "./render.js";
 import { cause, causeCodes, wording } from "./causes.js";
 
@@ -72,13 +71,13 @@ const themeOutcomeStatus = document.querySelector("#theme-outcome-status");
 const themeRefresh = document.querySelector("#theme-refresh");
 const settingsView = document.querySelector("#settings-view");
 const themeOptions = document.querySelector("#theme-options");
-const UNKNOWN_OUTCOME_GUIDANCE = "Original outcome cannot be confirmed. Close and reopen NamiSync to review current state.";
+const UNKNOWN_OUTCOME_GUIDANCE = cause("outcome_unconfirmed");
 
 // Fixed bridge refusals before session admission carry their own guidance.
 const START_ADMISSION_REFUSALS = new Set(["maintenance_pending", "database_maintenance", "inventory_capacity", "task_capacity"]);
 
 function taskStartFailureMessage(error, fallback) {
-  return wording(cause(START_ADMISSION_REFUSALS.has(error?.code) ? error.code : fallback));
+  return cause(START_ADMISSION_REFUSALS.has(error?.code) ? error.code : fallback);
 }
 if (
   !(app instanceof HTMLElement)
@@ -107,8 +106,16 @@ document.addEventListener?.("focusout", (event) => {
 }, true);
 
 function renderHostStatus(message) {
+  hostStatusCause = null;
   renderText(status, message);
   status.hidden = message === "Ready";
+}
+
+// The host status line showing a cause; hostStatusCause names it until the
+// line changes.
+function renderHostCause(value) {
+  renderHostStatus(wording(value));
+  hostStatusCause = value;
 }
 
 // The full-rail text states a fact, so one state owns it: a task_capacity
@@ -118,26 +125,27 @@ function renderHostStatus(message) {
 // A refusal that lands after a slot freed since its request went out is stale
 // and shows the lasting text.
 const HOST_IDLE = "Ready";
+let hostStatusCause = null;
 let railFull = null;
 let freedTaskSlots = 0;
 
 function railFullMessage(error, freedBaseline, fallback) {
   if (error?.code !== "task_capacity" || freedTaskSlots !== freedBaseline) return fallback;
-  railFull ??= { text: error.message, places: [] };
-  return railFull.text;
+  railFull ??= { cause: cause("task_capacity"), places: [] };
+  return railFull.cause;
 }
 
 function railFullShownAt(owner, key, fallback) {
-  if (railFull === null || owner[key] !== railFull.text
+  if (railFull === null || owner[key] !== railFull.cause
       || railFull.places.some((place) => place.owner === owner && place.key === key)) return;
   railFull.places.push({ owner, key, fallback });
 }
 
 function clearRailFull() {
   if (railFull === null) return;
-  if (status.textContent === railFull.text) renderHostStatus(HOST_IDLE);
+  if (hostStatusCause === railFull.cause) renderHostStatus(HOST_IDLE);
   for (const { owner, key, fallback } of railFull.places) {
-    if (owner[key] === railFull.text) owner[key] = fallback;
+    if (owner[key] === railFull.cause) owner[key] = fallback;
   }
   railFull = null;
 }
@@ -185,21 +193,21 @@ let recentPairProbePending = false;
 let pageBatch = null;
 let pickerPending = false;
 
-const TASK_RECOVERY_MESSAGES = new Set(causeCodes("task-recovery").map((code) => wording(cause(code))));
+const TASK_RECOVERY_CODES = new Set(causeCodes("task-recovery"));
 
 function clearTaskRecoveryError(task) {
-  if (TASK_RECOVERY_MESSAGES.has(task.causes.error)) task.causes.error = null;
+  if (TASK_RECOVERY_CODES.has(task.causes.error?.code)) task.causes.error = null;
 }
 
-function setTaskRecoveryError(task, message) {
-  if (task.causes.error === null || TASK_RECOVERY_MESSAGES.has(task.causes.error)) {
-    task.causes.error = message;
+function setTaskRecoveryError(task, value) {
+  if (task.causes.error === null || TASK_RECOVERY_CODES.has(task.causes.error.code)) {
+    task.causes.error = value;
   }
 }
 
 // The execution refusal's origin and preflight codes word it.
 function executionRefusalMessage(refusal) {
-  return wording(cause("execution_refused", { origin: refusal?.origin ?? null, codes: refusal?.codes ?? [] }));
+  return cause("execution_refused", { origin: refusal?.origin ?? null, codes: refusal?.codes ?? [] });
 }
 
 const panel = createWorkPanel({
@@ -338,22 +346,22 @@ function canCancelAfterFixedReviewOutcome(task, review) {
 
 function taskCloseBlockReason(task) {
   if (task.attempts.close.closePending && !task.attempts.close.closeManualReady) {
-    return task.attempts.close.closeRecovery?.message ?? task.causes.closeMessage ?? wording(cause("close_wait"));
+    return task.attempts.close.closeRecovery?.message ?? task.causes.closeMessage ?? cause("close_wait");
   }
   if (fixedOutcome(task.attempts.close.closeRecovery) || fixedOutcome(task.attempts.start.startRecovery)
       || fixedOutcome(task.attempts.drain.releaseRecovery)
       || task.attempts.executionAttempt?.state === "uncertain") return UNKNOWN_OUTCOME_GUIDANCE;
-  if (task.attempts.executionAttempt !== null) return wording(cause("close_execution_in_flight"));
+  if (task.attempts.executionAttempt !== null) return cause("close_execution_in_flight");
   if (task.attempts.inventoryAction?.pending || task.attempts.inventoryAction?.accepted) return fixedOutcome(task.attempts.inventoryAction.recovery)
     ? UNKNOWN_OUTCOME_GUIDANCE
     : checkableOutcome(task.attempts.inventoryAction.recovery)
-      ? wording(cause("close_check_inventory"))
-      : wording(cause("close_wait_inventory"));
+      ? cause("close_check_inventory")
+      : cause("close_wait_inventory");
   if (task.attempts.executionControlAttempt?.independent) {
     if (fixedOutcome(task.attempts.executionControlAttempt.recovery)) return UNKNOWN_OUTCOME_GUIDANCE;
     if (task.attempts.executionControlAttempt.pending) return checkableOutcome(task.attempts.executionControlAttempt.recovery)
-      ? wording(cause("close_check_cancel"))
-      : wording(cause("close_wait_cancel"));
+      ? cause("close_check_cancel")
+      : cause("close_wait_cancel");
   }
   if (!checkableOutcome(task.attempts.close.closeRecovery) && !task.attempts.close.closeManualReady
       && task.review.review !== null && task.review.review.pending !== null
@@ -362,8 +370,8 @@ function taskCloseBlockReason(task) {
         && task.review.reviewSessionId === task.snapshot.sessionId)) {
     return checkableOutcome(task.review.review.recovery)
       || checkableOutcome(task.attempts.executionControlAttempt?.recovery)
-      ? wording(cause("close_check_review"))
-      : wording(cause("close_wait_review"));
+      ? cause("close_check_review")
+      : cause("close_wait_review");
   }
   return batchTaskBlockReason(task.id);
 }
@@ -388,7 +396,7 @@ function setupView(task) {
     batchMessage: syncBatchOwner ? batchTaskStartMessage(task.id)
       : batchBlockReason === null ? null
         : batchTaskStartMessage(task.id)
-          ?? wording(cause("batch_return_to_sync")),
+          ?? cause("batch_return_to_sync"),
     closePending: task.attempts.close.closePending || checkableOutcome(task.attempts.close.closeRecovery)
       || fixedOutcome(task.attempts.close.closeRecovery) || fixedOutcome(task.attempts.start.startRecovery),
   });
@@ -826,6 +834,8 @@ function paintAutomaticReview(task, follow = true, read = true, paint = true) {
   }
 }
 
+const FOLLOW_CODES = new Set(["follow_none", "follow_excluded", "follow_unavailable"]);
+
 function queueReviewFollow(review, adapter, enableFollow = false, explicit = false) {
   const task = adapter.owner(review);
   if (task === null || settingsVisible || task.attempts.close.closePending || adapter.loading(task) || review.pending !== null
@@ -839,7 +849,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
   review.follow.hasTarget = adapter.target(task, true) !== null;
   if (operationId === null) {
     cancelReviewFollow(review);
-    review.follow.message = wording(cause("follow_none", { subject: adapter.subject }));
+    review.follow.message = cause("follow_none", { subject: adapter.subject });
     review.message = review.follow.message;
     renderTasks();
     return;
@@ -865,8 +875,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
       review.follow.anchorIndex = loadedTarget.visible_index;
       review.follow.scrollOffset = Math.max(review.window.offset, navigationWindowOffset(loadedTarget.visible_index));
       review.follow.message = null;
-      if ([`No ${adapter.subject} is active.`, `The current ${adapter.subject} is excluded from this view.`,
-        `Current ${adapter.subject} navigation is unavailable. Try again.`].includes(review.message)) review.message = null;
+      if (FOLLOW_CODES.has(review.message?.code)) review.message = null;
       if (!task.review.cadence.automaticReviewRunning) renderTasks();
     }
     return;
@@ -912,7 +921,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
     const {anchor, window, demand} = result;
     if (window === null) {
       if (!explicit && adapter.target(task) !== operationId) return;
-      review.follow.message = wording(cause("follow_excluded", { subject: adapter.subject }));
+      review.follow.message = cause("follow_excluded", { subject: adapter.subject });
       review.message = review.follow.message;
     } else {
       if (window.disposition !== "current" || window.view_revision !== viewRevision
@@ -922,13 +931,12 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
       review.follow.anchorIndex = anchor.index;
       review.follow.scrollOffset = navigationWindowOffset(anchor.index);
       review.follow.message = null;
-      if ([`No ${adapter.subject} is active.`, `The current ${adapter.subject} is excluded from this view.`,
-        `Current ${adapter.subject} navigation is unavailable. Try again.`].includes(review.message)) review.message = null;
+      if (FOLLOW_CODES.has(review.message?.code)) review.message = null;
     }
     renderTasks();
   }).catch(() => {
     if (review.followRead === request && current() && (explicit || adapter.target(task) === operationId)) {
-      review.follow.message = wording(cause("follow_unavailable", { subject: adapter.subject }));
+      review.follow.message = cause("follow_unavailable", { subject: adapter.subject });
       review.message = review.follow.message;
       renderTasks();
     }
@@ -1161,7 +1169,7 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
       // An earlier read can still be waiting when the terminal fact arrives.
       task.review.reviewRevision += 1;
       task.review.reviewLoading = false;
-      if (task.causes.error === PLAN_UNAVAILABLE) task.causes.error = null;
+      if (task.causes.error?.code === "plan_unavailable") task.causes.error = null;
     }
     task.snapshot.progressPresentation = {
       phase: snapshot.phase,
@@ -1263,11 +1271,11 @@ function acceptTaskRefusal(task, sessionId, error, retry = null) {
     return;
   }
   if (drainStopped && task.snapshot.sessionKind === "sync-execution") {
-    setTaskRecoveryError(task, wording(cause("task_updates_stopped")));
+    setTaskRecoveryError(task, cause("task_updates_stopped"));
   } else {
     setTaskRecoveryError(task, task.attempts.drain.recoveryRetry === null
-      ? wording(cause("task_updates_stopped_close"))
-      : wording(cause("task_recovery_paused")));
+      ? cause("task_updates_stopped_close")
+      : cause("task_recovery_paused"));
   }
   renderTasks();
 }
@@ -1298,17 +1306,17 @@ function retryTaskUpdates(taskId) {
     typeof task.attempts.drain.recoveryRetry !== "function"
   ) return;
   task.attempts.drain.recoveryRunning = true;
-  setTaskRecoveryError(task, wording(cause("task_updates_reconnecting")));
+  setTaskRecoveryError(task, cause("task_updates_reconnecting"));
   renderTasks();
   try {
     if (task.attempts.drain.recoveryRetry() === false) {
       task.attempts.drain.recoveryRunning = false;
-      setTaskRecoveryError(task, wording(cause("task_updates_unavailable")));
+      setTaskRecoveryError(task, cause("task_updates_unavailable"));
       renderTasks();
     }
   } catch (_error) {
     task.attempts.drain.recoveryRunning = false;
-    setTaskRecoveryError(task, wording(cause("task_updates_unavailable")));
+    setTaskRecoveryError(task, cause("task_updates_unavailable"));
     renderTasks();
   }
 }
@@ -1372,7 +1380,7 @@ async function createBlankTask() {
     const result = await createTask((recovery) => {
       if (createAttempt === attempt) {
         attempt.recovery = recovery;
-        if (recovery.message !== null) renderHostStatus(recovery.message);
+        if (recovery.message !== null) renderHostCause(recovery.message);
         renderTasks();
       }
     });
@@ -1397,14 +1405,13 @@ async function createBlankTask() {
     if (createAttempt !== attempt) return;
     if (error instanceof TaskCreateUncertainError) {
       attempt.running = false;
-      renderHostStatus(attempt.recovery?.message ?? UNKNOWN_OUTCOME_GUIDANCE);
+      renderHostCause(attempt.recovery?.message ?? UNKNOWN_OUTCOME_GUIDANCE);
       return;
     }
     createAttempt = null;
     // Any other definitive refusal released a slot this create may have held.
     if (error?.code !== "task_capacity") freeTaskSlot();
-    renderHostStatus(railFullMessage(error, attempt.freedTaskSlots,
-      "A task could not be created. Close an unused task or wait, then try again."));
+    renderHostCause(railFullMessage(error, attempt.freedTaskSlots, cause("task_create_refused")));
   } finally {
     if (createAttempt === attempt && !fixedOutcome(attempt.recovery)) createAttempt = null;
     renderTasks();
@@ -1429,13 +1436,13 @@ async function controlAllRailTasks(action) {
       attempt.recovery = recovery;
       renderTasks();
     });
-    attempt.message = wording(cause("bulk_result", { action, counts }));
+    attempt.message = cause("bulk_result", { action, counts });
   } catch (error) {
     // Bulk control is safe to repeat: a second request acts only on sessions
     // that still need it, so an unconfirmed outcome guides a retry, not a reopen.
     attempt.message = error instanceof OutcomeUnavailableError
-      ? wording(cause("bulk_unconfirmed", { name }))
-      : wording(cause("bulk_not_run", { name }));
+      ? cause("bulk_unconfirmed", { name })
+      : cause("bulk_not_run", { name });
   } finally {
     attempt.running = false;
     attempt.recovery = null;
@@ -1531,7 +1538,7 @@ async function closeRetainedTask(taskId) {
       } else if (task.attempts.close.closeAutoConsumed) {
         task.attempts.close.closeManualReady = true;
         task.attempts.close.closeFailed = true;
-        task.causes.closeMessage = wording(cause("close_pending"));
+        task.causes.closeMessage = cause("close_pending");
       }
     }
   } catch (error) {
@@ -1540,7 +1547,7 @@ async function closeRetainedTask(taskId) {
       task.attempts.close.closeFailed = true;
       task.causes.closeMessage = null;
       task.causes.error = error instanceof TaskCloseUncertainError
-        ? null : wording(cause("close_refused"));
+        ? null : cause("close_refused");
       if (!checkableOutcome(task.attempts.close.closeRecovery) && !fixedOutcome(task.attempts.close.closeRecovery)
           && task.review.review?.pending === "close") task.review.review.pending = null;
       if (!checkableOutcome(task.attempts.close.closeRecovery) && !fixedOutcome(task.attempts.close.closeRecovery)
@@ -1660,7 +1667,7 @@ async function loadTaskSetup(task) {
     renderTasks();
   } catch (_error) {
     if (tasks.get(task.id) === task && task.attempts.start.setupRevision === revision) {
-      task.causes.error = wording(cause("setup_unreadable"));
+      task.causes.error = cause("setup_unreadable");
       renderTasks();
     }
   }
@@ -1754,13 +1761,13 @@ function batchTaskBlockReason(taskId) {
     && pageBatch.running.row?.stage?.startsWith("admitting-")
     ? pageBatch.running.row : null;
   if (pageBatch?.running?.originTaskId === taskId && pendingFolderRow === null) {
-    return wording(cause("close_batch_active"));
+    return cause("close_batch_active");
   }
   const retained = pageBatch?.rows.find((row) => ["submitting", "unknown"].includes(row.state)
     && row !== pendingFolderRow && (row.originTaskId === taskId || row.taskId === taskId));
   return retained === undefined
     ? null
-    : wording(cause("close_batch_pair"));
+    : cause("close_batch_pair");
 }
 
 function batchTaskStartMessage(taskId) {
@@ -1768,7 +1775,7 @@ function batchTaskStartMessage(taskId) {
     && value.taskId === taskId && value.originTaskId !== taskId);
   if (row !== undefined) {
     const origin = tasks.get(row.originTaskId);
-    return wording(cause("batch_elsewhere", { origin: origin?.label ?? null }));
+    return cause("batch_elsewhere", { origin: origin?.label ?? null });
   }
   return null;
 }
@@ -1854,9 +1861,9 @@ function inventoryCommandId() {
 // The page's labels for the two visibility actions name the result.
 function inventoryResultMessage(result, unconfirmed = false) {
   const label = result.action === "acknowledge" ? "Acknowledge missing" : "Restore visibility";
-  return wording(cause("inventory_result", { label, applied: result.applied, noop: result.noop,
+  return cause("inventory_result", { label, applied: result.applied, noop: result.noop,
     stale: result.stale, conflict: result.conflict, unresolved: result.unresolved_count,
-    total: result.total, unconfirmed }));
+    total: result.total, unconfirmed });
 }
 
 async function replaceInventoryPublication(task, review, summary, action, sessionId, publication, navigation) {
@@ -1895,7 +1902,7 @@ async function changeInventorySelection(review, nodeId, selected, highlightedSco
   review.pending = "selection";
   const invalidation = invalidateInventoryReview(task);
   review.inventoryForeground = {sessionId, navigation, invalidation};
-  review.message = wording(cause("updating_selected_files"));
+  review.message = cause("updating_selected_files");
   renderTasks();
   const releaseForeground = tableReadOwner(task, true).beginForeground();
   try {
@@ -1908,11 +1915,11 @@ async function changeInventorySelection(review, nodeId, selected, highlightedSco
     if (replaced) {
       task.review.inventoryViewUnconfirmed = task.review.inventoryInvalidationRevision !== invalidation;
       review.message = summary.disposition === "conflict"
-      ? highlightedScope ? wording(cause("highlight_changed_select"))
-        : wording(cause("selection_changed_elsewhere")) : null;
+      ? highlightedScope ? cause("highlight_changed_select")
+        : cause("selection_changed_elsewhere") : null;
     }
     else {
-      review.reload = { source: "view", message: wording(cause("selection_changed_reload")) };
+      review.reload = { source: "view", message: cause("selection_changed_reload") };
       review.message = null;
     }
   } catch (_error) {
@@ -1922,12 +1929,12 @@ async function changeInventorySelection(review, nodeId, selected, highlightedSco
           action, sessionId, publication, navigation);
         if (replaced) task.review.inventoryViewUnconfirmed = task.review.inventoryInvalidationRevision !== invalidation;
         review.message = replaced
-          ? wording(cause("selection_unavailable_shown"))
-          : wording(cause("selection_unavailable_reload"));
+          ? cause("selection_unavailable_shown")
+          : cause("selection_unavailable_reload");
         review.reload = replaced ? null : {source:"view", message:review.message};
         if (!replaced) review.message = null;
       } catch (_reloadError) {
-        review.reload = { source: "view", message: wording(cause("selection_unavailable_reload")) };
+        review.reload = { source: "view", message: cause("selection_unavailable_reload") };
         review.message = null;
       }
     }
@@ -1976,8 +1983,8 @@ async function startInventoryIntegrityAction(review, mode, returnFocus, scope = 
     selectedCount: review.summary.selected_file_count, commandId: inventoryCommandId(),
     hiddenSelectedCount: review.summary.hidden_selected_file_count,
     pending: true, recovery: null, submissionStarted: false,
-    message: mode === "rebaseline" ? wording(cause("integrity_confirm_rebaseline"))
-      : wording(cause("integrity_starting", { mode })),
+    message: mode === "rebaseline" ? cause("integrity_confirm_rebaseline")
+      : cause("integrity_starting", { mode }),
   };
   task.attempts.inventoryAction = attempt;
   renderTasks();
@@ -1996,7 +2003,7 @@ async function startInventoryIntegrityAction(review, mode, returnFocus, scope = 
   } catch (_error) {
     cancelInventoryIntegrityStart(task, attempt);
     if (task.review.inventoryReview === review) {
-      review.message = wording(cause("rebaseline_unavailable"));
+      review.message = cause("rebaseline_unavailable");
       renderTasks();
     }
   }
@@ -2012,14 +2019,14 @@ async function submitInventoryIntegrity(task, attempt) {
         || review.summary.hidden_selected_file_count !== attempt.hiddenSelectedCount))) {
     task.attempts.inventoryAction = null;
     if (review !== null) {
-      review.message = wording(cause("selection_changed_reloading"));
+      review.message = cause("selection_changed_reloading");
       renderTasks();
       void loadInventoryReview(task, true);
     }
     return;
   }
   attempt.submissionStarted = true;
-  attempt.message = wording(cause("integrity_starting", { mode: attempt.mode }));
+  attempt.message = cause("integrity_starting", { mode: attempt.mode });
   renderTasks();
   const stillOwned = () => tasks.get(task.id) === task && task.attempts.inventoryAction === attempt;
   try {
@@ -2043,7 +2050,7 @@ async function submitInventoryIntegrity(task, attempt) {
   } catch (error) {
     if (!stillOwned()) return;
     if (error instanceof StartPlanUncertainError || error instanceof OutcomeUnavailableError) {
-      attempt.message = attempt.recovery?.message ?? wording(cause("integrity_waiting"));
+      attempt.message = attempt.recovery?.message ?? cause("integrity_waiting");
     } else {
       attempt.pending = false;
       attempt.recovery = null;
@@ -2082,12 +2089,12 @@ async function controlInventoryIntegrity(review, actionName) {
     if (!stillOwned()) return;
     attempt.pending = false;
     attempt.accepted = result.accepted;
-    attempt.refusal = result.accepted ? null : wording(cause("control_not_accepted", { action: actionName, detail: result.detail }));
+    attempt.refusal = result.accepted ? null : cause("control_not_accepted", { action: actionName, detail: result.detail });
   } catch (error) {
     if (!stillOwned()) return;
     attempt.pending = error instanceof OutcomeUnavailableError;
     attempt.refusal = attempt.pending ? null
-      : wording(cause("control_refused", { action: actionName }));
+      : cause("control_refused", { action: actionName });
   } finally {
     if (stillOwned()) renderTasks();
   }
@@ -2131,7 +2138,7 @@ async function runInventoryAction(review, kind, nodeId) {
     kind, requestId: task.snapshot.requestId, revision: review.summary.view_revision,
     nodeId, commandId: inventoryCommandId(), review,
     pending: true, recovery: null,
-    message: kind === "refresh" ? wording(cause("inventory_scan_starting")) : wording(cause("visibility_updating")),
+    message: kind === "refresh" ? cause("inventory_scan_starting") : cause("visibility_updating"),
   };
   task.attempts.inventoryAction = attempt;
   const { requestId, revision } = attempt;
@@ -2140,7 +2147,7 @@ async function runInventoryAction(review, kind, nodeId) {
   renderTasks();
   const stillOwned = () => tasks.get(task.id) === task && task.attempts.inventoryAction === attempt;
   const attachRecovery = ownedAttemptRecovery(attempt, stillOwned, () => {
-    attempt.message = attempt.recovery?.message ?? wording(cause("inventory_waiting"));
+    attempt.message = attempt.recovery?.message ?? cause("inventory_waiting");
   });
   const onDelayed = (recovery) => attachRecovery(
     typeof recovery?.check === "function" ? recovery : attempt.recovery,
@@ -2340,7 +2347,7 @@ async function loadInventoryReview(task, force = false) {
         Math.floor(scrollTop / rowHeight), 1, viewport.nodeId);
       if (!stillCurrent()) return;
       if (anchor.disposition !== "current" || anchor.view_revision !== summary.view_revision) {
-        task.causes.inventoryError = wording(cause("inventory_changed"));
+        task.causes.inventoryError = cause("inventory_changed");
         task.review.inventoryReloadAvailable = true;
         return;
       }
@@ -2352,7 +2359,7 @@ async function loadInventoryReview(task, force = false) {
     const window = await readInventoryWindow(task.id, summary.view_revision, offset, 256);
     if (!stillCurrent()) return;
     if (window.disposition !== "current" || window.view_revision !== summary.view_revision) {
-      task.causes.inventoryError = wording(cause("inventory_changed"));
+      task.causes.inventoryError = cause("inventory_changed");
       task.review.inventoryReloadAvailable = true;
       return;
     }
@@ -2380,8 +2387,8 @@ async function loadInventoryReview(task, force = false) {
         && task.review.inventoryReview.summary.request_id !== task.snapshot.requestId;
       task.review.inventoryReloadAvailable = !refusedScan;
       task.causes.inventoryError = refusedScan
-        ? wording(cause("inventory_refused_scan"))
-        : wording(cause("inventory_unavailable"));
+        ? cause("inventory_refused_scan")
+        : cause("inventory_unavailable");
     }
   } finally {
     if (tasks.get(task.id) === task && task.review.inventoryRevision === request) {
@@ -2418,7 +2425,7 @@ async function changeInventoryView(review, patch) {
   // Pending before anything that can render: a render that shows neither the
   // query pending nor queued lets the search field take the old query back.
   review.pending = "view";
-  review.message = VIEW_PENDING_MESSAGE;
+  review.message = cause("view_pending");
   interruptPlanHighlight(review);
   if (["searchQuery", "filters", "sortColumn", "sortDirection"]
       .some(key => Object.prototype.hasOwnProperty.call(patch, key))) {
@@ -2449,7 +2456,7 @@ async function changeInventoryView(review, patch) {
   try {
     const summary = await updateInventoryView(task.id, review.summary.view_revision, gesture, () => {
       if (stillCurrent()) {
-        review.reload = { source: "view", message: wording(cause("view_delayed")) };
+        review.reload = { source: "view", message: cause("view_delayed") };
         review.message = null;
         renderTasks();
       }
@@ -2458,7 +2465,7 @@ async function changeInventoryView(review, patch) {
     const window = await readInventoryWindow(task.id, summary.view_revision, 0, 256);
     if (!stillCurrent()) return;
     if (window.disposition !== "current" || window.view_revision !== summary.view_revision) {
-      review.reload = { source: "view", message: wording(cause("inventory_changed")) };
+      review.reload = { source: "view", message: cause("inventory_changed") };
       review.message = null;
       return;
     }
@@ -2467,10 +2474,10 @@ async function changeInventoryView(review, patch) {
     task.review.inventoryViewUnconfirmed = task.review.inventoryInvalidationRevision !== invalidation;
     review.scrollTop = 0;
     review.reload = null;
-    review.message = summary.disposition === "conflict" ? wording(cause("inventory_view_changed")) : null;
+    review.message = summary.disposition === "conflict" ? cause("inventory_view_changed") : null;
   } catch (_error) {
     if (stillCurrent()) {
-      review.reload = { source: "view", message: viewUnavailableMessage("Reload view") };
+      review.reload = { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
       review.message = null;
     }
   } finally {
@@ -2559,13 +2566,13 @@ async function loadInventoryWindow(review, offset) {
       return window;
     }
     if (review.reload == null || review.reload.source === "window") {
-      review.reload = { source: "window", message: wording(cause("inventory_changed")) };
+      review.reload = { source: "window", message: cause("inventory_changed") };
     }
     renderTasks();
   } catch (_error) {
     if (current()) {
       if (review.reload == null || review.reload.source === "window") {
-        review.reload = { source: "window", message: wording(cause("inventory_rows_unavailable")) };
+        review.reload = { source: "window", message: cause("inventory_rows_unavailable") };
       }
       renderTasks();
     }
@@ -2622,7 +2629,7 @@ async function readInventoryDetail(review, nodeId) {
     if (!stillCurrent()) return;
     if (response.disposition === "conflict") {
       retireInventoryDetail(review);
-      review.reload = { source: "detail", message: wording(cause("inventory_detail_changed")) };
+      review.reload = { source: "detail", message: cause("inventory_detail_changed") };
     } else {
       detail.state = response.disposition;
       detail.response = response;
@@ -2630,7 +2637,7 @@ async function readInventoryDetail(review, nodeId) {
   } catch (_error) {
     if (stillCurrent()) {
       if (detail !== null) detail.state = "error";
-      else review.message = wording(cause("details_unavailable"));
+      else review.message = cause("details_unavailable");
     }
   } finally {
     if (currentInventoryTask(review) === task && review.detailRevision === request
@@ -2748,7 +2755,7 @@ async function refreshExecutionWindow(task) {
           tasks.get(task.id) === task && selectedTaskId === task.id
           && task.review.review === review && task.snapshot.executionSessionId === sessionId
         ) {
-          review.message ||= wording(cause("execution_refresh_delayed"));
+          review.message ||= cause("execution_refresh_delayed");
           renderTasks();
         }
         return;
@@ -2795,13 +2802,13 @@ async function readPlanDetail(review, row) {
       detail.response = response;
     } else {
       detail.state = "error";
-      detail.message = wording(cause("plan_detail_changed"));
-      review.reload = { source: "detail", message: wording(cause("plan_detail_changed")) };
+      detail.message = cause("plan_detail_changed");
+      review.reload = { source: "detail", message: cause("plan_detail_changed") };
     }
   } catch (_error) {
     if (stillCurrent()) {
       detail.state = "error";
-      detail.message = wording(cause("plan_detail_retry"));
+      detail.message = cause("plan_detail_retry");
     }
   } finally {
     if (stillCurrent()) renderTasks();
@@ -2851,7 +2858,7 @@ async function readExecutionDetail(review, row) {
         && review.executionDetail === detail && navigationRevision === navigation
         && !settingsVisible) {
       detail.state = "error";
-      detail.message = wording(cause("operation_detail_retry"));
+      detail.message = cause("operation_detail_retry");
     }
   } finally {
     if (currentReviewTask(review) === task && review.detailRevision === request
@@ -2882,7 +2889,7 @@ async function loadPlanReview(task, force = false) {
     || (task.review.review === null && selectedTaskId !== task.id)
     || (!force && task.review.review !== null && task.review.reviewSessionId === task.snapshot.executionSessionId)
   ) return;
-  if (task.causes.error === PLAN_UNAVAILABLE) task.causes.error = null;
+  if (task.causes.error?.code === "plan_unavailable") task.causes.error = null;
   const request = ++task.review.reviewRevision;
   const dirtyRevision = task.review.executionWindowDirtyRevision;
   let sessionId = task.snapshot.executionSessionId;
@@ -2921,10 +2928,10 @@ async function loadPlanReview(task, force = false) {
         return;
       }
       task.review.executionWindowDirty = task.review.executionWindowDirtyRevision !== dirtyRevision;
-      if (task.review.review !== null) task.review.review.message = wording(cause("execution_refresh_retry"));
+      if (task.review.review !== null) task.review.review.message = cause("execution_refresh_retry");
       else if (task.snapshot.sessionState !== "active"
           && ["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) {
-        task.causes.error = PLAN_UNAVAILABLE;
+        task.causes.error = cause("plan_unavailable");
       }
       return;
     }
@@ -2957,7 +2964,7 @@ async function loadPlanReview(task, force = false) {
     }
     const message = task.snapshot.executionStarted
       ? summary.execution.refusal !== null ? executionRefusalMessage(summary.execution.refusal) : null
-      : summary.preflight_ready ? null : wording(cause("plan_failed_review"));
+      : summary.preflight_ready ? null : cause("plan_failed_review");
     const controlAttempt = task.attempts.executionControlAttempt?.sessionId === sessionId
       ? task.attempts.executionControlAttempt : null;
     const retainedRecovery = task.review.reviewSessionId === sessionId
@@ -3003,7 +3010,7 @@ async function loadPlanReview(task, force = false) {
     if (["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) {
       task.causes.error = task.attempts.drain.drainUnavailable
         ? task.snapshot.sessionKind === "sync-execution" && task.snapshot.sessionState === "active"
-          ? wording(cause("task_updates_stopped")) : wording(cause("task_updates_stopped_close"))
+          ? cause("task_updates_stopped") : cause("task_updates_stopped_close")
         : null;
     }
   } catch (_error) {
@@ -3027,14 +3034,14 @@ async function loadPlanReview(task, force = false) {
       owned && (task.snapshot.sessionState !== "active"
         || !["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind))
     ) {
-      if (["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) task.causes.error = PLAN_UNAVAILABLE;
+      if (["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) task.causes.error = cause("plan_unavailable");
       // A read review stays shown and offers its own Reload view, as that direction says.
-      if (task.review.review !== null) task.review.review.reload ??= { source: "view", message: viewUnavailableMessage("Reload view") };
+      if (task.review.review !== null) task.review.review.reload ??= { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
     } else if (owned && task.snapshot.executionStarted && task.review.review != null
         && task.review.review.summary.execution.session_id !== task.snapshot.executionSessionId) {
       // A running execution's review was never read for it and still shows its
       // pre-execution summary; Reload view reads it again.
-      task.review.review.reload ??= { source: "view", message: viewUnavailableMessage("Reload view") };
+      task.review.review.reload ??= { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
     }
   } finally {
     if (tasks.get(task.id) === task && task.review.reviewRevision === request) {
@@ -3077,7 +3084,7 @@ async function revealPlanMoveDestination(review, nodeId) {
   review.follow.enabled = false;
   review.follow.generation += 1;
   review.pending = "view";
-  review.message = wording(cause("opening_move"));
+  review.message = cause("opening_move");
   const releaseForeground = tableReadOwner(task).beginForeground();
   renderTasks();
   const stillCurrent = () => currentReviewTask(review) === task && !settingsVisible
@@ -3087,7 +3094,7 @@ async function revealPlanMoveDestination(review, nodeId) {
   try {
     const result = await revealPlanMove(task.id, review.summary.view_revision, nodeId, () => {
       if (stillCurrent()) {
-        review.reload = { source: "view", message: wording(cause("destination_delayed")) };
+        review.reload = { source: "view", message: cause("destination_delayed") };
         review.message = null;
         renderTasks();
       }
@@ -3099,7 +3106,7 @@ async function revealPlanMoveDestination(review, nodeId) {
     if (window.disposition !== "current"
         || window.view_revision !== result.summary.view_revision
         || window.highlight_revision !== result.summary.highlight_revision) {
-      review.reload = { source: "view", message: wording(cause("destination_review_changed")) };
+      review.reload = { source: "view", message: cause("destination_review_changed") };
       review.message = null;
       return;
     }
@@ -3109,10 +3116,10 @@ async function revealPlanMoveDestination(review, nodeId) {
     review.follow.eligible = followEligible(review);
     review.moveScrollOffset = result.index === null ? window.offset : navigationWindowOffset(result.index);
     review.message = result.summary.disposition === "conflict"
-      ? wording(cause("destination_view_changed")) : null;
+      ? cause("destination_view_changed") : null;
   } catch (_error) {
     if (stillCurrent()) {
-      review.reload = { source: "view", message: wording(cause("destination_unavailable")) };
+      review.reload = { source: "view", message: cause("destination_unavailable") };
       review.message = null;
     }
   } finally {
@@ -3159,7 +3166,7 @@ async function changePlanView(review, patch, queued = false) {
     collapsed: patch.collapseNodeId === undefined ? null : patch.collapsed,
   };
   review.pending = "view";
-  review.message = VIEW_PENDING_MESSAGE;
+  review.message = cause("view_pending");
   const releaseForeground = tableReadOwner(task).beginForeground();
   renderTasks();
   try {
@@ -3169,7 +3176,7 @@ async function changePlanView(review, patch, queued = false) {
       gesture,
       (_feedback) => {
         if (retainedReviewTask(review) === task && review.actionRevision === action) {
-          review.reload = { source: "view", message: wording(cause("view_update_pending")) };
+          review.reload = { source: "view", message: cause("view_update_pending") };
           review.message = null;
           renderTasks();
         }
@@ -3193,12 +3200,12 @@ async function changePlanView(review, patch, queued = false) {
     adoptExecutionWindow(review, window);
     review.reload = null;
     review.message = summary.disposition === "conflict"
-      ? wording(cause("plan_view_changed"))
+      ? cause("plan_view_changed")
       : null;
   } catch (_error) {
     if (retainedReviewTask(review) === task && review.actionRevision === action) {
       review.queuedSearchQuery = null;
-      review.reload = { source: "view", message: viewUnavailableMessage("Reload view") };
+      review.reload = { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
       review.message = null;
       void loadPlanReview(task, true);
     }
@@ -3245,7 +3252,7 @@ async function retryReviewOutcome(review) {
     review.actionRevision += 1;
     await loadPlanReview(task, true);
     if (task.review.review === review) {
-      review.reload = { source: "view", message: wording(cause("review_unavailable")) };
+      review.reload = { source: "view", message: cause("review_unavailable") };
       review.message = null;
       renderTasks();
     }
@@ -3313,12 +3320,12 @@ async function loadPlanWindow(review, offset, overlapsViewport, settled) {
     if (!intent.overlapsViewport(window)) { retry = intent.offset !== offset; return; }
     review.summary = summary;
     adoptExecutionWindow(review, window);
-    review.message = "";
+    review.message = null;
     renderTasks();
   } catch (_error) {
     if (!current()) settlement = "retired";
     else if (intent.offset !== offset) retry = true;
-    else { review.message = wording(cause("more_rows_unavailable")); renderTasks(); }
+    else { review.message = cause("more_rows_unavailable"); renderTasks(); }
   } finally {
     if (review.viewportRead === intent) review.viewportRead = null;
     if (retry && current() && job.latest) void loadPlanWindow(review, intent.offset, intent.overlapsViewport, intent.settled);
@@ -3461,7 +3468,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
         }
         summary = await (inventory ? mutateInventoryHighlight : mutatePlanHighlight)(task.id, viewRevision, revision, command, endpoint, () => {
           if (latest()) {
-            review.reload = { source: "view", message: wording(cause("highlight_pending")) };
+            review.reload = { source: "view", message: cause("highlight_pending") };
             review.message = null;
             renderTasks();
           }
@@ -3500,7 +3507,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
         else adoptExecutionWindow(review, window);
         review.reload = null;
         review.message = summary.disposition === "conflict"
-          ? wording(cause("highlight_changed_retry")) : null;
+          ? cause("highlight_changed_retry") : null;
         const focusedRow = window.rows.find((row) => row.node_id === summary.highlight_focus_node_id);
         if (inventory) syncInventoryDetail(review);
         if (!inventory && focusedRow !== undefined && review.planDetail?.state === "error") void readPlanDetail(review, focusedRow);
@@ -3512,7 +3519,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
       } while (current());
     } catch (_error) {
       if (current()) {
-        review.reload = { source: "view", message: wording(cause("highlight_unavailable")) };
+        review.reload = { source: "view", message: cause("highlight_unavailable") };
         review.message = null;
         renderTasks();
       }
@@ -3572,7 +3579,7 @@ async function changePlanSelection(review, row, selected, highlightedScope = fal
   const action = ++review.actionRevision;
   const anchorNodeId = review.window.rows[0]?.node_id ?? null;
   review.pending = "selection";
-  review.message = wording(cause("updating_selection"));
+  review.message = cause("updating_selection");
   const releaseForeground = tableReadOwner(task).beginForeground();
   renderTasks();
   const onDelayed = (recovery) => {
@@ -3615,15 +3622,15 @@ async function changePlanSelection(review, row, selected, highlightedScope = fal
     review.message = summary.disposition === "applied"
       ? null
       : summary.disposition === "conflict"
-        ? highlightedScope ? wording(cause("highlight_changed_navigation_select"))
-          : wording(cause("selection_changed_elsewhere"))
+        ? highlightedScope ? cause("highlight_changed_navigation_select")
+          : cause("selection_changed_elsewhere")
         : summary.disposition === "frozen" || summary.disposition === "in-flight"
-          ? wording(cause("selection_committed"))
+          ? cause("selection_committed")
           : null;
   } catch (error) {
     if (retainedReviewTask(review) === task && review.actionRevision === action) {
       if (!retainReviewOutcome(review, error)) {
-        review.message = wording(cause("selection_refused"));
+        review.message = cause("selection_refused");
         review.pending = null;
         void loadPlanReview(task, true);
       }
@@ -3671,8 +3678,8 @@ async function executeReviewedPlan(review, returnFocus) {
   task.attempts.executionAttempt = attempt;
   review.pending = attempt.state === "confirming" ? "confirmation" : "execute";
   review.message = attempt.state === "confirming"
-    ? wording(cause("confirm_destructive"))
-    : wording(cause("execution_starting"));
+    ? cause("confirm_destructive")
+    : cause("execution_starting");
   renderTasks();
   if (attempt.state === "confirming") {
     try {
@@ -3685,7 +3692,7 @@ async function executeReviewedPlan(review, returnFocus) {
     } catch (_error) {
       task.attempts.executionAttempt = null;
       review.pending = null;
-      review.message = wording(cause("confirmation_unavailable"));
+      review.message = cause("confirmation_unavailable");
       renderTasks();
     }
     return;
@@ -3722,8 +3729,8 @@ async function submitReviewedExecution(task, attempt) {
   if (task.review.review !== null) {
     task.review.review.pending = "execute";
     task.review.review.message = attempt.destructiveAcknowledged
-      ? wording(cause("execution_confirmed_starting"))
-      : wording(cause("execution_starting"));
+      ? cause("execution_confirmed_starting")
+      : cause("execution_starting");
   }
   renderTasks();
   try {
@@ -3774,10 +3781,10 @@ async function submitReviewedExecution(task, attempt) {
       return;
     }
     currentReview.message = result.disposition === "confirmation-required"
-      ? wording(cause("confirmation_mismatch"))
+      ? cause("confirmation_mismatch")
       : result.disposition === "conflict"
-        ? wording(cause("selection_changed_execute"))
-        : wording(cause("execution_admission_running"));
+        ? cause("selection_changed_execute")
+        : cause("execution_admission_running");
     currentReview.pending = null;
     renderTasks();
     await loadPlanReview(task, true);
@@ -3815,7 +3822,7 @@ function recordExecutionControlResult(task, attempt, result) {
   if (result.accepted) attempt.accepted = true;
   if (task.snapshot.executionControlRevision !== attempt.controlRevision
       && task.snapshot.executionControlState !== attempt.controlState) return;
-  attempt.refusal = result.accepted ? null : wording(cause("control_not_accepted", { action: attempt.actionName, detail: result.detail }));
+  attempt.refusal = result.accepted ? null : cause("control_not_accepted", { action: attempt.actionName, detail: result.detail });
 }
 
 async function retryIndependentCancelOutcome(task, attempt) {
@@ -3881,7 +3888,7 @@ async function controlReviewedExecution(review, actionName) {
           && retainReviewOutcome(task.review.review, error, actionName)) {
         attempt.refusal = null;
       } else {
-        attempt.refusal = wording(cause("control_refused", { action: actionName }));
+        attempt.refusal = cause("control_refused", { action: actionName });
       }
     }
   } finally {
@@ -3906,20 +3913,20 @@ async function planAgainFromReview(review) {
   }
   if (task === null || review.pending !== null) return;
   if (!canStartPlanAgain(task)) {
-    review.message = wording(cause("plan_again_wait"));
+    review.message = cause("plan_again_wait");
     renderTasks();
     return;
   }
   const action = ++review.actionRevision;
   review.pending = "plan-again";
-  review.message = wording(cause("creating_plan"));
+  review.message = cause("creating_plan");
   renderTasks();
   const dispatched = await startPlanAgain(task);
   if (retainedReviewTask(review) === task && review.actionRevision === action) {
     review.pending = null;
     review.message = dispatched
       ? task.attempts.start.form?.actionMessage ?? null
-      : wording(cause("plan_again_wait"));
+      : cause("plan_again_wait");
     railFullShownAt(review, "message", TASK_START_REFUSED);
     renderTasks();
   }
@@ -3965,14 +3972,14 @@ function admitRow(task, form, rowName, purpose = rowName) {
       result = await Promise.resolve().then(() => admitLocation(purpose, candidate, () => {
         if (tasks.get(task.id) === task && task.attempts.start.form === form
             && row.revision === revision && row.admissionRevision === admissionRevision) {
-          form.actionMessage = wording(cause("folder_pending"));
+          form.actionMessage = cause("folder_pending");
           renderTasks();
         }
       }));
     } catch (error) {
       if (tasks.get(task.id) === task && task.attempts.start.form === form
           && row.revision === revision && row.admissionRevision === admissionRevision) {
-        form.actionMessage = wording(cause("folder_unconfirmed_review"));
+        form.actionMessage = cause("folder_unconfirmed_review");
         renderTasks();
       }
       throw error;
@@ -4056,7 +4063,7 @@ async function pickLocation(purpose) {
     restore();
     if (tasks.get(task.id) === task && task.attempts.start.form === form
         && row.revision === revision) {
-      form.actionMessage = wording(cause("folder_unconfirmed"));
+      form.actionMessage = cause("folder_unconfirmed");
       renderTasks();
     }
   } finally {
@@ -4166,7 +4173,7 @@ async function chooseMount(rowName, mountIndex) {
     const result = await admitLocation(purpose, selection, () => {
       if (tasks.get(task.id) === task && task.attempts.start.form === form
           && row.revision === revision) {
-        form.actionMessage = wording(cause("mount_pending"));
+        form.actionMessage = cause("mount_pending");
         renderTasks();
       }
     });
@@ -4190,7 +4197,7 @@ async function chooseMount(rowName, mountIndex) {
     ) {
       row.mountIndex = null;
       row.pending = false;
-      form.actionMessage = wording(cause("mount_unconfirmed"));
+      form.actionMessage = cause("mount_unconfirmed");
       renderTasks();
     }
   } finally {
@@ -4230,7 +4237,7 @@ function freshFormAttempt(task, form, attempt, revision) {
     && form.revision === revision;
 }
 
-const TASK_START_REFUSED = wording(cause("task_start_refused"));
+const TASK_START_REFUSED = cause("task_start_refused");
 
 async function dispatchFormAttempt(task, form, attempt, submit) {
   const navigation = navigationRevision;
@@ -4421,7 +4428,7 @@ function addCurrentPair() {
     options: cloneOptions(form.options),
     snapshot: null,
     recents: null,
-    message: wording(cause("batch_ready")),
+    message: cause("batch_ready"),
   });
   renderTasks();
 }
@@ -4478,7 +4485,7 @@ async function startBatchRow(row, context) {
       if (!context.contains(row) || row.state !== "queued" || !context.canSubmit()) return;
       row.options = cloneOptions(options);
       row.state = "submitting";
-      row.message = wording(cause("batch_checking"));
+      row.message = cause("batch_checking");
       renderTasks();
       row.stage = "admitting-source";
       const source = await admitBatchRow(row.source, "source", row);
@@ -4495,11 +4502,11 @@ async function startBatchRow(row, context) {
       row.recents = context.recents;
       if (!context.canSubmit()) {
         row.state = "stopped";
-        row.message = wording(cause("batch_stopped"));
+        row.message = cause("batch_stopped");
         return;
       }
       row.stage = "creating";
-      row.message = wording(cause("batch_creating_task"));
+      row.message = cause("batch_creating_task");
       renderTasks();
       freedBaseline = freedTaskSlots;
       const shell = await createTask((recovery) => {
@@ -4513,12 +4520,12 @@ async function startBatchRow(row, context) {
       task = adoptBatchShell(shell, row);
     if (!context.canSubmit()) {
       row.state = "stopped";
-      row.message = wording(cause("batch_blank_retained"));
+      row.message = cause("batch_blank_retained");
       void refreshTasks();
       return;
     }
     row.stage = "starting";
-    row.message = wording(cause("creating_plan"));
+    row.message = cause("creating_plan");
     renderTasks();
     const result = await startPlan(task.id, row.sourceId, row.targetId, row.options, (recovery) => {
       if (row.state === "submitting") {
@@ -4529,14 +4536,14 @@ async function startBatchRow(row, context) {
     adoptTaskStart(result, "sync-plan");
     row.recovery = null;
     row.state = "created";
-    row.message = wording(cause("batch_created"));
+    row.message = cause("batch_created");
   } catch (error) {
     if (error instanceof TaskCreateUncertainError) {
       retainBatchUnknown(row, "creating");
     } else if (error instanceof StartPlanUncertainError) {
       retainBatchUnknown(row, "starting");
     } else {
-      const fallback = wording(cause("batch_pair_refused"));
+      const fallback = cause("batch_pair_refused");
       // Any other definitive create refusal released a slot it may have held.
       if (row.stage === "creating" && error?.code !== "task_capacity") freeTaskSlot();
       row.state = "refused";
@@ -4612,7 +4619,7 @@ async function admitBatchRow(row, purpose, batchRow) {
   });
   const admission = admitLocation(purpose, row.candidate, () => {
     if (batchRow.state === "submitting") {
-      batchRow.message = wording(cause("batch_folder_delayed"));
+      batchRow.message = cause("batch_folder_delayed");
       renderTasks();
     }
   });

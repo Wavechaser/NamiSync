@@ -317,7 +317,7 @@ window.addEventListener("unhandledrejection", (event) => {
     dispatchInteractive,
     readCosmeticSection,
     replaceCosmeticSection,
-  }, { renderText }, iconModule, { decoratePlanRow }, { createIntegrityCell }, { createTableHeader, createTree }, { createTaskRail }, { createExecutionConfirmation }, { createPlanReviewPanel: createRawPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent] = await Promise.all([
+  }, { renderText }, iconModule, { decoratePlanRow }, { createIntegrityCell }, { createTableHeader, createTree }, { createTaskRail }, { createExecutionConfirmation }, { createPlanReviewPanel: createRawPlanReviewPanel }, { createInventoryReviewPanel }, { createWorkPanel }, { createAboutNotices }, legalContent, { cause }] = await Promise.all([
     import("/bridge.js"),
     import("/render.js"),
     import("/icons.js"),
@@ -331,6 +331,7 @@ window.addEventListener("unhandledrejection", (event) => {
     import("/panels.js"),
     import("/about.js"),
     import("/legal_content.js"),
+    import("/causes.js"),
   ]);
   const { createIcon, ICON_NAMES } = iconModule;
   // app.js derives a view beside each task for every render; every gallery task
@@ -1271,7 +1272,7 @@ window.addEventListener("unhandledrejection", (event) => {
         },
       },
       pending: null,
-      message: "",
+      message: null,
     },
     error: null,
     executionStarted: false,
@@ -1423,7 +1424,7 @@ window.addEventListener("unhandledrejection", (event) => {
       .classList.contains("nami-progress--indeterminate")) {
     throw new Error("loading Plan status must show indeterminate planning");
   }
-  planReviewPanel.render(taskWith(planReviewTask, { review: null, sessionState: "failed", error: "Planning failed." }));
+  planReviewPanel.render(taskWith(planReviewTask, { review: null, sessionState: "failed", error: cause("plan_unavailable") }));
   if (planReviewPanel.element.querySelector(".nami-plan-review__progress")
       .classList.contains("nami-progress--indeterminate")) {
     throw new Error("failed planning must stop indeterminate progress");
@@ -4016,7 +4017,11 @@ window.addEventListener("unhandledrejection", (event) => {
     panel.element.style.blockSize = "480px";
     panel.element.style.inlineSize = "min(100%, 48rem)";
     panel.render(task);
-    recentSection.append(heading, panel.element);
+    // Gallery narration is not a product message: it goes to a gallery-owned
+    // note beside the panel, never into the review's message holder.
+    panel.note = document.createElement("p");
+    panel.note.dataset.galleryNote = "";
+    recentSection.append(heading, panel.element, panel.note);
     recentPanels.push(panel.element);
     return panel;
   }
@@ -4041,24 +4046,24 @@ window.addEventListener("unhandledrejection", (event) => {
       sessionId: "6".repeat(32), executionSessionId: "6".repeat(32),
       reviewSessionId: "6".repeat(32),
       review: {
-        ...planReviewTask.review.review, message: "",
+        ...planReviewTask.review.review, message: null,
         summary: { ...planReviewTask.review.review.summary, filters: [], matched_item_count: 0, highlight_focus_node_id: null },
         window: { ...planReviewTask.review.review.window, total: rows.length, rows },
       },
     });
   }
-  // Display-ready messages mirror the app's fixed guidance; no refusal policy runs here.
+  // The review holds the refusal cause the app stores; the table words it.
   const refusalCases = [
-    { origin: "preflight", codes: ["insufficient_space", "source_drift"], message: "Execution preflight refused. The target has insufficient free space. Free space on its drive. A source item changed after review. Resolve these issues, then restart task with Plan Again." },
-    { origin: "commitment", codes: [], message: "Execution commitment is invalid. Restart task with Plan Again." },
-    { origin: "other", codes: [], message: "Execution did not start. Restart task with Plan Again." },
+    { origin: "preflight", codes: ["insufficient_space", "source_drift"] },
+    { origin: "commitment", codes: [] },
+    { origin: "other", codes: [] },
   ];
   const refusalEvidence = refusalCases.map((fixture) => {
     const task = recentTask();
     task.snapshot.executionStarted = true;
     task.snapshot.sessionState = "refused";
     task.review.review.summary.selection_state = "committed";
-    task.review.review.message = fixture.message;
+    task.review.review.message = cause("execution_refused", { origin: fixture.origin, codes: fixture.codes });
     task.review.review.window.execution = {
       ...task.review.review.window.execution, session_id: task.snapshot.sessionId,
       result: { ...calmExecutionResult, headline: "refused", filesystem: "refused", disposition: "unrun" },
@@ -4133,7 +4138,7 @@ window.addEventListener("unhandledrejection", (event) => {
   const movePanel = recentPanel("Prior location — reveal destination preview", moveTask, {
     onRevealMove: (review, nodeId) => {
       revealedNode = nodeId;
-      review.message = `Gallery preview: destination ${galleryMovePath} revealed. No files were changed.`;
+      renderText(movePanel.note, `Gallery preview: destination ${galleryMovePath} revealed. No files were changed.`);
       renderMoveRows(review.window.rows[0].expanded, true);
     },
     onViewChange: (review, patch) => {
@@ -4196,7 +4201,7 @@ window.addEventListener("unhandledrejection", (event) => {
       row.parent_visible_index, row.first_child_visible_index, row.position_in_set, row.set_size]),
     row_indexes: [...movePanel.element.querySelectorAll("[data-node-id]")]
       .map((row) => row.id.match(/-row-(\d+)$/)?.[1] ?? null),
-    message: movePanel.element.querySelector(".nami-plan-review__status").textContent,
+    message: movePanel.note.textContent,
   };
   const moveGrid = movePanel.element.querySelector(".nami-file-list__grid");
   const savedNameWidth = moveGrid.style.getPropertyValue("--nami-file-column-name");
@@ -4214,7 +4219,7 @@ window.addEventListener("unhandledrejection", (event) => {
   if (savedNameWidth === "") moveGrid.style.removeProperty("--nami-file-column-name");
   else moveGrid.style.setProperty("--nami-file-column-name", savedNameWidth);
   renderMoveRows(true, true);
-  moveTask.review.review.message = "Click the move pill to preview revealing its destination. Expand the prior group independently.";
+  renderText(movePanel.note, "Click the move pill to preview revealing its destination. Expand the prior group independently.");
   movePanel.render(moveTask);
   const controlTask = recentTask();
   controlTask.snapshot.executionStarted = true;
@@ -4227,9 +4232,9 @@ window.addEventListener("unhandledrejection", (event) => {
     onControl: (review, action) => {
       localCommands.push(action);
       withControlState(controlTask, action === "pause" ? "paused" : "running");
-      review.message = action === "cancel"
+      renderText(controlPanel.note, action === "cancel"
         ? "Gallery preview canceled. No files were changed; controls are ready to try again."
-        : `Gallery preview ${action === "pause" ? "paused" : "resumed"}. No files were changed.`;
+        : `Gallery preview ${action === "pause" ? "paused" : "resumed"}. No files were changed.`);
       controlPanel.render(controlTask);
     },
   });
@@ -4279,7 +4284,7 @@ window.addEventListener("unhandledrejection", (event) => {
   };
   controlRail.element.remove();
   localCommands.length = 0;
-  controlTask.review.review.message = "Gallery preview only: Pause switches to Resume. Click Cancel twice within five seconds to preview cancellation.";
+  renderText(controlPanel.note, "Gallery preview only: Pause switches to Resume. Click Cancel twice within five seconds to preview cancellation.");
   controlPanel.render(controlTask);
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   function rectangle(element) {
@@ -4301,7 +4306,7 @@ window.addEventListener("unhandledrejection", (event) => {
   ])) };
   for (const kind of ["plan", "inventory"]) {
     const fixture = globalThis.__namiGalleryRecall[kind];
-    const review = { ...fixture.default, pending: null, message: "", detail: null, queuedSearchQuery: null,
+    const review = { ...fixture.default, pending: null, message: null, detail: null, queuedSearchQuery: null,
       follow: {hasTarget: true, eligible: true, enabled: false} };
     if (kind === "plan") review.window = { ...review.window,
       execution: planReviewTask.review.review.window.execution,

@@ -7,7 +7,7 @@ import {
   cellText, controlNotice, recoveryNotice, createReviewSurface, detailText, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
   loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
-import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
+import { formatByteCount, formatFilesystemPath, formatLocalDateTime, joinDistinctText, renderFilesystemText, renderText } from "./render.js";
 import { cause, wording } from "./causes.js";
 
 const FACETS = Object.freeze([
@@ -760,10 +760,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // inventory; it prints only while that control is usable.
     const errorControlUsable = reloadAvailable ? !record.inventoryLoading(value) && !record.closePending(value) : !actionBlocked;
     const guidance = (record.inventoryError(value) ? errorControlUsable
-      ? record.inventoryError(value) : "Inventory view unavailable." : null) ?? recoveryNotice(startAttempt?.recovery, checkEnabled)
-      ?? review?.message ?? (record.inventoryLoading(value) ? "Loading inventory view…" : "");
+      ? wording(record.inventoryError(value)) : "Inventory view unavailable." : null) ?? recoveryNotice(startAttempt?.recovery, checkEnabled)
+      ?? wording(review?.message) ?? (record.inventoryLoading(value) ? "Loading inventory view…" : "");
     const actionNotice = action?.kind === "integrity-control"
-      ? controlNotice(action, checkEnabled) : recoveryNotice(action?.recovery, checkEnabled) ?? action?.message;
+      ? controlNotice(action, checkEnabled) : recoveryNotice(action?.recovery, checkEnabled) ?? wording(action?.message);
     const publicationAdvice = !available ? "" : !hasScan ? actionBlocked ? "Current ledger; no inventory scan." : "Current ledger; use Refresh to scan this location."
       : [review.summary.scan_request_id === record.requestId(value) ? "" : "Showing the previous published scan.",
         review.summary.scan_complete ? "" : "The displayed scan is incomplete.",
@@ -777,10 +777,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const page = currentAuxiliary ? { ...toggleModel, details: available } : { bulkResume: view?.bulkResumeAvailable === true, details: available };
     const controlAdvice = record.sessionState(value) === "active"
       ? lifecycleAdvice(control.state, lifecycleSubject, page) : "";
-    const statusText = record.drainUnavailable(value) ? digest.detail : [...new Set([
+    const statusText = record.drainUnavailable(value) ? digest.detail : joinDistinctText([
       publicationAdvice, activityAdvice, controlAdvice,
       guidance, actionNotice,
-      reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value) ? review?.reload?.message : null,
+      reloadAvailable && !record.inventoryLoading(value) && !record.closePending(value) ? wording(review?.reload?.message) : null,
       ordinary?.gap ? "Integrity event history has gaps; live results may be incomplete." : "",
       available && syncTask && copiedScopeEmpty && record.sessionReleased(value)
         ? review.summary.selectable_file_count === 0
@@ -789,7 +789,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
             && review.summary.request_id === record.requestId(value)
             ? "Execution copied no files successfully. Use Verify selected to check the selected files."
             : "Execution copied no files successfully. Select available files for verification." : "",
-    ].filter(Boolean))].join(" ") || (record.sessionState(value) === "active"
+    ]) || (record.sessionState(value) === "active"
       ? lifecycleGuidance(control.state, lifecycleSubject, page)
       : auxiliarySession ? lifecycleGuidance(control.state, lifecycleSubject, page, true)
         : "Review items or select files for integrity checks.");

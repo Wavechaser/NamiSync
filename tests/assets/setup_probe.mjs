@@ -27,6 +27,7 @@ const modules = await assetModules(process.argv[2], {
   "render.js": 'export function renderText(element, text) { element.textContent = text; } export function renderFilesystemText(element, text) { element.textContent = text; }',
 });
 const { createSetupPanel: createRawSetupPanel } = await modules.load("setup.js");
+const { cause, wording } = await modules.load("causes.js");
 // Each fixture model also carries the facts app.js derives beside the form
 // (page batch, recent-pair probes, outcomes), so it renders as its own view.
 const createSetupPanel = (...args) => {
@@ -352,7 +353,7 @@ function batchControls(harness) {
   const { model, panel, options, startPlan, startBatch, addPair, events } = harness;
   const queuedBatchRow = {
     source: { text: "C:\\batch-source" }, target: { text: "D:\\batch-target" },
-    state: "queued", options: structuredClone(options), message: "Ready to create.",
+    state: "queued", options: structuredClone(options), message: cause("batch_ready"),
   };
   model.batch = [queuedBatchRow];
   model.batchRunning = true;
@@ -402,7 +403,7 @@ function batchControls(harness) {
   panel.render(model);
   assert.notEqual(batchBody.children[0], renderedBatch, "every render rebuilds each batch row");
   assert.equal(batchBody.children.length, 5);
-  model.batch = [{ ...queuedBatchRow, state: "created", options: { ...options, deletion_policy: "additive", verify_after_execute: true }, message: "Plan task created." }];
+  model.batch = [{ ...queuedBatchRow, state: "created", options: { ...options, deletion_policy: "additive", verify_after_execute: true }, message: cause("batch_created") }];
   panel.render(model);
   const createdRemove = byClass(byClass(panel.element, "nami-setup__batch-row"), "nami-setup__batch-remove");
   assert.ok(createdRemove.hidden && createdRemove.disabled, "a settled row offers no remove");
@@ -418,7 +419,7 @@ function batchControls(harness) {
   panel.render(model);
   assert.equal(allByClass(batchBody, "nami-setup__batch-row").length, 6);
   assert.equal(allByClass(batchBody, "nami-data-table__row--filler").length, 0, "rows past five slots leave no filler");
-  model.batch = [{ ...queuedBatchRow, state: "submitting", stage: "admitting-source", message: "Checking folders." }];
+  model.batch = [{ ...queuedBatchRow, state: "submitting", stage: "admitting-source", message: cause("batch_checking") }];
   panel.render(model);
   const pendingRemove = byClass(byClass(panel.element, "nami-setup__batch-row"), "nami-setup__batch-remove");
   assert.ok(!pendingRemove.hidden && !pendingRemove.disabled);
@@ -428,7 +429,7 @@ function batchControls(harness) {
   assert.equal(startPlan.disabled, true, "active batch disables form start");
   assert.equal(startBatch.disabled, true, "active batch disables reentrant batch start");
   model.batchRunning = false;
-  model.batch = [{ ...queuedBatchRow, state: "unknown", message: "Unknown state." }];
+  model.batch = [{ ...queuedBatchRow, state: "unknown", message: cause("batch_creating_task") }];
   panel.render(model);
   assert.equal(startBatch.hidden, false);
   assert.equal(startBatch.disabled, true, "unknown rows cannot start a batch");
@@ -436,7 +437,7 @@ function batchControls(harness) {
     "unknown rows cannot be cleared as terminal results");
   model.batchRunning = true;
   model.batch = [{ ...queuedBatchRow, state: "submitting",
-    recovery: fakeRecoveryHandle({ canCheck: true }), message: "Original request pending." }];
+    recovery: fakeRecoveryHandle({ canCheck: true, message: cause("outcome_pending") }), message: cause("batch_creating_task") }];
   panel.render(model);
   assert.equal(startBatch.textContent, "Check outcome");
   assert.equal(startBatch.disabled, false, "a submitting row exposes read-only original checks");
@@ -500,9 +501,9 @@ function editAndFreeze(harness) {
   model.source.location = null;
   panel.render(model);
   assert.equal(feedback.hidden, true, "clearing the last error clears feedback");
-  model.actionMessage = "Review the setup and try again.";
+  model.actionMessage = cause("task_start_refused");
   panel.render(model);
-  assert.equal(feedback.children[0].textContent, model.actionMessage);
+  assert.equal(feedback.children[0].textContent, wording(model.actionMessage));
   assert.equal(feedback.hidden, false);
   model.actionMessage = null;
   model.target.location = { state: "missing", choice_id: null, detail: "Reconnect target.", candidates: [] };

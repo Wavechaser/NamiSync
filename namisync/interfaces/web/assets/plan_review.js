@@ -6,12 +6,11 @@ import {
   cellText, createReviewSurface, controlNotice, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
   NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
-import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
+import { formatByteCount, formatFilesystemPath, formatLocalDateTime, joinDistinctText, renderFilesystemText, renderText } from "./render.js";
 import {
   executionHeadline,
   isCapacityOnlyExecution,
   isTerminalState,
-  PLAN_UNAVAILABLE,
   planReviewRefusal,
   projectActiveOperationProgress,
   selectTaskExecution,
@@ -19,7 +18,7 @@ import {
   taskStatusDigest,
   terminalStatusLine,
 } from "./task_status.js";
-import { cause, wording } from "./causes.js";
+import { wording } from "./causes.js";
 
 const FILTERS = Object.freeze([
   "copy", "mkdir", "move", "rename", "update", "move_update", "trash", "delete",
@@ -700,7 +699,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     let plannedStatus = "Planned details are unavailable.";
     if (planned?.nodeId === row.node_id) {
       plannedStatus = planned.state === "loading" ? "Loading planned details…"
-        : planned.state === "error" ? planned.message : "";
+        : planned.state === "error" ? wording(planned.message) : "";
       if (planned.state === "current") {
         const paths = planned.response.detail;
         const root = paths.path_origin === "source" ? current.summary.source_path : current.summary.target_path;
@@ -736,7 +735,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     }
     const executionStatus = detail.state === "loading" ? "Loading operation detail…"
       : detail.state === "not-retained" ? "Detail will be available after terminal release."
-        : detail.state === "error" ? detail.message : "";
+        : detail.state === "error" ? wording(detail.message) : "";
     details.setStatus([plannedStatus, executionStatus].filter(Boolean).join(" "));
     if (detail.state !== "current") {
       updateDiagnostics();
@@ -926,7 +925,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       // worded by its own kind; this render offers no page controls.
       const lifecycle = record.error(task) == null && !refused && !recovery?.message && record.sessionState(task) === "active";
       // A failed first read offers Reload view; its direction prints only while Reload is usable.
-      const reloadPlan = record.error(task) === PLAN_UNAVAILABLE;
+      const reloadPlan = record.error(task)?.code === "plan_unavailable";
       const reloadUsable = reloadPlan && record.reviewLoading(task) !== true && record.closePending(task) !== true;
       reviewStatus.render({
         owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), controls: false, control,
@@ -935,9 +934,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         reload: reloadPlan ? { disabled: !reloadUsable } : null,
         title: record.drainUnavailable(task) ? digest.title : record.error(task) ? "Plan unavailable" : digest.title,
         facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
-          : record.error(task) ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
+          : wording(record.error(task)) ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
         status: record.drainUnavailable(task) ? digest.detail : recoveryNotice(recovery, recovery?.canCheck === true && !recovery.checking && record.form(task)?.attempt?.running === true) ?? (reloadPlan
-          ? reloadUsable ? PLAN_UNAVAILABLE : wording(cause("plan_unavailable"), "reload-busy")
+          ? wording(record.error(task), reloadUsable ? null : "reload-busy")
           : record.error(task) ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
             : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", { bulkResume: view?.bulkResumeAvailable === true })
@@ -1143,17 +1142,17 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const starting = review.pending === "execute" || record.executionAttempt(task)?.state === "uncertain"
       || review.pending === "plan-again";
     const controlMessages = [
-      recoveryNotice(primaryRecovery, checkEnabled), starting && primaryRecovery?.message ? null : review.message,
-      reloadOutcome && !outcomeDisabled ? review.reload?.message : null,
+      recoveryNotice(primaryRecovery, checkEnabled), starting && primaryRecovery?.message ? null : wording(review.message),
+      reloadOutcome && !outcomeDisabled ? wording(review.reload?.message) : null,
       controlNotice(controlAttempt, checkEnabled),
     ];
-    const actionMessage = record.drainUnavailable(task) ? digest.detail : [...new Set([...controlMessages,
+    const actionMessage = record.drainUnavailable(task) ? digest.detail : joinDistinctText([...controlMessages,
       linkedWarnings,
       linkedVerify ? verifyPhase?.error : null,
       linkedVerify ? displayExecution.result?.error : null,
       executionPresentation.advisory,
       lifecycleActive ? advice : "",
-      isCapacityOnlyExecution(displayExecution) ? "Free target space, then restart task with Plan Again." : ""].filter(Boolean))].join(" ")
+      isCapacityOnlyExecution(displayExecution) ? "Free target space, then restart task with Plan Again." : ""])
       || (record.executionStarted(task) ? terminalState ? lifecycleGuidance(control.state, subject, page, true)
         : settledExecute ? "Automatic verification is running. Select Integrity for its live progress." : guidance
           : "Review the selected changes before executing.");

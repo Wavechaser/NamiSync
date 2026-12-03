@@ -5,6 +5,7 @@ import { assetModules } from "./asset_modules.mjs";
 import { viewportBridgeSource } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { taskAssign, taskFixture, taskWith } from "./task_fixture.mjs";
+import { installCauseHolderCheck } from "./cause_holders.mjs";
 
 process.env.TZ = "UTC";
 
@@ -152,6 +153,9 @@ const assetRoot = process.argv[2];
 const modules = await assetModules(assetRoot);
 const reviewStatusUrl = modules.url("review_status.js");
 const { createInventoryReviewPanel: createPanel } = await modules.load("inventory_review.js");
+const { cause, causeCodes, wording } = await modules.load("causes.js");
+// Every app render's message holders are null or table causes (cause_holders.mjs).
+installCauseHolderCheck(causeCodes());
 // app.js builds the real task function view model (task_shell_probe); the page
 // renders the one it receives. This fixture copies its Integrity-page shapes.
 const inventoryTaskFunctions = (value, shown) => [
@@ -456,19 +460,19 @@ pane.render(task);
 // A lost control outcome's recovery supersedes only that control's request
 // message; a view response lost meanwhile keeps its message and Reload view.
 const lostOutcome = { state: "unavailable", checking: false, canCheck: true,
-  message: "Outcome unavailable. Select Check outcome to observe the original request." };
+  message: cause("outcome_unavailable") };
 task.attempts.inventoryAction = { kind: "integrity-control", sessionId: task.snapshot.sessionId, actionName: "pause",
   pending: true, recovery: lostOutcome, message: lostOutcome.message };
 review.message = null;
 pane.render(task);
 const checkOutcome = find((value) => value.dataset.control === "check");
 const reloadView = find((value) => value.dataset.control === "reload");
-assert.ok(!statusLine.textContent.includes("Pause requested…") && statusLine.textContent.includes(lostOutcome.message),
+assert.ok(!statusLine.textContent.includes("Pause requested…") && statusLine.textContent.includes(wording(lostOutcome.message)),
   `the recovery supersedes its own request: ${statusLine.textContent}`);
 assert.deepEqual([checkOutcome.hidden, reloadView.hidden], [false, true]);
-review.reload = {source:"view", message:"View response unavailable. Select Reload view to retry."};
+review.reload = {source:"view", message:cause("view_unavailable", { reload: "Reload view" })};
 pane.render(task);
-assert.ok(statusLine.textContent.includes(review.reload.message) && statusLine.textContent.includes(lostOutcome.message),
+assert.ok(statusLine.textContent.includes(wording(review.reload.message)) && statusLine.textContent.includes(wording(lostOutcome.message)),
   `a lost view response keeps its message beside the recovery: ${statusLine.textContent}`);
 assert.deepEqual([checkOutcome.hidden, checkOutcome.textContent, reloadView.hidden, reloadView.textContent],
   [false, "Check outcome", false, "Reload view"], "Check outcome and Reload view both show");
@@ -910,8 +914,7 @@ assert.match(text(pane.element), /No items match/);
 const reloadControl = action("inventory-reload");
 assert.equal(reloadControl.parentElement.parentElement.classList.contains("nami-plan-review__action-buttons"), true,
   "reload is the shared cluster's outcome control");
-const { VIEW_PENDING_MESSAGE } = await import(reviewStatusUrl);
-for (const message of [VIEW_PENDING_MESSAGE, "Updating selected files…", "Current inventory view shown."]) {
+for (const message of [cause("view_pending"), cause("updating_selected_files"), cause("inventory_view_changed")]) {
   task.review.inventoryReview.message = message;
   pane.render(task);
   assert.equal(reloadControl.hidden, true, "ordinary feedback does not expose reload");
@@ -920,7 +923,7 @@ task.review.inventoryReview.reload = {source:"view", message:null};
 pane.render(task);
 assert.equal(reloadControl.hidden, false);
 task.review.inventoryReview.reload = null;
-task.causes.inventoryError = "Inventory unavailable. Select Reload view to retry.";
+task.causes.inventoryError = cause("inventory_unavailable");
 task.review.inventoryReloadAvailable = true;
 task.snapshot.requestId = "f".repeat(32); task.snapshot.sessionState = "refused";
 pane.render(task); action("inventory-reload").click();
@@ -934,7 +937,7 @@ assert.equal(action("inventory-refresh").ariaLabel, "Refresh inventory",
 assert.equal(action("inventory-acknowledge").disabled, true, "prior publication cannot mutate visibility");
 // app.js pairs the refused-scan error, which names Refresh inventory, with no Reload view.
 const refusedScanError = "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory.";
-task.causes.inventoryError = refusedScanError;
+task.causes.inventoryError = cause("inventory_refused_scan");
 task.review.inventoryReloadAvailable = false;
 task.review.inventoryReview.reload = {source:"view", message:null};
 pane.render(task);
@@ -943,9 +946,9 @@ assert.ok(statusLine.textContent.includes(refusedScanError),
   "the page prints the refused scan's direction while Refresh inventory is usable");
 assert.deepEqual([action("inventory-refresh").hidden, action("inventory-refresh").disabled], [false, false]);
 task.review.inventoryReview.reload = null;
-task.attempts.inventoryAction = { pending: true, recovery: { canCheck: true, checking: false }, message: "Original pending" };
+task.attempts.inventoryAction = { pending: true, recovery: { canCheck: true, checking: false }, message: cause("outcome_pending") };
 pane.render(task);
-assert.match(statusLine.textContent, /Original pending/);
+assert.match(statusLine.textContent, /Original result is still pending/);
 assert.match(statusLine.textContent, /Inventory view unavailable/);
 assert.doesNotMatch(statusLine.textContent, /Refresh inventory/, "no direction names a disabled Refresh");
 action("inventory-check-outcome").click();
@@ -1037,7 +1040,7 @@ assert.equal(walk(pendingPane()).some((value) => value.getAttribute("role") === 
 pendingInventory.attempts.start.form.attempt.dispatched = true;
 work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Scanning");
-pendingInventory.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: "Check original start"};
+pendingInventory.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: cause("outcome_unavailable")};
 work.render(pendingInventory);
 walk(pendingPane()).find((value) => value.dataset.action === "inventory-check-outcome").click();
 assert.equal(startChecks, 1, "start recovery reuses the original setup action");
@@ -1054,7 +1057,7 @@ work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Scanning", "native active start renders before session release");
 pendingInventory.snapshot.sessionId = "a".repeat(32);
 pendingInventory.snapshot.sessionState = "failed";
-pendingInventory.causes.inventoryError = "Scan failed; reload the inventory view.";
+pendingInventory.causes.inventoryError = cause("inventory_unavailable");
 work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Inventory scan failed", "terminal failure keeps its admitted shell before release");
 assert.equal(walk(pendingPane()).find((value) => value.classList.contains("nami-plan-review__progress")).classList.contains("nami-progress--indeterminate"), false);
@@ -1137,7 +1140,7 @@ const appOverrides = {
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",
-  "rail.js": "export const createTaskRail = () => ({ element: document.createElement('nav'), render() {} });",
+  "rail.js": "export const createTaskRail = () => ({ element: document.createElement('nav'), render(...args) { globalThis.causeHolderCheck(args); } });",
   "task_status.js": `export * from ${JSON.stringify(modules.url("task_status.js"))};`,
   "review_status.js": `export * from ${JSON.stringify(reviewStatusUrl)};`,
 };
@@ -1161,7 +1164,7 @@ admitInitial({purpose: "inventory", choice_id: "initial", display: "C:\\initial"
 for (let count = 0; count < 12; count += 1) await Promise.resolve();
 assert.equal(initialTitle().textContent, "Scanning");
 let initialChecks = 0;
-initialTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: "Original scan delayed", check: async () => {
+initialTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: cause("outcome_delayed"), check: async () => {
   initialChecks += 1;
   startInitial({task_id: initialTask.id, request_id: fixture.views.default.summary.request_id,
     session_id: "9".repeat(32)});

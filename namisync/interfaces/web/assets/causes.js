@@ -2,7 +2,8 @@
 // { code, params } whose code names a wire error code, a result disposition or
 // a local event, and one wording(cause, context) turns a cause into its text.
 // Wire free text enters only through params and is never compared. A leaf
-// module: the bridge imports its error vocabulary from here.
+// module: the bridge imports its error vocabulary and its recovery causes from
+// here.
 
 // The bridge's wire task bound (mirrors Python TASK_EFFECT_CAPACITY); kept here because the error vocabulary interpolates it.
 export const TASK_CAPACITY = 128;
@@ -98,6 +99,16 @@ function executionRefused({ origin, codes }) {
 // name a surface's variant wording of the same cause. A family groups codes
 // that one holder replaces together.
 const CAUSES = Object.freeze({
+  // The bridge's recovery of an observed request whose reply was lost.
+  outcome_unconfirmed: { text: "Original outcome cannot be confirmed. Close and reopen NamiSync to review current state." },
+  outcome_invalid_result: {
+    text: "Original desktop result failed validation (invalid_result). Close and reopen NamiSync to review current state." },
+  outcome_checking: { text: "Checking the original outcome…" },
+  outcome_unavailable: {
+    text: "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state." },
+  outcome_delayed: { text: "Response delayed. Waiting for the original outcome; Check outcome is available." },
+  outcome_pending: { text: "Original result is still pending. Select Check outcome to observe the original request." },
+
   // Task updates: the drain's stop and recovery states, replaced as one family.
   task_updates_stopped: { family: "task-recovery",
     text: "Task updates stopped. Select Retry updates on this task to restore execution controls." },
@@ -223,6 +234,7 @@ const CAUSES = Object.freeze({
   visibility_refused: { text: "Visibility change was refused. Review this task and try again." },
 
   // Starting tasks from Setup, Plan again and the pair batch.
+  task_create_refused: { text: "A task could not be created. Close an unused task or wait, then try again." },
   plan_again_wait: { text: "Wait for the current action, then try Plan again." },
   creating_plan: { text: "Creating plan…" },
   task_start_refused: { text: "That task could not be started. Review the setup and try again." },
@@ -267,8 +279,10 @@ export function causeCodes(family = null) {
   return family === null ? [...local, ...Object.keys(ERROR_MESSAGES)] : local;
 }
 
-// The text of a cause; context names a surface variant the cause's entry defines.
+// The text of a cause, or null for no cause; context names a surface variant
+// the cause's entry defines.
 export function wording(value, context = null) {
+  if (value == null) return null;
   const entry = entryOf(value?.code);
   const text = context === null ? entry.text : entry.contexts?.[context];
   if (text === undefined) throw new TypeError(`unknown context ${String(context)} for ${value.code}`);

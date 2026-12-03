@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { linkedAssetSource } from "./asset_modules.mjs";
 import { TestEventTarget } from "./_event_target.mjs";
 
@@ -38,6 +39,8 @@ assert.ok(modulePath, "bridge module path is required");
 const source = linkedAssetSource(await readFile(modulePath, "utf8"), modulePath);
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const bridge = await import(moduleUrl);
+// Recovery handles carry causes; the page words them.
+const { wording } = await import(new URL("./causes.js", pathToFileURL(modulePath)).href);
 
 const sourceId = `slot-${"1".repeat(32)}`;
 const targetId = `slot-${"2".repeat(32)}`;
@@ -228,8 +231,8 @@ for (let turn = 0; turn < 30; turn += 1) await Promise.resolve();
 assert.equal(observations.length - pendingObservationCount, 3);
 assert.equal(pendingHandle.state, "pending");
 assert.equal(pendingHandle.canCheck, true);
-assert.match(pendingHandle.message, /Select Check outcome/);
-assert.doesNotMatch(pendingHandle.message, /Waiting for the original outcome/);
+assert.match(wording(pendingHandle.message), /Select Check outcome/);
+assert.doesNotMatch(wording(pendingHandle.message), /Waiting for the original outcome/);
 assert.ok(pendingUpdates.every((handle) => handle === pendingHandle),
   "every notification shares one handle");
 const pendingRequest = requests.at(-1);
@@ -253,9 +256,9 @@ const faultRequest = requests.at(-1);
 const faultExchange = retained.get(faultRequest.request_id);
 assert.equal(faultHandle.state, "fixed-unknown");
 assert.equal(faultHandle.canCheck, false);
-assert.match(faultHandle.message, /invalid_result/);
-assert.match(faultHandle.message, /Close and reopen NamiSync/);
-assert.doesNotMatch(faultHandle.message, /private/);
+assert.match(wording(faultHandle.message), /invalid_result/);
+assert.match(wording(faultHandle.message), /Close and reopen NamiSync/);
+assert.doesNotMatch(wording(faultHandle.message), /private/);
 assert.equal(acknowledgments.includes(`ack:${faultExchange.response_token}`), true);
 assert.equal(observations.length, faultObservationBase);
 assert.equal(requests.length, faultRequestBase + 1);
@@ -507,8 +510,8 @@ await assert.rejects(asyncBridge.startPlan(taskId, sourceId, targetId, options,
 const invalidAsyncHandle = invalidAsyncUpdates[0];
 assert.equal(invalidAsyncHandle.state, "fixed-unknown");
 assert.equal(invalidAsyncHandle.canCheck, false);
-assert.match(invalidAsyncHandle.message, /invalid_result/);
-assert.doesNotMatch(invalidAsyncHandle.message, /private/);
+assert.match(wording(invalidAsyncHandle.message), /invalid_result/);
+assert.doesNotMatch(wording(invalidAsyncHandle.message), /private/);
 assert.equal(asyncRequests.length, invalidAsyncRequestBase + 1);
 assert.equal(asyncObservations.length, invalidAsyncObservationBase);
 assert.ok(cleanup.includes(`ack:${invalidAsyncExchange.admission.response_token}`));
@@ -786,7 +789,7 @@ for (const code of ["internal_error", "response_too_large"]) {
   assert.equal(finalError.name, "TaskCreateUncertainError");
   assert.equal(errorUpdates[0].state, "fixed-unknown");
   assert.equal(errorUpdates[0].canCheck, false);
-  assert.match(errorUpdates[0].message, /Close and reopen NamiSync/);
+  assert.match(wording(errorUpdates[0].message), /Close and reopen NamiSync/);
   assert.equal("checkable" in finalError, false);
   assert.equal("retry" in finalError, false);
   assert.equal(asyncRequests.length, requestCount + 1,

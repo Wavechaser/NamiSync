@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertSameNode } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
+import { installCauseHolderCheck } from "./cause_holders.mjs";
 import { taskFixture, taskWith } from "./task_fixture.mjs";
 
 class ElementFake {
@@ -101,7 +102,7 @@ globalThis.inventoryHarness = {
       session_kind: "inventory" };
     if (delayedRefresh !== null) {
       const held = delayedRefresh;
-      held.recovery = fakeRecoveryHandle({canCheck:true, message:"refresh-check-sentinel",
+      held.recovery = fakeRecoveryHandle({canCheck:true, message:REFRESH_CHECK_SENTINEL,
         check() { refreshChecks += 1; return Promise.resolve(null); }});
       args[5]?.(held.recovery);
       return held.promise;
@@ -111,7 +112,7 @@ globalThis.inventoryHarness = {
   },
   restoreInventory(...args) {
     calls.push(["restore", ...args.slice(0, 5)]);
-    const recovery = fakeRecoveryHandle({canCheck:true, message:"Original result pending",
+    const recovery = fakeRecoveryHandle({canCheck:true, message:ORIGINAL_RESULT_PENDING,
       check() { observedChecks += 1; return Promise.resolve(); }});
     if (delayedVisibility !== null) delayedVisibility.recovery = recovery;
     args[5]?.(recovery);
@@ -147,7 +148,7 @@ globalThis.inventoryHarness = {
       request_id:taskSnapshot.request_id};
     if (delayedIntegrityStart !== null) {
       const held = delayedIntegrityStart;
-      held.recovery = fakeRecoveryHandle({canCheck:true, message:"integrity-start-check-sentinel",
+      held.recovery = fakeRecoveryHandle({canCheck:true, message:INTEGRITY_START_CHECK_SENTINEL,
         check() { integrityStartChecks += 1; held.resolve(result); return held.promise; }});
       held.notify = () => onDelayed(held.recovery);
       held.notify();
@@ -164,7 +165,7 @@ globalThis.inventoryHarness = {
     if (delayedIntegrityControl !== null) {
       const held = delayedIntegrityControl;
       held.result = result;
-      held.recovery = fakeRecoveryHandle({canCheck:true, message:"integrity-control-check-sentinel",
+      held.recovery = fakeRecoveryHandle({canCheck:true, message:INTEGRITY_CONTROL_CHECK_SENTINEL,
         check() { integrityControlChecks += 1; return Promise.resolve(null); }});
       held.notify = () => onDelayed(held.recovery);
       held.notify();
@@ -208,7 +209,17 @@ const bridgeUrl = url(bridgeNames.map((name) => /^[A-Z]/.test(name)
 const renderUrl = url(await readFile(join(process.argv[2], "render.js"), "utf8"));
 const taskRecordUrl = url(await readFile(join(process.argv[2], "task_record.js"), "utf8"));
 const causesUrl = url(await readFile(join(process.argv[2], "causes.js"), "utf8"));
-const { ERROR_MESSAGES } = await import(causesUrl);
+const { cause, causeCodes, ERROR_MESSAGES, wording } = await import(causesUrl);
+// Every render's message holders are null or table causes (cause_holders.mjs).
+installCauseHolderCheck(causeCodes());
+// Sentinel causes: holders carry causes, recognised by identity or their wording.
+const REFRESH_CHECK_SENTINEL = cause("outcome_delayed");
+const INTEGRITY_START_CHECK_SENTINEL = cause("outcome_pending");
+const INTEGRITY_START_LATER_SENTINEL = cause("outcome_checking");
+const INTEGRITY_CONTROL_CHECK_SENTINEL = cause("outcome_unavailable");
+const RETIRED_CONTROL_SENTINEL = cause("outcome_unconfirmed");
+const WHOLE_REVIEW_RELOAD_SENTINEL = cause("review_unavailable");
+const ORIGINAL_RESULT_PENDING = cause("outcome_pending");
 const taskStatusUrl = url((await readFile(join(process.argv[2], "task_status.js"), "utf8")).replace("./render.js", renderUrl)
   .replace("./task_record.js", taskRecordUrl).replace("./causes.js", causesUrl));
 const { taskStatusDigest } = await import(taskStatusUrl);
@@ -233,7 +244,7 @@ const replacements = {
   "./execution_confirmation.js": url(`export const createExecutionConfirmation = (...factory) => ({
     element: new HTMLElement('dialog'), show(request) { globalThis.inventoryConfirmations.push({factory, request}); }
   });`),
-  "./rail.js": url("export const createTaskRail = () => ({ element: new HTMLElement('nav'), render() {} });"),
+  "./rail.js": url("export const createTaskRail = () => ({ element: new HTMLElement('nav'), render(...args) { globalThis.causeHolderCheck(args); } });"),
   "./panels.js": url(`export const createWorkPanel = (setup, plan, settings, inventory) => {
     globalThis.inventoryPlanCallbacks = plan;
     globalThis.inventoryCallbacks = inventory;
@@ -398,7 +409,7 @@ failedRead.resolve(Promise.reject(new Error("ledger unavailable")));
 await failedOpen;
 assert.equal(task.review.inventoryReview, review, "failed reload retains prior complete publication");
 assert.equal(review.pending, null);
-assert.match(task.causes.inventoryError, /Reload/);
+assert.match(wording(task.causes.inventoryError), /Reload/);
 assert.equal(task.review.inventoryReloadAvailable, true);
 await app.loadInventoryReview(task, true);
 review = task.review.inventoryReview;
@@ -512,7 +523,7 @@ delayedWindow = defer();
 const failedWindow = app.loadInventoryWindow(review, 12);
 delayedWindow.resolve(Promise.reject(new Error("current window rejection")));
 assert.equal(await failedWindow, null);
-assert.match(review.reload?.message, /Inventory rows unavailable.*Reload/);
+assert.match(wording(review.reload?.message), /Inventory rows unavailable.*Reload/);
 assert.equal(Boolean(review.reload), true);
 delayedWindow = null;
 const recoveryRenderCount = renders.length;
@@ -521,7 +532,7 @@ assert.equal(Boolean(review.reload), false);
 assert.equal(review.message, null, "successful viewport retry retires its recovery message");
 assert.ok(renders.length > recoveryRenderCount, "successful viewport retry immediately updates the action row");
 for (const source of ["view", "detail"]) {
-  const broadReload = {source, message:"whole-review-reload-sentinel"};
+  const broadReload = {source, message:WHOLE_REVIEW_RELOAD_SENTINEL};
   review.reload = broadReload;
   delayedWindow = defer();
   const narrowFailure = app.loadInventoryWindow(review, 12);
@@ -539,11 +550,12 @@ const retainedWindowAfterConflict = review.window;
 delayedWindow.resolve({ ...windowResponse(review.summary.view_revision, 12), disposition: "conflict" });
 assert.equal(await conflictedWindow, null);
 assert.equal(review.window, retainedWindowAfterConflict);
-assert.match(review.reload?.message, /Inventory changed.*Reload/);
+assert.match(wording(review.reload?.message), /Inventory changed.*Reload/);
 delayedWindow = null;
-review.message = "Independent action feedback";
+const independentFeedback = cause("inventory_view_changed");
+review.message = independentFeedback;
 await app.loadInventoryWindow(review, 24);
-assert.equal(review.message, "Independent action feedback", "viewport recovery preserves newer unrelated feedback");
+assert.equal(review.message, independentFeedback, "viewport recovery preserves newer unrelated feedback");
 review.message = null;
 delayedWindow = defer();
 const failedSupersededRead = delayedWindow;
@@ -572,7 +584,7 @@ delayedView = defer();
 const retainedView = delayedView;
 const firstQuery = app.changeInventoryView(review, { searchQuery: "one" });
 await tick();
-assert.equal(review.message, reviewStatus.VIEW_PENDING_MESSAGE, "a view change reads the status card's pending message");
+assert.equal(wording(review.message), "Updating view…", "a view change states its pending message");
 assert.equal(Boolean(review.reload), false, "ordinary pending view update needs no reload");
 retainedView.onDelayed();
 assert.equal(Boolean(review.reload), true, "a delayed read offers explicit recovery");
@@ -685,7 +697,7 @@ delayedVisibility.resolve(restoreResult);
 await restoreOriginal;
 delayedVisibility = null;
 assert.equal(task.attempts.inventoryAction.pending, false);
-assert.match(task.attempts.inventoryAction.message, /1 stale, 1 conflicted, 0 unresolved/);
+assert.match(wording(task.attempts.inventoryAction.message), /1 stale, 1 conflicted, 0 unresolved/);
 assert.equal(task.review.inventoryViewUnconfirmed, true, "navigation retains result before view recovery");
 delayedOpen = defer();
 const failedVisibilityReload = delayedOpen;
@@ -700,7 +712,7 @@ review = task.review.inventoryReview;
 assert.equal(task.review.inventoryViewUnconfirmed, false);
 review.detail = { row: acknowledgedRow, state: "current", response: null };
 await app.runInventoryAction(review, "acknowledge", acknowledgedRow.node_id);
-assert.match(task.attempts.inventoryAction.message, /1 applied, 0 already set, 1 stale, 0 conflicted, 1 unresolved/);
+assert.match(wording(task.attempts.inventoryAction.message), /1 applied, 0 already set, 1 stale, 0 conflicted, 1 unresolved/);
 review = task.review.inventoryReview;
 task.snapshot.requestId = "5".repeat(32);
 task.review.inventoryViewUnconfirmed = true;
@@ -711,16 +723,16 @@ assert.equal(calls.filter(([name]) => name === "restore").length, priorRestoreCo
   "dirty prior publication cannot admit fresh visibility");
 refuseRefresh = true;
 await app.runInventoryAction(review, "refresh", null);
-assert.equal(task.attempts.inventoryAction.message, CAPACITY_TEXT);
+assert.equal(wording(task.attempts.inventoryAction.message), CAPACITY_TEXT);
 refuseRefresh = "maintenance_pending";
 await app.runInventoryAction(review, "refresh", null);
 assert.equal(task.attempts.inventoryAction.pending, false);
-assert.equal(task.attempts.inventoryAction.message, ERROR_MESSAGES.maintenance_pending);
+assert.equal(wording(task.attempts.inventoryAction.message), ERROR_MESSAGES.maintenance_pending);
 refuseRefresh = "database_maintenance";
 await app.runInventoryAction(review, "refresh", null);
 assert.equal(task.attempts.inventoryAction.pending, false, "a database-maintenance refusal is definitive");
 assert.equal(task.attempts.inventoryAction.recovery, null);
-assert.equal(task.attempts.inventoryAction.message, ERROR_MESSAGES.database_maintenance);
+assert.equal(wording(task.attempts.inventoryAction.message), ERROR_MESSAGES.database_maintenance);
 refuseRefresh = false;
 const previousDrainCount = drains.length;
 await app.runInventoryAction(task.review.inventoryReview, "refresh", null);
@@ -782,7 +794,7 @@ const heldRefreshCount = calls.filter(([name]) => name === "refresh").length;
 const lateStart = app.runInventoryAction(task.review.inventoryReview, "refresh", null);
 assertSameNode(task.attempts.inventoryAction.recovery, lateRefresh.recovery,
   "Refresh retains the exact supplied recovery handle");
-assert.equal(task.attempts.inventoryAction.message, "refresh-check-sentinel");
+assert.equal(task.attempts.inventoryAction.message, REFRESH_CHECK_SENTINEL);
 await app.checkInventoryOutcome(task);
 assert.equal(refreshChecks, 1);
 assert.equal(calls.filter(([name]) => name === "refresh").length, heldRefreshCount + 1,
@@ -826,9 +838,9 @@ const refusedOpen = app.loadInventoryReview(task, true);
 delayedOpen.resolve(Promise.reject(Object.assign(new Error("details unavailable"), { code: "task_unavailable" })));
 await refusedOpen;
 assert.equal(task.review.inventoryReview, retainedBeforeRefusal);
-assert.match(task.causes.inventoryError, /[Cc]heck.*location.*[Rr]econnect.*Refresh/);
-assert.doesNotMatch(task.causes.inventoryError, /Reload/);
-assert.match(task.causes.inventoryError, /select Refresh inventory\.$/,
+assert.match(wording(task.causes.inventoryError), /[Cc]heck.*location.*[Rr]econnect.*Refresh/);
+assert.doesNotMatch(wording(task.causes.inventoryError), /Reload/);
+assert.match(wording(task.causes.inventoryError), /select Refresh inventory\.$/,
   "the direction names the retained review's Refresh inventory control");
 assert.equal(task.review.inventoryReloadAvailable, false, "refused scan requires Refresh instead");
 assert.equal(task.attempts.inventoryAction.message, null, "refused scan retains no pending-result promise");
@@ -836,7 +848,7 @@ delayedOpen = defer();
 const transportFailedOpen = app.loadInventoryReview(task, true);
 delayedOpen.resolve(Promise.reject(new Error("transport unavailable")));
 await transportFailedOpen;
-assert.match(task.causes.inventoryError, /Reload/, "transport failure alone retains view retry guidance");
+assert.match(wording(task.causes.inventoryError), /Reload/, "transport failure alone retains view retry guidance");
 assert.equal(task.review.inventoryReloadAvailable, true);
 delayedOpen = null;
 
@@ -1075,7 +1087,7 @@ d1Review = d1Task.review.inventoryReview;
 selectionDisposition = "conflict";
 await app.changeInventorySelection(d1Review, null, false);
 assert.equal(calls.filter(([name]) => name === "select").length, selectionCalls + 2);
-assert.match(d1Review.message, /changed elsewhere/i);
+assert.match(wording(d1Review.message), /changed elsewhere/i);
 selectionDisposition = "current";
 const selectionRevision = d1Review.summary.view_revision;
 await app.changeInventorySelection(d1Review, null, true);
@@ -1088,23 +1100,23 @@ const trigger = new HTMLElement("button");
 refuseIntegrityStart = "maintenance_pending";
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
 assert.equal(d1Task.attempts.inventoryAction, null);
-assert.equal(d1Review.message, ERROR_MESSAGES.maintenance_pending);
+assert.equal(wording(d1Review.message), ERROR_MESSAGES.maintenance_pending);
 refuseIntegrityStart = "database_maintenance";
 d1Review.message = null;
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
 assert.equal(d1Task.attempts.inventoryAction, null, "a database-maintenance refusal leaves no pending start");
-assert.equal(d1Review.message, ERROR_MESSAGES.database_maintenance);
+assert.equal(wording(d1Review.message), ERROR_MESSAGES.database_maintenance);
 refuseIntegrityStart = "inventory_capacity";
 for (const [mode, scope] of [["baseline", "selected"], ["verify", "selected"]]) {
   d1Review.message = null;
   await app.startInventoryIntegrityAction(d1Review, mode, trigger, scope);
-  assert.equal(d1Review.message, CAPACITY_TEXT, `${mode} ${scope} capacity refusal shows the fixed guidance`);
+  assert.equal(wording(d1Review.message), CAPACITY_TEXT, `${mode} ${scope} capacity refusal shows the fixed guidance`);
 }
 const startsBefore = calls.filter(([name]) => name === "integrity-start").length;
 refuseIntegrityStart = true;
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
 assert.equal(d1Task.attempts.inventoryAction, null, "a settled refusal releases the gesture for a fresh explicit start");
-assert.equal(d1Review.message, "Integrity work did not start. Try again when you are ready.");
+assert.equal(wording(d1Review.message), "Integrity work did not start. Try again when you are ready.");
 refuseIntegrityStart = false;
 const staleIntegritySnapshot = {task_id:d1TaskId, session_id:d1Task.snapshot.sessionId,
   session_state:"completed", session_released:true, task_kind:"inventory",
@@ -1121,12 +1133,12 @@ await tick();
 assert.equal(d1Task.attempts.inventoryAction.recovery.canCheck, true);
 assertSameNode(d1Task.attempts.inventoryAction.recovery, heldIntegrityStart.recovery,
   "ordinary start retains the supplied handle");
-assert.equal(d1Task.attempts.inventoryAction.message, "integrity-start-check-sentinel");
-heldIntegrityStart.recovery.message = "integrity-start-later-sentinel";
+assert.equal(d1Task.attempts.inventoryAction.message, INTEGRITY_START_CHECK_SENTINEL);
+heldIntegrityStart.recovery.message = INTEGRITY_START_LATER_SENTINEL;
 heldIntegrityStart.notify();
 assertSameNode(d1Task.attempts.inventoryAction.recovery, heldIntegrityStart.recovery,
   "later ordinary start notifications retain the original handle");
-assert.equal(d1Task.attempts.inventoryAction.message, "integrity-start-later-sentinel");
+assert.equal(d1Task.attempts.inventoryAction.message, INTEGRITY_START_LATER_SENTINEL);
 await app.checkInventoryOutcome(d1Task);
 await delayedStart;
 delayedIntegrityStart = null;
@@ -1151,10 +1163,10 @@ const heldIntegrityControl = delayedIntegrityControl;
 const pausedIntegrity = app.controlInventoryIntegrity(d1Review, "pause");
 const ordinaryControlAttempt = d1Task.attempts.inventoryAction;
 assert.equal(d1Review.message, null, "a control request stores no review notice");
-assert.equal(reviewStatus.controlNotice(ordinaryControlAttempt), "integrity-control-check-sentinel");
+assert.equal(reviewStatus.controlNotice(ordinaryControlAttempt), wording(INTEGRITY_CONTROL_CHECK_SENTINEL));
 assertSameNode(ordinaryControlAttempt.recovery, heldIntegrityControl.recovery,
   "ordinary control retains the supplied handle");
-assert.equal(ordinaryControlAttempt.recovery.message, "integrity-control-check-sentinel");
+assert.equal(ordinaryControlAttempt.recovery.message, INTEGRITY_CONTROL_CHECK_SENTINEL);
 await app.checkInventoryOutcome(d1Task);
 assert.equal(integrityControlChecks, 1);
 assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBefore + 1,
@@ -1180,7 +1192,7 @@ assert.equal(d1Task.attempts.inventoryAction, null,
 assert.equal(d1Review.message, null, "the live lifecycle retires the released reply with its receipt");
 const retiredControlMessage = ordinaryControlAttempt.message;
 const retiredControlRenders = renders.length;
-heldIntegrityControl.recovery.message = "retired-control-sentinel";
+heldIntegrityControl.recovery.message = RETIRED_CONTROL_SENTINEL;
 heldIntegrityControl.notify();
 assert.equal(d1Task.attempts.inventoryAction, null, "a retired callback cannot attach to current ordinary state");
 assert.equal(ordinaryControlAttempt.message, retiredControlMessage);
@@ -1517,7 +1529,7 @@ heldHighlight.resolve(heldHighlight.receipt); heldHighlight = null;
 await highlightWork; await rangeWork;
 assert.equal(rangeSelections.at(-1).highlight, selectedAt, "range checkbox retains its displayed highlight revision");
 assert.equal(alignedReview.summary.selected_file_count, 0);
-assert.match(alignedReview.message, /Review the current highlight, then select again/);
+assert.match(wording(alignedReview.message), /Review the current highlight, then select again/);
 
 alignedTask.snapshot.sessionKind = "verify";
 alignedTask.snapshot.sessionState = "active";

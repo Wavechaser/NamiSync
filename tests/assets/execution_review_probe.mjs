@@ -14,6 +14,7 @@ const dataTableUrl = moduleUrl("export const createTableHeader = () => ({}); exp
 const iconsUrl = moduleUrl("export const createIcon = () => ({});");
 const taskRecordUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "task_record.js"), "utf8"));
 const causesUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "causes.js"), "utf8"));
+const { cause } = await import(causesUrl);
 const taskStatusSource = (await readFile(process.argv[3], "utf8"))
   .replace("./render.js", renderUrl)
   .replace("./task_record.js", taskRecordUrl)
@@ -82,12 +83,12 @@ for (const [patch, retryVisible, expected] of [
   [{closePending:true}, false, /Canceling and closing/],
   [{closePending:true, closeRecovery:{canCheck:true}}, false, /Use Close to check outcome/],
   [{closePending:true, closeRecovery:{canCheck:true, checking:true}}, false, /Checking Close outcome/],
-  [{closeRecovery:{state:"fixed-unknown", message:"close-fixed-sentinel"}}, false, /close-fixed-sentinel/],
+  [{closeRecovery:{state:"fixed-unknown", message:cause("outcome_invalid_result")}}, false, /failed validation/],
   [{closePending:true, closeAwaitingTerminal:true}, true, /Canceling and closing/],
   [{closePending:true, closeAwaitingTerminal:true, closeManualReady:true}, true, /Retry close/],
-  [{releaseRecovery:{canCheck:true, message:"release-sentinel"}}, true, /Use Check outcome/],
-  [{releaseRecovery:{canCheck:true, checking:true, message:"release-sentinel"}}, true, /Checking outcome/],
-  [{releaseRecovery:{canCheck:false, message:"release-fixed-sentinel"}}, true, /release-fixed-sentinel/],
+  [{releaseRecovery:{canCheck:true, message:cause("outcome_pending")}}, true, /Use Check outcome/],
+  [{releaseRecovery:{canCheck:true, checking:true, message:cause("outcome_pending")}}, true, /Checking outcome/],
+  [{releaseRecovery:{canCheck:false, message:cause("outcome_unconfirmed")}}, true, /cannot be confirmed/],
 ]) {
   const task = taskWith(lostTask, patch);
   const recovery = taskRecoveryActions(task);

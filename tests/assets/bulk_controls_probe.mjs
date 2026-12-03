@@ -3,6 +3,7 @@ import { assetModules } from "./asset_modules.mjs";
 import { ElementFake } from "./task_shell_dom.mjs";
 import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
 import { taskFixture, taskWith } from "./task_fixture.mjs";
+import { installCauseHolderCheck } from "./cause_holders.mjs";
 globalThis.HTMLElement = ElementFake;
 globalThis.HTMLSelectElement = ElementFake;
 const app = new ElementFake("main");
@@ -64,6 +65,7 @@ function walk(root) { return [root, ...root.children.flatMap(walk)]; }
 async function turns(count = 12) { for (let index = 0; index < count; index += 1) await Promise.resolve(); }
 const real = await assetModules(process.argv[2]);
 const { taskStatusDigest } = await real.load("task_status.js");
+const { cause, causeCodes } = await real.load("causes.js");
 const renderSource = 'export const renderText = (element, text) => { element.textContent = text; }; export const renderFilesystemText = (element, text) => { element.textContent = text; };';
 const overrides = {
   "render.js": renderSource,
@@ -143,16 +145,16 @@ if (process.argv[3] === "rail") {
   assert.deepEqual([pauseAll.disabled, pauseAll.ariaDisabled, resumeAll.disabled], [false, "true", true],
     "the invoked button keeps focus but reports itself unavailable; the other is disabled");
   assert.equal(notice.textContent, "Pausing all tasks…");
-  attempt.recovery = { canCheck: true, checking: false, message: "Original Pause all outcome is pending." };
+  attempt.recovery = { canCheck: true, checking: false, message: cause("outcome_pending") };
   renderBulk(both, attempt);
   assert.deepEqual([pauseAll.disabled, pauseAll.ariaDisabled, pauseAll.ariaLabel, pauseAll.title],
     [false, null, "Check Pause all outcome", "Check Pause all outcome"]);
-  assert.equal(notice.textContent, "Original Pause all outcome is pending.");
+  assert.equal(notice.textContent, "Original result is still pending. Select Check outcome to observe the original request.");
   assert.equal(resumeAll.disabled, true, "the other bulk action waits for the pending one");
   attempt.recovery.checking = true;
   renderBulk(both, attempt);
   assert.equal(pauseAll.ariaDisabled, "true", "a check in progress cannot be repeated");
-  Object.assign(attempt, { running: false, recovery: null, message: "Paused 1." });
+  Object.assign(attempt, { running: false, recovery: null, message: cause("bulk_result", { action: "pause", counts: { paused: 1 } }) });
   renderBulk([], attempt);
   assert.deepEqual([pauseAll.disabled, pauseAll.ariaDisabled, pauseAll.ariaLabel], [true, null, "Pause all"]);
   assert.equal(document.activeElement, createTask, "with both bulk buttons disabled, focus moves to New task");
@@ -169,8 +171,16 @@ if (process.argv[3] === "rail") {
       return new Promise((resolve,reject) => bulkControls.push({resolve,reject}));
     },
   };
+  // The app's rail checks that every render's message holders are null or table causes.
+  const railModules = await assetModules(process.argv[2], { ...overrides });
+  installCauseHolderCheck(causeCodes());
   Object.assign(overrides, {
     "bridge.js": taskShellBridgeSource,
+    "rail.js": `import { createTaskRail as createRail } from ${JSON.stringify(railModules.url("rail.js"))};
+      export function createTaskRail(callbacks) {
+        const rail = createRail(callbacks);
+        return { ...rail, render(...args) { globalThis.causeHolderCheck(args); rail.render(...args); } };
+      }`,
     "panels.js": 'export const createWorkPanel = () => ({element: new HTMLElement("div"),render(){},renderSettings(){}});',
     "readiness.js": 'export const installReadinessReceiver = () => ({revision: () => 0,whenReceivedAfter: () => Promise.resolve("0".repeat(32))});',
     "appearance.js": 'export const installAppearanceReceiver = () => ({});',

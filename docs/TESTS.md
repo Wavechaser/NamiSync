@@ -301,6 +301,13 @@ including failure and timeout. Shared fake DOM behavior belongs in
 `fake_dom.mjs` only when focus, event and timer semantics agree; specialized
 models remain local. Keep scenario setup and expected values visible, and
 reconcile assertions when extracting another independently runnable family.
+Probes that run `app.js` check every rail render with `cause_holders.mjs`: each
+message holder in the task records, per-render views, bulk control and create
+attempt, and every key of a task's `causes` part, is null or a frozen cause from
+`causes.js`; a violation ends the probe with its report. The walk skips values
+under a fixed list of host-data keys, including the task record's `snapshot`
+part, which holds only host facts and page bookkeeping; a new key that holds a
+page message must not reuse one of those names.
 
 Mutation transport cases use controlled delay, admission/completion loss and
 cleanup failure. Verify one original submission/effect, bounded read-only result

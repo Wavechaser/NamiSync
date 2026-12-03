@@ -1,4 +1,4 @@
-import { ERROR_MESSAGES, TASK_CAPACITY } from "./causes.js";
+import { cause, ERROR_MESSAGES, TASK_CAPACITY } from "./causes.js";
 
 const BRIDGE_SCHEMA_VERSION = 1;
 const NATIVE_TRANSPORT_VERSION = 1;
@@ -1403,25 +1403,19 @@ function createDispatchAttempt(
         return attempt.result === null && attempt.dispatched
           && ["pending", "unavailable"].includes(attempt.recoveryState);
       },
+      // The recovery's cause; the page words it.
       get message() {
         if (attempt.recoveryState === "fixed-unknown") {
-          if (attempt.result?.error?.code === "invalid_result") {
-            return "Original desktop result failed validation (invalid_result). Close and reopen NamiSync to review current state.";
-          }
-          return "Original outcome cannot be confirmed. Close and reopen NamiSync to review current state.";
+          return cause(attempt.result?.error?.code === "invalid_result" ? "outcome_invalid_result" : "outcome_unconfirmed");
         }
         if (attempt.recoveryState === "settled") return null;
-        if (attempt.observationRunning !== null) return "Checking the original outcome…";
-        if (attempt.recoveryState === "unavailable") {
-          return "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state.";
-        }
+        if (attempt.observationRunning !== null) return cause("outcome_checking");
+        if (attempt.recoveryState === "unavailable") return cause("outcome_unavailable");
         if (attempt.recoveryState === "pending") {
           const liveDelivery = attempt.directDeliveryAlive
             || (attempt.asyncSmall && attempt.completionToken !== null
               && attempt.generation !== null);
-          return liveDelivery
-            ? "Response delayed. Waiting for the original outcome; Check outcome is available."
-            : "Original result is still pending. Select Check outcome to observe the original request.";
+          return cause(liveDelivery ? "outcome_delayed" : "outcome_pending");
         }
         return null;
       },

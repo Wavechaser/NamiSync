@@ -314,7 +314,6 @@ def test_modules_use_only_local_explicit_js_imports(
             "./rail.js",
             "./task_status.js",
             "./task_record.js",
-            "./review_status.js",
             "./render.js",
             "./causes.js",
         ],
@@ -335,12 +334,12 @@ def test_modules_use_only_local_explicit_js_imports(
         "table_columns.js": [],
         "table_controller.js": [],
         "plan_review.js": ["./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js", "./causes.js"],
-        "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./task_status.js"],
+        "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./causes.js", "./task_status.js"],
         "task_status.js": ["./task_record.js", "./render.js", "./causes.js"],
         "task_record.js": [],
         "readiness.js": [],
         "render.js": [],
-        "setup.js": ["./icons.js", "./render.js", "./data_table.js"],
+        "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js"],
         "settings.js": ["./bridge.js", "./render.js"],
         "theme.js": ["./bridge.js", "./render.js"],
         "data_table.js": ["./icons.js", "./render.js", "./row_highlight.js", "./table_columns.js", "./table_controller.js"],
@@ -502,7 +501,7 @@ def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: 
     ("compare", 'if ("Plan unavailable." !== value) {}'),
     ("compare", 'if (message === "Ready") {}'),
     ("compare", "if (value === HOST_IDLE) {}"),
-    ("compare", "if (value === PLAN_UNAVAILABLE) {}"),
+    ("compare", "const PLAN_UNAVAILABLE = wording(cause(\"plan_unavailable\")); if (value === PLAN_UNAVAILABLE) {}"),
     ("compare", "if (wording(cause, context) === other) {}"),
     ("compare", "const worded = wording(cause); if (worded === other) {}"),
     ("compare", "const expected = ERROR_MESSAGES[code]; if (value !== expected) {}"),
@@ -514,8 +513,8 @@ def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: 
     ("compare", "if (value === `${subject} paused`) {}"),
     ("compare", 'if (value === "\\u0050lan ready") {}'),
     ("compare", 'const READY_NOTICE = "Plan is ready."; if (value === READY_NOTICE) {}'),
-    ("compare", "const view = `${value === PLAN_UNAVAILABLE ? 1 : 2}`;"),
-    ("membership", "TASK_RECOVERY_MESSAGES.has(value);"),
+    ("compare", "const PLAN_UNAVAILABLE = wording(cause(\"plan_unavailable\")); const view = `${value === PLAN_UNAVAILABLE ? 1 : 2}`;"),
+    ("membership", "const RECOVERY_TEXTS = causeCodes().map((code) => wording(cause(code))); RECOVERY_TEXTS.includes(value);"),
     ("membership", 'const recoveryTexts = new Set(["Task updates stopped.", "Task recovery paused."]); if (recoveryTexts.has(task.error)) {}'),
     ("membership", 'const recoveryKinds = new Map([["Task updates stopped.", 1]]); if (recoveryKinds.has(task.error)) {}'),
     ("membership", 'value.startsWith("Plan is");'),
@@ -524,8 +523,8 @@ def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: 
     ("membership", "names.indexOf(node.textContent);"),
     ("switch", "switch (wording(cause)) { default: }"),
     ("switch", 'switch (value) { case "Plan ready.": break; }'),
-    ("switch", "switch (value) { case PLAN_UNAVAILABLE: break; }"),
-    ("set", "new Set([value, PLAN_UNAVAILABLE]);"),
+    ("switch", "const PLAN_UNAVAILABLE = wording(cause(\"plan_unavailable\")); switch (value) { case PLAN_UNAVAILABLE: break; }"),
+    ("set", "const PLAN_UNAVAILABLE = wording(cause(\"plan_unavailable\")); new Set([value, PLAN_UNAVAILABLE]);"),
     ("set", "new Map([[wording(cause), value]]);"),
 ), ids=lambda value: value[:48])
 def test_text_gate_rejects_each_text_comparison_form(rule: str, mutation: str) -> None:
@@ -881,7 +880,7 @@ def test_fake_dom_identity_failure_keeps_bounded_diagnostics(
     )
     for name in (
         "asset_modules.mjs", "task_shell_dom.mjs", "task_shell_bridge.mjs",
-        "viewport_bridge.mjs", "task_fixture.mjs",
+        "viewport_bridge.mjs", "task_fixture.mjs", "cause_holders.mjs",
     ):
         (tmp_path / name).write_bytes((PROJECT_ROOT / "tests/assets" / name).read_bytes())
     if probe_name == "task_shell_probe.mjs":

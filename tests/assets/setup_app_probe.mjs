@@ -5,8 +5,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
+import { installCauseHolderCheck } from "./cause_holders.mjs";
 
-const { ERROR_MESSAGES } = await import(pathToFileURL(join(process.argv[2], "causes.js")).href);
+const { cause, causeCodes, ERROR_MESSAGES, wording } = await import(pathToFileURL(join(process.argv[2], "causes.js")).href);
+// Every render's message holders are null or table causes (cause_holders.mjs).
+installCauseHolderCheck(causeCodes());
+// Sentinel causes: holders carry causes, recognised by identity or their wording.
+const SETUP_CHECK_SENTINEL = cause("outcome_unavailable");
+const CREATE_FIXED_SENTINEL = cause("outcome_invalid_result");
+const CLOSE_FIXED_SENTINEL = cause("outcome_unconfirmed");
+const PLAN_FIXED_SENTINEL = cause("outcome_unconfirmed");
+const NEWER_MESSAGE_SENTINEL = cause("plan_again_wait");
 
 const TASK_A = `task-${"a".repeat(32)}`;
 const TASK_B = `task-${"b".repeat(32)}`;
@@ -59,7 +68,7 @@ function delayedOriginal(onDelayed, complete) {
   onDelayed(recovery);
   recovery.state = "unavailable";
   recovery.canCheck = true;
-  recovery.message = "setup-check-sentinel";
+  recovery.message = SETUP_CHECK_SENTINEL;
   onDelayed(recovery);
   return original.promise;
 }
@@ -260,6 +269,7 @@ async function loadScenario({
       return {
         element: new HTMLElement("div", document),
         render(tasks, _selected, creating, _settingsVisible, _bulkControl, views) {
+          globalThis.causeHolderCheck([tasks, creating, _bulkControl, views]);
           harness.railViews = views;
           harness.createStates.push(creating);
           harness.railTasks = tasks;
@@ -460,14 +470,14 @@ cases.set("create-check-original", async () => {
   };
   harness.railCallbacks.onCreate();
   await until(
-    () => globalThis.document.querySelector("#host-status").textContent.includes("setup-check-sentinel"),
+    () => globalThis.document.querySelector("#host-status").textContent === wording(SETUP_CHECK_SENTINEL),
     "new-task uncertainty guidance",
   );
   assert.equal(harness.createStates.at(-1).recovery.canCheck, true, "New task retains one read-only Check");
   assert.equal(harness.createStates.at(-1).running, true);
   assert.match(
     globalThis.document.querySelector("#host-status").textContent,
-    /setup-check-sentinel/,
+    /^Outcome unavailable\. Select Check outcome/,
     "the same-document retry retains its pending create guidance",
   );
   harness.railCallbacks.onCreate();
@@ -482,12 +492,12 @@ cases.set("create-fixed-unknown", async () => {
   const harness = await loadScenario();
   harness.createTask = (onDelayed) => {
     harness.calls.push(["create"]);
-    onDelayed(fakeRecoveryHandle({ state: "fixed-unknown", message: "create-fixed-sentinel" }));
+    onDelayed(fakeRecoveryHandle({ state: "fixed-unknown", message: CREATE_FIXED_SENTINEL }));
     return Promise.reject(new harness.TaskCreateUncertainError());
   };
   harness.railCallbacks.onCreate();
-  await until(() => globalThis.document.querySelector("#host-status").textContent.includes(
-    "create-fixed-sentinel"), "fixed-unknown create guidance");
+  await until(() => globalThis.document.querySelector("#host-status").textContent
+    === wording(CREATE_FIXED_SENTINEL), "fixed-unknown create guidance");
   assert.equal(harness.createStates.at(-1).recovery.state, "fixed-unknown",
     "a fixed unknown create keeps New task fenced without an observation retry");
   harness.railCallbacks.onCreate();
@@ -545,12 +555,12 @@ cases.set("close-fixed-unknown", async () => {
   callbacks.onAddPair();
   harness.closeTask = (...values) => {
     harness.calls.push(["close", ...values.slice(0, 2)]);
-    values.at(-1)(fakeRecoveryHandle({ state: "fixed-unknown", message: "close-fixed-sentinel" }));
+    values.at(-1)(fakeRecoveryHandle({ state: "fixed-unknown", message: CLOSE_FIXED_SENTINEL }));
     return Promise.reject(new harness.TaskCloseUncertainError());
   };
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.setup.closePending && harness.railTasks.find(
-    (task) => task.id === TASK_A)?.attempts.close.closeRecovery?.message === "close-fixed-sentinel",
+    (task) => task.id === TASK_A)?.attempts.close.closeRecovery?.message === CLOSE_FIXED_SENTINEL,
   "fixed-unknown Close keeps its form fence");
   callbacks.onStartPlan();
   callbacks.onStartInventory();
@@ -952,12 +962,12 @@ cases.set("plan-fixed-unknown", async () => {
   callbacks.onEdit("target", "D:\\target");
   harness.startPlan = (...values) => {
     harness.calls.push(["start-plan", ...values.slice(0, 4)]);
-    values.at(-1)(fakeRecoveryHandle({ state: "fixed-unknown", message: "plan-fixed-sentinel" }));
+    values.at(-1)(fakeRecoveryHandle({ state: "fixed-unknown", message: PLAN_FIXED_SENTINEL }));
     return Promise.reject(new harness.StartPlanUncertainError());
   };
   callbacks.onStartPlan();
   await until(() => harness.model.attempt?.recovery?.state === "fixed-unknown", "fixed-unknown plan retained");
-  assert.equal(harness.model.attempt.recovery.message, "plan-fixed-sentinel");
+  assert.equal(harness.model.attempt.recovery.message, PLAN_FIXED_SENTINEL);
   const form = harness.model;
   callbacks.onStartPlan();
   callbacks.onStartInventory();
@@ -1110,7 +1120,7 @@ cases.set("serial-batch", async () => {
   assert.equal(createRetries, 1);
   assert.equal(harness.calls.filter((call) => call[0] === "create").length, 1);
   harness.railCallbacks.onSelect(TASK_B);
-  assert.match(harness.setup.batchMessage, /Task 1/, "the child points back to its batch origin");
+  assert.match(wording(harness.setup.batchMessage), /Task 1/, "the child points back to its batch origin");
   const startsBeforeBlockedChild = harness.calls.filter((call) => call[0] === "start-plan").length;
   callbacks.onStartPlan();
   callbacks.onMode("inventory");
@@ -1120,7 +1130,7 @@ cases.set("serial-batch", async () => {
   await turns();
   assert.deepEqual(harness.setup.batch, [], "Inventory does not expose the uncertain sync row");
   assert.equal(harness.setup.batchPending, true, "uncertain child ownership still guards Inventory");
-  assert.match(harness.setup.batchMessage, /Task 1/, "Inventory directs the child back to its batch origin");
+  assert.match(wording(harness.setup.batchMessage), /Task 1/, "Inventory directs the child back to its batch origin");
   assert.equal(harness.calls.filter((call) => call[0] === "start-inventory").length,
     inventoryStartsBeforeBlockedChild, "uncertain batch child cannot start Inventory");
   harness.railCallbacks.onClose(TASK_B);
@@ -1361,14 +1371,13 @@ for (const [kind, code] of [
   form.attempt = attempt;
   let reloads = 0;
   harness.readSetup = () => { reloads += 1; throw new Error("unexpected setup reload"); };
-  // The full-rail text still stores the wire text, so task_capacity carries the table text.
-  await harness.dispatchFormAttempt(task, form, attempt, () => Promise.reject(Object.assign(
-    new Error(code === "task_capacity" ? ERROR_MESSAGES[code] : "maintenance-guidance-sentinel"), { code }),
+  await harness.dispatchFormAttempt(task, form, attempt, () => Promise.reject(
+    Object.assign(new Error("maintenance-guidance-sentinel"), { code }),
   ));
   await turns();
   assert.equal(task.attempts.start.form, form, "maintenance refusal retains the editable/frozen setup");
   assert.equal(form.attempt, null);
-  assert.equal(form.actionMessage, ERROR_MESSAGES[code]);
+  assert.equal(wording(form.actionMessage), ERROR_MESSAGES[code]);
   assert.equal(reloads, 0, "a refused admission cannot erase its feedback through setup reload");
   });
 }
@@ -1547,7 +1556,7 @@ cases.set("batch-maintenance-refusal", async () => {
     { code: "maintenance_pending" }));
   await harness.startPairBatch();
   assert.equal(harness.setup.batch[0].state, "refused");
-  assert.equal(harness.setup.batch[0].message, ERROR_MESSAGES.maintenance_pending);
+  assert.equal(wording(harness.setup.batch[0].message), ERROR_MESSAGES.maintenance_pending);
 });
 
 cases.set("batch-capacity-refusal", async () => {
@@ -1559,7 +1568,7 @@ cases.set("batch-capacity-refusal", async () => {
     { code: "task_capacity" }));
   await harness.startPairBatch();
   assert.equal(harness.setup.batch[0].state, "refused");
-  assert.equal(harness.setup.batch[0].message, "capacity-guidance-sentinel");
+  assert.equal(wording(harness.setup.batch[0].message), ERROR_MESSAGES.task_capacity);
 });
 
 // One state owns the full-rail fact. Each place that reported a task_capacity
@@ -1567,7 +1576,7 @@ cases.set("batch-capacity-refusal", async () => {
 // refresh drop frees a slot; a refusal that lands after a slot freed since its
 // request went out shows the lasting text.
 const RAIL_FULL = "All 128 task slots are in use. Close a finished task, then try again.";
-const capacity = () => Object.assign(new Error(RAIL_FULL), { code: "task_capacity" });
+const capacity = () => Object.assign(new Error("capacity-guidance-sentinel"), { code: "task_capacity" });
 const railFullSurfaces = {
   create: {
     cleared: "Ready",
@@ -1588,7 +1597,7 @@ const railFullSurfaces = {
       task.attempts.start.form.actionMessage = null;
       void harness.dispatchFormAttempt(task, task.attempts.start.form, attempt, reply);
     },
-    shown: (harness) => harness.task.attempts.start.form.actionMessage,
+    shown: (harness) => wording(harness.task.attempts.start.form.actionMessage),
   },
   batch: {
     cleared: "That pair could not be created. Review its folders and settings, then try again.",
@@ -1600,7 +1609,7 @@ const railFullSurfaces = {
       harness.createTask = reply;
       void harness.startPairBatch();
     },
-    shown: (harness) => harness.setup.batch.at(-1)?.message,
+    shown: (harness) => wording(harness.setup.batch.at(-1)?.message),
   },
 };
 for (const [surface, { cleared, late, refuse, shown }] of Object.entries(railFullSurfaces)) {
@@ -1684,12 +1693,12 @@ cases.set("rail-full-guarded-restore", async () => {
   const { refuse, shown } = railFullSurfaces["plan-again"];
   refuse(harness, () => Promise.reject(capacity()));
   await until(() => shown(harness) === RAIL_FULL, "the refusal shows the full-rail text");
-  harness.task.attempts.start.form.actionMessage = "newer-message-sentinel";
+  harness.task.attempts.start.form.actionMessage = NEWER_MESSAGE_SENTINEL;
   listed.splice(listed.indexOf(TASK_B), 1);
   await harness.refreshTasks();
   await turns();
   assert.equal(harness.tasks.has(TASK_B), false);
-  assert.equal(shown(harness), "newer-message-sentinel", "a newer message survives the clear");
+  assert.equal(harness.task.attempts.start.form.actionMessage, NEWER_MESSAGE_SENTINEL, "a newer message survives the clear");
 });
 
 // A successful Plan again or batch create proves a slot was free.

@@ -2071,7 +2071,7 @@ def test_task_list_bounds_match_the_task_effect_capacity() -> None:
     causes = (assets / "causes.js").read_text(encoding="utf-8")
     browser = (assets / "bridge.js").read_text(encoding="utf-8")
     assert f"export const TASK_CAPACITY = {TASK_EFFECT_CAPACITY};" in causes
-    assert 'import { ERROR_MESSAGES, TASK_CAPACITY } from "./causes.js";' in browser
+    assert 'import { cause, ERROR_MESSAGES, TASK_CAPACITY } from "./causes.js";' in browser
     assert "value.tasks.length <= TASK_CAPACITY &&" in browser
 
 

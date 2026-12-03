@@ -6,6 +6,7 @@ import { viewportBridgeSource } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 import { taskFixture, taskWith } from "./task_fixture.mjs";
+import { installCauseHolderCheck } from "./cause_holders.mjs";
 
 const ROW_HEIGHT = 24;
 process.env.TZ = "UTC";
@@ -237,6 +238,9 @@ const assetRoot = dirname(process.argv[2]);
 const modules = await assetModules(assetRoot);
 const rowMenuUrl = modules.url("row_menu.js");
 const { createPlanReviewPanel: rawReviewPanel } = await modules.load("plan_review.js");
+const { cause, causeCodes, wording } = await modules.load("causes.js");
+// Every app render's message holders are null or table causes (cause_holders.mjs).
+installCauseHolderCheck(causeCodes());
 const createPlanReviewPanel = (...args) => {
   const panel = rawReviewPanel(...args);
   // app.js derives a view beside the task for each render; this probe's tasks
@@ -357,7 +361,7 @@ const review = {
     rows: [row],
   },
   pending: null,
-  message: "Inspect the refusal.",
+  message: cause("plan_failed_review"),
 };
 const task = taskFixture({
   review,
@@ -504,17 +508,16 @@ for (const action of ["execute", "plan-again", "pause", "cancel"]) {
   assert.equal(calls.length, beforeClick, `null review must not dispatch ${action}`);
 }
 assert.equal(findByClass(panel.element, "nami-plan-review__control-group").hidden, true);
-panel.render(taskWith(task, { review: null, reviewLoading: false, error: "Plan unavailable" }));
+panel.render(taskWith(task, { review: null, reviewLoading: false, error: cause("review_unavailable") }));
 assert.equal(executeButton.disabled, true, "failed review cannot leave Execute available");
 assert.equal(findAction(panel.element, "plan-reload").hidden, true, "only a failed Plan read offers Reload view");
 {
   // A failed first read of the selected task offers Reload view, which reads that task's Plan again.
-  const { PLAN_UNAVAILABLE } = await modules.load("task_status.js");
-  assert.equal(PLAN_UNAVAILABLE, "Plan unavailable. Select Reload view to retry.");
+  const PLAN_UNAVAILABLE = "Plan unavailable. Select Reload view to retry.";
   const reloads = [];
   const reloadPanel = createPlanReviewPanel({ ...callbacks, onReloadPlan: (value) => reloads.push(value) });
   const unread = taskWith(task, { review: null, reviewLoading: false, sessionKind: "sync-plan", sessionState: "completed",
-    sessionReleased: true, executionStarted: false, error: PLAN_UNAVAILABLE });
+    sessionReleased: true, executionStarted: false, error: cause("plan_unavailable") });
   reloadPanel.render(unread);
   const reload = findAction(reloadPanel.element, "plan-reload");
   assert.deepEqual([reload.hidden, reload.disabled, reload.textContent], [false, false, "Reload view"]);
@@ -629,7 +632,7 @@ assert.ok(findText(planItemPane, "Dependencies"));
 assert.ok(findText(planItemPane, "1 of 2 selected"));
 assert.ok(findText(planItemPane, "Operations"));
 assert.ok(findText(findByClass(panel.element, "nami-plan-review__plan-breakdown"), "Copy 100"));
-assert.ok(findText(findByClass(panel.element, "nami-plan-review__global-status"), review.message));
+assert.ok(findText(findByClass(panel.element, "nami-plan-review__global-status"), wording(review.message)));
 row.mtime_ns = "0";
 panel.render(task);
 assert.ok(findText(planItemPane, "Modified"));
@@ -653,7 +656,7 @@ panel.render(task);
 assert.equal(planAgainButton.hidden, false, "a ready Plan retains Plan again before execution");
 task.snapshot.sessionState = "completed";
 review.pending = "plan-again";
-task.attempts.start.form = { attempt: { recovery: fakeRecoveryHandle({ canCheck: true }) } };
+task.attempts.start.form = { attempt: { recovery: fakeRecoveryHandle({ canCheck: true, message: cause("outcome_checking") }) } };
 panel.render(task);
 assertSameNode(planAgainButton.children[0], planAgainIcon, "Check outcome keeps the same icon");
 assert.equal(planAgainButton.children.length, 1);
@@ -669,23 +672,23 @@ assert.equal(planAgainButton.textContent, "");
 assert.equal(planAgainButton.ariaLabel, "Plan again");
 assert.equal(planAgainButton.title, "Plan again");
 const executionRecovery = { state: "fixed-unknown", canCheck: false, checking: false,
-  message: "execution-owner-sentinel", check: () => Promise.resolve(null) };
+  message: cause("outcome_invalid_result"), check: () => Promise.resolve(null) };
 const recoveryPanel = createPlanReviewPanel(callbacks);
 const recoveryFooter = findByClass(recoveryPanel.element, "nami-plan-review__status");
 task.attempts.executionAttempt = { state: "uncertain", recovery: executionRecovery };
 review.pending = "outcome";
-review.message = "review-owner-sentinel";
+review.message = cause("plan_failed_review");
 recoveryPanel.render(task);
 assert.equal(findAction(recoveryPanel.element, "plan-again").hidden, true,
   "unsettled execution admission cannot expose Plan again");
-assert.ok(findText(recoveryFooter, "execution-owner-sentinel"),
+assert.ok(findText(recoveryFooter, wording(executionRecovery.message)),
   "uncertain Execute shows its own recovery guidance");
-assert.equal(findText(recoveryFooter, "review-owner-sentinel"), false);
+assert.equal(findText(recoveryFooter, wording(review.message)), false);
 assert.equal(findAction(recoveryPanel.element, "execute").disabled, true);
 const reconstructedReview = { ...review, window: { ...review.window } };
 task.review.review = reconstructedReview;
 recoveryPanel.render(task);
-assert.ok(findText(recoveryFooter, "execution-owner-sentinel"),
+assert.ok(findText(recoveryFooter, wording(executionRecovery.message)),
   "review reconstruction retains the execution owner guidance");
 assert.equal(findAction(recoveryPanel.element, "execute").disabled, true);
 recoveryPanel.dispose();
@@ -696,7 +699,7 @@ review.message = null;
 panel.render(task);
 assert.equal(footerMessage.hidden, false, "idle status keeps review guidance visible");
 assert.equal(footerMessage.textContent, "Review the selected changes before executing.");
-review.message = "Updating this view…";
+review.message = cause("view_pending");
 panel.render(task);
 assert.equal(footerMessage.hidden, false, "in-flight feedback remains visible");
 panel.render(task);
@@ -1620,8 +1623,8 @@ assert.equal(controlCheck.disabled, false, "ordinary control Check returns after
 // The status line names only that visible step.
 const controlReload = findAction(panel.element, "plan-reload");
 const outcomeShown = () => [controlCheck.hidden, controlReload.hidden].join();
-const CHECK_MESSAGE = "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state.";
-const RELOAD_MESSAGE = "Plan changed. Select Reload view to read current details.";
+const CHECK_MESSAGE = cause("outcome_unavailable");
+const RELOAD_MESSAGE = cause("plan_detail_changed");
 const namesOnly = (shown, hidden, label) => {
   const text = findByClass(panel.element, "nami-plan-review__status").textContent;
   assert.ok(text.includes(`Select ${shown}`) && !text.includes(`Select ${hidden}`), `${label}: ${text}`);
@@ -1640,7 +1643,7 @@ panel.render(task);
 assert.equal(outcomeShown(), "true,false", "an independent Cancel waits for a fixed review outcome");
 namesOnly("Reload view", "Check outcome", "an independent Cancel's Check waits behind the reload");
 review.recovery = fakeRecoveryHandle({ state: "fixed-unknown", canCheck: false,
-  message: "Original outcome cannot be confirmed. Close and reopen NamiSync to review current state." });
+  message: cause("outcome_unconfirmed") });
 panel.render(task);
 assert.equal(outcomeShown(), "false,true", "a fixed review outcome lets the independent Cancel check first");
 namesOnly("Check outcome", "Reload view", "an independent Cancel to check");
@@ -1651,11 +1654,11 @@ namesOnly("Reload view", "Check outcome", "a fixed outcome's warning keeps the r
 assert.match(findByClass(panel.element, "nami-plan-review__status").textContent, /Original outcome cannot be confirmed/,
   "the fixed outcome's warning stays beside the reload");
 task.attempts.executionControlAttempt = {sessionId:task.snapshot.sessionId, actionName:"pause", pending:false,
-  accepted:false, refusal:"Pause was refused."};
-review.message = "independent-foreground-notice";
+  accepted:false, refusal:cause("control_refused", { action: "pause" })};
+review.message = cause("plan_view_changed");
 panel.render(task);
 const independentStatus = findByClass(panel.element, "nami-plan-review__status").textContent;
-assert.ok(independentStatus.includes("independent-foreground-notice") && independentStatus.includes("Pause was refused.")
+assert.ok(independentStatus.includes("View changed. Current view restored.") && independentStatus.includes("Pause refused.")
   && independentStatus.includes("Original outcome cannot be confirmed") && independentStatus.includes("Reload view"),
   "a settled refusal cannot hide independently owned foreground, reload or fixed-outcome notices");
 task.attempts.executionControlAttempt = null;
@@ -2099,7 +2102,7 @@ assert.ok(findText(detailBody, hostile), "hostile detail remains literal text");
 assert.equal(walk(detailBody).some((item) => item.tagName === "IMG"), false);
 const retainedPlanDetail = executionReviewState.planDetail;
 executionReviewState.planDetail = { nodeId: executionRow.node_id, state: "error",
-  message: "Plan changed. Select Reload view to read current details." };
+  message: cause("plan_detail_changed") };
 executionPanel.render(executionTask);
 assert.ok(findText(executionDetailCard, "Plan changed. Select Reload view to read current details."),
   "planned-detail failures remain visible alongside a current execution detail");
@@ -2221,7 +2224,7 @@ if (executionDiagnostics.hidden) detailsToggle.dispatch("click");
 assert.equal(executionDiagnostics.hidden, false);
 assert.ok(executionIssues.textContent.includes(hostile));
 assert.ok(findText(executionTrash, "Trash location:"));
-assertNullReviewDiagnostics("Different task plan unavailable.");
+assertNullReviewDiagnostics(cause("review_unavailable"));
 executionPanel.render(executionTask);
 if (executionDiagnostics.hidden) detailsToggle.dispatch("click");
 assert.equal(executionDiagnostics.hidden, false);
@@ -2629,9 +2632,9 @@ liveReview.message = null;
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Verification paused");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Verification is paused."), true);
-liveReview.recovery = {message:"Original control outcome is pending."};
+liveReview.recovery = {message:cause("outcome_checking")};
 livePanel.render(liveTask);
-assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Original control outcome is pending."), true,
+assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Checking the original outcome…"), true,
   "phase wording preserves authoritative recovery feedback");
 liveReview.recovery = null;
 const linkedSnapshotBefore = liveTask.snapshot.snapshot;
@@ -2820,7 +2823,7 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
 // paused status names Check outcome, not Resume.
 {
   const lostReply = { state: "unavailable", canCheck: true, checking: false,
-    message: "Outcome unavailable. Select Check outcome to observe the original request." };
+    message: cause("outcome_unavailable") };
   const value = withControl(taskWith(liveTask, { review: {...liveReview, pending: "pause", recovery: lostReply,
     message: null}}), "paused");
   livePanel.render(value);
@@ -3210,7 +3213,7 @@ const scrollOverrides = {
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",
-  "rail.js": "export const createTaskRail = () => ({ element: document.createElement('nav'), render() {} });",
+  "rail.js": "export const createTaskRail = () => ({ element: document.createElement('nav'), render(...args) { globalThis.causeHolderCheck(args); } });",
 };
 scrollAppSource += "\nexport { adoptTask, selectTask, panel, startCurrentPlan, changePlanSelection };";
 const scrollModules = await assetModules(assetRoot, { ...scrollOverrides, "app.js": scrollAppSource });
@@ -3239,7 +3242,7 @@ for (let index = 0; index < 12; index += 1) await Promise.resolve();
 assert.equal(findByClass(loadingPane(), "nami-plan-review__status-title").textContent, "Planning");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__rows").children.length, 0);
 let loadingChecks = 0;
-loadingTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: "Original start delayed", check: async () => {
+loadingTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: cause("outcome_delayed"), check: async () => {
   loadingChecks += 1;
   acceptStart({task_id: loadingTask.id, request_id: summary.request_id, session_id: "9".repeat(32)});
 }};
@@ -3476,7 +3479,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
 }
 if (process.argv[5] === "--sort-fixture") {
   const receipts = JSON.parse(await readFile(process.argv[6], "utf8"));
-  const sortReview = { ...receipts[0], pending: null, message: "" };
+  const sortReview = { ...receipts[0], pending: null, message: null };
   const sortTask = taskFixture({ review: sortReview, error: null,
     executionStarted: false, sessionState: "completed", executionControlState: "running",
     closePending: false, executionAttempt: null });

@@ -1,6 +1,6 @@
 import * as record from "./task_record.js";
 import { formatByteCount, formatLocalDateTime } from "./render.js";
-import { cause, wording } from "./causes.js";
+import { wording } from "./causes.js";
 
 const SUBJECTS = Object.freeze({
   "sync-plan": "Planning", inventory: "Inventory scan", "sync-execution": "Execution",
@@ -127,12 +127,12 @@ export function taskRecoveryActions(task) {
   const message = record.closePending(task)
     ? checkClose ? record.closeRecovery(task).checking ? "Checking Close outcome…" : "Use Close to check outcome."
       : record.closeManualReady(task) ? "Use Retry close to check cleanup."
-        : record.closeRecovery(task)?.message ?? record.closeMessage(task)
+        : wording(record.closeRecovery(task)?.message ?? record.closeMessage(task))
           ?? (record.sessionId(task) === null ? "Closing…" : "Canceling and closing…")
-    : closeUnavailable ? record.closeRecovery(task).message
+    : closeUnavailable ? wording(record.closeRecovery(task).message)
     : record.releaseRecovery(task)?.message ? checkRelease
-      ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Use Check outcome." : record.releaseRecovery(task).message
-    : record.closeFailed(task) && record.error(task) ? record.error(task)
+      ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Use Check outcome." : wording(record.releaseRecovery(task).message)
+    : record.closeFailed(task) && record.error(task) ? wording(record.error(task))
     : record.drainUnavailable(task) ? retryDisabled ? "Retrying task updates…"
       : retryVisible ? "Task updates stopped. Select Retry updates on this task." : "Task updates stopped."
     : null;
@@ -296,14 +296,12 @@ export function terminalStatusLine(execution, sessionState = null) {
   return [outcome, completed, duration].filter(Boolean).join(" · ");
 }
 
-// A failed first read of the selected task's Plan review; the page offers Reload view.
-export const PLAN_UNAVAILABLE = wording(cause("plan_unavailable"));
-
-// A task error as the rail words it: Reload view is on the page. Selecting a
-// task whose first Plan read failed reads it again; a read review stays shown.
+// A task error as the rail words it. A failed read of the selected task's Plan
+// review (plan_unavailable) offers Reload view on the page; selecting a task
+// whose first Plan read failed reads it again, and a read review stays shown.
 export function taskErrorText(task, unselected = false) {
-  if (!unselected || record.error(task) !== PLAN_UNAVAILABLE) return record.error(task) ?? null;
-  return wording(cause("plan_unavailable"), record.planReview(task) == null ? "rail-unread" : "rail-read");
+  if (!unselected || record.error(task)?.code !== "plan_unavailable") return wording(record.error(task));
+  return wording(record.error(task), record.planReview(task) == null ? "rail-unread" : "rail-read");
 }
 
 // unselected: the rail shows this task while another task or Settings is current.
@@ -377,14 +375,14 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   );
   const planItemCount = summary?.selected_operation_count ?? 0;
   const planHasItems = (summary?.filter_counts?.all ?? 0) > 0;
-  const releaseMessage = record.releaseRecovery(task)?.message ?? null;
+  const releaseMessage = wording(record.releaseRecovery(task)?.message);
   // A failed reload of an accepted execution's read review loses a view, not the
   // execution: the card keeps the execution's status, and its detail directs to Reload view.
-  const executionViewUnavailable = record.error(task) === PLAN_UNAVAILABLE && record.executionStarted(task) === true
+  const executionViewUnavailable = record.error(task)?.code === "plan_unavailable" && record.executionStarted(task) === true
     && record.planReview(task) != null;
   let title = "New task";
   let state = "new";
-  if (releaseMessage !== null || (record.error(task) !== null && record.error(task) !== undefined && !executionViewUnavailable)) {
+  if (releaseMessage !== null || (record.error(task) != null && !executionViewUnavailable)) {
     [title, state] = ["Error", "error"];
   }
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];
@@ -420,9 +418,9 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   }
   let detail;
   if (releaseMessage !== null) detail = releaseMessage;
-  else if (typeof record.error(task) === "string") detail = taskErrorText(task, unselected);
+  else if (record.error(task) != null) detail = taskErrorText(task, unselected);
   else if (refusal !== null) detail = planLimitDetail(refusal);
-  else if (attempt?.recovery?.message) detail = attempt.recovery.message;
+  else if (attempt?.recovery?.message) detail = wording(attempt.recovery.message);
   else if (checkingFolders) detail = "Checking the selected folders before starting.";
   else if (finalizing) detail = lifecycleGuidance(lifecycle, sessionSubject(record.sessionKind(task)) ?? "Task", {});
   else if (held) detail = view?.bulkResumeAvailable === true ? "Paused before it started. Use Resume all to start it." : "Paused before it started.";

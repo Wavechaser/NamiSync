@@ -3,7 +3,7 @@ import { isTerminalState, usableToggle, sessionSubject, lifecycleTitle, lifecycl
 export { sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice };
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
-import { cause, wording } from "./causes.js";
+import { wording } from "./causes.js";
 
 // The review status card shared by the Plan and Inventory reviews: title,
 // control cluster, facts and status line beside the page's Details toggle,
@@ -35,11 +35,7 @@ const CANCEL_CONFIRM_MS = 5000;
 const CHECK_OUTCOME_LABEL = "Check outcome";
 const RELOAD_LABEL = "Reload view";
 
-export const VIEW_PENDING_MESSAGE = wording(cause("view_pending"));
 export const NO_MATCH_MESSAGE = "No items match this view.";
-export function viewUnavailableMessage(reloadLabel) {
-  return wording(cause("view_unavailable", { reload: reloadLabel }));
-}
 
 // Facts for an active session while its page's view loads: the lifecycle
 // status line already states the activity, so only item counts and the
@@ -63,16 +59,16 @@ export function controlNotice(attempt, check = true) {
   if (attempt == null) return null;
   if (attempt.recovery?.message) {
     return attempt.recovery.canCheck === true && !check
-      ? "The original request outcome is still unavailable." : attempt.recovery.message;
+      ? "The original request outcome is still unavailable." : wording(attempt.recovery.message);
   }
   if (attempt.pending || (attempt.accepted && !attempt.superseded)) return controlRequest(attempt.actionName);
-  return attempt.refusal ?? null;
+  return wording(attempt.refusal);
 }
 
 export function recoveryNotice(recovery, enabled) {
   if (!recovery?.message) return null;
   return recovery.canCheck === true && !enabled
-    ? "The original request outcome is still unavailable." : recovery.message;
+    ? "The original request outcome is still unavailable." : wording(recovery.message);
 }
 
 function iconButton(action, control, icons) {

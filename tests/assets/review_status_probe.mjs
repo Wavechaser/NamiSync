@@ -21,6 +21,7 @@ Object.defineProperty(globalThis, "performance", { value: { now: () => clock }, 
 globalThis.setTimeout = (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; };
 globalThis.clearTimeout = (id) => { timers.delete(id); };
 const status = await importAsset(assetRoot, "review_status.js");
+const { cause } = await importAsset(assetRoot, "causes.js");
 const { controlRequest, createReviewStatus, controlNotice, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
   sessionSubject } = status;
 const source = async (name) => readFile(join(assetRoot, name), "utf8");
@@ -172,9 +173,10 @@ assert.equal(controlNotice({ actionName: "pause", pending: true }), "Pause reque
 assert.equal(controlNotice({ actionName: "cancel", accepted: true, superseded: true }), null,
   "an accepted request behind the live lifecycle names no request");
 assert.equal(controlNotice({ actionName: "pause", pending: true, superseded: true }), "Pause requested…");
-assert.equal(controlNotice({ refusal: "Pause refused." }), "Pause refused.");
-const recovery = { canCheck: true, message: "Use Check outcome." };
-assert.equal(controlNotice({ actionName: "pause", pending: true, recovery }), recovery.message);
+assert.equal(controlNotice({ refusal: cause("control_refused", { action: "pause" }) }), "Pause refused. Follow live status.");
+const recovery = { canCheck: true, message: cause("outcome_delayed") };
+assert.equal(controlNotice({ actionName: "pause", pending: true, recovery }),
+  "Response delayed. Waiting for the original outcome; Check outcome is available.");
 assert.equal(controlNotice({ recovery }, false), "The original request outcome is still unavailable.");
 assert.equal(recoveryNotice(recovery, false), "The original request outcome is still unavailable.");
 assert.equal(lifecycleGuidance("held", "Planning", {}), "Planning was paused before it started.");
