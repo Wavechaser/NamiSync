@@ -113,7 +113,7 @@ class SerializedWriter:
             self._lock.release()
 
     def flush(self) -> None:
-        """M0 commands commit eagerly; retaining this boundary freezes the API."""
+        """Commands commit eagerly; retaining this boundary freezes the API."""
 
         with self._lock:
             self._require_open()

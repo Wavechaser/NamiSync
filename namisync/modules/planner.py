@@ -1,4 +1,4 @@
-"""Pure deterministic M0 sync planner."""
+"""Pure deterministic sync planner."""
 
 from __future__ import annotations
 

@@ -1040,7 +1040,7 @@ class CopyWriteCapabilities(Protocol):
 DirectWriteFallback: TypeAlias = Literal["remote", "unknown_geometry", "open_error"]
 
 class Recorder(Protocol):
-    """Typed ledger commands consumed by the M0 executor."""
+    """Typed ledger commands consumed by the executor."""
 
     def flush(self) -> None: ...
 

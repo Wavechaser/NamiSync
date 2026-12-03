@@ -1,4 +1,4 @@
-"""Domain-blind M0 session admission, scheduling, control, and custody."""
+"""Domain-blind session admission, scheduling, control, and custody."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Local M0 composition root for workflows, persistence, and audit."""
+"""Local composition root for workflows, persistence, and audit."""
 
 from __future__ import annotations
 

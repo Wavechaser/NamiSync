@@ -1,4 +1,4 @@
-"""Top-to-bottom M0 reviewed sync workflows."""
+"""Top-to-bottom reviewed sync workflows."""
 
 from __future__ import annotations
 

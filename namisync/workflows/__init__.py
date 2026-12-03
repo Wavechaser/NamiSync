@@ -1,4 +1,4 @@
-"""Workflow coordination and local M0 composition for NamiSync."""
+"""Workflow coordination and local composition for NamiSync."""
 
 from namisync.core.integrity import IntegrityMode
 from namisync.core.models import VolumeId

@@ -1,4 +1,4 @@
-"""M0 process-local dispatcher session storage."""
+"""Process-local dispatcher session storage."""
 
 from __future__ import annotations
 
