@@ -793,7 +793,11 @@ Checkpoints:
       dropping it, so the planner blocks or quarantines that item and the
       rest of the plan still runs. It applies to both sides; a source
       entry dated before 1970 then shows as blocked instead of being
-      silently left out (inferred before the build).
+      silently left out (inferred before the build). The location root
+      cannot be an unsupported record; user decision: an unrepresentable
+      target root counts as an unlisted root, so review refuses the plan
+      with `incomplete_target_scan` (a bad source root already plans
+      nothing).
     - F2, pre-existing, now the usual drift path: a drift refusal at Execute
       gives no next step; fix in A9 with the existing "rerun to review a new
       plan" line.
