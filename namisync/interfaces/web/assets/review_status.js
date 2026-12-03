@@ -3,6 +3,7 @@ import { isTerminalState, usableToggle, sessionSubject, lifecycleTitle, lifecycl
 export { sessionSubject, lifecycleTitle, lifecycleGuidance, lifecycleAdvice };
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
+import { cause, wording } from "./causes.js";
 
 // The review status card shared by the Plan and Inventory reviews: title,
 // control cluster, facts and status line beside the page's Details toggle,
@@ -34,10 +35,10 @@ const CANCEL_CONFIRM_MS = 5000;
 const CHECK_OUTCOME_LABEL = "Check outcome";
 const RELOAD_LABEL = "Reload view";
 
-export const VIEW_PENDING_MESSAGE = "Updating view…";
+export const VIEW_PENDING_MESSAGE = wording(cause("view_pending"));
 export const NO_MATCH_MESSAGE = "No items match this view.";
 export function viewUnavailableMessage(reloadLabel) {
-  return `View response unavailable. Select ${reloadLabel} to retry.`;
+  return wording(cause("view_unavailable", { reload: reloadLabel }));
 }
 
 // Facts for an active session while its page's view loads: the lifecycle

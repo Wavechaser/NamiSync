@@ -127,8 +127,10 @@ def _check_published_browser_window(tmp_path: Path, window: dict) -> None:
     node = _node_executable()
     assert node is not None, "Node.js is required for the published-window validator witness"
     assets = Path(__file__).parents[3] / "namisync/interfaces/web/assets"
+    (tmp_path / "causes.mjs").write_text((assets / "causes.js").read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "bridge.mjs").write_text(
-        (assets / "bridge.js").read_text(encoding="utf-8") + "\nexport {validatePlanWindow};\n", encoding="utf-8",
+        (assets / "bridge.js").read_text(encoding="utf-8").replace('"./causes.js"', '"./causes.mjs"')
+        + "\nexport {validatePlanWindow};\n", encoding="utf-8",
     )
     (tmp_path / "window.json").write_text(json.dumps(window), encoding="utf-8")
     probe = tmp_path / "published-window.mjs"

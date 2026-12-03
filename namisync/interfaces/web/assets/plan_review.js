@@ -19,6 +19,7 @@ import {
   taskStatusDigest,
   terminalStatusLine,
 } from "./task_status.js";
+import { cause, wording } from "./causes.js";
 
 const FILTERS = Object.freeze([
   "copy", "mkdir", "move", "rename", "update", "move_update", "trash", "delete",
@@ -936,7 +937,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
           : record.error(task) ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
         status: record.drainUnavailable(task) ? digest.detail : recoveryNotice(recovery, recovery?.canCheck === true && !recovery.checking && record.form(task)?.attempt?.running === true) ?? (reloadPlan
-          ? reloadUsable ? PLAN_UNAVAILABLE : "Plan view unavailable."
+          ? reloadUsable ? PLAN_UNAVAILABLE : wording(cause("plan_unavailable"), "reload-busy")
           : record.error(task) ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
             : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", { bulkResume: view?.bulkResumeAvailable === true })

@@ -70,7 +70,7 @@
     {
       "file": "app.js",
       "rule": "set",
-      "anchor": "new Set([STOPPED_TASK_UPDATES_MESSAGE, \"Task updates stopped. Close can be retried.\", \"Task recovery paused. Select Retry updates on this task.\", \"Reconnecti...",
+      "anchor": "new Set(causeCodes(\"task-recovery\").map((code) => wording(cause(code))))",
       "count": 1,
       "class": "A",
       "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."

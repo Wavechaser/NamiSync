@@ -13,9 +13,11 @@ const planUrl = moduleUrl("export const decoratePlanRow = () => {}; export const
 const dataTableUrl = moduleUrl("export const createTableHeader = () => ({}); export const createTree = () => ({});");
 const iconsUrl = moduleUrl("export const createIcon = () => ({});");
 const taskRecordUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "task_record.js"), "utf8"));
+const causesUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "causes.js"), "utf8"));
 const taskStatusSource = (await readFile(process.argv[3], "utf8"))
   .replace("./render.js", renderUrl)
-  .replace("./task_record.js", taskRecordUrl);
+  .replace("./task_record.js", taskRecordUrl)
+  .replace("./causes.js", causesUrl);
 const taskStatusUrl = moduleUrl(taskStatusSource);
 const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filter_menu.js"), "utf8"))
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
@@ -30,7 +32,7 @@ const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2])
 const reviewStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_status.js"), "utf8"))
   .replaceAll("./task_status.js", taskStatusUrl)
   .replace("./task_record.js", taskRecordUrl)
-  .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
+  .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl).replace("./causes.js", causesUrl));
 const reviewSurfaceUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_surface.js"), "utf8"))
   .replace("./view_selector.js", viewSelectorUrl)
   .replace("./review_status.js", reviewStatusUrl)
@@ -45,7 +47,8 @@ const source =(await readFile(process.argv[2], "utf8"))
   .replace("./icons.js", iconsUrl)
   .replace("./render.js", renderUrl)
   .replace("./task_status.js", taskStatusUrl)
-  .replace("./task_record.js", taskRecordUrl);
+  .replace("./task_record.js", taskRecordUrl)
+  .replace("./causes.js", causesUrl);
 const { projectExecutionRow, projectExecutionSummary } = await import(moduleUrl(source));
 const {
   bulkControlAvailability,

@@ -316,11 +316,13 @@ def test_modules_use_only_local_explicit_js_imports(
             "./task_record.js",
             "./review_status.js",
             "./render.js",
+            "./causes.js",
         ],
         "appearance.js": [],
         "about.js": ["./legal_content.js", "./render.js"],
         "legal_content.js": [],
-        "bridge.js": [],
+        "bridge.js": ["./causes.js"],
+        "causes.js": [],
         "execution_confirmation.js": ["./render.js"],
         "file_row.js": [],
         "icons.js": [],
@@ -328,13 +330,13 @@ def test_modules_use_only_local_explicit_js_imports(
         "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
         "row_menu.js": ["./render.js"],
-        "inventory_review.js": ["./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./render.js"],
+        "inventory_review.js": ["./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./render.js", "./causes.js"],
         "plan.js": ["./file_row.js", "./integrity.js", "./render.js", "./review_details.js"],
         "table_columns.js": [],
         "table_controller.js": [],
-        "plan_review.js": ["./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js"],
+        "plan_review.js": ["./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js", "./causes.js"],
         "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./task_status.js"],
-        "task_status.js": ["./task_record.js", "./render.js"],
+        "task_status.js": ["./task_record.js", "./render.js", "./causes.js"],
         "task_record.js": [],
         "readiness.js": [],
         "render.js": [],
@@ -346,7 +348,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "view_selector.js": ["./render.js"],
         "review_details.js": ["./render.js"],
         "review_toolbar.js": ["./filter_menu.js", "./icons.js", "./render.js"],
-        "review_status.js": ["./task_record.js", "./task_status.js", "./icons.js", "./render.js"],
+        "review_status.js": ["./task_record.js", "./task_status.js", "./icons.js", "./render.js", "./causes.js"],
         "review_surface.js": ["./view_selector.js", "./review_status.js", "./review_toolbar.js", "./review_details.js", "./row_menu.js", "./render.js"],
     }
     assert all(
@@ -369,6 +371,7 @@ _PAGE_NEUTRAL_IMPORTS = {
     "./task_status.js": "read-only projections of task state into wording, progress and controls",
     "./task_record.js": "pure accessors over the task record; builds no chrome",
     "./data_table.js": "the shared data table, which owns its header row, body window, column sizing and row travel",
+    "./causes.js": "the cause table and its wording; builds no chrome",
 }
 _PAGE_FORBIDDEN = {
     "role": re.compile(r"[\"'`]role[\"'`]|\.role\s*=|\brole\s*:|[{,]\s*role\s*[,}]"),
@@ -564,6 +567,16 @@ def test_text_gate_confines_dom_text_comparison_to_render_and_wording_to_causes(
     assert text_gate.scan_assets({"causes.js": causes, "rail.js": "renderText(node, other);"}) == Counter()
     assert text_gate.scan_assets({"causes.js": causes, "rail.js": 'renderText(node, "Plan unavailable.");'}) == Counter(
         {("rail.js", "causes-literal", '"Plan unavailable."'): 1})
+
+
+def test_cause_wording_keeps_every_golden_text() -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the cause wording witness"
+    completed = run_node_probe([str(node), str(PROJECT_ROOT / "tests/assets/causes_probe.mjs"),
+                                str(PROJECT_ROOT / ASSET_ROOT / "causes.js")], timeout=10)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stdout.startswith("ok "), completed.stdout
+    assert completed.stderr == ""
 
 
 def test_renderer_assets_stay_within_the_admitted_webview2_api_floor(

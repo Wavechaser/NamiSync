@@ -1,3 +1,5 @@
+import { ERROR_MESSAGES, TASK_CAPACITY } from "./causes.js";
+
 const BRIDGE_SCHEMA_VERSION = 1;
 const NATIVE_TRANSPORT_VERSION = 1;
 const CORE_EVENT_SCHEMA_VERSION = 5;
@@ -116,7 +118,6 @@ const SESSION_RELEASE_TIMEOUT_MS =
 const TASK_CLOSE_TIMEOUT_MS =
   TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.close_task.response_policy];
 const DRAIN_MAX_UPDATES = 64;
-const TASK_CAPACITY = 128;
 const LOCATION_MOUNT_CANDIDATE_LIMIT = 27;
 const PLAN_AGAIN_MOUNT_CANDIDATE_LIMIT = 53;
 const DRAIN_RECOVERY_DELAYS_MS = Object.freeze([
@@ -252,34 +253,6 @@ const PREFLIGHT_REFUSAL_CODES = Object.freeze([
   "insufficient_space", "trash_unavailable", "trash_escape", "trash_off_volume",
   "trash_not_writable", "trash_reparse", "path_escape", "path_unrepresentable",
 ]);
-const ERROR_MESSAGES = Object.freeze({
-  invalid_request: "The desktop request is invalid.",
-  unsupported_version: "Restart NamiSync to load a compatible desktop page.",
-  unknown_command: "This desktop action is not available.",
-  invalid_payload: "The desktop action contains invalid data.",
-  request_too_large: "The desktop request is too large.",
-  response_too_large: "The desktop response is too large.",
-  slot_unavailable:
-    "That folder selection is no longer available. Choose both folders again.",
-  picker_unavailable: "The folder picker could not open. Try again.",
-  command_conflict:
-    "This action no longer matches its first attempt. Start the action again.",
-  planning_refused:
-    "NamiSync could not start a plan for those folders. Review both folders and try again.",
-  task_unavailable: "That desktop task is no longer available.",
-  task_capacity: `All ${TASK_CAPACITY} task slots are in use. Close a finished task, then try again.`,
-  maintenance_pending: "Renderer maintenance is still pending. Retry or restart NamiSync.",
-  database_maintenance:
-    "Database maintenance is in progress. Wait for it to end, then start this again.",
-  inventory_capacity: "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
-  drain_busy: "That desktop task already has an event request in progress.",
-  observation_conflict:
-    "That desktop task is already observing different work.",
-  bridge_busy: "NamiSync is busy. Try this action again.",
-  bridge_unavailable:
-    "NamiSync is closing or this desktop page is no longer trusted.",
-  internal_error: "NamiSync could not complete the desktop action.",
-});
 let rawReadiness;
 let resolveRawReadiness;
 let operationalReadiness;

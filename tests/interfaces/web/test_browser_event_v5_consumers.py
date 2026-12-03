@@ -47,8 +47,10 @@ def _assert_node_cases(cases: list[dict[str, object]]) -> None:
         pytest.fail("the required Node validator runtime is unavailable")
     script = r"""
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 globalThis.window = { addEventListener() {} };
-const source = readFileSync(process.argv[1], "utf8") +
+const causes = pathToFileURL(process.argv[1].replace(/bridge\.js$/, "causes.js")).href;
+const source = readFileSync(process.argv[1], "utf8").replace('"./causes.js"', JSON.stringify(causes)) +
   "\nexport { validateOperationResultView, validateTaskSummary, validateTaskUpdate };";
 const bridge = await import(
   "data:text/javascript;base64," + Buffer.from(source).toString("base64")

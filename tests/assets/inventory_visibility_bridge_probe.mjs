@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { linkedAssetSource } from "./asset_modules.mjs";
 
 globalThis.window = {addEventListener() {}, removeEventListener() {}, pywebview: {api: null}};
-const bridge = await import(`data:text/javascript;base64,${Buffer.from(await readFile(process.argv[2], "utf8")).toString("base64")}`);
+const bridge = await import(`data:text/javascript;base64,${Buffer.from(linkedAssetSource(await readFile(process.argv[2], "utf8"), process.argv[2])).toString("base64")}`);
 const taskId = `task-${"1".repeat(32)}`;
 const requestId = "2".repeat(32);
 const nodeId = `node-${"3".repeat(32)}`;

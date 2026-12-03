@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { linkedAssetSource } from "./asset_modules.mjs";
 
 globalThis.window = {addEventListener() {}, removeEventListener() {}, pywebview: {api: null}};
 const fixture = JSON.parse(await readFile(process.argv[3], "utf8"));
-const bridge = await import(`data:text/javascript;base64,${Buffer.from(await readFile(process.argv[2], "utf8")).toString("base64")}`);
+const bridge = await import(`data:text/javascript;base64,${Buffer.from(linkedAssetSource(await readFile(process.argv[2], "utf8"), process.argv[2])).toString("base64")}`);
 let response;
 const requests = [];
 window.pywebview.api = {async dispatch(raw) {

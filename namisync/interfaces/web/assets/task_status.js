@@ -1,5 +1,6 @@
 import * as record from "./task_record.js";
 import { formatByteCount, formatLocalDateTime } from "./render.js";
+import { cause, wording } from "./causes.js";
 
 const SUBJECTS = Object.freeze({
   "sync-plan": "Planning", inventory: "Inventory scan", "sync-execution": "Execution",
@@ -296,14 +297,13 @@ export function terminalStatusLine(execution, sessionState = null) {
 }
 
 // A failed first read of the selected task's Plan review; the page offers Reload view.
-export const PLAN_UNAVAILABLE = "Plan unavailable. Select Reload view to retry.";
+export const PLAN_UNAVAILABLE = wording(cause("plan_unavailable"));
 
 // A task error as the rail words it: Reload view is on the page. Selecting a
 // task whose first Plan read failed reads it again; a read review stays shown.
 export function taskErrorText(task, unselected = false) {
   if (!unselected || record.error(task) !== PLAN_UNAVAILABLE) return record.error(task) ?? null;
-  return record.planReview(task) == null ? "Plan unavailable. Select the task to retry."
-    : "Plan view unavailable. Select the task, then Reload view.";
+  return wording(cause("plan_unavailable"), record.planReview(task) == null ? "rail-unread" : "rail-read");
 }
 
 // unselected: the rail shows this task while another task or Settings is current.

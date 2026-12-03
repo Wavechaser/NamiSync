@@ -74,6 +74,11 @@ def test_table_loading_observes_current_bridge_window_settlement(tmp_path):
     assert node is not None, "Node.js is required for the measurement method controls"
     bridge = tmp_path / "bridge.mjs"
     bridge.write_text(loading.transform_asset("bridge.js", (ASSETS / "bridge.js").read_text(encoding="utf-8")), encoding="utf-8")
+    # The bridge imports its error table; the probe links it through its helper.
+    (tmp_path / "package.json").write_text('{"type":"module"}', encoding="utf-8")
+    (tmp_path / "causes.js").write_text((ASSETS / "causes.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "asset_modules.mjs").write_text(
+        (Path(__file__).parents[1] / "assets/asset_modules.mjs").read_text(encoding="utf-8"), encoding="utf-8")
     source = (Path(__file__).parents[1] / "assets/plan_window_bridge_probe.mjs").read_text(encoding="utf-8")
     source = "globalThis.__tableLoadingApp = {snapshot() { return {}; }};\n" + source
     source += """

@@ -840,7 +840,7 @@ def _stage_live_page(
         / "assets"
     ).resolve(strict=True)
     assert installed_assets.is_relative_to(installed.root.resolve())
-    for name in ("appearance.js", "bridge.js", "readiness.js"):
+    for name in ("appearance.js", "bridge.js", "causes.js", "readiness.js"):
         installed_asset = (installed_assets / name).resolve(strict=True)
         destination = page / name
         shutil.copy2(installed_asset, destination)

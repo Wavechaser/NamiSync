@@ -269,6 +269,7 @@ const assetRoot = dirname(process.argv[2]);
 const realModules = await assetModules(assetRoot);
 const taskStatusUrl = realModules.url("task_status.js");
 const { PLAN_UNAVAILABLE, selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
+const { ERROR_MESSAGES } = await realModules.load("causes.js");
 assert.equal(taskStatusDigest(taskFixture({})).title, "New task");
 assert.equal(taskStatusDigest(taskFixture({})).progress.indeterminate, false);
 assert.equal(taskStatusDigest(taskFixture({ taskKind: "inventory", sessionState: "active" })).title, "Scanning");
@@ -1375,7 +1376,7 @@ assert.deepEqual(
 planExecutions[0].reject(Object.assign(new Error("maintenance-guidance-sentinel"),
   { code: "maintenance_pending" }));
 await until(() => reviewRenders.at(-1).attempts.executionAttempt === null);
-assert.equal(firstReview.message, "maintenance-guidance-sentinel");
+assert.equal(firstReview.message, ERROR_MESSAGES.maintenance_pending);
 
 firstReview.summary = planSummary({
   disposition: "current",
@@ -3427,7 +3428,7 @@ globalThis.planReviewHarness.callbacks.onExecute(failedTask.review.review, execu
 await until(() => planExecutions.length === refusedExecuteBase + 1);
 planExecutions.at(-1).reject(Object.assign(new Error("database-maintenance-sentinel"),
   { code: "database_maintenance" }));
-await until(() => failedTask.review.review.message === "database-maintenance-sentinel");
+await until(() => failedTask.review.review.message === ERROR_MESSAGES.database_maintenance);
 assert.equal(failedTask.attempts.executionAttempt, null);
 assert.equal(failedTask.review.review.pending, null);
 const failedExecuteBase = planExecutions.length;

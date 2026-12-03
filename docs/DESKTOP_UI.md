@@ -444,7 +444,7 @@ at a time, and disposes every part when the page disposes. When Details that
 held focus is hidden, by the Details button or an update, focus goes to the
 Details button, or to the status title when no review remains. A static check
 (`test_frontend_static.py`) limits page imports to the surface, the page's cell
-module, the neutral `render.js`, `icons.js`, `task_status.js` and
+module, the neutral `render.js`, `icons.js`, `causes.js` (cause wording), `task_status.js` and
 `task_record.js` (the task record's constructor and read accessors), and the
 shared data table (`data_table.js`). In page source it forbids roles, keydown
 listeners, `ResizeObserver` and classes owned by the shared parts, including

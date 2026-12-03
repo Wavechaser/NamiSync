@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { linkedAssetSource } from "./asset_modules.mjs";
 
 const listeners = new Map();
 globalThis.window = {
@@ -20,7 +21,7 @@ function dispatch(name) {
 }
 
 const bridge = await import(`data:text/javascript;base64,${Buffer.from(
-  await readFile(process.argv[2], "utf8"),
+  linkedAssetSource(await readFile(process.argv[2], "utf8"), process.argv[2]),
 ).toString("base64")}`);
 const taskId = `task-${"1".repeat(32)}`;
 const operationId = "2".repeat(32);

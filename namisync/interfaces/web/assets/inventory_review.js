@@ -8,6 +8,7 @@ import {
   loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
 import { formatByteCount, formatFilesystemPath, formatLocalDateTime, renderFilesystemText, renderText } from "./render.js";
+import { cause, wording } from "./causes.js";
 
 const FACETS = Object.freeze([
   ["present", "Present"], ["unverified", "Unverified"], ["verified", "Verified"],
@@ -590,7 +591,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // An item's own integrity state replaces the empty status below.
     details.setStatus(selected.state === "loading" ? "Loading current evidence…"
       : selected.state === "unavailable" ? "This item has no current ledger row. Select another item."
-      : selected.state === "error" ? "Details unavailable. Select the item again to retry."
+      : selected.state === "error" ? wording(cause("details_unavailable"))
       : selected.row.warning !== null ? "Scan notice" : selected.row.row_id === null ? "Folder summary" : "");
     const row = selected.row;
     if (row.warning !== null) {

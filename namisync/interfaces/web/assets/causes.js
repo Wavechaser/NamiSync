@@ -1,0 +1,276 @@
+// The closed cause table: every message the page states is a cause, a frozen
+// { code, params } whose code names a wire error code, a result disposition or
+// a local event, and one wording(cause, context) turns a cause into its text.
+// Wire free text enters only through params and is never compared. A leaf
+// module: the bridge imports its error vocabulary from here.
+
+// The bridge's wire task bound (mirrors Python TASK_EFFECT_CAPACITY); kept here because the error vocabulary interpolates it.
+export const TASK_CAPACITY = 128;
+
+// The bridge's wire error vocabulary; the bridge checks that every error
+// envelope carries its code's text.
+export const ERROR_MESSAGES = Object.freeze({
+  invalid_request: "The desktop request is invalid.",
+  unsupported_version: "Restart NamiSync to load a compatible desktop page.",
+  unknown_command: "This desktop action is not available.",
+  invalid_payload: "The desktop action contains invalid data.",
+  request_too_large: "The desktop request is too large.",
+  response_too_large: "The desktop response is too large.",
+  slot_unavailable:
+    "That folder selection is no longer available. Choose both folders again.",
+  picker_unavailable: "The folder picker could not open. Try again.",
+  command_conflict:
+    "This action no longer matches its first attempt. Start the action again.",
+  planning_refused:
+    "NamiSync could not start a plan for those folders. Review both folders and try again.",
+  task_unavailable: "That desktop task is no longer available.",
+  task_capacity: `All ${TASK_CAPACITY} task slots are in use. Close a finished task, then try again.`,
+  maintenance_pending: "Renderer maintenance is still pending. Retry or restart NamiSync.",
+  database_maintenance:
+    "Database maintenance is in progress. Wait for it to end, then start this again.",
+  inventory_capacity: "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
+  drain_busy: "That desktop task already has an event request in progress.",
+  observation_conflict:
+    "That desktop task is already observing different work.",
+  bridge_busy: "NamiSync is busy. Try this action again.",
+  bridge_unavailable:
+    "NamiSync is closing or this desktop page is no longer trusted.",
+  internal_error: "NamiSync could not complete the desktop action.",
+});
+
+// Execution preflight refusal codes, worded inside one execution_refused cause.
+const PREFLIGHT_REFUSALS = Object.freeze({
+  incomplete_source_scan: "The source scan is incomplete. Check source access.",
+  incomplete_target_scan: "The target scan is incomplete. Check target access.",
+  root_unavailable: "A reviewed folder is unavailable. Reconnect its drive and check access.",
+  root_changed: "A reviewed folder changed. Check the source and target folders.",
+  roots_overlap: "The source and target overlap. Choose separate folders.",
+  volume_clone_ambiguous: "A drive identity is ambiguous. Disconnect the duplicate drive.",
+  selection_not_closed: "The selection is missing required operations. Review its dependencies.",
+  operation_blocked: "A selected operation is blocked. Inspect the plan notices.",
+  blocked_correspondence: "A source or target item is blocked. Inspect the plan notices.",
+  dependency_unavailable: "A required operation is unavailable. Inspect the plan notices.",
+  observation_unavailable: "An item could not be checked. Check folder access and file locks.",
+  source_drift: "A source item changed after review.",
+  target_drift: "A target item changed after review.",
+  destination_appeared: "An item appeared at a planned destination after review.",
+  type_changed: "An item changed between a file and a folder after review.",
+  identity_changed: "An item was replaced after review.",
+  size_changed: "An item's size changed after review.",
+  mtime_changed: "An item's modification time changed after review.",
+  metadata_changed: "An item's metadata changed after review.",
+  insufficient_space: "The target has insufficient free space. Free space on its drive.",
+  trash_unavailable: "The recovery folder is unavailable. Check target access.",
+  trash_escape: "The recovery folder resolves outside the target. Check its location.",
+  trash_off_volume: "The recovery folder is on a different drive. Check its location.",
+  trash_not_writable: "The recovery folder is not writable. Check its permissions.",
+  trash_reparse: "The recovery folder uses an unsupported link. Check its location.",
+  path_escape: "An item resolves outside its reviewed folder. Check links in the folders.",
+  path_unrepresentable: "An item path cannot be used on Windows. Check its name and path length.",
+});
+
+function capitalized(text) {
+  return `${text[0].toUpperCase()}${text.slice(1)}`;
+}
+
+function bulkResult({ action, counts }) {
+  if (action === "resume") return counts.resumed > 0 ? `Resumed ${counts.resumed}.` : "Nothing to resume.";
+  const parts = [
+    [counts.paused > 0 ? `paused ${counts.paused}` : null,
+      counts.held > 0 ? `held ${counts.held}` : null].filter(Boolean).join(", "),
+    counts.already_pausing > 0 ? `${counts.already_pausing} already pausing` : "",
+    counts.still_running > 0
+      ? `${counts.still_running} cannot pause and keep${counts.still_running === 1 ? "s" : ""} running` : "",
+  ].filter(Boolean);
+  if (parts.length === 0) return "Nothing to pause.";
+  return `${capitalized(parts.join("; "))}.`;
+}
+
+function executionRefused({ origin, codes }) {
+  if (origin === "preflight") {
+    return `Execution preflight refused. ${codes.map((code) => PREFLIGHT_REFUSALS[code]).join(" ")} Resolve these issues, then restart task with Plan Again.`;
+  }
+  if (origin === "commitment") return "Execution commitment is invalid. Restart task with Plan Again.";
+  return "Execution did not start. Restart task with Plan Again.";
+}
+
+// Each entry's text is a string or a function of the cause's params; contexts
+// name a surface's variant wording of the same cause. A family groups codes
+// that one holder replaces together.
+const CAUSES = Object.freeze({
+  // Task updates: the drain's stop and recovery states, replaced as one family.
+  task_updates_stopped: { family: "task-recovery",
+    text: "Task updates stopped. Select Retry updates on this task to restore execution controls." },
+  task_updates_stopped_close: { family: "task-recovery", text: "Task updates stopped. Close can be retried." },
+  task_recovery_paused: { family: "task-recovery", text: "Task recovery paused. Select Retry updates on this task." },
+  task_updates_reconnecting: { family: "task-recovery", text: "Reconnecting task updates…" },
+  task_updates_unavailable: { family: "task-recovery",
+    text: "Task updates are still unavailable. Select Retry updates to try again." },
+
+  // A failed read of a task's Plan review. The rail words it for a task that is
+  // not selected, before (unread) or after (read) its review was read; the Plan
+  // status line words it while Reload view is busy.
+  plan_unavailable: { text: "Plan unavailable. Select Reload view to retry.", contexts: {
+    "rail-unread": "Plan unavailable. Select the task to retry.",
+    "rail-read": "Plan view unavailable. Select the task, then Reload view.",
+    "reload-busy": "Plan view unavailable.",
+  } },
+  setup_unreadable: { text: "Task setup could not be read. Select the task to retry." },
+  close_refused: { text: "Close was refused. Retry close." },
+  close_pending: { text: "Close is still pending. Select Retry close to check whether cleanup finished." },
+
+  // Why a task cannot close or start now.
+  close_wait: { text: "Wait for this Close request to finish." },
+  close_execution_in_flight: { text: "Resolve the in-flight execution request before closing." },
+  close_check_inventory: { text: "Check the original inventory outcome before closing this task." },
+  close_wait_inventory: { text: "Wait for the current inventory action before closing this task." },
+  close_check_cancel: { text: "Check the original Cancel outcome before closing this task." },
+  close_wait_cancel: { text: "Wait for the current Cancel request before closing this task." },
+  close_check_review: { text: "Check the original review outcome before closing this task." },
+  close_wait_review: { text: "Wait for the current review action before closing this task." },
+  close_batch_active: { text: "Wait for this task's active batch submission before closing." },
+  close_batch_pair: { text: "Resolve this task's submitting or unknown batch pair before closing." },
+  batch_elsewhere: { text: ({ origin }) =>
+    `Resolve the batch request in ${origin ?? "its originating task"} before starting this task separately.` },
+  batch_return_to_sync: { text: "Return to Sync to resolve its in-flight batch request before starting Inventory." },
+
+  // Following the current item through a review.
+  follow_none: { text: ({ subject }) => `No ${subject} is active.` },
+  follow_excluded: { text: ({ subject }) => `The current ${subject} is excluded from this view.` },
+  follow_unavailable: { text: ({ subject }) => `Current ${subject} navigation is unavailable. Try again.` },
+
+  // Review views, windows, details and highlights.
+  view_pending: { text: "Updating view…" },
+  view_unavailable: { text: ({ reload }) => `View response unavailable. Select ${reload} to retry.` },
+  view_delayed: { text: "View response delayed. Select Reload view to read its current state." },
+  view_update_pending: { text: "View update is still pending. Select Reload view to read the current review." },
+  inventory_view_changed: { text: "View changed. Current inventory view shown." },
+  plan_view_changed: { text: "View changed. Current view restored." },
+  review_unavailable: { text: "Current review unavailable. Select Reload view to try again." },
+  more_rows_unavailable: { text: "More rows unavailable. Scroll to retry." },
+  inventory_changed: { text: "Inventory changed. Select Reload view to continue." },
+  inventory_refused_scan: { text: "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory." },
+  inventory_unavailable: { text: "Inventory unavailable. Select Reload view to retry." },
+  inventory_rows_unavailable: { text: "Inventory rows unavailable. Select Reload view to retry." },
+  inventory_detail_changed: { text: "Inventory changed. Select Reload view to read current details." },
+  details_unavailable: { text: "Details unavailable. Select the item again to retry." },
+  plan_detail_changed: { text: "Plan changed. Select Reload view to read current details." },
+  plan_detail_retry: { text: "Highlight the item again to retry planned details." },
+  operation_detail_retry: { text: "Highlight the item again to retry operation detail." },
+  execution_refresh_delayed: { text: "Execution status refresh delayed." },
+  execution_refresh_retry: { text: "Execution status refresh delayed. Select the task to retry." },
+  highlight_pending: { text: "Highlight is still pending. Select Reload view to read the current highlight." },
+  highlight_unavailable: { text: "Highlight response unavailable. Select Reload view to read the current highlight." },
+  highlight_changed_retry: { text: "Highlight changed while navigation finished. Review the current highlight, then try again." },
+  opening_move: { text: "Opening move destination…" },
+  destination_delayed: { text: "Destination response delayed. Select Reload view to read the current review." },
+  destination_review_changed: { text: "Review changed before the destination could be shown. Select Reload view to read the current review." },
+  destination_view_changed: { text: "View changed. Click the move destination again." },
+  destination_unavailable: { text: "Destination response unavailable. Select Reload view to read the current review." },
+
+  // Selection changes.
+  updating_selection: { text: "Updating selection…" },
+  updating_selected_files: { text: "Updating selected files…" },
+  selection_changed_elsewhere: { text: "Selection changed elsewhere. Current selection shown." },
+  highlight_changed_select: { text: "Highlight changed. Review the current highlight, then select again." },
+  highlight_changed_navigation_select: {
+    text: "Highlight changed while navigation finished. Review the current highlight, then select again." },
+  selection_changed_reload: { text: "Selection changed. Select Reload view to continue." },
+  selection_unavailable_shown: { text: "Selection response unavailable. Current authoritative selection shown." },
+  selection_unavailable_reload: { text: "Selection response unavailable. Select Reload view to continue." },
+  selection_committed: { text: "Selection is already committed to execution." },
+  selection_refused: { text: "Selection response was refused. Reloading review…" },
+
+  // Execution of a reviewed plan.
+  plan_failed_review: { text: "Plan failed review. Inspect notices and create a fresh plan." },
+  execution_refused: { text: executionRefused },
+  confirm_destructive: { text: "Confirm destructive changes in the dialog." },
+  execution_starting: { text: "Starting execution…" },
+  execution_confirmed_starting: { text: "Starting confirmed execution…" },
+  confirmation_unavailable: { text: "Confirmation unavailable. Selection remains editable." },
+  confirmation_mismatch: { text: "Confirmation no longer matches. Review selection again." },
+  selection_changed_execute: { text: "Selection changed. Review it before executing." },
+  execution_admission_running: { text: "Execution admission is already in progress." },
+  execution_not_started: { text: "Execution did not start. Selection remains editable." },
+  plan_refused: { text: "Plan refused. Create a fresh plan." },
+
+  // Control requests: the wire's detail when it gave one.
+  control_not_accepted: { text: ({ action, detail }) => detail || `The ${action} request was not accepted.` },
+  control_refused: { text: ({ action }) => `${capitalized(action)} refused. Follow live status.` },
+  bulk_result: { text: bulkResult },
+  bulk_unconfirmed: { text: ({ name }) =>
+    `${name} could not be confirmed. Check the task statuses, then use ${name} again if needed.` },
+  bulk_not_run: { text: ({ name }) => `${name} did not run. Try again in a moment.` },
+
+  // Integrity and inventory actions.
+  integrity_confirm_rebaseline: { text: "Confirm Rebaseline in the dialog." },
+  integrity_starting: { text: ({ mode }) => `Starting ${mode === "verify" ? "verification" : mode}…` },
+  rebaseline_unavailable: { text: "Rebaseline confirmation unavailable. Selection was not changed." },
+  selection_changed_reloading: { text: "Selection changed before confirmation. Reloading the current selection…" },
+  integrity_waiting: { text: "Waiting for the original integrity outcome…" },
+  verification_not_started: {
+    text: "Verification did not start. This action needs successful copied files and an available target." },
+  integrity_not_started: { text: "Integrity work did not start. Try again when you are ready." },
+  inventory_scan_starting: { text: "Starting inventory scan…" },
+  visibility_updating: { text: "Updating missing-item visibility…" },
+  inventory_waiting: { text: "Waiting for the original inventory outcome…" },
+  inventory_result: { text: ({ label, applied, noop, stale, conflict, unresolved, total, unconfirmed }) =>
+    `${label}: ${applied} applied, ${noop} already set, `
+    + `${stale} stale, ${conflict} conflicted, `
+    + `${unresolved} unresolved of ${total} missing items.`
+    + (unconfirmed ? " Current visibility is not confirmed yet." : "") },
+  inventory_refresh_refused: { text: "Inventory refresh was refused. Review this task and try again." },
+  visibility_refused: { text: "Visibility change was refused. Review this task and try again." },
+
+  // Starting tasks from Setup, Plan again and the pair batch.
+  plan_again_wait: { text: "Wait for the current action, then try Plan again." },
+  creating_plan: { text: "Creating plan…" },
+  task_start_refused: { text: "That task could not be started. Review the setup and try again." },
+  folder_pending: { text: "Folder choice is still pending. Wait, or edit this folder to choose again." },
+  folder_unconfirmed_review: { text: "Folder choice could not be confirmed. Review or choose this folder again." },
+  folder_unconfirmed: { text: "Folder choice could not be confirmed. Choose it again." },
+  mount_pending: { text: "Mount choice is still pending. Wait, or choose another mount." },
+  mount_unconfirmed: { text: "Folder choice could not be confirmed. Choose a mount again." },
+  batch_ready: { text: "Ready to create." },
+  batch_checking: { text: "Checking folders…" },
+  batch_stopped: { text: "Not submitted because the batch changed." },
+  batch_creating_task: { text: "Creating task…" },
+  batch_blank_retained: { text: "The blank task was retained; its plan was not submitted because the batch changed." },
+  batch_created: { text: "Plan task created." },
+  batch_pair_refused: { text: "That pair could not be created. Review its folders and settings, then try again." },
+  batch_folder_delayed: {
+    text: "Folder response delayed. Wait, or remove this pair and add it again after reviewing the folders." },
+});
+
+function entryOf(code) {
+  if (Object.prototype.hasOwnProperty.call(CAUSES, code)) return CAUSES[code];
+  if (Object.prototype.hasOwnProperty.call(ERROR_MESSAGES, code)) return { text: ERROR_MESSAGES[code] };
+  throw new TypeError(`unknown cause code ${String(code)}`);
+}
+
+function frozen(value) {
+  if (value === null || typeof value !== "object") return value;
+  return Object.freeze(Array.isArray(value) ? value.map(frozen)
+    : Object.fromEntries(Object.entries(value).map(([key, item]) => [key, frozen(item)])));
+}
+
+// A frozen cause from the table; params are copied, so the cause keeps the
+// values of its event.
+export function cause(code, params = {}) {
+  entryOf(code);
+  return Object.freeze({ code, params: frozen(params) });
+}
+
+// Every table code, or a family's codes, in table order; wire error codes last.
+export function causeCodes(family = null) {
+  const local = Object.keys(CAUSES).filter((code) => family === null || CAUSES[code].family === family);
+  return family === null ? [...local, ...Object.keys(ERROR_MESSAGES)] : local;
+}
+
+// The text of a cause; context names a surface variant the cause's entry defines.
+export function wording(value, context = null) {
+  const entry = entryOf(value?.code);
+  const text = context === null ? entry.text : entry.contexts?.[context];
+  if (text === undefined) throw new TypeError(`unknown context ${String(context)} for ${value.code}`);
+  return typeof text === "function" ? text(value.params) : text;
+}

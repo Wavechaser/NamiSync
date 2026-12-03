@@ -43,6 +43,7 @@ _BOOTSTRAP_DRIVER = _TEST_ASSETS.parent / "bootstrap_test_bridge.js"
 _PRODUCTION_ASSETS = (
     "row_menu.js",
     "bridge.js",
+    "causes.js",
     "readiness.js",
     "render.js",
 )

@@ -24,8 +24,9 @@ a wording constant anywhere (``"Ready"`` because ``HOST_IDLE = "Ready"``), a
 ``const``/``let``/``var`` whose whole initializer is one chain that starts
 with text, reads DOM text, or is a ``new Set``/``new Map`` holding text
 (``const expected = ERROR_MESSAGES[code]``). A wording constant is an
-UPPER_CASE binding of a prose literal, of a lone Title-case word, or of a
-collection of prose and other wording constants, in any asset. Split
+UPPER_CASE binding of a prose literal, of a lone Title-case word, of a
+collection of prose and other wording constants, or of an initializer that
+calls ``wording(``, in any asset. Split
 (``"a" + "b"``) and escaped literals are folded before matching. Each operator,
 call or constructor is reported once.
 
@@ -280,6 +281,9 @@ def _wording(scripts: Mapping[str, list[Token]]) -> tuple[frozenset[str], frozen
                 rhs = tokens[index + 3:_expression_end(tokens, index + 3)]
                 if len(rhs) == 1 and rhs[0].kind == "str" and re.fullmatch(r"[A-Z][a-z]+", rhs[0].text[1:-1]):
                     words.add(rhs[0].text[1:-1])
+                elif any(item.text == "wording" and position + 1 < len(rhs) and rhs[position + 1].text == "("
+                         for position, item in enumerate(rhs)):
+                    pass
                 elif not (any(is_prose(item) or item.text in names for item in rhs) and all(
                         item.kind == "punct" or is_prose(item) or item.text in names or item.text in _COLLECTION
                         or (position + 1 < len(rhs) and rhs[position + 1].text == ":")

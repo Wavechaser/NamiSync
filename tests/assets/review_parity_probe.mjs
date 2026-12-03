@@ -532,9 +532,10 @@ for (const [entry, scenarios] of valid ? used : []) {
   const missing = scenariosOf(entry).filter((name) => !scenarios.has(name));
   if (missing.length > 0) problems.push(`stale entry (no difference in ${missing.join(", ")}): ${JSON.stringify(entry)}`);
 }
-// app.js names the shared reload control in its view-unavailable messages and
-// in every other message that sends the user to it ("Select <label> to …").
-const appReloadLabels = [...new Set([...(await readFile(`${assetRoot}/app.js`, "utf8"))
+// app.js names the shared reload control in its view-unavailable messages, and
+// causes.js in every other message that sends the user to it ("Select <label> to …").
+const appReloadLabels = [...new Set([...((await readFile(`${assetRoot}/app.js`, "utf8"))
+  + (await readFile(`${assetRoot}/causes.js`, "utf8")))
   .matchAll(/viewUnavailableMessage\("([^"]+)"\)|Select (?!Retry )([A-Z][a-z]*(?: [a-z]+)*) to /g)]
   .map((match) => match[1] ?? match[2]))].sort();
 if (JSON.stringify(appReloadLabels) !== JSON.stringify([...reloadLabels].sort())) {

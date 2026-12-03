@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { linkedAssetSource } from "./asset_modules.mjs";
 import { TestEventTarget } from "./_event_target.mjs";
 
 
@@ -205,7 +206,7 @@ const crossBoundaryFixture = crossBoundaryFixtureArgument === undefined
       ? crossBoundaryFixtureArgument
       : await readFile(crossBoundaryFixtureArgument, "utf8"),
   );
-const source = await readFile(modulePath, "utf8");
+const source = linkedAssetSource(await readFile(modulePath, "utf8"), modulePath);
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const bridge = await import(moduleUrl);
 bridge.markBridgeOperational();

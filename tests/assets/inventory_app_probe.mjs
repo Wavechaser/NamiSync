@@ -207,14 +207,16 @@ const bridgeUrl = url(bridgeNames.map((name) => /^[A-Z]/.test(name)
     ? `(...args) => globalThis.inventoryHarness.${name}(...args)` : "() => Promise.reject(new Error('unused bridge command'))")};`).join("\n"));
 const renderUrl = url(await readFile(join(process.argv[2], "render.js"), "utf8"));
 const taskRecordUrl = url(await readFile(join(process.argv[2], "task_record.js"), "utf8"));
+const causesUrl = url(await readFile(join(process.argv[2], "causes.js"), "utf8"));
+const { ERROR_MESSAGES } = await import(causesUrl);
 const taskStatusUrl = url((await readFile(join(process.argv[2], "task_status.js"), "utf8")).replace("./render.js", renderUrl)
-  .replace("./task_record.js", taskRecordUrl));
+  .replace("./task_record.js", taskRecordUrl).replace("./causes.js", causesUrl));
 const { taskStatusDigest } = await import(taskStatusUrl);
 const reviewStatusUrl = url((await readFile(join(process.argv[2], "review_status.js"), "utf8"))
   .replaceAll("./task_status.js", taskStatusUrl)
   .replace("./task_record.js", taskRecordUrl)
   .replace("./icons.js", url(await readFile(join(process.argv[2], "icons.js"), "utf8")))
-  .replace("./render.js", renderUrl));
+  .replace("./render.js", renderUrl).replace("./causes.js", causesUrl));
 const reviewStatus = await import(reviewStatusUrl);
 const replacements = {
   "./bridge.js": bridgeUrl,
@@ -222,6 +224,7 @@ const replacements = {
   "./task_status.js": taskStatusUrl,
   "./task_record.js": taskRecordUrl,
   "./review_status.js": reviewStatusUrl,
+  "./causes.js": causesUrl,
   "./readiness.js": url("export const installReadinessReceiver = () => ({ revision: () => 0 });"),
   "./appearance.js": url("export const installAppearanceReceiver = () => {};"),
   "./theme.js": url("export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });"),
@@ -712,13 +715,12 @@ assert.equal(task.attempts.inventoryAction.message, CAPACITY_TEXT);
 refuseRefresh = "maintenance_pending";
 await app.runInventoryAction(review, "refresh", null);
 assert.equal(task.attempts.inventoryAction.pending, false);
-assert.equal(task.attempts.inventoryAction.message,
-  "maintenance-guidance-sentinel");
+assert.equal(task.attempts.inventoryAction.message, ERROR_MESSAGES.maintenance_pending);
 refuseRefresh = "database_maintenance";
 await app.runInventoryAction(review, "refresh", null);
 assert.equal(task.attempts.inventoryAction.pending, false, "a database-maintenance refusal is definitive");
 assert.equal(task.attempts.inventoryAction.recovery, null);
-assert.equal(task.attempts.inventoryAction.message, "maintenance-guidance-sentinel");
+assert.equal(task.attempts.inventoryAction.message, ERROR_MESSAGES.database_maintenance);
 refuseRefresh = false;
 const previousDrainCount = drains.length;
 await app.runInventoryAction(task.review.inventoryReview, "refresh", null);
@@ -1086,12 +1088,12 @@ const trigger = new HTMLElement("button");
 refuseIntegrityStart = "maintenance_pending";
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
 assert.equal(d1Task.attempts.inventoryAction, null);
-assert.equal(d1Review.message, "maintenance-guidance-sentinel");
+assert.equal(d1Review.message, ERROR_MESSAGES.maintenance_pending);
 refuseIntegrityStart = "database_maintenance";
 d1Review.message = null;
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
 assert.equal(d1Task.attempts.inventoryAction, null, "a database-maintenance refusal leaves no pending start");
-assert.equal(d1Review.message, "maintenance-guidance-sentinel");
+assert.equal(d1Review.message, ERROR_MESSAGES.database_maintenance);
 refuseIntegrityStart = "inventory_capacity";
 for (const [mode, scope] of [["baseline", "selected"], ["verify", "selected"]]) {
   d1Review.message = null;

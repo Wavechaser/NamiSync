@@ -3,7 +3,10 @@ import { FakeElement } from "./fake_dom.mjs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
+
+const { ERROR_MESSAGES } = await import(pathToFileURL(join(process.argv[2], "causes.js")).href);
 
 const TASK_A = `task-${"a".repeat(32)}`;
 const TASK_B = `task-${"b".repeat(32)}`;
@@ -1358,13 +1361,14 @@ for (const [kind, code] of [
   form.attempt = attempt;
   let reloads = 0;
   harness.readSetup = () => { reloads += 1; throw new Error("unexpected setup reload"); };
-  await harness.dispatchFormAttempt(task, form, attempt, () => Promise.reject(
-    Object.assign(new Error("maintenance-guidance-sentinel"), { code }),
+  // The full-rail text still stores the wire text, so task_capacity carries the table text.
+  await harness.dispatchFormAttempt(task, form, attempt, () => Promise.reject(Object.assign(
+    new Error(code === "task_capacity" ? ERROR_MESSAGES[code] : "maintenance-guidance-sentinel"), { code }),
   ));
   await turns();
   assert.equal(task.attempts.start.form, form, "maintenance refusal retains the editable/frozen setup");
   assert.equal(form.attempt, null);
-  assert.equal(form.actionMessage, "maintenance-guidance-sentinel");
+  assert.equal(form.actionMessage, ERROR_MESSAGES[code]);
   assert.equal(reloads, 0, "a refused admission cannot erase its feedback through setup reload");
   });
 }
@@ -1543,8 +1547,7 @@ cases.set("batch-maintenance-refusal", async () => {
     { code: "maintenance_pending" }));
   await harness.startPairBatch();
   assert.equal(harness.setup.batch[0].state, "refused");
-  assert.equal(harness.setup.batch[0].message,
-    "maintenance-guidance-sentinel");
+  assert.equal(harness.setup.batch[0].message, ERROR_MESSAGES.maintenance_pending);
 });
 
 cases.set("batch-capacity-refusal", async () => {
