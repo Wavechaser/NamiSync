@@ -1145,6 +1145,23 @@ Deferred work that fits no row yet, under
     paths (`cli.py` ~326-331).
   - A fully blocked plan still prompts `execute`, then exits 4 with "Nothing
     is selected".
+- **Segment A consolidation cleanup, held** (found 2026-12-03 during the
+  low-risk cleanup after Segment A; awaiting the user):
+  - Removing the dead `start_task_plan` path (registry `start_plan`) is
+    half done on `claude/wip-20261203-1700-dead-start-path` (`c58094b7`). It
+    reaches the frozen SH-G-8 custody cluster and the `tools/performance`
+    plan and bridge-event drivers. The dead path had two guarantees the live
+    Setup and Plan-again starts lack: it dropped a failed candidate before
+    raising, so the held error does not keep it alive, and it discarded a
+    failed start's queued events. On the Setup path an event delivered before
+    a failed start stays queued, and a retry on that task then fails with
+    `ObservationConflictError` (reproduced by a probe; whether the service
+    can deliver an event and then fail the start is inferred).
+  - `bridge.js` declares a retry rule per command in `COMMAND_POLICY_JSON`
+    but no code reads it; each wrapper hand-writes its retry and all agree
+    except `readiness_echo`, whose retry lives in `app.js` `finishStartup`
+    as [BRIDGE](BRIDGE.md) documents. Driving the wrappers from the policy
+    needs a decision for that command.
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
@@ -1162,6 +1179,9 @@ Kept outside Git until the user decides or the named closeout releases them:
   on `milestone2`; their uncommitted files are builder copies of the parity
   probe and A6a work, which reached `milestone2` through reviewed commits.
   Compare them before removing at final closeout.
+- Recovery branch `claude/wip-20261203-1700-dead-start-path` in worktree
+  `.claude/worktrees/agent-a504b46ff04a1eb35`, until the held dead-path
+  removal under Unowned is decided.
 - Fixtures awaiting the user: `M:\NamiSyncA8` (384 files, 52 MB, seed
   20261127) and `J:\NamiSyncSpike\stop-latency` (read only; M2-A2).
 - `build\venv-cp313-old`, the old 3.13 venv, until the user clears it.

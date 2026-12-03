@@ -26,6 +26,16 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Segment A consolidation cleanup (2026-12-03)
+
+- No behavior change. Duplicated helpers now have one owner: the database
+  claim, role and row-count checks; the preflight trash requirement; the
+  desktop's terminal-state check and review `element()` helper; and the
+  128-task cap, once in Python and once in the bridge, pinned to each other.
+- Stale "M0" milestone names are gone from module docstrings.
+- Removing the unused `start_task_plan` path and driving the bridge's
+  retries from its policy table are held for a decision (M2_PLAN Unowned).
+
 #### Plan review from scan evidence (2026-12-03)
 
 - Plan review no longer re-checks each file and folder. It judges them from
