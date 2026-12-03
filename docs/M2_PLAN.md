@@ -830,18 +830,44 @@ Checkpoints:
   consolidation review after A9 found the same structure in the desktop adapter
   and the frontend, which Segment B builds on next (task starts and closes, the
   task object). Each fact gets one owner, so a further copy cannot be written
-  without touching it. Two outcomes run in parallel; the wire does not change.
-  - **M2-A13a Desktop adapter.** Delete the dead `start_task_plan` path first
-    (resumes `c58094b7`, see Workspace Holds), then one start function per
-    layer (reserve, claim, admit, publish, cleanup) and one `drop_task` that
-    removes the slot, registry entry, views and responses together. The
-    lifecycle owns task existence; the registry attaches delivery state to it.
-    The dead path's two guarantees missing on the live starts (a failed
-    candidate dropped before raising; a failed start's queued events
-    discarded, without which a retry on that task fails with
-    `ObservationConflictError`) become properties of the one start function.
-    Closes on: `_StartResponse` constructed in one place, `abort_task_start`
-    called in one place, and B6's close/create race gone by construction.
+  without touching it. Two outcomes run in parallel; the wire does not change
+  beyond A13a's start race codes.
+  - **M2-A13a Desktop adapter** (complete, 2026-12-04; `e1fd401a`..`df5b8d96`).
+    Each desktop task fact has one owner. The lifecycle owns task existence
+    and its slot: one insert, one removal (`_release_slot_locked`), and a
+    closing task stays counted until the registry detaches it, which removes
+    B6's close/create race by construction. One lifecycle `_begin_start`
+    claims every start; one service `_start_task_session` holds the one
+    `abort_task_start` call; one registry `_start` holds the one
+    `_StartResponse` constructor; the registry's `_drop_task` writes the close
+    tombstone and removes the task, its views and its responses; the service's
+    `_drop_task` alone drops per-task service state. INTERFACES "Task
+    lifecycle ownership" owns the drop order. The dead `start_task_plan` path
+    is deleted, its two guarantees (failed candidate dropped; failed Setup
+    start's queued events discarded) hold on the live starts, and SH-G-8 v1
+    closes as [EV-0054](../evidence/EV-0054/README.md). Every lifecycle start
+    claim and start replay refusal maps through one table (user decisions
+    2026-12-03 and 2026-12-04); CHANGELOG lists the start race codes, the only
+    wire change.
+    - **Gate met.** Source at `df5b8d96`: one `_StartResponse(` and one
+      `abort_task_start(` call in product code; task slots removed only in
+      `_release_slot_locked`; the registry's task pop, view pops, tombstone
+      write and per-task response pops only in `_drop_task`. Three response
+      removals outside a task drop stay by design (a failed unretained start
+      leaving, `begin_close` at shutdown, a close failing during shutdown),
+      and `begin_close` clears both view maps. Close/create interleaving,
+      post-detach fault, failed-start guarantee and real-service race tests
+      pass; `tests/interfaces` 2710 passed, `lint-imports` 13 kept, evidence
+      check clean (54 records), and the headed task-shell (2) and transport
+      (6) tests passed at `8a9c43af`.
+    - **Accepted residuals:** a same-command retry attaching after the first
+      attempt's claim was released, before its response completes, gets
+      `internal_error`; a failed slot release leaks that slot until restart;
+      in a failed start's deferred-cleanup window a Refresh or integrity start
+      on an ineligible task gets `command_conflict`, not `task_unavailable`.
+      Not taken: the close-to-start-response coupling, the service's unlocked
+      dict reads and recalibrating custody. Review commitment moved to M2-B5;
+      the execution start cleanup gaps are [Unowned](#unowned).
   - **M2-A13b Frontend task record.** The task becomes snapshot, review,
     attempts and causes, read through accessor functions;
     `executionControlState`, the revision counters and the full-rail registry
@@ -914,70 +940,6 @@ Checkpoints:
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
   - **Facts and owners:** recorded at the row's design.
-  - **SH-G-8 corpus** (user decision, 2026-12-03). Its current-source child
-    calls the dead path. A13a moves the historical receipt (the calibration
-    and holdout JSON and their hashes) into `evidence/` as a closed record;
-    unpins the child and keeps it as an ordinary helper for the live guard,
-    starting through `start_setup_plan`; and deletes the tests that guard the
-    frozen authority itself (source-blob drift, holdout commit rules, receipt
-    schema corruption), most of `test_bridge_transport_custody.py` and the
-    holdout test, about 5,000 lines. The ceiling and v2 authority JSON move
-    with them; the producer in `tests/bridge_transport_custody.py` is deleted;
-    the `tools/performance` plan and bridge-event drivers move to the Setup
-    start (user decisions, 2026-12-03).
-  - **A13a design** (2026-12-03, at `f4d00fe5`). Facts and owners:
-    - Task existence and slot: `TaskLifecycle`, one insert and one release
-      site. The registry holds delivery state only for lifecycle slot
-      holders, attached through the delivery factory and removed only by
-      `drop_task`. Close keeps the slot counted until the registry detaches,
-      then releases it.
-    - Start claim: one lifecycle `begin_start` with a predicate per flavour
-      (new task, blank shell, plan follow-up, inventory).
-    - Start response and wire replay: the registry, one constructor; the
-      eager (inventory) and lazy (other starts) reservation timings both
-      stay. The lifecycle's start receipt is a separate fact and stays.
-    - Failed-start cleanup: the registry start function drops the candidate
-      and bumps the generation and clears or restores the queue on every
-      flavour. Service cleanup: one `abort_task_start` call.
-    - Close tombstone and both view maps: written or popped only in
-      `drop_task`.
-    - Per-task service state (inventory details, execution bindings,
-      visibility receipts): the service, dropped only by its `_drop_task`.
-    - Capacity: `TASK_EFFECT_CAPACITY` in `task_port.py`, enforced only by the
-      lifecycle.
-  - **Found at design.** The close/create race is wider than recorded:
-    shell close has the same window, and a failure after the slot release
-    leaves a permanent registry entry with no slot. The Setup start lacks the
-    queue cleanup today; Plan again lacks the candidate drop.
-  - **Commit order.** SH-G-8 record (EV-0054); test and tool callers moved to
-    the live starts; dead path deleted with both guarantees on the live
-    starts; one lifecycle claim; one service start; one registry start;
-    `drop_task` with slot-held close; then the start race codes below.
-  - **Start race codes** (user decision 2026-12-03, after `drop_task`). Two
-    lifecycle refusals reach the bridge as `internal_error` today: a task
-    execution claim that loses its follow-up eligibility after the registry's
-    own checks, and a Plan-again claim that meets a pending session
-    settlement in the lifecycle replay. Map every claim, execution included,
-    through the one table (no unmapped flavour), with a reproducer for the
-    execution race, and record each wire-code change in CHANGELOG and
-    INTERFACES. The Setup and Plan-again service-replay refusals stay as they
-    are unless the same change carries them. At review the Plan-again
-    settlement refusal proved reachable only through the service replay,
-    which runs first; the user routed every start replay through the same
-    table (2026-12-04), which also moves a changed-intent replay to
-    `command_conflict`. Only the Execute eligibility race reaches the
-    desktop; the registry replays or refuses the others first.
-  - **Gate:** one `_StartResponse(` and one `abort_task_start(` call in
-    product code; slot removal in one lifecycle function; each registry pop
-    and tombstone write in one place; deterministic close/create
-    interleaving and post-detach fault tests; both guarantees tested on
-    Setup and Plan again; `tests/interfaces`, `lint-imports`, evidence check
-    and the affected headed tests green; no asset or command catalog change,
-    and no wire change beyond the recorded start race codes.
-  - **Non-goals:** review-commitment ownership (deferred to M2-B5, user
-    decision 2026-12-03; A13a only merges the registry's two commitment
-    marks into one under its lock); the close-to-start-response coupling;
-    the service's unlocked dict reads; recalibrating custody.
 
 ### Segment B — See And Act On What Happened
 

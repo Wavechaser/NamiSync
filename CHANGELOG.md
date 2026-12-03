@@ -26,8 +26,32 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
-#### Task start ownership (2026-12-04)
+#### Desktop task ownership (2026-12-03 – 2026-12-04)
 
+- Each desktop task fact now has one owner (M2-A13a): one lifecycle start
+  claim, one service start, one registry start, one close that drops the
+  task, and one place that frees its slot.
+- The unused task plan start path is gone; tests and tools start tasks through
+  Setup and Plan again, and the SH-G-8 v1 custody record is closed as
+  [EV-0054](evidence/EV-0054/README.md).
+- A failed Setup or Plan-again start now drops its candidate task, and a failed
+  Setup start discards its queued events, so a retry on that task is no longer
+  refused as an observation conflict.
+- A start that reuses a command id still held by a failed start, while that
+  start's cleanup waits, is refused as `command_conflict`. Before, Plan again
+  could create a second task under the same id. Command-id checks now come
+  before eligibility on every start, so in that window an inventory Refresh or
+  integrity start on an ineligible task gets `command_conflict` instead of
+  `task_unavailable`.
+- Accepted residual: a retry of the same command that attaches after the first
+  attempt's claim was released, but before its response completes, gets
+  `internal_error`, as existing-shell and execution starts already did.
+- A closing task keeps its slot until the desktop has removed it, so a create
+  racing a close can no longer list more tasks than there are slots, and a
+  close that fails late no longer leaves a listed task without a slot. A
+  repeated close waits for the slot before it answers "closed". Accepted
+  residual: if freeing the slot itself fails, the slot stays used until
+  NamiSync restarts.
 - Every task start claim and start replay, Execute included, now maps its
   lifecycle refusal through one table. Start race codes, old → new:
   - Execute losing its follow-up eligibility after the registry's checks (for
