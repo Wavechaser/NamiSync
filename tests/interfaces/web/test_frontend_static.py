@@ -8,6 +8,7 @@ import hashlib
 import re
 import subprocess
 import zipfile
+from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import pytest
 from tests.conftest import BuiltWheel
 
 import _frontend_test_support as frontend_support
+import _text_gate as text_gate
 from _command_catalog import assert_browser_command_policy
 from _tree_window_fixture import (
     TREE_WINDOW_FIXTURE_SCHEMA,
@@ -439,6 +441,126 @@ def test_review_page_chrome_check_rejects_each_forbidden_kind(page: str, mutatio
     source = (root / page).read_text(encoding="utf-8")
     assert _page_chrome_violations(page, source, owned) == []
     assert _page_chrome_violations(page, f"{source}\n{mutation}\n", owned) != []
+
+
+# M2-A13b gate, static layer: shipped assets decide nothing by comparing text.
+# text_gate_allowed.json lists every current site: "ratchet" entries carry a
+# design class (A text decides state, D DOM text read back, E render
+# memoization), and "exceptions" names the one wire-envelope exception with its
+# sites. The list must equal the scan, so a new site and a stale entry both
+# fail. Entries name a file, a rule and a normalized source anchor with its
+# count, not a line number. Holder presence and copies are the runtime layer's
+# (step 7).
+_TEXT_GATE_ALLOWED = PROJECT_ROOT / "tests" / "assets" / "text_gate_allowed.json"
+_TEXT_GATE_CLASSES = frozenset({"A", "D", "E"})
+
+
+def _text_gate_allowed() -> Counter[tuple[str, str, str]]:
+    document = json.loads(_TEXT_GATE_ALLOWED.read_text(encoding="utf-8"))
+    assert set(document) == {"exceptions", "ratchet"}, document.keys()
+    sites = []
+    for exception in document["exceptions"]:
+        assert set(exception) == {"name", "file", "reason", "sites"} and exception["reason"], exception
+        sites += [{**site, "file": exception["file"]} for site in exception["sites"]]
+    for entry in document["ratchet"]:
+        assert set(entry) == {"file", "rule", "anchor", "count", "class", "reason"}, entry
+        assert entry["class"] in _TEXT_GATE_CLASSES and entry["reason"], entry
+        sites.append(entry)
+    allowed: Counter[tuple[str, str, str]] = Counter()
+    for site in sites:
+        assert site["rule"] in text_gate.RULES and isinstance(site["count"], int) and site["count"] > 0, site
+        key = (site["file"], site["rule"], site["anchor"])
+        assert key not in allowed, f"duplicate text gate entry {key}"
+        allowed[key] = site["count"]
+    return allowed
+
+
+def _source_assets() -> dict[str, str]:
+    root = PROJECT_ROOT / ASSET_ROOT
+    return {path.name: path.read_text(encoding="utf-8") for path in sorted(root.glob("*.js"))}
+
+
+def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: BuiltWheel) -> None:
+    found = text_gate.scan_assets(_wheel_assets(built_wheel))
+    allowed = _text_gate_allowed()
+    unlisted = {key: count for key, count in found.items() if allowed[key] != count}
+    stale = {key: count for key, count in allowed.items() if found[key] != count}
+    assert (unlisted, stale) == ({}, {}), (
+        "text comparison sites differ from text_gate_allowed.json: "
+        "unlisted holds sites to fix (or, only for a reviewed reason, list); stale holds entries to remove"
+    )
+
+
+@pytest.mark.parametrize(("rule", "mutation"), (
+    ("compare", 'if (task.error === "Plan unavailable.") {}'),
+    ("compare", 'if ("Plan unavailable." !== value) {}'),
+    ("compare", 'if (message === "Ready") {}'),
+    ("compare", "if (value === HOST_IDLE) {}"),
+    ("compare", "if (value === PLAN_UNAVAILABLE) {}"),
+    ("compare", "if (wording(cause, context) === other) {}"),
+    ("compare", "const worded = wording(cause); if (worded === other) {}"),
+    ("compare", "const expected = ERROR_MESSAGES[code]; if (value !== expected) {}"),
+    ("compare", "const read = node.textContent; if (read === other) {}"),
+    ("compare", "if (node.textContent.trim() === value) {}"),
+    ("compare", 'if (node["text" + "Content"] === value) {}'),
+    ("compare", "if (node.innerText == value) {}"),
+    ("compare", 'if (value === "Plan" + " ready.") {}'),
+    ("compare", "if (value === `${subject} paused`) {}"),
+    ("compare", 'if (value === "\\u0050lan ready") {}'),
+    ("compare", 'const READY_NOTICE = "Plan is ready."; if (value === READY_NOTICE) {}'),
+    ("compare", "const view = `${value === PLAN_UNAVAILABLE ? 1 : 2}`;"),
+    ("membership", "TASK_RECOVERY_MESSAGES.has(value);"),
+    ("membership", 'const recoveryTexts = new Set(["Task updates stopped.", "Task recovery paused."]); if (recoveryTexts.has(task.error)) {}'),
+    ("membership", 'const recoveryKinds = new Map([["Task updates stopped.", 1]]); if (recoveryKinds.has(task.error)) {}'),
+    ("membership", 'value.startsWith("Plan is");'),
+    ("membership", '["Plan is ready.", "Scan done."].includes(value);'),
+    ("membership", "/ready/.test(wording(cause));"),
+    ("membership", "names.indexOf(node.textContent);"),
+    ("switch", "switch (wording(cause)) { default: }"),
+    ("switch", 'switch (value) { case "Plan ready.": break; }'),
+    ("switch", "switch (value) { case PLAN_UNAVAILABLE: break; }"),
+    ("set", "new Set([value, PLAN_UNAVAILABLE]);"),
+    ("set", "new Map([[wording(cause), value]]);"),
+), ids=lambda value: value[:48])
+def test_text_gate_rejects_each_text_comparison_form(rule: str, mutation: str) -> None:
+    assets = _source_assets()
+    baseline = text_gate.scan_assets(assets)
+    assets["rail.js"] += f"\n{mutation}\n"
+    added = text_gate.scan_assets(assets) - baseline
+    assert {found_rule for _, found_rule, _ in added} == {rule}, added
+
+
+@pytest.mark.parametrize("unrelated", (
+    'if (error?.code === "task_capacity") {}',
+    'if (task.error?.code === "plan_unavailable") {}',
+    "if (task.error === null) {}",
+    "if (task.error !== undefined) {}",
+    "review.message = attempt.message;",
+    "const shown = task.error ? wording(task.error) : null;",
+    'if (event.key === "Escape") {}',
+    'if (body.body_type === "PhaseChanged") {}',
+    "if (ERROR_MESSAGES[code] === undefined) {}",
+    'const labels = { message: "Plan is ready." };',
+    "const NOTICE_KEYS = new Set(['ready', 'scan']);",
+    "const label = selected.textContent.trim();",
+    "renderText(node, wording(task.error));",
+    'const notes = [...new Set([row.notice, "Paired move", "Previous location"])];',
+), ids=lambda value: value[:48])
+def test_text_gate_ignores_codes_presence_copies_and_rendering(unrelated: str) -> None:
+    assets = _source_assets()
+    baseline = text_gate.scan_assets(assets)
+    assets["rail.js"] += f"\n{unrelated}\n"
+    assert text_gate.scan_assets(assets) - baseline == Counter()
+
+
+def test_text_gate_confines_dom_text_comparison_to_render_and_wording_to_causes() -> None:
+    assert text_gate.scan_assets({"render.js": "if (node.textContent !== text) node.textContent = text;"}) == Counter()
+    assert text_gate.scan_assets({"rail.js": "if (node.textContent !== text) node.textContent = text;"}) == Counter(
+        {("rail.js", "compare", "node.textContent !== text"): 1})
+    causes = 'export const WORDING = Object.freeze({ plan_unavailable: "Plan unavailable." });'
+    assert text_gate.scan_assets({"causes.js": causes, "rail.js": "renderText(node, other);"}) == Counter()
+    assert text_gate.scan_assets({"causes.js": causes, "rail.js": 'renderText(node, "Plan unavailable.");'}) == Counter(
+        {("rail.js", "causes-literal", '"Plan unavailable."'): 1})
 
 
 def test_renderer_assets_stay_within_the_admitted_webview2_api_floor(

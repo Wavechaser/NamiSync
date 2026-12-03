@@ -1,0 +1,167 @@
+{
+  "exceptions": [
+    {
+      "name": "bridge-error-envelope",
+      "file": "bridge.js",
+      "reason": "The bridge validates that a wire error envelope carries the table's text for its code. The one named exception of the M2-A13b design, covering two sites.",
+      "sites": [
+        {
+          "rule": "compare",
+          "anchor": "ERROR_MESSAGES[value.error.code] === value.error.message",
+          "count": 1
+        },
+        {
+          "rule": "compare",
+          "anchor": "response.error.message !== expectedMessage",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "ratchet": [
+    {
+      "file": "app.js",
+      "rule": "compare",
+      "anchor": "message === \"Ready\"",
+      "count": 1,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "app.js",
+      "rule": "compare",
+      "anchor": "status.textContent === \"Starting...\"",
+      "count": 1,
+      "class": "D",
+      "reason": "Rendered text read back from the DOM and compared; the owner keeps the value or cause instead (step 7)."
+    },
+    {
+      "file": "app.js",
+      "rule": "compare",
+      "anchor": "status.textContent === railFull.text",
+      "count": 1,
+      "class": "D",
+      "reason": "Rendered text read back from the DOM and compared; the owner keeps the value or cause instead (step 7)."
+    },
+    {
+      "file": "app.js",
+      "rule": "compare",
+      "anchor": "task.error === PLAN_UNAVAILABLE",
+      "count": 2,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "app.js",
+      "rule": "membership",
+      "anchor": "TASK_RECOVERY_MESSAGES.has(task.error)",
+      "count": 2,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "app.js",
+      "rule": "membership",
+      "anchor": "[`No ${adapter.subject} is active.`, `The current ${adapter.subject} is excluded from this view.`, `Current ${adapter.subject} navigation is unavailable. Try...",
+      "count": 2,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "app.js",
+      "rule": "set",
+      "anchor": "new Set([STOPPED_TASK_UPDATES_MESSAGE, \"Task updates stopped. Close can be retried.\", \"Task recovery paused. Select Retry updates on this task.\", \"Reconnecti...",
+      "count": 1,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "data_table.js",
+      "rule": "compare",
+      "anchor": "empty.textContent !== text",
+      "count": 1,
+      "class": "E",
+      "reason": "Render memoization against the node's text; moves into one render.js helper."
+    },
+    {
+      "file": "inventory_review.js",
+      "rule": "compare",
+      "anchor": "activity === \"Inventory scan\"",
+      "count": 1,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "inventory_review.js",
+      "rule": "compare",
+      "anchor": "digest.title === \"Baseline created\"",
+      "count": 1,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "inventory_review.js",
+      "rule": "compare",
+      "anchor": "scopeHint.textContent === \"\"",
+      "count": 1,
+      "class": "D",
+      "reason": "Rendered text read back from the DOM and compared; the owner keeps the value or cause instead (step 7)."
+    },
+    {
+      "file": "plan_review.js",
+      "rule": "compare",
+      "anchor": "task.error === PLAN_UNAVAILABLE",
+      "count": 1,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "rail.js",
+      "rule": "compare",
+      "anchor": "digest.title === \"Baseline created\"",
+      "count": 1,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "settings.js",
+      "rule": "compare",
+      "anchor": "status.textContent.length === 0",
+      "count": 1,
+      "class": "D",
+      "reason": "Rendered text read back from the DOM and compared; the owner keeps the value or cause instead (step 7)."
+    },
+    {
+      "file": "setup.js",
+      "rule": "compare",
+      "anchor": "actionMessage.textContent.length === 0",
+      "count": 1,
+      "class": "D",
+      "reason": "Rendered text read back from the DOM and compared; the owner keeps the value or cause instead (step 7)."
+    },
+    {
+      "file": "task_status.js",
+      "rule": "compare",
+      "anchor": "task?.error !== PLAN_UNAVAILABLE",
+      "count": 1,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "task_status.js",
+      "rule": "compare",
+      "anchor": "task?.error === PLAN_UNAVAILABLE",
+      "count": 1,
+      "class": "A",
+      "reason": "Text decides state; becomes a cause code comparison or a cause-keyed lookup (step 7)."
+    },
+    {
+      "file": "view_selector.js",
+      "rule": "compare",
+      "anchor": "button.textContent !== option.label",
+      "count": 1,
+      "class": "E",
+      "reason": "Render memoization against the node's text; moves into one render.js helper."
+    }
+  ]
+}
