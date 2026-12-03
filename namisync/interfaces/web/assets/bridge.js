@@ -116,6 +116,7 @@ const SESSION_RELEASE_TIMEOUT_MS =
 const TASK_CLOSE_TIMEOUT_MS =
   TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.close_task.response_policy];
 const DRAIN_MAX_UPDATES = 64;
+const TASK_CAPACITY = 128;
 const LOCATION_MOUNT_CANDIDATE_LIMIT = 27;
 const PLAN_AGAIN_MOUNT_CANDIDATE_LIMIT = 53;
 const DRAIN_RECOVERY_DELAYS_MS = Object.freeze([
@@ -266,7 +267,7 @@ const ERROR_MESSAGES = Object.freeze({
   planning_refused:
     "NamiSync could not start a plan for those folders. Review both folders and try again.",
   task_unavailable: "That desktop task is no longer available.",
-  task_capacity: "All 128 task slots are in use. Close a finished task, then try again.",
+  task_capacity: `All ${TASK_CAPACITY} task slots are in use. Close a finished task, then try again.`,
   maintenance_pending: "Renderer maintenance is still pending. Retry or restart NamiSync.",
   database_maintenance:
     "Database maintenance is in progress. Wait for it to end, then start this again.",
@@ -2059,7 +2060,7 @@ function validateTaskListResult(value) {
   return (
     isExactObject(value, ["tasks"]) &&
     Array.isArray(value.tasks) &&
-    value.tasks.length <= 128 &&
+    value.tasks.length <= TASK_CAPACITY &&
     value.tasks.every(validateTaskSummary) &&
     new Set(value.tasks.map((task) => task.task_id)).size === value.tasks.length
   );

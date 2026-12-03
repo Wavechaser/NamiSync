@@ -7,6 +7,7 @@ from importlib.util import find_spec
 from dataclasses import asdict
 import json
 import logging
+import re
 import subprocess
 import weakref
 from pathlib import Path
@@ -256,6 +257,9 @@ def test_br_g_32_python_and_browser_error_vocabularies_are_exact() -> None:
     browser_source = (
         Path(bridge_module.__file__).parent / "assets" / "bridge.js"
     ).read_text(encoding="utf-8")
+    task_capacity = re.search(r"const TASK_CAPACITY = (\d+);", browser_source)
+    assert task_capacity is not None
+    browser_source = browser_source.replace("${TASK_CAPACITY}", task_capacity.group(1))
 
     assert bridge_module._ERROR_MESSAGES == ERRORS
     for code, message in ERRORS.items():
@@ -2066,7 +2070,8 @@ def test_task_list_bounds_match_the_task_effect_capacity() -> None:
     browser = (Path(bridge_module.__file__).parent / "assets" / "bridge.js").read_text(
         encoding="utf-8"
     )
-    assert f"value.tasks.length <= {TASK_EFFECT_CAPACITY} &&" in browser
+    assert f"const TASK_CAPACITY = {TASK_EFFECT_CAPACITY};" in browser
+    assert "value.tasks.length <= TASK_CAPACITY &&" in browser
 
 
 def test_full_rail_refusal_text_is_fixed_and_follows_the_task_bound() -> None:
@@ -2079,7 +2084,11 @@ def test_full_rail_refusal_text_is_fixed_and_follows_the_task_bound() -> None:
     browser = (Path(bridge_module.__file__).parent / "assets" / "bridge.js").read_text(
         encoding="utf-8"
     )
-    assert f'task_capacity: "{expected}",' in browser
+    assert f"const TASK_CAPACITY = {TASK_EFFECT_CAPACITY};" in browser
+    assert (
+        "task_capacity: `All ${TASK_CAPACITY} task slots are in use. "
+        "Close a finished task, then try again.`,"
+    ) in browser
 
 
 def test_bridge_admission_ceiling_fails_fast_and_releases_capacity() -> None:
