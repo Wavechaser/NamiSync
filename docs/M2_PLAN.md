@@ -845,8 +845,53 @@ Checkpoints:
   - **M2-A13b Frontend task record.** The task becomes snapshot, review,
     attempts and causes, read through accessor functions;
     `executionControlState`, the revision counters and the full-rail registry
-    go. One function turns a cause into wording; the shared Plan and Inventory
-    flows come only after that. Closes on: no code compares message texts.
+    go. One function turns a cause into wording. Closes on: no code compares
+    message texts.
+  - **A13b design** (2026-12-03, at `0d3160f4`; user decisions the same day).
+    Facts and owners:
+    - Snapshot part, written only by the adopt functions: session identity
+      and summary, the live v5 snapshot, the execution session's last
+      snapshot. Session state, execution session state, control state,
+      `executionStarted` (an execution session id is known, or the review
+      summary says committed) and both presentations are derived accessors,
+      never stored.
+    - Review part: plan and inventory reviews, each carrying its own session
+      id, the original execution fact, the work pane and one automatic-review
+      cadence object. Loading flags, follow target and the pending mirror are
+      derived.
+    - Attempts part: start (with its recovery), execution, execution control,
+      inventory action, close (one object with a state) and drain.
+    - Causes part: every message holder stores a frozen `{code, params}`
+      from a closed table; one `wording(cause, context)` in `causes.js`
+      renders text, and `ERROR_MESSAGES` moves there for the bridge to
+      import. Wire free text rides in `params` and is never compared.
+    - Full-rail notice: one app-level fact with today's set and clear
+      events; each place stores a capacity cause that reads it at render
+      time; a capacity token replaces `freedTaskSlots`.
+    - Revision counters leave the record and all flow code; each protection
+      becomes an identity token in one read-owner primitive (view, pane,
+      attempt, generation and demand tokens). Wire revisions stay.
+    - Exceptions: the bridge's wire-envelope check is the one named exception
+      to the text-comparison gate; the `"Starting..."` check becomes a
+      `data-state` marker that the host's two writers set.
+  - **A13b gate:** a static test and probe-time invariant with a ratchet
+    allowlist that ends at the one exception; no `executionControlState`,
+    `railFull`, `freedTaskSlots` or client revision field; every counter's
+    protection kept, proven by a probe that fails when its guard is removed;
+    every expected text byte-identical; wire untouched; the ordinary suite,
+    `lint-imports` and the headed gate green.
+  - **A13b non-goals:** Setup form internals beyond their messages becoming
+    causes; status titles and labels that are not causes; any wording
+    change.
+  - **M2-A13c Shared review flows** (accepted, user decision 2026-12-03;
+    after A13b). Plan and Inventory share one flow each for detail reads,
+    window loads, view changes and review loads, following the existing
+    follow-adapter precedent. Closes on: one flow per pair with the review
+    parity probe extended to each, and any guard difference between the two
+    copies listed as intended or as a finding.
+  - **Shared between A13a and A13b:** `tests/assets/_plan_again_trace.py`
+    patches `app.js` text and traces the registry, so their edits to it are
+    serialized. The error code and text tables change in neither.
   - **Facts and owners:** recorded at the row's design.
   - **SH-G-8 corpus** (user decision, 2026-12-03). Its current-source child
     calls the dead path. A13a moves the historical receipt (the calibration
