@@ -38,6 +38,7 @@
 //   same frame state and without text.
 import { readFile } from "node:fs/promises";
 import { importAsset, installFakeDom } from "./fake_dom.mjs";
+import { taskFixture } from "./task_fixture.mjs";
 
 const [assetRoot, fixturePath, allowedPath] = process.argv.slice(2);
 const document = installFakeDom();
@@ -304,14 +305,14 @@ const planReview = (view = fixture.plan.default, patch = {}) => ({
 const inventoryReview = (view = inventoryViews.default, patch = {}) => ({
   ...clone(view), pending: null, message: null, detail: null, queuedSearchQuery: null, scrollTop: 0, ...patch,
 });
-const planTask = (patch = {}) => ({
+const planTask = (patch = {}) => taskFixture({
   taskId: "task-plan", label: "Plan", taskKind: "sync-plan", sessionKind: "sync-plan", sessionState: "completed",
   sessionId: "a".repeat(32), sessionReleased: true, review: planReview(), reviewLoading: false, error: null,
   form: { source: { text: "C:\\root" }, target: { text: "D:\\target" }, options: null }, canPlanAgain: true,
   executionStarted: false, executionAttempt: null, executionControlState: null, closePending: false,
   workPane: "plan", executionSessionId: null, reviewSessionId: null, snapshot: null, ...patch,
 });
-const inventoryTask = (patch = {}) => ({
+const inventoryTask = (patch = {}) => taskFixture({
   taskId: "task-inventory", label: "Inventory", taskKind: "inventory", sessionKind: "inventory",
   sessionState: "completed", sessionId: "b".repeat(32), sessionReleased: true, requestId: inventoryRequest,
   inventoryReview: inventoryReview(), inventoryLoading: false, inventoryError: null, inventoryViewUnconfirmed: false,

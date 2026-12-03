@@ -9,6 +9,7 @@ import importlib.metadata
 import importlib.resources
 import json
 import math
+import re
 import sys
 import threading
 from contextlib import ExitStack
@@ -3175,6 +3176,17 @@ def _execute_script_checked(
     task.GetAwaiter().OnCompleted(completion)
 
 
+_TASK_FIXTURE = Path(__file__).resolve().parents[2] / "assets" / "task_fixture.mjs"
+
+
+def _task_fixture_script(source: str) -> str:
+    """Return the probes' task fixture factory module as a classic script."""
+    script = re.sub(r"^export function", "function", source, flags=re.MULTILINE)
+    if "export" in script or "import" in script:
+        raise RuntimeError("task_fixture.mjs must hold only exported function declarations")
+    return script
+
+
 def _gallery_scenario(scenario: str) -> str:
     test_support = str(Path(__file__).resolve().parents[2])
     if test_support not in sys.path:
@@ -3184,7 +3196,7 @@ def _gallery_scenario(scenario: str) -> str:
     return ('"use strict";\nglobalThis.__namiGalleryInventory = '
         + json.dumps(inventory_gallery_fixture())
         + ";\nglobalThis.__namiGalleryRecall = " + json.dumps(recall_gallery_fixture())
-        + ";\n" + scenario)
+        + ";\n" + _task_fixture_script(_TASK_FIXTURE.read_text(encoding="utf-8")) + scenario)
 
 
 def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:

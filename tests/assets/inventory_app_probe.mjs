@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertSameNode } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
+import { taskFixture, taskWith } from "./task_fixture.mjs";
 
 class ElementFake {
   constructor(tag) {
@@ -957,17 +958,17 @@ assert.equal(app.planFollowTarget(executionTask), "6".repeat(32),
 app.acceptTaskUpdate(executionTask, executionSessionId,
   {update_type:"event", event:{body_type:"Gap", body:{first_missed_seq:9}}}, null);
 assert.equal(app.planFollowTarget(executionTask), null, "a raw synthetic Gap safely clears linked navigation");
-const fastLinked = {sessionKind:"sync-execution", linkedVerificationStarted:false, review:null,
-  workPane:"plan", paneRevision:0};
+const fastLinked = taskFixture({sessionKind:"sync-execution", linkedVerificationStarted:false, review:null,
+  workPane:"plan", paneRevision:0});
 app.observeLinkedVerification(fastLinked, {phase:null, terminal_result:{phases:[{phase:"execute", items_done:1}]}}, null);
 assert.equal(fastLinked.workPane, "plan", "skipped verification does not open Verify");
 app.observeLinkedVerification(fastLinked, {phase:null, terminal_result:{phases:[{phase:"verify", items_done:1}]}}, null);
 assert.equal(fastLinked.workPane, "verify", "a completed drain batch opens actual linked verification");
-const phaseOnly = {...fastLinked, linkedVerificationStarted:false, workPane:"plan"};
+const phaseOnly = taskWith(fastLinked, {linkedVerificationStarted:false, workPane:"plan"});
 app.observeLinkedVerification(phaseOnly, null,
   {event:{body_type:"PhaseChanged", body:{phase:"verify"}}});
 assert.equal(phaseOnly.workPane, "verify", "reliable phase evidence survives a terminal snapshot in the same batch");
-const recoveredLinked = {...fastLinked, linkedVerificationStarted:false, workPane:"plan"};
+const recoveredLinked = taskWith(fastLinked, {linkedVerificationStarted:false, workPane:"plan"});
 app.observeLinkedVerification(recoveredLinked, {phase:null, last_settled_integrity_item_id:"7".repeat(32)}, null);
 assert.equal(recoveredLinked.workPane, "verify", "a reliable outcome identifies linked Verify after a missed phase change");
 

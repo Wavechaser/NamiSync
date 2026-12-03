@@ -702,7 +702,10 @@ def test_component_gallery_scenario_injects_real_inventory_for_raw_preview(
     recall_prefix = ";\nglobalThis.__namiGalleryRecall = "
     assert remainder.startswith(recall_prefix)
     recall, recall_end = json.JSONDecoder().raw_decode(remainder[len(recall_prefix):])
-    assert remainder[len(recall_prefix) + recall_end:] == ";\n" + scenario
+    factory = component_gallery_child._task_fixture_script(
+        component_gallery_child._TASK_FIXTURE.read_text(encoding="utf-8"))
+    assert "function taskFixture(" in factory and "function taskWith(" in factory
+    assert remainder[len(recall_prefix) + recall_end:] == ";\n" + factory + scenario
     for kind in ("plan", "inventory"):
         assert len(recall[kind]["default"]["window"]["rows"]) == 2
         filtered = recall[kind]["filtered"]["window"]["rows"]
@@ -720,6 +723,19 @@ def test_component_gallery_scenario_injects_real_inventory_for_raw_preview(
     assert rows[0]["recorded_checksum"] == "0123456789abcdef0123456789abcdef"
     assert payload["detail"]["observed"]["mtime_ns"] == "1000000000"
     assert payload["detail"]["row"]["last_observed_at"] == "2026-12-31T23:04:59.999999+00:00"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'import { x } from "./x.mjs";\nexport function taskFixture() {}\n',
+        "export const taskFixture = () => ({});\n",
+        "export { taskFixture };\n",
+    ],
+)
+def test_component_gallery_task_fixture_refuses_module_syntax(source: str) -> None:
+    with pytest.raises(RuntimeError, match="only exported function declarations"):
+        component_gallery_child._task_fixture_script(source)
 
 
 def test_component_gallery_harness_uses_packaged_page_and_test_owned_script() -> None:

@@ -6,6 +6,7 @@ import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 import { ElementFake } from "./task_shell_dom.mjs";
 import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
 import { assetModules } from "./asset_modules.mjs";
+import { taskFixture, taskWith } from "./task_fixture.mjs";
 
 globalThis.HTMLElement = ElementFake;
 globalThis.HTMLSelectElement = ElementFake;
@@ -267,86 +268,86 @@ const assetRoot = dirname(process.argv[2]);
 const realModules = await assetModules(assetRoot);
 const taskStatusUrl = realModules.url("task_status.js");
 const { PLAN_UNAVAILABLE, selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
-assert.equal(taskStatusDigest({}).title, "New task");
-assert.equal(taskStatusDigest({}).progress.indeterminate, false);
-assert.equal(taskStatusDigest({ taskKind: "inventory", sessionState: "active" }).title, "Scanning");
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", sessionState: "active", error: "Planning failed." }).progress.indeterminate, false);
-assert.equal(taskStatusDigest({ form: { attempt: { kind: "sync-plan", dispatched: true, running: true } } }).detail, "Planning in progress.");
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", sessionState: "active" }).progress.indeterminate, true);
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", reviewLoading: true,
+assert.equal(taskStatusDigest(taskFixture({})).title, "New task");
+assert.equal(taskStatusDigest(taskFixture({})).progress.indeterminate, false);
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "inventory", sessionState: "active" })).title, "Scanning");
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", sessionState: "active", error: "Planning failed." })).progress.indeterminate, false);
+assert.equal(taskStatusDigest(taskFixture({ form: { attempt: { kind: "sync-plan", dispatched: true, running: true } } })).detail, "Planning in progress.");
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", sessionState: "active" })).progress.indeterminate, true);
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", reviewLoading: true,
   review: { summary: { filter_counts: { all: 2 }, required_bytes: "0" } },
-}).progress.indeterminate, true);
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", form: {
+})).progress.indeterminate, true);
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
   attempt: { kind: "sync-plan", dispatched: true, running: true },
-} }).progress.indeterminate, true);
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", form: {
+} })).progress.indeterminate, true);
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
   attempt: { kind: "sync-plan", dispatched: true, running: true },
-} }).title, "Planning");
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", form: {
+} })).title, "Planning");
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
   attempt: { kind: "plan-again", dispatched: true, running: true },
-} }).progress.indeterminate, true);
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", form: {
+} })).progress.indeterminate, true);
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", form: {
   attempt: { kind: "sync-plan", dispatched: false, running: true },
-} }).progress.indeterminate, true);
+} })).progress.indeterminate, true);
 for (const kind of ["sync-plan", "inventory"]) {
   const attempt = { kind, dispatched: false, running: true };
-  assert.equal(taskStatusDigest({ form: { attempt } }).title, "Checking folders");
+  assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).title, "Checking folders");
   attempt.dispatched = true;
-  assert.equal(taskStatusDigest({ form: { attempt } }).title, kind === "inventory" ? "Scanning" : "Planning");
+  assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).title, kind === "inventory" ? "Scanning" : "Planning");
   attempt.running = false;
-  assert.equal(taskStatusDigest({ form: { attempt } }).title, "Outcome unknown");
-  assert.equal(taskStatusDigest({ form: { attempt } }).progress.indeterminate, false);
+  assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).title, "Outcome unknown");
+  assert.equal(taskStatusDigest(taskFixture({ form: { attempt } })).progress.indeterminate, false);
 }
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", reviewLoading: true,
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", reviewLoading: true,
   error: "Plan unavailable.",
-}).progress.indeterminate, false);
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", sessionState: "active",
+})).progress.indeterminate, false);
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", sessionState: "active",
   review: { summary: { filter_counts: { all: 2 }, required_bytes: "0" } },
-}).progress.indeterminate, false);
-assert.equal(taskStatusDigest({ taskKind: "sync-plan", reviewLoading: false,
+})).progress.indeterminate, false);
+assert.equal(taskStatusDigest(taskFixture({ taskKind: "sync-plan", reviewLoading: false,
   review: { summary: { filter_counts: { all: 2 }, required_bytes: "0" } },
-}).progress.indeterminate, false);
-assert.equal(taskStatusDigest({ sessionState: "completed", review: { summary: {
+})).progress.indeterminate, false);
+assert.equal(taskStatusDigest(taskFixture({ sessionState: "completed", review: { summary: {
   filter_counts: { all: 2 }, required_bytes: "1024", operation_count: 2,
-} } }).title, "Plan ready");
-assert.equal(taskStatusDigest({ sessionKind: "sync-execution", executionStarted: true, sessionState: "active",
-  executionControlState: "paused" }).title, "Execution paused");
-assert.equal(taskStatusDigest({ sessionKind: "sync-execution", executionStarted: true, sessionState: "active",
+} } })).title, "Plan ready");
+assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionStarted: true, sessionState: "active",
+  executionControlState: "paused" })).title, "Execution paused");
+assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionStarted: true, sessionState: "active",
   sessionId: "8".repeat(32),
   snapshot: { wire_version: 5, session_id: "8".repeat(32),
     session_state: "active", progress_inconsistent: false, phase: "verify", presentation: {
     value: 50, determinate: true, indeterminate: false,
     items_done: 2, items_total: 4,
     throughput_bytes_per_second: null, eta_seconds: null,
-  } } }).progress.value, 50);
-assert.equal(taskStatusDigest({ sessionState: "completed", review: { summary: {
+  } } })).progress.value, 50);
+assert.equal(taskStatusDigest(taskFixture({ sessionState: "completed", review: { summary: {
   filter_counts: { all: 180 }, required_bytes: "5368709120", selected_operation_count: 0,
   preflight_ready: false,
-} } }).detail, "0 items, 5.00 GiB required.");
-assert.equal(taskStatusDigest({ sessionState: "completed", review: { summary: {
+} } })).detail, "0 items, 5.00 GiB required.");
+assert.equal(taskStatusDigest(taskFixture({ sessionState: "completed", review: { summary: {
   filter_counts: { all: 180 }, selected_operation_count: 3, required_bytes: "1024",
-} } }).detail, "3 items, 1.00 KiB required.");
-assert.equal(taskStatusDigest({ sessionState: "completed", review: { summary: {
+} } })).detail, "3 items, 1.00 KiB required.");
+assert.equal(taskStatusDigest(taskFixture({ sessionState: "completed", review: { summary: {
   filter_counts: { all: 0 }, required_bytes: "0",
-} } }).detail, "Plan is empty.");
-assert.equal(taskStatusDigest({ sessionKind: "sync-execution", executionStarted: true, sessionState: "active",
+} } })).detail, "Plan is empty.");
+assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionStarted: true, sessionState: "active",
   sessionId: "8".repeat(32),
   snapshot: { session_id: "8".repeat(32), session_state: "active", phase: "verify", presentation: {
     value: 0, determinate: false, indeterminate: true,
     items_done: null, items_total: null,
     throughput_bytes_per_second: null, eta_seconds: null,
-  } } }).title, "Verifying");
-assert.equal(taskStatusDigest({ sessionKind: "sync-execution", executionStarted: true, sessionState: "refused" }).title, "Execution did not start");
-assert.equal(taskStatusDigest({ form: { source: { text: "source" }, target: { text: "" } } }).targetPath, "-");
+  } } })).title, "Verifying");
+assert.equal(taskStatusDigest(taskFixture({ sessionKind: "sync-execution", executionStarted: true, sessionState: "refused" })).title, "Execution did not start");
+assert.equal(taskStatusDigest(taskFixture({ form: { source: { text: "source" }, target: { text: "" } } })).targetPath, "-");
 const baselineVerifyResult = {
   headline: "verification-incomplete", filesystem: "completed", integrity: "baselined",
   recording: "ok", audit: "ok", disposition: "ran", canceled: false, error: null,
 };
 function ordinaryVerifyDigest(result = baselineVerifyResult, sessionState = "completed") {
-  return taskStatusDigest({taskKind: "inventory", sessionKind: "verify", sessionId: "7".repeat(32),
+  return taskStatusDigest(taskFixture({taskKind: "inventory", sessionKind: "verify", sessionId: "7".repeat(32),
     sessionState, snapshot: {session_id: "7".repeat(32), session_state: sessionState,
       terminal_result: result, phase: "verify", presentation: {value: 1, determinate: true,
-        indeterminate: false, items_done: 1, items_total: 1}}});
+        indeterminate: false, items_done: 1, items_total: 1}}}));
 }
 // The classifier supplies this same axis for all-baselined and mixed baselined/verified runs.
 const baselineDigest = ordinaryVerifyDigest();
@@ -357,7 +358,7 @@ assert.equal(ordinaryVerifyDigest({...baselineVerifyResult, headline:"success", 
 for (const [sessionState, expected] of [["completed", "Inventory scan completed"],
   ["failed", "Inventory scan failed"], ["refused", "Inventory scan did not start"],
   ["canceled", "Inventory scan canceled"]]) {
-  assert.equal(taskStatusDigest({taskKind:"inventory", sessionKind:"inventory", sessionState}).title, expected);
+  assert.equal(taskStatusDigest(taskFixture({taskKind:"inventory", sessionKind:"inventory", sessionState})).title, expected);
 }
 assert.equal(baselineDigest.detail, "Files without prior checksums received new baselines, not verification. Any existing baselines matched.");
 for (const axis of ["recording", "audit"]) {
@@ -384,12 +385,12 @@ const capacityRailWindow = {
   failed_operation_count: 1, disk_capacity_failure_count: 1,
   has_successful_copied_files: false,
 };
-assert.equal(taskStatusDigest({
+assert.equal(taskStatusDigest(taskFixture({
   sessionKind: "sync-execution", sessionId: "8".repeat(32),
   executionStarted: true, sessionState: "failed",
   review: { window: { execution: capacityRailWindow } },
-}).title, "Needs target space");
-assert.equal(taskStatusDigest({
+})).title, "Needs target space");
+assert.equal(taskStatusDigest(taskFixture({
   sessionKind: "sync-execution", executionStarted: true, sessionId: "8".repeat(32), sessionState: "failed",
   snapshot: { wire_version: 5, session_id: "8".repeat(32), session_state: "failed",
     terminal_result: { ...capacityRailResult, integrity: "mismatch" },
@@ -397,7 +398,7 @@ assert.equal(taskStatusDigest({
       items_done: null, items_total: null, throughput_bytes_per_second: null,
       eta_seconds: null }, phase: null, progress_inconsistent: false },
   review: { window: { execution: { ...capacityRailWindow, session_id: "8".repeat(32) } } },
-}).title, "Execution failed", "the snapshot's independent failure axis remains decisive");
+})).title, "Execution failed", "the snapshot's independent failure axis remains decisive");
 const railModules = await assetModules(assetRoot, {
   "icons.js": iconsSource, "render.js": renderSource,
   "task_status.js": `export * from ${JSON.stringify(taskStatusUrl)};`,
@@ -407,16 +408,16 @@ const {createTaskRail} = await railModules.load("rail.js");
   const rail = createTaskRail(Object.fromEntries(
     ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
   const list = walk(rail.element).find(element => element.classList.values.has("nami-task-rail__items"));
-  const older = {taskId: TASK_A, label: "Task 1"};
-  const newer = {taskId: TASK_B, label: "Task 2"};
-  const newest = {taskId: TASK_C, label: "Task 3"};
+  const older = taskFixture({taskId: TASK_A, label: "Task 1"});
+  const newer = taskFixture({taskId: TASK_B, label: "Task 2"});
+  const newest = taskFixture({taskId: TASK_C, label: "Task 3"});
   rail.render([newer, older], newer.taskId, null);
   const [newerRow, olderRow] = list.children;
   let detachments = 0;
   for (const row of [newerRow, olderRow]) {
     row.remove = () => { detachments += 1; ElementFake.prototype.remove.call(row); };
   }
-  rail.render([{...newer}, {...older}], newer.taskId, null);
+  rail.render([taskWith(newer), taskWith(older)], newer.taskId, null);
   rail.render([newest, newer, older], newest.taskId, null);
   const [newestRow] = list.children;
   assertSameNodes(list.children, [newestRow, newerRow, olderRow], "prepend preserves newest-first row identities");
@@ -427,10 +428,10 @@ const {createTaskRail} = await railModules.load("rail.js");
 }
 const headlineRail = createTaskRail(Object.fromEntries(
   ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
-const headlineTask = {taskId:"headline", label:"Headline", taskKind:"sync-plan", workPane:"plan",
+const headlineTask = taskFixture({taskId:"headline", label:"Headline", taskKind:"sync-plan", workPane:"plan",
   sessionId:"8".repeat(32), sessionKind:"sync-execution", sessionState:"active",
   executionStarted:true, executionControlState:"running", error:null,
-  review:{window:{execution:{session_id:"8".repeat(32), result:null}}}};
+  review:{window:{execution:{session_id:"8".repeat(32), result:null}}}});
 for (const [patch, expected] of [
   [{}, "executing"],
   [{executionControlState:"paused"}, "paused"],
@@ -442,7 +443,7 @@ for (const [patch, expected] of [
   [{sessionKind:"verify", sessionState:"completed"}, "completed"],
   [{closeRecovery:{state:"fixed-unknown"}}, "unavailable"],
 ]) {
-  const value = {...headlineTask, ...patch};
+  const value = taskWith(headlineTask, patch);
   headlineRail.render([value], value.taskId, null);
   const card = walk(headlineRail.element).find(element => element.dataset?.taskLabel === "Headline");
   assert.equal(card.dataset.headlineStatus, expected);
@@ -465,7 +466,7 @@ for (const [patch, expected] of [
   [{review:{window:{execution:{session_id:headlineTask.sessionId,
     result:{headline:"failed", disposition:"ran", error:longError}}}}}, "Select task to review issues."],
 ]) {
-  const value = {...headlineTask, ...patch};
+  const value = taskWith(headlineTask, patch);
   headlineRail.render([value], value.taskId, null);
   const status = walk(headlineRail.element).find(element => element.classList.values.has("nami-task-card__status"));
   assert.equal(status.textContent, expected);
@@ -480,9 +481,9 @@ for (const [patch, expected] of [
   // The rail words an unread Plan and a failed first read by whether the card is current.
   const unreadRail = createTaskRail(Object.fromEntries(
     ["onCreate", "onSelect", "onClose", "onRetryUpdates", "onSettings", "onPauseAll", "onResumeAll"].map(name => [name, () => {}])));
-  const unread = {taskId: "unread", label: "Unread", taskKind: "sync-plan", sessionKind: "sync-plan",
+  const unread = taskFixture({taskId: "unread", label: "Unread", taskKind: "sync-plan", sessionKind: "sync-plan",
     sessionId: "8".repeat(32), sessionState: "completed", sessionReleased: false, executionStarted: false,
-    review: null, reviewLoading: false, error: null, workPane: "plan"};
+    review: null, reviewLoading: false, error: null, workPane: "plan"});
   const card = (value, selectedTaskId, settingsVisible) => {
     unreadRail.render([value], selectedTaskId, null, settingsVisible);
     const select = walk(unreadRail.element).find(element => element.dataset?.taskLabel === "Unread");
@@ -493,7 +494,7 @@ for (const [patch, expected] of [
   assert.deepEqual(card(unread, "unread", true).slice(0, 2), ["Plan ready", "Select the task to review the plan."],
     "with Settings open, selecting the task reads its Plan");
   assert.deepEqual(card(unread, null, false).slice(0, 2), ["Plan ready", "Select the task to review the plan."]);
-  const failed = {...unread, sessionReleased: true, error: PLAN_UNAVAILABLE};
+  const failed = taskWith(unread, { sessionReleased: true, error: PLAN_UNAVAILABLE});
   const retry = "Plan unavailable. Select the task to retry.";
   assert.deepEqual(card(failed, "unread", false), ["Error", PLAN_UNAVAILABLE, PLAN_UNAVAILABLE],
     "the current task's page offers Reload view");
@@ -3890,20 +3891,20 @@ const planParent = globalThis.planReviewHarness.element.parentNode;
   assert.equal(globalThis.inventoryReviewHarness.callbacks.taskFunctions, taskFunctions);
   const option = (id, label, available, current, reason = null) => ({ id, label, available, current, reason });
   // Reasons on the Plan page's normal view; routing cases at the end of this probe.
-  const unrun = { taskKind: "sync-plan", workPane: "plan", executionStarted: false, executionSessionId: null };
+  const unrun = taskFixture({ taskKind: "sync-plan", workPane: "plan", executionStarted: false, executionSessionId: null });
   assert.deepEqual(taskFunctions(unrun, "plan"),
     [option("plan", "Sync", true, true), option("verify", "Integrity", false, false, "This plan has not run yet")]);
-  const running = { ...unrun, executionStarted: true, executionSessionId: "1".repeat(32),
-    sessionKind: "sync-execution", sessionState: "active", sessionReleased: false, linkedVerificationStarted: false };
+  const running = taskWith(unrun, { executionStarted: true, executionSessionId: "1".repeat(32),
+    sessionKind: "sync-execution", sessionState: "active", sessionReleased: false, linkedVerificationStarted: false });
   assert.deepEqual(taskFunctions(running, "plan")[1],
     option("verify", "Integrity", false, false, "This plan is still running"));
   for (const sessionState of ["completed", "canceled", "failed"]) {
-    assert.deepEqual(taskFunctions({ ...running, sessionState }, "plan")[1],
+    assert.deepEqual(taskFunctions(taskWith(running, { sessionState }), "plan")[1],
       option("verify", "Integrity", false, false, "Available once this run is released"),
       `a ${sessionState} run waits for release`);
   }
-  assert.equal(taskFunctions({ ...running, linkedVerificationStarted: true }, "plan")[1].available, true);
-  assert.equal(taskFunctions({ ...running, sessionReleased: true }, "plan")[1].available, true);
+  assert.equal(taskFunctions(taskWith(running, { linkedVerificationStarted: true }), "plan")[1].available, true);
+  assert.equal(taskFunctions(taskWith(running, { sessionReleased: true }), "plan")[1].available, true);
   assert.deepEqual(taskFunctions(auxiliaryTask, "plan"),
     [option("plan", "Sync", true, true), option("verify", "Integrity", true, false)]);
 }
@@ -4548,7 +4549,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
       workPane: "plan" }, "inventory", "verify"],
   ];
   for (const [index, [name, value, page, expected]] of cases.entries()) {
-    const task = { taskId: `task-route-${index}`, label: name, ...value };
+    const task = taskFixture({ taskId: `task-route-${index}`, label: name, ...value });
     work.render(task);
     const harness = page === "plan" ? plan : inventory;
     assert.equal(shown(harness), true, `${name}: ${page} page shown`);

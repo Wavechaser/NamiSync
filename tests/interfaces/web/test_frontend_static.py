@@ -743,7 +743,7 @@ def test_fake_dom_identity_failure_keeps_bounded_diagnostics(
     )
     for name in (
         "asset_modules.mjs", "task_shell_dom.mjs", "task_shell_bridge.mjs",
-        "viewport_bridge.mjs",
+        "viewport_bridge.mjs", "task_fixture.mjs",
     ):
         (tmp_path / name).write_bytes((PROJECT_ROOT / "tests/assets" / name).read_bytes())
     if probe_name == "task_shell_probe.mjs":

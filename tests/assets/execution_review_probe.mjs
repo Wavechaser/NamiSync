@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { taskFixture, taskWith } from "./task_fixture.mjs";
 
 function moduleUrl(source) {
   return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
@@ -53,7 +54,7 @@ const {
 } = await import(taskStatusUrl);
 
 const digestSession = "8".repeat(32);
-const lostTask = {sessionId:digestSession, drainUnavailable:true, recoveryRetry:() => {}};
+const lostTask = taskFixture({sessionId:digestSession, drainUnavailable:true, recoveryRetry:() => {}});
 for (const [patch, retryVisible, expected] of [
   [{}, true, /Select Retry updates/],
   [{recoveryRunning:true}, true, /Retrying task updates/],
@@ -67,7 +68,7 @@ for (const [patch, retryVisible, expected] of [
   [{releaseRecovery:{canCheck:true, checking:true, message:"release-sentinel"}}, true, /Checking outcome/],
   [{releaseRecovery:{canCheck:false, message:"release-fixed-sentinel"}}, true, /release-fixed-sentinel/],
 ]) {
-  const task = {...lostTask, ...patch};
+  const task = taskWith(lostTask, patch);
   const recovery = taskRecoveryActions(task);
   assert.equal(recovery.retryVisible, retryVisible);
   assert.match(recovery.message, expected);
@@ -86,10 +87,10 @@ const activeSnapshot = {
   },
   terminal_result: null,
 };
-const activeDigest = taskStatusDigest({
+const activeDigest = taskStatusDigest(taskFixture({
   sessionId: digestSession, sessionKind: "sync-execution", sessionState: "active", executionStarted: true,
   executionControlState: "running", snapshot: activeSnapshot,
-});
+}));
 assert.equal(activeDigest.progress.value, 50);
 assert.equal(activeDigest.progress.done, 1);
 assert.equal(activeDigest.progress.total, 4);
@@ -121,21 +122,21 @@ const unknownSnapshot = {
     throughput_bytes_per_second: 100, eta_seconds: null,
   },
 };
-const unknownDigest = taskStatusDigest({
+const unknownDigest = taskStatusDigest(taskFixture({
   sessionId: digestSession, sessionKind: "sync-execution", sessionState: "active", executionStarted: true,
   executionControlState: "running", snapshot: unknownSnapshot,
-});
+}));
 assert.equal(unknownDigest.progress.determinate, false);
 assert.equal(unknownDigest.progress.throughputBytesPerSecond, 100);
 assert.equal(unknownDigest.progress.etaSeconds, null);
 
-const pausedDigest = taskStatusDigest({
+const pausedDigest = taskStatusDigest(taskFixture({
   sessionId: digestSession, sessionKind: "sync-execution", sessionState: "active", executionStarted: true,
   executionControlState: "paused",
   snapshot: { ...unknownSnapshot, presentation: {
     ...unknownSnapshot.presentation, indeterminate: false,
   } },
-});
+}));
 assert.equal(pausedDigest.title, "Execution paused");
 assert.equal(pausedDigest.progress.indeterminate, false);
 
@@ -143,8 +144,8 @@ assert.equal(pausedDigest.progress.indeterminate, false);
 // the dispatcher stays the authority.
 const capability = (patch) => ({ ...unknownSnapshot, lifecycle_state: "running", session_progress: "continuation",
   can_pause: false, can_resume: false, can_stop: true, ...patch });
-const liveControl = (patch, extra = {}) => taskControls({ sessionId: digestSession, snapshot: capability(patch),
-  executionControlState: "running", ...extra });
+const liveControl = (patch, extra = {}) => taskControls(taskFixture({ sessionId: digestSession, snapshot: capability(patch),
+  executionControlState: "running", ...extra }));
 assert.deepEqual({ ...liveControl({ can_pause: true }) },
   { state: "running", canPause: true, canResume: false, canStop: true });
 assert.deepEqual({ ...liveControl({ lifecycle_state: "paused", can_resume: true }) },
@@ -171,14 +172,14 @@ assert.deepEqual({ ...liveControl({ session_state: "canceled", lifecycle_state: 
   session_progress: null, can_pause: true }, { executionControlState: "held" }) },
   { state: "canceled", canPause: false, canResume: false, canStop: false },
   "a terminal snapshot grants no control and words its own lifecycle, not the last live one");
-const stoppedHeld = taskStatusDigest({ sessionId: digestSession, sessionKind: "sync-execution",
+const stoppedHeld = taskStatusDigest(taskFixture({ sessionId: digestSession, sessionKind: "sync-execution",
   sessionState: "canceled", executionStarted: true, executionControlState: "held",
   snapshot: capability({ session_state: "canceled", lifecycle_state: "canceled", session_progress: null,
-    can_stop: false, ended_at: "2026-01-01T00:00:01Z" }) });
+    can_stop: false, ended_at: "2026-01-01T00:00:01Z" }) }));
 assert.notEqual(stoppedHeld.title, "Paused, not started",
   "a held task stopped within one drain batch does not keep its held wording");
 assert.equal(lifecycleControlState(capability({ lifecycle_state: "canceling", can_stop: false })), "canceling");
-const railTask = (patch) => ({ sessionId: digestSession, snapshot: capability(patch) });
+const railTask = (patch) => taskFixture({ sessionId: digestSession, snapshot: capability(patch) });
 assert.deepEqual({ ...bulkControlAvailability([]) }, { pause: false, resume: false });
 assert.deepEqual({ ...bulkControlAvailability([railTask({ can_pause: true })]) }, { pause: true, resume: false });
 assert.deepEqual({ ...bulkControlAvailability([railTask({ lifecycle_state: "pending", session_progress: "none" })]) },
@@ -193,23 +194,23 @@ assert.deepEqual({ ...bulkControlAvailability([railTask({ lifecycle_state: "paus
   { pause: false, resume: true });
 assert.deepEqual({ ...bulkControlAvailability([railTask({ lifecycle_state: "canceling", can_stop: false })]) },
   { pause: false, resume: false });
-const heldDigest = taskStatusDigest({ sessionId: digestSession, sessionKind: "sync-execution", sessionState: "active",
+const heldDigest = taskStatusDigest(taskFixture({ sessionId: digestSession, sessionKind: "sync-execution", sessionState: "active",
   executionStarted: true, executionControlState: "paused",
-  snapshot: capability({ lifecycle_state: "paused", session_progress: "none", can_resume: true }) });
+  snapshot: capability({ lifecycle_state: "paused", session_progress: "none", can_resume: true }) }));
 assert.equal(heldDigest.title, "Paused, not started");
 assert.equal(heldDigest.state, "paused");
 assert.equal(heldDigest.detail, "Paused before it started.");
 assert.equal(heldDigest.progress.indeterminate, false, "a held task shows no running progress");
-const heldScan = taskStatusDigest({ sessionId: digestSession, taskKind: "inventory", sessionKind: "inventory",
+const heldScan = taskStatusDigest(taskFixture({ sessionId: digestSession, taskKind: "inventory", sessionKind: "inventory",
   sessionState: "active", bulkResumeAvailable: true,
-  snapshot: capability({ lifecycle_state: "paused", session_progress: "none", can_resume: true }) });
+  snapshot: capability({ lifecycle_state: "paused", session_progress: "none", can_resume: true }) }));
 assert.equal(heldScan.title, "Paused, not started");
 assert.equal(heldScan.detail, "Paused before it started. Use Resume all to start it.");
 // Lost observation preserves last progress while withdrawing session and bulk controls.
 for (const state of ["running", "paused", "pending"]) {
   const current = railTask({lifecycle_state:state, session_progress:"continuation",
     can_pause:state === "running", can_resume:state === "paused"});
-  const lost = {...current, drainUnavailable:true, recoveryRetry:() => {}};
+  const lost = taskWith(current, {drainUnavailable:true, recoveryRetry:() => {}});
   assert.deepEqual({...taskControls(lost)}, {state:null, canPause:false, canResume:false, canStop:false});
   assert.deepEqual({...bulkControlAvailability([lost])}, {pause:false, resume:false});
   const healthy = railTask({can_pause:true});
@@ -222,10 +223,10 @@ for (const state of ["running", "paused", "pending"]) {
 for (const kind of ["sync-plan", "inventory", "sync-execution", "baseline", "verify", "rebaseline"]) {
   for (const state of ["pausing", "paused", "interrupted", "canceling", "completed", "failed", "canceled", "refused"]) {
     const terminal = ["completed", "failed", "canceled", "refused"].includes(state);
-    const task = {sessionId:digestSession, sessionState:"active", sessionKind:kind,
+    const task = taskFixture({sessionId:digestSession, sessionState:"active", sessionKind:kind,
       taskKind:kind === "inventory" ? "inventory" : "sync-plan", executionStarted:kind === "sync-execution",
       snapshot:{...activeSnapshot, lifecycle_state:state, session_progress:terminal ? null : "continuation",
-        can_pause:false, can_resume:["paused", "interrupted"].includes(state), can_stop:!terminal && state !== "canceling"}};
+        can_pause:false, can_resume:["paused", "interrupted"].includes(state), can_stop:!terminal && state !== "canceling"}});
     const digest = taskStatusDigest(task);
     assert.doesNotMatch(digest.title, /in progress|Scanning|Planning$/, `${kind} ${state}`);
     assert.doesNotMatch(digest.detail, /in progress|Resume when ready/, `${kind} ${state}`);
@@ -235,22 +236,22 @@ for (const kind of ["sync-plan", "inventory", "sync-execution", "baseline", "ver
 }
 for (const kind of ["sync-plan", "inventory"]) {
   for (const state of ["completed", "failed", "canceled", "refused"]) {
-    const task = {sessionId:digestSession, sessionKind:kind, taskKind:kind, sessionState:state, reviewLoading:true,
+    const task = taskFixture({sessionId:digestSession, sessionKind:kind, taskKind:kind, sessionState:state, reviewLoading:true,
       form:{attempt:{kind, running:true, dispatched:true}},
-      snapshot:{...activeSnapshot, lifecycle_state:state, session_state:state, session_progress:null}};
+      snapshot:{...activeSnapshot, lifecycle_state:state, session_state:state, session_progress:null}});
     const digest = taskStatusDigest(task);
     assert.doesNotMatch(digest.title, /Planning|Scanning/, `${kind} ${state}: delayed view is not running work`);
     assert.doesNotMatch(digest.detail, /in progress/, `${kind} ${state}`);
     assert.equal(digest.progress.indeterminate, false);
   }
 }
-const releasedDigest = taskStatusDigest({ sessionId: digestSession, sessionKind: "sync-execution",
+const releasedDigest = taskStatusDigest(taskFixture({ sessionId: digestSession, sessionKind: "sync-execution",
   sessionState: "active", executionStarted: true, executionControlState: "paused",
-  snapshot: capability({ lifecycle_state: "pending" }) });
+  snapshot: capability({ lifecycle_state: "pending" }) }));
 assert.equal(releasedDigest.title, "Waiting to start", "a resumed task drops the paused label before it runs");
-const recoveredStart = taskStatusDigest({ sessionId: digestSession, sessionKind: "sync-execution",
+const recoveredStart = taskStatusDigest(taskFixture({ sessionId: digestSession, sessionKind: "sync-execution",
   sessionState: "active", executionStarted: true, executionControlState: "pending",
-  snapshot: capability({ lifecycle_state: "running", can_pause: true }) });
+  snapshot: capability({ lifecycle_state: "running", can_pause: true }) }));
 assert.equal(recoveredStart.title, "Execution in progress",
   "a start swallowed by a Gap is not read as Waiting to start after recovery");
 const result = (patch = {}) => ({
@@ -317,9 +318,9 @@ for (const [headline, expected, state] of [
   ["degraded", "Execution completed with issues", "degraded"],
 ]) {
   const terminal = result({headline});
-  const digest = taskStatusDigest({sessionKind:"sync-execution", sessionId:digestSession,
+  const digest = taskStatusDigest(taskFixture({sessionKind:"sync-execution", sessionId:digestSession,
     sessionState:"completed", executionStarted:true,
-    review:{window:{execution:summary(terminal, {session_id:digestSession})}}});
+    review:{window:{execution:summary(terminal, {session_id:digestSession})}}}));
   assert.equal(digest.title, expected);
   assert.equal(projectExecutionSummary(summary(terminal)).title, expected);
   assert.equal(digest.state, state, "wording does not change the rail's semantic state");
@@ -439,11 +440,11 @@ const railCapacityResult = result({
 const railCapacityExecution = summary(railCapacityResult, {
   failed_operation_count: 1, disk_capacity_failure_count: 1,
 });
-const capacityTask = taskStatusDigest({
+const capacityTask = taskStatusDigest(taskFixture({
   sessionKind: "sync-execution", sessionId: railCapacityExecution.session_id,
   sessionState: "failed", executionStarted: true, executionControlState: "running",
   review: { window: { execution: railCapacityExecution } },
-});
+}));
 assert.deepEqual(
   { title: capacityTask.title, state: capacityTask.state, detail: capacityTask.detail },
   {
@@ -463,48 +464,48 @@ for (const staleResult of [
   result({ headline: "failed", filesystem: "failed", integrity: "mismatch" }),
   result({ headline: "failed", filesystem: "failed", integrity: "verified", recording: "degraded" }),
 ]) {
-  const staleTask = taskStatusDigest({
+  const staleTask = taskStatusDigest(taskFixture({
     sessionKind: "sync-execution",
     sessionId: railCapacityExecution.session_id, sessionState: "failed",
     executionStarted: true, executionControlState: "running",
     snapshot: terminalSnapshot(staleResult),
     review: { window: { execution: railCapacityExecution } },
-  });
+  }));
   assert.equal(staleTask.title, "Execution failed", "stale capacity counts cannot recolor a newer failure");
   assert.equal(staleTask.state, "error");
 }
-const mismatchedCapacityTask = taskStatusDigest({
+const mismatchedCapacityTask = taskStatusDigest(taskFixture({
   sessionKind: "sync-execution",
   sessionId: "9".repeat(32), sessionState: "failed",
   executionStarted: true, executionControlState: "running",
   snapshot: terminalSnapshot({ ...railCapacityResult }, "9".repeat(32)),
   review: { window: { execution: railCapacityExecution } },
-});
+}));
 assert.equal(mismatchedCapacityTask.title, "Execution failed", "a prior session's capacity counts have no rail authority");
-const matchingCapacityTask = taskStatusDigest({
+const matchingCapacityTask = taskStatusDigest(taskFixture({
   sessionKind: "sync-execution",
   sessionId: railCapacityExecution.session_id, sessionState: "active",
   executionStarted: true, snapshot: terminalSnapshot({ ...railCapacityResult }),
   review: { window: { execution: railCapacityExecution } },
-});
+}));
 assert.equal(matchingCapacityTask.title, "Needs target space",
   "same-session terminal window counts preserve capacity guidance");
-const activeAgainstTerminalWindow = taskStatusDigest({
+const activeAgainstTerminalWindow = taskStatusDigest(taskFixture({
   sessionKind: "sync-execution",
   sessionId: railCapacityExecution.session_id, sessionState: "active",
   executionStarted: true,
   snapshot: { ...activeSnapshot, session_id: railCapacityExecution.session_id },
   review: { window: { execution: railCapacityExecution } },
-});
+}));
 assert.equal(activeAgainstTerminalWindow.title, "Execution in progress",
   "an active snapshot does not inherit a retained terminal result");
-const inconsistentTask = taskStatusDigest({
+const inconsistentTask = taskStatusDigest(taskFixture({
   sessionKind: "sync-execution",
   sessionId: railCapacityExecution.session_id, sessionState: "active",
   executionStarted: true,
   snapshot: { ...terminalSnapshot(railCapacityResult), progress_inconsistent: true },
   review: { window: { execution: railCapacityExecution } },
-});
+}));
 assert.equal(inconsistentTask.title, "Needs target space");
 assert.ok(inconsistentTask.detail.includes("Some progress updates were inconsistent."));
 
@@ -536,11 +537,11 @@ const mixedWindow = {
 assert.deepEqual(projectExecutionSummary(mixedWindow.execution), {
   title: "Verification mismatch", status: "error",
 }, "a mixed window keeps its known aggregate integrity failure red");
-const mixedRail = taskStatusDigest({
+const mixedRail = taskStatusDigest(taskFixture({
   sessionKind: "sync-execution", sessionId: railCapacityExecution.session_id,
   sessionState: "failed", executionStarted: true, executionControlState: "running",
   review: { window: mixedWindow },
-});
+}));
 assert.deepEqual({ title: mixedRail.title, state: mixedRail.state }, {
   title: "Verification mismatch", state: "error",
 }, "the rail uses the same active mixed terminal result");
@@ -554,22 +555,22 @@ assert.ok(mixedCapacityRow.notes.includes("Operation: Failed (Disk capacity)"));
 assert.ok(mixedCapacityRow.notes.includes("Recording: Degraded (Record write failed)"));
 assert.ok(mixedCapacityRow.notes.includes("Stored evidence: Unrecorded"));
 
-const terminalTask = taskStatusDigest({
+const terminalTask = taskStatusDigest(taskFixture({
   sessionKind: "sync-execution", sessionId: railCapacityExecution.session_id,
   sessionState: "completed", executionStarted: true, executionControlState: "running",
   sessionId: digestSession,
   snapshot: { ...terminalSnapshot(result({ headline: "degraded", recording: "degraded",
     recording_degraded_items: 1 }), digestSession), session_state: "completed" },
   review: null, form: null,
-});
+}));
 assert.equal(terminalTask.title, "Execution completed with issues", "known terminal degradation cannot stay green");
 assert.equal(terminalTask.state, "degraded");
-const copiedTerminal = taskStatusDigest({
+const copiedTerminal = taskStatusDigest(taskFixture({
   taskKind: "sync-plan", sessionKind: "verify", executionStarted: true,
   sessionId: digestSession, sessionState: "completed", executionControlState: "running",
   snapshot: { ...terminalSnapshot(result({ headline: "partial", error: "One copied file changed" }), digestSession),
     session_state: "completed" },
-});
+}));
 assert.deepEqual({ title: copiedTerminal.title, state: copiedTerminal.state, detail: copiedTerminal.detail }, {
   title: "Verification needs review", state: "error", detail: "One copied file changed",
 }, "ordinary copied verification keeps its current visible terminal owner");

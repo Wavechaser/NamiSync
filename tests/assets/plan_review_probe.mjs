@@ -5,6 +5,7 @@ import { assetModules } from "./asset_modules.mjs";
 import { viewportBridgeSource } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
+import { taskFixture, taskWith } from "./task_fixture.mjs";
 
 const ROW_HEIGHT = 24;
 process.env.TZ = "UTC";
@@ -353,7 +354,7 @@ const review = {
   pending: null,
   message: "Inspect the refusal.",
 };
-const task = {
+const task = taskFixture({
   review,
   error: null,
   canPlanAgain: true,
@@ -362,7 +363,7 @@ const task = {
   executionControlState: "running",
   closePending: false,
   executionAttempt: null,
-};
+});
 
 // Pages word the live snapshot's lifecycle and act from its capabilities;
 // restate the server's matrix for a named state. "pending" is a released run
@@ -472,13 +473,13 @@ assert.equal(executeButton.disabled, false);
   // An accepted execution ends Execute, even while a failed refresh leaves the
   // pre-execution summary shown.
   const executionId = "8".repeat(32);
-  panel.render({ ...task, executionStarted: true, sessionKind: "sync-execution", sessionState: "active",
-    sessionId: executionId, executionSessionId: executionId });
+  panel.render(taskWith(task, { executionStarted: true, sessionKind: "sync-execution", sessionState: "active",
+    sessionId: executionId, executionSessionId: executionId }));
   assert.equal(review.summary.selection_state, "reviewing");
   assert.deepEqual([executeButton.hidden, executeButton.disabled], [true, true],
     "the stale summary cannot offer the accepted execution again");
-  panel.render({ ...task, executionStarted: true, executionAttempt: { state: "submitting",
-    recovery: { canCheck: true, checking: false } } });
+  panel.render(taskWith(task, { executionStarted: true, executionAttempt: { state: "submitting",
+    recovery: { canCheck: true, checking: false } } }));
   assert.deepEqual([executeButton.hidden, executeButton.disabled, executeButton.textContent],
     [false, false, "Check outcome"], "a pending admission keeps its Check outcome");
   panel.render(task);
@@ -486,11 +487,11 @@ assert.equal(executeButton.disabled, false);
 }
 const planGap = { session_id: "7".repeat(32), session_state: "completed",
   gap_first_missed_seq: 4, presentation: {value:0, determinate:false, indeterminate:false} };
-panel.render({ ...task, sessionId: planGap.session_id, snapshot: planGap });
+panel.render(taskWith(task, { sessionId: planGap.session_id, snapshot: planGap }));
 assert.doesNotMatch(findByClass(panel.element, "nami-plan-review__status").textContent, /event history has gaps/,
   "a Plan-session Gap cannot be labeled as execution history loss");
 assert.equal(findByClass(panel.element, "nami-plan-review__execution").hidden, true);
-panel.render({ ...task, review: null, reviewLoading: true });
+panel.render(taskWith(task, { review: null, reviewLoading: true }));
 for (const action of ["execute", "plan-again", "pause", "cancel"]) {
   const control = findAction(panel.element, action);
   assert.equal(control.disabled, true, `loading review must disable ${action}`);
@@ -499,7 +500,7 @@ for (const action of ["execute", "plan-again", "pause", "cancel"]) {
   assert.equal(calls.length, beforeClick, `null review must not dispatch ${action}`);
 }
 assert.equal(findByClass(panel.element, "nami-plan-review__control-group").hidden, true);
-panel.render({ ...task, review: null, reviewLoading: false, error: "Plan unavailable" });
+panel.render(taskWith(task, { review: null, reviewLoading: false, error: "Plan unavailable" }));
 assert.equal(executeButton.disabled, true, "failed review cannot leave Execute available");
 assert.equal(findAction(panel.element, "plan-reload").hidden, true, "only a failed Plan read offers Reload view");
 {
@@ -508,8 +509,8 @@ assert.equal(findAction(panel.element, "plan-reload").hidden, true, "only a fail
   assert.equal(PLAN_UNAVAILABLE, "Plan unavailable. Select Reload view to retry.");
   const reloads = [];
   const reloadPanel = createPlanReviewPanel({ ...callbacks, onReloadPlan: (value) => reloads.push(value) });
-  const unread = { ...task, review: null, reviewLoading: false, sessionKind: "sync-plan", sessionState: "completed",
-    sessionReleased: true, executionStarted: false, error: PLAN_UNAVAILABLE };
+  const unread = taskWith(task, { review: null, reviewLoading: false, sessionKind: "sync-plan", sessionState: "completed",
+    sessionReleased: true, executionStarted: false, error: PLAN_UNAVAILABLE });
   reloadPanel.render(unread);
   const reload = findAction(reloadPanel.element, "plan-reload");
   assert.deepEqual([reload.hidden, reload.disabled, reload.textContent], [false, false, "Reload view"]);
@@ -518,14 +519,14 @@ assert.equal(findAction(panel.element, "plan-reload").hidden, true, "only a fail
   assert.doesNotMatch(findByClass(reloadPanel.element, "nami-plan-review__status").textContent, /Select the task/);
   reload.dispatch("click");
   assert.deepEqual(reloads, [unread], "Reload view reads the shown task's Plan");
-  const closing = { ...unread, closePending: true };
+  const closing = taskWith(unread, { closePending: true });
   reloadPanel.render(closing);
   assert.equal(reload.disabled, true, "Close fences Reload view");
   assert.equal(findByClass(reloadPanel.element, "nami-plan-review__status").textContent, "Plan view unavailable.");
   reload.dispatch("click");
   assert.equal(reloads.length, 1);
   // The selected task's unread Plan states no outcome while it loads.
-  reloadPanel.render({ ...unread, error: null, reviewLoading: true });
+  reloadPanel.render(taskWith(unread, { error: null, reviewLoading: true }));
   assert.equal(reload.hidden, true);
   assert.equal(findByClass(reloadPanel.element, "nami-plan-review__status-title").textContent, "Plan ready");
   assert.equal(findByClass(reloadPanel.element, "nami-plan-review__status-summary").textContent, "Loading the plan…");
@@ -538,10 +539,10 @@ for (const [population, axis, row_limit, byte_limit, detail] of [
   ["informational", "retained-bytes", null, "201326592", /192.00 MiB of notice data/],
   ["domain", "logical-bytes", null, "9223372036854775807", /estimated space required exceeds 9,223,372,036,854,775,807 bytes/],
 ]) {
-  panel.render({...task, review: null, sessionKind: "sync-plan", sessionId: planGap.session_id,
+  panel.render(taskWith(task, { review: null, sessionKind: "sync-plan", sessionId: planGap.session_id,
     snapshot: {...planGap, session_state: "refused", presentation: {},
       terminal_result: {review_refusal: {reason: "review_fact_limit_exceeded", tree_kind: "plan",
-        population, axis, row_limit, byte_limit}}}});
+        population, axis, row_limit, byte_limit}}}}));
   assert.equal(tierStatus.textContent, "Plan limit exceeded");
   assert.match(findByClass(panel.element, "nami-plan-review__status-summary").textContent, detail);
   assert.match(findByClass(panel.element, "nami-plan-review__status").textContent, /smaller folder pair/);
@@ -791,7 +792,7 @@ assert.deepEqual(calls.at(-1), ["onScopeSelect", review, true]);
   const selectionControls = () => [
     findByClass(findByDataset(panel.element, "nodeId", row.node_id), "nami-checkbox").disabled, scopeCheckbox.disabled];
   review.summary = { ...reviewing, selection_state: "committed" };
-  panel.render({ ...task, executionStarted: true });
+  panel.render(taskWith(task, { executionStarted: true }));
   assert.deepEqual(selectionControls(), [true, true], "a committed selection offers no selection control");
   review.summary = reviewing;
   panel.render(task);
@@ -933,7 +934,7 @@ assert.equal(document.listeners.get("pointerdown").length, 0,
 assert.equal(document.defaultView.listeners.get("blur").length, 0);
 panel.render(task);
 filterTrigger.dispatch("click");
-panel.render({ ...task, taskId: "another-task" });
+panel.render(taskWith(task, { taskId: "another-task" }));
 assert.equal(filterPopup.hidden, true, "context replacement closes the menu");
 panel.render(task);
 review.summary = summary;
@@ -1064,7 +1065,7 @@ assert.equal(search.value, summary.search_query);
 beforeDraft = calls.length;
 search.value = "dropped";
 search.dispatch("input");
-panel.render({ ...task, taskId: "another-task" });
+panel.render(taskWith(task, { taskId: "another-task" }));
 assert.equal(search.value, summary.search_query, "another task resets typed text");
 panel.render(task);
 await new Promise((resolve) => setTimeout(resolve, 175));
@@ -1130,7 +1131,7 @@ for (const [state, change, searchRefused, filtersRefused] of [
   ["loading", { reviewLoading: true }, false, false], ["view read", { pending: "view" }, false, true],
 ]) {
   review.pending = change.pending ?? null;
-  panel.render({ ...task, reviewLoading: change.reviewLoading === true });
+  panel.render(taskWith(task, { reviewLoading: change.reviewLoading === true }));
   for (const action of ["plan-search", "plan-search-submit", "plan-search-clear"]) {
     assert.equal(findAction(panel.element, action).disabled, searchRefused, `${state} sets ${action}`);
   }
@@ -1479,7 +1480,7 @@ assert.ok(followToggle().classList.contains("nami-button--secondary"));
 assert.deepEqual(followGlyph(), ["nami-icon--location-arrow"], "neutral while on shows Regular artwork");
 for (const reason of ["close", "loading", "view"]) {
   review.pending = reason === "view" ? "view" : null;
-  panel.render({...task, closePending:reason === "close", reviewLoading:reason === "loading"});
+  panel.render(taskWith(task, { closePending:reason === "close", reviewLoading:reason === "loading"}));
   const beforeBlocked = calls.filter(([name]) => name === "onNavigateCurrent").length;
   const control = findAction(panel.element, "go-current-operation");
   assert.equal(control.disabled, true);
@@ -1753,8 +1754,8 @@ const terminologyPanel = createPlanReviewPanel({ taskFunctions, ...Object.fromEn
 ].map((name) => [name, () => {}])) });
 function terminologyRow(patch) {
   const specimen = { ...row, row_kind: "operation", operation_id: "5".repeat(32), operation_kind: "noop", presentation_kind: patch.operation_kind ?? "noop", reason: null, ...patch };
-  terminologyPanel.render({ ...task, review: { ...review,
-    window: { ...review.window, rows: [specimen] } } });
+  terminologyPanel.render(taskWith(task, { review: { ...review,
+    window: { ...review.window, rows: [specimen] } } }));
   return findByDataset(terminologyPanel.element, "nodeId", specimen.node_id);
 }
 for (const reason of ["source_only", "metadata_match", "identity_rename", "required_directory"]) {
@@ -1803,7 +1804,7 @@ const moveRow = { ...row, row_kind: "prior-group", operation_kind: null,
   move_peer_id: `node-${"9".repeat(32)}`,
   move_group: { count: 2, destination_display: "…\\nested" } };
 const moveReview = { ...review, window: { ...review.window, rows: [moveRow] } };
-movePanel.render({ ...task, review: moveReview });
+movePanel.render(taskWith(task, { review: moveReview }));
 const moveElement = findByDataset(movePanel.element, "nodeId", moveRow.node_id);
 const movePill = findByClass(moveElement, "nami-plan-move-pill");
 assert.ok(movePill);
@@ -1832,7 +1833,7 @@ findByClass(moveElement, "nami-file-row__disclosure").dispatch("click");
 assert.equal(moveCalls.at(-1)[0], "onViewChange");
 assert.equal(moveCalls.at(-1)[2].collapseNodeId, moveRow.node_id);
 moveReview.pending = "view";
-movePanel.render({ ...task, review: moveReview });
+movePanel.render(taskWith(task, { review: moveReview }));
 assert.equal(movePill.disabled, true);
 moveRoot.dispatch("keydown", { key: "Enter", target: moveRoot });
 assert.equal(moveReveals(), 2, "Enter on a move row whose pill is disabled does not open its destination");
@@ -1840,7 +1841,7 @@ const moveViewport = findByClass(movePanel.element, "nami-plan-review__list");
 moveViewport.scrollTop = ROW_HEIGHT * 400;
 moveReview.pending = null;
 moveReview.moveScrollOffset = 0;
-movePanel.render({ ...task, review: moveReview });
+movePanel.render(taskWith(task, { review: moveReview }));
 assert.equal(moveViewport.scrollTop, 0, "move conflict restores the loaded first window to the viewport");
 assert.equal(moveReview.moveScrollOffset, null, "the move viewport instruction is consumed once");
 movePanel.dispose();
@@ -1857,13 +1858,13 @@ movePanel.dispose();
       node_id: `node-${(offset + index).toString(16).padStart(32, "0")}`, visible_index: offset + index,
       is_container: false, row_kind: "operation", expanded: null })) });
   const followReview = { ...review, window: followWindow(0), follow: null };
-  followPanel.render({ ...task, review: followReview });
+  followPanel.render(taskWith(task, { review: followReview }));
   findByClass(followPanel.element, "nami-plan-review__list").clientHeight = 16 * ROW_HEIGHT;
   const followRoot = findByClass(followPanel.element, "nami-plan-review__rows");
   findByDataset(followPanel.element, "nodeId", followReview.window.rows[10].node_id).dispatch("click");
   followReview.window = followWindow(1496);
   followReview.follow = { scrollOffset: 1496 };
-  followPanel.render({ ...task, review: followReview });
+  followPanel.render(taskWith(task, { review: followReview }));
   const followBefore = followCalls.length;
   followRoot.dispatch("keydown", { key: "ArrowDown", target: followRoot });
   document.defaultView.flushAnimationFrame();
@@ -1923,8 +1924,8 @@ const executionReviewState = {
     move_destination_path: null, path_origin: "target", source_path: "SourceCase\\Original.txt", notice: hostile,
   } } },
 };
-executionPanel.render({ ...task, review: { ...executionReviewState,
-  window: { ...executionReviewState.window, execution: { ...executionSummary, session_id: null } } } });
+executionPanel.render(taskWith(task, { review: { ...executionReviewState,
+  window: { ...executionReviewState.window, execution: { ...executionSummary, session_id: null } } } }));
 assert.ok(findText(executionPanel.element, `D:\\target\\Case\\${hostile.replace("\u202e", "⟦U+202E⟧")}`),
   "full planned paths remain safely visible before execution");
 assert.ok(findText(executionPanel.element, "D:\\target\\Previous\\OriginalCase.txt"),
@@ -1941,18 +1942,18 @@ for (const [origin, path, expected] of [
     path, path_origin: origin, prior_path: "Previous\\OriginalCase.txt",
     move_destination_path: "", source_path: null, notice: null,
   } } };
-  executionPanel.render({ ...task, review: { ...executionReviewState,
-    window: { ...executionReviewState.window, execution: { ...executionSummary, session_id: null } } } });
+  executionPanel.render(taskWith(task, { review: { ...executionReviewState,
+    window: { ...executionReviewState.window, execution: { ...executionSummary, session_id: null } } } }));
   assert.equal(detailFact(executionPanel.element, origin === "source" ? "Source path" : "Target path"), expected, `${origin} planned path uses its established root`);
   assert.equal(detailFact(executionPanel.element, "Previous path"), "D:\\target\\Previous\\OriginalCase.txt");
   assert.equal(detailFact(executionPanel.element, "Move destination"), "D:\\target", "root destination uses the target root");
 }
 executionReviewState.planDetail = targetPlannedDetail;
-const executionTask = { ...task, review: executionReviewState, executionStarted: true,
-  sessionState: "failed" };
-const paneTask = { ...executionTask, taskKind:"sync-plan", workPane:"plan",
+const executionTask = taskWith(task, { review: executionReviewState, executionStarted: true,
+  sessionState: "failed" });
+const paneTask = taskWith(executionTask, { taskKind:"sync-plan", workPane:"plan",
   executionSessionId:executionSummary.session_id, sessionId:executionSummary.session_id,
-  sessionKind:"sync-execution", sessionReleased:true };
+  sessionKind:"sync-execution", sessionReleased:true });
 executionPanel.render(paneTask);
 assert.equal(findAction(executionPanel.element, "plan-again").hidden, false, "terminal execution restores Plan again");
 const paneCallBase = paneCalls.length;
@@ -1973,20 +1974,20 @@ const terminalPageSnapshot = (result, patch = {}) => ({
     eta_seconds: null },
   ...patch,
 });
-executionPanel.render({ ...executionTask, review: liveTerminalReview,
+executionPanel.render(taskWith(executionTask, { review: liveTerminalReview,
   sessionId: executionSummary.session_id,
-  snapshot: terminalPageSnapshot(terminalResult, { progress_inconsistent: true }) });
+  snapshot: terminalPageSnapshot(terminalResult, { progress_inconsistent: true }) }));
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__status-summary").textContent,
   "Execution needs review · Completed 2026-09-23 01:01 · 1m 5s elapsed · Some progress updates were inconsistent.",
   "terminal snapshot updates the card before retained-window capture");
 assert.ok(findText(executionPanel.element, "Some progress updates were inconsistent."));
-executionPanel.render({ ...executionTask, review: liveTerminalReview,
-  sessionId: executionSummary.session_id, snapshot: null });
+executionPanel.render(taskWith(executionTask, { review: liveTerminalReview,
+  sessionId: executionSummary.session_id, snapshot: null }));
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__status-summary").textContent,
   "Execution failed",
   "terminal state remains visible when no result was retained");
 assert.ok(findText(executionPanel.element, "No retained execution result is available."));
-executionPanel.render({ ...executionTask, review: null, error: null });
+executionPanel.render(taskWith(executionTask, { review: null, error: null }));
 const initialDiagnostics = findByClass(executionPanel.element, "nami-plan-review__diagnostics");
 assert.equal(initialDiagnostics.hidden, true, "an initial null review has no diagnostics row");
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__execution-issues").hidden, true);
@@ -2179,9 +2180,9 @@ for (const issuesVisible of [false, true]) {
         },
         executionDetail: null,
       };
-      executionPanel.render({
-        ...executionTask, review: visibilityReview,
-      });
+      executionPanel.render(taskWith(executionTask, {
+        review: visibilityReview,
+      }));
       assert.equal(executionIssues.hidden, !issuesVisible);
       assert.equal(executionTrash.hidden, !trashVisible);
       assert.equal(executionDetailCard.hidden, false, "item pane is present with or without execution facts");
@@ -2193,12 +2194,11 @@ for (const issuesVisible of [false, true]) {
 }
 
 function assertNullReviewDiagnostics(error) {
-  executionPanel.render({
-    ...executionTask,
+  executionPanel.render(taskWith(executionTask, {
     review: null,
     error,
     sessionState: error === null ? "planning" : "failed",
-  });
+  }));
   assert.equal(executionDiagnostics.hidden, true);
   assert.equal(executionDiagnostics.dataset.status, "none");
   assert.equal(executionIssues.hidden, true);
@@ -2267,35 +2267,35 @@ const capacityReview = {
   },
   executionDetail: null,
 };
-executionPanel.render({
-  ...executionTask, review: capacityReview, sessionId: executionSummary.session_id,
+executionPanel.render(taskWith(executionTask, {
+  review: capacityReview, sessionId: executionSummary.session_id,
   snapshot: terminalPageSnapshot(capacityResult),
-});
+}));
 assert.ok(findText(executionPanel.element, "Needs target space"));
-executionPanel.render({
-  ...executionTask, review: capacityReview, sessionId: "9".repeat(32),
+executionPanel.render(taskWith(executionTask, {
+  review: capacityReview, sessionId: "9".repeat(32),
   snapshot: terminalPageSnapshot(terminalResult, {
     session_id: "9".repeat(32),
   }),
-});
+}));
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__status-title").textContent,
   "Execution needs review",
   "a different session's capacity counts cannot replace snapshot result");
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__execution-trash").hidden, true,
   "a different session's trash location is not current guidance");
-executionPanel.render({
-  ...executionTask, review: capacityReview, sessionId: executionSummary.session_id,
+executionPanel.render(taskWith(executionTask, {
+  review: capacityReview, sessionId: executionSummary.session_id,
   sessionState: "active",
   snapshot: terminalPageSnapshot(null, { session_state: "active", started_at: null,
     ended_at: null }),
-});
+}));
 assert.equal(findByClass(executionPanel.element, "nami-plan-review__status-title").textContent,
   "Execution in progress",
   "active snapshot does not inherit the retained terminal window result");
-executionPanel.render({
-  ...executionTask, review: capacityReview, sessionId: executionSummary.session_id,
+executionPanel.render(taskWith(executionTask, {
+  review: capacityReview, sessionId: executionSummary.session_id,
   snapshot: terminalPageSnapshot(capacityResult),
-});
+}));
 const capacityIntent = walk(executionPanel.element).find(
   (item) => item.dataset?.lifecycle === "capacity",
 );
@@ -2315,7 +2315,7 @@ const quietDetailReview = {
   },
   executionDetail: { operationId, state: "loading", response: null, message: null },
 };
-const quietDetailTask = { ...executionTask, review: quietDetailReview };
+const quietDetailTask = taskWith(executionTask, { review: quietDetailReview });
 executionPanel.render(quietDetailTask);
 if (executionDiagnostics.hidden) detailsToggle.dispatch("click");
 executionDetailCard.focus();
@@ -2324,7 +2324,7 @@ assert.ok(document.activeElement === detailsToggle,
   "whole-pane collapse returns hidden-content focus to its disclosure");
 detailsToggle.dispatch("click");
 executionDetailCard.focus();
-executionPanel.render({ ...quietDetailTask, review: null });
+executionPanel.render(taskWith(quietDetailTask, { review: null }));
 assert.ok(document.activeElement === findByClass(executionPanel.element, "nami-plan-review__status-title"),
   "null review returns hidden-detail focus to visible status");
 executionPanel.dispose();
@@ -2342,8 +2342,8 @@ const liveReview = {
   },
   executionDetail: null,
 };
-const liveTask = {
-  ...executionTask, review: liveReview, sessionState: "active",
+const liveTask = taskWith(executionTask, {
+  review: liveReview, sessionState: "active",
   sessionId: "8".repeat(32),
   executionSessionId: "8".repeat(32),
   reviewSessionId: "8".repeat(32),
@@ -2352,7 +2352,7 @@ const liveTask = {
     phase: "execute", activeItem: { item_id: operationId, item_type: "operation" },
     itemPercent: 10,
   },
-};
+});
 liveTask.executionPresentation = liveTask.progressPresentation;
 // Replay the same eight copy receipts with more unchanged rows in view.
 // Count even transient elements that a final DOM-size check would miss.
@@ -2362,7 +2362,7 @@ function refreshAllocations(windowSize) {
     return {...liveRow, operation_id: id, node_id: `node-${id}`, display: `file-${index}.bin`, visible_index: index};
   });
   const review = {...liveReview, planDetail: null, window: {...liveReview.window, rows, total: windowSize}};
-  const task = {...liveTask, review, executionPresentation: null, progressPresentation: null};
+  const task = taskWith(liveTask, { review, executionPresentation: null, progressPresentation: null});
   const panel = createPlanReviewPanel(callbacks);
   panel.render(task);
   const allocations = [];
@@ -2395,7 +2395,7 @@ function overlapAllocations(windowSize) {
     display: `overlap-${index}.bin`, visible_index: index});
   const rows = Array.from({length: windowSize}, (_, index) => makeRow(index));
   const review = {...liveReview, window: {...liveReview.window, rows, offset: 0, total: 512}};
-  const task = {...liveTask, review, progressPresentation: null, executionPresentation: null};
+  const task = taskWith(liveTask, { review, progressPresentation: null, executionPresentation: null});
   const panel = createPlanReviewPanel(callbacks);
   panel.render(task);
   const departing = findByDataset(panel.element, "nodeId", rows[0].node_id);
@@ -2443,7 +2443,7 @@ assert.deepEqual(overlapCounts, [overlapCounts[0], overlapCounts[0], overlapCoun
     operation_id:(index + 1).toString(16).padStart(32, "0"), visible_index:index}));
   const review = {...liveReview, summary:{...liveReview.summary, highlight_focus_node_id:rows[10].node_id},
     window:{...liveReview.window, rows:rows.slice(0,32), total:72, offset:0}};
-  const task = {...liveTask, review, progressPresentation:null, executionPresentation:null};
+  const task = taskWith(liveTask, { review, progressPresentation:null, executionPresentation:null});
   const panel = createPlanReviewPanel(callbacks);
   panel.render(task);
   const viewport = findByClass(panel.element, "nami-plan-review__list");
@@ -2471,7 +2471,7 @@ for (const retainedIndex of [null, 0]) {
   const rows = Array.from({length:32}, (_, index) => ({...liveRow, node_id:`clamp-${index}`,
     operation_id:(index + 1).toString(16).padStart(32, "0"), visible_index:index}));
   const review = {...liveReview, window:{...liveReview.window, rows, total:32, offset:0}};
-  const task = {...liveTask, review, progressPresentation:null, executionPresentation:null};
+  const task = taskWith(liveTask, { review, progressPresentation:null, executionPresentation:null});
   const panel = createPlanReviewPanel(callbacks);
   panel.render(task);
   const viewport = findByClass(panel.element, "nami-plan-review__list");
@@ -2500,7 +2500,7 @@ for (const retainedIndex of [null, 0]) {
   const stepReview = {...review, message:null, summary:{...summary, highlight_revision:1, highlighted_count:1,
     highlight_focus_node_id:stepRows[0].node_id, highlight_focus_visible_index:0},
   window:{...review.window, offset:0, total:40, highlight_revision:1, rows:stepRows}};
-  const stepTask = {...task, review:stepReview};
+  const stepTask = taskWith(task, { review:stepReview});
   const stepPanel = createPlanReviewPanel(callbacks);
   stepPanel.render(stepTask);
   const stepBody = findByClass(stepPanel.element, "nami-plan-review__rows");
@@ -2591,14 +2591,14 @@ liveTask.workPane = "verify";
 liveTask.linkedVerificationStarted = true;
 liveTask.sessionKind = "sync-execution";
 liveTask.sessionReleased = false;
-livePanel.render({...liveTask, executionPresentation: {phase:"verify", activeItem:null, itemPercent:null}});
+livePanel.render(taskWith(liveTask, { executionPresentation: {phase:"verify", activeItem:null, itemPercent:null}}));
 assert.equal(findByClass(liveElement, "nami-file-state-label").textContent, "Pending",
   "Verify shows the pending label for a completed copy awaiting verification");
 livePanel.render(liveTask);
 assert.equal(subjectCancel.ariaPressed, "false", "switching from Execution to Verification disarms Cancel");
 subjectCancel.dispatch("click");
 assert.equal(subjectCancel.ariaPressed, "true", "Verification requires a fresh first click");
-livePanel.render({...liveTask, workPane:"plan"});
+livePanel.render(taskWith(liveTask, { workPane:"plan"}));
 assert.equal(subjectCancel.ariaPressed, "false", "switching back to Execution disarms Cancel");
 livePanel.render(liveTask);
 liveIntent = findByClass(liveElement, "nami-plan-row__intent");
@@ -2689,7 +2689,7 @@ assert.equal(liveFilterTrigger.ariaDisabled, "false", "returning to Plan restore
 {
   const message = liveReview.message;
   liveReview.message = null;
-  livePanel.render({ ...liveTask, linkedVerificationStarted: true });
+  livePanel.render(taskWith(liveTask, { linkedVerificationStarted: true }));
   assert.ok(findByClass(livePanel.element, "nami-plan-review__status").textContent
     .includes("Select Integrity for its live progress."), "the Sync pane names the Integrity function");
   liveReview.message = message;
@@ -2715,14 +2715,14 @@ assert.ok(document.activeElement === liveElement, "a changed execution overlay r
 const liveFilterPopup = findByClass(liveFilters, "nami-filter-menu__popup");
 liveFilterTrigger.dispatch("click");
 assert.equal(liveFilterPopup.hidden, false);
-livePanel.render({ ...liveTask, workPane: "verify", linkedVerificationStarted: true });
+livePanel.render(taskWith(liveTask, { workPane: "verify", linkedVerificationStarted: true }));
 assert.equal(liveFilterPopup.hidden, true, "entering linked Verify closes Plan's filter menu");
 liveFilterTrigger.dispatch("click");
 assert.equal(liveFilterPopup.hidden, true, "linked Verify cannot open Plan's filter menu");
 {
   // The page reports the function its view shows, not the requested workPane.
   const shownFunctions = (patch) => {
-    livePanel.render({ ...liveTask, sessionKind: "sync-execution", ...patch });
+    livePanel.render(taskWith(liveTask, { sessionKind: "sync-execution", ...patch }));
     return [livePanel.element.dataset.view,
       ...["pane-plan", "pane-verify"].map((action) => findAction(livePanel.element, action).ariaChecked)];
   };
@@ -2754,7 +2754,7 @@ for (const [etaSeconds, remaining] of [
 ]) {
   const snapshot = {...liveTask.snapshot,
     presentation: {...liveTask.snapshot.presentation, eta_seconds: etaSeconds}};
-  livePanel.render({...liveTask, snapshot});
+  livePanel.render(taskWith(liveTask, { snapshot}));
   assert.equal(liveFacts.textContent, [liveProgressFacts, remaining].filter(Boolean).join(" · "),
     `phase progress facts with ${etaSeconds} seconds of estimated time remaining`);
 }
@@ -2796,7 +2796,7 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
   ...["completed", "failed", "canceled", "refused"].map((state) =>
     [state, "Execution finishing", "Execution has stopped. Waiting for its final record.", false, "pause", false]),
 ]) {
-  const value = withControl({...liveTask, review: {...liveReview, message: null}},
+  const value = withControl(taskWith(liveTask, { review: {...liveReview, message: null}}),
     lifecycle === "interrupted" ? "paused" : lifecycle);
   // The bridge admits unknown progress only while running, pausing or canceling.
   value.snapshot = {...value.snapshot, presentation: {...value.snapshot.presentation, indeterminate: animates}};
@@ -2819,8 +2819,8 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
 {
   const lostReply = { state: "unavailable", canCheck: true, checking: false,
     message: "Outcome unavailable. Select Check outcome to observe the original request." };
-  const value = withControl({...liveTask, review: {...liveReview, pending: "pause", recovery: lostReply,
-    message: null}}, "paused");
+  const value = withControl(taskWith(liveTask, { review: {...liveReview, pending: "pause", recovery: lostReply,
+    message: null}}), "paused");
   livePanel.render(value);
   const status = findByClass(livePanel.element, "nami-plan-review__status").textContent;
   const toggle = findByDataset(livePanel.element, "control", "pause-resume");
@@ -2845,8 +2845,8 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
   ["sync-plan", "running", "Planning is in progress.", { progress_inconsistent: true },
     "Some progress updates were inconsistent."],
 ]) {
-  livePanel.render(withControl({...liveTask, review: null, error: null, sessionKind: kind, sessionState: "active",
-    bulkResumeAvailable: ["held", "paused"].includes(lifecycle), snapshot}, lifecycle));
+  livePanel.render(withControl(taskWith(liveTask, { review: null, error: null, sessionKind: kind, sessionState: "active",
+    bulkResumeAvailable: ["held", "paused"].includes(lifecycle), snapshot}), lifecycle));
   assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent, advisory,
     `${kind} ${lifecycle} before its review`);
   const facts = findByClass(livePanel.element, "nami-plan-review__status-summary");
@@ -2855,8 +2855,8 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
   assert.equal(findByDataset(livePanel.element, "control", "pause-resume").parentElement.hidden, true);
 }
 for (const review of [null, liveReview]) {
-  const lost = withControl({...liveTask, review, error:null, sessionKind:"sync-execution", sessionState:"active",
-    drainUnavailable:true, recoveryRetry:() => {}, bulkResumeAvailable:false}, "running");
+  const lost = withControl(taskWith(liveTask, { review, error:null, sessionKind:"sync-execution", sessionState:"active",
+    drainUnavailable:true, recoveryRetry:() => {}, bulkResumeAvailable:false}), "running");
   livePanel.render(lost);
   assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Updates unavailable");
   assert.equal(findByClass(livePanel.element, "nami-plan-review__summary").dataset.status, "error");
@@ -2878,7 +2878,7 @@ livePanel.dispose();
       node_id: `node-${(index + 1).toString(16).padStart(32, "0")}`,
       visible_index: offset + index}))});
   const edgeReview = {...review, window: edgeWindow(0), follow: null};
-  const edgeTask = {...task, review: edgeReview};
+  const edgeTask = taskWith(task, { review: edgeReview});
   edgePanel.render(edgeTask);
   document.defaultView.flushAnimationFrame();
   const scroll = (index) => {
@@ -2957,7 +2957,7 @@ const triggerResize = () => {
     if (observer.observed === resizeBody) observer.trigger();
   }
 };
-const resizeTask = { ...task, review };
+const resizeTask = taskWith(task, { review });
 for (const cell of resizeHeader.children) cell.measuredWidth = 0;
 resizePanel.render(resizeTask);
 document.defaultView.flushAnimationFrame();
@@ -3007,7 +3007,7 @@ const timePanel = createPlanReviewPanel(callbacks);
 const timeReview = { ...review,
   summary: { ...summary, highlight_focus_node_id: row.node_id, highlight_revision: 1 },
 };
-const timeTask = { ...task, review: timeReview };
+const timeTask = taskWith(task, { review: timeReview });
 // A missing or unshowable time reads "—" in its cell; Details omits an absent
 // time and reads "Unavailable" for one it cannot show.
 for (const [mtime, expected, detail = expected] of [["0", "1970-01-01 00:00"],
@@ -3037,7 +3037,7 @@ const contextPanel = createPlanReviewPanel({ ...Object.fromEntries(Object.keys(c
 const contextReview = { ...review, pending: null,
   summary: { ...summary, selection_state: "reviewing", highlight_focus_node_id: null },
   window: { ...review.window, rows: [row, notice] } };
-const contextTask = { ...task, review: contextReview, executionAttempt: null, closePending: false, closeRecovery: null };
+const contextTask = taskWith(task, { review: contextReview, executionAttempt: null, closePending: false, closeRecovery: null });
 contextPanel.render(contextTask);
 const contextRow = () => findByDataset(contextPanel.element, "nodeId", row.node_id);
 const contextRoot = findByClass(contextPanel.element, "nami-plan-review__rows");
@@ -3475,9 +3475,9 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
 if (process.argv[5] === "--sort-fixture") {
   const receipts = JSON.parse(await readFile(process.argv[6], "utf8"));
   const sortReview = { ...receipts[0], pending: null, message: "" };
-  const sortTask = { review: sortReview, error: null, canPlanAgain: true,
+  const sortTask = taskFixture({ review: sortReview, error: null, canPlanAgain: true,
     executionStarted: false, sessionState: "completed", executionControlState: "running",
-    closePending: false, executionAttempt: null };
+    closePending: false, executionAttempt: null });
   const sortCalls = [];
   const sortPanel = createPlanReviewPanel({ ...callbacks,
     onViewChange: (owner, patch) => sortCalls.push([owner, patch]),
@@ -3523,11 +3523,11 @@ const recallRequests = [];
 const recallPanel = createPlanReviewPanel({ ...callbacks,
   onViewChange: (_owner, patch) => recallRequests.push(patch),
 });
-const recallTask = { ...task, executionStarted: false, executionAttempt: null, closePending: false,
+const recallTask = taskWith(task, { executionStarted: false, executionAttempt: null, closePending: false,
   review: { ...review, pending: null, summary: { ...summary, filters: [], selection_state: "reviewing",
     filter_counts: { ...summary.filter_counts, recall: 1 } },
     window: { ...review.window, offset: 0, total: 1, rows: [{ ...row, recall: true, visible_index: 0 }] } },
-};
+});
 recallPanel.render(recallTask);
 const recallIndicator = findByClass(recallPanel.element, "nami-file-row__availability");
 assert.equal(recallIndicator.attributes.get("role"), "img");

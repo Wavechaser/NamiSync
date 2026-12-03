@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { assetModules } from "./asset_modules.mjs";
 import { viewportBridgeSource } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
+import { taskFixture, taskWith } from "./task_fixture.mjs";
 
 process.env.TZ = "UTC";
 
@@ -183,10 +184,10 @@ const pane = createInventoryReviewPanel({
 });
 const review = { ...fixture.views.default, pending: null, message: null, detail: null, queuedSearchQuery: null, scrollTop: 0 };
 const permanentPointerListeners = (documentListeners.get("pointerdown") ?? []).length;
-const task = { taskId: "inventory", taskKind: "inventory", sessionState: "completed", inventoryReview: review,
+const task = taskFixture({ taskId: "inventory", taskKind: "inventory", sessionState: "completed", inventoryReview: review,
   requestId: fixture.views.default.summary.request_id,
   inventoryLoading: false, closePending: false, inventoryError: null, sessionReleased: true,
-  inventoryViewUnconfirmed: false, inventoryAction: null };
+  inventoryViewUnconfirmed: false, inventoryAction: null });
 // Controls follow the live snapshot's capabilities and wording its lifecycle.
 const setControl = (value, state) => {
   value.executionControlState = state;
@@ -986,7 +987,7 @@ workToggle().click();
 assert.equal(workDetailsState.expanded, true, "both renderer instances receive the work-panel flag");
 work.renderSettings();
 assert.ok(!walk(work.element).some((value) => value.ariaLabel === "Inventory review"));
-const nextTask = {...task, taskId:"new-inventory-task", inventoryReview:{...fixture.views.default, detail:null}};
+const nextTask = taskWith(task, { taskId:"new-inventory-task", inventoryReview:{...fixture.views.default, detail:null}});
 work.render(nextTask);
 assert.equal(workToggle().ariaExpanded, "true", "Settings and a new task preserve disclosure");
 assert.doesNotMatch(text(walk(work.element).find(value => value.ariaLabel === "Item details")), /Checksum/,
@@ -996,9 +997,9 @@ work.render(task);
 assert.equal(workToggle().ariaExpanded, "false", "manual close propagates back to another task");
 // A retained, hidden Integrity page suspends its local interaction without
 // losing the originating search draft or confirming an earlier Cancel arm.
-const switchingTask = {...task, taskKind:"sync-plan", executionStarted:true,
+const switchingTask = taskWith(task, { taskKind:"sync-plan", executionStarted:true,
   workPane:"verify", sessionKind:"verify", sessionState:"active", sessionReleased:false,
-  inventoryAction:null, inventoryError:null, inventoryLoading:false};
+  inventoryAction:null, inventoryError:null, inventoryLoading:false});
 setControl(switchingTask, "running");
 work.render(switchingTask);
 const switchingControl = walk(work.element).find(value => value.dataset.action === "inventory-cancel");
@@ -1025,9 +1026,9 @@ assert.deepEqual(workSearches, [[switchingTask.inventoryReview, {searchQuery:"or
 switchingControl.click();
 assert.equal(workControls.length, 0, "the first Cancel after returning only arms");
 work.renderSettings();
-const pendingInventory = { taskId: "pending-inventory", label: "Pending", taskKind: null,
+const pendingInventory = taskFixture({ taskId: "pending-inventory", label: "Pending", taskKind: null,
   sessionState: null, sessionReleased: false, inventoryReview: null, review: null,
-  form: { source: {text: "C:\\pending"}, attempt: { kind: "inventory", running: true, dispatched: false } } };
+  form: { source: {text: "C:\\pending"}, attempt: { kind: "inventory", running: true, dispatched: false } } });
 work.render(pendingInventory);
 const pendingPane = () => walk(work.element).find((value) => value.ariaLabel === "Inventory review");
 const pendingTitle = () => walk(pendingPane()).find((value) => value.classList.contains("nami-plan-review__status-title"));
@@ -1543,10 +1544,10 @@ const menuRows = fixture.views.default.window.rows.map((row) => row.row_id === "
   ? { ...row, presence: "missing", acknowledged: false } : row);
 const menuReview = { ...fixture.views.default, pending: null, detail: null,
   window: { ...fixture.views.default.window, rows: menuRows } };
-const menuTask = { ...task, inventoryReview: menuReview, inventoryLoading: false,
+const menuTask = taskWith(task, { inventoryReview: menuReview, inventoryLoading: false,
   closePending: false, closeRecovery: null, inventoryAction: null,
   sessionState: "completed", sessionReleased: true,
-  requestId: menuReview.summary.request_id, inventoryViewUnconfirmed: false };
+  requestId: menuReview.summary.request_id, inventoryViewUnconfirmed: false });
 menuPane.render(menuTask);
 const menuWalk = () => walk(menuPane.element);
 const menuTree = menuWalk().find((value) => value.getAttribute("role") === "tree");
@@ -1690,8 +1691,8 @@ const folderPane = createInventoryReviewPanel({
   onVisibility: (...args) => folderCalls.push(args),
 });
 const folderReview = {...fixture.missing_folder, pending:null, detail:null};
-const folderTask = {...menuTask, inventoryReview:folderReview,
-  requestId:folderReview.summary.request_id};
+const folderTask = taskWith(menuTask, { inventoryReview:folderReview,
+  requestId:folderReview.summary.request_id});
 folderPane.render(folderTask);
 const folderDomain = folderReview.window.rows.find(row => row.row_id === "3");
 assert.equal(folderDomain.is_container, true);
@@ -1735,7 +1736,7 @@ const presentationRows = [
 ].map((row, index) => ({...row, visible_index:index}));
 const presentationReview = {...fixture.views.default, pending:null, detail:null,
   window:{...fixture.views.default.window, offset:0, total:presentationRows.length, rows:presentationRows}};
-const presentationTask = {...menuTask, inventoryReview:presentationReview};
+const presentationTask = taskWith(menuTask, { inventoryReview:presentationReview});
 const paneChanges = [], copiedStarts = [];
 let presentationFunctions = inventoryTaskFunctions;
 const presentationPane = createInventoryReviewPanel({taskFunctions:(value, shown)=>presentationFunctions(value, shown),
@@ -1775,15 +1776,15 @@ assert.deepEqual([".nami-inventory-row__checksum", ".nami-inventory-row__size", 
   .map(selector => noticeValues.querySelector(selector).textContent), ["", "", ""]);
 presentationReview.window = {...presentationReview.window, rows:presentationRows};
 presentationPane.render(presentationTask);
-const scanTitleTask = {...presentationTask, taskKind:"inventory", sessionKind:"inventory",
-  inventoryError:null, snapshot:null};
+const scanTitleTask = taskWith(presentationTask, { taskKind:"inventory", sessionKind:"inventory",
+  inventoryError:null, snapshot:null});
 for (const [sessionState, title] of [["completed", "Inventory scan completed"],
   ["refused", "Inventory scan did not start"], ["failed", "Inventory scan failed"],
   ["canceled", "Inventory scan canceled"], ["active", "Scanning"]]) {
-  presentationPane.render({...scanTitleTask, sessionState});
+  presentationPane.render(taskWith(scanTitleTask, { sessionState}));
   assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-title").textContent, title);
 }
-presentationPane.render({...scanTitleTask, sessionState:"refused", inventoryError:task.inventoryError});
+presentationPane.render(taskWith(scanTitleTask, { sessionState:"refused", inventoryError:task.inventoryError}));
 assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-title").textContent,
   "Scan did not start", "retained inventory errors keep their distinct headline");
 for (const [phase, label] of [["baseline", "Baseline"], ["verify", "Verification"], ["rebaseline", "Rebaseline"]]) {
@@ -1812,7 +1813,7 @@ assert.equal(walk(presentationPane.element).some(value => Object.hasOwn(value.da
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent,
   /Integrity event history has gaps/);
 // Without a snapshot no capability offers Resume, so the paused wording names none.
-presentationPane.render({...presentationTask, executionControlState:"paused"});
+presentationPane.render(taskWith(presentationTask, { executionControlState:"paused"}));
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent,
   /Verification is paused\. Inventory/);
 presentationPane.render(presentationTask);
@@ -1851,7 +1852,7 @@ for (const patch of [{itemPercent:null}, {activeItem:{item_type:"integrity", ite
 }
 for (const patch of [{sessionState:"completed"}, {sessionKind:"inventory"},
   {snapshot:{...presentationTask.snapshot, session_id:"foreign-session"}}]) {
-  const saved = {...presentationTask};
+  const saved = taskWith(presentationTask);
   Object.assign(presentationTask, patch);
   presentationPane.render(presentationTask);
   assert.equal(activeBar(), null, "only the current active integrity session supplies progress");
@@ -1915,9 +1916,9 @@ assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-t
   "Verification needs review", "terminal reconciliation is not presented as successful completion");
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent, /One result needs review/);
 assert.doesNotMatch(presentationPane.element.querySelector('.nami-plan-review__status').textContent, /event history has gaps/);
-presentationPane.render({...presentationTask, snapshot:{...presentationTask.snapshot,
+presentationPane.render(taskWith(presentationTask, { snapshot:{...presentationTask.snapshot,
   terminal_result:{headline:"verification-incomplete", disposition:"completed", integrity:"baselined",
-    recording:"ok", audit:"ok", error:null, phases:[{phase:"verify"}]}}});
+    recording:"ok", audit:"ok", error:null, phases:[{phase:"verify"}]}}}));
 assert.equal(presentationPane.element.querySelector('.nami-plan-review__status-title').textContent, 'Baseline created');
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent,
   /new baselines, not verification/);
@@ -2209,11 +2210,11 @@ const settledTail = {...fixture.tail, integrity:{...overlay,
   items:[{...overlayItem, row_id:settledTailRow.row_id}]}};
 const tailReview = {...fixture.views.maximum, pending:null, message:null, detail:null,
   queuedSearchQuery:null, scrollTop:0, window:{...fixture.views.maximum.window, integrity:null}};
-const tailTask = {...presentationTask, inventoryReview:tailReview, taskKind:"inventory",
+const tailTask = taskWith(presentationTask, { inventoryReview:tailReview, taskKind:"inventory",
   sessionKind:"verify", sessionId:"current-tail", sessionState:"active", sessionReleased:false,
   snapshot:{session_id:"current-tail", session_state:"active", presentation:{value:99}},
   progressPresentation:{itemPercent:99, activeItem:{item_type:"integrity",
-    item_id:`${tailReview.summary.location_id}:${settledTailRow.row_id}`}}};
+    item_id:`${tailReview.summary.location_id}:${settledTailRow.row_id}`}}});
 let nextTailWindow = Promise.resolve(settledTail);
 let tailWindowRequests = 0;
 const tailPane = createInventoryReviewPanel({onWindow:()=>{ tailWindowRequests += 1; return nextTailWindow; }});
@@ -2254,9 +2255,9 @@ const highlightCalls = [], highlightedSelections = [], followCalls = [], followO
 const alignedDetails = [], alignedSelections = [], alignedRefreshes = [];
 const alignedReview = {...fixture.views.maximum, pending:null, message:null, detail:null,
   queuedSearchQuery:null, scrollTop:0};
-const alignedTask = {...task, taskKind:"inventory", requestId:alignedReview.summary.request_id,
+const alignedTask = taskWith(task, { taskKind:"inventory", requestId:alignedReview.summary.request_id,
   sessionState:"completed", sessionReleased:true, inventoryReview:alignedReview,
-  closePending:false, inventoryLoading:false, inventoryAction:null};
+  closePending:false, inventoryLoading:false, inventoryAction:null});
 const alignedPane = createInventoryReviewPanel({
   onHighlight:(...args) => highlightCalls.push(args),
   onHighlightedSelect:(...args) => highlightedSelections.push(args),
@@ -2563,7 +2564,7 @@ const replacementWindow = {...alignedReview.window};
 const replacementReview = {...alignedReview, window:replacementWindow, passiveRevealWindow:replacementWindow};
 const replacementFocus = alignedAction("inventory-refresh");
 replacementFocus.focus();
-alignedPane.render({...alignedTask, inventoryReview:replacementReview});
+alignedPane.render(taskWith(alignedTask, { inventoryReview:replacementReview}));
 assert.equal(alignedViewport.scrollTop, 280 * 24, "review replacement starts at the restored viewport");
 assert.equal(replacementReview.activeNodeId, passiveNode, "viewport restoration retains the off-window active identity");
 assert.equal(alignedTree.getAttribute("aria-activedescendant"), null);
@@ -2593,9 +2594,9 @@ alignedPane.dispose();
       highlight_focus_node_id:source.window.rows[first].node_id,
       highlight_focus_visible_index:source.window.rows[first].visible_index},
     window:highlightAt(first, 1)};
-  const stepTask = {...task, taskKind:"inventory", requestId:stepReview.summary.request_id,
+  const stepTask = taskWith(task, { taskKind:"inventory", requestId:stepReview.summary.request_id,
     sessionState:"completed", sessionReleased:true, inventoryReview:stepReview,
-    closePending:false, inventoryLoading:false, inventoryAction:null};
+    closePending:false, inventoryLoading:false, inventoryAction:null});
   const stepPane = createInventoryReviewPanel({onHighlight() {}, onDetail() {}, onWindow:async () => null,
     onSelect:(...args) => stepSelections.push(args), onHighlightedSelect:(...args) => stepHighlighted.push(args)});
   stepPane.render(stepTask);
@@ -2660,8 +2661,8 @@ const recallReview = { ...fixture.views.default, pending: null, message: null, d
   window: { ...fixture.views.default.window,
     rows: fixture.views.default.window.rows.map((row, index) => ({ ...row, recall: index === 0 })) },
 };
-recallPane.render({ taskId: "recall", requestId: recallReview.summary.request_id,
-  taskKind: "inventory", inventoryReview: recallReview, sessionState: "completed", sessionReleased: true });
+recallPane.render(taskFixture({ taskId: "recall", requestId: recallReview.summary.request_id,
+  taskKind: "inventory", inventoryReview: recallReview, sessionState: "completed", sessionReleased: true }));
 const recallIndicator = walk(recallPane.element).find((item) => item.classList.contains("nami-file-row__availability"));
 assert.equal(recallIndicator.getAttribute("role"), "img");
 assert.equal(recallIndicator.ariaLabel, "Not fully available locally. Access may retrieve content through your provider.");
@@ -2672,8 +2673,8 @@ walk(recallPane.element).find((item) => item.dataset.action === "filter-menu").c
 assert.equal(walk(recallPane.element).find((item) => item.dataset.filter === "recall").children[1].textContent, "Remote files");
 walk(recallPane.element).find((item) => item.dataset.filter === "recall").click();
 assert.deepEqual(recallRequests.at(-1), {filters: ["recall"]});
-const recallTask = { taskId: "recall", requestId: recallReview.summary.request_id,
-  taskKind: "inventory", inventoryReview: recallReview, sessionState: "completed", sessionReleased: true };
+const recallTask = taskFixture({ taskId: "recall", requestId: recallReview.summary.request_id,
+  taskKind: "inventory", inventoryReview: recallReview, sessionState: "completed", sessionReleased: true });
 recallPane.render(recallTask);
 assert.equal(walk(recallPane.element).filter((item) => item.classList.contains("nami-file-row__availability")).length, 1);
 recallReview.window = { ...recallReview.window, rows: recallReview.window.rows.map((item) => ({ ...item, recall: false })) };
@@ -2683,8 +2684,8 @@ recallPane.dispose();
 
 // The table controller's one resize observation refits Inventory's columns.
 const refitPane = createInventoryReviewPanel({ onViewChange() {}, onDetail() {}, onWindow() {} });
-const refitTask = { taskId: "refit", requestId: recallReview.summary.request_id, taskKind: "inventory",
-  inventoryReview: { ...recallReview }, sessionState: "completed", sessionReleased: true };
+const refitTask = taskFixture({ taskId: "refit", requestId: recallReview.summary.request_id, taskKind: "inventory",
+  inventoryReview: { ...recallReview }, sessionState: "completed", sessionReleased: true });
 refitPane.render(refitTask);
 const refitCells = walk(refitPane.element).find((value) => value.classList.contains("nami-inventory-review__columns")).children;
 const refitResizer = walk(refitCells[2]).find((value) => value.getAttribute("role") === "separator");
@@ -2702,12 +2703,12 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
   const reusedReview = {...fixture.views.maximum, pending:null, message:null, detail:null,
     queuedSearchQuery:null, scrollTop:0,
     window:{...fixture.views.maximum.window, rows:sourceRows.slice(0, 8), integrity:null}};
-  const reusedTask = {taskId:`reuse-${mode}`, taskKind:"inventory", sessionKind:mode,
+  const reusedTask = taskFixture({taskId:`reuse-${mode}`, taskKind:"inventory", sessionKind:mode,
     sessionId:"e".repeat(32), sessionState:"active", sessionReleased:false,
     requestId:reusedReview.summary.request_id, inventoryReview:reusedReview,
     snapshot:{session_id:"e".repeat(32), session_state:"active", phase:mode,
       presentation:{value:20, determinate:true, indeterminate:false, items_done:1, items_total:8},
-      terminal_result:null}};
+      terminal_result:null}});
   const selectedNodes = [];
   const reusedPane = createInventoryReviewPanel({onDetail() {}, onWindow() {},
     onSelect:(_review, nodeId) => selectedNodes.push(nodeId), onViewChange() {}});

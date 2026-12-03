@@ -640,7 +640,7 @@ window.addEventListener("unhandledrejection", (event) => {
     onResumeAll() {},
   });
   galleryRail.render([
-    {
+    taskFixture({
       taskId: "task-gallery-executing", label: "Current sync", review: null,
       taskKind: "sync-plan", requestId: "3".repeat(32),
       planRequestId: "1".repeat(32), sessionKind: "sync-execution",
@@ -653,8 +653,8 @@ window.addEventListener("unhandledrejection", (event) => {
         throughput_bytes_per_second: null, eta_seconds: null,
       } },
       error: null, closePending: false, executionAttempt: null,
-    },
-    {
+    }),
+    taskFixture({
       taskId: "task-gallery-ready", label: "Ready sync",
       review: {summary: {source_path:"C:\\source", target_path:"D:\\target",
         selected_operation_count:3, filter_counts:{all:3}, required_bytes:"1024"}},
@@ -665,8 +665,8 @@ window.addEventListener("unhandledrejection", (event) => {
       sessionState: "completed", executionStarted: false, executionControlState: "running",
       snapshot: null,
       error: null, closePending: false, executionAttempt: null,
-    },
-    {
+    }),
+    taskFixture({
       taskId: "task-gallery-issues", label: "Completed sync with issues", review: null,
       taskKind: "sync-plan", requestId: "3".repeat(32),
       planRequestId: "3".repeat(32), sessionKind: "sync-execution",
@@ -679,7 +679,7 @@ window.addEventListener("unhandledrejection", (event) => {
         presentation:{value:100, determinate:true, indeterminate:false,
           items_done:10, items_total:10, throughput_bytes_per_second:null, eta_seconds:null}},
       error: null, closePending: false, executionAttempt: null,
-    },
+    }),
   ], "task-gallery-executing", false);
   galleryRail.element.querySelector('.nami-task-card[aria-current="page"]')
     ?.setAttribute("aria-selected", "true");
@@ -1225,7 +1225,7 @@ window.addEventListener("unhandledrejection", (event) => {
   planReviewPanel.element.style.blockSize = "480px";
   planReviewPanel.element.style.gridColumn = "1 / -1";
   app.append(planReviewPanel.element);
-  const planReviewTask = {
+  const planReviewTask = taskFixture({
     taskId: "task-gallery-plan", taskKind: "sync-plan",
     requestId: "5".repeat(32), planRequestId: "5".repeat(32),
     sessionId: "4".repeat(32), sessionKind: "sync-plan",
@@ -1274,7 +1274,7 @@ window.addEventListener("unhandledrejection", (event) => {
     closePending: false,
     executionAttempt: null,
     form: { options: { verify_after_execute: true, deletion_policy: "trash" } },
-  };
+  });
   galleryMeasurementStep = "plan_review_initial_render";
   const galleryMovePath = "projects\\archive\\a-long-relative-destination-that-remains-available-in-the-tooltip";
   const galleryMoveDisplay = `…\\${galleryMovePath.split("\\").at(-1)}`;
@@ -1407,7 +1407,7 @@ window.addEventListener("unhandledrejection", (event) => {
   }
   semanticColorProbe.remove();
   galleryMeasurementStep = "plan_review_session_states";
-  planReviewPanel.render({ ...planReviewTask, review: null, sessionState: "active" });
+  planReviewPanel.render(taskWith(planReviewTask, { review: null, sessionState: "active" }));
   for (const action of ["execute", "plan-again", "pause", "cancel"]) {
     if (!planReviewPanel.element.querySelector(`[data-action="${action}"]`)?.disabled) {
       throw new Error(`loading Plan advertises unavailable ${action}`);
@@ -1417,7 +1417,7 @@ window.addEventListener("unhandledrejection", (event) => {
       .classList.contains("nami-progress--indeterminate")) {
     throw new Error("loading Plan status must show indeterminate planning");
   }
-  planReviewPanel.render({ ...planReviewTask, review: null, sessionState: "failed", error: "Planning failed." });
+  planReviewPanel.render(taskWith(planReviewTask, { review: null, sessionState: "failed", error: "Planning failed." }));
   if (planReviewPanel.element.querySelector(".nami-plan-review__progress")
       .classList.contains("nami-progress--indeterminate")) {
     throw new Error("failed planning must stop indeterminate progress");
@@ -1629,8 +1629,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const result = populated ? longExecutionResult : calmExecutionResult;
     galleryFocusedOperationId = null;
     galleryWindowRequests = [];
-    renderedGalleryTask = {
-      ...planReviewTask,
+    renderedGalleryTask = taskWith(planReviewTask, {
       requestId: "7".repeat(32), sessionKind: "sync-execution",
       sessionId: "6".repeat(32), executionSessionId: "6".repeat(32),
       reviewSessionId: "6".repeat(32),
@@ -1661,7 +1660,7 @@ window.addEventListener("unhandledrejection", (event) => {
         },
         executionDetail: null,
       },
-    };
+    });
     planReviewPanel.render(renderedGalleryTask);
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const toggle = planReviewPanel.element.querySelector(".nami-plan-review__details-toggle");
@@ -2058,8 +2057,8 @@ window.addEventListener("unhandledrejection", (event) => {
     const review = { summary: specimen.summary,
       window: windowAt(0), detail: null,
       pending: null, message: null, queuedSearchQuery: null };
-    const inventoryTask = { taskId: specimen.summary.task_id, requestId: specimen.summary.request_id,
-      sessionState: "completed", sessionReleased: true, taskKind: "inventory", inventoryReview: review };
+    const inventoryTask = taskFixture({ taskId: specimen.summary.task_id, requestId: specimen.summary.request_id,
+      sessionState: "completed", sessionReleased: true, taskKind: "inventory", inventoryReview: review });
     const requests = [];
     const panel = createInventoryReviewPanel({
       onWindow: async (_owner, offset) => { requests.push(offset); return windowAt(offset); },
@@ -2113,7 +2112,7 @@ window.addEventListener("unhandledrejection", (event) => {
     await settled();
     const track = root.querySelector(".nami-plan-review__progress");
     statusEvidence.two_detail_lines = statusLayouts.every(Boolean);
-    panel.render({ ...inventoryTask, sessionState: "active", sessionReleased: false, inventoryLoading: true });
+    panel.render(taskWith(inventoryTask, { sessionState: "active", sessionReleased: false, inventoryLoading: true }));
     await settled();
     statusEvidence.loading_same_line = root.querySelector(".nami-plan-review__status") === statusLine
       && statusLine.textContent.includes("Loading inventory view…")
@@ -2403,8 +2402,8 @@ window.addEventListener("unhandledrejection", (event) => {
       task_details_selectable: getComputedStyle(global).userSelect === "text",
     };
     selection.removeAllRanges();
-    planReviewPanel.render({...planReviewTask, review:{...planReviewTask.review,
-      summary:{...planReviewTask.review.summary, highlight_focus_node_id:null}}});
+    planReviewPanel.render(taskWith(planReviewTask, {review:{...planReviewTask.review,
+      summary:{...planReviewTask.review.summary, highlight_focus_node_id:null}}}));
     const planToggle = planReviewPanel.element.querySelector('[data-action="toggle-execution-details"]');
     if (planToggle.ariaExpanded !== "true") throw new Error("Plan did not inherit Inventory disclosure");
     planToggle.click();
@@ -2443,7 +2442,7 @@ window.addEventListener("unhandledrejection", (event) => {
     work.render(inventoryTask);
     if (workToggle("inventory-details").ariaExpanded !== "true") throw new Error("work panel did not share Plan disclosure");
     work.renderSettings();
-    work.render({...inventoryTask, taskId:"gallery-fresh-inventory", inventoryReview:{...review, detail:null}});
+    work.render(taskWith(inventoryTask, {taskId:"gallery-fresh-inventory", inventoryReview:{...review, detail:null}}));
     if (workToggle("inventory-details").ariaExpanded !== "true"
         || work.element.querySelector(".nami-plan-review__detail-body").children.length !== 0) {
       throw new Error("new task lost disclosure or reused another task's item facts");
@@ -2460,12 +2459,12 @@ window.addEventListener("unhandledrejection", (event) => {
     for (const instance of [work, restarted]) { instance.render(null); instance.element.remove(); }
     const retainedWindow = review.window;
     const retainedFocus = document.activeElement;
-    const liveTask = {...inventoryTask, sessionId:"gallery-integrity", sessionKind:"verify",
+    const liveTask = taskWith(inventoryTask, {sessionId:"gallery-integrity", sessionKind:"verify",
       sessionState:"active", sessionReleased:false,
       snapshot:{session_id:"gallery-integrity", session_state:"active", phase:"verify", terminal_result:null,
         presentation:{value:25, determinate:true, indeterminate:false, items_done:0, items_total:1}},
       progressPresentation:{itemPercent:25, activeItem:{item_type:"integrity",
-        item_id:`${review.summary.location_id}:${rows[0].row_id}`}}};
+        item_id:`${review.summary.location_id}:${rows[0].row_id}`}}});
     panel.render(liveTask);
     const liveRow = firstRow();
     const liveTree = root.querySelector('[role="tree"]');
@@ -2562,8 +2561,8 @@ window.addEventListener("unhandledrejection", (event) => {
     const filter = planReviewPanel.element.querySelector('[data-action="filter-menu"]');
     const search = planReviewPanel.element.querySelector(".nami-plan-review__search");
     const planSearch = search.getBoundingClientRect();
-    planReviewPanel.render({ ...renderedGalleryTask, workPane: "verify", sessionReleased: false,
-      sessionState: "active", linkedVerificationStarted: true });
+    planReviewPanel.render(taskWith(renderedGalleryTask, { workPane: "verify", sessionReleased: false,
+      sessionState: "active", linkedVerificationStarted: true }));
     const verifySearch = search.getBoundingClientRect();
     if (!filter.checkVisibility() || filter.ariaDisabled !== "true" || verifySearch.width <= 0
         || Math.abs(verifySearch.width - planSearch.width) > 1
@@ -4030,8 +4029,8 @@ window.addEventListener("unhandledrejection", (event) => {
     return task;
   }
   function recentTask(rows = []) {
-    return {
-      ...planReviewTask, taskId: "gallery-recent", requestId: "7".repeat(32),
+    return taskWith(planReviewTask, {
+      taskId: "gallery-recent", requestId: "7".repeat(32),
       planRequestId: "5".repeat(32), sessionKind: "sync-execution",
       sessionId: "6".repeat(32), executionSessionId: "6".repeat(32),
       reviewSessionId: "6".repeat(32),
@@ -4040,7 +4039,7 @@ window.addEventListener("unhandledrejection", (event) => {
         summary: { ...planReviewTask.review.summary, filters: [], matched_item_count: 0, highlight_focus_node_id: null },
         window: { ...planReviewTask.review.window, total: rows.length, rows },
       },
-    };
+    });
   }
   // Display-ready messages mirror the app's fixed guidance; no refusal policy runs here.
   const refusalCases = [
@@ -4303,10 +4302,10 @@ window.addEventListener("unhandledrejection", (event) => {
       rows: review.window.rows.map((row) => ({ ...row, execution: row.operation_id === null
         ? null : { operation: null, automatic_verification: null, evidence: null } })),
     };
-    const task = { ...planReviewTask, taskId: fixture.default.summary.task_id,
+    const task = taskWith(planReviewTask, { taskId: fixture.default.summary.task_id,
       taskKind: kind === "plan" ? "sync-plan" : "inventory", sessionReleased: true,
       requestId: fixture.default.summary.request_id,
-      ...(kind === "plan" ? {review} : {inventoryReview: review}) };
+      ...(kind === "plan" ? {review} : {inventoryReview: review}) });
     const requests = [];
     let panel;
     const callbacks = { ...planReviewCallbacks, onDetail() {}, onReload() {}, onCheckOutcome() {},
@@ -4379,10 +4378,10 @@ window.addEventListener("unhandledrejection", (event) => {
         throw new Error("Rebaseline menu must match the full split button width and leading edge");
       }
       baselinePopup.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-      panel.render(withControlState({...task, sessionState: "active", sessionKind: "verify", sessionReleased: false}, "running"));
+      panel.render(withControlState(taskWith(task, {sessionState: "active", sessionKind: "verify", sessionReleased: false}), "running"));
       capture("pause");
       capture("cancel");
-      panel.render(withControlState({...task, sessionState: "active", sessionKind: "verify", sessionReleased: false}, "paused"));
+      panel.render(withControlState(taskWith(task, {sessionState: "active", sessionKind: "verify", sessionReleased: false}), "paused"));
       capture("resume");
       panel.render(task);
     }
