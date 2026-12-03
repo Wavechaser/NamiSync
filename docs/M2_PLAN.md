@@ -541,7 +541,9 @@ Checkpoints:
     (cancel settlements take no keys, a non-`Exception` reader stops the
     scheduler, about K² reads with no bound tested). The quiet advisory for an
     unreadable key rides with the drive-type notices and estimates item.
-- **M2-A9 Capacity decision** (complete, closed 2026-12-02; start-response
+- **M2-A9 Capacity decision** (complete, closed 2026-12-02, reopened for
+  A9e and closed again 2026-12-03; follow-ups `aface8f8`, `f84bf961`,
+  `a6f8866d`; start-response
   split `60076534`, guidance `eac43431`, lazy loading `f4080f5c`, bounds
   `f3b05d38`, profile `e0e8c9c9`, notices `5709b5dc`, full-rail fixes
   `1c7dcf11` and `cc56bc09`; register records `518322ad`, `a8a90649`,
@@ -725,8 +727,11 @@ Checkpoints:
     migration refinement (preferring the mapping owner, merging locations,
     rekey-and-rebuild) unless a later identity change makes collisions
     common.
-- **M2-A9e Plan review from scan evidence** (in progress, opened 2026-12-03;
-  A9 closes after it). Plan review stops observing per subject: review mode
+- **M2-A9e Plan review from scan evidence** (complete, closed 2026-12-03;
+  product `5e466e63`, remeasure `b567b875`, unlisted target folders
+  `3c307ca5`, scanner records `e6f8ec9f`, unrepresentable root `1a6053e7`,
+  Execute guidance `a3051a1f`; records `eaccee1e`, `005c19e3`, `652f435b`,
+  `928ee528`, `42588b6e`). Plan review stops observing per subject: review mode
   judges source, target, prior-target and parent facts from the scans,
   extending what NOOPs already do (PREFLIGHT "Repetition And Freshness"),
   plus a fresh run-level judgment. Replaces the Unowned "Review observation
@@ -764,9 +769,15 @@ Checkpoints:
   - **Non-goals:** admission caching, partial rescans, execution-preflight
     speed-up (measured 52-55 s at 100k, EV-0053), planner and adoption
     secondary costs, new refusal codes.
-  - **Delivered so far:** `5e466e63` (product), `b567b875` (remeasure,
-    [EV-0053](../evidence/EV-0053/README.md): 100k/30k 80.1 to 32.4 s on
-    the same volume, mirror 16.9 to 7.4 s).
+  - **Gate:** met. Counted witnesses (fake and native) hold; drift before
+    and after review refuses at Execute before any effect (12 cases); the
+    execution-mode differential matched on 10,384 vector comparisons;
+    [EV-0053](../evidence/EV-0053/README.md) remeasured 100k/30k at 80.1 to
+    32.4 s on the same volume (10k 8.3 to 2.9 s, 30k 24.9 to 8.6 s, mirror
+    16.9 to 7.4 s), saving attributed to per-subject `stat` (48.8 s) and the
+    lazy temp scan. Each outcome had a fresh adversarial review with
+    mutants; a whole-checkpoint review drove the real CLI with drift,
+    junction, ACL and Unicode cells.
   - **Whole-checkpoint review (2026-12-03), user decisions:**
     - F1, regression: a changed item into a target folder the scan could
       not list showed ready at review and was refused at Execute on every
@@ -798,9 +809,16 @@ Checkpoints:
       target root counts as an unlisted root, so review refuses the plan
       with `incomplete_target_scan` (a bad source root already plans
       nothing).
+      Fixed in `e6f8ec9f` (all seven non-root scan sites) and `1a6053e7`
+      (root). These entries reuse the `unknown_type` reason, since a new
+      reason would change the persisted evidence format, so desktop
+      inventory detail shows "Unsupported reason: unknown_type" (accepted);
+      the warning line names the cause. `path_unrepresentable` entries stay
+      unrecorded (no record can hold the path; no clash reachable).
     - F2, pre-existing, now the usual drift path: a drift refusal at Execute
-      gives no next step; fix in A9 with the existing "rerun to review a new
-      plan" line.
+      gave no next step. Fixed in `a3051a1f`: the rerun line when every
+      refusal is a change since the plan, the resolve line otherwise; a test
+      classifies every `RefusalCode`.
     - Accepted residuals: a destination at the 32,767-character limit passes
       both preflights and fails at copy as one failed item, since temp and
       trash names add length (pre-existing, safe); the over-long refusal
@@ -1097,6 +1115,13 @@ Deferred work that fits no row yet, under
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
   items. This wording remains a low-priority nuisance.
+- **Execute after a target folder turns unreadable** (found at M2-A9e's
+  review, pre-existing; user decision 2026-12-03: recorded, no row). A deny
+  ACL put on an existing target folder after review makes Execute end
+  `filesystem=failed; disposition=ran` with a raw `PermissionError` on
+  stderr and no next step. Nothing on disk changes, and the next run refuses
+  at review with `incomplete_target_scan` and guidance. The raising site is
+  unknown (execution preflight and the observer catch `OSError`).
 - **Planner secondary costs** (user decision 2026-12-02: recorded, no row).
   After A9a and A9b the planner took 12.3 s and adoption 10 s at 100k/30k
   files, both about linear at that depth; per-step key and filter work grows
