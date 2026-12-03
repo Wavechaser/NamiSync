@@ -762,8 +762,27 @@ Checkpoints:
     and DEFENSE §1.3 restate the review promise; scan-to-review remeasured at
     10k/30k/100k against the 83 s baseline with the saving attributed.
   - **Non-goals:** admission caching, partial rescans, execution-preflight
-    speed-up (it keeps about 45-50 s at 100k, inferred), planner and adoption
+    speed-up (measured 52-55 s at 100k, EV-0053), planner and adoption
     secondary costs, new refusal codes.
+  - **Delivered so far:** `5e466e63` (product), `b567b875` (remeasure,
+    [EV-0053](../evidence/EV-0053/README.md): 100k/30k 80.1 to 32.4 s on
+    the same volume, mirror 16.9 to 7.4 s).
+  - **Whole-checkpoint review (2026-12-03), user decisions:**
+    - F1, regression: a changed item into a target folder the scan could
+      not list showed ready at review and was refused at Execute on every
+      retry; the old per-subject stat was the only catch. Fix: the plan
+      workflow passes review preflight the target folders the scan did not
+      enumerate, and review refuses changed items at or under them with
+      `incomplete_target_scan`, no I/O. This widens the design to the
+      workflow's preflight call and the Preflight protocol.
+    - F2, pre-existing, now the usual drift path: a drift refusal at Execute
+      gives no next step; fix in A9 with the existing "rerun to review a new
+      plan" line.
+    - Accepted residuals: a destination at the 32,767-character limit passes
+      both preflights and fails at copy as one failed item, since temp and
+      trash names add length (pre-existing, safe); the over-long refusal
+      prints the whole path without "at", "Phase: execution-preflight"
+      prints on the prompt line, and review shows NFC and NFD twins alike.
 
 ### Segment B — See And Act On What Happened
 
