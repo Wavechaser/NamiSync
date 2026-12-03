@@ -1302,6 +1302,18 @@ Deferred work that fits no row yet, under
   attach rejects after its response is opened but before the prior delivery
   is captured, `_restore_plan_delivery` returns early and the plan task stays
   in transition.
+- **Lost Plan refusal guidance** (found 2026-12-04 at the M2-A13b step 8
+  headed run; pre-existing, awaiting the user). Only the full-reload branch
+  of `loadPlanReview` sets the preflight refusal guidance. If the reload that
+  a release triggers overlaps one still in flight, it returns early on
+  `reviewLoading`, or the in-flight load exits as `foregroundInvalidated` and
+  keeps the old message. The page then shows "Execution did not start"
+  without "Resolve these issues, then restart task with Plan Again."
+  Observed once under the full headed background suite
+  (`test_task_shell_headed.py` `[larger]`, the preflight refusal guidance
+  wait). It did not recur in 11 isolated runs at `7a9b6e25`, `5da37424` and
+  `5da37424` plus step 8. Inferred mechanism; A13b step 11 rewrites these
+  counters.
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
