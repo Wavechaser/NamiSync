@@ -1314,6 +1314,127 @@ def test_m1_7_execution_publication_failure_restores_released_plan_delivery() ->
     assert registry._tasks[plan_start.task_id].transition is False
 
 
+def test_execution_claim_losing_eligibility_after_registry_checks_is_unavailable(tmp_path) -> None:
+    """A repeated release holds the session settlement while Execute passes the registry."""
+
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_text("execution bytes", encoding="utf-8")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        ids = iter(f"{index:032x}" for index in range(100, 200))
+        planned = _start(registry, "1" * 32, source=str(source), target=str(target),
+            options=registry.read_setup_options())
+        _wait_terminal(service._dispatcher, planned.session_id)
+        _drain_until_record(registry, planned.task_id, planned.session_id, ids)
+        registry.release_terminal_session(planned.task_id, planned.session_id)
+
+        settling, allow_settlement = Event(), Event()
+        reconcile = service._reconcile_terminal_delivery
+
+        def gated_reconcile(*args):
+            # The repeated release now holds the lifecycle settlement claim.
+            settling.set()
+            assert allow_settlement.wait(5)
+            return reconcile(*args)
+
+        service._reconcile_terminal_delivery = gated_reconcile
+        repeat = Thread(target=registry.release_terminal_session,
+            args=(planned.task_id, planned.session_id))
+        repeat.start()
+        try:
+            assert settling.wait(5)
+            with pytest.raises(TaskUnavailableError):
+                registry.start_execution(planned.task_id, request_id=planned.request_id,
+                    expected_revision=0, destructive_acknowledged=False,
+                    command_id="2" * 32, wire_intent=("execute",))
+        finally:
+            allow_settlement.set()
+            repeat.join(5)
+        assert not repeat.is_alive()
+        assert registry._tasks[planned.task_id].transition is False
+        execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
+            expected_revision=0, destructive_acknowledged=False,
+            command_id="3" * 32, wire_intent=("execute",))
+        assert type(execution) is TaskStartView
+
+
+def _released_real_plan(tmp_path, service):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_text("plan bytes", encoding="utf-8")
+    registry = _make_registry(service, drain_wait=0.1)
+    ids = iter(f"{index:032x}" for index in range(100, 200))
+    planned = _start(registry, "1" * 32, source=str(source), target=str(target),
+        options=registry.read_setup_options())
+    _wait_terminal(service._dispatcher, planned.session_id)
+    _drain_until_record(registry, planned.task_id, planned.session_id, ids)
+    registry.release_terminal_session(planned.task_id, planned.session_id)
+    return registry, planned, source, ids
+
+
+def test_plan_again_replay_meeting_a_pending_task_settlement_is_unavailable(tmp_path) -> None:
+    """A failed close of the new task leaves its settlement pending at replay."""
+
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry, planned, _, ids = _released_real_plan(tmp_path, service)
+        wire_intent = ("plan-again", planned.task_id, None, None)
+        again = registry.start_plan_again(planned.task_id, source_mount=None,
+            target_mount=None, command_id="4" * 32, wire_intent=wire_intent)
+        _wait_terminal(service._dispatcher, again.session_id)
+        _drain_until_record(registry, again.task_id, again.session_id, ids)
+        drop_details = service._drop_runtime_details
+
+        def failing_drop(*_args):
+            raise RuntimeError("cleanup fault after settlement confirmation")
+
+        service._drop_runtime_details = failing_drop
+        with pytest.raises(RuntimeError, match="cleanup fault"):
+            registry.close_task(again.task_id, again.session_id)
+        service._drop_runtime_details = drop_details
+        association = service._lifecycle._sessions[again.session_id]
+        assert association.settlement_target == "task"
+        assert association.settlement_claim is None
+
+        with pytest.raises(TaskUnavailableError):
+            service.start_task_plan_again(planned.task_id, planned.request_id,
+                source_mount=None, target_mount=None, command_id="4" * 32,
+                signature=wire_intent, delivery_factory=lambda _task_id: None)
+        # The registry retains its response, so the desktop replays it first.
+        assert registry.start_plan_again(planned.task_id, source_mount=None,
+            target_mount=None, command_id="4" * 32, wire_intent=wire_intent) == again
+        assert registry.close_task(again.task_id, again.session_id) == TaskCloseView(
+            again.task_id, again.session_id)
+
+
+@pytest.mark.parametrize("flavour", ["setup-plan", "setup-inventory", "plan-again"])
+def test_start_replay_with_changed_intent_is_an_intent_conflict(tmp_path, flavour) -> None:
+    """A live start receipt refuses the same command id for another intent."""
+
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        _, planned, source, _ = _released_real_plan(tmp_path, service)
+        changed = ("changed", flavour)
+        with pytest.raises(TaskIntentConflictError):
+            if flavour == "setup-plan":
+                service.start_task_setup_plan(planned.task_id,
+                    LocationCandidate.literal(str(source)), LocationCandidate.literal(str(source)),
+                    service.read_setup_options(), command_id="1" * 32, signature=changed,
+                    delivery_factory=lambda _task_id: None)
+            elif flavour == "setup-inventory":
+                service.start_task_setup_inventory(planned.task_id,
+                    LocationCandidate.literal(str(source)), command_id="1" * 32,
+                    signature=changed, delivery_factory=lambda _task_id: None)
+            else:
+                service.start_task_plan_again(planned.task_id, planned.request_id,
+                    source_mount=None, target_mount=None, command_id="1" * 32,
+                    signature=changed, delivery_factory=lambda _task_id: None)
+
+
 def test_m1_7_execution_failure_before_attach_stays_raw_and_releases_the_plan() -> None:
     class Service(_Service):
         def start_task_execution(self, task_id, request_id, **kwargs):

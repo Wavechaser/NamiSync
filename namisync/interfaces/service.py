@@ -204,15 +204,8 @@ class _DeclinedTaskStart(Exception):
         self.view = view
 
 
-def _task_start_error(
-    error: Exception,
-    unavailable: str | None,
-) -> Exception | None:
-    """Map one lifecycle claim refusal to its port error; None keeps it raw.
-
-    ``unavailable`` is the flavour's association text; None leaves an
-    association error raw, as Plan again always has.
-    """
+def _task_start_error(error: Exception) -> Exception:
+    """Map one lifecycle start claim or replay refusal to its port error."""
 
     if type(error) is LifecycleReceiptConflictError:
         return TaskIntentConflictError("task command intent conflicts")
@@ -220,9 +213,8 @@ def _task_start_error(
         return TaskCapacityError(str(error))
     if type(error) is LifecycleTaskStartPendingError:
         return TaskUnavailableError(str(error))
-    if type(error) is LifecycleAssociationError and unavailable is not None:
-        return TaskUnavailableError(unavailable)
-    return None
+    assert type(error) is LifecycleAssociationError
+    return TaskUnavailableError("task is unavailable")
 
 
 @dataclass(slots=True)
@@ -561,17 +553,11 @@ class NamiSyncService:
         return self._runtime.prepare_setup_options(value)
 
     @staticmethod
-    def _mapped_claim(
-        claim: Callable[[], TaskStartClaim],
-        unavailable: str | None,
-    ) -> Callable[[], TaskStartClaim]:
-        """Wrap a lifecycle claim so its refusals surface as port errors.
+    def _mapped_claim[T](claim: Callable[[], T]) -> Callable[[], T]:
+        """Wrap a lifecycle start claim or replay so its refusals surface
+        as port errors."""
 
-        ``unavailable`` is the flavour's association text; None leaves an
-        association error raw.
-        """
-
-        def mapped() -> TaskStartClaim:
+        def mapped() -> T:
             try:
                 return claim()
             except (
@@ -580,10 +566,7 @@ class NamiSyncService:
                 LifecycleTaskCapacityError,
                 LifecycleTaskStartPendingError,
             ) as error:
-                port_error = _task_start_error(error, unavailable)
-                if port_error is None:
-                    raise
-                raise port_error from (
+                raise _task_start_error(error) from (
                     error if type(error) is LifecycleAssociationError else None
                 )
 
@@ -616,7 +599,9 @@ class NamiSyncService:
 
         with self._lifecycle.command_guard(command_id):
             if replay:
-                receipt = self._lifecycle.replay_start(command_id, kind, signature)
+                receipt = self._mapped_claim(
+                    lambda: self._lifecycle.replay_start(command_id, kind, signature),
+                )()
                 if receipt is not None:
                     if task_id is not None and receipt.task_id != task_id:
                         raise TaskIntentConflictError("task command intent conflicts")
@@ -751,7 +736,6 @@ class NamiSyncService:
                 lambda: self._lifecycle.begin_task_shell_start(
                     task_id, command_id, "task-plan", signature,
                 ),
-                "task is unavailable",
             ),
             build=build,
             delivery_factory=delivery_factory,
@@ -826,7 +810,6 @@ class NamiSyncService:
                 lambda: self._lifecycle.begin_task_shell_start(
                     task_id, command_id, "task-inventory", signature,
                 ),
-                "task is unavailable",
             ),
             build=build,
             delivery_factory=delivery_factory,
@@ -872,7 +855,6 @@ class NamiSyncService:
                 lambda: self._lifecycle.begin_task_inventory_refresh(
                     task_id, request_id, command_id, signature,
                 ),
-                "inventory refresh is unavailable",
             ),
             build=build,
             delivery_factory=delivery_factory,
@@ -926,7 +908,6 @@ class NamiSyncService:
                 lambda: self._lifecycle.begin_task_inventory_integrity(
                     task_id, request_id, command_id, signature,
                 ),
-                "inventory integrity is unavailable",
             ),
             build=build,
             delivery_factory=delivery_factory,
@@ -1136,7 +1117,6 @@ class NamiSyncService:
             prepare=prepare,
             claim=self._mapped_claim(
                 lambda: self._lifecycle.begin_task_start(command_id, signature),
-                None,
             ),
             build=build,
             delivery_factory=delivery_factory,
@@ -1522,8 +1502,10 @@ class NamiSyncService:
             command_id,
             "task-execution",
             signature,
-            claim=lambda: self._lifecycle.begin_task_followup(
-                task_id, request_id, command_id, "task-execution", signature,
+            claim=self._mapped_claim(
+                lambda: self._lifecycle.begin_task_followup(
+                    task_id, request_id, command_id, "task-execution", signature,
+                ),
             ),
             build=build,
             delivery_factory=delivery_factory,

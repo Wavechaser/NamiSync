@@ -26,6 +26,25 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Task start ownership (2026-12-04)
+
+- Every task start claim and start replay, Execute included, now maps its
+  lifecycle refusal through one table. Start race codes, old → new:
+  - Execute losing its follow-up eligibility after the registry's checks (for
+    example while a repeated release settles the session): `internal_error` →
+    `task_unavailable`. This is the one change the desktop can reach.
+  - The rest reach only callers that go to the service directly; the desktop
+    registry replays or refuses these requests first:
+    - Execute claim reusing a command id for another intent:
+      `internal_error` → `command_conflict`.
+    - A start replay (Setup plan, Setup inventory, Plan again) after the new
+      task's failed close left its settlement pending: `internal_error` →
+      `task_unavailable`.
+    - A start replay of a command id with changed intent: on Plan again
+      `planning_refused` → `command_conflict`; on Setup plan and Setup
+      inventory `internal_error` → `command_conflict`.
+  No other start code changes.
+
 #### Segment A consolidation cleanup (2026-12-03)
 
 - No behavior change. Duplicated helpers now have one owner: the database

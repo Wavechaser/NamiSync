@@ -961,7 +961,12 @@ Checkpoints:
     through the one table (no unmapped flavour), with a reproducer for the
     execution race, and record each wire-code change in CHANGELOG and
     INTERFACES. The Setup and Plan-again service-replay refusals stay as they
-    are unless the same change carries them.
+    are unless the same change carries them. At review the Plan-again
+    settlement refusal proved reachable only through the service replay,
+    which runs first; the user routed every start replay through the same
+    table (2026-12-04), which also moves a changed-intent replay to
+    `command_conflict`. Only the Execute eligibility race reaches the
+    desktop; the registry replays or refuses the others first.
   - **Gate:** one `_StartResponse(` and one `abort_task_start(` call in
     product code; slot removal in one lifecycle function; each registry pop
     and tombstone write in one place; deterministic close/create

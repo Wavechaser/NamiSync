@@ -695,7 +695,10 @@ Transition summaries and installed diagnostics read named snapshot fields.
 The same lifecycle owner atomically claims a published blank task for its first
 plan or inventory session, preserving attach-before-schedulability. Competing
 starts cannot attach two sessions; refusal rolls back that claim and leaves the
-original shell. Close joins the existing owner transition. Inventory records
+original shell. Every start claim and start replay refusal, execution
+included, maps through the service's one start-error table to a port error, so
+none reaches the bridge raw; BRIDGE [Fixed errors](BRIDGE.md#fixed-errors) owns
+the codes. Close joins the existing owner transition. Inventory records
 its own kind and retires its exact detail without inventing a plan or mapping.
 Task enumeration stays lightweight; `read_setup` returns one default/frozen
 snapshot, keeping roots and options out of aggregate lists and small async
