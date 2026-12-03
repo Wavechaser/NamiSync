@@ -8,7 +8,7 @@ from hashlib import sha256
 import re
 from threading import Condition, Lock
 from time import monotonic
-from typing import Literal
+from typing import Callable, Literal
 from uuid import uuid4
 
 from namisync.interfaces.task_port import TASK_EFFECT_CAPACITY
@@ -320,40 +320,158 @@ class TaskLifecycle:
                     )
                 self._condition.wait()
 
+    def _begin_start(
+        self,
+        command_id: str,
+        kind: str,
+        signature: tuple[object, ...],
+        eligible: Callable[[], _TaskEffect],
+        *,
+        task_id: str | None = None,
+        request_id: str | None = None,
+        attached_shell: bool = False,
+    ) -> TaskStartClaim:
+        """Claim one task start: shared prefix, the caller's flavour predicate,
+        shared suffix. ``eligible`` runs under the condition and returns the
+        target task; a new-task predicate returns an uninserted minted task.
+        """
+
+        self._require_command_id(command_id)
+        if type(kind) is not str or not kind:
+            raise ValueError("task start kind must be a nonempty string")
+        if request_id is not None:
+            self._require_opaque_id(
+                request_id,
+                "inventory request id"
+                if kind in _AUXILIARY_TASK_EFFECT_KINDS
+                else "plan request id",
+            )
+        self._require_signature(signature)
+        replay = self.replay_start(command_id, kind, signature)
+        if replay is not None:
+            if replay.task_id is None or (
+                task_id is not None and replay.task_id != task_id
+            ):
+                raise LifecycleReceiptConflictError(
+                    "task command replay belongs to another task"
+                )
+            return TaskStartClaim(replay.task_id, replay, attached_shell)
+        with self._condition:
+            if self._closed:
+                raise RuntimeError("service is closed")
+            # Command-id facts precede task eligibility, as replay does: a
+            # failed start whose cleanup is deferred keeps its id stamped.
+            holder = next(
+                (
+                    other
+                    for other in self._tasks.values()
+                    if other.start_command_id == command_id
+                ),
+                None,
+            )
+            # A new task (no task_id) whose holder is this command's own
+            # pending task is left to the new-task predicate's cleanup check.
+            if holder is not None and not (
+                task_id is None and holder.command_id == command_id
+            ):
+                raise LifecycleReceiptConflictError(
+                    "command_id was reused for a different task start"
+                )
+            task = eligible()
+            self._tasks[task.task_id] = task
+            task.start_command_id = command_id
+            task.start_signature = signature
+            task.start_kind = kind
+            task.start_failed = False
+            return TaskStartClaim(task.task_id, None, attached_shell)
+
+    def _new_task_locked(
+        self, command_id: str, signature: tuple[object, ...],
+    ) -> _TaskEffect:
+        """Mint an uninserted task; the shared suffix inserts it."""
+
+        if any(task.command_id == command_id for task in self._tasks.values()):
+            raise LifecycleTaskStartPendingError(
+                "task start cleanup remains pending"
+            )
+        if len(self._tasks) >= self._task_capacity:
+            raise LifecycleTaskCapacityError("task capacity is exhausted")
+        return _TaskEffect(self._mint_task_id_locked(), command_id, signature)
+
+    def _blank_shell_locked(self, task_id: str) -> _TaskEffect:
+        task = self._tasks.get(task_id)
+        if (
+            task is None
+            or task.signature != ("task-shell",)
+            or not task.shell_published
+            or task.session_id is not None
+            or task.admission_identity is not None
+            or task.start_command_id is not None
+        ):
+            raise LifecycleAssociationError("task shell is unavailable")
+        return task
+
+    def _plan_followup_locked(
+        self, task_id: str, request_id: str, kind: str,
+    ) -> _TaskEffect:
+        """Admit the sole M1 follow-up session of one released plan task.
+
+        A published execution refuses every later claim; only an exact
+        receipt replays it. A start that fails before publication is retryable.
+        """
+
+        task = self._tasks.get(task_id)
+        plan = self._plans.get(request_id)
+        association = (
+            None
+            if task is None or task.session_id is None
+            else self._sessions.get(task.session_id)
+        )
+        if (
+            task is None
+            or plan is None
+            or task.retirement_claim_id is not None
+            or task.retiring
+            or task.plan_token != self._plan_token(plan)
+            or association is None
+            or association.plan_token != task.plan_token
+            or not association.session_released
+            or association.terminal_digest is None
+            or association.settlement_claim is not None
+            or task.admission_identity is not None
+            or task.start_kind == kind
+            or task.execution_session_id is not None
+        ):
+            raise LifecycleAssociationError("task follow-up is unavailable")
+        return task
+
+    def _inventory_activity_locked(
+        self, task_id: str, request_id: str,
+    ) -> _TaskEffect:
+        """Admit a fresh scan or integrity session after the exact prior release."""
+
+        task = self._tasks.get(task_id)
+        prior = None if task is None else self._sessions.get(task.session_id)
+        if (task is None or prior is None or prior.kind not in _TASK_EFFECT_KINDS
+                or prior.request_id != request_id or not prior.session_released
+                or prior.terminal_digest is None or prior.settlement_claim is not None
+                or prior.observation_claim is not None
+                or (task.plan_token is not None and prior.plan_token != task.plan_token) or task.retiring
+                or task.retirement_claim_id is not None or task.admission_identity is not None
+                or (task.start_command_id is not None
+                    and task.start_command_id not in self._start_receipts)):
+            raise LifecycleAssociationError("inventory refresh is unavailable")
+        return task
+
     def begin_task_start(
         self,
         command_id: str,
         signature: tuple[object, ...],
     ) -> TaskStartClaim:
-        self._require_command_id(command_id)
-        replay = self.replay_start(command_id, "task-plan", signature)
-        if replay is not None:
-            if replay.task_id is None:
-                raise LifecycleReceiptConflictError(
-                    "task command replay has no task identity"
-                )
-            return TaskStartClaim(replay.task_id, replay)
-        with self._condition:
-            if self._closed:
-                raise RuntimeError("service is closed")
-            if any(
-                task.command_id == command_id for task in self._tasks.values()
-            ):
-                raise LifecycleTaskStartPendingError(
-                    "task start cleanup remains pending"
-                )
-            if len(self._tasks) >= self._task_capacity:
-                raise LifecycleTaskCapacityError("task capacity is exhausted")
-            task_id = self._mint_task_id_locked()
-            self._tasks[task_id] = _TaskEffect(
-                task_id,
-                command_id,
-                signature,
-                start_command_id=command_id,
-                start_signature=signature,
-                start_kind="task-plan",
-            )
-            return TaskStartClaim(task_id, None)
+        return self._begin_start(
+            command_id, "task-plan", signature,
+            lambda: self._new_task_locked(command_id, signature),
+        )
 
     def begin_task_shell_start(
         self,
@@ -364,42 +482,11 @@ class TaskLifecycle:
     ) -> TaskStartClaim:
         """Atomically claim the first session of one published blank task."""
 
-        self._require_command_id(command_id)
-        self._require_signature(signature)
-        if type(kind) is not str or not kind:
-            raise ValueError("task start kind must be a nonempty string")
-        replay = self.replay_start(command_id, kind, signature)
-        if replay is not None:
-            if replay.task_id != task_id:
-                raise LifecycleReceiptConflictError(
-                    "task command replay belongs to another task"
-                )
-            return TaskStartClaim(task_id, replay, True)
-        with self._condition:
-            if self._closed:
-                raise RuntimeError("service is closed")
-            if any(
-                task.start_command_id == command_id
-                for task in self._tasks.values()
-            ):
-                raise LifecycleReceiptConflictError(
-                    "command_id was reused for a different task start"
-                )
-            task = self._tasks.get(task_id)
-            if (
-                task is None
-                or task.signature != ("task-shell",)
-                or not task.shell_published
-                or task.session_id is not None
-                or task.admission_identity is not None
-                or task.start_command_id is not None
-            ):
-                raise LifecycleAssociationError("task shell is unavailable")
-            task.start_command_id = command_id
-            task.start_signature = signature
-            task.start_kind = kind
-            task.start_failed = False
-            return TaskStartClaim(task_id, None, True)
+        return self._begin_start(
+            command_id, kind, signature,
+            lambda: self._blank_shell_locked(task_id),
+            task_id=task_id, attached_shell=True,
+        )
 
     def begin_task_followup(
         self,
@@ -409,62 +496,15 @@ class TaskLifecycle:
         kind: str,
         signature: tuple[object, ...],
     ) -> TaskStartClaim:
-        """Claim the sole M1 follow-up session of one released plan task.
+        """Claim the sole M1 follow-up session of one released plan task."""
 
-        A published execution refuses every later claim; only an exact
-        receipt replays it. A start that fails before publication is retryable.
-        """
-
-        self._require_command_id(command_id)
-        self._require_opaque_id(request_id, "plan request id")
-        self._require_signature(signature)
         if kind != "task-execution":
             raise ValueError("task follow-up kind is unavailable")
-        replay = self.replay_start(command_id, kind, signature)
-        if replay is not None:
-            if replay.task_id != task_id:
-                raise LifecycleReceiptConflictError(
-                    "task command replay belongs to another task"
-                )
-            return TaskStartClaim(task_id, replay, False)
-        with self._condition:
-            if self._closed:
-                raise RuntimeError("service is closed")
-            task = self._tasks.get(task_id)
-            plan = self._plans.get(request_id)
-            association = (
-                None
-                if task is None or task.session_id is None
-                else self._sessions.get(task.session_id)
-            )
-            if (
-                task is None
-                or plan is None
-                or task.retirement_claim_id is not None
-                or task.retiring
-                or task.plan_token != self._plan_token(plan)
-                or association is None
-                or association.plan_token != task.plan_token
-                or not association.session_released
-                or association.terminal_digest is None
-                or association.settlement_claim is not None
-                or task.admission_identity is not None
-                or task.start_kind == kind
-                or task.execution_session_id is not None
-            ):
-                raise LifecycleAssociationError("task follow-up is unavailable")
-            if any(
-                other.start_command_id == command_id
-                for other in self._tasks.values()
-            ):
-                raise LifecycleReceiptConflictError(
-                    "command_id was reused for a different task start"
-                )
-            task.start_command_id = command_id
-            task.start_signature = signature
-            task.start_kind = kind
-            task.start_failed = False
-            return TaskStartClaim(task_id, None, False)
+        return self._begin_start(
+            command_id, kind, signature,
+            lambda: self._plan_followup_locked(task_id, request_id, kind),
+            task_id=task_id, request_id=request_id,
+        )
 
     def abort_task_start(self, task_id: str) -> None:
         with self._condition:
@@ -488,47 +528,21 @@ class TaskLifecycle:
         signature: tuple[object, ...],
     ) -> TaskStartClaim:
         """Claim a fresh scan after the exact prior inventory release."""
-        return self._begin_inventory_activity(task_id, request_id, command_id, signature, "task-inventory")
+        return self._begin_start(
+            command_id, "task-inventory", signature,
+            lambda: self._inventory_activity_locked(task_id, request_id),
+            task_id=task_id, request_id=request_id,
+        )
 
     def begin_task_inventory_integrity(
         self, task_id: str, request_id: str, command_id: str,
         signature: tuple[object, ...],
     ) -> TaskStartClaim:
-        return self._begin_inventory_activity(task_id, request_id, command_id, signature, "task-integrity")
-
-    def _begin_inventory_activity(
-        self, task_id: str, request_id: str, command_id: str,
-        signature: tuple[object, ...], kind: str,
-    ) -> TaskStartClaim:
-        self._require_command_id(command_id)
-        self._require_opaque_id(request_id, "inventory request id")
-        self._require_signature(signature)
-        replay = self.replay_start(command_id, kind, signature)
-        if replay is not None:
-            if replay.task_id != task_id:
-                raise LifecycleReceiptConflictError("inventory replay belongs to another task")
-            return TaskStartClaim(task_id, replay, False)
-        with self._condition:
-            if self._closed:
-                raise RuntimeError("service is closed")
-            task = self._tasks.get(task_id)
-            prior = None if task is None else self._sessions.get(task.session_id)
-            if (task is None or prior is None or prior.kind not in _TASK_EFFECT_KINDS
-                    or prior.request_id != request_id or not prior.session_released
-                    or prior.terminal_digest is None or prior.settlement_claim is not None
-                    or prior.observation_claim is not None
-                    or (task.plan_token is not None and prior.plan_token != task.plan_token) or task.retiring
-                    or task.retirement_claim_id is not None or task.admission_identity is not None
-                    or (task.start_command_id is not None
-                        and task.start_command_id not in self._start_receipts)):
-                raise LifecycleAssociationError("inventory refresh is unavailable")
-            if any(other.start_command_id == command_id for other in self._tasks.values()):
-                raise LifecycleReceiptConflictError("command id belongs to another task start")
-            task.start_command_id = command_id
-            task.start_signature = signature
-            task.start_kind = kind
-            task.start_failed = False
-            return TaskStartClaim(task_id, None, False)
+        return self._begin_start(
+            command_id, "task-integrity", signature,
+            lambda: self._inventory_activity_locked(task_id, request_id),
+            task_id=task_id, request_id=request_id,
+        )
 
     def begin_inventory_visibility(self, task_id: str, request_id: str) -> ObservationClaim:
         """Hold a released inventory association until its visibility work settles."""

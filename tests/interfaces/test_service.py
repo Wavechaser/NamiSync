@@ -69,6 +69,7 @@ from namisync.interfaces.task_port import (
     TaskStartView,
     TaskTerminalDelivery,
     TaskCapacityError,
+    TaskIntentConflictError,
     TaskUnavailableError,
 )
 from namisync.workflows import (
@@ -5361,6 +5362,48 @@ def test_pending_start_cleanup_is_task_unavailable_not_capacity() -> None:
             service, command_id, lambda _task: (lambda _update: None)
         )
     assert not isinstance(refused.value, TaskCapacityError)
+
+
+def test_shell_start_reusing_a_pending_plan_again_command_conflicts() -> None:
+    from namisync.core.models import VolumeId
+    from namisync.workflows import (
+        LocationCandidate,
+        LocationCandidateResult,
+        LocationCandidateState,
+    )
+
+    service, _counts = _task_capacity_service()
+    root = r"C:\inventory"
+    binding = LocationBinding(
+        VolumeId("inventory", "NTFS"), "inventory", "C:\\", ("C:\\",), False
+    )
+    service._runtime.admit_location_candidate = lambda candidate: (
+        LocationCandidateResult(
+            candidate, LocationCandidateState.RESOLVED, binding, root, ("C:\\",)
+        )
+    )
+    command_id = f"{52_110:032x}"
+    signature = ("plan-again", _REVIEWED_TASK, None, None)
+    lifecycle = service._lifecycle
+    claim = lifecycle.begin_task_start(command_id, signature)
+    token = lifecycle.begin_admission(
+        "task-plan", command_id, signature, task_id=claim.task_id
+    )
+    lifecycle.attach_session(token, f"{52_111:032x}")
+    lifecycle.abort_task_start(claim.task_id)
+    shell = service.create_task_shell(f"{52_112:032x}", lambda _task_id: None)
+
+    with pytest.raises(
+        TaskIntentConflictError, match="^task command intent conflicts$"
+    ):
+        service.start_task_setup_inventory(
+            shell.task_id,
+            LocationCandidate.literal(root),
+            command_id=command_id,
+            signature=("inventory", "root-choice"),
+            delivery_factory=lambda _task_id: (lambda _update: None),
+        )
+    assert lifecycle._tasks[shell.task_id].start_command_id is None
 
 
 def test_task_controls_require_exact_live_task_association() -> None:

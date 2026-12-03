@@ -1485,6 +1485,64 @@ def test_lifecycle_blank_shell_start_abort_restores_same_shell() -> None:
     assert replacement.task_id != shell.task_id
 
 
+def test_deferred_start_cleanup_keeps_its_command_id_before_eligibility() -> None:
+    lifecycle = TaskLifecycle()
+    shell = lifecycle.begin_task_shell(f"{39_401:032x}")
+    lifecycle.complete_task_shell(shell)
+    other = lifecycle.begin_task_shell(f"{39_402:032x}")
+    lifecycle.complete_task_shell(other)
+    command_id = f"{39_403:032x}"
+    signature = ("plan",)
+    lifecycle.begin_task_shell_start(
+        shell.task_id, command_id, "task-plan", signature,
+    )
+    lifecycle.begin_admission(
+        "task-plan", command_id, signature, task_id=shell.task_id,
+    )
+    # A failed start whose admission is still held defers its cleanup and
+    # leaves the command id stamped after the service's command guard ends.
+    lifecycle.abort_task_start(shell.task_id)
+    assert lifecycle._tasks[shell.task_id].start_command_id == command_id
+    assert lifecycle.replay_start(command_id, "task-plan", signature) is None
+
+    # Command-id facts precede eligibility: the ineligible retried shell, an
+    # eligible other shell and a new task are all command conflicts.
+    with pytest.raises(LifecycleReceiptConflictError, match="different task start"):
+        lifecycle.begin_task_shell_start(
+            shell.task_id, command_id, "task-plan", signature,
+        )
+    with pytest.raises(LifecycleReceiptConflictError, match="different task start"):
+        lifecycle.begin_task_shell_start(
+            other.task_id, command_id, "task-plan", signature,
+        )
+    assert lifecycle._tasks[other.task_id].start_command_id is None
+    with pytest.raises(LifecycleReceiptConflictError, match="different task start"):
+        lifecycle.begin_task_start(command_id, signature)
+    assert set(lifecycle._tasks) == {shell.task_id, other.task_id}
+
+    # Only the same command's new-task retry names pending cleanup; another
+    # flavour reusing that command id is a different start.
+    plan_command = f"{39_404:032x}"
+    plan = lifecycle.begin_task_start(plan_command, signature)
+    lifecycle.begin_admission(
+        "task-plan", plan_command, signature, task_id=plan.task_id,
+    )
+    lifecycle.abort_task_start(plan.task_id)
+    with pytest.raises(LifecycleTaskStartPendingError, match="cleanup"):
+        lifecycle.begin_task_start(plan_command, signature)
+    with pytest.raises(LifecycleReceiptConflictError, match="different task start"):
+        lifecycle.begin_task_shell_start(
+            other.task_id, plan_command, "task-inventory", ("inventory",),
+        )
+    assert lifecycle._tasks[other.task_id].start_command_id is None
+    assert len(lifecycle._tasks) == 3
+    # The new-task predicate still refuses a command id that names a live
+    # task's own command, here a shell reservation, as it did before.
+    with pytest.raises(LifecycleTaskStartPendingError, match="cleanup"):
+        lifecycle.begin_task_start(f"{39_402:032x}", signature)
+    assert len(lifecycle._tasks) == 3
+
+
 def test_lifecycle_signatures_retain_only_immutable_scalars() -> None:
     retained_resource = object()
     lifecycle = TaskLifecycle()
@@ -2141,6 +2199,35 @@ def test_task_execution_followup_refusal_keeps_pending_inventory_claim() -> None
     retained = lifecycle._tasks[task.task_id]
     assert retained.start_command_id == inventory_command
     assert retained.start_kind == "task-inventory"
+
+
+def test_inventory_activity_requires_the_exact_released_prior_session() -> None:
+    lifecycle = TaskLifecycle()
+    task, _token, plan_receipt = _publish_lifecycle_task(
+        lifecycle, f"{51_541:032x}", f"{51_542:032x}",
+    )
+    _release_lifecycle_task(lifecycle, task.task_id, plan_receipt.session_id)
+    plan_request = plan_receipt.request_id
+    with pytest.raises(LifecycleAssociationError, match="inventory refresh"):
+        lifecycle.begin_task_inventory_refresh(
+            task.task_id, plan_request, f"{51_543:032x}", ("refresh",),
+        )
+    execution = _publish_lifecycle_followup(
+        lifecycle, task.task_id, plan_request, f"{51_544:032x}",
+        (plan_request, 0, False), f"{51_545:032x}", f"{51_546:032x}",
+    )
+    execution_command = lifecycle._tasks[task.task_id].start_command_id
+
+    with pytest.raises(LifecycleAssociationError, match="inventory refresh"):
+        lifecycle.begin_task_inventory_integrity(
+            task.task_id, plan_request, f"{51_547:032x}", ("verify",),
+        )
+    assert lifecycle._tasks[task.task_id].start_command_id == execution_command
+    claim = lifecycle.begin_task_inventory_integrity(
+        task.task_id, execution.request_id, f"{51_547:032x}", ("verify",),
+    )
+    assert claim.replay is None
+    assert lifecycle._tasks[task.task_id].start_kind == "task-integrity"
 
 
 def test_task_execution_followup_stays_once_after_abort_following_publication() -> None:
