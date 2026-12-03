@@ -116,23 +116,23 @@ export function bulkControlAvailability(tasks) {
 // action availability. A received pending Close permits observation again;
 // an unresolved Close request keeps its bridge fence until its outcome lands.
 export function taskRecoveryActions(task) {
-  const checkRelease = task?.releaseRecovery?.canCheck === true;
-  const checkClose = task?.closePending === true && task.closeRecovery?.canCheck === true;
-  const closeUnavailable = task?.closeRecovery?.state === "fixed-unknown";
-  const closeInFlight = task?.closePending === true && !task.closeAwaitingTerminal && !task.closeManualReady;
-  const retryVisible = (checkRelease || typeof task?.recoveryRetry === "function")
+  const checkRelease = record.releaseRecovery(task)?.canCheck === true;
+  const checkClose = record.closePending(task) === true && record.closeRecovery(task)?.canCheck === true;
+  const closeUnavailable = record.closeRecovery(task)?.state === "fixed-unknown";
+  const closeInFlight = record.closePending(task) === true && !record.closeAwaitingTerminal(task) && !record.closeManualReady(task);
+  const retryVisible = (checkRelease || typeof record.recoveryRetry(task) === "function")
     && !checkClose && !closeUnavailable && !closeInFlight;
-  const retryDisabled = task?.recoveryRunning === true || task?.releaseRecovery?.checking === true;
-  const message = task?.closePending
-    ? checkClose ? task.closeRecovery.checking ? "Checking Close outcome…" : "Use Close to check outcome."
-      : task.closeManualReady ? "Use Retry close to check cleanup."
-        : task.closeRecovery?.message ?? task.closeMessage
+  const retryDisabled = record.recoveryRunning(task) === true || record.releaseRecovery(task)?.checking === true;
+  const message = record.closePending(task)
+    ? checkClose ? record.closeRecovery(task).checking ? "Checking Close outcome…" : "Use Close to check outcome."
+      : record.closeManualReady(task) ? "Use Retry close to check cleanup."
+        : record.closeRecovery(task)?.message ?? task.closeMessage
           ?? (record.sessionId(task) === null ? "Closing…" : "Canceling and closing…")
-    : closeUnavailable ? task.closeRecovery.message
-    : task?.releaseRecovery?.message ? checkRelease
-      ? task.releaseRecovery.checking ? "Checking outcome…" : "Use Check outcome." : task.releaseRecovery.message
-    : task?.closeFailed && task.error ? task.error
-    : task?.drainUnavailable ? retryDisabled ? "Retrying task updates…"
+    : closeUnavailable ? record.closeRecovery(task).message
+    : record.releaseRecovery(task)?.message ? checkRelease
+      ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Use Check outcome." : record.releaseRecovery(task).message
+    : record.closeFailed(task) && task.error ? task.error
+    : record.drainUnavailable(task) ? retryDisabled ? "Retrying task updates…"
       : retryVisible ? "Task updates stopped. Select Retry updates on this task." : "Task updates stopped."
     : null;
   return Object.freeze({checkRelease, checkClose, closeUnavailable, retryVisible, retryDisabled, message});
@@ -312,7 +312,7 @@ export function taskErrorText(task, unselected = false) {
 export function taskStatusDigest(task, unselected = false, view = null) {
   const summary = record.planReview(task)?.summary ?? null;
   const refusal = planReviewRefusal(task);
-  const form = task?.form ?? null;
+  const form = record.form(task) ?? null;
   const snapshot = record.currentSnapshot(task);
   const executionState = snapshot?.session_state ?? record.sessionState(task) ?? null;
   const lifecycle = taskControls(task).state;
@@ -344,10 +344,10 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     && record.sessionKind(task) === "sync-plan" && executionState === "completed";
   const control = taskControls(task);
   // Pause all holds a waiting session before it starts; it is paused, not running.
-  const held = control.state === "held" && task?.error == null && task?.releaseRecovery?.message == null;
+  const held = control.state === "held" && task?.error == null && record.releaseRecovery(task)?.message == null;
   // Admitted but not yet started: queued behind other work.
   const waiting = control.state === "pending" && executionState === "active"
-    && task?.error == null && task?.releaseRecovery?.message == null;
+    && task?.error == null && record.releaseRecovery(task)?.message == null;
   const progress = snapshot !== null ? {
     value: snapshot.presentation.value,
     determinate: snapshot.presentation.determinate,
@@ -363,7 +363,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
     : (summary !== null || task?.error != null) && !record.executionStarted(task)
       ? { value: 0, determinate: false, indeterminate: false, phase: null }
       : { value: 0, determinate: false, indeterminate: executionState === "active", phase: null };
-  if (task?.drainUnavailable || finalizing || held || waiting || control.state === "paused") progress.indeterminate = false;
+  if (record.drainUnavailable(task) || finalizing || held || waiting || control.state === "paused") progress.indeterminate = false;
   const changing = executionState === "active" && ["pausing", "paused", "canceling"].includes(control.state);
   const activeTerminalResult = currentExecution ? execution?.result ?? null : null;
   const terminal = terminalDigest(
@@ -378,7 +378,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   );
   const planItemCount = summary?.selected_operation_count ?? 0;
   const planHasItems = (summary?.filter_counts?.all ?? 0) > 0;
-  const releaseMessage = task?.releaseRecovery?.message ?? null;
+  const releaseMessage = record.releaseRecovery(task)?.message ?? null;
   // A failed reload of an accepted execution's read review loses a view, not the
   // execution: the card keeps the execution's status, and its detail directs to Reload view.
   const executionViewUnavailable = task?.error === PLAN_UNAVAILABLE && record.executionStarted(task) === true
@@ -448,7 +448,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (record.executionStarted(task) && currentExecution) detail = progress.total == null
     ? "Execution in progress." : `${progress.done} of ${progress.total} items.`;
   else detail = "Choose a source and target.";
-  if (task?.drainUnavailable) {
+  if (record.drainUnavailable(task)) {
     const recovery = taskRecoveryActions(task);
     title = recovery.closeUnavailable ? "Outcome unavailable" : "Updates unavailable";
     state = recovery.closeUnavailable ? "unavailable" : "error";

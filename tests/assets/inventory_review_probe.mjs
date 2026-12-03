@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { assetModules } from "./asset_modules.mjs";
 import { viewportBridgeSource } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
-import { taskFixture, taskWith } from "./task_fixture.mjs";
+import { taskAssign, taskFixture, taskWith } from "./task_fixture.mjs";
 
 process.env.TZ = "UTC";
 
@@ -155,7 +155,7 @@ const { createInventoryReviewPanel: createPanel } = await modules.load("inventor
 // app.js builds the real task function view model (task_shell_probe); the page
 // renders the one it receives. This fixture copies its Integrity-page shapes.
 const inventoryTaskFunctions = (value, shown) => [
-  value.taskKind === "sync-plan"
+  value.snapshot.taskKind === "sync-plan"
     ? { id: "plan", label: "Sync", available: true, current: shown === "plan", reason: null }
     : { id: "plan", label: "Sync", available: false, current: shown === "plan", reason: "This task has no sync plan" },
   { id: "verify", label: "Integrity", available: true, current: shown === "verify", reason: null },
@@ -190,8 +190,8 @@ const task = taskFixture({ taskId: "inventory", taskKind: "inventory", sessionSt
   inventoryViewUnconfirmed: false, inventoryAction: null });
 // Controls follow the live snapshot's capabilities and wording its lifecycle.
 const setControl = (value, state) => {
-  value.executionControlState = state;
-  value.snapshot = { session_id: value.sessionId, session_state: "active", phase: "verify", terminal_result: null,
+  value.snapshot.executionControlState = state;
+  value.snapshot.snapshot = { session_id: value.snapshot.sessionId, session_state: "active", phase: "verify", terminal_result: null,
     presentation: { value: 0, determinate: false, indeterminate: false },
     lifecycle_state: state === "held" ? "paused" : state, session_progress: state === "held" ? "none" : "continuation",
     can_pause: state === "running", can_resume: ["paused", "held"].includes(state), can_stop: state !== "canceling" };
@@ -224,24 +224,24 @@ assert.match(statusLine.textContent, /Loading inventory view…/);
 assert.equal(progressTrack.classList.contains("nami-progress--indeterminate"), false,
   "reading a retained view does not animate completed task work");
 task.inventoryLoading = false;
-task.sessionState = "active";
+task.snapshot.sessionState = "active";
 pane.render(task);
 assert.equal(progressTrack.classList.contains("nami-progress--indeterminate"), true,
   "a scan without totals uses the shared indeterminate class");
-task.sessionId = "a".repeat(32);
-task.snapshot = { session_id: task.sessionId, session_state: "active", phase: "inventory",
+task.snapshot.sessionId = "a".repeat(32);
+task.snapshot.snapshot = { session_id: task.snapshot.sessionId, session_state: "active", phase: "inventory",
   presentation: { value: 37, determinate: true, indeterminate: false,
     items_done: 37, items_total: 100 }, terminal_result: null };
 pane.render(task);
 assert.equal(progressTrack.classList.contains("nami-progress--indeterminate"), false);
 assert.equal(progressTrack.children[0].style.values.get("--nami-progress-value"), "37%");
-task.snapshot = { ...task.snapshot, session_state: "completed" };
-task.sessionState = "completed";
+task.snapshot.snapshot = { ...task.snapshot.snapshot, session_state: "completed" };
+task.snapshot.sessionState = "completed";
 pane.render(task);
 assert.equal(progressTrack.hidden, false);
 assert.equal(progressTrack.children[0].style.values.get("--nami-progress-value"), "37%",
   "terminal presentation retains the supplied value instead of fabricating 100%");
-task.snapshot = null;
+task.snapshot.snapshot = null;
 pane.render(task);
 action("inventory-refresh").click();
 assert.deepEqual(refreshes.at(-1), [review, null, action("inventory-refresh")]);
@@ -321,10 +321,10 @@ assert.equal(action("inventory-refresh").textContent, "");
 assert.equal(action("inventory-refresh").ariaLabel, "Refresh inventory");
 assert.equal(action("inventory-refresh").classList.contains("nami-button--primary"), false);
 assert.equal(action("inventory-verify").classList.contains("nami-button--primary"), true);
-task.sessionId = "b".repeat(32);
-task.sessionKind = "verify";
-task.sessionState = "active";
-task.sessionReleased = false;
+task.snapshot.sessionId = "b".repeat(32);
+task.snapshot.sessionKind = "verify";
+task.snapshot.sessionState = "active";
+task.snapshot.sessionReleased = false;
 setControl(task, "running");
 review.summary = originalSummary;
 review.window = originalWindow;
@@ -344,12 +344,12 @@ for (const [control, label] of [[toggle, "Pause verification"], [cancelControl, 
 assert.equal(action("inventory-resume"), undefined, "Pause and Resume share one toggle");
 toggle.click();
 assert.deepEqual(controls.at(-1), [review, "pause"]);
-task.inventoryAction = {pending:false, accepted:true};
+task.attempts.inventoryAction = {pending:false, accepted:true};
 pane.render(task);
 assert.equal(toggle.disabled, true,
   "an accepted control remains visibly owned until live state changes");
 assert.equal(cancelControl.disabled, true);
-task.inventoryAction = null;
+task.attempts.inventoryAction = null;
 setControl(task, "pausing");
 pane.render(task);
 assert.deepEqual([toggle.disabled, toggle.dataset.action], [true, "inventory-pause"],
@@ -370,14 +370,14 @@ setControl(task, "held");
 pane.render(task);
 assert.deepEqual([controlGroup.hidden, toggle.dataset.action], [false, "inventory-resume"], "a held activity offers Resume");
 assert.match(statusLine.textContent, /Verification was paused before it started\. Resume when ready\./);
-task.sessionKind = "inventory";
+task.snapshot.sessionKind = "inventory";
 pane.render(task);
 assert.equal(controlGroup.hidden, true, "a held scan has no page Resume");
 assert.match(statusLine.textContent, /Inventory scan was paused before it started\./,
   "a held scan points to the rail's Resume all");
-task.sessionKind = "verify";
+task.snapshot.sessionKind = "verify";
 setControl(task, "running");
-task.snapshot.can_pause = false;
+task.snapshot.snapshot.can_pause = false;
 pane.render(task);
 assert.equal(toggle.disabled, true, "Pause follows can_pause, not the running label");
 setControl(task, "canceling");
@@ -404,11 +404,11 @@ for (const [kind, lifecycle, headline, advisory, shown, toggleAction] of [
   ["inventory", "pending", null, "Inventory scan is waiting to start. It starts automatically.", false, "inventory-pause"],
   ["inventory", "paused", null, "Inventory scan is paused.", false, "inventory-resume"],
 ]) {
-  task.sessionKind = kind;
+  task.snapshot.sessionKind = kind;
   setControl(task, lifecycle === "interrupted" ? "paused" : lifecycle);
-  if (lifecycle === "interrupted") task.snapshot.lifecycle_state = "interrupted";
+  if (lifecycle === "interrupted") task.snapshot.snapshot.lifecycle_state = "interrupted";
   if (["completed", "failed", "canceled", "refused"].includes(lifecycle)) {
-    Object.assign(task.snapshot, {session_progress: null, can_pause: false, can_resume: false, can_stop: false});
+    Object.assign(task.snapshot.snapshot, {session_progress: null, can_pause: false, can_resume: false, can_stop: false});
   }
   pane.render(task);
   const title = find((value) => value.classList.contains("nami-plan-review__status-title")).textContent;
@@ -419,28 +419,28 @@ for (const [kind, lifecycle, headline, advisory, shown, toggleAction] of [
 }
 // The current attempt supplies its action without execution-specific reply copies.
 for (const kind of ["verify", "baseline", "rebaseline"]) {
-  task.sessionKind = kind;
+  task.snapshot.sessionKind = kind;
   setControl(task, "pausing");
-  task.inventoryAction = {kind:"integrity-control", actionName:"cancel", pending:false, accepted:true};
+  task.attempts.inventoryAction = {kind:"integrity-control", actionName:"cancel", pending:false, accepted:true};
   pane.render(task);
   assert.ok(statusLine.textContent.includes("Cancel requested…"), kind);
   assert.doesNotMatch(statusLine.textContent, /xecution/);
 }
 // Cancel's arm belongs to one task session: replacing the session or leaving
 // the pane (panels.js reuses it and calls dispose) disarms it.
-task.sessionKind = "verify";
-task.inventoryAction = null;
+task.snapshot.sessionKind = "verify";
+task.attempts.inventoryAction = null;
 setControl(task, "running");
 pane.render(task);
 const armedCancel = () => cancelControl.ariaPressed === "true";
 cancelControl.click();
 assert.ok(armedCancel());
-const armedSession = task.sessionId;
-task.sessionId = "c".repeat(32);
+const armedSession = task.snapshot.sessionId;
+task.snapshot.sessionId = "c".repeat(32);
 setControl(task, "running");
 pane.render(task);
 assert.ok(!armedCancel(), "a replaced session disarms Cancel");
-task.sessionId = armedSession;
+task.snapshot.sessionId = armedSession;
 setControl(task, "running");
 pane.render(task);
 cancelControl.click();
@@ -457,7 +457,7 @@ pane.render(task);
 // message; a view response lost meanwhile keeps its message and Reload view.
 const lostOutcome = { state: "unavailable", checking: false, canCheck: true,
   message: "Outcome unavailable. Select Check outcome to observe the original request." };
-task.inventoryAction = { kind: "integrity-control", sessionId: task.sessionId, actionName: "pause",
+task.attempts.inventoryAction = { kind: "integrity-control", sessionId: task.snapshot.sessionId, actionName: "pause",
   pending: true, recovery: lostOutcome, message: lostOutcome.message };
 review.message = null;
 pane.render(task);
@@ -482,31 +482,31 @@ review.reload = null;
 // A lost Resume that never took effect leaves the session paused and its
 // attempt pending: Resume stays refused, so the status names Check outcome only.
 setControl(task, "paused");
-task.inventoryAction = { kind: "integrity-control", sessionId: task.sessionId, actionName: "resume",
+task.attempts.inventoryAction = { kind: "integrity-control", sessionId: task.snapshot.sessionId, actionName: "resume",
   pending: true, recovery: lostOutcome, message: lostOutcome.message };
 pane.render(task);
 assert.deepEqual([toggle.dataset.action, toggle.disabled, checkOutcome.hidden], ["inventory-resume", true, false]);
 assert.ok(statusLine.textContent.includes("Verification is paused.") && !/Resume/.test(statusLine.textContent),
   `a refused Resume is not named: ${statusLine.textContent}`);
-task.inventoryAction = null;
+task.attempts.inventoryAction = null;
 // A finished integrity session points to its results once its record lands.
 setControl(task, "running");
-Object.assign(task.snapshot, {lifecycle_state: "completed", session_progress: null,
+Object.assign(task.snapshot.snapshot, {lifecycle_state: "completed", session_progress: null,
   can_pause: false, can_resume: false, can_stop: false});
-task.sessionState = "completed";
+task.snapshot.sessionState = "completed";
 pane.render(task);
 assert.equal(statusLine.textContent, "Review item results in Details.");
 assert.equal(controlGroup.hidden, true);
-task.sessionState = "active";
-task.inventoryAction = null;
+task.snapshot.sessionState = "active";
+task.attempts.inventoryAction = null;
 review.summary = originalSummary;
-task.sessionKind = "verify";
-task.snapshot = null;
-task.sessionId = null;
-task.sessionKind = "inventory";
-task.sessionState = "completed";
-task.sessionReleased = true;
-task.executionControlState = "running";
+task.snapshot.sessionKind = "verify";
+task.snapshot.snapshot = null;
+task.snapshot.sessionId = null;
+task.snapshot.sessionKind = "inventory";
+task.snapshot.sessionState = "completed";
+task.snapshot.sessionReleased = true;
+task.snapshot.executionControlState = "running";
 pane.render(task);
 assert.equal(find((value) => value.getAttribute("role") === "tree").style.values.get("--row-h"), "24px");
 const filterTrigger = action("filter-menu");
@@ -535,14 +535,14 @@ for (const [scope, expected] of [
   const fullScope = scope.path === null ? expected : expected.replace(scope.path, `${review.summary.root_path}\\${scope.path}`);
   assert.ok(text(globalDetails).includes(`Displayed scan: ${fullScope}`), "global details join the published root");
   assert.match(text(pane.element), /Other inventory items were not rescanned/);
-  task.requestId = "f".repeat(32);
-  task.sessionState = "refused";
+  task.snapshot.requestId = "f".repeat(32);
+  task.snapshot.sessionState = "refused";
   pane.render(task);
   assert.match(statusLine.textContent, /Showing the previous published scan/);
   assert.ok(text(globalDetails).includes(`Previous published scan: ${fullScope}`));
   assert.doesNotMatch(text(pane.element), /Current activity:/);
-  task.requestId = fixture.views.default.summary.request_id;
-  task.sessionState = "completed";
+  task.snapshot.requestId = fixture.views.default.summary.request_id;
+  task.snapshot.sessionState = "completed";
 }
 review.summary = {...fixture.views.default.summary, scan_request_id: null,
   scan_scope: null, scan_complete: null, observed_count: null, missing_count: null};
@@ -617,7 +617,7 @@ for (const [state, change, searchRefused, filtersRefused] of [
   ["selection", { pending: "selection" }, true, true], ["view read", { pending: "view" }, false, true],
   ["loading", { inventoryLoading: true }, true, true],
 ]) {
-  task.inventoryAction = change.inventoryAction ?? null;
+  task.attempts.inventoryAction = change.inventoryAction ?? null;
   task.inventoryLoading = change.inventoryLoading === true;
   review.pending = change.pending ?? null;
   pane.render(task);
@@ -628,14 +628,14 @@ for (const [state, change, searchRefused, filtersRefused] of [
 }
 task.inventoryLoading = false;
 review.pending = null;
-task.inventoryAction = { pending: true };
+task.attempts.inventoryAction = { pending: true };
 pane.render(task);
 const beforeActionSearch = viewChanges.length;
 search.value = "during action";
 action("inventory-search-submit").click();
 assert.deepEqual(viewChanges.slice(beforeActionSearch).map(([, change]) => change),
   [{ searchQuery: "during action" }], "search follows its admission during a pending Inventory action");
-task.inventoryAction = null;
+task.attempts.inventoryAction = null;
 pane.render(task);
 // A reload that cancels the view read (app.js loadInventoryReview) keeps typed text
 // while loading and sends it once to the replacing review.
@@ -922,7 +922,7 @@ assert.equal(reloadControl.hidden, false);
 task.inventoryReview.reload = null;
 task.inventoryError = "Inventory unavailable. Select Reload view to retry.";
 task.inventoryReloadAvailable = true;
-task.requestId = "f".repeat(32); task.sessionState = "refused";
+task.snapshot.requestId = "f".repeat(32); task.snapshot.sessionState = "refused";
 pane.render(task); action("inventory-reload").click();
 assert.doesNotMatch(text(pane.element), /Current activity:/);
 assert.match(text(pane.element), /Previous published scan/);
@@ -943,7 +943,7 @@ assert.ok(statusLine.textContent.includes(refusedScanError),
   "the page prints the refused scan's direction while Refresh inventory is usable");
 assert.deepEqual([action("inventory-refresh").hidden, action("inventory-refresh").disabled], [false, false]);
 task.inventoryReview.reload = null;
-task.inventoryAction = { pending: true, recovery: { canCheck: true, checking: false }, message: "Original pending" };
+task.attempts.inventoryAction = { pending: true, recovery: { canCheck: true, checking: false }, message: "Original pending" };
 pane.render(task);
 assert.match(statusLine.textContent, /Original pending/);
 assert.match(statusLine.textContent, /Inventory view unavailable/);
@@ -953,14 +953,13 @@ assert.equal(checks.at(-1), task);
 assert.equal(action("inventory-refresh").disabled, true);
 // Before its view loads, an active session's facts show only item counts,
 // which the status line does not already state.
-const beforeLoading = Object.fromEntries(["inventoryError", "inventoryAction", "inventoryReview", "inventoryLoading",
-  "sessionKind", "sessionState", "snapshot", "executionControlState"].map((key) => [key, task[key]]));
-Object.assign(task, { inventoryError: null, inventoryAction: null, inventoryReview: null, inventoryLoading: true,
+const beforeLoading = taskWith(task);
+taskAssign(task, { inventoryError: null, inventoryAction: null, inventoryReview: null, inventoryLoading: true,
   sessionKind: "verify", sessionState: "active" });
 setControl(task, "running");
 pane.render(task);
 assert.equal(statusSummary.hidden, true, "a loading view's facts repeat nothing from the status line");
-task.snapshot.presentation = { value: 0.3, determinate: true, indeterminate: false, items_done: 3, items_total: 10 };
+task.snapshot.snapshot.presentation = { value: 0.3, determinate: true, indeterminate: false, items_done: 3, items_total: 10 };
 pane.render(task);
 assert.deepEqual([statusSummary.hidden, statusSummary.textContent], [false, "3 of 10 items."]);
 Object.assign(task, beforeLoading);
@@ -978,7 +977,7 @@ const work = createWorkPanel({onStartInventory: () => { startChecks += 1; }}, {}
   onViewChange: (...args) => workSearches.push(args), onControl: (...args) => workControls.push(args),
   onDetail() {}, onWindow() {}, onReload() {}, taskFunctions: inventoryTaskFunctions,
 });
-task.sessionReleased = true; task.review = null;
+task.snapshot.sessionReleased = true; task.review = null;
 work.render(task);
 assert.ok(walk(work.element).some((value) => value.ariaLabel === "Inventory review"));
 const workToggle = () => walk(work.element).find(value => value.dataset.action === "inventory-details");
@@ -1035,26 +1034,26 @@ const pendingTitle = () => walk(pendingPane()).find((value) => value.classList.c
 assert.equal(pendingTitle().textContent, "Checking folders");
 assert.equal(walk(pendingPane()).find((value) => value.classList.contains("nami-inventory-review__content")).hidden, false);
 assert.equal(walk(pendingPane()).some((value) => value.getAttribute("role") === "treeitem"), false);
-pendingInventory.form.attempt.dispatched = true;
+pendingInventory.attempts.start.form.attempt.dispatched = true;
 work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Scanning");
-pendingInventory.form.attempt.recovery = {canCheck: true, checking: false, message: "Check original start"};
+pendingInventory.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: "Check original start"};
 work.render(pendingInventory);
 walk(pendingPane()).find((value) => value.dataset.action === "inventory-check-outcome").click();
 assert.equal(startChecks, 1, "start recovery reuses the original setup action");
-pendingInventory.form.attempt.running = false;
+pendingInventory.attempts.start.form.attempt.running = false;
 work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Outcome unknown");
 assert.equal(walk(pendingPane()).find((value) => value.classList.contains("nami-plan-review__progress")).classList.contains("nami-progress--indeterminate"), false);
-pendingInventory.form.attempt = null;
+pendingInventory.attempts.start.form.attempt = null;
 work.render(pendingInventory, { setup: null });
 assert.equal(walk(work.element).some((value) => value.ariaLabel === "Inventory review"), false,
   "refused admission returns to Setup");
-pendingInventory.taskKind = "inventory"; pendingInventory.sessionState = "active";
+pendingInventory.snapshot.taskKind = "inventory"; pendingInventory.snapshot.sessionState = "active";
 work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Scanning", "native active start renders before session release");
-pendingInventory.sessionId = "a".repeat(32);
-pendingInventory.sessionState = "failed";
+pendingInventory.snapshot.sessionId = "a".repeat(32);
+pendingInventory.snapshot.sessionState = "failed";
 pendingInventory.inventoryError = "Scan failed; reload the inventory view.";
 work.render(pendingInventory);
 assert.equal(pendingTitle().textContent, "Inventory scan failed", "terminal failure keeps its admitted shell before release");
@@ -1148,7 +1147,7 @@ const app = await appModules.load("app.js");
 const initialTask = app.adoptTask({task_id: "task-" + "9".repeat(32), session_id: null,
   session_state: null, session_released: false, task_kind: null, request_id: null,
   plan_request_id: null, session_kind: null});
-initialTask.form = { editable: true, mode: "inventory", revision: 0, attempt: null,
+initialTask.attempts.start.form = { editable: true, mode: "inventory", revision: 0, attempt: null,
   source: {text: "C:\\initial", pending: false, admissionPromise: null, candidate: {}, revision: 0, admissionRevision: 0} };
 app.selectTask(initialTask.taskId);
 const initialStart = app.startCurrentInventory();
@@ -1162,7 +1161,7 @@ admitInitial({purpose: "inventory", choice_id: "initial", display: "C:\\initial"
 for (let count = 0; count < 12; count += 1) await Promise.resolve();
 assert.equal(initialTitle().textContent, "Scanning");
 let initialChecks = 0;
-initialTask.form.attempt.recovery = {canCheck: true, checking: false, message: "Original scan delayed", check: async () => {
+initialTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: "Original scan delayed", check: async () => {
   initialChecks += 1;
   startInitial({task_id: initialTask.taskId, request_id: fixture.views.default.summary.request_id,
     session_id: "9".repeat(32)});
@@ -1225,7 +1224,7 @@ for (const index of [256, 260, 264, 268, 272, 276, 280, 288]) {
 assert.equal(viewportCalls.length, burstCalls + 1);
 assert.equal(viewportPromises.length, burstPromises + 1);
 assert.equal(liveReview.pending, null, "viewport reads do not enter action-pending state");
-assert.equal(liveTask.inventoryAction, null);
+assert.equal(liveTask.attempts.inventoryAction, null);
 burstRead.resolve(fixture.tail); await settle();
 assertProjectedWindow(await viewportPromises[burstPromises], fixture.tail);
 assertProjectedWindow(liveReview.window, fixture.tail);
@@ -1397,7 +1396,7 @@ liveRefreshSelected.click();
 await settle();
 assert.equal(liveRefreshes.length, 1, "the page submits one original Refresh despite a pending repeated click");
 assert.equal(liveRefreshes[0][0], liveTask.taskId);
-assert.equal(liveRefreshes[0][1], liveTask.requestId);
+assert.equal(liveRefreshes[0][1], liveTask.snapshot.requestId);
 assert.equal(liveRefreshes[0][3], liveReview.summary.view_revision);
 assert.equal(liveRefreshes[0][4], liveFile.node_id, "Refresh selected follows the current active row, not the card");
 // Retained active identity is independent of both the card and server highlight focus.
@@ -1486,14 +1485,14 @@ globalThis.inventoryViewportHarness.getInventoryItemAnchor = (...args) => {
   return Promise.resolve({disposition:"current", view_revision:liveReview.summary.view_revision,
     node_id:fixture.views.maximum.window.rows[60].node_id, index:60});
 };
-liveTask.sessionKind = "verify";
-liveTask.sessionState = "active";
-liveTask.sessionReleased = false;
+liveTask.snapshot.sessionKind = "verify";
+liveTask.snapshot.sessionState = "active";
+liveTask.snapshot.sessionReleased = false;
 liveReview.window = {...fixture.views.maximum.window, anchor_node_id:liveReview.activeNodeId,
   anchor_visible_index:12};
 liveReview.passiveRevealWindow = liveReview.window;
 liveReview.scrollTop = 0;
-liveReview.follow = {sessionId:liveTask.sessionId, enabled:true, eligible:true, hasTarget:true,
+liveReview.follow = {sessionId:liveTask.snapshot.sessionId, enabled:true, eligible:true, hasTarget:true,
   generation:0, anchorIndex:20, scrollOffset:20};
 app.panel.render(liveTask);
 treeViewport.dispatch("scroll");
@@ -1517,7 +1516,7 @@ assert.deepEqual(liveReview.activeRefreshTarget, blockedRefreshTarget);
 assert.equal(liveReview.detail, blockedFollowDetails);
 assert.equal(liveHighlights.length, blockedFollowHighlights, "blocked row gestures remain inert");
 liveReview.pending = null;
-app.acceptTaskUpdate(liveTask, liveTask.sessionId, null, {session_id:liveTask.sessionId,
+app.acceptTaskUpdate(liveTask, liveTask.snapshot.sessionId, null, {session_id:liveTask.snapshot.sessionId,
   session_state:"active", lifecycle_state:"running", session_progress:"continuation", phase:"verify",
   active_item:{item_id:"1:60", item_type:"integrity"}, presentation:{item_percent:25}});
 await settle();
@@ -1527,8 +1526,8 @@ assert.deepEqual(blockedFollowAnchors, []);
 assert.equal(treeViewport.scrollTop, 40 * 24);
 assert.equal(liveReview.activeNodeId, blockedFollowNode);
 assert.deepEqual(liveReview.activeRefreshTarget, blockedRefreshTarget);
-liveTask.sessionState = "completed";
-liveTask.sessionReleased = true;
+liveTask.snapshot.sessionState = "completed";
+liveTask.snapshot.sessionReleased = true;
 app.panel.render(liveTask);
 assert.equal(liveReview.activeRefreshTarget.node_id, blockedFollowNode);
 app.panel.renderSettings();
@@ -1625,7 +1624,7 @@ assert.deepEqual(menuCalls.at(-1), ["refresh", menuReview, missingRow.node_id, m
   "overlay action uses the current row element");
 for (const [owner, key, replacement] of [[menuReview.summary, "view_revision", 19],
   [menuReview.summary, "request_id", "f".repeat(32)], [menuReview, "actionRevision", 20],
-  [menuTask, "sessionId", "e".repeat(32)]]) {
+  [menuTask.snapshot, "sessionId", "e".repeat(32)]]) {
   menuPointer(missingRow);
   const stale = menuPopup.children[0];
   const original = owner[key];
@@ -1654,10 +1653,10 @@ menuTask.inventoryViewUnconfirmed = true;
 menuPane.render(menuTask);
 menuPointer(missingRow);
 assert.deepEqual(menuPopup.children.map((item) => item.textContent), ["Show details", "Refresh selected"]);
-menuTask.closePending = true;
+menuTask.attempts.close.closePending = true;
 menuPane.render(menuTask);
 assert.equal(menuPopup.hidden, true);
-menuTask.closePending = false;
+menuTask.attempts.close.closePending = false;
 menuTask.inventoryViewUnconfirmed = false;
 menuPane.render(menuTask);
 menuPointer(missingRow);
@@ -1788,8 +1787,8 @@ presentationPane.render(taskWith(scanTitleTask, { sessionState:"refused", invent
 assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-title").textContent,
   "Scan did not start", "retained inventory errors keep their distinct headline");
 for (const [phase, label] of [["baseline", "Baseline"], ["verify", "Verification"], ["rebaseline", "Rebaseline"]]) {
-  presentationTask.sessionState = "completed";
-  presentationTask.snapshot = {terminal_result: {phases: [{phase}]}};
+  presentationTask.snapshot.sessionState = "completed";
+  presentationTask.snapshot.snapshot = {terminal_result: {phases: [{phase}]}};
   presentationPane.render(presentationTask);
   assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-title").textContent, `${label} completed`);
 }
@@ -1798,12 +1797,12 @@ const overlayItem = {row_id:real.row_id, result:"verified", reason:null, recordi
 const overlay = {request_id:"c".repeat(32), session_id:"d".repeat(32), mode:"verify",
   location_id:presentationReview.summary.location_id, revision:1, complete:false, gap:true, outcome:null,
   items:[overlayItem]};
-presentationTask.requestId = overlay.request_id;
-presentationTask.sessionId = overlay.session_id;
-presentationTask.sessionKind = "verify";
-presentationTask.sessionState = "active";
-presentationTask.sessionReleased = false;
-presentationTask.snapshot = null;
+presentationTask.snapshot.requestId = overlay.request_id;
+presentationTask.snapshot.sessionId = overlay.session_id;
+presentationTask.snapshot.sessionKind = "verify";
+presentationTask.snapshot.sessionState = "active";
+presentationTask.snapshot.sessionReleased = false;
+presentationTask.snapshot.snapshot = null;
 presentationReview.window = {...presentationReview.window, integrity:overlay};
 presentationReview.detail = {row:presentationRows[0], state:"current", response:{...fixture.detail,
   detail:{...fixture.detail.detail, attestation:null}, integrity:overlay}};
@@ -1826,9 +1825,9 @@ const resultPresence = walk(presentationPane.element).find(value => Object.hasOw
 assert.equal(resultPresence.classList.contains("nami-integrity-row__presence"), true);
 assert.equal(resultPresence.parentElement.querySelector(".nami-file-row__notes").children.length, 0);
 presentationReview.window = {...presentationReview.window, integrity:{...overlay, items:[]}};
-presentationTask.snapshot = {session_id:overlay.session_id, session_state:"active", phase:"verify",
+presentationTask.snapshot.snapshot = {session_id:overlay.session_id, session_state:"active", phase:"verify",
   presentation:{value:25, determinate:true, indeterminate:false, items_done:0, items_total:1}, terminal_result:null};
-presentationTask.progressPresentation = {phase:"verify", itemPercent:25,
+presentationTask.snapshot.progressPresentation = {phase:"verify", itemPercent:25,
   activeItem:{item_type:"integrity", item_id:`${overlay.location_id}:${real.row_id}`}};
 presentationPane.render(presentationTask);
 const progressRow = walk(presentationPane.element).find(value => value.dataset.nodeId === "presence-return");
@@ -1837,23 +1836,23 @@ const progressPresence = progressRow.querySelector(".nami-integrity-row__presenc
 progressCheckbox.focus();
 const activeBar = () => progressPresence.querySelector(".nami-progress");
 assert.equal(activeBar().ariaValueNow, "25");
-presentationTask.progressPresentation = {...presentationTask.progressPresentation, itemPercent:70};
+presentationTask.snapshot.progressPresentation = {...presentationTask.snapshot.progressPresentation, itemPercent:70};
 presentationPane.render(presentationTask);
 assert.equal(activeBar().ariaValueNow, "70");
 assertSameNode(progressCheckbox.parentElement.parentElement, progressRow, "progress retains the row");
 assertSameNode(document.activeElement, progressCheckbox, "progress retains checkbox focus");
 for (const patch of [{itemPercent:null}, {activeItem:{item_type:"integrity", item_id:"foreign:row"}}]) {
-  const saved = presentationTask.progressPresentation;
-  presentationTask.progressPresentation = {...saved, ...patch};
+  const saved = presentationTask.snapshot.progressPresentation;
+  presentationTask.snapshot.progressPresentation = {...saved, ...patch};
   presentationPane.render(presentationTask);
   assert.equal(activeBar(), null, "unknown percentage or another item cannot display a determinate bar");
   if (patch.itemPercent === null) assert.equal(progressPresence.querySelector(".nami-file-state-label").textContent, "Verifying");
-  presentationTask.progressPresentation = saved;
+  presentationTask.snapshot.progressPresentation = saved;
 }
 for (const patch of [{sessionState:"completed"}, {sessionKind:"inventory"},
-  {snapshot:{...presentationTask.snapshot, session_id:"foreign-session"}}]) {
+  {snapshot:{...presentationTask.snapshot.snapshot, session_id:"foreign-session"}}]) {
   const saved = taskWith(presentationTask);
-  Object.assign(presentationTask, patch);
+  taskAssign(presentationTask, patch);
   presentationPane.render(presentationTask);
   assert.equal(activeBar(), null, "only the current active integrity session supplies progress");
   Object.assign(presentationTask, saved);
@@ -1862,8 +1861,8 @@ presentationReview.window = {...presentationReview.window, integrity:overlay};
 presentationPane.render(presentationTask);
 assert.equal(walk(presentationPane.element).some(value => value.classList.contains("nami-progress--inline")), false,
   "settled current-session result supersedes an active item sample");
-presentationTask.snapshot = null;
-presentationTask.progressPresentation = null;
+presentationTask.snapshot.snapshot = null;
+presentationTask.snapshot.progressPresentation = null;
 for (const [mode, owner, result] of [["baseline", "Baseline", "baselined"],
   ["rebaseline", "Rebaseline", "baselined"]]) {
   presentationReview.window = {...presentationReview.window,
@@ -1902,9 +1901,9 @@ presentationReview.detail.response = {...presentationReview.detail.response, int
 assert.doesNotMatch(ordinaryDetailText, /Record disposition/);
 presentationReview.window = {...presentationReview.window,
   integrity:{...overlay, revision:2, complete:true, gap:false, outcome:"completed", items:[]}};
-presentationTask.sessionState = "completed";
-presentationTask.sessionReleased = true;
-presentationTask.snapshot = {session_id:overlay.session_id, session_state:"completed", phase:"verify",
+presentationTask.snapshot.sessionState = "completed";
+presentationTask.snapshot.sessionReleased = true;
+presentationTask.snapshot.snapshot = {session_id:overlay.session_id, session_state:"completed", phase:"verify",
   presentation:{value:100, determinate:true, indeterminate:false, items_done:0, items_total:0},
   terminal_result:{headline:"partial", disposition:"completed", error:"One result needs review",
     phases:[{phase:"verify"}]}};
@@ -1916,7 +1915,7 @@ assert.equal(presentationPane.element.querySelector(".nami-plan-review__status-t
   "Verification needs review", "terminal reconciliation is not presented as successful completion");
 assert.match(presentationPane.element.querySelector('.nami-plan-review__status').textContent, /One result needs review/);
 assert.doesNotMatch(presentationPane.element.querySelector('.nami-plan-review__status').textContent, /event history has gaps/);
-presentationPane.render(taskWith(presentationTask, { snapshot:{...presentationTask.snapshot,
+presentationPane.render(taskWith(presentationTask, { snapshot:{...presentationTask.snapshot.snapshot,
   terminal_result:{headline:"verification-incomplete", disposition:"completed", integrity:"baselined",
     recording:"ok", audit:"ok", error:null, phases:[{phase:"verify"}]}}}));
 assert.equal(presentationPane.element.querySelector('.nami-plan-review__status-title').textContent, 'Baseline created');
@@ -1926,17 +1925,17 @@ presentationPane.render(presentationTask);
 presentationReview.window = {...presentationReview.window,
   integrity:{...overlay, revision:3, complete:true, gap:false, outcome:"completed"}};
 presentationReview.summary = {...presentationReview.summary, scan_request_id:overlay.request_id};
-presentationTask.requestId = "e".repeat(32);
-presentationTask.sessionId = "f".repeat(32);
-presentationTask.sessionKind = "inventory";
-presentationTask.sessionState = "active";
-presentationTask.sessionReleased = false;
-presentationTask.snapshot = null;
+presentationTask.snapshot.requestId = "e".repeat(32);
+presentationTask.snapshot.sessionId = "f".repeat(32);
+presentationTask.snapshot.sessionKind = "inventory";
+presentationTask.snapshot.sessionState = "active";
+presentationTask.snapshot.sessionReleased = false;
+presentationTask.snapshot.snapshot = null;
 presentationPane.render(presentationTask);
 assert.equal(walk(presentationPane.element).find(value => Object.hasOwn(value.dataset, "integrityState")).dataset.integrityState,
   "verified", "a pending or failed Refresh retains the prior publication and its result");
-presentationTask.sessionState = "failed";
-presentationTask.sessionReleased = true;
+presentationTask.snapshot.sessionState = "failed";
+presentationTask.snapshot.sessionReleased = true;
 presentationPane.render(presentationTask);
 assert.equal(presentationPane.element.querySelector(".nami-integrity-row__presence").dataset.integrityState,
   "verified", "a failed Refresh cannot supersede the last published evidence");
@@ -1955,16 +1954,16 @@ for (const [result, expected] of [["verified", "Verified"], ["baselined", "Basel
   presentationReview.window = {...savedFreshnessWindow, rows:[changedRow], integrity:retained};
   presentationReview.detail = {row:changedRow, state:"current", response:{...changedDetail, integrity:retained}};
   presentationReview.summary = {...savedFreshnessSummary, scan_request_id:"newer-scan"};
-  Object.assign(presentationTask, {sessionId:overlay.session_id, sessionKind:"verify", sessionState:"active"});
+  taskAssign(presentationTask, {sessionId:overlay.session_id, sessionKind:"verify", sessionState:"active"});
   presentationPane.render(presentationTask);
   const state = () => presentationPane.element.querySelector(".nami-integrity-row__presence");
   assert.equal(state().querySelector(".nami-file-state-label").textContent, expected,
     "current-session results remain visible over the previous ledger publication");
-  presentationTask.sessionState = "completed";
+  presentationTask.snapshot.sessionState = "completed";
   presentationPane.render(presentationTask);
   assert.equal(state().querySelector(".nami-file-state-label").textContent, expected,
     "current terminal results retain their result and recording truth");
-  Object.assign(presentationTask, {sessionId:"newer-scan-session", sessionKind:"inventory",
+  taskAssign(presentationTask, {sessionId:"newer-scan-session", sessionKind:"inventory",
     requestId:"newer-scan", sessionState:"completed", sessionReleased:true});
   presentationReview.summary = {...presentationReview.summary, request_id:"newer-scan"};
   presentationReview.window = {...presentationReview.window};
@@ -1991,7 +1990,7 @@ for (const [result, expected] of [["mismatched", "Mismatch"], ["error", "Error"]
     integrity:{...overlay, revision:4, items:[{...overlayItem, result}]}};
   presentationReview.detail = {row:{...changedRow, verification_state:"verified"}, state:"current",
     response:{...changedDetail, integrity:overlay}};
-  presentationTask.sessionId = overlay.session_id;
+  presentationTask.snapshot.sessionId = overlay.session_id;
   presentationPane.render(presentationTask);
   const header = presentationPane.element.querySelector(".nami-plan-review__detail-status");
   assert.equal(header.querySelector(".nami-file-state-label").textContent, `Present · ${expected}`,
@@ -2010,7 +2009,7 @@ const previousBaseline = {...overlay, request_id:"previous-baseline-request", se
 presentationReview.summary = {...savedFreshnessSummary, scan_request_id:previousBaseline.request_id};
 presentationReview.window = {...savedFreshnessWindow, rows:[changedRow], integrity:previousBaseline};
 presentationReview.detail = {row:changedRow, state:"current", response:{...changedDetail, integrity:overlay}};
-Object.assign(presentationTask, {sessionId:overlay.session_id, sessionKind:"verify", sessionState:"active",
+taskAssign(presentationTask, {sessionId:overlay.session_id, sessionKind:"verify", sessionState:"active",
   snapshot:{session_id:overlay.session_id, session_state:"active", phase:"verify", terminal_result:null,
     presentation:{value:25, determinate:true, indeterminate:false, items_done:0, items_total:1}},
   progressPresentation:{itemPercent:25, activeItem:{item_type:"integrity", item_id:`${overlay.location_id}:${real.row_id}`}}});
@@ -2023,7 +2022,7 @@ assert.ok(settledHeader.title.startsWith("Verification · Verified"),
 assert.equal(settledHeader.querySelector(".nami-progress"), null);
 assert.equal(presentationPane.element.querySelector(".nami-integrity-row__presence").querySelector(".nami-progress").ariaValueNow,
   "25", "the table retains its own earlier publication and live progress context");
-presentationTask.progressPresentation = null;
+presentationTask.snapshot.progressPresentation = null;
 presentationReview.summary = savedFreshnessSummary;
 presentationReview.window = savedFreshnessWindow;
 presentationReview.detail = savedFreshnessDetail;
@@ -2042,10 +2041,10 @@ presentationReview.detail = savedFreshnessDetail;
   const rowLabel = () => rowState().querySelector(".nami-file-state-label").textContent;
   const detailHeader = () => presentationPane.element.querySelector(".nami-plan-review__detail-status");
   const detailText = () => text(walk(presentationPane.element).find(value => value.ariaLabel === "Item details"));
-  const runTask = (ran, sessionState) => Object.assign(presentationTask, {sessionId:ran.session_id,
+  const runTask = (ran, sessionState) => taskAssign(presentationTask, {sessionId:ran.session_id,
     requestId:ran.request_id, sessionKind:ran.mode, sessionState, sessionReleased:sessionState !== "active",
     snapshot:null, progressPresentation:null});
-  const refreshTask = (sessionState) => Object.assign(presentationTask, {sessionId:"9".repeat(32),
+  const refreshTask = (sessionState) => taskAssign(presentationTask, {sessionId:"9".repeat(32),
     requestId:"8".repeat(32), sessionKind:"inventory", sessionState, sessionReleased:sessionState !== "active",
     snapshot:null, progressPresentation:null});
   const show = (integrity, scanRequestId = savedFreshnessSummary.scan_request_id) => {
@@ -2123,7 +2122,7 @@ presentationReview.detail = savedFreshnessDetail;
   presentationReview.detail = savedFreshnessDetail;
 }
 
-Object.assign(presentationTask, {taskKind:"sync-plan", executionStarted:true, workPane:"verify",
+taskAssign(presentationTask, {taskKind:"sync-plan", executionStarted:true, workPane:"verify",
   sessionKind:"inventory", sessionState:"completed", sessionReleased:true, snapshot:null,
   requestId:presentationReview.summary.request_id, planRequestId:"original-plan", executionSessionId:"original-execution",
   originalExecutionFact:{planRequestId:"original-plan", execution:{session_id:"original-execution",
@@ -2147,15 +2146,15 @@ presentationAction("verify-copied-files").click();
 assert.equal(copiedStarts.length, 1, "a known-empty copied scope cannot start");
 assert.match(text(presentationPane.element), /Execution copied no files successfully\. Use Verify selected to check the selected files\./);
 assert.equal(presentationAction("inventory-verify").disabled, false, "selected Verify stays independent");
-const copiedRequest = presentationTask.requestId;
-presentationTask.requestId = "foreign-publication";
+const copiedRequest = presentationTask.snapshot.requestId;
+presentationTask.snapshot.requestId = "foreign-publication";
 presentationPane.render(presentationTask);
 assert.equal(presentationAction("inventory-verify").disabled, true);
 assert.doesNotMatch(text(presentationPane.element), /Use Verify selected/,
   "a previous publication cannot direct to its disabled verification action");
-presentationTask.requestId = copiedRequest;
+presentationTask.snapshot.requestId = copiedRequest;
 const copiedSummary = presentationReview.summary;
-presentationTask.sessionKind = "sync-execution";
+presentationTask.snapshot.sessionKind = "sync-execution";
 presentationReview.summary = {...copiedSummary, scan_request_id:null, selected_file_count:0, selectable_file_count:0};
 presentationPane.render(presentationTask);
 assert.equal(walk(presentationPane.element).find(value => value.classList.contains("nami-plan-review__status-title")).textContent,
@@ -2244,7 +2243,7 @@ retireTailWindow({...fixture.views.maximum.window, integrity:{...settledTail.int
   revision:settledTail.integrity.revision + 1, items:[]}});
 await tick();
 assert.equal(tailReview.window.offset, settledTail.offset, "retired viewport cannot replace the accepted window");
-tailTask.progressPresentation = {...tailTask.progressPresentation, itemPercent:98};
+tailTask.snapshot.progressPresentation = {...tailTask.snapshot.progressPresentation, itemPercent:98};
 tailPane.render(tailTask);
 assert.equal(settledPresence.querySelector(".nami-file-state-label").textContent, "Verified",
   "a rejected viewport cannot replace the accepted row's ordinary result decorations");
@@ -2414,11 +2413,11 @@ assertSameNode(document.activeElement, alignedHeader, "settled selection restore
 // Copied-file verification renders the same bounded ordinary result generation.
 const maximumRows = fixture.views.maximum.window.rows;
 const costItems = maximumRows.filter(row => row.row_id !== null).map(row => ({...overlayItem, row_id:row.row_id}));
-alignedTask.taskKind = "sync-plan";
-alignedTask.executionStarted = true;
+alignedTask.snapshot.taskKind = "sync-plan";
+alignedTask.snapshot.executionStarted = true;
 alignedTask.workPane = "verify";
 alignedReview.window = {...fixture.views.maximum.window,
-  integrity:{...overlay, request_id:alignedTask.requestId, session_id:alignedTask.sessionId,
+  integrity:{...overlay, request_id:alignedTask.snapshot.requestId, session_id:alignedTask.snapshot.sessionId,
     location_id:alignedReview.summary.location_id, items:costItems}};
 alignedPane.render(alignedTask);
 assert.equal(walk(alignedPane.element).filter(value => Object.hasOwn(value.dataset, "integrityState")).length,
@@ -2426,7 +2425,7 @@ assert.equal(walk(alignedPane.element).filter(value => Object.hasOwn(value.datas
 const alignedAction = name => walk(alignedPane.element).find(value => value.dataset.action === name);
 assert.equal(alignedAction("inventory-refresh").classList.contains("nami-button--primary"), false);
 assert.equal(alignedAction("verify-copied-files").classList.contains("nami-button--primary"), true);
-alignedTask.taskKind = "inventory"; alignedPane.render(alignedTask);
+alignedTask.snapshot.taskKind = "inventory"; alignedPane.render(alignedTask);
 assert.equal(alignedAction("inventory-refresh").classList.contains("nami-button--primary"), false);
 alignedReview.follow = {hasTarget:true, eligible:true, enabled:false};
 alignedPane.render(alignedTask);
@@ -2449,15 +2448,15 @@ alignedAction("go-current-item").click();
 alignedAction("toggle-item-follow").click();
 assert.deepEqual(followCalls, [[alignedReview, false], [alignedReview, true]]);
 for (const actionState of [{pending:true}, {accepted:true}]) {
-  alignedTask.inventoryAction = actionState;
+  alignedTask.attempts.inventoryAction = actionState;
   alignedPane.render(alignedTask);
   assert.equal(alignedAction("go-current-item").disabled, false,
     "unrelated integrity action feedback leaves current-item navigation usable");
   assert.equal(alignedAction("toggle-item-follow").disabled, false);
 }
-alignedTask.inventoryAction = null;
+alignedTask.attempts.inventoryAction = null;
 for (const reason of ["close", "loading", "view"]) {
-  alignedTask.closePending = reason === "close";
+  alignedTask.attempts.close.closePending = reason === "close";
   alignedTask.inventoryLoading = reason === "loading";
   alignedReview.pending = reason === "view" ? "view" : null;
   alignedPane.render(alignedTask);
@@ -2468,7 +2467,7 @@ for (const reason of ["close", "loading", "view"]) {
   assert.equal(alignedAction("toggle-item-follow").disabled, true);
   assert.equal(followCalls.length, beforeBlocked, `${reason} keeps navigation fenced`);
 }
-alignedTask.closePending = false;
+alignedTask.attempts.close.closePending = false;
 alignedTask.inventoryLoading = false;
 alignedReview.pending = null;
 alignedReview.follow.enabled = true;
@@ -2717,7 +2716,7 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
   const rowsForReuse = () => walk(reusedPane.element).filter(value => value.getAttribute("role") === "treeitem");
   const target = sourceRows.slice(1, 8).find(row => !row.is_container && row.warning === null);
   assert.ok(target !== undefined);
-  reusedTask.progressPresentation = {activeItem:{item_type:"integrity",
+  reusedTask.snapshot.progressPresentation = {activeItem:{item_type:"integrity",
     item_id:`${reusedReview.summary.location_id}:${target.row_id}`}, itemPercent:20};
   reusedPane.render(reusedTask);
   const original = rowsForReuse();
@@ -2726,11 +2725,11 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
   const activeRow = originalById.get(target.node_id);
   const oldPresence = activeRow.children[2].children[0];
   const oldClick = activeRow.listeners.get("click")[0];
-  reusedTask.progressPresentation = {activeItem:null, itemPercent:null};
+  reusedTask.snapshot.progressPresentation = {activeItem:null, itemPercent:null};
   reusedReview.window = {...reusedReview.window, offset:1,
     rows:sourceRows.slice(1, 9).map(row => ({...row})),
     integrity:{...overlay, location_id:reusedReview.summary.location_id,
-      session_id:reusedTask.sessionId, request_id:reusedTask.requestId, mode,
+      session_id:reusedTask.snapshot.sessionId, request_id:reusedTask.snapshot.requestId, mode,
       items:[{...overlayItem, row_id:target.row_id, result:mode === "verify" ? "verified" : "baselined"}]}};
   reusedPane.render(reusedTask);
   for (const row of rowsForReuse().slice(0, 7)) {
@@ -2759,13 +2758,13 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
   assert.notEqual(changedElement, activeRow, "changed structure rebuilds the affected row");
   assert.match(text(changedElement), /updated name/);
   // A subsequent ordinary render updates the retained control's enabled state.
-  reusedTask.sessionState = "completed"; reusedTask.sessionReleased = true;
+  reusedTask.snapshot.sessionState = "completed"; reusedTask.snapshot.sessionReleased = true;
   reusedPane.render(reusedTask);
   const changedCheckbox = changedElement.children[0].children[0];
   changedCheckbox.checked = true; changedCheckbox.dispatch("change");
   assert.equal(selectedNodes.at(-1), target.node_id, "current rebuilt handlers dispatch the represented node");
   const beforeNewSession = rowsForReuse()[0];
-  reusedTask.sessionId = "f".repeat(32); reusedTask.sessionState = "active";
+  reusedTask.snapshot.sessionId = "f".repeat(32); reusedTask.snapshot.sessionState = "active";
   reusedReview.window = {...reusedReview.window}; reusedPane.render(reusedTask);
   assert.notEqual(rowsForReuse()[0], beforeNewSession, "a new session cannot reuse prior-session decorations");
   reusedPane.dispose();

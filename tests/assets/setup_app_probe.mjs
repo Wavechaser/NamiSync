@@ -244,7 +244,7 @@ async function loadScenario({
       harness.callbacks = callbacks;
       return {
         element: new HTMLElement("div", document),
-        render(task, view) { harness.task = task; harness.model = task?.form ?? null; harness.setup = view?.setup ?? null; harness.settingsVisible = false; },
+        render(task, view) { harness.task = task; harness.model = task?.attempts.start.form ?? null; harness.setup = view?.setup ?? null; harness.settingsVisible = false; },
         renderSettings() { harness.settingsVisible = true; },
       };
     }
@@ -261,8 +261,8 @@ async function loadScenario({
           harness.createStates.push(creating);
           harness.railTasks = tasks;
           harness.dispatchedPlanningRendered = tasks.some((task) =>
-            task.form?.attempt?.kind === "sync-plan" && task.form.attempt.dispatched
-            && task.form.attempt.running);
+            task.attempts.start.form?.attempt?.kind === "sync-plan" && task.attempts.start.form.attempt.dispatched
+            && task.attempts.start.form.attempt.running);
         },
       };
     }
@@ -426,7 +426,7 @@ cases.set("recent-pairs-reload-when-setup-opens", async () => {
     last_used_at: "2026-09-11T00:00:00+00:00",
   });
   const pairIds = (taskId) => harness.railTasks.find((task) => task.taskId === taskId)
-    ?.form?.setup.recents.pairs.map((pair) => pair.mapping_id).join(",");
+    ?.attempts.start.form?.setup.recents.pairs.map((pair) => pair.mapping_id).join(",");
   const harness = await loadScenario({ recents: { sources: [], targets: [], pairs: [recentPair("7")] } });
   await until(() => pairIds(TASK_A) === "7", "startup recents");
   // A sync started elsewhere adds a pair; the server returns a new recents value.
@@ -547,7 +547,7 @@ cases.set("close-fixed-unknown", async () => {
   };
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.setup.closePending && harness.railTasks.find(
-    (task) => task.taskId === TASK_A)?.closeRecovery?.message === "close-fixed-sentinel",
+    (task) => task.taskId === TASK_A)?.attempts.close.closeRecovery?.message === "close-fixed-sentinel",
   "fixed-unknown Close keeps its form fence");
   callbacks.onStartPlan();
   callbacks.onStartInventory();
@@ -1353,7 +1353,7 @@ for (const [kind, code] of [
   cases.set(`maintenance-refusal-${kind}-${code}`, async () => {
   const harness = await loadScenario();
   const task = harness.task;
-  const form = task.form;
+  const form = task.attempts.start.form;
   const attempt = { kind, running: true, dispatched: false };
   form.attempt = attempt;
   let reloads = 0;
@@ -1362,7 +1362,7 @@ for (const [kind, code] of [
     Object.assign(new Error("maintenance-guidance-sentinel"), { code }),
   ));
   await turns();
-  assert.equal(task.form, form, "maintenance refusal retains the editable/frozen setup");
+  assert.equal(task.attempts.start.form, form, "maintenance refusal retains the editable/frozen setup");
   assert.equal(form.attempt, null);
   assert.equal(form.actionMessage, "maintenance-guidance-sentinel");
   assert.equal(reloads, 0, "a refused admission cannot erase its feedback through setup reload");
@@ -1374,7 +1374,7 @@ for (const kind of ["inventory", "sync-plan"]) {
   cases.set(`admitted-start-${kind}-${observation}`, async () => {
     const harness = await loadScenario();
     const task = harness.task;
-    const form = task.form;
+    const form = task.attempts.start.form;
     const attempt = { kind, running: true, dispatched: false };
     form.attempt = attempt;
     const start = { task_id: TASK_A, request_id: (kind === "inventory" ? "6" : "4").repeat(32),
@@ -1394,17 +1394,17 @@ for (const kind of ["inventory", "sync-plan"]) {
     const dispatched = harness.dispatchFormAttempt(task, form, attempt, submit);
     let dispatchError;
     try { await dispatched; } catch (error) { dispatchError = error; }
-    assert.equal(task.sessionId, start.session_id, `${kind}: admitted session survives ${observation} list`);
-    assert.equal(task.requestId, start.request_id);
-    assert.equal(task.sessionState, "active");
-    assert.equal(task.sessionReleased, false);
+    assert.equal(task.snapshot.sessionId, start.session_id, `${kind}: admitted session survives ${observation} list`);
+    assert.equal(task.snapshot.requestId, start.request_id);
+    assert.equal(task.snapshot.sessionState, "active");
+    assert.equal(task.snapshot.sessionReleased, false);
     assert.equal(harness.drains.at(-1).args[1], start.session_id);
     assert.equal(dispatchError, undefined, "task-list observation failure cannot reject an admitted start");
     if (olderRead !== undefined) {
       oldList.resolve({ tasks: [summary()] });
       await olderRead;
       await turns();
-      assert.equal(task.sessionId, start.session_id, "an older task list cannot restore the pre-start shell");
+      assert.equal(task.snapshot.sessionId, start.session_id, "an older task list cannot restore the pre-start shell");
       assert.equal(harness.drains.at(-1).args[1], start.session_id);
     }
   });
@@ -1436,23 +1436,23 @@ cases.set("plan-again", async () => {
   try { await harness.startPlanAgain(original); } catch (error) { dispatchError = error; }
   assert.equal(harness.calls.filter((call) => call[0] === "plan-again").length, 1);
   assert.equal(original.review, originalReview);
-  assert.equal(original.sessionId, originalSummary.session_id);
-  assert.equal(shell.sessionId, "9".repeat(32));
-  assert.equal(shell.requestId, "8".repeat(32));
-  assert.equal(shell.executionStarted, false, "fresh Plan-again admission cannot imply execution");
+  assert.equal(original.snapshot.sessionId, originalSummary.session_id);
+  assert.equal(shell.snapshot.sessionId, "9".repeat(32));
+  assert.equal(shell.snapshot.requestId, "8".repeat(32));
+  assert.equal(shell.snapshot.executionStarted, false, "fresh Plan-again admission cannot imply execution");
   assert.equal(shell.executionWindowDirty, false);
   assert.equal(previousDrain.stopped, true, "session replacement stops its old drain");
-  assert.equal(harness.drains.at(-1).args[1], shell.sessionId);
+  assert.equal(harness.drains.at(-1).args[1], shell.snapshot.sessionId);
   assert.equal(dispatchError, undefined, "Plan-again admission also survives observation failure");
   assert.equal(harness.task.taskId, TASK_B, "Plan again activates the admitted tab");
   previousDrain.args[5](TASK_B, "6".repeat(32));
-  assert.equal(shell.sessionReleased, false, "the superseded drain cannot release the new session");
-  assert.equal(shell.sessionState, "active");
+  assert.equal(shell.snapshot.sessionReleased, false, "the superseded drain cannot release the new session");
+  assert.equal(shell.snapshot.sessionState, "active");
   harness.railCallbacks.onSettings();
   harness.adoptTask({ ...summary(TASK_B), session_id: "a".repeat(32),
-    request_id: shell.requestId, plan_request_id: shell.planRequestId,
+    request_id: shell.snapshot.requestId, plan_request_id: shell.snapshot.planRequestId,
     session_kind: "sync-execution", task_kind: "sync-plan", session_state: "active", session_released: false });
-  assert.equal(shell.executionStarted, true, "execution's same-request transition remains intact");
+  assert.equal(shell.snapshot.executionStarted, true, "execution's same-request transition remains intact");
   assert.equal(shell.executionWindowDirty, true);
 });
 
@@ -1523,10 +1523,10 @@ for (const observation of ["failed", "stale"]) {
     await turns();
   }
   const child = harness.tasks.get(TASK_B);
-  assert.equal(child?.sessionId, start.session_id, `batch: admitted session survives ${observation} list`);
-  assert.equal(child?.requestId, start.request_id);
-  assert.equal(child?.sessionState, "active");
-  assert.equal(child?.sessionReleased, false);
+  assert.equal(child?.snapshot.sessionId, start.session_id, `batch: admitted session survives ${observation} list`);
+  assert.equal(child?.snapshot.requestId, start.request_id);
+  assert.equal(child?.snapshot.sessionState, "active");
+  assert.equal(child?.snapshot.sessionReleased, false);
   assert.equal(harness.drains.at(-1).args[1], start.session_id);
   assert.equal(harness.setup.batch[0].state, "created");
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
@@ -1581,11 +1581,11 @@ const railFullSurfaces = {
     refuse(harness, reply) {
       const { task } = harness;
       const attempt = { kind: "plan-again", running: true, dispatched: false };
-      task.form.attempt = attempt;
-      task.form.actionMessage = null;
-      void harness.dispatchFormAttempt(task, task.form, attempt, reply);
+      task.attempts.start.form.attempt = attempt;
+      task.attempts.start.form.actionMessage = null;
+      void harness.dispatchFormAttempt(task, task.attempts.start.form, attempt, reply);
     },
-    shown: (harness) => harness.task.form.actionMessage,
+    shown: (harness) => harness.task.attempts.start.form.actionMessage,
   },
   batch: {
     cleared: "That pair could not be created. Review its folders and settings, then try again.",
@@ -1681,7 +1681,7 @@ cases.set("rail-full-guarded-restore", async () => {
   const { refuse, shown } = railFullSurfaces["plan-again"];
   refuse(harness, () => Promise.reject(capacity()));
   await until(() => shown(harness) === RAIL_FULL, "the refusal shows the full-rail text");
-  harness.task.form.actionMessage = "newer-message-sentinel";
+  harness.task.attempts.start.form.actionMessage = "newer-message-sentinel";
   listed.splice(listed.indexOf(TASK_B), 1);
   await harness.refreshTasks();
   await turns();

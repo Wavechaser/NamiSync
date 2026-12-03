@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { importAsset, installFakeDom } from "./fake_dom.mjs";
+import { taskFixture } from "./task_fixture.mjs";
 
 const [assetRoot] = process.argv.slice(2);
 installFakeDom();
@@ -181,9 +182,9 @@ assert.equal(lifecycleGuidance("completed", "Verification", {}, true), "Results 
 assert.deepEqual(["pause", "resume", "cancel"].map(controlRequest),
   ["Pause requested…", "Resume requested…", "Cancel requested…"]);
 assert.deepEqual([{ done: 3, total: 10 }, { done: 0, total: null }, { done: null, total: 10 }, undefined]
-  .map((progress) => status.loadingFacts({}, progress)), ["3 of 10 items.", null, null, null],
+  .map((progress) => status.loadingFacts(taskFixture(), progress)), ["3 of 10 items.", null, null, null],
   "loading facts are item counts only");
-const inconsistent = (sessionId) => ({ sessionId: "s", snapshot: { session_id: sessionId, progress_inconsistent: true } });
+const inconsistent = (sessionId) => taskFixture({ sessionId: "s", snapshot: { session_id: sessionId, progress_inconsistent: true } });
 assert.deepEqual([status.loadingFacts(inconsistent("s"), { done: 3, total: 10 }),
   status.loadingFacts(inconsistent("s"), null), status.loadingFacts(inconsistent("other"), null)],
 ["3 of 10 items. Some progress updates were inconsistent.", "Some progress updates were inconsistent.", null],

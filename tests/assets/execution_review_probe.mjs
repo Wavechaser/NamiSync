@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { taskFixture, taskWith } from "./task_fixture.mjs";
+import { taskFieldGroup, taskFieldGroups, taskFixture, taskWith } from "./task_fixture.mjs";
 
 function moduleUrl(source) {
   return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
@@ -55,7 +55,20 @@ const {
   taskStatusDigest,
   terminalStatusLine,
 } = await import(taskStatusUrl);
-const { lifecycleControlState } = await import(taskRecordUrl);
+const { createTaskRecord, lifecycleControlState } = await import(taskRecordUrl);
+
+// The fixture factory places every field where the app's record keeps it:
+// each grouped part holds exactly the fields the factory lists for it.
+const built = createTaskRecord({ task_id: "t", session_kind: "inventory" }, "Task 1");
+const parts = { snapshot: built.snapshot, attempts: built.attempts, "attempts.start": built.attempts.start,
+  "attempts.close": built.attempts.close, "attempts.drain": built.attempts.drain };
+for (const [group, part] of Object.entries(parts)) {
+  const fields = Object.keys(part).filter((field) => !Object.hasOwn(parts, `${group}.${field}`));
+  assert.deepEqual(fields.toSorted(), taskFieldGroups()[group].toSorted(), group);
+}
+for (const field of Object.keys(built).filter((field) => !Object.hasOwn(parts, field))) {
+  assert.equal(taskFieldGroup(field), null, field);
+}
 
 const digestSession = "8".repeat(32);
 const lostTask = taskFixture({sessionId:digestSession, drainUnavailable:true, recoveryRetry:() => {}});
@@ -222,7 +235,7 @@ for (const state of ["running", "paused", "pending"]) {
   assert.deepEqual({...bulkControlAvailability([lost, healthy])}, {pause:true, resume:false});
   const digest = taskStatusDigest(lost);
   assert.equal(digest.title, "Updates unavailable");
-  assert.equal(digest.progress.value, lost.snapshot.presentation.value);
+  assert.equal(digest.progress.value, lost.snapshot.snapshot.presentation.value);
   assert.equal(digest.progress.indeterminate, false);
 }
 for (const kind of ["sync-plan", "inventory", "sync-execution", "baseline", "verify", "rebaseline"]) {

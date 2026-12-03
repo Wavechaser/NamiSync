@@ -7,7 +7,7 @@ globalThis.__tableLoading = (() => {
   const byId = (id) => requests.find((row) => row.request_id === id);
   function coverage(component, fixture) {
     const task = globalThis.__tableLoadingApp?.currentTask();
-    if (task?.taskId !== fixture.task_id || task.sessionId !== fixture.session_id) return null;
+    if (task?.taskId !== fixture.task_id || task.snapshot.sessionId !== fixture.session_id) return null;
     const current = component === "plan" ? task.review : task.inventoryReview;
     const panel = document.querySelector(component === "plan" ? ".nami-plan-review" : ".nami-inventory-review");
     const root = panel?.querySelector(component === "plan" ? ".nami-plan-review__list" : ".nami-inventory-review__list");
@@ -48,11 +48,11 @@ globalThis.__tableLoading = (() => {
     end() { gesture = null; },
     restore() { JSON.parse = parse; },
     initialRead(component, task) {
-      if (initial === null && task?.taskKind === (component === "plan" ? "sync-plan" : "inventory")
-          && task.sessionReleased && !(task.reviewLoading || task.inventoryLoading)) {
+      if (initial === null && task?.snapshot.taskKind === (component === "plan" ? "sync-plan" : "inventory")
+          && task.snapshot.sessionReleased && !(task.reviewLoading || task.inventoryLoading)) {
         initial = {kind: "initial", iteration: 1, started: now(), component, frames: [], finished: false};
         gesture = initial;
-        const fixture = {task_id: task.taskId, session_id: task.sessionId};
+        const fixture = {task_id: task.taskId, session_id: task.snapshot.sessionId};
         const observeFrame = () => {
           if (initial.finished) return;
           if (initial.frames.length >= 1800) { fatal = "initial frame observation incomplete"; return; }
@@ -155,7 +155,7 @@ globalThis.__tableLoading = (() => {
   const body = () => panel()?.querySelector(component === "plan" ? ".nami-plan-review__list" : ".nami-inventory-review__list");
   const owner = () => {
     const task = api.currentTask();
-    if (task?.taskId !== fixture.task_id || task.sessionId !== fixture.session_id) return null;
+    if (task?.taskId !== fixture.task_id || task.snapshot.sessionId !== fixture.session_id) return null;
     return component === "plan" ? task.review : task.inventoryReview;
   };
   function coverage() {

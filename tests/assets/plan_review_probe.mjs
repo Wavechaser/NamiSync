@@ -258,9 +258,9 @@ const callbacks = Object.fromEntries([
 // This fixture opens Integrity once a run starts or while it is shown.
 const taskFunctions = (value, shown) => [
   { id: "plan", label: "Sync", available: true, current: shown === "plan", reason: null },
-  { id: "verify", label: "Integrity", available: value.executionStarted === true || shown === "verify",
+  { id: "verify", label: "Integrity", available: value.snapshot.executionStarted === true || shown === "verify",
     current: shown === "verify",
-    reason: value.executionStarted === true || shown === "verify" ? null : "This plan has not run yet" },
+    reason: value.snapshot.executionStarted === true || shown === "verify" ? null : "This plan has not run yet" },
 ];
 callbacks.taskFunctions = taskFunctions;
 const sharedDetailsState = {expanded:false};
@@ -374,13 +374,13 @@ const task = taskFixture({
 // waiting to start; "held" is paused before it ever started.
 function withControl(value, state) {
   const lifecycle = state === "held" ? "paused" : state;
-  value.executionControlState = state;
-  value.snapshot = {
+  value.snapshot.executionControlState = state;
+  value.snapshot.snapshot = {
     phase: null, terminal_result: null, progress_inconsistent: false,
     presentation: { value: 0, determinate: false, indeterminate: false, items_done: null,
       items_total: null, throughput_bytes_per_second: null, eta_seconds: null },
-    ...(value.snapshot ?? {}),
-    session_id: value.sessionId, session_state: "active", lifecycle_state: lifecycle,
+    ...(value.snapshot.snapshot ?? {}),
+    session_id: value.snapshot.sessionId, session_state: "active", lifecycle_state: lifecycle,
     session_progress: state === "held" ? "none" : "continuation",
     can_pause: state === "running", can_resume: ["paused", "held"].includes(state),
     can_stop: state !== "canceling",
@@ -648,12 +648,12 @@ assert.equal(planAgainButton.children.length, 1);
 assert.equal(planAgainButton.textContent, "");
 assert.equal(planAgainButton.ariaLabel, "Plan again");
 assert.equal(planAgainButton.title, "Plan again");
-task.sessionState = "active";
+task.snapshot.sessionState = "active";
 panel.render(task);
 assert.equal(planAgainButton.hidden, false, "a ready Plan retains Plan again before execution");
-task.sessionState = "completed";
+task.snapshot.sessionState = "completed";
 review.pending = "plan-again";
-task.form = { attempt: { recovery: fakeRecoveryHandle({ canCheck: true }) } };
+task.attempts.start.form = { attempt: { recovery: fakeRecoveryHandle({ canCheck: true }) } };
 panel.render(task);
 assertSameNode(planAgainButton.children[0], planAgainIcon, "Check outcome keeps the same icon");
 assert.equal(planAgainButton.children.length, 1);
@@ -661,7 +661,7 @@ assert.equal(planAgainButton.textContent, "");
 assert.equal(planAgainButton.ariaLabel, "Check outcome");
 assert.equal(planAgainButton.title, "Check outcome");
 review.pending = null;
-task.form = null;
+task.attempts.start.form = null;
 panel.render(task);
 assertSameNode(planAgainButton.children[0], planAgainIcon, "settled Plan again keeps the same icon");
 assert.equal(planAgainButton.children.length, 1);
@@ -672,7 +672,7 @@ const executionRecovery = { state: "fixed-unknown", canCheck: false, checking: f
   message: "execution-owner-sentinel", check: () => Promise.resolve(null) };
 const recoveryPanel = createPlanReviewPanel(callbacks);
 const recoveryFooter = findByClass(recoveryPanel.element, "nami-plan-review__status");
-task.executionAttempt = { state: "uncertain", recovery: executionRecovery };
+task.attempts.executionAttempt = { state: "uncertain", recovery: executionRecovery };
 review.pending = "outcome";
 review.message = "review-owner-sentinel";
 recoveryPanel.render(task);
@@ -690,7 +690,7 @@ assert.ok(findText(recoveryFooter, "execution-owner-sentinel"),
 assert.equal(findAction(recoveryPanel.element, "execute").disabled, true);
 recoveryPanel.dispose();
 task.review = review;
-task.executionAttempt = null;
+task.attempts.executionAttempt = null;
 review.pending = null;
 review.message = null;
 panel.render(task);
@@ -1174,9 +1174,9 @@ assert.ok(calls.at(-1)[0] === "onExecute" && calls.at(-1)[1] === review
 "later Execute preserves review and invoker identity");
 assert.ok(findByDataset(panel.element, "action", "destructive-confirmation") === null, "the destructive acknowledgment control remains absent");
 
-task.executionStarted = true;
-task.sessionKind = "sync-execution";
-task.sessionState = "active";
+task.snapshot.executionStarted = true;
+task.snapshot.sessionKind = "sync-execution";
+task.snapshot.sessionState = "active";
 withControl(task, "running");
 panel.render(task);
 assert.equal(planAgainButton.hidden, true, "active execution cannot expose Plan again");
@@ -1224,11 +1224,11 @@ assert.equal(findByClass(panel.element, "nami-plan-review__status-title").textCo
   "Execution paused, not started", "a held run is distinct from a paused run with progress");
 assert.ok(footerMessage.textContent.includes("Execution was paused before it started. Resume when ready."));
 withControl(task, "running");
-task.snapshot.can_pause = false;
+task.snapshot.snapshot.can_pause = false;
 panel.render(task);
 assert.equal(findAction(panel.element, "pause").disabled, true,
   "Pause follows the server capability, not the running label");
-task.snapshot.can_stop = false;
+task.snapshot.snapshot.can_stop = false;
 panel.render(task);
 assert.equal(findAction(panel.element, "cancel").disabled, true, "Cancel follows can_stop");
 withControl(task, "running");
@@ -1287,11 +1287,11 @@ assert.equal(cancelButton.ariaPressed, "false", "switching tasks disarms");
 task.taskId = taskIdBeforeArm;
 panel.render(task);
 cancelButton.dispatch("click");
-const sessionBeforeArm = task.sessionId;
-task.sessionId = "cancel-session-switch";
+const sessionBeforeArm = task.snapshot.sessionId;
+task.snapshot.sessionId = "cancel-session-switch";
 panel.render(task);
 assert.equal(cancelButton.ariaPressed, "false", "switching sessions disarms");
-task.sessionId = sessionBeforeArm;
+task.snapshot.sessionId = sessionBeforeArm;
 panel.render(task);
 cancelButton.dispatch("click");
 review.pending = "selection";
@@ -1300,10 +1300,10 @@ assert.equal(cancelButton.ariaPressed, "false", "unavailable controls disarm");
 review.pending = null;
 panel.render(task);
 cancelButton.dispatch("click");
-task.drainUnavailable = true;
+task.attempts.drain.drainUnavailable = true;
 panel.render(task);
 assert.equal(cancelButton.ariaPressed, "false", "a stopped drain disarms");
-task.drainUnavailable = false;
+task.attempts.drain.drainUnavailable = false;
 const disposalPanel = createPlanReviewPanel(callbacks, sharedDetailsState);
 disposalPanel.render(task);
 assert.equal(findAction(disposalPanel.element, "toggle-execution-details").ariaExpanded, String(sharedDetailsState.expanded));
@@ -1319,13 +1319,13 @@ performance.now = originalNow;
 globalThis.setTimeout = originalSetTimeout;
 globalThis.clearTimeout = originalClearTimeout;
 document.defaultView.flushAnimationFrame();
-task.drainUnavailable = true;
+task.attempts.drain.drainUnavailable = true;
 panel.render(task);
 for (const action of ["pause", "cancel"]) {
   assert.equal(findAction(panel.element, action).disabled, true,
     "a stopped task drain offers no execution controls");
 }
-task.drainUnavailable = false;
+task.attempts.drain.drainUnavailable = false;
 
 const viewport = findByClass(panel.element, "nami-plan-review__list");
 viewport.clientHeight = 2 * ROW_HEIGHT;
@@ -1600,8 +1600,8 @@ panel.render(task);
 assert.equal(panel.element.dataset.pending, "selection");
 assert.equal(findAction(panel.element, "pause").disabled, true);
 
-task.sessionId = "a".repeat(32);
-task.executionControlAttempt = { sessionId: task.sessionId,
+task.snapshot.sessionId = "a".repeat(32);
+task.attempts.executionControlAttempt = { sessionId: task.snapshot.sessionId,
   recovery: fakeRecoveryHandle({ canCheck: true }) };
 review.pending = "pause";
 panel.render(task);
@@ -1609,10 +1609,10 @@ const controlCheck = findAction(panel.element, "retry-outcome");
 assert.ok(statusActions.contains(controlCheck), "control recovery stays in the top action row");
 assert.equal(controlCheck.hidden, false);
 assert.equal(controlCheck.disabled, false, "ordinary control Check is available while idle");
-task.executionControlAttempt.recovery.checking = true;
+task.attempts.executionControlAttempt.recovery.checking = true;
 panel.render(task);
 assert.equal(controlCheck.disabled, true, "ordinary control Check is disabled while running");
-task.executionControlAttempt.recovery.checking = false;
+task.attempts.executionControlAttempt.recovery.checking = false;
 panel.render(task);
 assert.equal(controlCheck.disabled, false, "ordinary control Check returns after observation");
 // Plan's one outcome control is named by what retryReviewOutcome does first:
@@ -1628,13 +1628,13 @@ const namesOnly = (shown, hidden, label) => {
 };
 const [savedRecovery, savedRefresh, savedMessage] = [review.recovery, review.reload, review.message];
 // app.js mirrors an ordinary control attempt's recovery into the review's.
-review.recovery = task.executionControlAttempt.recovery = fakeRecoveryHandle({ canCheck: true, message: CHECK_MESSAGE });
+review.recovery = task.attempts.executionControlAttempt.recovery = fakeRecoveryHandle({ canCheck: true, message: CHECK_MESSAGE });
 review.message = null;
 review.reload = {source:"detail", message: RELOAD_MESSAGE};
 panel.render(task);
 assert.equal(outcomeShown(), "false,true", "a checkable control outcome comes before the reload");
 namesOnly("Check outcome", "Reload view", "a control outcome to check");
-Object.assign(task.executionControlAttempt, { independent: true, message: null });
+Object.assign(task.attempts.executionControlAttempt, { independent: true, message: null });
 review.recovery = null;
 panel.render(task);
 assert.equal(outcomeShown(), "true,false", "an independent Cancel waits for a fixed review outcome");
@@ -1644,13 +1644,13 @@ review.recovery = fakeRecoveryHandle({ state: "fixed-unknown", canCheck: false,
 panel.render(task);
 assert.equal(outcomeShown(), "false,true", "a fixed review outcome lets the independent Cancel check first");
 namesOnly("Check outcome", "Reload view", "an independent Cancel to check");
-task.executionControlAttempt = null;
+task.attempts.executionControlAttempt = null;
 panel.render(task);
 assert.equal(outcomeShown(), "true,false", "a fixed review outcome with nothing to check offers the reload");
 namesOnly("Reload view", "Check outcome", "a fixed outcome's warning keeps the reload named");
 assert.match(findByClass(panel.element, "nami-plan-review__status").textContent, /Original outcome cannot be confirmed/,
   "the fixed outcome's warning stays beside the reload");
-task.executionControlAttempt = {sessionId:task.sessionId, actionName:"pause", pending:false,
+task.attempts.executionControlAttempt = {sessionId:task.snapshot.sessionId, actionName:"pause", pending:false,
   accepted:false, refusal:"Pause was refused."};
 review.message = "independent-foreground-notice";
 panel.render(task);
@@ -1658,7 +1658,7 @@ const independentStatus = findByClass(panel.element, "nami-plan-review__status")
 assert.ok(independentStatus.includes("independent-foreground-notice") && independentStatus.includes("Pause was refused.")
   && independentStatus.includes("Original outcome cannot be confirmed") && independentStatus.includes("Reload view"),
   "a settled refusal cannot hide independently owned foreground, reload or fixed-outcome notices");
-task.executionControlAttempt = null;
+task.attempts.executionControlAttempt = null;
 review.message = null;
 // E3: a lost, checkable review outcome while the view awaits a reload.
 review.pending = "outcome";
@@ -1675,8 +1675,8 @@ assert.equal(controlCheck.textContent, "Check outcome");
 namesOnly("Check outcome", "Reload view", "after the reload the recovery shows with Check");
 [review.recovery, review.reload, review.message] = [savedRecovery, savedRefresh, savedMessage];
 review.pending = "pause";
-task.executionControlAttempt = null;
-task.sessionId = null;
+task.attempts.executionControlAttempt = null;
+task.snapshot.sessionId = null;
 review.pending = null;
 panel.render(task);
 const beforeDispose = calls.length;
@@ -2355,7 +2355,7 @@ const liveTask = taskWith(executionTask, {
     itemPercent: 10,
   },
 });
-liveTask.executionPresentation = liveTask.progressPresentation;
+liveTask.snapshot.executionPresentation = liveTask.snapshot.progressPresentation;
 // Replay the same eight copy receipts with more unchanged rows in view.
 // Count even transient elements that a final DOM-size check would miss.
 function refreshAllocations(windowSize) {
@@ -2558,8 +2558,8 @@ assert.equal(liveIntent.dataset.lifecycle, "executing",
   "unsettled operation composes through the real row validator");
 assert.equal(findByClass(liveIntent, "nami-progress").ariaValueNow, "10");
 liveElement.focus();
-liveTask.progressPresentation = { ...liveTask.progressPresentation, itemPercent: 80 };
-liveTask.executionPresentation = liveTask.progressPresentation;
+liveTask.snapshot.progressPresentation = { ...liveTask.snapshot.progressPresentation, itemPercent: 80 };
+liveTask.snapshot.executionPresentation = liveTask.snapshot.progressPresentation;
 livePanel.render(liveTask);
 liveIntent = findByClass(liveElement, "nami-plan-row__intent");
 assert.equal(findByClass(liveIntent, "nami-progress").ariaValueNow, "80",
@@ -2571,11 +2571,11 @@ liveRow.execution = {
   operation: executionRow.execution.operation,
   automatic_verification: null, evidence: null,
 };
-liveTask.progressPresentation = {
+liveTask.snapshot.progressPresentation = {
   phase: "verify", activeItem: { item_id: operationId, item_type: "operation" },
   itemPercent: 40,
 };
-liveTask.executionPresentation = liveTask.progressPresentation;
+liveTask.snapshot.executionPresentation = liveTask.snapshot.progressPresentation;
 livePanel.render(liveTask);
 liveIntent = findByClass(liveElement, "nami-plan-row__intent");
 assert.equal(liveIntent.dataset.lifecycle, "completed", "copy outcome survives verification");
@@ -2591,8 +2591,8 @@ subjectCancel.dispatch("click");
 assert.equal(subjectCancel.ariaPressed, "true");
 liveTask.workPane = "verify";
 liveTask.linkedVerificationStarted = true;
-liveTask.sessionKind = "sync-execution";
-liveTask.sessionReleased = false;
+liveTask.snapshot.sessionKind = "sync-execution";
+liveTask.snapshot.sessionReleased = false;
 livePanel.render(taskWith(liveTask, { executionPresentation: {phase:"verify", activeItem:null, itemPercent:null}}));
 assert.equal(findByClass(liveElement, "nami-file-state-label").textContent, "Pending",
   "Verify shows the pending label for a completed copy awaiting verification");
@@ -2634,13 +2634,13 @@ livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status").textContent.includes("Original control outcome is pending."), true,
   "phase wording preserves authoritative recovery feedback");
 liveReview.recovery = null;
-const linkedSnapshotBefore = liveTask.snapshot;
+const linkedSnapshotBefore = liveTask.snapshot.snapshot;
 for (const [phaseStatus, integrity, title] of [
   ["completed", "verified", "Verification completed"], ["completed", "mismatch", "Verification mismatch"],
   ["incomplete", "incomplete", "Verification incomplete"], ["failed", "incomplete", "Verification failed"],
   ["canceled", "incomplete", "Verification canceled"],
 ]) {
-  liveTask.snapshot = {session_id:liveTask.sessionId, session_state:"completed", phase:null,
+  liveTask.snapshot.snapshot = {session_id:liveTask.snapshot.sessionId, session_state:"completed", phase:null,
     presentation:{value:0, determinate:false, indeterminate:false},
     terminal_result:{...terminalResult, integrity, error:"verification-error-sentinel",
       phases:[{phase:"execute", status:"completed", items_done:42, items_total:42, error:null},
@@ -2654,7 +2654,7 @@ for (const [phaseStatus, integrity, title] of [
   assert.equal(linkedAdvice.includes("verification-error-sentinel"), true);
   assert.equal(linkedAdvice.includes("Execution running."), false);
 }
-liveTask.snapshot = {session_id:liveTask.sessionId, session_state:"completed", phase:null,
+liveTask.snapshot.snapshot = {session_id:liveTask.snapshot.sessionId, session_state:"completed", phase:null,
   presentation:{value:0, determinate:false, indeterminate:false},
   terminal_result:{...terminalResult, headline:"degraded", filesystem:"completed", integrity:"verified", error:null,
     recording:"degraded", audit:"degraded",
@@ -2670,22 +2670,22 @@ for (const warning of ["Item recording: Degraded", "Audit: Degraded", "history-r
   "2 producer details omitted", "3 presentation details omitted"]) {
   assert.equal(completedWarningAdvice.includes(warning), true, `Verify discloses ${warning} without a result or phase error`);
 }
-liveTask.snapshot.terminal_result.integrity = "mismatch";
+liveTask.snapshot.snapshot.terminal_result.integrity = "mismatch";
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__summary").dataset.status, "error",
   "independent warnings do not downgrade a verification mismatch");
-liveTask.snapshot = linkedSnapshotBefore;
+liveTask.snapshot.snapshot = linkedSnapshotBefore;
 withControl(liveTask, "running");
 liveReview.message = linkedMessageBefore;
 liveRow.execution.automatic_verification = {result:"verified", reason:null, recording:"ok", detail_omitted_count:0};
-liveTask.executionPresentation = {phase:"verify", activeItem:null, itemPercent:null};
+liveTask.snapshot.executionPresentation = {phase:"verify", activeItem:null, itemPercent:null};
 livePanel.render(liveTask);
 assert.equal(findText(findByClass(liveElement, "nami-plan-row__intent"), "Verified"), true,
   "Verify rows replace live progress with the actual verification result");
 liveRow.execution.automatic_verification = null;
 liveTask.workPane = "plan";
-liveTask.progressPresentation = { phase: "verify", activeItem: null, itemPercent: null };
-liveTask.executionPresentation = liveTask.progressPresentation;
+liveTask.snapshot.progressPresentation = { phase: "verify", activeItem: null, itemPercent: null };
+liveTask.snapshot.executionPresentation = liveTask.snapshot.progressPresentation;
 livePanel.render(liveTask);
 assert.equal(liveFilterTrigger.ariaDisabled, "false", "returning to Plan restores its filter menu");
 {
@@ -2734,8 +2734,8 @@ assert.equal(liveFilterPopup.hidden, true, "linked Verify cannot open Plan's fil
     "a requested Verify the page does not show leaves Sync current");
 }
 livePanel.render(liveTask);
-liveTask.snapshot = {
-  session_id: liveTask.sessionId, session_state: "active", phase: "execute", terminal_result: null,
+liveTask.snapshot.snapshot = {
+  session_id: liveTask.snapshot.sessionId, session_state: "active", phase: "execute", terminal_result: null,
   presentation: {
     value: 0, determinate: false, indeterminate: true,
     items_done: 0, items_total: 1,
@@ -2754,8 +2754,8 @@ for (const [etaSeconds, remaining] of [
   [1920, "32 minutes remaining"], [3599, "59 minutes remaining"], [3600, "1 hour remaining"],
   [3660, "1 hour 1 minute remaining"], [11700, "3 hours 15 minutes remaining"], [null, null],
 ]) {
-  const snapshot = {...liveTask.snapshot,
-    presentation: {...liveTask.snapshot.presentation, eta_seconds: etaSeconds}};
+  const snapshot = {...liveTask.snapshot.snapshot,
+    presentation: {...liveTask.snapshot.snapshot.presentation, eta_seconds: etaSeconds}};
   livePanel.render(taskWith(liveTask, { snapshot}));
   assert.equal(liveFacts.textContent, [liveProgressFacts, remaining].filter(Boolean).join(" · "),
     `phase progress facts with ${etaSeconds} seconds of estimated time remaining`);
@@ -2767,15 +2767,15 @@ assert.equal(findByClass(livePanel.element, "nami-plan-review__progress").hidden
   "a lossy partial execution sample cannot be presented as final execution progress");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
   "Execution phase finished. Final counts follow verification.");
-const beforeFinalSnapshot = liveTask.snapshot;
-liveTask.snapshot = {...beforeFinalSnapshot, session_state:"completed", phase:null,
+const beforeFinalSnapshot = liveTask.snapshot.snapshot;
+liveTask.snapshot.snapshot = {...beforeFinalSnapshot, session_state:"completed", phase:null,
   terminal_result:{...terminalResult, phases:[{phase:"execute", status:"completed", items_done:2, items_total:2,
     bytes_done:"80", bytes_total:"80", error:null}]}};
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Execution completed");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
   "2 of 2 execution items · Completed", "Plan uses terminal execute-phase counters");
-liveTask.snapshot = beforeFinalSnapshot;
+liveTask.snapshot.snapshot = beforeFinalSnapshot;
 liveTask.linkedVerificationStarted = false;
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent.includes("estimate"), false,
@@ -2801,9 +2801,9 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
   const value = withControl(taskWith(liveTask, { review: {...liveReview, message: null}}),
     lifecycle === "interrupted" ? "paused" : lifecycle);
   // The bridge admits unknown progress only while running, pausing or canceling.
-  value.snapshot = {...value.snapshot, presentation: {...value.snapshot.presentation, indeterminate: animates}};
-  if (lifecycle === "interrupted") value.snapshot.lifecycle_state = "interrupted";
-  if (!shown) Object.assign(value.snapshot, {session_progress: null, can_pause: false, can_resume: false, can_stop: false});
+  value.snapshot.snapshot = {...value.snapshot.snapshot, presentation: {...value.snapshot.snapshot.presentation, indeterminate: animates}};
+  if (lifecycle === "interrupted") value.snapshot.snapshot.lifecycle_state = "interrupted";
+  if (!shown) Object.assign(value.snapshot.snapshot, {session_progress: null, can_pause: false, can_resume: false, can_stop: false});
   livePanel.render(value);
   assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, headline, lifecycle);
   if (advisory !== null) {
@@ -3082,7 +3082,7 @@ assert.equal(trappedTab, false, "Tab closes the menu without trapping navigation
 assert.equal(contextPopup.hidden, true);
 pointerMenu();
 const staleSelect = contextPopup.children[1];
-contextTask.closePending = true;
+contextTask.attempts.close.closePending = true;
 contextPanel.render(contextTask);
 const beforeStale = contextCalls.length;
 pointerMenu();
@@ -3091,7 +3091,7 @@ assert.equal(contextPopup.hidden, true);
 staleSelect.dispatch("click");
 assert.equal(contextCalls.length, beforeStale, "retired menu buttons cannot dispatch");
 assert.equal(contextPopup.hidden, true);
-contextTask.closePending = false;
+contextTask.attempts.close.closePending = false;
 contextReview.summary.selection_state = "committed";
 contextPanel.render(contextTask);
 pointerMenu();
@@ -3221,7 +3221,7 @@ const loadingTask = scrollApp.adoptTask({task_id: "task-" + "9".repeat(32), sess
   session_state: null, session_released: false, task_kind: null, request_id: null,
   plan_request_id: null, session_kind: null});
 const loadingOptions = { deletion_policy: "trash", preservation: {}, filters: [] };
-loadingTask.form = { editable: true, mode: "sync-plan", revision: 0, attempt: null, options: loadingOptions,
+loadingTask.attempts.start.form = { editable: true, mode: "sync-plan", revision: 0, attempt: null, options: loadingOptions,
   source: { text: "C:\\source", pending: false, admissionPromise: null, location: {purpose: "source", choice_id: "source"} },
   target: { text: "D:\\target", pending: false, admissionPromise: null, location: {purpose: "target", choice_id: "target"} } };
 scrollApp.selectTask(loadingTask.taskId);
@@ -3239,22 +3239,22 @@ for (let index = 0; index < 12; index += 1) await Promise.resolve();
 assert.equal(findByClass(loadingPane(), "nami-plan-review__status-title").textContent, "Planning");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__rows").children.length, 0);
 let loadingChecks = 0;
-loadingTask.form.attempt.recovery = {canCheck: true, checking: false, message: "Original start delayed", check: async () => {
+loadingTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: "Original start delayed", check: async () => {
   loadingChecks += 1;
   acceptStart({task_id: loadingTask.taskId, request_id: summary.request_id, session_id: "9".repeat(32)});
 }};
-loadingTask.form.attempt.running = false;
+loadingTask.attempts.start.form.attempt.running = false;
 scrollApp.panel.render(loadingTask);
 assert.equal(findByClass(loadingPane(), "nami-plan-review__status-title").textContent, "Outcome unknown");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__progress").classList.contains("nami-progress--indeterminate"), false);
 assert.equal(findAction(loadingPane(), "retry-outcome").disabled, true);
-loadingTask.form.attempt.running = true;
+loadingTask.attempts.start.form.attempt.running = true;
 scrollApp.panel.render(loadingTask);
 findAction(loadingPane(), "retry-outcome").dispatch("click");
 await loadingStart;
 assert.equal(loadingChecks, 1);
 assert.equal(loadingStarts, 1, "Check outcome never resubmits the start");
-assert.equal(loadingTask.planRequestId, summary.request_id);
+assert.equal(loadingTask.snapshot.planRequestId, summary.request_id);
 assert.ok(loadingTask.review, "only the complete review publishes rows");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__rows").children.length > 0, true);
 const scrollTask = scrollApp.adoptTask({task_id: summary.task_id, session_id: "4".repeat(32),

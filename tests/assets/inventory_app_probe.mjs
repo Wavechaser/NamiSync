@@ -250,7 +250,7 @@ const task = app.adoptTask({ task_id: taskId, session_id: sessionId, session_sta
   session_released: false, task_kind: "inventory", request_id: fixture.views.default.summary.request_id,
   plan_request_id: null, session_kind: "inventory" });
 taskSnapshot = { task_id: taskId, session_id: sessionId, session_state: "active",
-  session_released: false, task_kind: "inventory", request_id: task.requestId,
+  session_released: false, task_kind: "inventory", request_id: task.snapshot.requestId,
   plan_request_id: null, session_kind: "inventory" };
 const advanceClock = async (milliseconds) => {
   const target = clock + milliseconds;
@@ -268,10 +268,10 @@ const tick = async (paint = true) => {
 };
 app.selectTask(taskId); await tick();
 assert.equal(calls.length, 0, "active inventory must not open terminal review");
-task.sessionState = "completed";
+task.snapshot.sessionState = "completed";
 app.acceptTaskRelease(task, sessionId); await tick();
 assert.equal(task.review, null, "inventory cannot acquire Plan/execution state");
-assert.equal(task.executionStarted, false);
+assert.equal(task.snapshot.executionStarted, false);
 assert.ok(task.inventoryReview);
 assert.deepEqual(calls[1], ["window", taskId, 0, 0, 256]);
 let review = task.inventoryReview;
@@ -328,7 +328,7 @@ beforeGap.resolve(summary()); await gapRead; await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, gapReads + 2,
   "an older full read cannot consume a later Gap invalidation");
 assert.equal(task.inventoryViewUnconfirmed, false);
-task.snapshot = null;
+task.snapshot.snapshot = null;
 review = task.inventoryReview;
 app.showSettings();
 const hiddenReleaseOpens = calls.filter(([name]) => name === "open").length;
@@ -353,11 +353,11 @@ app.adoptTask({...taskSnapshot, session_state:"completed", session_released:true
 review = task.inventoryReview;
 const retainedDrain = drains.at(-1);
 app.showSettings();
-task.sessionState = "active";
+task.snapshot.sessionState = "active";
 retainedDrain[3](new Error("updates unavailable"), () => {});
 assert.equal(task.inventoryViewUnconfirmed, true, "suspended delivery invalidates retained freshness");
-task.sessionState = "completed";
-retainedDrain[6](taskId, task.sessionId);
+task.snapshot.sessionState = "completed";
+retainedDrain[6](taskId, task.snapshot.sessionId);
 const suspendedOpens = calls.filter(([name]) => name === "open").length;
 app.selectTask(taskId); await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, suspendedOpens + 1);
@@ -487,9 +487,9 @@ assert.equal(calls.filter(([name]) => name === "window").length, endpointCalls +
 // Dispatch rechecks UI eligibility rather than relying on revisions alone.
 for (const [block, unblock] of [
   [() => { task.inventoryLoading = true; }, () => { task.inventoryLoading = false; }],
-  [() => { task.inventoryAction = { pending: true }; }, () => { task.inventoryAction = null; }],
+  [() => { task.attempts.inventoryAction = { pending: true }; }, () => { task.attempts.inventoryAction = null; }],
   [() => { review.pending = "view"; }, () => { review.pending = null; }],
-  [() => { task.closeRecovery = { canCheck: true }; }, () => { task.closeRecovery = null; }],
+  [() => { task.attempts.close.closeRecovery = { canCheck: true }; }, () => { task.attempts.close.closeRecovery = null; }],
 ]) {
   delayedWindow = defer();
   const heldRead = delayedWindow;
@@ -578,9 +578,9 @@ assert.equal(review.queuedSearchQuery, "two");
 const pendingViewOpens = calls.filter(([name]) => name === "open").length;
 const pendingViewList = globalThis.inventoryHarness.listTasks;
 globalThis.inventoryHarness.listTasks = () => Promise.resolve({tasks:[{
-  task_id:taskId, session_id:task.sessionId, session_state:task.sessionState,
-  session_released:task.sessionReleased, task_kind:task.taskKind, request_id:task.requestId,
-  plan_request_id:task.planRequestId, session_kind:task.sessionKind,
+  task_id:taskId, session_id:task.snapshot.sessionId, session_state:task.snapshot.sessionState,
+  session_released:task.snapshot.sessionReleased, task_kind:task.snapshot.taskKind, request_id:task.snapshot.requestId,
+  plan_request_id:task.snapshot.planRequestId, session_kind:task.snapshot.sessionKind,
 }]});
 await app.refreshTasks();
 globalThis.inventoryHarness.listTasks = pendingViewList;
@@ -644,7 +644,7 @@ app.adoptTask({ task_id: taskId, session_id: "4".repeat(32), session_state: "act
   session_released: false, task_kind: "inventory", request_id: "5".repeat(32),
   plan_request_id: null, session_kind: "inventory" });
 assert.equal(task.inventoryReview, review, "new scan preserves old publication");
-assert.equal(task.executionStarted, false);
+assert.equal(task.snapshot.executionStarted, false);
 assert.equal(await sessionQueued, null, "session replacement retires its queued viewport callback");
 const sessionWindowCount = calls.filter(([name]) => name === "window").length;
 delayedWindow = null;
@@ -655,9 +655,9 @@ assert.equal(review.message, null);
 retainedDetail.resolve({ ...fixture.detail, view_revision: review.summary.view_revision });
 await sessionDetail;
 assert.equal(review.detail, null, "changed session invalidates old details");
-task.sessionState = "completed";
-task.sessionReleased = true;
-task.requestId = review.summary.request_id;
+task.snapshot.sessionState = "completed";
+task.snapshot.sessionReleased = true;
+task.snapshot.requestId = review.summary.request_id;
 await app.loadInventoryReview(task);
 review = task.inventoryReview;
 const acknowledgedRow = fixture.views.acknowledged.window.rows.find((row) => row.row_id === "2");
@@ -665,24 +665,24 @@ review.detail = { row: acknowledgedRow, state: "current", response: null };
 delayedVisibility = defer();
 const restoreOriginal = app.runInventoryAction(review, "restore", acknowledgedRow.node_id);
 const restoreCall = calls.findLast(([name]) => name === "restore");
-assert.deepEqual(restoreCall.slice(1, 3), [taskId, task.requestId]);
+assert.deepEqual(restoreCall.slice(1, 3), [taskId, task.snapshot.requestId]);
 assert.equal(restoreCall[4], review.summary.view_revision);
 assert.equal(restoreCall[5], acknowledgedRow.node_id);
-assert.equal(task.inventoryAction.pending, true);
-assertSameNode(task.inventoryAction.recovery, delayedVisibility.recovery,
+assert.equal(task.attempts.inventoryAction.pending, true);
+assertSameNode(task.attempts.inventoryAction.recovery, delayedVisibility.recovery,
   "Restore retains the exact supplied recovery handle");
 await app.checkInventoryOutcome(task);
 assert.equal(observedChecks, 1);
 assert.equal(calls.filter(([name]) => name === "restore").length, 1, "Check cannot submit again");
 app.showSettings();
-const restoreResult = { task_id: taskId, request_id: task.requestId, action: "restore",
+const restoreResult = { task_id: taskId, request_id: task.snapshot.requestId, action: "restore",
   expected_revision: review.summary.view_revision, total: 3, applied: 1, noop: 0,
   stale: 1, conflict: 1, unresolved_count: 0, disposition: "completed" };
 delayedVisibility.resolve(restoreResult);
 await restoreOriginal;
 delayedVisibility = null;
-assert.equal(task.inventoryAction.pending, false);
-assert.match(task.inventoryAction.message, /1 stale, 1 conflicted, 0 unresolved/);
+assert.equal(task.attempts.inventoryAction.pending, false);
+assert.match(task.attempts.inventoryAction.message, /1 stale, 1 conflicted, 0 unresolved/);
 assert.equal(task.inventoryViewUnconfirmed, true, "navigation retains result before view recovery");
 delayedOpen = defer();
 const failedVisibilityReload = delayedOpen;
@@ -697,9 +697,9 @@ review = task.inventoryReview;
 assert.equal(task.inventoryViewUnconfirmed, false);
 review.detail = { row: acknowledgedRow, state: "current", response: null };
 await app.runInventoryAction(review, "acknowledge", acknowledgedRow.node_id);
-assert.match(task.inventoryAction.message, /1 applied, 0 already set, 1 stale, 0 conflicted, 1 unresolved/);
+assert.match(task.attempts.inventoryAction.message, /1 applied, 0 already set, 1 stale, 0 conflicted, 1 unresolved/);
 review = task.inventoryReview;
-task.requestId = "5".repeat(32);
+task.snapshot.requestId = "5".repeat(32);
 task.inventoryViewUnconfirmed = true;
 review.detail = { row: acknowledgedRow, state: "current", response: null };
 const priorRestoreCount = calls.filter(([name]) => name === "restore").length;
@@ -708,23 +708,23 @@ assert.equal(calls.filter(([name]) => name === "restore").length, priorRestoreCo
   "dirty prior publication cannot admit fresh visibility");
 refuseRefresh = true;
 await app.runInventoryAction(review, "refresh", null);
-assert.equal(task.inventoryAction.message, CAPACITY_TEXT);
+assert.equal(task.attempts.inventoryAction.message, CAPACITY_TEXT);
 refuseRefresh = "maintenance_pending";
 await app.runInventoryAction(review, "refresh", null);
-assert.equal(task.inventoryAction.pending, false);
-assert.equal(task.inventoryAction.message,
+assert.equal(task.attempts.inventoryAction.pending, false);
+assert.equal(task.attempts.inventoryAction.message,
   "maintenance-guidance-sentinel");
 refuseRefresh = "database_maintenance";
 await app.runInventoryAction(review, "refresh", null);
-assert.equal(task.inventoryAction.pending, false, "a database-maintenance refusal is definitive");
-assert.equal(task.inventoryAction.recovery, null);
-assert.equal(task.inventoryAction.message, "maintenance-guidance-sentinel");
+assert.equal(task.attempts.inventoryAction.pending, false, "a database-maintenance refusal is definitive");
+assert.equal(task.attempts.inventoryAction.recovery, null);
+assert.equal(task.attempts.inventoryAction.message, "maintenance-guidance-sentinel");
 refuseRefresh = false;
 const previousDrainCount = drains.length;
 await app.runInventoryAction(task.inventoryReview, "refresh", null);
 const refreshCall = calls.findLast(([name]) => name === "refresh");
 assert.equal(refreshCall[2], "5".repeat(32), "Refresh uses current request with prior publication");
-assert.equal(task.requestId, "8".repeat(32));
+assert.equal(task.snapshot.requestId, "8".repeat(32));
 assert.equal(drains.length, previousDrainCount + 1, "new same-task session attaches its own drain");
 assert.equal(task.inventoryReview.summary.request_id, review.summary.request_id,
   "Refresh retains prior complete publication while scanning");
@@ -755,16 +755,16 @@ for (const observation of ["failed", "stale"]) {
     await olderRead;
     await tick();
   }
-  assert.equal(task.sessionId, "7".repeat(32), `Refresh retains admitted identity after ${observation} task-list observation`);
-  assert.equal(task.requestId, "8".repeat(32));
-  assert.equal(task.sessionState, "active");
-  assert.equal(task.sessionReleased, false);
+  assert.equal(task.snapshot.sessionId, "7".repeat(32), `Refresh retains admitted identity after ${observation} task-list observation`);
+  assert.equal(task.snapshot.requestId, "8".repeat(32));
+  assert.equal(task.snapshot.sessionState, "active");
+  assert.equal(task.snapshot.sessionReleased, false);
   assert.equal(drains.length, beforeDrains + 1, "Refresh attaches only its admitted drain");
-  assert.equal(drains.at(-1)[1], task.sessionId);
+  assert.equal(drains.at(-1)[1], task.snapshot.sessionId);
   assert.ok(stoppedDrains.includes(oldSnapshot.session_id), "the prior session drain is retired");
   assert.equal(task.inventoryReview, retainedPublication, "observation failure retains the prior complete publication");
-  assert.equal(task.inventoryAction.pending, false);
-  assert.equal(task.inventoryAction.message, null, "admitted Refresh leaves progress feedback to current scan status");
+  assert.equal(task.attempts.inventoryAction.pending, false);
+  assert.equal(task.attempts.inventoryAction.message, null, "admitted Refresh leaves progress feedback to current scan status");
   assert.equal(calls.filter(([name]) => name === "refresh").length, beforeStarts + 1, "task-list recovery cannot repeat Refresh");
   globalThis.inventoryHarness.listTasks = originalListTasks;
 }
@@ -778,9 +778,9 @@ delayedRefresh = defer();
 const lateRefresh = delayedRefresh;
 const heldRefreshCount = calls.filter(([name]) => name === "refresh").length;
 const lateStart = app.runInventoryAction(task.inventoryReview, "refresh", null);
-assertSameNode(task.inventoryAction.recovery, lateRefresh.recovery,
+assertSameNode(task.attempts.inventoryAction.recovery, lateRefresh.recovery,
   "Refresh retains the exact supplied recovery handle");
-assert.equal(task.inventoryAction.message, "refresh-check-sentinel");
+assert.equal(task.attempts.inventoryAction.message, "refresh-check-sentinel");
 await app.checkInventoryOutcome(task);
 assert.equal(refreshChecks, 1);
 assert.equal(calls.filter(([name]) => name === "refresh").length, heldRefreshCount + 1,
@@ -791,25 +791,25 @@ observedDrain[2]({ update_type: "record" }, {
   session_state: "completed", phase: "inventory", active_item: null,
   presentation: { item_percent: null }, lifecycle_state: "completed", session_progress: null,
 });
-observedDrain[5](taskId, task.sessionId);
+observedDrain[5](taskId, task.snapshot.sessionId);
 await tick();
-assert.equal(task.sessionState, "completed");
-assert.equal(task.sessionReleased, true);
+assert.equal(task.snapshot.sessionState, "completed");
+assert.equal(task.snapshot.sessionReleased, true);
 const beforeLateReplyDrains = drains.length;
 const staleObservation = defer();
 globalThis.inventoryHarness.listTasks = () => staleObservation.promise;
 const beforeLateReplyRead = app.refreshTasks();
 globalThis.inventoryHarness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
-delayedRefresh.resolve({ task_id: taskId, session_id: task.sessionId, request_id: task.requestId });
+delayedRefresh.resolve({ task_id: taskId, session_id: task.snapshot.sessionId, request_id: task.snapshot.requestId });
 await lateStart;
 // Keep the replacement observation pending so it cannot repair a regressed state.
 globalThis.inventoryHarness.listTasks = () => defer().promise;
 staleObservation.resolve({ tasks: [taskSnapshot] });
 await beforeLateReplyRead;
-assert.equal(task.sessionState, "completed", "late same-session admission cannot regress observed completion");
-assert.equal(task.sessionReleased, true, "late same-session admission preserves observed release");
+assert.equal(task.snapshot.sessionState, "completed", "late same-session admission cannot regress observed completion");
+assert.equal(task.snapshot.sessionReleased, true, "late same-session admission preserves observed release");
 assert.equal(drains.length, beforeLateReplyDrains, "late same-session admission keeps its observed drain");
-assert.equal(task.inventoryAction.message, null, "late admission cannot promise a result after completion");
+assert.equal(task.attempts.inventoryAction.message, null, "late admission cannot promise a result after completion");
 delayedRefresh = null;
 globalThis.inventoryHarness.listTasks = originalListTasks;
 
@@ -829,7 +829,7 @@ assert.doesNotMatch(task.inventoryError, /Reload/);
 assert.match(task.inventoryError, /select Refresh inventory\.$/,
   "the direction names the retained review's Refresh inventory control");
 assert.equal(task.inventoryReloadAvailable, false, "refused scan requires Refresh instead");
-assert.equal(task.inventoryAction.message, null, "refused scan retains no pending-result promise");
+assert.equal(task.attempts.inventoryAction.message, null, "refused scan retains no pending-result promise");
 delayedOpen = defer();
 const transportFailedOpen = app.loadInventoryReview(task, true);
 delayedOpen.resolve(Promise.reject(new Error("transport unavailable")));
@@ -869,7 +869,7 @@ taskSnapshot = { task_id: syncTaskId, session_id: "6".repeat(32), session_state:
   session_released: true, task_kind: "sync-plan", request_id: syncCurrentRequestId,
   plan_request_id: syncPlanRequestId, session_kind: "sync-execution" };
 const syncTask = app.adoptTask(taskSnapshot);
-syncTask.executionStarted = true;
+syncTask.snapshot.executionStarted = true;
 app.selectTask(syncTaskId);
 await tick();
 const syncReview = { ...review, summary: { ...review.summary, task_id: syncTaskId,
@@ -879,11 +879,11 @@ globalThis.inventoryCallbacks.onPaneChange(syncTask, "verify");
 await tick();
 await app.runInventoryAction(syncTask.inventoryReview, "refresh", null, new HTMLElement("button"));
 await tick();
-assert.equal(syncTask.taskKind, "sync-plan", "ordinary auxiliary Refresh keeps the sync task kind");
-assert.equal(syncTask.planRequestId, syncPlanRequestId,
+assert.equal(syncTask.snapshot.taskKind, "sync-plan", "ordinary auxiliary Refresh keeps the sync task kind");
+assert.equal(syncTask.snapshot.planRequestId, syncPlanRequestId,
   "ordinary auxiliary Refresh keeps the original Plan request");
-assert.equal(syncTask.requestId, "8".repeat(32), "Refresh adopts the new current request");
-assert.equal(syncTask.sessionKind, "inventory", "Refresh identifies the current activity");
+assert.equal(syncTask.snapshot.requestId, "8".repeat(32), "Refresh adopts the new current request");
+assert.equal(syncTask.snapshot.sessionKind, "inventory", "Refresh identifies the current activity");
 
 // Accepted execution adopts its current request before any task-list refresh.
 const executionTaskId = "task-" + "4".repeat(32);
@@ -919,10 +919,10 @@ globalThis.inventoryHarness.listTasks = () => pendingExecutionRepair.promise;
 staleExecutionList.resolve({tasks:[planSnapshot]});
 await heldExecutionRead;
 await tick();
-assert.equal(executionTask.requestId, executionRequestId,
+assert.equal(executionTask.snapshot.requestId, executionRequestId,
   "accepted execution keeps its current request after an older task-list reply");
-assert.equal(executionTask.sessionId, executionSessionId);
-assert.equal(executionTask.planRequestId, planRequestId,
+assert.equal(executionTask.snapshot.sessionId, executionSessionId);
+assert.equal(executionTask.snapshot.planRequestId, planRequestId,
   "accepted execution retains the original Plan request independently");
 inventoryOpenRequests.set(executionTaskId, executionRequestId);
 const executeProgressSnapshot = {
@@ -1005,7 +1005,7 @@ await tick(); await tick();
 assert.deepEqual(linkedAnchors, [linkedId(1), linkedId(20)], "linked Follow catches up once to the latest reliable outcome");
 assert.ok(linkedWindows.includes(36) && linkedWindows.includes(296));
 assert.equal(executionReview.follow.scrollOffset, 296);
-assert.equal(executionTask.executionPresentation.activeItem, null);
+assert.equal(executionTask.snapshot.executionPresentation.activeItem, null);
 globalThis.inventoryHarness.getPlanWindow = ordinaryPlanWindow;
 executionReview.follow.enabled = false;
 executionReview.follow.scrollOffset = null;
@@ -1021,16 +1021,16 @@ app.acceptTaskUpdate(executionTask, executionSessionId,
   {update_type:"record", record:{state:"completed"}},
   {...executeProgressSnapshot, phase:null, lifecycle_state:"completed", session_progress:null, session_state:"completed",
     last_settled_integrity_item_id:linkedId(21)});
-assert.equal(executionTask.sessionReleased, false, "the terminal record precedes release");
+assert.equal(executionTask.snapshot.sessionReleased, false, "the terminal record precedes release");
 assertSameNode(executionReview.followRead, null, "terminal linked Verify retires the captured Go even with Follow off");
 assert.equal(executionReview.follow.hasTarget, false);
-assert.equal(executionTask.executionPresentation.lastSettledIntegrityItemId, linkedId(21));
+assert.equal(executionTask.snapshot.executionPresentation.lastSettledIntegrityItemId, linkedId(21));
 terminalLinkedAnchor.resolve({disposition:"current", index:40});
 await tick();
 assert.equal(calls.slice(terminalLinkedWindowBase).some(([name, , , offset]) => name === "plan-window" && offset === 36), false,
   "a delayed linked Verify anchor cannot dispatch its jump after the terminal record");
 assert.equal(executionReview.follow.scrollOffset, null);
-executionTask.sessionState = "completed";
+executionTask.snapshot.sessionState = "completed";
 app.acceptTaskRelease(executionTask, executionSessionId);
 await tick();
 app.switchTaskPane(executionTask, "verify");
@@ -1052,8 +1052,8 @@ const d1Task = app.adoptTask({task_id:d1TaskId, session_id:"9".repeat(32), sessi
   session_released:false, task_kind:"inventory", request_id:d1RequestId,
   plan_request_id:null, session_kind:"inventory"});
 app.selectTask(d1TaskId); await tick();
-d1Task.sessionState = "completed";
-d1Task.sessionReleased = true;
+d1Task.snapshot.sessionState = "completed";
+d1Task.snapshot.sessionReleased = true;
 let d1Review = {...fixture.views.default, summary:{...fixture.views.default.summary,
   task_id:d1TaskId, request_id:d1RequestId}, pending:null, message:null, detail:null,
   queuedSearchQuery:null, actionRevision:0, windowRequestRevision:0, detailRevision:0, scrollTop:19};
@@ -1085,12 +1085,12 @@ assert.equal(d1Review.scrollTop, 19, "authoritative selection replacement preser
 const trigger = new HTMLElement("button");
 refuseIntegrityStart = "maintenance_pending";
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
-assert.equal(d1Task.inventoryAction, null);
+assert.equal(d1Task.attempts.inventoryAction, null);
 assert.equal(d1Review.message, "maintenance-guidance-sentinel");
 refuseIntegrityStart = "database_maintenance";
 d1Review.message = null;
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
-assert.equal(d1Task.inventoryAction, null, "a database-maintenance refusal leaves no pending start");
+assert.equal(d1Task.attempts.inventoryAction, null, "a database-maintenance refusal leaves no pending start");
 assert.equal(d1Review.message, "maintenance-guidance-sentinel");
 refuseIntegrityStart = "inventory_capacity";
 for (const [mode, scope] of [["baseline", "selected"], ["verify", "selected"]]) {
@@ -1101,10 +1101,10 @@ for (const [mode, scope] of [["baseline", "selected"], ["verify", "selected"]]) 
 const startsBefore = calls.filter(([name]) => name === "integrity-start").length;
 refuseIntegrityStart = true;
 await app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
-assert.equal(d1Task.inventoryAction, null, "a settled refusal releases the gesture for a fresh explicit start");
+assert.equal(d1Task.attempts.inventoryAction, null, "a settled refusal releases the gesture for a fresh explicit start");
 assert.equal(d1Review.message, "Integrity work did not start. Try again when you are ready.");
 refuseIntegrityStart = false;
-const staleIntegritySnapshot = {task_id:d1TaskId, session_id:d1Task.sessionId,
+const staleIntegritySnapshot = {task_id:d1TaskId, session_id:d1Task.snapshot.sessionId,
   session_state:"completed", session_released:true, task_kind:"inventory",
   request_id:d1RequestId, plan_request_id:null, session_kind:"inventory"};
 const staleIntegrityList = defer();
@@ -1116,15 +1116,15 @@ delayedIntegrityStart = defer();
 const heldIntegrityStart = delayedIntegrityStart;
 const delayedStart = app.startInventoryIntegrityAction(d1Review, "baseline", trigger);
 await tick();
-assert.equal(d1Task.inventoryAction.recovery.canCheck, true);
-assertSameNode(d1Task.inventoryAction.recovery, heldIntegrityStart.recovery,
+assert.equal(d1Task.attempts.inventoryAction.recovery.canCheck, true);
+assertSameNode(d1Task.attempts.inventoryAction.recovery, heldIntegrityStart.recovery,
   "ordinary start retains the supplied handle");
-assert.equal(d1Task.inventoryAction.message, "integrity-start-check-sentinel");
+assert.equal(d1Task.attempts.inventoryAction.message, "integrity-start-check-sentinel");
 heldIntegrityStart.recovery.message = "integrity-start-later-sentinel";
 heldIntegrityStart.notify();
-assertSameNode(d1Task.inventoryAction.recovery, heldIntegrityStart.recovery,
+assertSameNode(d1Task.attempts.inventoryAction.recovery, heldIntegrityStart.recovery,
   "later ordinary start notifications retain the original handle");
-assert.equal(d1Task.inventoryAction.message, "integrity-start-later-sentinel");
+assert.equal(d1Task.attempts.inventoryAction.message, "integrity-start-later-sentinel");
 await app.checkInventoryOutcome(d1Task);
 await delayedStart;
 delayedIntegrityStart = null;
@@ -1136,18 +1136,18 @@ await tick();
 assert.equal(calls.filter(([name]) => name === "integrity-start").length, startsBefore + 2,
   "the owned start attempt does not block its own first submission");
 assert.equal(integrityStartChecks, 1);
-assert.equal(d1Task.sessionKind, "baseline");
-assert.equal(d1Task.sessionState, "active");
-assert.equal(d1Task.requestId, "e".repeat(32),
+assert.equal(d1Task.snapshot.sessionKind, "baseline");
+assert.equal(d1Task.snapshot.sessionState, "active");
+assert.equal(d1Task.snapshot.requestId, "e".repeat(32),
   "accepted ordinary integrity keeps its current request after an older task-list reply");
-assert.equal(d1Task.sessionId, "d".repeat(32));
+assert.equal(d1Task.snapshot.sessionId, "d".repeat(32));
 globalThis.inventoryHarness.listTasks = originalListTasks;
 const controlsBefore = calls.filter(([name]) => name === "integrity-control").length;
 d1Review = d1Task.inventoryReview;
 delayedIntegrityControl = defer();
 const heldIntegrityControl = delayedIntegrityControl;
 const pausedIntegrity = app.controlInventoryIntegrity(d1Review, "pause");
-const ordinaryControlAttempt = d1Task.inventoryAction;
+const ordinaryControlAttempt = d1Task.attempts.inventoryAction;
 assert.equal(d1Review.message, null, "a control request stores no review notice");
 assert.equal(reviewStatus.controlNotice(ordinaryControlAttempt), "integrity-control-check-sentinel");
 assertSameNode(ordinaryControlAttempt.recovery, heldIntegrityControl.recovery,
@@ -1161,37 +1161,37 @@ heldIntegrityControl.resolve(heldIntegrityControl.result);
 await pausedIntegrity;
 delayedIntegrityControl = null;
 assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBefore + 1);
-assert.equal(d1Task.inventoryAction.accepted, true);
+assert.equal(d1Task.attempts.inventoryAction.accepted, true);
 await app.controlInventoryIntegrity(d1Review, "pause");
 assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBefore + 1,
   "an accepted receipt retains custody until an authoritative state update");
 delayedWindow = defer();
 const overlayReads = calls.filter(([name]) => name === "window").length;
-const activeSnapshot = {session_id:d1Task.sessionId, session_state:"active", phase:"baseline",
+const activeSnapshot = {session_id:d1Task.snapshot.sessionId, session_state:"active", phase:"baseline",
   active_item:null, lifecycle_state:"pausing", session_progress:"continuation", presentation:{value:20, determinate:true,
     indeterminate:false, items_done:1, items_total:3, item_percent:null,
     throughput_bytes_per_second:null, eta_seconds:null}, terminal_result:null,
   progress_inconsistent:false};
-app.acceptTaskUpdate(d1Task, d1Task.sessionId, {update_type:"state"}, activeSnapshot);
-assert.equal(d1Task.inventoryAction, null,
+app.acceptTaskUpdate(d1Task, d1Task.snapshot.sessionId, {update_type:"state"}, activeSnapshot);
+assert.equal(d1Task.attempts.inventoryAction, null,
   "the authoritative pausing snapshot releases accepted receipt custody");
 assert.equal(d1Review.message, null, "the live lifecycle retires the released reply with its receipt");
 const retiredControlMessage = ordinaryControlAttempt.message;
 const retiredControlRenders = renders.length;
 heldIntegrityControl.recovery.message = "retired-control-sentinel";
 heldIntegrityControl.notify();
-assert.equal(d1Task.inventoryAction, null, "a retired callback cannot attach to current ordinary state");
+assert.equal(d1Task.attempts.inventoryAction, null, "a retired callback cannot attach to current ordinary state");
 assert.equal(ordinaryControlAttempt.message, retiredControlMessage);
 assert.equal(renders.length, retiredControlRenders, "a retired callback cannot repaint the task");
-assert.equal(d1Task.executionControlState, "pausing");
-app.acceptTaskUpdate(d1Task, d1Task.sessionId, {update_type:"progress"},
+assert.equal(d1Task.snapshot.executionControlState, "pausing");
+app.acceptTaskUpdate(d1Task, d1Task.snapshot.sessionId, {update_type:"progress"},
   {...activeSnapshot, lifecycle_state:"paused",
     presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
-assert.equal(d1Task.executionControlState, "paused",
+assert.equal(d1Task.snapshot.executionControlState, "paused",
   "only the later checkpoint snapshot makes Resume available");
 assert.equal(calls.filter(([name]) => name === "window").length, overlayReads + 1,
   "one live overlay read runs while a latest update queues");
-const liveOverlay = {request_id:d1Task.requestId, session_id:d1Task.sessionId, mode:"baseline",
+const liveOverlay = {request_id:d1Task.snapshot.requestId, session_id:d1Task.snapshot.sessionId, mode:"baseline",
   location_id:d1Review.summary.location_id, revision:1, complete:false, gap:true, outcome:null, items:[]};
 delayedWindow.resolve({...windowResponse(d1Review.summary.view_revision, d1Review.window.offset),
   integrity:liveOverlay});
@@ -1205,25 +1205,25 @@ const lostControlReview = d1Task.inventoryReview;
 delayedIntegrityControl = defer();
 const lostControl = delayedIntegrityControl;
 const lostResume = app.controlInventoryIntegrity(lostControlReview, "resume");
-assert.equal(d1Task.inventoryAction.recovery.canCheck, true);
+assert.equal(d1Task.attempts.inventoryAction.recovery.canCheck, true);
 assert.equal(lostControlReview.message, null);
-assert.equal(d1Task.inventoryAction.actionName, "resume");
-app.acceptTaskUpdate(d1Task, d1Task.sessionId, {update_type:"state"},
+assert.equal(d1Task.attempts.inventoryAction.actionName, "resume");
+app.acceptTaskUpdate(d1Task, d1Task.snapshot.sessionId, {update_type:"state"},
   {...activeSnapshot, lifecycle_state:"running", presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
 await tick();
-assert.equal(d1Task.executionControlState, "running");
-assert.equal(d1Task.inventoryAction, null, "the live lifecycle releases a lost control outcome");
+assert.equal(d1Task.snapshot.executionControlState, "running");
+assert.equal(d1Task.attempts.inventoryAction, null, "the live lifecycle releases a lost control outcome");
 assert.equal(lostControlReview.message, null, "the released control's request message leaves with it");
 lostControl.resolve(lostControl.result);
 await lostResume;
 delayedIntegrityControl = null;
-assert.equal(d1Task.inventoryAction, null, "a late reply cannot reclaim the released control");
+assert.equal(d1Task.attempts.inventoryAction, null, "a late reply cannot reclaim the released control");
 assert.equal(lostControlReview.message, null, "a late reply cannot revive its message");
 
-d1Task.sessionState = "completed";
-d1Task.sessionReleased = true;
-d1Task.requestId = "a".repeat(32);
-d1Task.inventoryReview = {...d1Review, summary:{...d1Review.summary, request_id:d1Task.requestId,
+d1Task.snapshot.sessionState = "completed";
+d1Task.snapshot.sessionReleased = true;
+d1Task.snapshot.requestId = "a".repeat(32);
+d1Task.inventoryReview = {...d1Review, summary:{...d1Review.summary, request_id:d1Task.snapshot.requestId,
   view_revision:d1Review.summary.view_revision + 1, selected_file_count:3,
   selectable_file_count:3, hidden_selected_file_count:2, selection:"all"}, pending:null,
   message:null, actionRevision:0};
@@ -1243,18 +1243,18 @@ function attachReleasedExecutionTask(taskId, originalSessionId, currentSessionId
   let owner = app.adoptTask({task_id:taskId, session_id:originalSessionId,
     session_state:"completed", session_released:true, task_kind:"sync-plan",
     request_id:requestId, plan_request_id:requestId, session_kind:"sync-execution"});
-  owner.executionStarted = true;
-  owner.executionSessionState = "completed";
+  owner.snapshot.executionStarted = true;
+  owner.snapshot.executionSessionState = "completed";
   owner.reviewSessionId = originalSessionId;
   owner.review = {summary:{task_id:taskId, request_id:requestId, highlight_focus_node_id:null},
     window:{execution:{session_id:originalSessionId, execution_revision:7,
       has_successful_copied_files:true,
       result:{headline, disposition:"ran", recording:headline === "degraded" ? "degraded" : "ok"}}}};
   app.observeOriginalExecution(owner, requestId, owner.review.window.execution);
-  owner.executionPresentation = {phase:null, activeItem:null, itemPercent:null,
+  owner.snapshot.executionPresentation = {phase:null, activeItem:null, itemPercent:null,
     lastSettledOperationId:"a".repeat(32), lastSettledIntegrityItemId:null};
   owner.review.follow = {enabled:false, eligible:false, hasTarget:true, generation:0};
-  const originalPresentation = owner.executionPresentation;
+  const originalPresentation = owner.snapshot.executionPresentation;
   owner.inventoryReview = {...currentD1Review,
     summary:{...currentD1Review.summary, task_id:taskId, request_id:requestId,
       selected_file_count:1, selectable_file_count:3, hidden_selected_file_count:0,
@@ -1262,7 +1262,7 @@ function attachReleasedExecutionTask(taskId, originalSessionId, currentSessionId
   owner = app.adoptTask({task_id:taskId, session_id:currentSessionId,
     session_state:"completed", session_released:true, task_kind:"sync-plan",
     request_id:requestId, plan_request_id:requestId, session_kind:"inventory"});
-  assertSameNode(owner.executionPresentation, originalPresentation,
+  assertSameNode(owner.snapshot.executionPresentation, originalPresentation,
     "an auxiliary session preserves the original terminal execution cursor");
   owner.inventoryReviewSessionId = currentSessionId;
   owner.inventoryViewUnconfirmed = false;
@@ -1283,20 +1283,20 @@ assert.equal(copiedTask.review.follow.hasTarget, true, "returning to Plan restor
 app.switchTaskPane(copiedTask, "verify"); await tick();
 const copiedReview = copiedTask.inventoryReview;
 const copiedFact = copiedTask.originalExecutionFact;
-app.observeOriginalExecution(copiedTask, copiedTask.planRequestId,
+app.observeOriginalExecution(copiedTask, copiedTask.snapshot.planRequestId,
   {...copiedFact.execution, execution_revision:8, has_successful_copied_files:false});
 const knownEmptyBase = calls.filter(([name]) => name === "integrity-start").length;
 await app.startInventoryIntegrityAction(copiedReview, "verify", trigger, "copied");
 assert.equal(calls.filter(([name]) => name === "integrity-start").length, knownEmptyBase,
   "a known-empty original execution does not allocate a new start command");
-app.observeOriginalExecution(copiedTask, copiedTask.planRequestId, copiedFact.execution);
+app.observeOriginalExecution(copiedTask, copiedTask.snapshot.planRequestId, copiedFact.execution);
 app.observeOriginalExecution(copiedTask, "foreign-plan",
   {...copiedFact.execution, execution_revision:9});
-app.observeOriginalExecution(copiedTask, copiedTask.planRequestId,
+app.observeOriginalExecution(copiedTask, copiedTask.snapshot.planRequestId,
   {...copiedFact.execution, session_id:"foreign-execution", execution_revision:9});
 assert.equal(copiedTask.originalExecutionFact.execution.has_successful_copied_files, false,
   "older or foreign facts cannot re-enable a known-empty action");
-app.observeOriginalExecution(copiedTask, copiedTask.planRequestId,
+app.observeOriginalExecution(copiedTask, copiedTask.snapshot.planRequestId,
   {...copiedFact.execution, execution_revision:9, has_successful_copied_files:null});
 copiedReview.summary = {...copiedReview.summary, selected_file_count:0, hidden_selected_file_count:0};
 const retainedOriginal = copiedTask.originalExecutionFact;
@@ -1311,9 +1311,9 @@ await copiedStart; delayedIntegrityStart = null;
 assert.equal(calls.filter(([name]) => name === "integrity-start").length, copiedStartBase + 1,
   "unknown copied truth preserves server admission and a double gesture starts one command");
 assert.deepEqual(calls.findLast(([name]) => name === "integrity-start").slice(5), ["verify", false, "copied"]);
-assert.equal(copiedTask.sessionKind, "verify");
+assert.equal(copiedTask.snapshot.sessionKind, "verify");
 assert.equal(copiedTask.originalExecutionFact, retainedOriginal);
-assert.equal(drains.at(-1)[1], copiedTask.sessionId,
+assert.equal(drains.at(-1)[1], copiedTask.snapshot.sessionId,
   "ordinary copied session is adopted after returning to Plan");
 app.switchTaskPane(copiedTask, "verify");
 const controlsBase = calls.filter(([name]) => name === "integrity-control").length;
@@ -1322,22 +1322,22 @@ const recordControl = delayedIntegrityControl;
 const recordPause = app.controlInventoryIntegrity(copiedTask.inventoryReview, "pause");
 assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBase + 1);
 assert.equal(copiedTask.inventoryReview.message, null);
-assert.equal(copiedTask.inventoryAction.actionName, "pause");
-app.acceptTaskUpdate(copiedTask, copiedTask.sessionId, {update_type:"record"},
-  {session_id:copiedTask.sessionId, session_state:"canceled", lifecycle_state:"canceled", session_progress:null,
+assert.equal(copiedTask.attempts.inventoryAction.actionName, "pause");
+app.acceptTaskUpdate(copiedTask, copiedTask.snapshot.sessionId, {update_type:"record"},
+  {session_id:copiedTask.snapshot.sessionId, session_state:"canceled", lifecycle_state:"canceled", session_progress:null,
     phase:"verify", active_item:null, gap_first_missed_seq:null, terminal_result:null, progress_inconsistent:false,
     presentation:{value:40, determinate:true, indeterminate:false, item_percent:null}});
-assert.equal(copiedTask.inventoryAction, null, "the session record releases the control");
+assert.equal(copiedTask.attempts.inventoryAction, null, "the session record releases the control");
 assert.equal(copiedTask.inventoryReview.message, null, "the session record retires the control's stale request");
 recordControl.resolve(recordControl.result);
 await recordPause;
 delayedIntegrityControl = null;
 assert.equal(copiedTask.inventoryReview.message, null, "a late reply after the record cannot revive it");
-copiedTask.sessionState = "completed"; copiedTask.sessionReleased = true;
+copiedTask.snapshot.sessionState = "completed"; copiedTask.snapshot.sessionReleased = true;
 copiedTask.inventoryReview.summary = {...copiedTask.inventoryReview.summary,
   selected_file_count:0, hidden_selected_file_count:0};
-copiedTask.inventoryAction = null;
-copiedTask.inventoryReview.summary = {...copiedTask.inventoryReview.summary, request_id:copiedTask.requestId};
+copiedTask.attempts.inventoryAction = null;
+copiedTask.inventoryReview.summary = {...copiedTask.inventoryReview.summary, request_id:copiedTask.snapshot.requestId};
 const selectedStartBase = calls.filter(([name]) => name === "integrity-start").length;
 await app.startInventoryIntegrityAction(copiedTask.inventoryReview, "verify", trigger);
 assert.equal(calls.filter(([name]) => name === "integrity-start").length, selectedStartBase,
@@ -1347,11 +1347,11 @@ await app.startInventoryIntegrityAction(copiedTask.inventoryReview, "verify", tr
 assert.equal(calls.findLast(([name]) => name === "integrity-start").at(-1), "selected");
 
 for (const mode of ["baseline", "rebaseline"]) {
-  copiedTask.sessionState = "completed";
-  copiedTask.sessionReleased = true;
-  copiedTask.inventoryAction = null;
+  copiedTask.snapshot.sessionState = "completed";
+  copiedTask.snapshot.sessionReleased = true;
+  copiedTask.attempts.inventoryAction = null;
   copiedTask.inventoryReview.summary = {...copiedTask.inventoryReview.summary,
-    request_id:copiedTask.requestId, selected_file_count:1};
+    request_id:copiedTask.snapshot.requestId, selected_file_count:1};
   await app.startInventoryIntegrityAction(copiedTask.inventoryReview, mode, trigger);
   if (mode === "rebaseline") {
     const confirmation = globalThis.inventoryConfirmations.at(-1).request;
@@ -1387,8 +1387,8 @@ globalThis.inventoryHarness.getPlanWindow = (...args) => {
 };
 app.selectTask(cacheOwner.taskId); await tick();
 const staleDetailWork = app.readExecutionDetail(cacheReview, cacheRow);
-cacheOwner.sessionState = "completed";
-app.acceptTaskRelease(cacheOwner, cacheOwner.sessionId);
+cacheOwner.snapshot.sessionState = "completed";
+app.acceptTaskRelease(cacheOwner, cacheOwner.snapshot.sessionId);
 assert.equal(cacheReview.executionDetail, null, "scan release retires pending evidence detail");
 staleDetail.resolve({disposition:"current", evidence:{state:"recorded-copy", content:{digest:"old"}}});
 await staleDetailWork;
@@ -1404,9 +1404,9 @@ globalThis.inventoryHarness.getPlanWindow = priorPlanWindow;
 planWindowResponse = {...cacheReview.window};
 for (const kind of ["inventory", "verify"]) {
   app.switchTaskPane(cacheOwner, "verify"); await tick();
-  cacheOwner.sessionKind = kind;
+  cacheOwner.snapshot.sessionKind = kind;
   const beforeReturnReads = calls.filter(([name]) => name === "plan-window").length;
-  app.acceptTaskRelease(cacheOwner, cacheOwner.sessionId);
+  app.acceptTaskRelease(cacheOwner, cacheOwner.snapshot.sessionId);
   assert.equal(cacheOwner.executionWindowDirty, true);
   assert.equal(cacheReview.executionDetail, null);
   await tick();
@@ -1517,9 +1517,9 @@ assert.equal(rangeSelections.at(-1).highlight, selectedAt, "range checkbox retai
 assert.equal(alignedReview.summary.selected_file_count, 0);
 assert.match(alignedReview.message, /Review the current highlight, then select again/);
 
-alignedTask.sessionKind = "verify";
-alignedTask.sessionState = "active";
-alignedTask.sessionReleased = false;
+alignedTask.snapshot.sessionKind = "verify";
+alignedTask.snapshot.sessionState = "active";
+alignedTask.snapshot.sessionReleased = false;
 const staleOverlay = alignedWindow(239);
 heldOverlay = defer();
 const overlayReceipt = heldOverlay;
@@ -1564,7 +1564,7 @@ assert.equal(alignedReview.keyboardRevealWindow, null, "deferred live refresh ca
 // An independently invalidated result read remains needed even when its window
 // or detail rejects after the foreground reader has already settled.
 let overlayFactRevision = 0;
-const overlayFacts = () => ({request_id:alignedTask.requestId, session_id:alignedTask.sessionId,
+const overlayFacts = () => ({request_id:alignedTask.snapshot.requestId, session_id:alignedTask.snapshot.sessionId,
   mode:"verify", location_id:alignedReview.summary.location_id, revision:overlayFactRevision,
   complete:true, gap:false, outcome:"completed", items:[]});
 const resultWindow = offset => ({...alignedWindow(offset), integrity:overlayFacts()});
@@ -1665,9 +1665,9 @@ for (const outcome of ["receipt", "lost"]) {
     return searchCommands === 1 ? searchResponse.promise : Promise.resolve(authoritativeHighlight);
   };
   globalThis.inventoryHarness.listTasks = () => Promise.resolve({tasks:[{
-    task_id:alignedId, session_id:alignedTask.sessionId, session_state:alignedTask.sessionState,
-    session_released:alignedTask.sessionReleased, task_kind:alignedTask.taskKind,
-    request_id:alignedTask.requestId, plan_request_id:null, session_kind:alignedTask.sessionKind,
+    task_id:alignedId, session_id:alignedTask.snapshot.sessionId, session_state:alignedTask.snapshot.sessionState,
+    session_released:alignedTask.snapshot.sessionReleased, task_kind:alignedTask.snapshot.taskKind,
+    request_id:alignedTask.snapshot.requestId, plan_request_id:null, session_kind:alignedTask.snapshot.sessionKind,
   }]});
   const firstSearch = app.changeInventoryView(interruptedReview, {searchQuery:"first"});
   await tick();
@@ -1707,12 +1707,12 @@ const followTask = attachReleasedExecutionTask("task-" + "d".repeat(32),
   "e".repeat(32), "f".repeat(32), "a".repeat(32));
 app.selectTask(followTask.taskId); await tick();
 app.adoptTask({task_id:followTask.taskId, session_id:"b".repeat(32), request_id:"c".repeat(32),
-  plan_request_id:followTask.planRequestId, task_kind:"sync-plan", session_kind:"verify",
+  plan_request_id:followTask.snapshot.planRequestId, task_kind:"sync-plan", session_kind:"verify",
   session_state:"active", session_released:false});
 followTask.inventoryReview = {...currentD1Review, detail:null, pending:null, actionRevision:0,
-  summary:{...fixture.views.maximum.summary, task_id:followTask.taskId, request_id:followTask.requestId},
+  summary:{...fixture.views.maximum.summary, task_id:followTask.taskId, request_id:followTask.snapshot.requestId},
   window:fixture.views.maximum.window, follow:null};
-followTask.inventoryReviewSessionId = followTask.sessionId;
+followTask.inventoryReviewSessionId = followTask.snapshot.sessionId;
 followTask.inventoryViewUnconfirmed = false;
 const followAnchors = [], followWindows = [];
 let heldFollowWindow = null;
@@ -1730,17 +1730,17 @@ globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset) => {
   followWindows.push(offset);
   return heldFollowWindow?.offset === offset ? heldFollowWindow.promise : Promise.resolve(followWindow(revision, offset));
 };
-const followSnapshot = (itemId, itemType = "integrity", settledId = null) => ({session_id:followTask.sessionId,
+const followSnapshot = (itemId, itemType = "integrity", settledId = null) => ({session_id:followTask.snapshot.sessionId,
   session_state:"active", lifecycle_state:"running", session_progress:"continuation", phase:"verify",
   active_item:itemId === null ? null : {item_id:itemId, item_type:itemType},
   last_settled_integrity_item_id:settledId, presentation:{item_percent:itemId === null ? null : 10}});
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:1"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
 assert.equal(followAnchors.length, 0, "a hidden Inventory pane launches no Follow read");
 app.switchTaskPane(followTask, "verify");
 assert.equal(followAnchors.length, 1, "pane return resolves the last current active item without another event");
 const oldFollow = heldFollowAnchor;
 for (let index = 20; index > 1; index -= 1) {
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot(null, "integrity", `1:${index}`));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot(null, "integrity", `1:${index}`));
 }
 assert.equal(followAnchors.length, 1, "fast ordinary outcomes keep one automatic read in flight");
 heldFollowAnchor = null;
@@ -1763,17 +1763,17 @@ assert.ok(followWindows.slice(beforeContextGo).every(offset => offset === 296),
 assert.equal(followReview.follow.scrollOffset, 296);
 assert.equal(followAnchors.length, 2, "cached target context needs no second anchor lookup");
 followReview.follow.scrollOffset = null;
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:2"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
 await tick();
 assert.equal(followAnchors.length, 2, "same loaded target progress does not resolve again");
 assert.equal(followReview.follow.scrollOffset, null, "same target progress does not reposition");
 
 heldFollowAnchor = defer();
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:1", "integrity", "1:2"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1", "integrity", "1:2"));
 await tick();
 const beforeCachedGo = followWindows.length;
 assert.equal(followAnchors.at(-1).itemId, "1:1");
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot(null, "integrity", "1:2"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot(null, "integrity", "1:2"));
 globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false);
 assert.equal(followReview.followRead, null, "a cached Go retires the competing automatic jump");
 heldFollowAnchor.resolve({disposition:"current", view_revision:followReview.summary.view_revision,
@@ -1784,7 +1784,7 @@ assert.ok(followWindows.slice(beforeCachedGo).every(offset => offset !== 36));
 assert.equal(followReview.follow.scrollOffset, 296, "the automatic reply cannot override the cached Go");
 
 followReview.follow.enabled = false;
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot(null, "integrity", "1:2"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot(null, "integrity", "1:2"));
 assert.equal(followReview.follow.hasTarget, true, "a settled-file handoff retains a real navigation target");
 globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false); await tick();
 assert.equal(followReview.follow.scrollOffset, 296, "Go remains usable in the gap between files");
@@ -1794,7 +1794,7 @@ heldFollowAnchor = defer();
 const clickedAnchor = heldFollowAnchor;
 globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false);
 const clickedAnchorCount = followAnchors.length;
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:3"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:3"));
 assert.equal(followAnchors.length, clickedAnchorCount, "progress cannot replace a pending explicit Go");
 heldFollowAnchor = null;
 clickedAnchor.resolve({disposition:"current", view_revision:followReview.summary.view_revision,
@@ -1805,7 +1805,7 @@ assert.equal(followReview.follow.scrollOffset, 296);
 heldFollowAnchor = defer();
 const supersededAnchor = heldFollowAnchor;
 globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false);
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:1"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
 globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false);
 heldFollowAnchor = null;
 const beforeLatestGo = followWindows.length;
@@ -1823,7 +1823,7 @@ heldFollowAnchor = defer();
 const enabledExplicit = heldFollowAnchor;
 const beforeEnabledExplicit = followAnchors.length;
 globalThis.inventoryCallbacks.onNavigateCurrent(followReview, true);
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:2"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
 heldFollowAnchor = null;
 enabledExplicit.resolve({disposition:"current", view_revision:followReview.summary.view_revision,
   node_id:real.node_id, index:40});
@@ -1848,7 +1848,7 @@ assert.equal(followReview.summary.sort_column, "filename");
 assert.equal(followReview.follow.enabled, false, "Go in another view does not enable Follow or change sorting");
 followReview.summary = {...followReview.summary, sort_column:"path"};
 app.switchTaskPane(followTask, "plan");
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:1"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
 app.switchTaskPane(followTask, "verify"); await tick();
 assert.equal(followAnchors.length, beforeGo + 1, "same-session pane return preserves disabled choice");
 globalThis.inventoryCallbacks.onNavigateCurrent(followReview, true); await tick();
@@ -1856,22 +1856,22 @@ assert.equal(followReview.follow.enabled, true);
 delayedOpen = defer();
 const followReload = app.loadInventoryReview(followTask, true);
 const duringLoad = followAnchors.length;
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:2"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
 assert.equal(followAnchors.length, duringLoad, "loading retains current target without reading through the old owner");
-delayedOpen.resolve({...followReview.summary, task_id:followTask.taskId, request_id:followTask.requestId});
+delayedOpen.resolve({...followReview.summary, task_id:followTask.taskId, request_id:followTask.snapshot.requestId});
 await followReload; delayedOpen = null; await tick();
 followReview = followTask.inventoryReview;
 assert.equal(followAnchors.length, duringLoad + 1, "load completion resolves the latest active item without another event");
 assert.equal(followReview.follow.enabled, true);
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("unmapped-scan", "operation"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("unmapped-scan", "operation"));
 assert.equal(followReview.follow.hasTarget, false, "non-integrity progress cannot invent an Inventory row");
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot(null));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot(null));
 assert.equal(followReview.follow.hasTarget, false, "a non-integrity item retires the retained target");
 
 const retiredWindow = defer();
 heldFollowWindow = {...retiredWindow, offset:36};
 const beforeRetiredWindow = followWindows.length;
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:1"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
 await tick();
 assert.ok(followWindows.slice(beforeRetiredWindow).includes(36), "the retired automatic jump reached its window read");
 heldFollowWindow = null;
@@ -1880,9 +1880,9 @@ const recoveredAnchor = heldFollowAnchor;
 retiredWindow.resolve(followWindow(followReview.summary.view_revision, 36));
 // Retire the request after its job settles and before its queued adoption.
 queueMicrotask(() => queueMicrotask(() => {
-  app.acceptTaskUpdate(followTask, followTask.sessionId,
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId,
     {update_type:"event", event:{body_type:"Gap", body:{first_missed_seq:5}}});
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null,
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null,
     {...followSnapshot(null, "integrity", "1:2"), gap_first_missed_seq:5});
 }));
 await tick();
@@ -1898,7 +1898,7 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
 // Actual read admission uses the latest cursor and the loaded-window budget.
 {
   const priorAnchor = globalThis.inventoryHarness.getInventoryItemAnchor;
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:2"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
   await tick(); await tick();
   followReview.follow.anchorKey = null;
   followReview.follow.anchorIndex = null;
@@ -1906,13 +1906,13 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   followTask.automaticReadAt = clock;
   const anchors = followAnchors.length;
   const paints = renders.length;
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:90080"));
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:90081"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90080"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90081"));
   await advanceClock(249);
   assert.equal(renders.length, paints, "ordinary Inventory progress does not paint before 250ms");
   await advanceClock(1);
   assert.ok(renders.length > paints, "Inventory progress paints locally at 250ms");
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:90081"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90081"));
   await advanceClock(249);
   assert.equal(followAnchors.length, anchors, "different-window Follow waits through 499ms");
   await advanceClock(1);
@@ -1920,12 +1920,12 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   assert.equal(followAnchors.at(-1).itemId, "1:90081", "500ms admits only the latest cursor");
   await tick(false);
   const windows = followWindows.length;
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:90081"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90081"));
   await advanceClock(249);
   assert.equal(followWindows.length, windows, "cached ancestor refresh waits through 249ms");
   await advanceClock(1);
   assert.equal(followWindows.length, windows, "cached loaded ancestor paints without a full read at 250ms");
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:90081"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90081"));
   await advanceClock(249);
   assert.equal(followWindows.length, windows, "local paints do not admit full reads through 499ms");
   await advanceClock(1);
@@ -1938,7 +1938,7 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   followTask.inventoryViewUnconfirmed = false;
   const localWindows = followWindows.length;
   const localAnchors = followAnchors.length;
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null,
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null,
     followSnapshot(`${followReview.summary.location_id}:${localFile.row_id}`));
   await advanceClock(249);
   assert.equal(followWindows.length, localWindows);
@@ -1963,7 +1963,7 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
     failures += 1;
     return Promise.reject(new Error("unavailable"));
   };
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:90082"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90082"));
   await advanceClock(500); await tick(false);
   await advanceClock(2000); await tick(false);
   assert.equal(failures, 1, "background replay does not retry the failed Follow target");
@@ -1977,7 +1977,7 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   followReview.detail = {state:"current", row:highlighted, response:{marker:"old"}};
   globalThis.inventoryHarness.getInventoryDetail = (_task, revision) => Promise.resolve({
     disposition:"current", view_revision:revision, marker:"latest"});
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:90083"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90083"));
   await advanceClock(500); await tick(false);
   await advanceClock(500); await tick(false);
   assert.equal(followReview.detail.response.marker, "latest");
@@ -1985,12 +1985,12 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   globalThis.inventoryHarness.getInventoryDetail = priorDetail;
 
   // Bridge ordering delivers the recovered snapshot before clearing its fence.
-  followTask.drainUnavailable = true;
+  followTask.attempts.drain.drainUnavailable = true;
   const beforeRecovery = followAnchors.length;
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:90084"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90084"));
   await advanceClock(500);
   assert.equal(followAnchors.length, beforeRecovery);
-  app.acceptTaskRecovery(followTask, followTask.sessionId);
+  app.acceptTaskRecovery(followTask, followTask.snapshot.sessionId);
   await advanceClock(500); await tick(false);
   assert.equal(followAnchors.length, beforeRecovery + 1);
   assert.equal(followAnchors.at(-1).itemId, "1:90084");
@@ -2012,7 +2012,7 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   followReview.follow.enabled = false;
   followReview.follow.anchorKey = null;
   followReview.follow.anchorIndex = null;
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null,
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null,
     followSnapshot(`${followReview.summary.location_id}:${loadedFile.row_id}`));
   heldFollowAnchor = defer();
   const explicitLoadedAnchor = heldFollowAnchor;
@@ -2020,15 +2020,15 @@ assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can st
   globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false);
   assert.equal(followAnchors.length, beforeExplicitLoaded + 1,
     "explicit Inventory Go retains authoritative lookup even for an exact loaded row");
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot(null));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot(null));
   heldFollowAnchor = null;
   explicitLoadedAnchor.resolve({disposition:"current", index:loadedFile.visible_index});
   await tick();
   followReview.follow.enabled = true;
 }
 
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:2"));
-app.acceptTaskUpdate(followTask, followTask.sessionId, null,
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null,
   {...followSnapshot(null, "integrity", "1:1"), session_state:"completed"});
 assert.equal(followReview.follow.hasTarget, false, "terminal settlement retires current-item navigation");
 await tick(); await tick();
@@ -2038,7 +2038,7 @@ followReview.window = followWindow(followReview.summary.view_revision, 0);
 followTask.inventoryViewUnconfirmed = true;
 for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
   followReview.follow.enabled = false;
-  app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:1"));
+  app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
   followReview.follow.anchorKey = null;
   followReview.follow.anchorIndex = null;
   followReview.follow.scrollOffset = null;
@@ -2049,15 +2049,15 @@ for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
   const windowsBeforeBoundary = followWindows.length;
   if (boundary === "pane") followTask.paneRevision += 1;
   else if (boundary === "no target") {
-    app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot(null));
+    app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot(null));
     assert.equal(followReview.follow.hasTarget, false,
       "same-phase active snapshot retires eligibility before the clock advances");
     assert.equal(followReview.followRead, null,
       "snapshot retirement cancels the original explicit anchor without another Go");
   }
-  else if (boundary === "raw gap") app.acceptTaskUpdate(followTask, followTask.sessionId,
+  else if (boundary === "raw gap") app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId,
     {update_type:"event", event:{body_type:"Gap", body:{first_missed_seq:8}}});
-  else app.acceptTaskUpdate(followTask, followTask.sessionId, null,
+  else app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null,
     boundary === "gap" ? {...followSnapshot(null), gap_first_missed_seq:7}
       : {...followSnapshot(null, "integrity", "1:2"), session_state:"completed"});
   if (boundary !== "pane") assert.equal(followReview.follow.hasTarget, false,
@@ -2073,7 +2073,7 @@ for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
 followTask.inventoryViewUnconfirmed = false;
 followReview.follow.enabled = true;
 heldFollowAnchor = defer();
-app.acceptTaskUpdate(followTask, followTask.sessionId, null, followSnapshot("1:1"));
+app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
 const closingAnchor = heldFollowAnchor;
 const windowsBeforeRetirement = followWindows.length;
 app.showSettings();
@@ -2090,7 +2090,7 @@ const viewportReads = [];
 let anchorIndex = 320, restoredTotal = 600, heldRestore = null;
 globalThis.inventoryHarness.openInventoryView = () => Promise.resolve({
   ...fixture.views.maximum.summary, task_id:restoreTask.taskId,
-  request_id:restoreTask.requestId, visible_row_count:restoredTotal,
+  request_id:restoreTask.snapshot.requestId, visible_row_count:restoredTotal,
 });
 globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset, limit, anchor) => {
   if (taskId === restoreTask.taskId) viewportReads.push({offset, limit, anchor});
@@ -2102,7 +2102,7 @@ globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset, limi
 function seedViewport(nodeId = "viewport-item") {
   Object.assign(restoreTask.inventoryReview, {scrollTop:280 * 24 + 7,
     viewport:{nodeId, delta:7, height:240, rowHeight:24}, activeNodeId:"keyboard-item",
-    activeRefreshTarget:{node_id:"keyboard-item", viewRevision:0, publication:restoreTask.requestId}});
+    activeRefreshTarget:{node_id:"keyboard-item", viewRevision:0, publication:restoreTask.snapshot.requestId}});
 }
 seedViewport();
 await app.loadInventoryReview(restoreTask, true);
@@ -2152,7 +2152,7 @@ assertSameNode(restoreTask.inventoryReview, finalReadReview, "late final-window 
 const detailFile = fixture.views.default.window.rows.find(row => row.row_id !== null);
 const detailRows = [detailFile, fixture.views.default.window.rows.find(row => row.node_id !== detailFile.node_id)];
 let detailSummary = {...fixture.views.default.summary, task_id:alignedTask.taskId,
-  request_id:alignedTask.requestId, view_revision:80, highlight_revision:10,
+  request_id:alignedTask.snapshot.requestId, view_revision:80, highlight_revision:10,
   highlight_focus_node_id:detailRows[0].node_id,
   highlight_focus_visible_index:detailRows[0].visible_index, highlighted_count:1};
 let heldEvidence = null;
@@ -2228,7 +2228,7 @@ const initialRaceOpen = delayedPlanOpen;
 const raceTask = app.adoptTask({task_id:raceTaskId, session_id:raceSessionId, session_state:"active",
   session_released:false, task_kind:"sync-plan", session_kind:"sync-execution",
   request_id:raceRequestId, plan_request_id:raceRequestId});
-raceTask.executionStarted = true;
+raceTask.snapshot.executionStarted = true;
 app.selectTask(raceTaskId);
 assert.equal(raceTask.reviewLoading, true);
 assertSameNode(raceTask.review, null);
@@ -2298,7 +2298,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   if (outcome === "uncertain") {
     startReceipt.reject(new app.OutcomeUnavailableError("original start unresolved"));
     await starting; await tick();
-    assert.equal(owner.inventoryAction.pending, true);
+    assert.equal(owner.attempts.inventoryAction.pending, true);
     assert.equal(owner.inventoryReview.queuedSearchQuery, "latest");
     assert.deepEqual(searchWrites, [], "uncertainty neither searches nor resubmits the start");
     assert.equal(startWrites.length, 1);
@@ -2321,8 +2321,8 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   assert.equal(owner.inventoryReview.summary.search_query, "latest");
   assert.equal(owner.inventoryReview.summary.request_id, current.request_id);
   assert.equal(startWrites.length, 1);
-  if (accepted) assert.equal(owner.sessionKind, "verify", "Verify actually starts alongside search");
-  else assert.equal(owner.sessionKind, "inventory", "a refused start preserves the original session");
+  if (accepted) assert.equal(owner.snapshot.sessionKind, "verify", "Verify actually starts alongside search");
+  else assert.equal(owner.snapshot.sessionKind, "inventory", "a refused start preserves the original session");
 }
 
 // Held Down with interleaved replies reaches every press: the table's first
@@ -2413,7 +2413,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   replies.shift()();
   await tick(false);
   assert.equal(review.summary.highlight_focus_visible_index, 101 + presses, "the accepted step is adopted");
-  assert.equal(owner.inventoryReviewSessionId, owner.sessionId, "adoption confirms the view's session");
+  assert.equal(owner.inventoryReviewSessionId, owner.snapshot.sessionId, "adoption confirms the view's session");
   assert.deepEqual([lostCalls, replies.length], [2, 1], "the newer press sends its mutation");
   const invalidationBeforeLoss = owner.inventoryInvalidationRevision;
   replies.shift()();

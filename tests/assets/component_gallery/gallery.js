@@ -1203,8 +1203,8 @@ window.addEventListener("unhandledrejection", (event) => {
   // app.js builds the real task function view model; this fixture opens
   // Integrity once a Plan has run and keeps Sync unavailable for an inventory.
   const galleryTaskFunctions = (task, shown) => {
-    const sync = shown === "plan" || task.taskKind !== "inventory";
-    const integrity = shown === "verify" || !sync || task.executionStarted === true;
+    const sync = shown === "plan" || task.snapshot.taskKind !== "inventory";
+    const integrity = shown === "verify" || !sync || task.snapshot.executionStarted === true;
     return [
       { id: "plan", label: "Sync", available: sync, current: shown === "plan",
         reason: sync ? null : "This task has no sync plan" },
@@ -1380,7 +1380,7 @@ window.addEventListener("unhandledrejection", (event) => {
     [true, "trash", ["arrow-sync-checkmark", "delete"], ["accent", "muted"]],
     [false, "additive", ["arrow-sync", "document-add"], ["muted", "accent"]],
   ]) {
-    planReviewTask.form.options = { verify_after_execute: verify, deletion_policy: deletion };
+    planReviewTask.attempts.start.form.options = { verify_after_execute: verify, deletion_policy: deletion };
     planReviewPanel.render(planReviewTask);
     const rows = [...semanticSettings.children].slice(0, 2);
     for (const [index, row] of rows.entries()) {
@@ -1429,7 +1429,7 @@ window.addEventListener("unhandledrejection", (event) => {
     throw new Error("failed planning must stop indeterminate progress");
   }
   planReviewPanel.dispose();
-  planReviewTask.form.options = { verify_after_execute: true, deletion_policy: "trash" };
+  planReviewTask.attempts.start.form.options = { verify_after_execute: true, deletion_policy: "trash" };
   planReviewPanel.render(planReviewTask);
   if (planReviewPanel.element.querySelector('[data-action="execute"]').disabled) {
     throw new Error("loaded review must restore Execute after reuse");
@@ -2476,7 +2476,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const liveTree = root.querySelector('[role="tree"]');
     liveTree.focus({preventScroll:true});
     const liveActiveDescendant = liveTree.getAttribute("aria-activedescendant");
-    liveTask.progressPresentation = {...liveTask.progressPresentation, itemPercent:60};
+    liveTask.snapshot.progressPresentation = {...liveTask.snapshot.progressPresentation, itemPercent:60};
     panel.render(liveTask);
     await settled();
     const livePresence = liveRow.querySelector(".nami-integrity-row__presence");
@@ -2490,7 +2490,7 @@ window.addEventListener("unhandledrejection", (event) => {
         && liveTree.getAttribute("aria-activedescendant") === liveActiveDescendant,
       notes_clear:!liveRow.querySelector('.nami-file-row__notes').textContent};
     review.window = {...review.window, integrity:{location_id:review.summary.location_id,
-      session_id:liveTask.sessionId, mode:"verify", revision:1, complete:true, gap:false, outcome:"completed",
+      session_id:liveTask.snapshot.sessionId, mode:"verify", revision:1, complete:true, gap:false, outcome:"completed",
       items:[{row_id:rows[0].row_id, result:"verified", reason:null, recording:"ok",
         record_disposition:null, detail_omitted_count:0}]}};
     panel.render(liveTask);
@@ -4022,13 +4022,13 @@ window.addEventListener("unhandledrejection", (event) => {
   }
   // Pages word the live snapshot's lifecycle and act from its capabilities; restate them for a previewed state.
   function withControlState(task, controlState) {
-    task.executionControlState = controlState;
-    task.snapshot = {
+    task.snapshot.executionControlState = controlState;
+    task.snapshot.snapshot = {
       phase: null, terminal_result: null, progress_inconsistent: false,
       presentation: { item_percent: null, items_done: null, items_total: null, value: 0,
         determinate: false, indeterminate: false, throughput_bytes_per_second: null, eta_seconds: null },
-      ...(task.snapshot ?? {}),
-      session_id: task.sessionId, session_state: "active", lifecycle_state: controlState,
+      ...(task.snapshot.snapshot ?? {}),
+      session_id: task.snapshot.sessionId, session_state: "active", lifecycle_state: controlState,
       session_progress: "continuation", can_pause: controlState === "running",
       can_resume: controlState === "paused", can_stop: controlState !== "canceling",
     };
@@ -4055,12 +4055,12 @@ window.addEventListener("unhandledrejection", (event) => {
   ];
   const refusalEvidence = refusalCases.map((fixture) => {
     const task = recentTask();
-    task.executionStarted = true;
-    task.sessionState = "refused";
+    task.snapshot.executionStarted = true;
+    task.snapshot.sessionState = "refused";
     task.review.summary.selection_state = "committed";
     task.review.message = fixture.message;
     task.review.window.execution = {
-      ...task.review.window.execution, session_id: task.sessionId,
+      ...task.review.window.execution, session_id: task.snapshot.sessionId,
       result: { ...calmExecutionResult, headline: "refused", filesystem: "refused", disposition: "unrun" },
       refusal: { origin: fixture.origin, codes: fixture.codes },
     };
@@ -4217,11 +4217,11 @@ window.addEventListener("unhandledrejection", (event) => {
   moveTask.review.message = "Click the move pill to preview revealing its destination. Expand the prior group independently.";
   movePanel.render(moveTask);
   const controlTask = recentTask();
-  controlTask.executionStarted = true;
-  controlTask.sessionState = "active";
+  controlTask.snapshot.executionStarted = true;
+  controlTask.snapshot.sessionState = "active";
   withControlState(controlTask, "running");
   controlTask.review.summary.selection_state = "committed";
-  controlTask.review.window.execution = { ...controlTask.review.window.execution, session_id: controlTask.sessionId };
+  controlTask.review.window.execution = { ...controlTask.review.window.execution, session_id: controlTask.snapshot.sessionId };
   const localCommands = [];
   const controlPanel = recentPanel("Pause / Resume and two-click Cancel preview", controlTask, {
     onControl: (review, action) => {

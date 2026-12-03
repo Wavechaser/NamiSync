@@ -67,7 +67,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
       inventory.dispose();
     }
     renderedTaskId = record.taskId(task);
-    const starting = task.form?.attempt?.kind;
+    const starting = record.form(task)?.attempt?.kind;
     if (record.taskKind(task) === "sync-plan" && record.executionStarted(task) && record.workPane(task) === "verify"
         && (record.sessionKind(task) !== "sync-execution" || record.sessionReleased(task))) {
       showTaskPane(inventory, review, task, view);
@@ -91,7 +91,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
       review.render(task, view);
       return;
     }
-    if (task.form === null) {
+    if (record.form(task) === null) {
       review.dispose();
       const loading = document.createElement("p");
       loading.classList.add("nami-shell__guidance");
@@ -101,7 +101,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     }
     review.dispose();
     show(setup.element);
-    setup.render(task.form, view.setup);
+    setup.render(record.form(task), view.setup);
   }
 
   function renderSettings() {

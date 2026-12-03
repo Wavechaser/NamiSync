@@ -579,8 +579,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       && review.window === window && review.actionRevision === actionRevision
       && review.summary.view_revision === viewRevision && review.summary.selection_state === selectionState
       && record.sessionId(owner) === sessionId
-      && review.pending === null && owner?.executionAttempt == null
-      && !owner?.closePending && owner?.closeRecovery == null
+      && review.pending === null && record.executionAttempt(owner) == null
+      && !record.closePending(owner) && record.closeRecovery(owner) == null
       && element.contains(rowElement);
     const actions = [{ id: "row-details", label: "Show details", run: () => {
       detailsState.expanded = true;
@@ -820,7 +820,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   // admitted; the same rows with newer cells, repainted in place with pending
   // reads kept; any other window, at the current scroll position.
   function renderRows(review, task) {
-    const disabled = review.pending !== null || task.executionAttempt !== null;
+    const disabled = review.pending !== null || record.executionAttempt(task) !== null;
     const committed = review.summary.selection_state !== "reviewing";
     const highlightRevision = review.summary.highlight_revision ?? review.window.highlight_revision ?? 0;
     const progress = rowProgress(task);
@@ -881,7 +881,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     ensureHeader();
     currentTask = task;
     planAgain.hidden = (record.sessionState(task) === "active" && (record.executionStarted(task) || record.planReview(task) === null))
-      || task.executionAttempt != null;
+      || record.executionAttempt(task) != null;
     const linkedVerify = record.workPane(task) === "verify" && record.sessionKind(task) === "sync-execution" && !record.sessionReleased(task);
     if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();
     element.dataset.view = linkedVerify ? "linked-verify" : "plan";
@@ -912,36 +912,36 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       disableActions();
       delete element.dataset.pending;
       const refused = planReviewRefusal(task) !== null;
-      updateText(sourceValue, task.form?.source?.text ?? (refused ? "" : "Loading reviewed plan…"), true);
-      updateText(targetValue, task.form?.target?.text ?? "", true);
-      sourcePath.title = task.form?.source?.text ?? "";
-      targetPath.title = task.form?.target?.text ?? "";
+      updateText(sourceValue, record.form(task)?.source?.text ?? (refused ? "" : "Loading reviewed plan…"), true);
+      updateText(targetValue, record.form(task)?.target?.text ?? "", true);
+      sourcePath.title = record.form(task)?.source?.text ?? "";
+      targetPath.title = record.form(task)?.target?.text ?? "";
       updateSetting(verifySetting, verifyIcon, verifyLabel, "arrow-sync", "", "muted");
       updateSetting(deletionSetting, deletionIcon, deletionLabel, "delete", "", "muted");
       const digest = taskStatusDigest(task, false, view);
-      const recovery = task.form?.attempt?.recovery;
+      const recovery = record.form(task)?.attempt?.recovery;
       const control = taskControls(task);
       // An active session (planning, or execution before its review loads) is
       // worded by its own kind; this render offers no page controls.
       const lifecycle = task.error == null && !refused && !recovery?.message && record.sessionState(task) === "active";
       // A failed first read offers Reload view; its direction prints only while Reload is usable.
       const reloadPlan = task.error === PLAN_UNAVAILABLE;
-      const reloadUsable = reloadPlan && record.reviewLoading(task) !== true && task.closePending !== true;
+      const reloadUsable = reloadPlan && record.reviewLoading(task) !== true && record.closePending(task) !== true;
       reviewStatus.render({
         owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), controls: false, control,
         check: recovery?.canCheck === true
-          ? { disabled: recovery.checking === true || task.form?.attempt?.running !== true } : null,
+          ? { disabled: recovery.checking === true || record.form(task)?.attempt?.running !== true } : null,
         reload: reloadPlan ? { disabled: !reloadUsable } : null,
-        title: task.drainUnavailable ? digest.title : task.error ? "Plan unavailable" : digest.title,
+        title: record.drainUnavailable(task) ? digest.title : task.error ? "Plan unavailable" : digest.title,
         facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
           : task.error ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
-        status: task.drainUnavailable ? digest.detail : recoveryNotice(recovery, recovery?.canCheck === true && !recovery.checking && task.form?.attempt?.running === true) ?? (reloadPlan
+        status: record.drainUnavailable(task) ? digest.detail : recoveryNotice(recovery, recovery?.canCheck === true && !recovery.checking && record.form(task)?.attempt?.running === true) ?? (reloadPlan
           ? reloadUsable ? PLAN_UNAVAILABLE : "Plan view unavailable."
           : task.error ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
             : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", { bulkResume: view?.bulkResumeAvailable === true })
               : "Wait for the plan before reviewing changes."),
-        tone: task.drainUnavailable ? digest.state : task.error ? "attention" : digest.state,
+        tone: record.drainUnavailable(task) ? digest.state : task.error ? "attention" : digest.state,
         progress: { value: digest.progress.value, indeterminate: !task.error && digest.progress.indeterminate },
       });
       body.replaceChildren();
@@ -973,7 +973,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       admits: {
         search: review.pending === null || review.pending === "view",
         filters: review.pending === null && !linkedVerify,
-        navigation: !task.closePending && !record.reviewLoading(task) && review.pending === null,
+        navigation: !record.closePending(task) && !record.reviewLoading(task) && review.pending === null,
       },
       selected: review.summary.filters, counts: review.summary.filter_counts,
       matched: review.summary.matched_item_count, follow: review.follow,
@@ -984,7 +984,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     updateText(targetValue, review.summary.target_path, true);
     sourcePath.title = review.summary.source_path;
     targetPath.title = review.summary.target_path;
-    const options = task.form?.options;
+    const options = record.form(task)?.options;
     const verifying = options?.verify_after_execute === true;
     updateSetting(
       verifySetting, verifyIcon, verifyLabel,
@@ -1041,7 +1041,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const executeTitle = executePhase == null ? "Execution phase finished"
       : ({completed: "Execution completed", failed: "Execution failed", canceled: "Execution canceled",
         incomplete: "Execution needs review"})[executePhase.status] ?? "Execution needs review";
-    const statusTitle = task.drainUnavailable ? digest.title : settledExecute ? executeTitle : lifecycleActive ? lifecycleTitle(control.state, subject)
+    const statusTitle = record.drainUnavailable(task) ? digest.title : settledExecute ? executeTitle : lifecycleActive ? lifecycleTitle(control.state, subject)
       : linkedVerify ? terminalState ? verifyTitle : "Verifying"
       : terminalState && displayExecution.result === null
       ? digest.title : executionPresentation.title ?? (record.executionStarted(task) ? "Execution" : digest.title);
@@ -1075,7 +1075,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       ? "error" : record.executionStarted(task) && !terminalState && ["paused", "held"].includes(control.state)
         ? "paused" : executionPresentation.status ?? (record.executionStarted(task) ? "executing" : digest.state);
     const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
-      lifecycle: executionState ?? "completed", indeterminate: !task.drainUnavailable && !settledExecute && !isTerminalState(control.state) && executionProgress?.indeterminate === true };
+      lifecycle: executionState ?? "completed", indeterminate: !record.drainUnavailable(task) && !settledExecute && !isTerminalState(control.state) && executionProgress?.indeterminate === true };
     header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,
       disabled: review.pending !== null, labels });
     const scopeSelectable = review.summary.scope_selectable_operation_count;
@@ -1095,27 +1095,27 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     scopeCheckbox.indeterminate = scopeAvailable
       && scopeSelected > 0 && scopeSelected < scopeSelectable;
     const activeExecution = record.executionStarted(task) && record.sessionKind(task) === "sync-execution" && record.sessionState(task) === "active";
-    const controlUnavailable = task.drainUnavailable
+    const controlUnavailable = record.drainUnavailable(task)
       || record.reviewSessionId(task) !== record.executionSessionId(task);
-    const checkExecution = task.executionAttempt?.state === "submitting"
-      && task.executionAttempt.recovery?.canCheck
-      && !task.executionAttempt.recovery.checking;
+    const checkExecution = record.executionAttempt(task)?.state === "submitting"
+      && record.executionAttempt(task).recovery?.canCheck
+      && !record.executionAttempt(task).recovery.checking;
     // An accepted execution ends Execute for this Plan, even while a failed
     // refresh still shows the pre-execution summary; a pending admission keeps its Check.
     execute.hidden = linkedVerify || (record.executionStarted(task) && !checkExecution)
       || review.summary.selection_state !== "reviewing";
     updateText(execute, checkExecution ? "Check outcome" : "Execute");
     execute.disabled = (review.pending !== null && !checkExecution)
-      || (task.executionAttempt !== null && !checkExecution)
+      || (record.executionAttempt(task) !== null && !checkExecution)
       || (!checkExecution && !canExecuteSelection);
     const checkPlanAgain = review.pending === "plan-again"
-      && task.form?.attempt?.recovery?.canCheck && !task.form.attempt.recovery.checking;
+      && record.form(task)?.attempt?.recovery?.canCheck && !record.form(task).attempt.recovery.checking;
     const planAgainLabel = checkPlanAgain ? "Check outcome" : "Plan again";
     planAgain.ariaLabel = planAgainLabel;
     planAgain.title = planAgainLabel;
     planAgain.disabled = (review.pending !== null && !checkPlanAgain) || view?.canPlanAgain !== true;
-    const controlAttempt = task.executionControlAttempt?.sessionId === record.sessionId(task)
-      ? task.executionControlAttempt : null;
+    const controlAttempt = record.executionControlAttempt(task)?.sessionId === record.sessionId(task)
+      ? record.executionControlAttempt(task) : null;
     const checkOutcome = review.recovery?.canCheck || controlAttempt?.recovery?.canCheck;
     // One app.js handler (retryReviewOutcome) serves both controls, so Plan
     // offers one, named by what that handler does first: a checkable control
@@ -1127,9 +1127,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     // The status line names only that step: under Reload, a checkable outcome's
     // Check guidance waits, and the message that directs to Reload shows, also
     // beside a fixed outcome's warning.
-    const primaryRecovery = review.pending === "execute" || task.executionAttempt?.state === "uncertain"
-      ? task.executionAttempt?.recovery
-      : review.pending === "plan-again" ? task.form?.attempt?.recovery : review.recovery;
+    const primaryRecovery = review.pending === "execute" || record.executionAttempt(task)?.state === "uncertain"
+      ? record.executionAttempt(task)?.recovery
+      : review.pending === "plan-again" ? record.form(task)?.attempt?.recovery : review.recovery;
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
     const toggleModel = { controls: activeExecution, control, pauseBlocked: review.pending !== null || controlUnavailable };
     const page = activeExecution ? { ...toggleModel, details: true } : { bulkResume: view?.bulkResumeAvailable === true, details: true };
@@ -1139,14 +1139,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const outcomeDisabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true;
     const checkEnabled = Boolean((checkOutcome && !reloadOutcome && !outcomeDisabled)
       || checkExecution || (checkPlanAgain && !planAgain.disabled));
-    const starting = review.pending === "execute" || task.executionAttempt?.state === "uncertain"
+    const starting = review.pending === "execute" || record.executionAttempt(task)?.state === "uncertain"
       || review.pending === "plan-again";
     const controlMessages = [
       recoveryNotice(primaryRecovery, checkEnabled), starting && primaryRecovery?.message ? null : review.message,
       reloadOutcome && !outcomeDisabled ? review.reload?.message : null,
       controlNotice(controlAttempt, checkEnabled),
     ];
-    const actionMessage = task.drainUnavailable ? digest.detail : [...new Set([...controlMessages,
+    const actionMessage = record.drainUnavailable(task) ? digest.detail : [...new Set([...controlMessages,
       linkedWarnings,
       linkedVerify ? verifyPhase?.error : null,
       linkedVerify ? displayExecution.result?.error : null,
@@ -1165,7 +1165,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       cancelBlocked: (review.pending !== null && !view?.canCancelAfterFixedReviewOutcome) || controlUnavailable,
       check: checkOutcome && !reloadOutcome ? { disabled: outcomeDisabled } : null,
       reload: reloadOutcome ? { disabled: outcomeDisabled } : null,
-      title: statusTitle, facts: factsText, status: actionMessage, tone: task.drainUnavailable ? digest.state : tone, progress: progressBar,
+      title: statusTitle, facts: factsText, status: actionMessage, tone: record.drainUnavailable(task) ? digest.state : tone, progress: progressBar,
     });
     reviewStatus.status.title = actionMessage;
     renderRows(review, task);

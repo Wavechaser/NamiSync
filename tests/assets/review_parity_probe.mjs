@@ -372,7 +372,7 @@ const LOST = Object.freeze({ state: "unavailable", checking: false, canCheck: tr
   message: "Outcome unavailable. Select Check outcome to observe the original request, or close and reopen NamiSync to review current state." });
 function planRecovery() {
   const task = planActivity(liveSnapshot(PLAN_SESSION, "execute", "running"), "active");
-  task.executionControlAttempt = { sessionId: PLAN_SESSION, actionName: "pause", pending: true,
+  task.attempts.executionControlAttempt = { sessionId: PLAN_SESSION, actionName: "pause", pending: true,
     refusal: null, recovery: LOST, independent: false, accepted: false,
     controlRevision: 0, controlState: "running" };
   Object.assign(task.review, { pending: "pause", recovery: LOST });
@@ -380,7 +380,7 @@ function planRecovery() {
 }
 function inventoryRecovery() {
   const task = inventoryActivity(liveSnapshot(INVENTORY_SESSION, "verify", "running"), "active");
-  task.inventoryAction = { kind: "integrity-control", sessionId: INVENTORY_SESSION, actionName: "pause",
+  task.attempts.inventoryAction = { kind: "integrity-control", sessionId: INVENTORY_SESSION, actionName: "pause",
     pending: true, accepted: false, refusal: null, recovery: LOST };
   return task;
 }
@@ -406,7 +406,7 @@ function inventoryDetails() {
 const reloadLabels = new Set();
 // app.js derives canPlanAgain beside each task; these Plan tasks can plan
 // again unless an execution is still live.
-const planView = (task) => ({ canPlanAgain: task.sessionKind !== "sync-execution" || task.sessionState === "completed" });
+const planView = (task) => ({ canPlanAgain: task.snapshot.sessionKind !== "sync-execution" || task.snapshot.sessionState === "completed" });
 function withReloadMessage(create, callbacks, task, review) {
   const panel = create(callbacks, { expanded: false });
   panel.render(task);
@@ -450,17 +450,17 @@ const PLAN_CALLBACKS = Object.fromEntries(["onViewChange", "onWindow", "onSelect
 // The task function view model copied from app.js taskFunctionOptions and
 // verifyPaneAvailable; task_shell_probe tests the real one.
 function taskFunctions(task, shown) {
-  const sync = shown === "plan" || task.taskKind === "sync-plan";
-  const integrity = shown === "verify" || !sync || (task.taskKind === "sync-plan" && task.executionStarted
-    && task.executionSessionId !== null
-    && (task.sessionKind !== "sync-execution" || task.sessionReleased || task.linkedVerificationStarted));
-  const unreleasedRun = task.sessionKind === "sync-execution" && !task.sessionReleased;
+  const sync = shown === "plan" || task.snapshot.taskKind === "sync-plan";
+  const integrity = shown === "verify" || !sync || (task.snapshot.taskKind === "sync-plan" && task.snapshot.executionStarted
+    && task.snapshot.executionSessionId !== null
+    && (task.snapshot.sessionKind !== "sync-execution" || task.snapshot.sessionReleased || task.linkedVerificationStarted));
+  const unreleasedRun = task.snapshot.sessionKind === "sync-execution" && !task.snapshot.sessionReleased;
   return [
     { id: "plan", label: "Sync", available: sync, current: shown === "plan",
       reason: sync ? null : "This task has no sync plan" },
     { id: "verify", label: "Integrity", available: integrity, current: shown === "verify",
       reason: integrity ? null : !unreleasedRun ? "This plan has not run yet"
-        : task.sessionState === "active" ? "This plan is still running" : "Available once this run is released" },
+        : task.snapshot.sessionState === "active" ? "This plan is still running" : "Available once this run is released" },
   ];
 }
 PLAN_CALLBACKS.taskFunctions = taskFunctions;

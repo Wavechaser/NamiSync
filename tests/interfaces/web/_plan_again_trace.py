@@ -266,7 +266,7 @@ _APP_DISPATCH_CATCH_TRACE = r'''  } catch (error) {
 
 _APP_REFRESH = r'''  if (currentFormAttempt(task, form, attempt)) {
     form.attempt = null;
-    task.startRecovery = null;
+    task.attempts.start.startRecovery = null;
   }
   if (attempt.kind === "plan-again" && navigationRevision === navigation
       && selectedTaskId === task.taskId && !settingsVisible) {
@@ -280,7 +280,7 @@ _APP_REFRESH = r'''  if (currentFormAttempt(task, form, attempt)) {
 '''
 _APP_REFRESH_TRACE = r'''  if (currentFormAttempt(task, form, attempt)) {
     form.attempt = null;
-    task.startRecovery = null;
+    task.attempts.start.startRecovery = null;
   }
   if (attempt.kind === "plan-again" && navigationRevision === navigation
       && selectedTaskId === task.taskId && !settingsVisible) {

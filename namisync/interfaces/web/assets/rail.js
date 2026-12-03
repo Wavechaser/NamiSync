@@ -187,13 +187,13 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
             ? "Plan again to retry."
             : result?.error ? "Select task to review issues."
               : digest.title === "Baseline created" ? "Review baseline details." : digest.detail);
-      const closeStatus = task.closePending
+      const closeStatus = record.closePending(task)
         ? recovery.message
         : closeReason ?? detail;
       renderText(entry.status, closeStatus);
-      entry.status.title = task.closePending
-        ? task.closeRecovery?.message ?? task.closeMessage ?? closeStatus
-        : closeReason ?? task.releaseRecovery?.message ?? errorText ?? task.inventoryError ?? digest.detail;
+      entry.status.title = record.closePending(task)
+        ? record.closeRecovery(task)?.message ?? task.closeMessage ?? closeStatus
+        : closeReason ?? record.releaseRecovery(task)?.message ?? errorText ?? task.inventoryError ?? digest.detail;
       renderFilesystemText(entry.source, digest.sourcePath);
       renderFilesystemText(entry.target, digest.targetPath);
       entry.source.title = digest.sourcePath;
@@ -203,7 +203,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       entry.select.ariaLabel = `${record.taskLabel(task)}: ${digest.title}`;
       entry.select.dataset.status = closeUnavailable ? "unavailable" : digest.state;
       let headlineStatus = digest.state;
-      if (task.drainUnavailable) headlineStatus = digest.state;
+      if (record.drainUnavailable(task)) headlineStatus = digest.state;
       else if (record.taskKind(task) === "inventory" || record.workPane(task) === "verify") {
         if (task.inventoryError) headlineStatus = "attention";
       } else if (record.planReview(task) == null) {
@@ -222,13 +222,13 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       entry.progress.style?.setProperty("--nami-progress-value", `${digest.progress.value}%`);
       entry.retry.hidden = !recovery.retryVisible;
       entry.retry.disabled = recovery.retryDisabled;
-      renderText(entry.retry, checkRelease ? task.releaseRecovery.checking ? "Checking outcome…" : "Check outcome"
-        : task.recoveryRunning ? "Retrying updates…" : "Retry updates");
+      renderText(entry.retry, checkRelease ? record.releaseRecovery(task).checking ? "Checking outcome…" : "Check outcome"
+        : record.recoveryRunning(task) ? "Retrying updates…" : "Retry updates");
       entry.retry.ariaLabel = `${checkRelease ? "Check release outcome for"
-        : task.recoveryRunning ? "Retrying updates for" : "Retry updates for"} ${record.taskLabel(task)}`;
-      entry.close.disabled = closeReason !== null && (!checkClose || task.closeRecovery.checking);
+        : record.recoveryRunning(task) ? "Retrying updates for" : "Retry updates for"} ${record.taskLabel(task)}`;
+      entry.close.disabled = closeReason !== null && (!checkClose || record.closeRecovery(task).checking);
       entry.close.ariaLabel = checkClose ? `Check Close outcome for ${record.taskLabel(task)}` : closeReason ?? `${closeUnavailable ? "Retry close outcome for"
-        : task.closeFailed ? "Retry close for" : "Close"} ${record.taskLabel(task)}`;
+        : record.closeFailed(task) ? "Retry close for" : "Close"} ${record.taskLabel(task)}`;
       entry.close.title = entry.close.ariaLabel;
       const next = list.children[index] ?? null;
       if (next !== entry.row) list.insertBefore(entry.row, next);
