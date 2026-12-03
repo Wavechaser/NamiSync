@@ -1326,6 +1326,14 @@ Deferred work that fits no row yet, under
   hand-writes its retry, and all agree except `readiness_echo`, whose retry
   lives in `app.js` `finishStartup` as [BRIDGE](BRIDGE.md) documents.
   Driving the wrappers from the policy needs a decision for that command.
+- **Execution start cleanup gaps** (found 2026-12-03 at the M2-A13a registry
+  start review; pre-existing, awaiting the user). If `recover_task_execution`
+  or publishing its recovered start raises inside the registry cleanup
+  (`drain.py` execution rollback), the start response is never completed, so
+  joiners wait forever and the task's transition stays set. If the execution
+  attach rejects after its response is opened but before the prior delivery
+  is captured, `_restore_plan_delivery` returns early and the plan task stays
+  in transition.
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
