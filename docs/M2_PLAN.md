@@ -894,7 +894,9 @@ Checkpoints:
     `review.follow.message`, `review.reload.message`, the plan and execution
     detail `message`, `attempt.message`, `attempt.recovery.message` and the
     batch rows' `message`; the invariant walks the record rather than trust
-    this list where it can. The `railFull` text equality (`app.js` ~130,
+    this list where it can. Display-only dedupe of rendered text (the
+    inventory and plan status lines) moves into one `render.js` helper, as
+    render memoization does, so it needs no exception. The `railFull` text equality (`app.js` ~130,
     ~139) is retired by the "no `railFull`" clause, with a static check that
     lands in the step that removes it.
   - **A13b non-goals:** Setup form internals beyond their messages becoming
