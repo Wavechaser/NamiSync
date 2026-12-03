@@ -1122,7 +1122,10 @@ Deferred work that fits no row yet, under
   `filesystem=failed; disposition=ran` with a raw `PermissionError` on
   stderr and no next step. Nothing on disk changes, and the next run refuses
   at review with `incomplete_target_scan` and guidance. The raising site is
-  unknown (execution preflight and the observer catch `OSError`).
+  unknown (execution preflight and the observer catch `OSError`). User view:
+  the outcome may be correct as is, since a run was attempted and the
+  filesystem did fail; at most the raw exception text and missing next step
+  are worth revisiting.
 - **Planner secondary costs** (user decision 2026-12-02: recorded, no row).
   After A9a and A9b the planner took 12.3 s and adoption 10 s at 100k/30k
   files, both about linear at that depth; per-step key and filter work grows
