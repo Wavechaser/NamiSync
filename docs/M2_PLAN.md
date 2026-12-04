@@ -878,9 +878,26 @@ Checkpoints:
     - Snapshot part, written only by the adopt functions: session identity
       and summary, the live v5 snapshot, the execution session's last
       snapshot. Session state, execution session state, control state,
-      `executionStarted` (an execution session id is known, or the review
-      summary says committed) and both presentations are derived accessors,
-      never stored.
+      `executionPhase` and both presentations are derived accessors, never
+      stored. The phase is "exists" (an execution session id is known, or
+      the review summary says committed), "admission-unresolved" (this
+      page's Execute admission is submitting or uncertain) or "none".
+      Readers that decide on the admission or the execution use its
+      one-line accessors (`executionExists`, `admissionUnresolved`,
+      `admissionUncertain`, `executeAttemptOpen`); none reads the attempt
+      state itself. A forced Plan read rebuilds the review without a pending
+      action, so the review controls that gate on `review.pending` (rows,
+      scope, search, filters, Go to current, sort, Execute, Plan again, the
+      row menu) also gate on `executeAttemptOpen`. The one writer of the
+      execution session settles any Execute attempt for that Plan as
+      accepted, so the first two never hold together; every proof of the
+      run (list, Plan read, snapshots, linked verification) goes through it
+      (user decision 2026-12-04). When it records an execution while the
+      task is still listed on its Plan session, the page reads the task list
+      to move the task, and Close and Plan again wait for the move
+      (2026-12-04, "Narrow fix, record rest"). The user waived the
+      recurrence acceptance test for this mechanism on 2026-12-04; its
+      remaining Verify-move gaps are [Unowned](#unowned).
     - Review part: plan and inventory reviews, each carrying its own session
       id, the original execution fact, the work pane and one automatic-review
       cadence object. Loading flags, follow target and the pending mirror are
@@ -1322,6 +1339,30 @@ Deferred work that fits no row yet, under
   `reviewSessionId === sessionId`) applies only under an execution session.
   Not established: whether a reload or restart clears it. Possible user dead
   end (inferred).
+- **Unsettled Execute admission after a Verify move** (found 2026-12-04 at
+  the M2-A13b step 9 reviews; the same at base, awaiting the user). A list
+  move to a Verify session while an Execute admission is unresolved never
+  settles it when the Verify session is terminal and not yet released, when
+  the forced Plan read fails and is never retried, or when a Plan read
+  already in flight swallows the forced one. The page then shows "Plan
+  ready" with Check outcome, or blocks Close as `outcome_unconfirmed`.
+  Related residuals: the destructive confirmation dialog stays open after
+  evidence settles its attempt (base sent a duplicate `execute-plan` from
+  it; the candidate sends nothing); and a committed summary counts as an
+  existing execution without its session id. That rests on `drain.py`
+  publishing the execution start before it marks the selection committed
+  (`_publish_execution_start`, then `plan_view.mark_selection_committed()`).
+  A committed summary without a session id would reach no writer: the
+  Execute attempt lingers, so a later refusal is still processed (the review
+  message becomes `maintenance_pending` under "Execution in progress"), and
+  Close shows `execution_refresh_retry` with no list read started until the
+  task is selected. Inferred unreachable from the host. New in the
+  candidate, not at base: during the forced read the card shows "Planning /
+  Planning in progress." (`task_status.js` `planning`) where base showed
+  "Plan ready"; it is accepted under the waiver. The user waived the
+  acceptance test for this mechanism on 2026-12-04. Fix direction the
+  reviewers named: existence as a session fact (any non-Plan session of this
+  Plan), and an owed evidence read kept until a read lands.
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`

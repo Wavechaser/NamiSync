@@ -654,7 +654,7 @@ window.addEventListener("unhandledrejection", (event) => {
       planRequestId: "1".repeat(32), sessionKind: "sync-execution",
       sessionId: "1".repeat(32), executionSessionId: "1".repeat(32),
       form: { source: { text: "C:\\source" }, target: { text: "D:\\target" } },
-      sessionState: "active", executionStarted: true,
+      sessionState: "active", executionExists: true,
       snapshot: { session_id: "1".repeat(32), session_state: "active", lifecycle_state: "running",
         session_progress: "continuation", phase: "execute", presentation: {
         value: 40, determinate: true, indeterminate: false,
@@ -671,7 +671,7 @@ window.addEventListener("unhandledrejection", (event) => {
       planRequestId: "2".repeat(32), sessionKind: "sync-plan",
       sessionId: "2".repeat(32), executionSessionId: "2".repeat(32),
       form: { source: { text: "C:\\source" }, target: { text: "D:\\target" } },
-      sessionState: "completed", executionStarted: false,
+      sessionState: "completed", executionExists: false,
       snapshot: null,
       error: null, closePending: false, executionAttempt: null,
     }),
@@ -681,7 +681,7 @@ window.addEventListener("unhandledrejection", (event) => {
       planRequestId: "3".repeat(32), sessionKind: "sync-execution",
       sessionId: "3".repeat(32), executionSessionId: "3".repeat(32),
       form: { source: { text: "C:\\source" }, target: { text: "D:\\target" } },
-      sessionState: "completed", executionStarted: true,
+      sessionState: "completed", executionExists: true,
       snapshot: {session_id:"3".repeat(32), session_state:"completed", lifecycle_state:"completed",
         session_progress:null, phase:"execute",
         terminal_result:{headline:"degraded", disposition:"ran", integrity:"not-run",
@@ -1206,9 +1206,10 @@ window.addEventListener("unhandledrejection", (event) => {
   ].map((name) => [name, () => {}]));
   // app.js builds the real task function view model; this fixture opens
   // Integrity once a Plan has run and keeps Sync unavailable for an inventory.
+  const { executionExists: galleryExecutionExists } = await import("/task_record.js");
   const galleryTaskFunctions = (task, shown) => {
     const sync = shown === "plan" || task.snapshot.taskKind !== "inventory";
-    const integrity = shown === "verify" || !sync || task.snapshot.executionStarted === true;
+    const integrity = shown === "verify" || !sync || galleryExecutionExists(task);
     return [
       { id: "plan", label: "Sync", available: sync, current: shown === "plan",
         reason: sync ? null : "This task has no sync plan" },
@@ -1278,7 +1279,7 @@ window.addEventListener("unhandledrejection", (event) => {
       message: null,
     },
     error: null,
-    executionStarted: false,
+    executionExists: false,
     sessionState: "completed",
     closePending: false,
     executionAttempt: null,
@@ -1642,7 +1643,7 @@ window.addEventListener("unhandledrejection", (event) => {
       requestId: "7".repeat(32), sessionKind: "sync-execution",
       sessionId: "6".repeat(32), executionSessionId: "6".repeat(32),
       reviewSessionId: "6".repeat(32),
-      executionStarted: true,
+      executionExists: true,
       sessionState: populated ? "failed" : "completed",
       review: {
         ...planReviewTask.review.review,
@@ -4061,7 +4062,6 @@ window.addEventListener("unhandledrejection", (event) => {
   ];
   const refusalEvidence = refusalCases.map((fixture) => {
     const task = recentTask();
-    task.snapshot.executionStarted = true;
     task.snapshot.sessionState = "refused";
     task.review.review.summary.selection_state = "committed";
     task.review.review.message = cause("execution_refused", { origin: fixture.origin, codes: fixture.codes });
@@ -4223,7 +4223,6 @@ window.addEventListener("unhandledrejection", (event) => {
   renderText(movePanel.note, "Click the move pill to preview revealing its destination. Expand the prior group independently.");
   movePanel.render(moveTask);
   const controlTask = recentTask();
-  controlTask.snapshot.executionStarted = true;
   controlTask.snapshot.sessionState = "active";
   withControlState(controlTask, "running");
   controlTask.review.review.summary.selection_state = "committed";

@@ -46,6 +46,7 @@ const modules = new Map();
 const { createPlanReviewPanel } = await importAsset(assetRoot, "plan_review.js", modules);
 const { createInventoryReviewPanel } = await importAsset(assetRoot, "inventory_review.js", modules);
 const { cause } = await importAsset(assetRoot, "causes.js", modules);
+const { executionExists, sessionState } = await importAsset(assetRoot, "task_record.js", modules);
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 const allowed = JSON.parse(await readFile(allowedPath, "utf8"));
 
@@ -309,7 +310,7 @@ const planTask = (patch = {}) => taskFixture({
   taskId: "task-plan", label: "Plan", taskKind: "sync-plan", sessionKind: "sync-plan", sessionState: "completed",
   sessionId: "a".repeat(32), sessionReleased: true, review: planReview(), reviewLoading: false, error: null,
   form: { source: { text: "C:\\root" }, target: { text: "D:\\target" }, options: null },
-  executionStarted: false, executionAttempt: null, closePending: false,
+  executionExists: false, executionAttempt: null, closePending: false,
   workPane: "plan", executionSessionId: null, reviewSessionId: null, snapshot: null, ...patch,
 });
 const inventoryTask = (patch = {}) => taskFixture({
@@ -354,7 +355,7 @@ function planActivity(snapshot, state) {
   const review = planReview(fixture.plan.default, { follow: state === "completed" ? null : { ...FOLLOW } });
   review.summary.selection_state = "committed";
   review.window.execution = noExecution(PLAN_SESSION);
-  return planTask({ review, executionStarted: true, sessionKind: "sync-execution", sessionState: state,
+  return planTask({ review, executionExists: true, sessionKind: "sync-execution", sessionState: state,
     sessionReleased: state === "completed", sessionId: PLAN_SESSION, executionSessionId: PLAN_SESSION,
     reviewSessionId: PLAN_SESSION, snapshot });
 }
@@ -449,7 +450,7 @@ const PLAN_CALLBACKS = Object.fromEntries(["onViewChange", "onWindow", "onSelect
 // verifyPaneAvailable; task_shell_probe tests the real one.
 function taskFunctions(task, shown) {
   const sync = shown === "plan" || task.snapshot.taskKind === "sync-plan";
-  const integrity = shown === "verify" || !sync || (task.snapshot.taskKind === "sync-plan" && task.snapshot.executionStarted
+  const integrity = shown === "verify" || !sync || (task.snapshot.taskKind === "sync-plan" && executionExists(task)
     && task.snapshot.executionSessionId !== null
     && (task.snapshot.sessionKind !== "sync-execution" || task.snapshot.sessionReleased || task.review.linkedVerificationStarted));
   const unreleasedRun = task.snapshot.sessionKind === "sync-execution" && !task.snapshot.sessionReleased;
@@ -458,7 +459,7 @@ function taskFunctions(task, shown) {
       reason: sync ? null : "This task has no sync plan" },
     { id: "verify", label: "Integrity", available: integrity, current: shown === "verify",
       reason: integrity ? null : !unreleasedRun ? "This plan has not run yet"
-        : task.snapshot.sessionState === "active" ? "This plan is still running" : "Available once this run is released" },
+        : sessionState(task) === "active" ? "This plan is still running" : "Available once this run is released" },
   ];
 }
 PLAN_CALLBACKS.taskFunctions = taskFunctions;

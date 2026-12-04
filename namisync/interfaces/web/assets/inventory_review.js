@@ -702,12 +702,11 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     surface.syncDetails(review !== null);
     surface.restoreDetailsFocus(focusInDetails, review !== null);
     const available = review !== null;
-    const syncTask = record.taskKind(value) === "sync-plan" && record.executionStarted(value);
-    const executionFact = record.originalExecutionFact(value);
-    const copiedScopeEmpty = executionFact?.planRequestId === record.planRequestId(value)
-      && record.executionSessionId(value) != null
-      && executionFact?.execution?.session_id === record.executionSessionId(value)
-      && executionFact.execution.has_successful_copied_files === false;
+    const syncTask = record.taskKind(value) === "sync-plan" && record.executionExists(value);
+    // Verify copied is offered only once the Plan read reports the original
+    // execution; an unknown copied truth there leaves admission to the server.
+    const copiedExecution = record.originalExecution(value);
+    const copiedScopeEmpty = copiedExecution?.has_successful_copied_files === false;
     taskFunction.render(callbacks.taskFunctions(value, "verify"));
     const reloadAvailable = record.inventoryError(value) ? record.inventoryReloadAvailable(value) === true : review?.reload != null;
     const actionBlocked = !available || blocked() || !record.sessionReleased(value) || record.sessionState(value) === "active";
@@ -838,7 +837,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     verify.disabled = !record.sessionReleased(value) || !currentPublication
       || review.summary.selected_file_count === 0 || Boolean(blocked());
     renderText(verify, syncTask ? "Verify selected" : "Verify");
-    copiedVerify.hidden = !syncTask || currentAuxiliary;
+    copiedVerify.hidden = !syncTask || currentAuxiliary || copiedExecution == null;
     copiedVerify.disabled = copiedScopeEmpty || !record.sessionReleased(value) || !currentPublication || Boolean(blocked());
     const missingCount = selected?.is_container ? selected.rollup.missing
       : selected?.presence === "missing" && !selected.acknowledged ? 1 : 0;

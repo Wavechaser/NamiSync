@@ -26,6 +26,36 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Desktop task record (2026-12-04)
+
+- A task re-listed mid-execution (M2-A13b), for example after the desktop page
+  reloads, now shows execution, not planning, before its Plan review is read:
+  its card says "Execution in progress" and the selection stays locked.
+  Integrity stays unavailable ("This plan is still running") until the run is
+  released, and Verify copied waits for the Plan read to report the run's
+  copies. Where a Plan stands toward its execution (none, an unsettled
+  Execute admission, or an execution that exists) is now one derived phase,
+  instead of a stored flag.
+- Proof that an Execute's run exists settles an Execute whose reply was lost
+  or uncertain as accepted. The proof is the task list showing the execution,
+  a Plan read naming it, its progress, or its linked verification. A task
+  that moves to another session, such as its linked Verify, reads its Plan
+  again to look for that proof. Accepted consequence: after the proof, Check
+  outcome and the in-flight Close fence go away, and "Original outcome cannot
+  be confirmed" clears. If the task is still listed on its Plan session, the
+  page reads the task list to move it; Close and Plan again wait for that
+  move instead of targeting the Plan session, which the host refuses.
+  Before, the page could keep saying "Select Check outcome" with no Check,
+  show "Plan ready" for a run in progress, or route to an Integrity pane its
+  own selector called unavailable.
+- Once a Plan's execution exists, its card words that execution ("Execution in
+  progress" while its state is unknown), never the finished Plan session's
+  "Completed".
+- A task re-listed after its execution finished counts as executed before its
+  Plan is read, so a released run offers Integrity at once.
+- When the task moves to Verify before any execution snapshot arrived, the
+  Plan pane shows "Execution", then "Verification completed".
+
 #### Desktop task ownership (2026-12-03 – 2026-12-04)
 
 - Each desktop task fact now has one owner (M2-A13a): one lifecycle start

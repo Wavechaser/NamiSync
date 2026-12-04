@@ -20,8 +20,8 @@ export function taskFieldGroups() {
       "automaticReviewDue", "automaticReviewRunning", "automaticReviewTimer"],
     causes: ["error", "inventoryError", "closeMessage"],
     snapshot: ["sessionId", "sessionKind", "taskKind", "requestId", "planRequestId", "sessionReleased",
-      "sessionState", "snapshot", "progressPresentation", "executionSessionId", "executionSessionState",
-      "executionSnapshot", "executionPresentation", "executionStarted"],
+      "sessionState", "snapshot", "progressPresentation", "executionSessionId",
+      "executionSnapshot", "executionPresentation"],
     attempts: ["executionAttempt", "executionControlAttempt", "inventoryAction"],
     "attempts.start": ["form", "startRecovery", "setupRevision"],
     "attempts.close": ["closePending", "closeRecovery", "closeAwaitingTerminal", "closeTerminalSeen",
@@ -40,13 +40,30 @@ export function taskFieldGroup(field) {
 }
 
 // Sets the given flat fields in their parts of the record; taskId names the
-// record's id.
+// record's id. executionExists is derived (task_record.js), so a fixture
+// names it through its fact: true gives the task an execution session (the
+// one given, else its current session while that is the execution, else a
+// separate one) whose Plan review was read under it, as app.js reads it;
+// false leaves it none. The key states that fact alone: a task that also
+// holds an unresolved Execute admission names its execution session itself.
 export function taskAssign(task, fields = {}) {
   for (const [name, value] of Object.entries(fields)) {
+    if (name === "executionExists") continue;
     const field = name === "taskId" ? "id" : name;
     const group = taskFieldGroup(field);
     const owner = group === null ? task : group.split(".").reduce((part, key) => part[key], task);
     owner[field] = value;
+  }
+  if (fields.executionExists === true) {
+    task.snapshot.executionSessionId ??= task.snapshot.sessionKind === "sync-execution"
+      ? task.snapshot.sessionId ?? "execution" : "execution";
+    if (task.review.reviewSessionId === undefined) task.review.reviewSessionId = task.snapshot.executionSessionId;
+  } else if (fields.executionExists === false && task.snapshot.executionSessionId != null) {
+    task.snapshot.executionSessionId = null;
+  }
+  if (fields.executionExists !== undefined
+      && ["submitting", "uncertain"].includes(task.attempts?.executionAttempt?.state)) {
+    throw new Error("executionExists cannot describe a task with an unresolved Execute admission");
   }
   return task;
 }

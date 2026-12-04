@@ -94,7 +94,7 @@ if (process.argv[3] === "rail") {
   assert.equal(pauseAll.classList.values.has("nami-button"), false, "bulk buttons stay distinct from New task");
   const session = "6".repeat(32);
   const live = (patch, label = "Bulk") => taskFixture({ taskId: `task-${label}`, label, sessionId: session,
-    sessionKind: "sync-execution", sessionState: "active", executionStarted: true, error: null,
+    sessionKind: "sync-execution", sessionState: "active", executionExists: true, error: null,
     snapshot: pageSnapshot(`task-${label}`, session, patch) });
   const renderBulk = (tasks, bulk = null) => bulkRail.render(tasks, null, null, false, bulk);
   renderBulk([]);
@@ -109,7 +109,7 @@ if (process.argv[3] === "rail") {
   assert.ok(cardTexts().includes("Waiting to start"), "a queued task reads as waiting, not running");
   for (const sessionKind of ["inventory", "sync-plan"]) {
     const queued = taskWith(live({}), { sessionKind, taskKind: sessionKind === "inventory" ? "inventory" : "sync",
-      executionStarted: false });
+      executionExists: false });
     assert.equal(taskStatusDigest(queued).title, "Waiting to start", `a queued ${sessionKind} does not read as active`);
     assert.equal(taskStatusDigest(queued).progress.indeterminate, false, "a waiting task shows no activity");
   }

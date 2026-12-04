@@ -517,6 +517,17 @@ function editAndFreeze(harness) {
   assert.equal(locationFeedback[1].hidden, true, "Inventory does not display the hidden Target's error");
   assert.equal(feedback.children.at(-1).textContent, "This inventory's reviewed root is frozen.");
   assert.equal(allByClass(panel.element, "nami-setup__location")[0].children[0].children[0].textContent, "Root");
+  // The view's session state words a frozen task's guidance.
+  panel.render({
+    ...model, options: null, editable: false, mode: "inventory", sessionState: "active",
+    setup: { ...model.setup, setup_state: "frozen", task_kind: "inventory" },
+  });
+  assert.equal(feedback.children.at(-1).textContent, "Inventory is being created from the selected root.");
+  panel.render({
+    ...model, options: null, editable: false, mode: "sync-plan", sessionState: "active", artifactReady: false,
+    setup: { ...model.setup, setup_state: "frozen", task_kind: "sync-plan" },
+  });
+  assert.equal(feedback.children.at(-1).textContent, "Planning is in progress. Reviewed folders and options are frozen.");
 }
 
 function callbackContract(harness) {

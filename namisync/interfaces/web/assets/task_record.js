@@ -11,8 +11,8 @@ export function createTaskRecord(summary, label) {
     id: summary.task_id,
     label,
     // The session the task last adopted, its live snapshot and its execution
-    // session's last snapshot. executionStarted and the session state copies
-    // are stored until they become derivations; the control state is derived.
+    // session's last snapshot. sessionState is the adopted summary's state;
+    // the session states, executionPhase and the control state are derived.
     snapshot: {
       sessionId: summary.session_id,
       sessionState: summary.session_state,
@@ -24,10 +24,8 @@ export function createTaskRecord(summary, label) {
       snapshot: null,
       progressPresentation: null,
       executionSessionId: summary.session_kind === "sync-execution" ? summary.session_id : null,
-      executionSessionState: null,
       executionSnapshot: null,
       executionPresentation: null,
-      executionStarted: false,
     },
     // What the page has asked of the host for this task. start is the Setup
     // form being composed; its startRecovery repeats form.attempt.recovery.
@@ -106,10 +104,65 @@ export const taskKind = (task) => task?.snapshot.taskKind;
 export const requestId = (task) => task?.snapshot.requestId;
 export const planRequestId = (task) => task?.snapshot.planRequestId;
 export const sessionReleased = (task) => task?.snapshot.sessionReleased;
-export const sessionState = (task) => task?.snapshot.sessionState;
 export const executionSessionId = (task) => task?.snapshot.executionSessionId;
-export const executionSessionState = (task) => task?.snapshot.executionSessionState;
-export const executionStarted = (task) => task?.snapshot.executionStarted;
+
+// The current session's state: the adopted summary's, until the session's own
+// live snapshot reports past an active summary (a terminal record arrives as
+// that snapshot). A session only moves from active to terminal.
+export function sessionState(task) {
+  const summary = task?.snapshot.sessionState;
+  const live = currentSnapshot(task);
+  return summary === "active" && live !== null ? live.session_state : summary;
+}
+
+// Where the task's Plan stands toward its execution, the one owner of that
+// fact; readers ask it rather than reading the Execute attempt:
+// - "exists": the execution session is known, or the Plan review says the
+//   selection is committed (drain.py publishes the execution start before it
+//   marks the selection committed).
+// - "admission-unresolved": this page sent Execute (or lost its reply) and it
+//   is neither accepted nor refused.
+// - "none": neither.
+// The two cannot hold together: app.js records the execution session in one
+// writer, which settles any Execute attempt for that Plan as accepted.
+export function executionPhase(task) {
+  if (executionSessionId(task) != null || planReview(task)?.summary?.selection_state === "committed") return "exists";
+  return ["submitting", "uncertain"].includes(executionAttempt(task)?.state) ? "admission-unresolved" : "none";
+}
+export const executionExists = (task) => executionPhase(task) === "exists";
+export const admissionUnresolved = (task) => executionPhase(task) === "admission-unresolved";
+// An unresolved admission whose reply cannot be recovered.
+export const admissionUncertain = (task) => admissionUnresolved(task) && executionAttempt(task).state === "uncertain";
+// An Execute attempt holds the review: an unresolved admission, or a
+// destructive confirmation not yet sent.
+export const executeAttemptOpen = (task) => admissionUnresolved(task) || executionAttempt(task)?.state === "confirming";
+
+// The Plan selection can no longer change: an execution exists, or the
+// review's summary is past reviewing.
+export function selectionCommitted(task) {
+  return executionExists(task) || planReview(task)?.summary?.selection_state !== "reviewing";
+}
+
+// The original execution as the Plan view last reported it, while it belongs
+// to the task's Plan and execution session.
+export function originalExecution(task) {
+  const fact = originalExecutionFact(task);
+  const execution = fact != null && fact.planRequestId === planRequestId(task) ? fact.execution : null;
+  return execution !== null && executionSessionId(task) != null
+    && execution.session_id === executionSessionId(task) ? execution : null;
+}
+
+// The execution session's state. It is a separate fact from sessionState:
+// the execution session outlives later Verify or Plan sessions of the task.
+// While it is the current session, its state; after, the state its reported
+// result implies (task_status reads its last snapshot first).
+export function executionSessionState(task) {
+  if (sessionKind(task) === "sync-execution") return sessionState(task);
+  const result = originalExecution(task)?.result ?? null;
+  if (result === null) return null;
+  return result.disposition === "unrun" ? "refused" : result.canceled ? "canceled"
+    : ["failed", "partial", "mismatch", "refused"].includes(result.headline) ? "failed" : "completed";
+}
 
 // The last live snapshot received for the task, and the last one received for
 // its execution session.

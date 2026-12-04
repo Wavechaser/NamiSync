@@ -5,7 +5,7 @@ import { assetModules } from "./asset_modules.mjs";
 import { viewportBridgeSource } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
-import { taskFixture, taskWith } from "./task_fixture.mjs";
+import { taskAssign, taskFixture, taskWith } from "./task_fixture.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 
 const ROW_HEIGHT = 24;
@@ -239,6 +239,7 @@ const modules = await assetModules(assetRoot);
 const rowMenuUrl = modules.url("row_menu.js");
 const { createPlanReviewPanel: rawReviewPanel } = await modules.load("plan_review.js");
 const { cause, causeCodes, wording } = await modules.load("causes.js");
+const { executionExists } = await modules.load("task_record.js");
 // Every app render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
 const createPlanReviewPanel = (...args) => {
@@ -259,12 +260,13 @@ const callbacks = Object.fromEntries([
 ].map((name) => [name, (...args) => calls.push([name, ...args])]));
 // app.js builds the real task function view model (task_shell_probe) from the
 // function the page says it shows; the page renders the model it receives.
-// This fixture opens Integrity once a run starts or while it is shown.
+// This fixture opens Integrity once an execution exists, or while it is shown.
+const integrityOpen = (value, shown) => executionExists(value) || shown === "verify";
 const taskFunctions = (value, shown) => [
   { id: "plan", label: "Sync", available: true, current: shown === "plan", reason: null },
-  { id: "verify", label: "Integrity", available: value.snapshot.executionStarted === true || shown === "verify",
+  { id: "verify", label: "Integrity", available: integrityOpen(value, shown),
     current: shown === "verify",
-    reason: value.snapshot.executionStarted === true || shown === "verify" ? null : "This plan has not run yet" },
+    reason: integrityOpen(value, shown) ? null : "This plan has not run yet" },
 ];
 callbacks.taskFunctions = taskFunctions;
 const sharedDetailsState = {expanded:false};
@@ -366,7 +368,7 @@ const review = {
 const task = taskFixture({
   review,
   error: null,
-  executionStarted: false,
+  executionExists: false,
   sessionState: "completed",
   closePending: false,
   executionAttempt: null,
@@ -479,17 +481,91 @@ assert.equal(executeButton.disabled, false);
   // An accepted execution ends Execute, even while a failed refresh leaves the
   // pre-execution summary shown.
   const executionId = "8".repeat(32);
-  panel.render(taskWith(task, { executionStarted: true, sessionKind: "sync-execution", sessionState: "active",
+  panel.render(taskWith(task, { executionExists: true, sessionKind: "sync-execution", sessionState: "active",
     sessionId: executionId, executionSessionId: executionId }));
   assert.equal(review.summary.selection_state, "reviewing");
   assert.deepEqual([executeButton.hidden, executeButton.disabled], [true, true],
     "the stale summary cannot offer the accepted execution again");
-  panel.render(taskWith(task, { executionStarted: true, executionAttempt: { state: "submitting",
+  panel.render(taskWith(task, { executionAttempt: { state: "submitting",
     recovery: { canCheck: true, checking: false } } }));
   assert.deepEqual([executeButton.hidden, executeButton.disabled, executeButton.textContent],
     [false, false, "Check outcome"], "a pending admission keeps its Check outcome");
+  // A Plan read during the admission may show the selection committing; the
+  // admission is still unresolved and keeps its Check outcome.
+  review.summary = { ...review.summary, selection_state: "committing" };
+  panel.render(taskWith(task, { executionAttempt: { state: "submitting",
+    recovery: { canCheck: true, checking: false } } }));
+  assert.deepEqual([executeButton.hidden, executeButton.disabled, executeButton.textContent],
+    [false, false, "Check outcome"], "a committing summary keeps the pending admission's Check outcome");
+  review.summary = { ...review.summary, selection_state: "reviewing" };
+  // An uncertain admission cannot be checked: no Check outcome, no Execute.
+  panel.render(taskWith(task, { executionAttempt: { state: "uncertain",
+    recovery: { state: "fixed-unknown", canCheck: false, checking: false, message: cause("outcome_unconfirmed") } } }));
+  assert.equal(executeButton.textContent, "Execute");
+  assert.equal(executeButton.hidden || executeButton.disabled, true, "an uncertain admission offers no Execute");
   panel.render(task);
   assert.deepEqual([executeButton.hidden, executeButton.disabled], [false, false]);
+}
+{
+  // The records app.js reaches once it learns an Execute admission's execution
+  // exists (task_shell_probe drives the flows, rev9 scenarios name them): the
+  // learning settled the admission, so no Check outcome or Execute remains and
+  // the pane words the execution. The wrapper's assertReviewDirections fails
+  // any "Select Check outcome" direction without an enabled Check.
+  const planSession = "6".repeat(32);
+  const executionId = "9".repeat(32);
+  const viewReload = { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
+  const planCompleted = { session_id: planSession, session_state: "completed", lifecycle_state: "completed",
+    session_progress: null, phase: null, terminal_result: null, progress_inconsistent: false,
+    presentation: { value: 0, determinate: false, indeterminate: false } };
+  const okResult = { headline: "success", filesystem: "completed", integrity: "verified", recording: "ok", audit: "ok",
+    disposition: "ran", canceled: false, error: null,
+    phases: [{ phase: "execute", status: "completed", items_done: 1, items_total: 1 }], bytes_done: "1", bytes_total: "1",
+    recording_degraded_items: 0, recording_issues: [], omitted_detail_count: 0, presentation_omitted_detail_count: 0,
+    review_refusal: null };
+  const executionFact = (result) => ({ execution_revision: 1, session_id: executionId, result,
+    failed_operation_count: result ? 0 : null, disk_capacity_failure_count: result ? 0 : null,
+    has_successful_copied_files: result ? true : null, gap: null, trash_location: null, refusal: null });
+  // A forced Plan read after the Plan session's release named the execution.
+  const afterRelease = { sessionId: planSession, sessionKind: "sync-plan", sessionState: "active", sessionReleased: true,
+    snapshot: planCompleted, executionSessionId: executionId };
+  // The list re-adopted the task on its execution session.
+  const relisted = { sessionId: executionId, sessionKind: "sync-execution", sessionState: "active", sessionReleased: false,
+    snapshot: null, executionSessionId: executionId };
+  const shown = (state, fields, result = null) => ({ ...review, pending: null, message: null, reload: null, recovery: null,
+    summary: { ...review.summary, selection_state: state, execution: executionFact(result) },
+    window: { ...review.window, execution: executionFact(result) }, ...fields });
+  // The pre-execution review a failed or conflicting window read leaves shown.
+  const stale = (fields) => ({ ...review, pending: null, message: null, reload: null, recovery: null,
+    summary: { ...review.summary, selection_state: "reviewing" }, ...fields });
+  const linkedVerify = { ...relisted, workPane: "verify", linkedVerificationStarted: true,
+    snapshot: { session_id: executionId, session_state: "active", lifecycle_state: "running",
+      session_progress: "continuation", phase: "verify", active_item: null, terminal_result: null,
+      progress_inconsistent: false, gap_first_missed_seq: null, can_pause: true, can_resume: false, can_stop: true,
+      presentation: { value: 0, determinate: false, indeterminate: true, items_done: null, items_total: null,
+        throughput_bytes_per_second: null, eta_seconds: null } } };
+  for (const [name, fields, title] of [
+    ["pathB: window conflict", { ...afterRelease,
+      review: stale({ message: cause("execution_refresh_retry") }) }, "Execution"],
+    ["pathB2: window read failed", { ...afterRelease, review: stale({ reload: viewReload }) }, "Execution"],
+    ["pathC: committed read", { ...afterRelease, review: shown("committed") }, "Execution in progress"],
+    ["pend-relist, lost reply re-listed", { ...relisted, review: shown("reviewing") }, "Execution in progress"],
+    ["lost reply, then a committed Plan read", { ...relisted, review: shown("committed") }, "Execution in progress"],
+    ["uncertain re-listed or pend-read-fail-refuse, Plan read failed", { ...relisted,
+      review: shown("reviewing", { reload: viewReload }) }, "Execution in progress"],
+    ["r3 linked verification after a lost or uncertain reply", { ...linkedVerify, review: shown("reviewing") },
+      "Verification in progress"],
+    ["r3 a reviewing summary names the execution", { ...afterRelease, review: shown("reviewing", {}, okResult) },
+      "Execution completed"],
+    ["lostreply-verify: re-adopted on the linked Verify session", { ...afterRelease, sessionKind: "verify",
+      sessionId: "4".repeat(32), snapshot: null, review: shown("committed", {}, okResult) }, "Execution completed"],
+  ]) {
+    panel.render(taskWith(task, fields));
+    assert.equal(findByClass(panel.element, "nami-plan-review__status-title").textContent, title, `${name}: wording`);
+    assert.deepEqual([executeButton.hidden, executeButton.disabled, executeButton.textContent], [true, true, "Execute"],
+      `${name}: no Check outcome or Execute`);
+  }
+  panel.render(task);
 }
 const planGap = { session_id: "7".repeat(32), session_state: "completed",
   gap_first_missed_seq: 4, presentation: {value:0, determinate:false, indeterminate:false} };
@@ -515,7 +591,7 @@ assert.equal(findAction(panel.element, "plan-reload").hidden, true, "only a fail
   const reloads = [];
   const reloadPanel = createPlanReviewPanel({ ...callbacks, onReloadPlan: (value) => reloads.push(value) });
   const unread = taskWith(task, { review: null, reviewLoading: false, sessionKind: "sync-plan", sessionState: "completed",
-    sessionReleased: true, executionStarted: false, error: cause("plan_unavailable") });
+    sessionReleased: true, executionExists: false, error: cause("plan_unavailable") });
   reloadPanel.render(unread);
   const reload = findAction(reloadPanel.element, "plan-reload");
   assert.deepEqual([reload.hidden, reload.disabled, reload.textContent], [false, false, "Reload view"]);
@@ -791,16 +867,37 @@ scopeCheckbox.checked = true;
 scopeCheckbox.dispatch("change");
 assert.deepEqual(calls.at(-1), ["onScopeSelect", review, true]);
 {
-  // app.js commits the shown summary once an execution is accepted; the
-  // committed selection disables the row and scope checkboxes.
+  // A committed selection disables the row and scope checkboxes, and so does
+  // an accepted execution while a failed refresh still shows the reviewing
+  // summary (task_record.js selectionCommitted).
   const reviewing = review.summary;
   const selectionControls = () => [
     findByClass(findByDataset(panel.element, "nodeId", row.node_id), "nami-checkbox").disabled, scopeCheckbox.disabled];
   review.summary = { ...reviewing, selection_state: "committed" };
-  panel.render(taskWith(task, { executionStarted: true }));
-  assert.deepEqual(selectionControls(), [true, true], "a committed selection offers no selection control");
-  review.summary = reviewing;
   panel.render(task);
+  assert.deepEqual(selectionControls(), [true, true], "a committed selection offers no selection control");
+  assert.equal(findByClass(panel.element, "nami-plan-review__plan-diagnostics").hidden, true,
+    "a committed summary alone marks the execution started");
+  review.summary = { ...reviewing, selection_state: "committing" };
+  panel.render(task);
+  assert.deepEqual(selectionControls(), [true, true], "a committing selection offers no selection control");
+  review.summary = reviewing;
+  panel.render(taskWith(task, { executionExists: true }));
+  assert.deepEqual(selectionControls(), [true, true],
+    "an accepted execution offers no selection control, whatever summary is shown");
+  // An open Execute attempt holds the rows even on a review read again with
+  // no pending action (app.js builds a fresh review on a forced Plan read).
+  assert.equal(review.pending, null);
+  panel.render(taskWith(task, { executionAttempt: { state: "uncertain",
+    recovery: { state: "fixed-unknown", canCheck: false, checking: false, message: cause("outcome_unconfirmed") } } }));
+  assert.equal(selectionControls()[0], true, "an open Execute attempt offers no row selection");
+  const reviewControls = () => [selectionControls()[1], findAction(panel.element, "plan-search").disabled,
+    findAction(panel.element, "filter-menu").ariaDisabled === "true", findByDataset(panel.element, "sortColumn", "filename").disabled,
+    findAction(panel.element, "go-current-operation").disabled];
+  assert.deepEqual(reviewControls(), [true, true, true, true, true],
+    "an open Execute attempt holds scope, search, filters, sort and Go to current like a pending action");
+  panel.render(task);
+  assert.deepEqual(reviewControls(), [false, false, false, false, false]);
   assert.deepEqual(selectionControls(), [false, false]);
 }
 
@@ -1175,9 +1272,10 @@ assert.ok(calls.at(-1)[0] === "onExecute" && calls.at(-1)[1] === review
 "later Execute preserves review and invoker identity");
 assert.ok(findByDataset(panel.element, "action", "destructive-confirmation") === null, "the destructive acknowledgment control remains absent");
 
-task.snapshot.executionStarted = true;
-task.snapshot.sessionKind = "sync-execution";
-task.snapshot.sessionState = "active";
+// The execution section below runs the Plan as executing; the table checks
+// after it drop the accepted execution, so its rows stay selectable.
+const beforeExecution = { executionSessionId: task.snapshot.executionSessionId, reviewSessionId: task.review.reviewSessionId };
+taskAssign(task, { sessionKind: "sync-execution", sessionState: "active", executionExists: true });
 withControl(task, "running");
 panel.render(task);
 assert.equal(planAgainButton.hidden, true, "active execution cannot expose Plan again");
@@ -1327,6 +1425,7 @@ for (const action of ["pause", "cancel"]) {
     "a stopped task drain offers no execution controls");
 }
 task.attempts.drain.drainUnavailable = false;
+taskAssign(task, beforeExecution);
 
 const viewport = findByClass(panel.element, "nami-plan-review__list");
 viewport.clientHeight = 2 * ROW_HEIGHT;
@@ -1955,8 +2054,8 @@ for (const [origin, path, expected] of [
   assert.equal(detailFact(executionPanel.element, "Move destination"), "D:\\target", "root destination uses the target root");
 }
 executionReviewState.planDetail = targetPlannedDetail;
-const executionTask = taskWith(task, { review: executionReviewState, executionStarted: true,
-  sessionState: "failed" });
+const executionTask = taskWith(task, { review: executionReviewState, executionExists: true,
+  executionSessionId: executionSummary.session_id, sessionState: "failed" });
 const paneTask = taskWith(executionTask, { taskKind:"sync-plan", workPane:"plan",
   executionSessionId:executionSummary.session_id, sessionId:executionSummary.session_id,
   sessionKind:"sync-execution", sessionReleased:true });
@@ -2279,7 +2378,7 @@ executionPanel.render(taskWith(executionTask, {
 }));
 assert.ok(findText(executionPanel.element, "Needs target space"));
 executionPanel.render(taskWith(executionTask, {
-  review: capacityReview, sessionId: "9".repeat(32),
+  review: capacityReview, sessionId: "9".repeat(32), executionSessionId: "9".repeat(32),
   snapshot: terminalPageSnapshot(terminalResult, {
     session_id: "9".repeat(32),
   }),
@@ -3106,6 +3205,34 @@ staleSelect.dispatch("click");
 assert.equal(contextCalls.length, beforeStale, "retired menu buttons cannot dispatch");
 assert.equal(contextPopup.hidden, true);
 contextTask.attempts.close.closePending = false;
+const contextExecutionSessionId = contextTask.snapshot.executionSessionId;
+contextPanel.render(contextTask);
+pointerMenu();
+const acceptedSelect = contextPopup.children[1];
+assert.equal(acceptedSelect.dataset.action, "row-selection");
+taskAssign(contextTask, {executionSessionId: "e".repeat(32)});
+const beforeAccepted = contextCalls.length;
+acceptedSelect.dispatch("click");
+assert.equal(contextCalls.length, beforeAccepted, "a menu opened before an accepted execution cannot select");
+contextPopup.dispatch("keydown", {key: "Escape"});
+contextPanel.render(contextTask);
+pointerMenu();
+assert.equal(contextPopup.children.some((item) => item.dataset.action === "row-selection"), false,
+  "an accepted execution's rows offer no selection, whatever summary is shown");
+contextPopup.dispatch("keydown", {key: "Escape"});
+taskAssign(contextTask, {executionSessionId: contextExecutionSessionId});
+// An Execute attempt opened after the menu also retires its Select.
+contextPanel.render(contextTask);
+pointerMenu();
+const attemptSelect = contextPopup.children[1];
+assert.equal(attemptSelect.dataset.action, "row-selection");
+contextTask.attempts.executionAttempt = { state: "uncertain",
+  recovery: { state: "fixed-unknown", canCheck: false, checking: false, message: null } };
+const beforeAttempt = contextCalls.length;
+attemptSelect.dispatch("click");
+assert.equal(contextCalls.length, beforeAttempt, "a menu opened before an Execute attempt cannot select");
+contextPopup.dispatch("keydown", {key: "Escape"});
+contextTask.attempts.executionAttempt = null;
 contextReview.summary.selection_state = "committed";
 contextPanel.render(contextTask);
 pointerMenu();
@@ -3492,7 +3619,7 @@ if (process.argv[5] === "--sort-fixture") {
   const receipts = JSON.parse(await readFile(process.argv[6], "utf8"));
   const sortReview = { ...receipts[0], pending: null, message: null };
   const sortTask = taskFixture({ review: sortReview, error: null,
-    executionStarted: false, sessionState: "completed",
+    executionExists: false, sessionState: "completed",
     closePending: false, executionAttempt: null });
   const sortCalls = [];
   const sortPanel = createPlanReviewPanel({ ...callbacks,
@@ -3539,7 +3666,7 @@ const recallRequests = [];
 const recallPanel = createPlanReviewPanel({ ...callbacks,
   onViewChange: (_owner, patch) => recallRequests.push(patch),
 });
-const recallTask = taskWith(task, { executionStarted: false, executionAttempt: null, closePending: false,
+const recallTask = taskWith(task, { executionExists: false, executionAttempt: null, closePending: false,
   review: { ...review, pending: null, summary: { ...summary, filters: [], selection_state: "reviewing",
     filter_counts: { ...summary.filter_counts, recall: 1 } },
     window: { ...review.window, offset: 0, total: 1, rows: [{ ...row, recall: true, visible_index: 0 }] } },

@@ -649,8 +649,8 @@ export function createSetupPanel(callbacks) {
     }
   }
 
-  // view: the Setup facts app.js derives beside the form (page batch, recent-pair
-  // probes, start and close outcomes).
+  // view: the Setup facts app.js derives beside the form (the task's session
+  // state, page batch, recent-pair probes, start and close outcomes).
   function render(model, view) {
     const setup = model.setup;
     if (setup === null) {
@@ -661,7 +661,7 @@ export function createSetupPanel(callbacks) {
     if (setup.setup_state === "frozen" && setup.task_kind === "sync-plan") {
       const message = model.artifactReady
         ? "Plan is ready. Plan again resolves the reviewed identities freshly."
-        : model.sessionState === "active"
+        : view.sessionState === "active"
           ? "Planning is in progress. Reviewed folders and options are frozen."
           : "This plan's reviewed folders and options are frozen.";
       renderText(guidance, message);
@@ -669,7 +669,7 @@ export function createSetupPanel(callbacks) {
     } else if (setup.task_kind === "inventory") {
       renderText(
         guidance,
-        model.sessionState === "active"
+        view.sessionState === "active"
           ? "Inventory is being created from the selected root."
           : "This inventory's reviewed root is frozen.",
       );

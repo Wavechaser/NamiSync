@@ -1020,7 +1020,9 @@ unless Cancel itself was unknown; retain both warnings/attempts and do not repea
 unknown Cancel. Explicit Close after a fixed review/control error still needs the
 exact native task/session and cannot resolve the old outcome. Unknown start,
 execution admission, release and Close remain fenced; disabled Close explains why.
-Retained execution-admission guidance survives review reconstruction.
+Retained execution-admission guidance survives review reconstruction until proof of
+the run (its listed execution session, a Plan read naming it, its progress or linked
+verification) settles the admission as accepted; its Check and fence then go.
 
 ### Retained execution and issue presentation
 
@@ -1127,7 +1129,7 @@ refused displays Execution did not start, retains committed review and fixed
 actionable guidance rather than raw paths/exceptions. Reviewed-negative refusal
 gets guidance without commitment. Only failed admission restores editable selection;
 preflight rejection after admission does not. Once admission is accepted, the page
-marks the shown selection committed and never offers or requests Execute or a
+treats the shown selection as committed and never offers or requests Execute or a
 selection change again, even while a failed refresh still shows the
 pre-execution review. Pre-execution/queued capacity refusal
 keeps task without execution/retry/automatic Close; planner population refusal may

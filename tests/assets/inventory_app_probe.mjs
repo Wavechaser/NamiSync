@@ -208,7 +208,7 @@ const bridgeUrl = url(bridgeNames.map((name) => /^[A-Z]/.test(name)
     ? `(...args) => globalThis.inventoryHarness.${name}(...args)` : "() => Promise.reject(new Error('unused bridge command'))")};`).join("\n"));
 const renderUrl = url(await readFile(join(process.argv[2], "render.js"), "utf8"));
 const taskRecordUrl = url(await readFile(join(process.argv[2], "task_record.js"), "utf8"));
-const { controlState } = await import(taskRecordUrl);
+const { controlState, executionExists, sessionState: taskSessionState } = await import(taskRecordUrl);
 const causesUrl = url(await readFile(join(process.argv[2], "causes.js"), "utf8"));
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await import(causesUrl);
 // Every render's message holders are null or table causes (cause_holders.mjs).
@@ -286,7 +286,7 @@ assert.equal(calls.length, 0, "active inventory must not open terminal review");
 task.snapshot.sessionState = "completed";
 app.acceptTaskRelease(task, sessionId); await tick();
 assert.equal(task.review.review, null, "inventory cannot acquire Plan/execution state");
-assert.equal(task.snapshot.executionStarted, false);
+assert.equal(executionExists(task), false);
 assert.ok(task.review.inventoryReview);
 assert.deepEqual(calls[1], ["window", taskId, 0, 0, 256]);
 let review = task.review.inventoryReview;
@@ -660,7 +660,7 @@ app.adoptTask({ task_id: taskId, session_id: "4".repeat(32), session_state: "act
   session_released: false, task_kind: "inventory", request_id: "5".repeat(32),
   plan_request_id: null, session_kind: "inventory" });
 assert.equal(task.review.inventoryReview, review, "new scan preserves old publication");
-assert.equal(task.snapshot.executionStarted, false);
+assert.equal(executionExists(task), false);
 assert.equal(await sessionQueued, null, "session replacement retires its queued viewport callback");
 const sessionWindowCount = calls.filter(([name]) => name === "window").length;
 delayedWindow = null;
@@ -803,12 +803,12 @@ assert.equal(calls.filter(([name]) => name === "refresh").length, heldRefreshCou
 await app.refreshTasks();
 const observedDrain = drains.at(-1);
 observedDrain[2]({ update_type: "record" }, {
-  session_state: "completed", phase: "inventory", active_item: null,
+  session_id: task.snapshot.sessionId, session_state: "completed", phase: "inventory", active_item: null,
   presentation: { item_percent: null }, lifecycle_state: "completed", session_progress: null,
 });
 observedDrain[5](taskId, task.snapshot.sessionId);
 await tick();
-assert.equal(task.snapshot.sessionState, "completed");
+assert.equal(taskSessionState(task), "completed");
 assert.equal(task.snapshot.sessionReleased, true);
 const beforeLateReplyDrains = drains.length;
 const staleObservation = defer();
@@ -821,7 +821,7 @@ await lateStart;
 globalThis.inventoryHarness.listTasks = () => defer().promise;
 staleObservation.resolve({ tasks: [taskSnapshot] });
 await beforeLateReplyRead;
-assert.equal(task.snapshot.sessionState, "completed", "late same-session admission cannot regress observed completion");
+assert.equal(taskSessionState(task), "completed", "late same-session admission cannot regress observed completion");
 assert.equal(task.snapshot.sessionReleased, true, "late same-session admission preserves observed release");
 assert.equal(drains.length, beforeLateReplyDrains, "late same-session admission keeps its observed drain");
 assert.equal(task.attempts.inventoryAction.message, null, "late admission cannot promise a result after completion");
@@ -884,7 +884,6 @@ taskSnapshot = { task_id: syncTaskId, session_id: "6".repeat(32), session_state:
   session_released: true, task_kind: "sync-plan", request_id: syncCurrentRequestId,
   plan_request_id: syncPlanRequestId, session_kind: "sync-execution" };
 const syncTask = app.adoptTask(taskSnapshot);
-syncTask.snapshot.executionStarted = true;
 app.selectTask(syncTaskId);
 await tick();
 const syncReview = { ...review, summary: { ...review.summary, task_id: syncTaskId,
@@ -1258,8 +1257,6 @@ function attachReleasedExecutionTask(taskId, originalSessionId, currentSessionId
   let owner = app.adoptTask({task_id:taskId, session_id:originalSessionId,
     session_state:"completed", session_released:true, task_kind:"sync-plan",
     request_id:requestId, plan_request_id:requestId, session_kind:"sync-execution"});
-  owner.snapshot.executionStarted = true;
-  owner.snapshot.executionSessionState = "completed";
   owner.review.reviewSessionId = originalSessionId;
   owner.review.review = {summary:{task_id:taskId, request_id:requestId, highlight_focus_node_id:null},
     window:{execution:{session_id:originalSessionId, execution_revision:7,
@@ -1298,6 +1295,13 @@ assert.equal(copiedTask.review.review.follow.hasTarget, true, "returning to Plan
 app.switchTaskPane(copiedTask, "verify"); await tick();
 const copiedReview = copiedTask.review.inventoryReview;
 const copiedFact = copiedTask.review.originalExecutionFact;
+// A run re-listed before its Plan read has no reported copies yet.
+copiedTask.review.originalExecutionFact = null;
+const unreadCopiesBase = calls.filter(([name]) => name === "integrity-start").length;
+await app.startInventoryIntegrityAction(copiedReview, "verify", trigger, "copied");
+assert.equal(calls.filter(([name]) => name === "integrity-start").length, unreadCopiesBase,
+  "an unread original execution offers no copied scope");
+copiedTask.review.originalExecutionFact = copiedFact;
 app.observeOriginalExecution(copiedTask, copiedTask.snapshot.planRequestId,
   {...copiedFact.execution, execution_revision:8, has_successful_copied_files:false});
 const knownEmptyBase = calls.filter(([name]) => name === "integrity-start").length;
@@ -2243,7 +2247,6 @@ const initialRaceOpen = delayedPlanOpen;
 const raceTask = app.adoptTask({task_id:raceTaskId, session_id:raceSessionId, session_state:"active",
   session_released:false, task_kind:"sync-plan", session_kind:"sync-execution",
   request_id:raceRequestId, plan_request_id:raceRequestId});
-raceTask.snapshot.executionStarted = true;
 app.selectTask(raceTaskId);
 assert.equal(raceTask.review.reviewLoading, true);
 assertSameNode(raceTask.review.review, null);

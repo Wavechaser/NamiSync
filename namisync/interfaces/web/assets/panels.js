@@ -68,13 +68,13 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     }
     renderedTaskId = record.taskId(task);
     const starting = record.form(task)?.attempt?.kind;
-    if (record.taskKind(task) === "sync-plan" && record.executionStarted(task) && record.workPane(task) === "verify"
+    if (record.taskKind(task) === "sync-plan" && record.executionExists(task) && record.workPane(task) === "verify"
         && (record.sessionKind(task) !== "sync-execution" || record.sessionReleased(task))) {
       showTaskPane(inventory, review, task, view);
       return;
     }
     if (record.taskKind(task) === "sync-plan" && (starting === "sync-plan" || record.planReview(task) !== null
-        || record.reviewLoading(task) || record.executionStarted(task) || record.sessionId(task) != null)) {
+        || record.reviewLoading(task) || record.executionExists(task) || record.sessionId(task) != null)) {
       showTaskPane(review, inventory, task, view);
       return;
     }
@@ -86,7 +86,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
       return;
     }
     inventory.dispose();
-    if (starting === "sync-plan" || record.planReview(task) !== null || record.reviewLoading(task) || record.executionStarted(task)) {
+    if (starting === "sync-plan" || record.planReview(task) !== null || record.reviewLoading(task) || record.executionExists(task)) {
       show(review.element);
       review.render(task, view);
       return;

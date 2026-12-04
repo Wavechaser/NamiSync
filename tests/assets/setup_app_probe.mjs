@@ -8,6 +8,7 @@ import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await import(pathToFileURL(join(process.argv[2], "causes.js")).href);
+const { executionExists } = await import(pathToFileURL(join(process.argv[2], "task_record.js")).href);
 // Every render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
 // Sentinel causes: holders carry causes, recognised by identity or their wording.
@@ -1064,7 +1065,7 @@ for (const sessionState of ["active", "failed"]) {
       request_id: "6".repeat(32),
     },
   });
-  assert.equal(harness.model.sessionState, sessionState);
+  assert.equal(harness.setup.sessionState, sessionState);
   assert.equal(harness.model.artifactReady, false, `${sessionState} start snapshot has no plan artifact`);
   assert.equal(harness.model.canPlanAgain, false);
   });
@@ -1453,7 +1454,7 @@ cases.set("plan-again", async () => {
   assert.equal(original.snapshot.sessionId, originalSummary.session_id);
   assert.equal(shell.snapshot.sessionId, "9".repeat(32));
   assert.equal(shell.snapshot.requestId, "8".repeat(32));
-  assert.equal(shell.snapshot.executionStarted, false, "fresh Plan-again admission cannot imply execution");
+  assert.equal(executionExists(shell), false, "fresh Plan-again admission cannot imply execution");
   assert.equal(shell.review.executionWindowDirty, false);
   assert.equal(previousDrain.stopped, true, "session replacement stops its old drain");
   assert.equal(harness.drains.at(-1).args[1], shell.snapshot.sessionId);
@@ -1466,7 +1467,7 @@ cases.set("plan-again", async () => {
   harness.adoptTask({ ...summary(TASK_B), session_id: "a".repeat(32),
     request_id: shell.snapshot.requestId, plan_request_id: shell.snapshot.planRequestId,
     session_kind: "sync-execution", task_kind: "sync-plan", session_state: "active", session_released: false });
-  assert.equal(shell.snapshot.executionStarted, true, "execution's same-request transition remains intact");
+  assert.equal(executionExists(shell), true, "execution's same-request transition remains intact");
   assert.equal(shell.review.executionWindowDirty, true);
 });
 

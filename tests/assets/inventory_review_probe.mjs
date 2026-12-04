@@ -997,7 +997,7 @@ work.render(task);
 assert.equal(workToggle().ariaExpanded, "false", "manual close propagates back to another task");
 // A retained, hidden Integrity page suspends its local interaction without
 // losing the originating search draft or confirming an earlier Cancel arm.
-const switchingTask = taskWith(task, { taskKind:"sync-plan", executionStarted:true,
+const switchingTask = taskWith(task, { taskKind:"sync-plan", executionExists:true,
   workPane:"verify", sessionKind:"verify", sessionState:"active", sessionReleased:false,
   inventoryAction:null, inventoryError:null, inventoryLoading:false});
 setControl(switchingTask, "running");
@@ -2127,7 +2127,7 @@ presentationReview.detail = savedFreshnessDetail;
   presentationReview.detail = savedFreshnessDetail;
 }
 
-taskAssign(presentationTask, {taskKind:"sync-plan", executionStarted:true, workPane:"verify",
+taskAssign(presentationTask, {taskKind:"sync-plan", executionExists:true, workPane:"verify",
   sessionKind:"inventory", sessionState:"completed", sessionReleased:true, snapshot:null,
   requestId:presentationReview.summary.request_id, planRequestId:"original-plan", executionSessionId:"original-execution",
   originalExecutionFact:{planRequestId:"original-plan", execution:{session_id:"original-execution",
@@ -2142,6 +2142,12 @@ assert.equal(presentationAction("verify-copied-files").hidden, false);
 presentationAction("verify-copied-files").click();
 assert.deepEqual(copiedStarts, [[presentationReview]]);
 const retainedCopiedFact = presentationTask.review.originalExecutionFact;
+// A run re-listed before its Plan read has no reported copies yet.
+presentationTask.review.originalExecutionFact = null;
+presentationPane.render(presentationTask);
+assert.equal(presentationAction("verify-copied-files").hidden, true,
+  "Verify copied waits for the run's reported copies");
+presentationTask.review.originalExecutionFact = retainedCopiedFact;
 presentationReview.summary = {...presentationReview.summary, selected_file_count:1};
 presentationTask.review.originalExecutionFact = {...retainedCopiedFact,
   execution:{...retainedCopiedFact.execution, has_successful_copied_files:false}};
@@ -2418,8 +2424,7 @@ assertSameNode(document.activeElement, alignedHeader, "settled selection restore
 // Copied-file verification renders the same bounded ordinary result generation.
 const maximumRows = fixture.views.maximum.window.rows;
 const costItems = maximumRows.filter(row => row.row_id !== null).map(row => ({...overlayItem, row_id:row.row_id}));
-alignedTask.snapshot.taskKind = "sync-plan";
-alignedTask.snapshot.executionStarted = true;
+taskAssign(alignedTask, {taskKind: "sync-plan", executionExists: true});
 alignedTask.review.workPane = "verify";
 alignedReview.window = {...fixture.views.maximum.window,
   integrity:{...overlay, request_id:alignedTask.snapshot.requestId, session_id:alignedTask.snapshot.sessionId,

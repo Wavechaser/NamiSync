@@ -185,7 +185,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
         : record.currentSnapshot(task)?.terminal_result;
       const detail = recovery.message ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
-          : record.executionStarted(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
+          : record.executionExists(task) && record.sessionKind(task) === "sync-execution" && result?.disposition === "unrun"
             ? "Plan again to retry."
             : result?.error ? "Select task to review issues."
               : digest.kind === "baseline_created" ? "Review baseline details." : digest.detail);
@@ -210,7 +210,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
         if (record.inventoryError(task)) headlineStatus = "attention";
       } else if (record.planReview(task) == null) {
         if (record.error(task)) headlineStatus = "attention";
-      } else if (record.executionStarted(task) && record.sessionKind(task) === "sync-execution") {
+      } else if (record.executionExists(task) && record.sessionKind(task) === "sync-execution") {
         const {sessionState, execution} = selectTaskExecution(task);
         if (isTerminalState(sessionState)
             && execution.result === null) headlineStatus = "error";
