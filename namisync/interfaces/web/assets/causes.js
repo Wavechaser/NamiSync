@@ -1,7 +1,9 @@
 // The closed cause table: every message the page states is a cause, a frozen
 // { code, params } whose code names a wire error code, a result disposition or
 // a local event, and one wording(cause, context) turns a cause into its text.
-// Wire free text enters only through params and is never compared. A leaf
+// Wire free text enters only through params and is never compared. A cause is
+// data, with one exception: a code whose entry has `lapses` carries one live
+// parameter, isHeld(), read when the text is worded (see cause()). A leaf
 // module: the bridge imports its error vocabulary and its recovery causes from
 // here.
 
@@ -238,6 +240,10 @@ const CAUSES = Object.freeze({
 
   // Starting tasks from Setup, Plan again and the pair batch.
   task_create_refused: { text: "A task could not be created. Close an unused task or wait, then try again." },
+  // A place that reported a task_capacity refusal: isHeld reads the page's full-rail
+  // fact when the text is worded: the named cause while it holds, the place's
+  // lasting fallback cause once it lapses.
+  task_capacity_held: { lapses: "task_capacity" },
   plan_again_wait: { text: "Wait for the current action, then try Plan again." },
   creating_plan: { text: "Creating plan…" },
   task_start_refused: { text: "That task could not be started. Review the setup and try again." },
@@ -264,16 +270,33 @@ function entryOf(code) {
 }
 
 function frozen(value) {
+  if (typeof value === "function") throw new TypeError("a cause param cannot be a function");
   if (value === null || typeof value !== "object") return value;
   return Object.freeze(Array.isArray(value) ? value.map(frozen)
     : Object.fromEntries(Object.entries(value).map(([key, item]) => [key, frozen(item)])));
 }
 
+function isTableCause(value) {
+  return value !== null && typeof value === "object" && Object.isFrozen(value) && Object.isFrozen(value.params)
+    && Object.keys(value).sort().join() === "code,params"
+    && (Object.prototype.hasOwnProperty.call(CAUSES, value.code)
+      || Object.prototype.hasOwnProperty.call(ERROR_MESSAGES, value.code));
+}
+
 // A frozen cause from the table; params are copied, so the cause keeps the
-// values of its event.
+// values of its event. No param is a function, with one exception: a code whose
+// entry has `lapses` (the full-rail notice at a place) also takes isHeld, the
+// one live parameter, and a fallback cause. cause() deep-copies params, so the
+// page's fact cannot survive as a value; wording() reads isHeld() when it words
+// the cause, so the place shows the notice only while the fact holds.
 export function cause(code, params = {}) {
-  entryOf(code);
-  return Object.freeze({ code, params: frozen(params) });
+  const entry = entryOf(code);
+  if (entry.lapses === undefined) return Object.freeze({ code, params: frozen(params) });
+  const { isHeld, fallback, ...rest } = params;
+  if (typeof isHeld !== "function" || !isTableCause(fallback)) {
+    throw new TypeError(`${code} needs an isHeld function and a table-cause fallback`);
+  }
+  return Object.freeze({ code, params: Object.freeze({ ...frozen(rest), isHeld, fallback: frozen(fallback) }) });
 }
 
 // Every table code, or a family's codes, in table order; wire error codes last.
@@ -287,6 +310,7 @@ export function causeCodes(family = null) {
 export function wording(value, context = null) {
   if (value == null) return null;
   const entry = entryOf(value?.code);
+  if (entry.lapses) return wording(value.params.isHeld() ? cause(entry.lapses) : value.params.fallback, context);
   const text = context === null ? entry.text : entry.contexts?.[context];
   if (text === undefined) throw new TypeError(`unknown context ${String(context)} for ${value.code}`);
   return typeof text === "function" ? text(value.params) : text;

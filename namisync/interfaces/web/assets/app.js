@@ -116,40 +116,35 @@ function renderHostCause(value) {
 }
 
 // The full-rail text states a fact, so one state owns it: a task_capacity
-// refusal sets it, and a freed slot or a successful start clears it. Each place
-// that shows the text is recorded and, once the state clears, shows its lasting
-// text instead (the host status goes idle) unless another message replaced it.
-// A refusal that lands after a slot freed since its request went out is stale
-// and shows the lasting text.
+// refusal sets it, and a freed slot or a successful start clears it. A place
+// that reports the refusal holds a cause carrying the fact's live isHeld read
+// and the place's lasting cause, so it shows the full-rail text only while the
+// fact holds. clearFullRail turns the host status idle if it shows the text. A
+// refusal that lands after a slot freed since its request went out, which the
+// capacity token shows, is stale and holds the lasting cause.
 const HOST_IDLE = cause("host_ready");
 let hostStatusCause = null;
-let railFull = null;
-let freedTaskSlots = 0;
+let fullRail = null;
+let capacityToken = {};
 
-function railFullMessage(error, freedBaseline, fallback) {
-  if (error?.code !== "task_capacity" || freedTaskSlots !== freedBaseline) return fallback;
-  railFull ??= { cause: cause("task_capacity"), places: [] };
-  return railFull.cause;
+function capacityRefusal(error, requestToken, fallback) {
+  if (error?.code !== "task_capacity" || capacityToken !== requestToken) return fallback;
+  fullRail ??= { held: true };
+  const fact = fullRail;
+  return cause("task_capacity_held", { isHeld: () => fact.held, fallback });
 }
 
-function railFullShownAt(owner, key, fallback) {
-  if (railFull === null || owner[key] !== railFull.cause
-      || railFull.places.some((place) => place.owner === owner && place.key === key)) return;
-  railFull.places.push({ owner, key, fallback });
-}
-
-function clearRailFull() {
-  if (railFull === null) return;
-  if (hostStatusCause === railFull.cause) renderHostCause(HOST_IDLE);
-  for (const { owner, key, fallback } of railFull.places) {
-    if (owner[key] === railFull.cause) owner[key] = fallback;
-  }
-  railFull = null;
+function clearFullRail() {
+  if (fullRail === null) return;
+  // The host only ever holds the current fact's cause, so the code is enough.
+  if (hostStatusCause?.code === "task_capacity_held") renderHostCause(HOST_IDLE);
+  fullRail.held = false;
+  fullRail = null;
 }
 
 function freeTaskSlot() {
-  freedTaskSlots += 1;
-  clearRailFull();
+  capacityToken = {};
+  clearFullRail();
 }
 
 const readiness = installReadinessReceiver(window.chrome.webview);
@@ -1392,7 +1387,7 @@ async function createBlankTask() {
   const attempt = {
     running: true,
     recovery: null,
-    freedTaskSlots,
+    capacityToken,
   };
   createAttempt = attempt;
   renderTasks();
@@ -1405,7 +1400,7 @@ async function createBlankTask() {
       }
     });
     taskMutationRevision += 1;
-    clearRailFull();
+    clearFullRail();
     const task = adoptTask({
       task_id: result.task_id,
       session_id: null,
@@ -1431,7 +1426,7 @@ async function createBlankTask() {
     createAttempt = null;
     // Any other definitive refusal released a slot this create may have held.
     if (error?.code !== "task_capacity") freeTaskSlot();
-    renderHostCause(railFullMessage(error, attempt.freedTaskSlots, cause("task_create_refused")));
+    renderHostCause(capacityRefusal(error, attempt.capacityToken, cause("task_create_refused")));
   } finally {
     if (createAttempt === attempt && !fixedOutcome(attempt.recovery)) createAttempt = null;
     renderTasks();
@@ -3936,7 +3931,6 @@ async function planAgainFromReview(review) {
     review.message = dispatched
       ? task.attempts.start.form?.actionMessage ?? null
       : cause("plan_again_wait");
-    railFullShownAt(review, "message", TASK_START_REFUSED);
     renderTasks();
   }
 }
@@ -4250,14 +4244,14 @@ const TASK_START_REFUSED = cause("task_start_refused");
 
 async function dispatchFormAttempt(task, form, attempt, submit) {
   const navigation = navigationRevision;
-  const freedBaseline = freedTaskSlots;
+  const requestToken = capacityToken;
   let startedTask = null;
   attempt.dispatched = true;
   renderTasks();
   try {
     const result = await submit();
     startedTask = adoptTaskStart(result, attempt.kind === "inventory" ? "inventory" : "sync-plan");
-    if (attempt.kind === "plan-again") clearRailFull();
+    if (attempt.kind === "plan-again") clearFullRail();
   } catch (error) {
     // Any other definitive Plan again refusal released a slot it may have held.
     if (attempt.kind === "plan-again" && !(error instanceof StartPlanUncertainError)
@@ -4271,9 +4265,8 @@ async function dispatchFormAttempt(task, form, attempt, submit) {
     form.attempt = null;
     task.attempts.start.startRecovery = null;
     form.actionMessage = error?.code === "task_capacity"
-      ? railFullMessage(error, freedBaseline, TASK_START_REFUSED)
+      ? capacityRefusal(error, requestToken, TASK_START_REFUSED)
       : taskStartFailureMessage(error, "task_start_refused");
-    railFullShownAt(form, "actionMessage", TASK_START_REFUSED);
     renderTasks();
     if (!START_ADMISSION_REFUSALS.has(error?.code)) void loadTaskSetup(task);
     return;
@@ -4487,7 +4480,7 @@ function adoptBatchShell(shell, row) {
 }
 
 async function startBatchRow(row, context) {
-  let freedBaseline = null;
+  let requestToken = null;
   try {
     let task = row.taskId === null ? null : tasks.get(row.taskId) ?? null;
       const options = await prepareSetup(cloneOptions(row.options));
@@ -4517,7 +4510,7 @@ async function startBatchRow(row, context) {
       row.stage = "creating";
       row.message = cause("batch_creating_task");
       renderTasks();
-      freedBaseline = freedTaskSlots;
+      requestToken = capacityToken;
       const shell = await createTask((recovery) => {
         if (row.state === "submitting") {
           row.recovery = recovery;
@@ -4525,7 +4518,7 @@ async function startBatchRow(row, context) {
         }
       });
       row.recovery = null;
-      clearRailFull();
+      clearFullRail();
       task = adoptBatchShell(shell, row);
     if (!context.canSubmit()) {
       row.state = "stopped";
@@ -4558,9 +4551,8 @@ async function startBatchRow(row, context) {
       row.state = "refused";
       row.recovery = null;
       row.message = error?.code === "task_capacity"
-        ? railFullMessage(error, freedBaseline, fallback)
+        ? capacityRefusal(error, requestToken, fallback)
         : taskStartFailureMessage(error, "batch_pair_refused");
-      railFullShownAt(row, "message", fallback);
     }
   }
 }

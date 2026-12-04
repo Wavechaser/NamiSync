@@ -1579,7 +1579,7 @@ cases.set("batch-capacity-refusal", async () => {
 // request went out shows the lasting text.
 const RAIL_FULL = "All 128 task slots are in use. Close a finished task, then try again.";
 const capacity = () => Object.assign(new Error("capacity-guidance-sentinel"), { code: "task_capacity" });
-const railFullSurfaces = {
+const fullRailSurfaces = {
   create: {
     cleared: "Ready",
     late: "A task could not be created. Close an unused task or wait, then try again.",
@@ -1614,7 +1614,7 @@ const railFullSurfaces = {
     shown: (harness) => wording(harness.setup.batch.at(-1)?.message),
   },
 };
-for (const [surface, { cleared, late, refuse, shown }] of Object.entries(railFullSurfaces)) {
+for (const [surface, { cleared, late, refuse, shown }] of Object.entries(fullRailSurfaces)) {
   for (const free of ["close", "refresh"]) {
     cases.set(`rail-full-${surface}-${free}`, async () => {
       const harness = await loadScenario();
@@ -1652,7 +1652,7 @@ for (const [surface, { cleared, late, refuse, shown }] of Object.entries(railFul
 }
 
 // The task list as the host reports it; tests add or drop tasks explicitly.
-async function railFullScenario(...extra) {
+async function fullRailScenario(...extra) {
   const harness = await loadScenario();
   const listed = [TASK_A, ...extra];
   harness.listTasks = () => Promise.resolve({ tasks: listed.map((taskId) => summary(taskId)) });
@@ -1668,13 +1668,13 @@ for (const [failing, refused, outcome] of [
   ["batch", "plan-again", "refused"], ["plan-again", "create", "uncertain"],
 ]) {
   cases.set(`rail-full-start-${outcome}-${failing}`, async () => {
-    const { harness } = await railFullScenario();
+    const { harness } = await fullRailScenario();
     const pending = deferred();
     let requested = false;
-    railFullSurfaces[failing].refuse(harness, () => { requested = true; return pending.promise; }, 1);
+    fullRailSurfaces[failing].refuse(harness, () => { requested = true; return pending.promise; }, 1);
     await until(() => requested, `the ${failing} start goes out`);
-    const shown = () => railFullSurfaces[refused].shown(harness);
-    railFullSurfaces[refused].refuse(harness, () => Promise.reject(capacity()), 2);
+    const shown = () => fullRailSurfaces[refused].shown(harness);
+    fullRailSurfaces[refused].refuse(harness, () => Promise.reject(capacity()), 2);
     await until(() => shown() === RAIL_FULL, `the ${refused} refusal shows the full-rail text`);
     if (outcome === "uncertain") {
       pending.reject(new harness.StartPlanUncertainError());
@@ -1682,7 +1682,7 @@ for (const [failing, refused, outcome] of [
       assert.equal(shown(), RAIL_FULL, "an uncertain start may still hold its slot");
     } else {
       pending.reject(Object.assign(new Error("maintenance-guidance-sentinel"), { code: "maintenance_pending" }));
-      await until(() => shown() === railFullSurfaces[refused].cleared,
+      await until(() => shown() === fullRailSurfaces[refused].cleared,
         `a failed ${failing} start clears the full-rail text`);
       assert.notEqual(globalThis.document.querySelector("#host-status").textContent, RAIL_FULL);
     }
@@ -1691,8 +1691,8 @@ for (const [failing, refused, outcome] of [
 
 // Clearing restores only a place that still shows the full-rail text.
 cases.set("rail-full-guarded-restore", async () => {
-  const { harness, listed } = await railFullScenario(TASK_B);
-  const { refuse, shown } = railFullSurfaces["plan-again"];
+  const { harness, listed } = await fullRailScenario(TASK_B);
+  const { refuse, shown } = fullRailSurfaces["plan-again"];
   refuse(harness, () => Promise.reject(capacity()));
   await until(() => shown(harness) === RAIL_FULL, "the refusal shows the full-rail text");
   harness.task.attempts.start.form.actionMessage = NEWER_MESSAGE_SENTINEL;
@@ -1703,22 +1703,45 @@ cases.set("rail-full-guarded-restore", async () => {
   assert.equal(harness.task.attempts.start.form.actionMessage, NEWER_MESSAGE_SENTINEL, "a newer message survives the clear");
 });
 
+// A place holding an earlier fact does not revive when a later fact sets.
+cases.set("rail-full-two-facts", async () => {
+  const { harness, listed } = await fullRailScenario(TASK_B, TASK_C);
+  const form = fullRailSurfaces["plan-again"];
+  const host = () => globalThis.document.querySelector("#host-status");
+  form.refuse(harness, () => Promise.reject(capacity()));
+  await until(() => form.shown(harness) === RAIL_FULL, "fact 1 shows on the Plan again form");
+  listed.splice(listed.indexOf(TASK_B), 1);
+  await harness.refreshTasks();
+  await turns();
+  assert.equal(form.shown(harness), form.cleared, "fact 1 lapses on the form");
+  fullRailSurfaces.create.refuse(harness, () => Promise.reject(capacity()));
+  await until(() => host().textContent === RAIL_FULL, "fact 2 shows on the host");
+  await turns();
+  assert.equal(form.shown(harness), form.cleared, "fact 1's place stays lapsed under fact 2");
+  listed.splice(listed.indexOf(TASK_C), 1);
+  await harness.refreshTasks();
+  await turns();
+  assert.equal(host().textContent, fullRailSurfaces.create.cleared, "the host returns to Ready when fact 2 clears");
+  assert.equal(host().hidden, true);
+  assert.equal(form.shown(harness), form.cleared);
+});
+
 // A successful Plan again or batch create proves a slot was free.
 for (const starter of ["plan-again", "batch"]) {
   cases.set(`rail-full-success-${starter}`, async () => {
-    const { harness, listed } = await railFullScenario();
+    const { harness, listed } = await fullRailScenario();
     listed.push(TASK_B);
     // A batch edit clears the form message, so both observe the host notice.
     const refused = "create";
-    const shown = () => railFullSurfaces[refused].shown(harness);
-    railFullSurfaces[refused].refuse(harness, () => Promise.reject(capacity()), 1);
+    const shown = () => fullRailSurfaces[refused].shown(harness);
+    fullRailSurfaces[refused].refuse(harness, () => Promise.reject(capacity()), 1);
     await until(() => shown() === RAIL_FULL, `the ${refused} refusal shows the full-rail text`);
-    railFullSurfaces[starter].refuse(harness, () => Promise.resolve(starter === "plan-again"
+    fullRailSurfaces[starter].refuse(harness, () => Promise.resolve(starter === "plan-again"
       ? { task_id: TASK_B, request_id: "8".repeat(32), session_id: "9".repeat(32) }
       : { task_id: TASK_B }), 2);
     await until(() => harness.tasks.has(TASK_B), `the ${starter} start succeeds`);
     await turns();
-    assert.equal(shown(), railFullSurfaces[refused].cleared, `a successful ${starter} start clears the text`);
+    assert.equal(shown(), fullRailSurfaces[refused].cleared, `a successful ${starter} start clears the text`);
   });
 }
 

@@ -55,6 +55,9 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
   Plan is read, so a released run offers Integrity at once.
 - When the task moves to Verify before any execution snapshot arrived, the
   Plan pane shows "Execution", then "Verification completed".
+- The "All 128 task slots are in use" notice is one page fact: each place shows
+  the notice only while the rail is full. A freed slot makes an older refusal
+  stale. Visible texts and edges are unchanged.
 
 #### Desktop task ownership (2026-12-03 – 2026-12-04)
 

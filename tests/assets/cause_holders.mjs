@@ -16,9 +16,21 @@ function plain(value) {
   return prototype === Object.prototype || prototype === null || Array.isArray(value);
 }
 
+// The one code whose params carry a live function (causes.js `lapses`): isHeld,
+// beside a fallback that is itself a table cause.
+const LIVE_CODES = new Set(["task_capacity_held"]);
+
+function hasFunction(value) {
+  if (typeof value === "function") return true;
+  return value !== null && typeof value === "object" && Object.values(value).some(hasFunction);
+}
+
 function isTableCause(value, codes) {
-  return plain(value) && Object.isFrozen(value) && Object.keys(value).sort().join() === "code,params"
-    && codes.has(value.code) && Object.isFrozen(value.params);
+  if (!(plain(value) && Object.isFrozen(value) && Object.keys(value).sort().join() === "code,params"
+    && codes.has(value.code) && Object.isFrozen(value.params))) return false;
+  if (!LIVE_CODES.has(value.code)) return !hasFunction(value.params);
+  const { isHeld, fallback, ...rest } = value.params;
+  return typeof isHeld === "function" && isTableCause(fallback, codes) && !hasFunction(rest);
 }
 
 export function assertCauseHolders(roots, causeCodes) {

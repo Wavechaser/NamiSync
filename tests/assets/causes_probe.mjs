@@ -17,6 +17,8 @@ const GOLDEN = [
   ["outcome_pending", {}, null, "Original result is still pending. Select Check outcome to observe the original request."],
   ["host_ready", {}, null, "Ready"],
   ["task_create_refused", {}, null, "A task could not be created. Close an unused task or wait, then try again."],
+  ["task_capacity_held", { isHeld: () => true, fallback: cause("task_create_refused") }, null, "All 128 task slots are in use. Close a finished task, then try again."],
+  ["task_capacity_held", { isHeld: () => false, fallback: cause("task_create_refused") }, null, "A task could not be created. Close an unused task or wait, then try again."],
   ["task_updates_stopped", {}, null, "Task updates stopped. Select Retry updates on this task to restore execution controls."],
   ["task_updates_stopped_close", {}, null, "Task updates stopped. Close can be retried."],
   ["task_recovery_paused", {}, null, "Task recovery paused. Select Retry updates on this task."],
@@ -185,6 +187,33 @@ assert.ok(Object.isFrozen(frozen) && Object.isFrozen(frozen.params) && Object.is
 assert.throws(() => cause("no_such_cause"), TypeError);
 assert.throws(() => wording({ code: "no_such_cause", params: {} }), TypeError);
 assert.throws(() => wording(cause("close_wait"), "rail-unread"), TypeError);
+// The one live parameter: a function is refused on every code but a lapses code,
+// and a lapses cause needs isHeld and a table-cause fallback.
+const rest = cause("task_create_refused");
+assert.throws(() => cause("bulk_result", { action: "pause", counts: { paused: () => 1 } }), TypeError);
+assert.throws(() => cause("task_create_refused", { isHeld: () => true, fallback: rest }), TypeError);
+assert.throws(() => cause("task_capacity_held", { fallback: rest }), TypeError, "isHeld is required");
+assert.throws(() => cause("task_capacity_held", { isHeld: true, fallback: rest }), TypeError, "isHeld is a function");
+assert.throws(() => cause("task_capacity_held", { isHeld: () => true }), TypeError, "a fallback is required");
+assert.throws(() => cause("task_capacity_held", { isHeld: () => true, fallback: { code: "task_create_refused", params: {} } }),
+  TypeError, "a fallback is frozen");
+assert.throws(() => cause("task_capacity_held", { isHeld: () => true, fallback: "text" }), TypeError);
+assert.throws(() => cause("task_capacity_held", { isHeld: () => true, fallback: rest, extra: () => 1 }), TypeError);
+const held = cause("task_capacity_held", { isHeld: () => true, fallback: rest });
+assert.ok(Object.isFrozen(held) && Object.isFrozen(held.params) && Object.isFrozen(held.params.fallback));
+// The holder walk mirrors it.
+const { assertCauseHolders } = await import(new URL("./cause_holders.mjs", import.meta.url).href);
+const walk = (message) => assertCauseHolders([{ message }], causeCodes());
+walk(held);
+walk(null);
+assert.throws(() => walk(Object.freeze({ code: "task_capacity_held",
+  params: Object.freeze({ isHeld: () => true, fallback: "text" }) })), /table cause/);
+assert.throws(() => walk(Object.freeze({ code: "task_capacity_held",
+  params: Object.freeze({ isHeld: () => true, fallback: { code: "task_create_refused", params: {} } }) })), /table cause/);
+assert.throws(() => walk(Object.freeze({ code: "task_capacity_held",
+  params: Object.freeze({ isHeld: true, fallback: rest }) })), /table cause/);
+assert.throws(() => walk(Object.freeze({ code: "task_create_refused",
+  params: Object.freeze({ isHeld: () => true }) })), /table cause/);
 // No cause has no wording.
 assert.equal(wording(null), null);
 process.stdout.write(`ok ${GOLDEN.length}\n`);

@@ -485,6 +485,19 @@ def _source_assets() -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in sorted(root.glob("*.js"))}
 
 
+RETIRED_ASSET_NAMES = ("railFull", "freedTaskSlots", "railFullShownAt", "executionControlState")
+
+
+def test_retired_page_state_names_are_absent_from_shipped_assets() -> None:
+    present = {
+        (name, word)
+        for name, source in _source_assets().items()
+        for word in RETIRED_ASSET_NAMES
+        if word in source
+    }
+    assert present == set(), "retired page state names are back in the assets"
+
+
 def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: BuiltWheel) -> None:
     found = text_gate.scan_assets(_wheel_assets(built_wheel))
     allowed = _text_gate_allowed()

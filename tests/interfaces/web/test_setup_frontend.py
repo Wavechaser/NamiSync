@@ -107,6 +107,7 @@ SETUP_APP_SCENARIOS = (
     "rail-full-start-refused-batch",
     "rail-full-start-uncertain-plan-again",
     "rail-full-guarded-restore",
+    "rail-full-two-facts",
     "rail-full-success-plan-again",
     "rail-full-success-batch",
 )

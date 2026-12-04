@@ -907,7 +907,11 @@ Checkpoints:
     - Causes part: every message holder stores a frozen `{code, params}`
       from a closed table; one `wording(cause, context)` in `causes.js`
       renders text, and `ERROR_MESSAGES` moves there for the bridge to
-      import. Wire free text rides in `params` and is never compared.
+      import. Wire free text rides in `params` and is never compared. One
+      exception, by user decision 2026-12-04: a full-rail cause carries a live
+      `isHeld()` check and a table-cause fallback, because `cause()` deep-copies
+      params and a fact's identity cannot survive; `cause()` and the holder walk
+      refuse a function param on every other code.
     - Full-rail notice: one app-level fact with today's set and clear
       events; each place stores a capacity cause that reads it at render
       time; a capacity token replaces `freedTaskSlots`.
@@ -944,7 +948,7 @@ Checkpoints:
     inventory and plan status lines) moves into one `render.js` helper, as
     render memoization does, so it needs no exception. The `railFull` text equality (`app.js` ~130,
     ~139) is retired by the "no `railFull`" clause, with a static check that
-    lands in the step that removes it.
+    landed in step 10 (`test_retired_page_state_names_are_absent_from_shipped_assets`).
   - **A13b non-goals:** Setup form internals beyond their messages becoming
     causes; status titles and labels that are not causes; any wording
     change.

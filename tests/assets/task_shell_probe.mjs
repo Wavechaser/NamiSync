@@ -2572,6 +2572,20 @@ await until(() => postTerminalReview.pending === null);
   completeClose();
   await turns();
   assert.equal(status.textContent, generic);
+  // A status that replaced the notice without freeing a slot stays when a slot frees later.
+  assert.equal(await refuseCreate("task_capacity", full), full);
+  const delayedCreate = creates.length;
+  createButton().click();
+  await until(() => creates.length === delayedCreate + 1);
+  creates[delayedCreate].notify({ state: "submitting", canCheck: false, message: cause("outcome_delayed") });
+  assert.equal(status.textContent, wording(cause("outcome_delayed")));
+  completeClose = await beginClose();
+  completeClose();
+  await turns();
+  assert.equal(status.textContent, wording(cause("outcome_delayed")), "a freed slot leaves the replacing status");
+  creates[delayedCreate].reject(new BridgeCommandError("task_unavailable", "x"));
+  await turns();
+  assert.equal(status.textContent, generic);
   // A successful create clears the state; the notice stays while it is out.
   assert.equal(await refuseCreate("task_capacity", full), full);
   assert.equal(await refusePlanAgain("task_capacity", full), full);

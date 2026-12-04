@@ -226,7 +226,7 @@ _APP_BEGIN_TRACE = r'''  const attempt = beginFormAttempt(task, form, "plan-agai
 
 _APP_DISPATCH_START = r'''async function dispatchFormAttempt(task, form, attempt, submit) {
   const navigation = navigationRevision;
-  const freedBaseline = freedTaskSlots;
+  const requestToken = capacityToken;
   let startedTask = null;
   attempt.dispatched = true;
   renderTasks();
@@ -236,7 +236,7 @@ _APP_DISPATCH_START = r'''async function dispatchFormAttempt(task, form, attempt
 '''
 _APP_DISPATCH_START_TRACE = r'''async function dispatchFormAttempt(task, form, attempt, submit) {
   const navigation = navigationRevision;
-  const freedBaseline = freedTaskSlots;
+  const requestToken = capacityToken;
   let startedTask = null;
   attempt.dispatched = true;
   renderTasks();
