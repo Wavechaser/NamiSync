@@ -10,10 +10,10 @@
 // The fields each grouped part of the record holds.
 export function taskFieldGroups() {
   return {
-    review: ["review", "reviewSessionId", "reviewLoading", "reviewRevision", "planReads",
-      "executionWindowDirty", "executionWindowDirtyRevision", "executionWindowRefreshRunning",
-      "inventoryReview", "inventoryReviewSessionId", "inventoryLoading", "inventoryRevision",
-      "inventoryInvalidationRevision", "inventoryOverlayRevision", "inventoryOverlayRunning",
+    review: ["review", "reviewSessionId", "reviewLoading", "reviewLoad", "planReads",
+      "executionWindowDirty", "executionWindowDemand", "executionWindowRefreshRunning",
+      "inventoryReview", "inventoryReviewSessionId", "inventoryLoading", "inventoryLoad",
+      "inventoryInvalidation", "inventoryOverlayDemand", "inventoryOverlayRunning",
       "inventoryOverlayDirty", "inventoryReloadAvailable", "inventoryViewUnconfirmed", "inventoryReads",
       "workPane", "pane", "originalExecutionFact", "linkedVerificationStarted"],
     "review.cadence": ["automaticReviewAt", "automaticReadAt", "automaticPaintPending", "automaticFollowPending",

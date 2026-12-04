@@ -497,24 +497,21 @@ RETIRED_ASSET_NAMES = (
     "navigationRevision", "paneRevision",
     # F3: review action, window request, highlight run and Follow read generations.
     "actionRevision", "windowRequestRevision", "highlightGeneration", "followGeneration",
+    # F4: review load attempts, Inventory invalidation and the table read demands.
+    "reviewRevision", "inventoryRevision", "inventoryInvalidationRevision", "inventoryOverlayRevision",
+    "executionWindowDirtyRevision", "demandRevision",
 )
 
 # M2-A13b step 11 ratchet: every client increment of a counter-named value
 # (`++x`, `x++`, `x += 1`, `x + 1`, `(x ?? 0) + 1`, where x's last name ends in
 # revision, generation, epoch or version, any case) must be listed here by
 # asset and exact lvalue with a reason. A new site and a stale entry both fail.
-# Family F4 removes its entries as its counters become read tokens.
+# Families F1-F4 are done: every client staleness counter is a read token, and
+# only the kept counters and the Setup non-goals remain.
 # Limit: the scan sees only those forms on a named lvalue; a counter stepped
 # by another amount, through a helper, or under a name without those
 # suffixes is invisible to it.
 COUNTER_INCREMENTS = {
-    # F4: load attempts and demand.
-    ("app.js", "task.review.reviewRevision"): "F4: Plan review loads",
-    ("app.js", "task.review.inventoryRevision"): "F4: Inventory review loads",
-    ("app.js", "task.review.inventoryInvalidationRevision"): "F4: Inventory foreground invalidation",
-    ("app.js", "task.review.inventoryOverlayRevision"): "F4: Inventory overlay reads",
-    ("app.js", "task.review.executionWindowDirtyRevision"): "F4: execution window dirty demand",
-    ("app.js", "epoch"): "F4: the table read owner's epoch",
     # Kept: not client staleness counters for A13b.
     ("app.js", "previous.version"): "kept: counts arrow presses queued on a highlight step and is read as a count (> 0)",
     ("table_controller.js", "generation"): "kept: the data table's own window request generation (user decision)",
@@ -603,6 +600,12 @@ _TOKEN_WITNESSES = {
     "window-request": ("inventory_app_probe.mjs", "the cancelled overlay read is reread"),
     "highlight-run": ("inventory_app_probe.mjs", "retired keyboard receipt cannot paint"),
     "follow": ("task_shell_probe.mjs", "the stale anchor reply cannot navigate after a newer follow generation"),
+    "plan-review-load": ("task_shell_probe.mjs", "the obsolete open failure cannot replace the typed refusal"),
+    "inventory-review-load": ("inventory_app_probe.mjs", "a retired load cannot start another load beside the new session's load"),
+    "inventory-invalidation": ("inventory_app_probe.mjs", "multiple later invalidations coalesce behind one full read"),
+    "inventory-overlay-demand": ("inventory_app_probe.mjs", "the coalesced reader performs only the latest pending overlay read"),
+    "execution-window-demand": ("task_shell_probe.mjs", "a window read captured before the gap must reread"),
+    "table-read": ("task_shell_probe.mjs", "a refresh overtaken by a viewport cancellation rereads"),
 }
 
 

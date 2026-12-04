@@ -932,7 +932,14 @@ Checkpoints:
     counter, by a probe that fails without that check); every remaining
     client counter increment listed with a reason;
     every expected text byte-identical; wire untouched; the ordinary suite,
-    `lint-imports` and the headed gate green.
+    `lint-imports` and the headed gate green. The "no client revision field"
+    clause is met after step 11 F4: the increment list holds only kept
+    counters (the highlight step count `previous.version`, the
+    `table_controller.js` window generation, the bridge drain and release
+    epochs, the theme generation and the readiness revision) and the Setup
+    non-goals (`form.revision`, `form.source.revision`, `row.revision`,
+    `row.admissionRevision`, `pageBatch.generation`, `defaultSetupRevision`,
+    `recentPairProbeRevision`).
   - **A13b gate layers** (settled at step 2, 2026-12-03). The static scan
     finds comparisons, membership, switches and sets on text (prose
     literals, wording constants, `wording(` calls, DOM text read outside
@@ -956,8 +963,9 @@ Checkpoints:
     landed in step 10 (`test_retired_page_state_names_are_absent_from_shipped_assets`).
   - **A13b step 11** (user decisions 2026-12-04). Counters become read-token
     slots in four families (F1-F4), swapped in place; the lease fold goes to
-    A13c. One parameterised test makes each token kind inert in a patched
-    `read_token.js` and expects its named probe to fail. The table owner
+    A13c. All four families are done. One parameterised test makes each
+    token kind inert in a patched `read_token.js` and expects its named
+    probe to fail. The table owner
     epoch becomes a slot in F4; `table_controller.js` generation and the
     bridge and theme transport counters stay. The retired-name check grows
     each family. A static scan pins every client increment (`++x`, `x++`,
@@ -1032,6 +1040,46 @@ Checkpoints:
       `follow_generation` fields; they are no longer counts, and only
       `navigation_revision` is validated. Probe reviews that lacked these
       fields now get slots; a spread fixture shares them, fixture-only.
+    - F4: the task record's `reviewRevision`, `inventoryRevision`,
+      `inventoryInvalidationRevision`, `inventoryOverlayRevision` and
+      `executionWindowDirtyRevision` are its `reviewLoad`
+      (`plan-review-load`), `inventoryLoad` (`inventory-review-load`),
+      `inventoryInvalidation`, `inventoryOverlayDemand` and
+      `executionWindowDemand` slots, and the table read owner's `epoch` is a
+      `table-read` slot; each is renewed at the old bump sites only and
+      compared where the counter was. `inventoryForeground` stores the
+      invalidation token. Demand stays a task field passed to the owner's
+      `captureRefresh` and `refreshDisposition`, rather than moving into the
+      owner, so no owner is created earlier than before; the owner is created
+      once per task and never replaced. The Follow read still captures the
+      Inventory overlay demand and compares only Plan's (an A13c input
+      above). The overlay loop's self-renew keeps its extra pass. Loading
+      flags stay written separately, so the Plan load's `reviewLoading` early
+      return and its foreground-invalidated exit are unchanged. Witnesses
+      (task shell probe unless named): `plan-review-load`, `the obsolete open
+      failure cannot replace the typed refusal`, which also kills the refusal
+      retire alone; `inventory-review-load`, a new Inventory case, `a retired
+      load cannot start another load beside the new session's load`;
+      `inventory-invalidation`, the Inventory `multiple later invalidations
+      coalesce behind one full read`; `inventory-overlay-demand`, the
+      Inventory `the coalesced reader performs only the latest pending
+      overlay read`, while the F3 window case (`the cancelled overlay read is
+      reread`) kills the self-renew alone, on base and candidate;
+      `execution-window-demand`, a new check that a window read captured
+      before a Gap must reread (owner level; the end-to-end wait `a newer
+      dirty demand reopens the window after its read settles` also kills it
+      once the owner-level checks are removed); `table-read`, `a refresh overtaken by a
+      viewport cancellation rereads` (a named wait). The three "+1"
+      assertions became changed assertions; no count was the behaviour.
+      Per-site mutants (one renew removed, base and candidate alike): the
+      refusal retire, the overlay self-renew and the owner's foreground renew
+      are killed by behaviour; the Gap demand renew by its changed assertion
+      on base and by the new reread check on the candidate; the Inventory
+      load and lost-highlight invalidation renews only by their changed
+      assertions. No probe kills the Plan load renew (only the table-loading
+      anchor notices it), the Inventory close retire or the owner's cancel
+      renew. The table-loading instrumentation patches the renamed load lines
+      and reports `initial_load_revision` as an opaque identity ordinal.
   - **A13b non-goals:** Setup form internals beyond their messages becoming
     causes; status titles and labels that are not causes; any wording
     change.

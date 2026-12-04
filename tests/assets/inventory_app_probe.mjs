@@ -342,9 +342,9 @@ const gapSnapshot = {session_id:sessionId, session_state:"completed", lifecycle_
   phase:"inventory", active_item:null, gap_first_missed_seq:1,
   presentation:{value:100, determinate:true, indeterminate:false, item_percent:null}};
 app.acceptTaskUpdate(task, sessionId, null, gapSnapshot);
-const gapInvalidation = task.review.inventoryInvalidationRevision;
+const gapInvalidation = task.review.inventoryInvalidation.token;
 app.acceptTaskUpdate(task, sessionId, null, {...gapSnapshot});
-assert.equal(task.review.inventoryInvalidationRevision, gapInvalidation,
+assert.equal(task.review.inventoryInvalidation.token, gapInvalidation,
   "the same retained Gap is one uncertainty event");
 delayedOpen = null;
 beforeGap.resolve(summary()); await gapRead; await tick();
@@ -2511,12 +2511,43 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   assert.equal(review.summary.highlight_focus_visible_index, 101 + presses, "the accepted step is adopted");
   assert.equal(owner.review.inventoryReviewSessionId, owner.snapshot.sessionId, "adoption confirms the view's session");
   assert.deepEqual([lostCalls, replies.length], [2, 1], "the newer press sends its mutation");
-  const invalidationBeforeLoss = owner.review.inventoryInvalidationRevision;
+  const invalidationBeforeLoss = owner.review.inventoryInvalidation.token;
   replies.shift()();
   await review.highlightQueue;
-  assert.equal(owner.review.inventoryInvalidationRevision, invalidationBeforeLoss + 1,
+  assert.notEqual(owner.review.inventoryInvalidation.token, invalidationBeforeLoss,
     "a lost later mutation invalidates the view despite an earlier adoption");
   assert.equal(owner.review.inventoryReviewSessionId, null, "a lost later mutation withdraws the session confirmation");
   globalThis.inventoryHarness.mutateInventoryHighlight = strictMutation;
+}
+
+{
+  // A load retired by a session change cannot settle the new session's load.
+  const priorOpen = globalThis.inventoryHarness.openInventoryView;
+  const priorWindow = globalThis.inventoryHarness.getInventoryWindow;
+  const opens = [];
+  globalThis.inventoryHarness.openInventoryView = () => { const held = defer(); opens.push(held); return held.promise; };
+  globalThis.inventoryHarness.getInventoryWindow = (_id, revision, offset) => Promise.resolve(windowResponse(revision, offset));
+  const retiredId = "task-retired-inventory-load";
+  const adoption = (session) => ({task_id:retiredId, session_id:session, session_state:"completed",
+    session_released:true, task_kind:"inventory", request_id:fixture.views.default.summary.request_id,
+    plan_request_id:null, session_kind:"inventory"});
+  const opened = () => ({...summary(), task_id:retiredId});
+  const retiredTask = app.adoptTask(adoption("5".repeat(32)));
+  app.selectTask(retiredId);
+  await tick(false);
+  assert.deepEqual([opens.length, retiredTask.review.inventoryLoading], [1, true]);
+  app.adoptTask(adoption("6".repeat(32)));
+  await tick(false);
+  assert.deepEqual([opens.length, retiredTask.review.inventoryLoading], [2, true], "the new session's load starts");
+  opens[0].resolve(opened());
+  await tick(false);
+  assert.equal(retiredTask.review.inventoryLoading, true, "a retired load cannot end the new session's load");
+  assert.equal(opens.length, 2, "a retired load cannot start another load beside the new session's load");
+  opens[1].resolve(opened());
+  await tick();
+  assert.deepEqual([opens.length, retiredTask.review.inventoryLoading], [2, false]);
+  assert.equal(retiredTask.review.inventoryReviewSessionId, "6".repeat(32), "the new session's load settles");
+  globalThis.inventoryHarness.openInventoryView = priorOpen;
+  globalThis.inventoryHarness.getInventoryWindow = priorWindow;
 }
 process.stdout.write("ok\n");

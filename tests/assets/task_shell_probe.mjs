@@ -706,7 +706,7 @@ async function turns(count = 12) {
   for (let index = 0; index < count; index += 1) await Promise.resolve();
 }
 
-async function until(predicate) {
+async function until(predicate, message = "task-shell probe condition timed out") {
   for (let index = 0; index < 100; index += 1) {
     if (predicate()) return;
     if (executionPaints.size > 0) {
@@ -715,7 +715,7 @@ async function until(predicate) {
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
-  throw new Error("task-shell probe condition timed out");
+  throw new Error(message);
 }
 
 function planSummary(overrides = {}) {
@@ -1696,9 +1696,15 @@ assert.equal(liveTask.snapshot.executionPresentation.lastSettledOperationId, "9"
   "a batch of fast outcomes retains only its latest processed operation before painting");
 assert.equal(planAnchors.length, burstAnchorCount, "fast settled operations launch no per-file anchor requests");
 assert.equal(executionPaints.size, 1, "ordinary snapshots share one pending presentation");
-const dirtyBeforeGap = liveTask.review.executionWindowDirtyRevision;
+const dirtyBeforeGap = liveTask.review.executionWindowDemand.token;
+const livePlanReads = globalThis.taskHarness.planReads(liveTask);
+const readBeforeGap = livePlanReads.captureRefresh(dirtyBeforeGap);
+const priorReadDisposition = () => livePlanReads.refreshDisposition(readBeforeGap, true, true,
+  liveTask.review.executionWindowDemand.token);
+assert.equal(priorReadDisposition(), "current");
 executionDrain.acceptUpdate({ update_type: "event", event: { body_type: "Gap" } });
-assert.equal(liveTask.review.executionWindowDirtyRevision, dirtyBeforeGap + 1,
+assert.equal(priorReadDisposition(), "reread", "a window read captured before the gap must reread");
+assert.notEqual(liveTask.review.executionWindowDemand.token, dirtyBeforeGap,
   "a gap before its recovery snapshot immediately invalidates prior reads");
 assert.equal(liveTask.review.executionWindowDirty, true);
 assert.equal(executionPaints.size, 1, "the pending presentation owns the reread");
@@ -1726,7 +1732,8 @@ await until(() => planWindows.length === conflictWindowBase + 3);
 publishExecutionProgress();
 assert.equal(planWindows.length, conflictWindowBase + 3, "a newer live event cannot open a parallel window read");
 planWindows.at(-1).resolve(conflictWindow(committedReview));
-await until(() => planWindows.length === conflictWindowBase + 4);
+await until(() => planWindows.length === conflictWindowBase + 4,
+  "a newer dirty demand reopens the window after its read settles");
 assert.equal(planOpens.length, conflictOpenBase + 1,
   "a newer dirty demand rereads before interpreting a stale conflict receipt");
 planWindows.at(-1).resolve(conflictWindow(committedReview));
@@ -1806,7 +1813,8 @@ publishExecutionProgress();
 await until(() => planWindows.length === arbitrationWindowBase + 6);
 globalThis.planReviewHarness.callbacks.onWindow(liveReview, null);
 planWindows[arbitrationWindowBase + 5].resolve(executionWindow(committedReview, 512, 3));
-await until(() => planWindows.length === arbitrationWindowBase + 7);
+await until(() => planWindows.length === arbitrationWindowBase + 7,
+  "a refresh overtaken by a viewport cancellation rereads");
 assert.equal(liveReview.window.execution.execution_revision, 4);
 planWindows[arbitrationWindowBase + 6].resolve(executionWindow(committedReview, 512, 4));
 await until(() => !liveTask.review.executionWindowRefreshRunning);
@@ -4860,9 +4868,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     assert.equal(integrity(admission).available, true, `${outcome} linked: the released run opens Integrity`);
     assert.equal(renderedView(admission.task).closeBlockReason, null);
     await until(() => !admission.task.review.inventoryLoading);
-    const inventoryRevision = admission.task.review.inventoryRevision;
+    const inventoryLoad = admission.task.review.inventoryLoad.token;
     globalThis.taskHarness.selectTask(admission.taskId);
-    assert.equal(admission.task.review.inventoryRevision, inventoryRevision + 1,
+    assert.notEqual(admission.task.review.inventoryLoad.token, inventoryLoad,
       `${outcome} linked: selecting the released run reads its Integrity`);
     globalThis.taskHarness.dropTask(admission.taskId);
   }
