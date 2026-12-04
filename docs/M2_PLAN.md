@@ -868,7 +868,8 @@ Checkpoints:
       Not taken: the close-to-start-response coupling, the service's unlocked
       dict reads and recalibrating custody. Review commitment moved to M2-B5;
       the execution start cleanup gaps are [Unowned](#unowned).
-  - **M2-A13b Frontend task record.** The task becomes snapshot, review,
+  - **M2-A13b Frontend task record** (complete, 2026-12-04;
+    `b0162e41`..`c5c0677c`). The task becomes snapshot, review,
     attempts and causes, read through accessor functions;
     `executionControlState`, the revision counters and the full-rail registry
     go. One function turns a cause into wording. Closes on: no code compares
