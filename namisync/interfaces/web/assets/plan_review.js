@@ -568,12 +568,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   function openRowMenu(event, rowElement, review, row) {
     const window = review.window;
     const owner = currentTask;
-    const actionRevision = review.actionRevision;
+    const actionToken = review.action.token;
     const viewRevision = review.summary.view_revision;
     const selectionCommitted = record.selectionCommitted(owner);
     const sessionId = record.sessionId(owner);
     const isCurrent = () => current === review && currentTask === owner
-      && review.window === window && review.actionRevision === actionRevision
+      && review.window === window && review.action.token === actionToken
       && review.summary.view_revision === viewRevision && record.selectionCommitted(owner) === selectionCommitted
       && record.sessionId(owner) === sessionId
       && review.pending === null && !record.executeAttemptOpen(owner)

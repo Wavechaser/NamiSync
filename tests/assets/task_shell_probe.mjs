@@ -2081,12 +2081,13 @@ assert.equal(liveReview.follow.enabled, false, "manual override disables automat
 globalThis.planReviewHarness.callbacks.onNavigateCurrent(liveReview, true);
 assert.equal(liveReview.follow.enabled, true, "Enable restores follow for an active target");
 planAnchors[followAnchorBase].resolve({ disposition: "current", index: 1280 });
-await until(() => planAnchors.length === followAnchorBase + 2);
+await turns();
 assert.equal(
   planWindows.length,
   followWindowBase,
   "the stale anchor reply cannot navigate after a newer follow generation",
 );
+await until(() => planAnchors.length === followAnchorBase + 2);
 planAnchors[followAnchorBase + 1].resolve({ disposition: "current", index: 1280 });
 await until(() => planWindows.length === followWindowBase + 1);
 const contextExecutionWindow = () => {
@@ -3836,7 +3837,7 @@ latestNavigation = navigationSummary(101);
 planHighlights[heldBase].resolve(latestNavigation);
 await until(() => planWindows.length === readBase + 1);
 navigationCallbacks.onWindow(placementReview, 400, () => true);
-placementReview.actionRevision += 1;
+placementReview.action.renew();
 planWindows[readBase].resolve(placementWindow(latestNavigation, 96));
 await placementReview.highlightQueue;
 await until(() => placementReview.viewportRead == null);

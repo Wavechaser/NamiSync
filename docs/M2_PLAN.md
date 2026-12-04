@@ -999,6 +999,39 @@ Checkpoints:
       instrumentation maps the view token to a counted integer for its
       unchanged `navigation_revision` field. `taskWith` spreads `review`, so a
       copied fixture shares its pane slot; fixture-only.
+    - F3: each review's `actionRevision`, `windowRequestRevision` and
+      `highlightGeneration` are its `review-action`, `window-request` and
+      `highlight-run` slots, and its Follow object's `generation` is a
+      `follow` slot (`follow.reads`), renewed at the old bump sites only; the
+      highlight run stays out of the owned check and in the current check. The
+      Plan detail stores the action token. Both review builders create the
+      highlight slot that `?? 0` used to default. The Inventory review carries
+      its whole Follow object, slot included, as before; a rebuilt Plan review
+      gets a fresh Follow slot where it copied the number, because no check
+      compares one review's Follow value with another's. Witnesses (Inventory
+      probes unless named): `review-action`, `action invalidates the menu`;
+      `window-request`, a new case, `the cancelled overlay read is reread`; `highlight-run`,
+      `retired keyboard receipt cannot paint`; `follow`, the task shell probe's
+      `the stale anchor reply cannot navigate after a newer follow generation`
+      (now checked before the next anchor is awaited), with the Inventory
+      `blocked scroll-away retires Follow reads` as a supplement. The menu
+      invalidation case used to set the action to 20 and restore it; it now renews the action and restores nothing.
+      Count assertions on the Follow value became changed and unchanged
+      assertions. Renews no probe kills, on base and candidate alike (base
+      kills from the increment allowlist alone do not count): the Plan close
+      and execution control action renews, `cancelPlanViewport`, and the
+      `changePlanView`, `revealPlanMoveDestination` and Execute Follow renews.
+      `cancelInventoryWindow` is newly killed by the window case. When the
+      session changes, `inventoryFollow` replaces the Follow object with a new
+      one holding a fresh slot, so the pending read no longer matches it in
+      the dedupe (the old number restarted at 0 and could collide) and a read
+      is queued for the new session; that is intended identity semantics, and
+      the read's current check already compares the session. The table-loading
+      instrumentation maps these tokens to opaque identity ordinals for its
+      unchanged `action_revision`, `window_request_revision` and
+      `follow_generation` fields; they are no longer counts, and only
+      `navigation_revision` is validated. Probe reviews that lacked these
+      fields now get slots; a spread fixture shares them, fixture-only.
   - **A13b non-goals:** Setup form internals beyond their messages becoming
     causes; status titles and labels that are not causes; any wording
     change.
@@ -1024,6 +1057,10 @@ Checkpoints:
       (2731-2735) where Inventory retires (2259-2263); the Inventory follow
       demand is captured (928) but never compared (945); 1360-1363 and
       1413-1414 change selection or Settings without a navigation bump.
+      No probe kills the Plan review's action renew on Close (~1515), on base
+      or candidate: a view or selection reply landing after Close starts could
+      still adopt, limited because pending and the close message are guarded
+      separately.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.

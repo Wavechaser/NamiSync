@@ -9,6 +9,7 @@ import { installCauseHolderCheck } from "./cause_holders.mjs";
 
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await import(pathToFileURL(join(process.argv[2], "causes.js")).href);
 const { executionExists } = await import(pathToFileURL(join(process.argv[2], "task_record.js")).href);
+const { slot } = await import(pathToFileURL(join(process.argv[2], "read_token.js")).href);
 // Every render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
 // Sentinel causes: holders carry causes, recognised by identity or their wording.
@@ -1439,12 +1440,14 @@ cases.set("plan-again", async () => {
     task_kind: "sync-plan", session_state: "completed", session_released: true };
   const harness = await loadScenario({ snapshot, initialSummary: originalSummary });
   const original = harness.task;
-  original.review.review = { pending: null };
+  original.review.review = { pending: null, action: slot("review-action"),
+    windowRequest: slot("window-request"), highlightRun: slot("highlight-run") };
   const originalReview = original.review.review;
   const shell = harness.adoptTask({ ...summary(TASK_B), session_id: "6".repeat(32),
     request_id: "7".repeat(32), plan_request_id: "7".repeat(32), session_kind: "sync-plan",
     task_kind: "sync-plan", session_state: "completed", session_released: true });
-  shell.review.review = { pending: null, summary: { highlight_focus_node_id: null } };
+  shell.review.review = { pending: null, summary: { highlight_focus_node_id: null }, action: slot("review-action"),
+    windowRequest: slot("window-request"), highlightRun: slot("highlight-run") };
   const previousDrain = harness.drains.at(-1);
   harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
   let dispatchError;

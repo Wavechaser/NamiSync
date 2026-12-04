@@ -495,25 +495,19 @@ RETIRED_ASSET_NAMES = (
     "taskMutationRevision", "setupRevision", "detailRevision", "planDetailRevision",
     # F2: the page view and each task's work pane.
     "navigationRevision", "paneRevision",
+    # F3: review action, window request, highlight run and Follow read generations.
+    "actionRevision", "windowRequestRevision", "highlightGeneration", "followGeneration",
 )
 
 # M2-A13b step 11 ratchet: every client increment of a counter-named value
 # (`++x`, `x++`, `x += 1`, `x + 1`, `(x ?? 0) + 1`, where x's last name ends in
 # revision, generation, epoch or version, any case) must be listed here by
 # asset and exact lvalue with a reason. A new site and a stale entry both fail.
-# Families F3-F4 remove their entries as their counters become read tokens.
+# Family F4 removes its entries as its counters become read tokens.
 # Limit: the scan sees only those forms on a named lvalue; a counter stepped
 # by another amount, through a helper, or under a name without those
 # suffixes is invisible to it.
 COUNTER_INCREMENTS = {
-    # F3: review generations.
-    ("app.js", "review.actionRevision"): "F3: review action ownership",
-    ("app.js", "task.review.inventoryReview.actionRevision"): "F3: Inventory action ownership, retired on close or reload",
-    ("app.js", "task.review.review.actionRevision"): "F3: Plan action ownership, retired on close",
-    ("app.js", "review.windowRequestRevision"): "F3: table window requests",
-    ("app.js", "review.highlightGeneration"): "F3: highlight runs",
-    ("app.js", "review.follow.generation"): "F3: Follow reads",
-    ("app.js", "attempt.review.follow.generation"): "F3: Follow reads retired by Execute",
     # F4: load attempts and demand.
     ("app.js", "task.review.reviewRevision"): "F4: Plan review loads",
     ("app.js", "task.review.inventoryRevision"): "F4: Inventory review loads",
@@ -605,6 +599,10 @@ _TOKEN_WITNESSES = {
     "inventory-detail": ("inventory_app_probe.mjs", "the newer off-window focus read wins"),
     "view": ("task_shell_probe.mjs", "late create must not steal navigation"),
     "pane": ("inventory_app_probe.mjs", "pane prevents a delayed explicit anchor from dispatching its old window"),
+    "review-action": ("inventory_review_probe.mjs", "action invalidates the menu"),
+    "window-request": ("inventory_app_probe.mjs", "the cancelled overlay read is reread"),
+    "highlight-run": ("inventory_app_probe.mjs", "retired keyboard receipt cannot paint"),
+    "follow": ("task_shell_probe.mjs", "the stale anchor reply cannot navigate after a newer follow generation"),
 }
 
 

@@ -154,6 +154,7 @@ const modules = await assetModules(assetRoot);
 const reviewStatusUrl = modules.url("review_status.js");
 const { createInventoryReviewPanel: createPanel } = await modules.load("inventory_review.js");
 const { cause, causeCodes, wording } = await modules.load("causes.js");
+const { slot } = await modules.load("read_token.js");
 // Every app render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
 // app.js builds the real task function view model (task_shell_probe); the page
@@ -186,7 +187,8 @@ const pane = createInventoryReviewPanel({
   onCheckOutcome: (task) => checks.push(task),
   onPaneChange: (...args) => paneSelections.push(args),
 });
-const review = { ...fixture.views.default, pending: null, message: null, detail: null, queuedSearchQuery: null, scrollTop: 0 };
+const review = { ...fixture.views.default, pending: null, message: null, detail: null, queuedSearchQuery: null, scrollTop: 0,
+  action: slot("review-action") };
 const permanentPointerListeners = (documentListeners.get("pointerdown") ?? []).length;
 const task = taskFixture({ taskId: "inventory", taskKind: "inventory", sessionState: "completed", inventoryReview: review,
   requestId: fixture.views.default.summary.request_id,
@@ -1494,7 +1496,8 @@ liveReview.window = {...fixture.views.maximum.window, anchor_node_id:liveReview.
 liveReview.passiveRevealWindow = liveReview.window;
 liveReview.scrollTop = 0;
 liveReview.follow = {sessionId:liveTask.snapshot.sessionId, enabled:true, eligible:true, hasTarget:true,
-  generation:0, anchorIndex:20, scrollOffset:20};
+  reads:slot("follow"), anchorIndex:20, scrollOffset:20};
+const blockedFollowReads = liveReview.follow.reads.token;
 app.panel.render(liveTask);
 treeViewport.dispatch("scroll");
 while (frames.length) frames.shift()();
@@ -1502,13 +1505,14 @@ const blockedFollowNode = liveReview.activeNodeId;
 const blockedRefreshTarget = liveReview.activeRefreshTarget;
 const blockedFollowDetails = liveReview.detail;
 const blockedFollowHighlights = liveHighlights.length;
+assert.equal(liveReview.follow.reads.token, blockedFollowReads, "a scroll within the Follow target keeps its reads");
 liveReview.pending = "selection";
 app.panel.render(liveTask);
 treeViewport.dispatch("wheel");
 treeViewport.scrollTop = 40 * 24;
 treeViewport.dispatch("scroll");
 assert.equal(liveReview.follow.enabled, false, "blocked scroll-away disables Follow through the real app callback");
-assert.equal(liveReview.follow.generation, 1);
+assert.notEqual(liveReview.follow.reads.token, blockedFollowReads, "blocked scroll-away retires Follow reads");
 liveRow(fixture.views.maximum.window.rows[30].node_id).click();
 treeRoot.dispatch("keydown", {key:"Home"});
 while (frames.length) frames.shift()();
@@ -1543,7 +1547,7 @@ const menuPane = createInventoryReviewPanel({
 const menuRows = fixture.views.default.window.rows.map((row) => row.row_id === "1"
   ? { ...row, presence: "missing", acknowledged: false } : row);
 const menuReview = { ...fixture.views.default, pending: null, detail: null,
-  window: { ...fixture.views.default.window, rows: menuRows } };
+  window: { ...fixture.views.default.window, rows: menuRows }, action: slot("review-action") };
 const menuTask = taskWith(task, { inventoryReview: menuReview, inventoryLoading: false,
   closePending: false, closeRecovery: null, inventoryAction: null,
   sessionState: "completed", sessionReleased: true,
@@ -1623,19 +1627,25 @@ assert.notEqual(menuRow(missingRow), overlayInvoker);
 overlayRefresh.click();
 assert.deepEqual(menuCalls.at(-1), ["refresh", menuReview, missingRow.node_id, menuRow(missingRow)],
   "overlay action uses the current row element");
-for (const [owner, key, replacement] of [[menuReview.summary, "view_revision", 19],
-  [menuReview.summary, "request_id", "f".repeat(32)], [menuReview, "actionRevision", 20],
-  [menuTask.snapshot, "sessionId", "e".repeat(32)]]) {
-  menuPointer(missingRow);
-  const stale = menuPopup.children[0];
+const replacedField = (owner, key, replacement) => () => {
   const original = owner[key];
   owner[key] = replacement;
+  return () => { owner[key] = original; };
+};
+// A renewed action token cannot be put back; a menu opened later captures the new one.
+for (const [key, invalidate] of [["view_revision", replacedField(menuReview.summary, "view_revision", 19)],
+  ["request_id", replacedField(menuReview.summary, "request_id", "f".repeat(32))],
+  ["action", () => { menuReview.action.renew(); return () => {}; }],
+  ["sessionId", replacedField(menuTask.snapshot, "sessionId", "e".repeat(32))]]) {
+  menuPointer(missingRow);
+  const stale = menuPopup.children[0];
+  const restore = invalidate();
   menuPane.render(menuTask);
   assert.equal(menuPopup.hidden, true, `${key} invalidates the menu`);
   const callCount = menuCalls.length;
   stale.click();
   assert.equal(menuCalls.length, callCount);
-  owner[key] = original;
+  restore();
   menuPane.render(menuTask);
 }
 menuPointer(missingRow);
@@ -1690,7 +1700,7 @@ const folderPane = createInventoryReviewPanel({
   onReload: () => {}, onCheckOutcome: () => {}, onRefresh: () => {},
   onVisibility: (...args) => folderCalls.push(args),
 });
-const folderReview = {...fixture.missing_folder, pending:null, detail:null};
+const folderReview = {...fixture.missing_folder, pending:null, detail:null, action:slot("review-action")};
 const folderTask = taskWith(menuTask, { inventoryReview:folderReview,
   requestId:folderReview.summary.request_id});
 folderPane.render(folderTask);
@@ -1735,7 +1745,8 @@ const presentationRows = [
     is_container:true, expanded:false, rollup:{...real.rollup, size_partial:false, size_overflow:true}},
 ].map((row, index) => ({...row, visible_index:index}));
 const presentationReview = {...fixture.views.default, pending:null, detail:null,
-  window:{...fixture.views.default.window, offset:0, total:presentationRows.length, rows:presentationRows}};
+  window:{...fixture.views.default.window, offset:0, total:presentationRows.length, rows:presentationRows},
+  action:slot("review-action")};
 const presentationTask = taskWith(menuTask, { inventoryReview:presentationReview});
 const paneChanges = [], copiedStarts = [];
 let presentationFunctions = inventoryTaskFunctions;
@@ -2219,7 +2230,7 @@ const settledTail = {...fixture.tail, integrity:{...overlay,
   location_id:fixture.views.maximum.summary.location_id, session_id:"current-tail",
   items:[{...overlayItem, row_id:settledTailRow.row_id}]}};
 const tailReview = {...fixture.views.maximum, pending:null, message:null, detail:null,
-  queuedSearchQuery:null, scrollTop:0, window:{...fixture.views.maximum.window, integrity:null}};
+  queuedSearchQuery:null, scrollTop:0, window:{...fixture.views.maximum.window, integrity:null}, action:slot("review-action")};
 const tailTask = taskWith(presentationTask, { inventoryReview:tailReview, taskKind:"inventory",
   sessionKind:"verify", sessionId:"current-tail", sessionState:"active", sessionReleased:false,
   snapshot:{session_id:"current-tail", session_state:"active", presentation:{value:99}},
@@ -2264,7 +2275,7 @@ tailPane.dispose();
 const highlightCalls = [], highlightedSelections = [], followCalls = [], followOverrides = [];
 const alignedDetails = [], alignedSelections = [], alignedRefreshes = [];
 const alignedReview = {...fixture.views.maximum, pending:null, message:null, detail:null,
-  queuedSearchQuery:null, scrollTop:0};
+  queuedSearchQuery:null, scrollTop:0, action:slot("review-action")};
 const alignedTask = taskWith(task, { taskKind:"inventory", requestId:alignedReview.summary.request_id,
   sessionState:"completed", sessionReleased:true, inventoryReview:alignedReview,
   closePending:false, inventoryLoading:false, inventoryAction:null});

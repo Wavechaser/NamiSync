@@ -235,12 +235,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     const owner = task;
     const publication = review.summary.request_id;
     const revision = review.summary.view_revision;
-    const actionRevision = review.actionRevision;
+    const actionToken = review.action.token;
     const sessionId = record.sessionId(owner);
     const isCurrent = () => current === review && task === owner && !baselineGroup.hidden
       && !baselineMenuTrigger.disabled && !blocked()
       && review.summary.request_id === publication && review.summary.view_revision === revision
-      && review.actionRevision === actionRevision && record.sessionId(owner) === sessionId;
+      && review.action.token === actionToken && record.sessionId(owner) === sessionId;
     baselineMenu.open(event, baselineGroup, baselineMenuTrigger,
       [{id: "inventory-rebaseline", label: "Rebaseline", run: () => callbacks.onStart?.(review, "rebaseline", baselineMenuTrigger)}], isCurrent);
   }
@@ -426,12 +426,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         const window = review?.window;
         const row = window?.rows.find((value) => value.node_id === nodeId);
         if (row === undefined) return;
-        const actionRevision = review.actionRevision;
+        const actionToken = review.action.token;
         const viewRevision = review.summary.view_revision;
         const publication = review.summary.request_id;
         const sessionId = record.sessionId(owner);
         const isCurrent = () => current === review && task === owner
-          && review.activeNodeId === nodeId && review.actionRevision === actionRevision
+          && review.activeNodeId === nodeId && review.action.token === actionToken
           && review.summary.view_revision === viewRevision && review.summary.request_id === publication
           && record.sessionId(owner) === sessionId
           && !blocked() && record.closeRecovery(owner) == null;

@@ -1207,6 +1207,7 @@ window.addEventListener("unhandledrejection", (event) => {
   // app.js builds the real task function view model; this fixture opens
   // Integrity once a Plan has run and keeps Sync unavailable for an inventory.
   const { executionExists: galleryExecutionExists } = await import("/task_record.js");
+  const { slot } = await import("/read_token.js");
   const galleryTaskFunctions = (task, shown) => {
     const sync = shown === "plan" || task.snapshot.taskKind !== "inventory";
     const integrity = shown === "verify" || !sync || galleryExecutionExists(task);
@@ -1277,6 +1278,7 @@ window.addEventListener("unhandledrejection", (event) => {
       },
       pending: null,
       message: null,
+      action: slot("review-action"),
     },
     error: null,
     executionExists: false,
@@ -2066,7 +2068,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const windowAt = (offset) => ({ ...specimen.window, offset, rows: rows.slice(offset, offset + 64) });
     const review = { summary: specimen.summary,
       window: windowAt(0), detail: null,
-      pending: null, message: null, queuedSearchQuery: null };
+      pending: null, message: null, queuedSearchQuery: null, action: slot("review-action") };
     const inventoryTask = taskFixture({ taskId: specimen.summary.task_id, requestId: specimen.summary.request_id,
       sessionState: "completed", sessionReleased: true, taskKind: "inventory", inventoryReview: review });
     const requests = [];
@@ -4307,7 +4309,7 @@ window.addEventListener("unhandledrejection", (event) => {
   for (const kind of ["plan", "inventory"]) {
     const fixture = globalThis.__namiGalleryRecall[kind];
     const review = { ...fixture.default, pending: null, message: null, detail: null, queuedSearchQuery: null,
-      follow: {hasTarget: true, eligible: true, enabled: false} };
+      follow: {hasTarget: true, eligible: true, enabled: false}, action: slot("review-action") };
     if (kind === "plan") review.window = { ...review.window,
       execution: planReviewTask.review.review.window.execution,
       rows: review.window.rows.map((row) => ({ ...row, execution: row.operation_id === null

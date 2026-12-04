@@ -240,6 +240,7 @@ const rowMenuUrl = modules.url("row_menu.js");
 const { createPlanReviewPanel: rawReviewPanel } = await modules.load("plan_review.js");
 const { cause, causeCodes, wording } = await modules.load("causes.js");
 const { executionExists } = await modules.load("task_record.js");
+const { slot } = await modules.load("read_token.js");
 // Every app render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
 const createPlanReviewPanel = (...args) => {
@@ -364,6 +365,7 @@ const review = {
   },
   pending: null,
   message: cause("plan_failed_review"),
+  action: slot("review-action"),
 };
 const task = taskFixture({
   review,

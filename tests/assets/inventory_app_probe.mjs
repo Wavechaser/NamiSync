@@ -210,6 +210,9 @@ const bridgeUrl = url(bridgeNames.map((name) => /^[A-Z]/.test(name)
 const renderUrl = url(await readFile(join(process.argv[2], "render.js"), "utf8"));
 const readTokenUrl = url(await readFile(join(process.argv[2], "read_token.js"), "utf8"));
 const { slot } = await import(readTokenUrl);
+// Each review owns its read-token slots, as app.js builds them.
+const reviewSlots = () => ({action:slot("review-action"), windowRequest:slot("window-request"),
+  highlightRun:slot("highlight-run")});
 const taskRecordUrl = url((await readFile(join(process.argv[2], "task_record.js"), "utf8"))
   .replace("./read_token.js", readTokenUrl));
 const { controlState, executionExists, sessionState: taskSessionState } = await import(taskRecordUrl);
@@ -628,7 +631,7 @@ assert.equal(Boolean(review.reload), false);
   // Every render while a search is sent or queued shows that query pending or
   // queued; the search field otherwise takes the old query back mid-typing.
   const savedFollow = review.follow;
-  review.follow = {enabled:true, programmatic:false, anchorIndex:null, generation:0};
+  review.follow = {enabled:true, programmatic:false, anchorIndex:null, reads:slot("follow")};
   const seen = [];
   globalThis.inventoryRenders = {push: () => seen.push([review.pending, review.queuedSearchQuery])};
   delayedView = defer();
@@ -638,7 +641,7 @@ assert.equal(Boolean(review.reload), false);
     `a typed search renders only as pending: ${JSON.stringify(seen)}`);
   await app.changeInventoryView(review, {searchQuery:"four"});
   assert.equal(review.queuedSearchQuery, "four");
-  review.follow = {enabled:true, programmatic:false, anchorIndex:null, generation:0};
+  review.follow = {enabled:true, programmatic:false, anchorIndex:null, reads:slot("follow")};
   seen.length = 0;
   delayedView = defer();
   const flushedView = delayedView;
@@ -920,7 +923,7 @@ const executionReview = {summary:{task_id:executionTaskId, request_id:planReques
     view_revision:0, highlight_revision:0, search_query:"", filters:[],
     sort_column:"path", sort_direction:"ascending"},
   window:{offset:0, rows:[], execution:null},
-  actionRevision:0, pending:null, message:null, follow:null};
+  ...reviewSlots(), pending:null, message:null, follow:null};
 executionTask.review.review = executionReview;
 executionTask.review.reviewSessionId = planSessionId;
 app.selectTask(executionTaskId);
@@ -950,7 +953,7 @@ const executeProgressSnapshot = {
   presentation:{value:50, determinate:true, indeterminate:false, item_percent:null,
     items_done:1, items_total:2, throughput_bytes_per_second:20, eta_seconds:2}, terminal_result:null,
 };
-executionReview.follow = {enabled:false, eligible:false, hasTarget:false, generation:0};
+executionReview.follow = {enabled:false, eligible:false, hasTarget:false, reads:slot("follow")};
 app.acceptTaskUpdate(executionTask, executionSessionId, null, executeProgressSnapshot);
 const opensBeforeLinkedVerify = calls.filter(([name]) => name === "open").length;
 app.acceptTaskUpdate(executionTask, executionSessionId, null,
@@ -1075,7 +1078,7 @@ d1Task.snapshot.sessionState = "completed";
 d1Task.snapshot.sessionReleased = true;
 let d1Review = {...fixture.views.default, summary:{...fixture.views.default.summary,
   task_id:d1TaskId, request_id:d1RequestId}, pending:null, message:null, detail:null,
-  queuedSearchQuery:null, actionRevision:0, windowRequestRevision:0, detailRead:slot("inventory-detail"), scrollTop:19};
+  queuedSearchQuery:null, ...reviewSlots(), detailRead:slot("inventory-detail"), scrollTop:19};
 d1Task.review.inventoryReview = d1Review;
 const selectionCalls = calls.filter(([name]) => name === "select").length;
 delayedSelection = defer();
@@ -1245,7 +1248,7 @@ d1Task.snapshot.requestId = "a".repeat(32);
 d1Task.review.inventoryReview = {...d1Review, summary:{...d1Review.summary, request_id:d1Task.snapshot.requestId,
   view_revision:d1Review.summary.view_revision + 1, selected_file_count:3,
   selectable_file_count:3, hidden_selected_file_count:2, selection:"all"}, pending:null,
-  message:null, actionRevision:0};
+  message:null, ...reviewSlots()};
 const currentD1Review = d1Task.review.inventoryReview;
 await app.startInventoryIntegrityAction(currentD1Review, "rebaseline", trigger);
 const confirmation = globalThis.inventoryConfirmations.at(-1).request;
@@ -1266,16 +1269,16 @@ function attachReleasedExecutionTask(taskId, originalSessionId, currentSessionId
   owner.review.review = {summary:{task_id:taskId, request_id:requestId, highlight_focus_node_id:null},
     window:{execution:{session_id:originalSessionId, execution_revision:7,
       has_successful_copied_files:true,
-      result:{headline, disposition:"ran", recording:headline === "degraded" ? "degraded" : "ok"}}}};
+      result:{headline, disposition:"ran", recording:headline === "degraded" ? "degraded" : "ok"}}}, ...reviewSlots()};
   app.observeOriginalExecution(owner, requestId, owner.review.review.window.execution);
   owner.snapshot.executionPresentation = {phase:null, activeItem:null, itemPercent:null,
     lastSettledOperationId:"a".repeat(32), lastSettledIntegrityItemId:null};
-  owner.review.review.follow = {enabled:false, eligible:false, hasTarget:true, generation:0};
+  owner.review.review.follow = {enabled:false, eligible:false, hasTarget:true, reads:slot("follow")};
   const originalPresentation = owner.snapshot.executionPresentation;
   owner.review.inventoryReview = {...currentD1Review,
     summary:{...currentD1Review.summary, task_id:taskId, request_id:requestId,
       selected_file_count:1, selectable_file_count:3, hidden_selected_file_count:0,
-      selection:"partial"}, pending:null, message:null, actionRevision:0};
+      selection:"partial"}, pending:null, message:null, ...reviewSlots()};
   owner = app.adoptTask({task_id:taskId, session_id:currentSessionId,
     session_state:"completed", session_released:true, task_kind:"sync-plan",
     request_id:requestId, plan_request_id:requestId, session_kind:"inventory"});
@@ -1393,8 +1396,8 @@ const cacheOwner = attachReleasedExecutionTask("task-" + "5".repeat(32),
   "6".repeat(32), "7".repeat(32), "8".repeat(32));
 const cacheReview = cacheOwner.review.review;
 const cacheRow = {node_id:"cached-node", operation_id:"9".repeat(32)};
-Object.assign(cacheReview, {actionRevision:0, scrollTop:512 * 24, follow:{enabled:false, sentinel:true},
-  planDetail:{nodeId:cacheRow.node_id, actionRevision:0, viewRevision:0}, executionDetail:null});
+Object.assign(cacheReview, {scrollTop:512 * 24, follow:{enabled:false, sentinel:true},
+  planDetail:{nodeId:cacheRow.node_id, action:cacheReview.action.token, viewRevision:0}, executionDetail:null});
 Object.assign(cacheReview.summary, {view_revision:0, highlight_revision:0,
   highlight_focus_node_id:cacheRow.node_id, selection_revision:7});
 Object.assign(cacheReview.window, {offset:512, rows:[cacheRow], disposition:"current",
@@ -1492,7 +1495,7 @@ const alignedWindow = (offset, summary = authoritativeHighlight) => ({...fixture
   rows:completeRows.filter(row => row.visible_index >= offset && row.visible_index < offset + 256)
     .map(row => ({...row, highlighted:row.node_id === summary.highlight_focus_node_id}))});
 const alignedReview = {summary:authoritativeHighlight, window:alignedWindow(0), pending:null, message:null,
-  queuedSearchQuery:null, actionRevision:0, windowRequestRevision:0, detailRead:slot("inventory-detail"), detail:null,
+  queuedSearchQuery:null, ...reviewSlots(), detailRead:slot("inventory-detail"), detail:null,
   scrollTop:250*24, highlightQueue:Promise.resolve()};
 alignedTask.review.inventoryReview = alignedReview;
 assert.equal(alignedTask.review.inventoryLoading, false, "the highlight fixture starts with a released published view");
@@ -1596,6 +1599,19 @@ oldOffsetReceipt.resolve(alignedWindow(0));
 await oldOffsetWork;
 assert.equal(alignedReview.window.offset, 239, "a held overlay cannot roll the foreground viewport back");
 assert.equal(rowReads.at(-1).offset, 239, "the only dirty update is reread at the current foreground offset");
+
+// A viewport cancellation during a held overlay read leaves that read
+// unconfirmed: the overlay rereads it.
+heldOverlay = defer();
+const cancelledViewportReceipt = heldOverlay;
+const cancelledViewportReads = rowReads.length;
+const cancelledViewportWork = app.refreshInventoryOverlay(alignedTask);
+await tick();
+globalThis.inventoryCallbacks.onWindowCancelled(alignedReview);
+cancelledViewportReceipt.resolve(alignedWindow(239));
+await cancelledViewportWork;
+await tick();
+assert.ok(rowReads.length > cancelledViewportReads + 1, "the cancelled overlay read is reread");
 
 heldOverlay = defer();
 const finalOverlayReceipt = heldOverlay;
@@ -1763,7 +1779,7 @@ app.selectTask(followTask.id); await tick();
 app.adoptTask({task_id:followTask.id, session_id:"b".repeat(32), request_id:"c".repeat(32),
   plan_request_id:followTask.snapshot.planRequestId, task_kind:"sync-plan", session_kind:"verify",
   session_state:"active", session_released:false});
-followTask.review.inventoryReview = {...currentD1Review, detail:null, pending:null, actionRevision:0,
+followTask.review.inventoryReview = {...currentD1Review, detail:null, pending:null, ...reviewSlots(),
   summary:{...fixture.views.maximum.summary, task_id:followTask.id, request_id:followTask.snapshot.requestId},
   window:fixture.views.maximum.window, follow:null};
 followTask.review.inventoryReviewSessionId = followTask.snapshot.sessionId;
@@ -1890,9 +1906,9 @@ globalThis.inventoryCallbacks.onFollowOverride(followReview, 300, 310);
 assert.equal(followReview.follow.enabled, true);
 globalThis.inventoryCallbacks.onFollowOverride(followReview, 0, 10);
 assert.equal(followReview.follow.enabled, false);
-const offGeneration = followReview.follow.generation;
+const offReads = followReview.follow.reads.token;
 globalThis.inventoryCallbacks.onFollowOverride(followReview, 0, 10);
-assert.equal(followReview.follow.generation, offGeneration,
+assert.equal(followReview.follow.reads.token, offReads,
   "an override while Follow is off with no read in flight changes nothing");
 followReview.summary = {...followReview.summary, sort_column:"filename", view_revision:1};
 const beforeGo = followAnchors.length;
