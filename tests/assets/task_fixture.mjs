@@ -15,7 +15,7 @@ export function taskFieldGroups() {
       "inventoryReview", "inventoryReviewSessionId", "inventoryLoading", "inventoryRevision",
       "inventoryInvalidationRevision", "inventoryOverlayRevision", "inventoryOverlayRunning",
       "inventoryOverlayDirty", "inventoryReloadAvailable", "inventoryViewUnconfirmed", "inventoryReads",
-      "workPane", "paneRevision", "originalExecutionFact", "linkedVerificationStarted"],
+      "workPane", "pane", "originalExecutionFact", "linkedVerificationStarted"],
     "review.cadence": ["automaticReviewAt", "automaticReadAt", "automaticPaintPending", "automaticFollowPending",
       "automaticReviewDue", "automaticReviewRunning", "automaticReviewTimer"],
     causes: ["error", "inventoryError", "closeMessage"],

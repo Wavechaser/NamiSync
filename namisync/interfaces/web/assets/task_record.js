@@ -77,7 +77,7 @@ export function createTaskRecord(summary, label) {
       inventoryViewUnconfirmed: false,
       inventoryReads: null,
       workPane: "plan",
-      paneRevision: 0,
+      pane: slot("pane"),
       originalExecutionFact: null,
       linkedVerificationStarted: false,
       cadence: {

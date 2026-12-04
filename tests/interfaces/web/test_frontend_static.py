@@ -493,20 +493,19 @@ RETIRED_ASSET_NAMES = (
     "railFull", "freedTaskSlots", "railFullShownAt", "executionControlState",
     # M2-A13b step 11 F1: client counters replaced by read tokens or detail identity.
     "taskMutationRevision", "setupRevision", "detailRevision", "planDetailRevision",
+    # F2: the page view and each task's work pane.
+    "navigationRevision", "paneRevision",
 )
 
 # M2-A13b step 11 ratchet: every client increment of a counter-named value
 # (`++x`, `x++`, `x += 1`, `x + 1`, `(x ?? 0) + 1`, where x's last name ends in
 # revision, generation, epoch or version, any case) must be listed here by
 # asset and exact lvalue with a reason. A new site and a stale entry both fail.
-# Families F2-F4 remove their entries as their counters become read tokens.
+# Families F3-F4 remove their entries as their counters become read tokens.
 # Limit: the scan sees only those forms on a named lvalue; a counter stepped
 # by another amount, through a helper, or under a name without those
 # suffixes is invisible to it.
 COUNTER_INCREMENTS = {
-    # F2: view and pane.
-    ("app.js", "navigationRevision"): "F2: page navigation (selection, Settings, pane)",
-    ("app.js", "task.review.paneRevision"): "F2: the task's work pane",
     # F3: review generations.
     ("app.js", "review.actionRevision"): "F3: review action ownership",
     ("app.js", "task.review.inventoryReview.actionRevision"): "F3: Inventory action ownership, retired on close or reload",
@@ -604,6 +603,8 @@ _TOKEN_WITNESSES = {
     "task-mutation": ("inventory_app_probe.mjs", "Refresh retains admitted identity after stale task-list observation"),
     "setup-read": ("task_shell_probe.mjs", "an older Setup read stays stale"),
     "inventory-detail": ("inventory_app_probe.mjs", "the newer off-window focus read wins"),
+    "view": ("task_shell_probe.mjs", "late create must not steal navigation"),
+    "pane": ("inventory_app_probe.mjs", "pane prevents a delayed explicit anchor from dispatching its old window"),
 }
 
 

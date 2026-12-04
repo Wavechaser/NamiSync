@@ -982,7 +982,7 @@ app.acceptTaskUpdate(executionTask, executionSessionId,
   {update_type:"event", event:{body_type:"Gap", body:{first_missed_seq:9}}}, null);
 assert.equal(app.planFollowTarget(executionTask), null, "a raw synthetic Gap safely clears linked navigation");
 const fastLinked = taskFixture({sessionKind:"sync-execution", linkedVerificationStarted:false, review:null,
-  workPane:"plan", paneRevision:0});
+  workPane:"plan", pane:slot("pane")});
 app.observeLinkedVerification(fastLinked, {phase:null, terminal_result:{phases:[{phase:"execute", items_done:1}]}}, null);
 assert.equal(fastLinked.review.workPane, "plan", "skipped verification does not open Verify");
 app.observeLinkedVerification(fastLinked, {phase:null, terminal_result:{phases:[{phase:"verify", items_done:1}]}}, null);
@@ -2101,7 +2101,7 @@ for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
   globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false);
   assert.equal(followReview.followRead?.explicit, true, "the boundary witness reaches an authoritative anchor read");
   const windowsBeforeBoundary = followWindows.length;
-  if (boundary === "pane") followTask.review.paneRevision += 1;
+  if (boundary === "pane") followTask.review.pane.renew();
   else if (boundary === "no target") {
     app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot(null));
     assert.equal(followReview.follow.hasTarget, false,

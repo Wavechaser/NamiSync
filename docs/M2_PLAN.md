@@ -984,6 +984,21 @@ Checkpoints:
       already witnessed by the `manual-close` startup case. `taskWith` in
       `task_fixture.mjs` spreads `attempts.start`, so a copied fixture shares
       its setup slot; that is fixture-only.
+    - F2: `navigationRevision` is the page-wide `view` slot and each task's
+      `paneRevision` the `pane` slot, renewed at the old bump sites only
+      (linked verification renews the pane alone; switching panes renews
+      both). Witnesses: `view` is the `late create must not steal navigation`
+      case (task shell probe); `pane` is the `pane` boundary of the Inventory
+      Follow case. Writes that change the selection or Settings without a bump
+      stay unbumped, as before: the list read's selection clear and fallback
+      selection (`refreshTasks`, two writes) and `createBlankTask`'s selection
+      and Settings clear after a create. Not fixed here. Renews no probe kills,
+      on base and candidate alike: both renews in `switchTaskPane`, the
+      `closeRetainedTask` fallback renew, and the `inventoryForeground`
+      navigation compare; the per-kind gate is met. The table-loading
+      instrumentation maps the view token to a counted integer for its
+      unchanged `navigation_revision` field. `taskWith` spreads `review`, so a
+      copied fixture shares its pane slot; fixture-only.
   - **A13b non-goals:** Setup form internals beyond their messages becoming
     causes; status titles and labels that are not causes; any wording
     change.
