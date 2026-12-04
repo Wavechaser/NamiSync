@@ -5,6 +5,8 @@
 // a task only through these pure accessors, so stored copies can become
 // derivations without touching its readers; app.js writes the parts.
 
+import { slot } from "./read_token.js";
+
 // A new task for a listed or admitted session summary.
 export function createTaskRecord(summary, label) {
   return {
@@ -30,7 +32,7 @@ export function createTaskRecord(summary, label) {
     // What the page has asked of the host for this task. start is the Setup
     // form being composed; its startRecovery repeats form.attempt.recovery.
     attempts: {
-      start: { form: null, startRecovery: null, setupRevision: 0 },
+      start: { form: null, startRecovery: null, setupRead: slot("setup-read") },
       executionAttempt: null,
       executionControlAttempt: null,
       inventoryAction: null,

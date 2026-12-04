@@ -12,7 +12,9 @@ const renderUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "rende
 const planUrl = moduleUrl("export const decoratePlanRow = () => {}; export const updatePlanRowExecution = () => {};");
 const dataTableUrl = moduleUrl("export const createTableHeader = () => ({}); export const createTree = () => ({});");
 const iconsUrl = moduleUrl("export const createIcon = () => ({});");
-const taskRecordUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "task_record.js"), "utf8"));
+const readTokenUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "read_token.js"), "utf8"));
+const taskRecordUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "task_record.js"), "utf8"))
+  .replace("./read_token.js", readTokenUrl));
 const causesUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "causes.js"), "utf8"));
 const { cause } = await import(causesUrl);
 const taskStatusSource = (await readFile(process.argv[3], "utf8"))

@@ -212,7 +212,9 @@ let taskStatusSource = await readFile(
   "utf8",
 );
 const taskStatusRender = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "render.js"), "utf8"));
-const taskRecordUrl = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "task_record.js"), "utf8"));
+const readTokenUrl = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "read_token.js"), "utf8"));
+const taskRecordUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "task_record.js"), "utf8"))
+  .replace("./read_token.js", readTokenUrl));
 const causesUrl = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "causes.js"), "utf8"));
 taskStatusSource = taskStatusSource.replace("./render.js", taskStatusRender).replace("./task_record.js", taskRecordUrl)
   .replace("./causes.js", causesUrl);
@@ -238,6 +240,7 @@ source = source
   .replace("./render.js", renderStub)
   .replace("./task_status.js", taskStatusStub)
   .replace("./task_record.js", taskRecordUrl)
+  .replace("./read_token.js", readTokenUrl)
   .replace("./review_status.js", reviewStatusUrl)
   .replace("./causes.js", causesUrl);
 

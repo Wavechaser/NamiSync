@@ -23,7 +23,7 @@ export function taskFieldGroups() {
       "sessionState", "snapshot", "progressPresentation", "executionSessionId",
       "executionSnapshot", "executionPresentation"],
     attempts: ["executionAttempt", "executionControlAttempt", "inventoryAction"],
-    "attempts.start": ["form", "startRecovery", "setupRevision"],
+    "attempts.start": ["form", "startRecovery", "setupRead"],
     "attempts.close": ["closePending", "closeRecovery", "closeAwaitingTerminal", "closeTerminalSeen",
       "closeAutoConsumed", "closeManualReady", "closeFailed"],
     "attempts.drain": ["stopDrain", "drainUnavailable", "recoveryRetry", "recoverySessionId",

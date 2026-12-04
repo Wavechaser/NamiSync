@@ -58,6 +58,10 @@ first schema change. M2_PLAN owns checkpoint scope and gates.
 - The "All 128 task slots are in use" notice is one page fact: each place shows
   the notice only while the rail is full. A freed slot makes an older refusal
   stale. Visible texts and edges are unchanged.
+- Internal: the task list, task Setup and Inventory detail reads decide
+  staleness by identity tokens instead of revision counters, and the Plan and
+  execution detail reads by their detail object. A static ratchet lists every
+  remaining client counter increment with its reason. Behaviour is unchanged.
 
 #### Desktop task ownership (2026-12-03 – 2026-12-04)
 

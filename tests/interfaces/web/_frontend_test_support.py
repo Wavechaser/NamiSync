@@ -57,6 +57,7 @@ INITIAL_ASSETS = {
     "rail.js",
     "task_status.js",
     "task_record.js",
+    "read_token.js",
     "readiness.js",
     "render.js",
     "setup.js",

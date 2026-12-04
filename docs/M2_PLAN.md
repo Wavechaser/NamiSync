@@ -916,8 +916,10 @@ Checkpoints:
       events; each place stores a capacity cause that reads it at render
       time; a capacity token replaces `freedTaskSlots`.
     - Revision counters leave the record and all flow code; each protection
-      becomes an identity token in one read-owner primitive (view, pane,
-      attempt, generation and demand tokens). Wire revisions stay.
+      becomes an identity token (`read_token.js` slots) renewed where the
+      counter was bumped and compared where it was compared. Folding the
+      stillCurrent conjunctions into one capture/current lease moves to
+      A13c. Wire revisions stay.
     - Exceptions: the bridge's wire-envelope check is the one named exception
       to the text-comparison gate; the `"Starting..."` check becomes a
       `data-state="starting"` marker that `index.html` sets and that the
@@ -925,7 +927,10 @@ Checkpoints:
   - **A13b gate:** a static test and probe-time invariant with a ratchet
     allowlist that ends at the one exception; no `executionControlState`,
     `railFull`, `freedTaskSlots` or client revision field; every counter's
-    protection kept, proven by a probe that fails when its guard is removed;
+    protection kept, proven per token kind by a probe that fails when that
+    kind never renews (or, where a detail object's identity replaced the
+    counter, by a probe that fails without that check); every remaining
+    client counter increment listed with a reason;
     every expected text byte-identical; wire untouched; the ordinary suite,
     `lint-imports` and the headed gate green.
   - **A13b gate layers** (settled at step 2, 2026-12-03). The static scan
@@ -949,6 +954,36 @@ Checkpoints:
     render memoization does, so it needs no exception. The `railFull` text equality (`app.js` ~130,
     ~139) is retired by the "no `railFull`" clause, with a static check that
     landed in step 10 (`test_retired_page_state_names_are_absent_from_shipped_assets`).
+  - **A13b step 11** (user decisions 2026-12-04). Counters become read-token
+    slots in four families (F1-F4), swapped in place; the lease fold goes to
+    A13c. One parameterised test makes each token kind inert in a patched
+    `read_token.js` and expects its named probe to fail. The table owner
+    epoch becomes a slot in F4; `table_controller.js` generation and the
+    bridge and theme transport counters stay. The retired-name check grows
+    each family. A static scan pins every client increment (`++x`, `x++`,
+    `x += 1`, `x + 1`, `(x ?? 0) + 1`) of a value whose last name ends in
+    revision, generation, epoch or version to an exact asset-and-lvalue list,
+    each with a reason, grouped as F2-F4 (shrinking by family), kept counters
+    and Setup non-goals. The highlight step count (`previous.version`) is
+    kept: it counts queued presses and is read as a count. Limit: the scan
+    cannot see a counter stepped by another amount, through a helper, or
+    under a name without those suffixes.
+    - F1: the task-mutation, setup-read and inventory-detail kinds are
+      slots. The Plan and execution detail counters went instead of becoming
+      slots: each renewal coincided with replacing or clearing the detail
+      object, which is never reinstalled, so the read's own detail identity
+      was already the guard (an inert-kind mutant passed the whole suite).
+      The execution detail's final repaint check now uses that identity too.
+      A probe case resolves an older Plan and execution detail read after a
+      newer read of the same row; it fails if the identity guards are dropped
+      from the Plan read or from the execution read's reply or repaint check.
+      Dropping it from the execution read's failure path only marks the
+      replaced detail object, which nothing holds, so no case can see it.
+      Inventory detail keeps its slot: two off-window focus reads both hold a
+      null detail, which a new probe case covers. The startup baseline was
+      already witnessed by the `manual-close` startup case. `taskWith` in
+      `task_fixture.mjs` spreads `attempts.start`, so a copied fixture shares
+      its setup slot; that is fixture-only.
   - **A13b non-goals:** Setup form internals beyond their messages becoming
     causes; status titles and labels that are not causes; any wording
     change.
@@ -958,6 +993,22 @@ Checkpoints:
     follow-adapter precedent. Closes on: one flow per pair with the review
     parity probe extended to each, and any guard difference between the two
     copies listed as intended or as a finding.
+    - Inputs from A13b step 11: fold each stillCurrent conjunction into one
+      capture/current lease over `read_token.js` slots. Plan and Inventory
+      differ today (`app.js` at `1b112ec2`). Intended: a Plan review load
+      checks the pane only when selected and, on success, not navigation,
+      closePending or Settings (2927-2930); Inventory checks all (2345-2349).
+      Likely intended: a Plan view change checks the retained task and action
+      (3191-3219); Inventory checks more and forces a reload (2464-2497).
+      Findings: a Plan load failure checks Settings but success does not
+      (3030); Plan reloads after a load only on a pane change (3056),
+      Inventory also on invalidation or navigation (2414-2415); the Plan
+      window read has no pending or close-recovery conjunct (3295-3298;
+      Inventory 2556-2559); execution detail lacks closePending (2853-2857);
+      Plan background refresh rereads on selection, Settings or pane changes
+      (2731-2735) where Inventory retires (2259-2263); the Inventory follow
+      demand is captured (928) but never compared (945); 1360-1363 and
+      1413-1414 change selection or Settings without a navigation bump.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.

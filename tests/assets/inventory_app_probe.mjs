@@ -71,6 +71,7 @@ globalThis.inventoryHarness = {
     return Promise.resolve(planWindowResponse);
   },
   getExecutionDetail() { throw new Error("unexpected execution detail"); },
+  getPlanDetail() { return Promise.reject(new Error("unused bridge command")); },
   getPlanOperationAnchor() { throw new Error("unexpected plan anchor"); },
   mutateInventoryHighlight() { throw new Error("unexpected inventory highlight"); },
   setInventoryHighlightedSelection() { throw new Error("unexpected highlighted selection"); },
@@ -207,7 +208,10 @@ const bridgeUrl = url(bridgeNames.map((name) => /^[A-Z]/.test(name)
   : `export const ${name} = ${implementations[name] ?? (name in globalThis.inventoryHarness
     ? `(...args) => globalThis.inventoryHarness.${name}(...args)` : "() => Promise.reject(new Error('unused bridge command'))")};`).join("\n"));
 const renderUrl = url(await readFile(join(process.argv[2], "render.js"), "utf8"));
-const taskRecordUrl = url(await readFile(join(process.argv[2], "task_record.js"), "utf8"));
+const readTokenUrl = url(await readFile(join(process.argv[2], "read_token.js"), "utf8"));
+const { slot } = await import(readTokenUrl);
+const taskRecordUrl = url((await readFile(join(process.argv[2], "task_record.js"), "utf8"))
+  .replace("./read_token.js", readTokenUrl));
 const { controlState, executionExists, sessionState: taskSessionState } = await import(taskRecordUrl);
 const causesUrl = url(await readFile(join(process.argv[2], "causes.js"), "utf8"));
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await import(causesUrl);
@@ -235,6 +239,7 @@ const replacements = {
   "./render.js": renderUrl,
   "./task_status.js": taskStatusUrl,
   "./task_record.js": taskRecordUrl,
+  "./read_token.js": readTokenUrl,
   "./review_status.js": reviewStatusUrl,
   "./causes.js": causesUrl,
   "./readiness.js": url("export const installReadinessReceiver = () => ({ revision: () => 0 });"),
@@ -255,7 +260,7 @@ const replacements = {
 globalThis.inventoryRenders = renders;
 globalThis.inventoryConfirmations = [];
 for (const [key, value] of Object.entries(replacements)) source = source.replace(key, value);
-source += "\nexport { adoptTask, selectTask, acceptTaskUpdate, acceptTaskRelease, loadPlanReview, observeOriginalExecution, loadInventoryReview, changeInventoryView, loadInventoryWindow, readInventoryNavigationWindow, readInventoryDetail, readExecutionDetail, runInventoryAction, changeInventorySelection, startInventoryIntegrityAction, switchTaskPane, controlInventoryIntegrity, checkInventoryOutcome, closeRetainedTask, showSettings, refreshTasks, executeReviewedPlan, tasks, queueRowHighlight, interruptPlanHighlight, refreshInventoryOverlay, observeLinkedVerification, planFollowTarget };";
+source += "\nexport { adoptTask, selectTask, acceptTaskUpdate, acceptTaskRelease, loadPlanReview, observeOriginalExecution, loadInventoryReview, changeInventoryView, loadInventoryWindow, readInventoryNavigationWindow, readInventoryDetail, readPlanDetail, readExecutionDetail, runInventoryAction, changeInventorySelection, startInventoryIntegrityAction, switchTaskPane, controlInventoryIntegrity, checkInventoryOutcome, closeRetainedTask, showSettings, refreshTasks, executeReviewedPlan, tasks, queueRowHighlight, interruptPlanHighlight, refreshInventoryOverlay, observeLinkedVerification, planFollowTarget };";
 source += "\nexport { acceptTaskRecovery, refreshExecutionWindow };";
 source += "\nexport { OutcomeUnavailableError };";
 const app = await import(url(source));
@@ -1070,7 +1075,7 @@ d1Task.snapshot.sessionState = "completed";
 d1Task.snapshot.sessionReleased = true;
 let d1Review = {...fixture.views.default, summary:{...fixture.views.default.summary,
   task_id:d1TaskId, request_id:d1RequestId}, pending:null, message:null, detail:null,
-  queuedSearchQuery:null, actionRevision:0, windowRequestRevision:0, detailRevision:0, scrollTop:19};
+  queuedSearchQuery:null, actionRevision:0, windowRequestRevision:0, detailRead:slot("inventory-detail"), scrollTop:19};
 d1Task.review.inventoryReview = d1Review;
 const selectionCalls = calls.filter(([name]) => name === "select").length;
 delayedSelection = defer();
@@ -1388,7 +1393,7 @@ const cacheOwner = attachReleasedExecutionTask("task-" + "5".repeat(32),
   "6".repeat(32), "7".repeat(32), "8".repeat(32));
 const cacheReview = cacheOwner.review.review;
 const cacheRow = {node_id:"cached-node", operation_id:"9".repeat(32)};
-Object.assign(cacheReview, {actionRevision:0, detailRevision:0, scrollTop:512 * 24, follow:{enabled:false, sentinel:true},
+Object.assign(cacheReview, {actionRevision:0, scrollTop:512 * 24, follow:{enabled:false, sentinel:true},
   planDetail:{nodeId:cacheRow.node_id, actionRevision:0, viewRevision:0}, executionDetail:null});
 Object.assign(cacheReview.summary, {view_revision:0, highlight_revision:0,
   highlight_focus_node_id:cacheRow.node_id, selection_revision:7});
@@ -1439,7 +1444,37 @@ for (const kind of ["inventory", "verify"]) {
   assert.equal(cacheReview.follow, cacheFollow);
   assert.equal(cacheOwner.review.originalExecutionFact, cacheFact);
 }
-
+// An older Plan or execution detail read that resolves after a newer read of
+// the same row replaced its detail neither changes the review nor repaints it:
+// the detail object's identity is that guard.
+{
+const planReplies = [], evidenceReplies = [];
+const priorPlanDetail = globalThis.inventoryHarness.getPlanDetail;
+const priorEvidence = globalThis.inventoryHarness.getExecutionDetail;
+globalThis.inventoryHarness.getPlanDetail = () => { const held = defer(); planReplies.push(held); return held.promise; };
+globalThis.inventoryHarness.getExecutionDetail = () => { const held = defer(); evidenceReplies.push(held); return held.promise; };
+const reloadBefore = cacheReview.reload;
+const olderPlan = app.readPlanDetail(cacheReview, cacheRow);
+const olderEvidence = app.readExecutionDetail(cacheReview, cacheRow);
+const newerPlan = app.readPlanDetail(cacheReview, cacheRow);
+const newerEvidence = app.readExecutionDetail(cacheReview, cacheRow);
+const newerPlanDetail = cacheReview.planDetail, newerEvidenceDetail = cacheReview.executionDetail;
+assert.deepEqual([planReplies.length, evidenceReplies.length], [2, 2], "each detail read reaches the host");
+const rendersBefore = renders.length;
+planReplies[0].resolve({disposition:"conflict"}); await olderPlan;
+evidenceReplies[0].resolve({disposition:"conflict"}); await olderEvidence;
+assert.equal(renders.length, rendersBefore, "an overtaken detail read does not repaint");
+assert.equal(cacheReview.reload, reloadBefore, "an overtaken Plan detail read asks for no reload");
+assert.ok(cacheReview.planDetail === newerPlanDetail && newerPlanDetail.state === "loading",
+  "an overtaken Plan detail read leaves the newer detail");
+assert.ok(cacheReview.executionDetail === newerEvidenceDetail, "an overtaken execution detail read retires no newer detail");
+assert.equal(cacheOwner.review.executionWindowDirty, false, "an overtaken execution detail read marks no window dirty");
+planReplies[1].resolve({disposition:"current", view_revision:cacheReview.summary.view_revision}); await newerPlan;
+evidenceReplies[1].resolve({disposition:"current", evidence:{state:"superseded", content:null}}); await newerEvidence;
+assert.deepEqual([newerPlanDetail.state, newerEvidenceDetail.state], ["current", "current"]);
+globalThis.inventoryHarness.getPlanDetail = priorPlanDetail;
+globalThis.inventoryHarness.getExecutionDetail = priorEvidence;
+}
 // The real Inventory app queue shares mutation custody and read admission with scrolling.
 const alignedId = "task-0123456789abcdef0123456789abcdef";
 const alignedTask = app.adoptTask({task_id:alignedId, session_id:"0".repeat(32),
@@ -1457,7 +1492,7 @@ const alignedWindow = (offset, summary = authoritativeHighlight) => ({...fixture
   rows:completeRows.filter(row => row.visible_index >= offset && row.visible_index < offset + 256)
     .map(row => ({...row, highlighted:row.node_id === summary.highlight_focus_node_id}))});
 const alignedReview = {summary:authoritativeHighlight, window:alignedWindow(0), pending:null, message:null,
-  queuedSearchQuery:null, actionRevision:0, windowRequestRevision:0, detailRevision:0, detail:null,
+  queuedSearchQuery:null, actionRevision:0, windowRequestRevision:0, detailRead:slot("inventory-detail"), detail:null,
   scrollTop:250*24, highlightQueue:Promise.resolve()};
 alignedTask.review.inventoryReview = alignedReview;
 assert.equal(alignedTask.review.inventoryLoading, false, "the highlight fixture starts with a released published view");
@@ -2228,6 +2263,33 @@ const newerFocusDetail = metadataReview.detail;
 heldMetadata.resolve({...fixture.views.default.window, view_revision:81,
   rows:[detailRows[0]]}); await delayedMetadata; heldMetadata = null;
 assertSameNode(metadataReview.detail, newerFocusDetail, "delayed metadata cannot overwrite newer focus details");
+// Two off-window focus reads both hold a null detail until their rows arrive,
+// so only the detail read token tells the older read from the newer one.
+{
+const [olderRow, newerRow] = fixture.views.default.window.rows.filter(row => row.node_id !== detailRows[1].node_id);
+const heldFocusReads = [];
+const priorWindow = globalThis.inventoryHarness.getInventoryWindow;
+globalThis.inventoryHarness.getInventoryWindow = () => {
+  const held = defer(); heldFocusReads.push(held); return held.promise;
+};
+const focusWindow = row => ({...fixture.views.default.window, view_revision:metadataReview.summary.view_revision,
+  highlight_revision:metadataReview.summary.highlight_revision, offset:row.visible_index, rows:[row]});
+const readsBefore = evidenceReads.length;
+metadataReview.summary = {...metadataReview.summary, highlight_focus_node_id:olderRow.node_id,
+  highlight_focus_visible_index:olderRow.visible_index};
+const olderFocus = app.readInventoryDetail(metadataReview, olderRow.node_id);
+metadataReview.summary = {...metadataReview.summary, highlight_focus_node_id:newerRow.node_id,
+  highlight_focus_visible_index:newerRow.visible_index};
+const newerFocus = app.readInventoryDetail(metadataReview, newerRow.node_id);
+assert.equal(heldFocusReads.length, 2, "each off-window focus reads its row");
+assert.equal(metadataReview.detail, null, "neither off-window read holds a row yet");
+heldFocusReads[0].resolve(focusWindow(olderRow)); await olderFocus;
+heldFocusReads[1].resolve(focusWindow(newerRow)); await newerFocus;
+assert.equal(metadataReview.detail?.row.node_id, newerRow.node_id, "the newer off-window focus read wins");
+assert.ok(!evidenceReads.slice(readsBefore).some(read => read.nodeId === olderRow.node_id),
+  "the older off-window focus read reads no evidence");
+globalThis.inventoryHarness.getInventoryWindow = priorWindow;
+}
 detailSummary = {...detailSummary, view_revision:82, highlight_focus_visible_index:null};
 await app.loadInventoryReview(alignedTask, true); await tick();
 assert.equal(alignedTask.review.inventoryReview.detail, null, "a filter-suppressed focus has no stale details or invented neighbor");

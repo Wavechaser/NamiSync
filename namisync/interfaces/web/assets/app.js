@@ -61,6 +61,7 @@ import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { bulkControlAvailability, isTerminalState, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
 import { controlState as taskControlState, createTaskRecord, admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved, executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists, lifecycleControlState, originalExecution, selectionCommitted, sessionState as taskSessionState } from "./task_record.js";
+import { slot } from "./read_token.js";
 import { renderText } from "./render.js";
 import { cause, causeCodes, wording } from "./causes.js";
 
@@ -172,7 +173,7 @@ const tasks = new Map();
 let selectedTaskId = null;
 let settingsVisible = false;
 let navigationRevision = 0;
-let taskMutationRevision = 0;
+const taskMutation = slot("task-mutation");
 let createAttempt = null;
 let bulkControl = null;
 let nextTaskNumber = 1;
@@ -1095,7 +1096,7 @@ function adoptTask(summary) {
 }
 
 function adoptTaskStart(result, sessionKind, taskKind = sessionKind) {
-  taskMutationRevision += 1;
+  taskMutation.renew();
   const observed = tasks.get(result.task_id);
   if (observed?.snapshot.sessionId === result.session_id) return observed;
   const retainedPlanRequestId = observed?.snapshot.taskKind === "sync-plan" ? observed.snapshot.planRequestId : null;
@@ -1239,7 +1240,7 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
     task.attempts.drain.recoveryRunning = false;
     task.attempts.drain.drainUnavailable = false;
     clearTaskRecoveryError(task);
-    taskMutationRevision += 1;
+    taskMutation.renew();
     const controlAttempt = task.attempts.executionControlAttempt;
     task.attempts.executionControlAttempt = null;
     if (task.review.review !== null && controlAttempt !== null
@@ -1336,9 +1337,9 @@ function retryTaskUpdates(taskId) {
 // A list read that a task mutation overtook reads again; a caller that waits
 // for the read that lands passes awaitRestart.
 async function refreshTasks(awaitRestart = false) {
-  const mutationBaseline = taskMutationRevision;
+  const mutationBaseline = taskMutation.token;
   const result = await listTasks();
-  if (mutationBaseline !== taskMutationRevision) {
+  if (mutationBaseline !== taskMutation.token) {
     const restart = refreshTasks(awaitRestart);
     if (awaitRestart) await restart;
     return;
@@ -1399,7 +1400,7 @@ async function createBlankTask() {
         renderTasks();
       }
     });
-    taskMutationRevision += 1;
+    taskMutation.renew();
     clearFullRail();
     const task = adoptTask({
       task_id: result.task_id,
@@ -1527,7 +1528,7 @@ async function closeRetainedTask(taskId) {
     task.attempts.close.closeFailed = false;
     task.causes.closeMessage = null;
     if (result.disposition === "closed") {
-      taskMutationRevision += 1;
+      taskMutation.renew();
       freeTaskSlot();
     }
     if (tasks.get(taskId) !== task) {
@@ -1659,10 +1660,10 @@ function createForm(snapshot, recents) {
 
 async function loadTaskSetup(task) {
   if (task === undefined || tasks.get(task.id) !== task) return;
-  const revision = ++task.attempts.start.setupRevision;
+  const revision = task.attempts.start.setupRead.renew();
   try {
     const result = await readSetup(task.id);
-    if (tasks.get(task.id) !== task || task.attempts.start.setupRevision !== revision) return;
+    if (tasks.get(task.id) !== task || task.attempts.start.setupRead.token !== revision) return;
     const retained = task.attempts.start.form;
     if (
       retained !== null && retained.editable &&
@@ -1679,7 +1680,7 @@ async function loadTaskSetup(task) {
     }
     renderTasks();
   } catch (_error) {
-    if (tasks.get(task.id) === task && task.attempts.start.setupRevision === revision) {
+    if (tasks.get(task.id) === task && task.attempts.start.setupRead.token === revision) {
       task.causes.error = cause("setup_unreadable");
       renderTasks();
     }
@@ -1850,17 +1851,15 @@ function acceptTaskReleaseDelay(task, sessionId, recovery) {
 
 function retireExecutionDetail(review) {
   if (review === null || review === undefined) return;
-  review.detailRevision = (review.detailRevision ?? 0) + 1;
   review.executionDetail = null;
 }
 
 function retirePlanDetail(review) {
-  review.planDetailRevision = (review.planDetailRevision ?? 0) + 1;
   review.planDetail = null;
 }
 
 function retireInventoryDetail(review) {
-  review.detailRevision += 1;
+  review.detailRead.renew();
   review.detail = null;
 }
 
@@ -2381,7 +2380,7 @@ async function loadInventoryReview(task, force = false) {
     task.review.inventoryReview = {
       summary, window, pending: null, message: null, reload: null,
       queuedSearchQuery: previousReview?.queuedSearchQuery ?? null,
-      actionRevision: 0, windowRequestRevision: 0, detailRevision: 0, detail: null, scrollTop,
+      actionRevision: 0, windowRequestRevision: 0, detailRead: slot("inventory-detail"), detail: null, scrollTop,
       passiveRevealWindow: previousReview === null ? null : window,
       highlightQueue: Promise.resolve(),
       follow: retainedFollow,
@@ -2612,7 +2611,7 @@ async function readInventoryDetail(review, nodeId) {
   const focusIndex = review.summary.highlight_focus_node_id === nodeId
     ? review.summary.highlight_focus_visible_index : null;
   if (row === undefined && !Number.isSafeInteger(focusIndex)) return;
-  const request = ++review.detailRevision;
+  const request = review.detailRead.renew();
   const action = review.actionRevision;
   const sessionId = task.snapshot.sessionId;
   const publication = review.summary.request_id;
@@ -2621,7 +2620,7 @@ async function readInventoryDetail(review, nodeId) {
   let detail = row === undefined ? null : { row, state: "loading", response: null };
   review.detail = detail;
   renderTasks();
-  const stillCurrent = () => currentInventoryTask(review) === task && review.detailRevision === request
+  const stillCurrent = () => currentInventoryTask(review) === task && review.detailRead.token === request
     && review.detail === detail && review.actionRevision === action && task.snapshot.sessionId === sessionId
     && review.summary.request_id === publication && review.summary.view_revision === revision
     && navigationRevision === navigation;
@@ -2652,7 +2651,7 @@ async function readInventoryDetail(review, nodeId) {
       else review.message = cause("details_unavailable");
     }
   } finally {
-    if (currentInventoryTask(review) === task && review.detailRevision === request
+    if (currentInventoryTask(review) === task && review.detailRead.token === request
         && navigationRevision === navigation) renderTasks();
   }
 }
@@ -2784,8 +2783,6 @@ async function refreshExecutionWindow(task) {
 async function readPlanDetail(review, row) {
   const task = currentReviewTask(review);
   if (task === null || settingsVisible || task.attempts.close.closePending) return;
-  const request = (review.planDetailRevision ?? 0) + 1;
-  review.planDetailRevision = request;
   if (row === null) {
     review.planDetail = null;
     renderTasks();
@@ -2799,8 +2796,10 @@ async function readPlanDetail(review, row) {
   const detail = { nodeId: row.node_id, viewRevision, actionRevision: action,
     state: "loading", response: null, message: null };
   review.planDetail = detail;
+  // The detail object's identity is the guard: every retire or later read
+  // replaces review.planDetail, and a detail object is never reinstalled.
   const stillCurrent = () => currentReviewTask(review) === task
-    && review.planDetailRevision === request && review.planDetail === detail
+    && review.planDetail === detail
     && task.snapshot.sessionId === sessionId && review.summary.request_id === requestId
     && review.actionRevision === action && review.summary.view_revision === viewRevision
     && review.summary.highlight_focus_node_id === row.node_id
@@ -2831,7 +2830,6 @@ async function readExecutionDetail(review, row) {
   if (settingsVisible) return;
   const task = currentReviewTask(review);
   if (task === null) return;
-  const request = ++review.detailRevision;
   if (row === null) {
     review.executionDetail = null;
     renderTasks();
@@ -2847,10 +2845,12 @@ async function readExecutionDetail(review, row) {
     state: "loading", response: null, message: null };
   review.executionDetail = detail;
   renderTasks();
+  // The detail object's identity is the guard: every retire or later read
+  // replaces review.executionDetail, and a detail object is never reinstalled.
   try {
     const response = await getExecutionDetail(task.id, operationId, executionRevision);
     if (
-      currentReviewTask(review) !== task || review.detailRevision !== request
+      currentReviewTask(review) !== task
       || review.executionDetail !== detail || task.snapshot.sessionId !== sessionId
       || review.summary.request_id !== requestId || review.actionRevision !== action
       || review.window.execution.execution_revision !== executionRevision
@@ -2866,14 +2866,14 @@ async function readExecutionDetail(review, row) {
       markExecutionWindowDirty(task);
     }
   } catch (_error) {
-    if (currentReviewTask(review) === task && review.detailRevision === request
+    if (currentReviewTask(review) === task
         && review.executionDetail === detail && navigationRevision === navigation
         && !settingsVisible) {
       detail.state = "error";
       detail.message = cause("operation_detail_retry");
     }
   } finally {
-    if (currentReviewTask(review) === task && review.detailRevision === request
+    if (currentReviewTask(review) === task && review.executionDetail === detail
         && navigationRevision === navigation && !settingsVisible) renderTasks();
   }
 }
@@ -2996,9 +2996,7 @@ async function loadPlanReview(task, force = false) {
       actionRevision: 0,
       windowRequestRevision: 0,
       executionDetail: null,
-      detailRevision: 0,
       planDetail: null,
-      planDetailRevision: 0,
       follow: {
         enabled: retainedFollow === null ? started && eligibleFollow : retainedFollow.enabled,
         eligible: eligibleFollow,
@@ -3743,7 +3741,7 @@ async function submitReviewedExecution(task, attempt) {
     if (tasks.get(task.id) !== task || task.attempts.executionAttempt !== attempt) return;
     task.attempts.executionAttempt = null;
     if (typeof result.task_id === "string") {
-      taskMutationRevision += 1;
+      taskMutation.renew();
       task.snapshot.requestId = result.request_id;
       task.snapshot.sessionId = result.session_id;
       task.snapshot.sessionKind = "sync-execution";
@@ -4708,9 +4706,9 @@ async function finishStartup() {
     );
   }
   markBridgeOperational();
-  const startupMutationBaseline = taskMutationRevision;
+  const startupMutationBaseline = taskMutation.token;
   await refreshTasks();
-  if (taskMutationRevision === startupMutationBaseline
+  if (taskMutation.token === startupMutationBaseline
       && tasks.size === 0 && createAttempt === null) {
     void createBlankTask();
   }

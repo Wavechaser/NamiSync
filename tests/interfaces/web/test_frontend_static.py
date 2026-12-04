@@ -6,6 +6,7 @@ from namisync.workflows import RecallSummary
 import json
 import hashlib
 import re
+import shutil
 import subprocess
 import zipfile
 from collections import Counter
@@ -19,6 +20,7 @@ from tests.conftest import BuiltWheel
 import _frontend_test_support as frontend_support
 import _text_gate as text_gate
 from _command_catalog import assert_browser_command_policy
+from _review_fixtures import inventory_probe_fixture
 from _tree_window_fixture import (
     TREE_WINDOW_FIXTURE_SCHEMA,
     TreeWindowFixture,
@@ -314,6 +316,7 @@ def test_modules_use_only_local_explicit_js_imports(
             "./rail.js",
             "./task_status.js",
             "./task_record.js",
+            "./read_token.js",
             "./render.js",
             "./causes.js",
         ],
@@ -336,7 +339,8 @@ def test_modules_use_only_local_explicit_js_imports(
         "plan_review.js": ["./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js", "./causes.js"],
         "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./causes.js", "./task_status.js"],
         "task_status.js": ["./task_record.js", "./render.js", "./causes.js"],
-        "task_record.js": [],
+        "task_record.js": ["./read_token.js"],
+        "read_token.js": [],
         "readiness.js": [],
         "render.js": [],
         "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js"],
@@ -485,17 +489,145 @@ def _source_assets() -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in sorted(root.glob("*.js"))}
 
 
-RETIRED_ASSET_NAMES = ("railFull", "freedTaskSlots", "railFullShownAt", "executionControlState")
+RETIRED_ASSET_NAMES = (
+    "railFull", "freedTaskSlots", "railFullShownAt", "executionControlState",
+    # M2-A13b step 11 F1: client counters replaced by read tokens or detail identity.
+    "taskMutationRevision", "setupRevision", "detailRevision", "planDetailRevision",
+)
+
+# M2-A13b step 11 ratchet: every client increment of a counter-named value
+# (`++x`, `x++`, `x += 1`, `x + 1`, `(x ?? 0) + 1`, where x's last name ends in
+# revision, generation, epoch or version, any case) must be listed here by
+# asset and exact lvalue with a reason. A new site and a stale entry both fail.
+# Families F2-F4 remove their entries as their counters become read tokens.
+# Limit: the scan sees only those forms on a named lvalue; a counter stepped
+# by another amount, through a helper, or under a name without those
+# suffixes is invisible to it.
+COUNTER_INCREMENTS = {
+    # F2: view and pane.
+    ("app.js", "navigationRevision"): "F2: page navigation (selection, Settings, pane)",
+    ("app.js", "task.review.paneRevision"): "F2: the task's work pane",
+    # F3: review generations.
+    ("app.js", "review.actionRevision"): "F3: review action ownership",
+    ("app.js", "task.review.inventoryReview.actionRevision"): "F3: Inventory action ownership, retired on close or reload",
+    ("app.js", "task.review.review.actionRevision"): "F3: Plan action ownership, retired on close",
+    ("app.js", "review.windowRequestRevision"): "F3: table window requests",
+    ("app.js", "review.highlightGeneration"): "F3: highlight runs",
+    ("app.js", "review.follow.generation"): "F3: Follow reads",
+    ("app.js", "attempt.review.follow.generation"): "F3: Follow reads retired by Execute",
+    # F4: load attempts and demand.
+    ("app.js", "task.review.reviewRevision"): "F4: Plan review loads",
+    ("app.js", "task.review.inventoryRevision"): "F4: Inventory review loads",
+    ("app.js", "task.review.inventoryInvalidationRevision"): "F4: Inventory foreground invalidation",
+    ("app.js", "task.review.inventoryOverlayRevision"): "F4: Inventory overlay reads",
+    ("app.js", "task.review.executionWindowDirtyRevision"): "F4: execution window dirty demand",
+    ("app.js", "epoch"): "F4: the table read owner's epoch",
+    # Kept: not client staleness counters for A13b.
+    ("app.js", "previous.version"): "kept: counts arrow presses queued on a highlight step and is read as a count (> 0)",
+    ("table_controller.js", "generation"): "kept: the data table's own window request generation (user decision)",
+    ("bridge.js", "task.epoch"): "kept: bridge drain transport epoch (user decision)",
+    ("bridge.js", "task.releaseEpoch"): "kept: bridge release transport epoch (user decision)",
+    ("theme.js", "generation"): "kept: theme selector transport generation (user decision)",
+    ("readiness.js", "revision"): "kept: readiness receiver revision, compared by its waiters",
+    # Setup non-goals (A13b non-goals: Setup form internals).
+    ("app.js", "form.revision"): "Setup non-goal: form edits",
+    ("app.js", "form.source.revision"): "Setup non-goal: source field edits",
+    ("app.js", "row.revision"): "Setup non-goal: batch row edits",
+    ("app.js", "row.admissionRevision"): "Setup non-goal: batch row admission",
+    ("app.js", "pageBatch.generation"): "Setup non-goal: batch runs",
+    ("app.js", "defaultSetupRevision"): "Setup non-goal: default Setup reads",
+    ("app.js", "recentPairProbeRevision"): "Setup non-goal: recent pair probes",
+}
+_COUNTER_LVALUE = r"[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*"
+_COUNTER_INCREMENT_FORMS = tuple(re.compile(pattern) for pattern in (
+    rf"\+\+\s*({_COUNTER_LVALUE})",
+    rf"({_COUNTER_LVALUE})\s*\+\+",
+    rf"({_COUNTER_LVALUE})\s*\+=\s*1\b",
+    rf"({_COUNTER_LVALUE})\s*\+\s*1\b",
+    rf"\(\s*({_COUNTER_LVALUE})\s*\?\?\s*0\s*\)\s*\+\s*1\b",
+))
+_COUNTER_SUFFIX = re.compile(r"(?:revision|generation|epoch|version)$", re.IGNORECASE)
+
+
+def _retired_names_present(sources: dict[str, str]) -> set[tuple[str, str]]:
+    return {(name, word) for name, source in sources.items() for word in RETIRED_ASSET_NAMES if word in source}
+
+
+def _counter_increment_sites(sources: dict[str, str]) -> set[tuple[str, str]]:
+    return {
+        (name, match[1])
+        for name, source in sources.items()
+        for form in _COUNTER_INCREMENT_FORMS
+        for match in form.finditer(source)
+        if _COUNTER_SUFFIX.search(match[1])
+    }
 
 
 def test_retired_page_state_names_are_absent_from_shipped_assets() -> None:
-    present = {
-        (name, word)
-        for name, source in _source_assets().items()
-        for word in RETIRED_ASSET_NAMES
-        if word in source
-    }
-    assert present == set(), "retired page state names are back in the assets"
+    assert _retired_names_present(_source_assets()) == set(), "retired page state names are back in the assets"
+
+
+def test_counter_increments_match_their_allowlist_exactly() -> None:
+    found = _counter_increment_sites(_source_assets())
+    assert all(reason for reason in COUNTER_INCREMENTS.values())
+    assert (found - set(COUNTER_INCREMENTS), set(COUNTER_INCREMENTS) - found) == (set(), set()), (
+        "unlisted holds new counter increments (use a read_token.js slot); stale holds entries to remove")
+
+
+@pytest.mark.parametrize(("mutation", "site"), (
+    ("taskMutationRevision += 1;", "taskMutationRevision"),
+    ("const request = ++task.attempts.start.setupRevision;", "task.attempts.start.setupRevision"),
+    ("review.planDetailRevision = (review.planDetailRevision ?? 0) + 1;", "review.planDetailRevision"),
+    ("review.loadGeneration++;", "review.loadGeneration"),
+    ("task.review.viewEpoch = task.review.viewEpoch + 1;", "task.review.viewEpoch"),
+    ("intent.Version += 1;", "intent.Version"),
+), ids=lambda value: value[:40])
+def test_counter_ratchet_rejects_each_increment_form(mutation: str, site: str) -> None:
+    sources = _source_assets()
+    sources["app.js"] += f"\n{mutation}\n"
+    assert _counter_increment_sites(sources) - set(COUNTER_INCREMENTS) == {("app.js", site)}
+
+
+def test_counter_ratchet_rejects_a_reintroduced_name_and_a_stale_entry() -> None:
+    sources = _source_assets()
+    reintroduced = {**sources, "app.js": sources["app.js"] + "\nlet taskMutationRevision = 0;\n"}
+    assert _retired_names_present(reintroduced) == {("app.js", "taskMutationRevision")}
+    stale = {**sources, "app.js": sources["app.js"].replace("++defaultSetupRevision", "defaultSetupRevision")}
+    assert set(COUNTER_INCREMENTS) - _counter_increment_sites(stale) == {("app.js", "defaultSetupRevision")}
+
+
+# M2-A13b step 11 witnesses: each read-token kind has a probe case that fails
+# when slots of that kind never renew. The probe runs on a copy of the assets
+# whose read_token.js is patched; the expected message names the protection.
+_RENEW_ANCHOR = "renew() { token = Symbol(kind); return token; },"
+_TOKEN_WITNESSES = {
+    "task-mutation": ("inventory_app_probe.mjs", "Refresh retains admitted identity after stale task-list observation"),
+    "setup-read": ("task_shell_probe.mjs", "an older Setup read stays stale"),
+    "inventory-detail": ("inventory_app_probe.mjs", "the newer off-window focus read wins"),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(_TOKEN_WITNESSES))
+def test_each_read_token_kind_has_a_probe_that_fails_when_it_never_renews(kind: str, tmp_path: Path) -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the read token witnesses"
+    assets = tmp_path / "assets"
+    shutil.copytree(PROJECT_ROOT / ASSET_ROOT, assets)
+    token_source = (assets / "read_token.js").read_text(encoding="utf-8")
+    assert token_source.count(_RENEW_ANCHOR) == 1
+    shipped_kinds = set(re.findall(r'\bslot\("([^"]+)"\)', "".join(_source_assets().values())))
+    assert shipped_kinds == set(_TOKEN_WITNESSES), "every read token kind needs a witness probe"
+    (assets / "read_token.js").write_text(token_source.replace(
+        _RENEW_ANCHOR, f'renew() {{ if (kind !== "{kind}") token = Symbol(kind); return token; }},'), encoding="utf-8")
+    probe, message = _TOKEN_WITNESSES[kind]
+    if probe == "task_shell_probe.mjs":
+        arguments = [str(assets / name) for name in ("app.js", "rail.js", "panels.js")]
+    else:
+        fixture = tmp_path / "inventory.json"
+        fixture.write_text(json.dumps(inventory_probe_fixture()), encoding="utf-8")
+        arguments = [str(assets), str(fixture)]
+    completed = run_node_probe([str(node), str(PROJECT_ROOT / "tests/assets" / probe), *arguments], timeout=15)
+    assert completed.returncode != 0 and message in completed.stderr, completed.stdout + completed.stderr
 
 
 def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: BuiltWheel) -> None:
