@@ -203,6 +203,14 @@ function executionRefusalMessage(refusal) {
   return cause("execution_refused", { origin: refusal?.origin ?? null, codes: refusal?.codes ?? [] });
 }
 
+// The message a Plan review read states, adopted fresh or merged in place (U6).
+function planReviewMessage(task, summary) {
+  if (taskExecutionExists(task) || summary.selection_state === "committed") {
+    return summary.execution.refusal !== null ? executionRefusalMessage(summary.execution.refusal) : null;
+  }
+  return summary.preflight_ready ? null : cause("plan_failed_review");
+}
+
 const panel = createWorkPanel({
   onEdit: editLocation,
   onValidate: validateLocation,
@@ -756,8 +764,9 @@ const PLAN_SURFACE = Object.freeze({
   gate(task) {
     if (task.snapshot.taskKind !== "sync-plan" || task.snapshot.planRequestId === null
         || planReviewRefusal(task) !== null) return "refuse";
+    // U3: no Plan read starts while a Close is pending.
     return (selectedTaskId === task.id && !executionPaneVisible(task)) || task.review.review?.pending === "selection"
-      || (task.review.review === null && selectedTaskId !== task.id) ? "defer" : "start";
+      || (task.review.review === null && selectedTaskId !== task.id) || task.attempts.close.closePending ? "defer" : "start";
   },
   // A review refreshes only once its session is released or active.
   held: task => !(task.snapshot.sessionReleased || taskSessionState(task) === "active")
@@ -1583,6 +1592,8 @@ function continuePendingClose(task) {
   task.attempts.close.closePending = false;
   if (task.review.review?.pending === "close") task.review.review.pending = null;
   void closeRetainedTask(task.id);
+  // A Close that cannot start again (it returns synchronously) has ended.
+  if (!task.attempts.close.closePending) resumeReviewReads(task);
 }
 
 async function closeRetainedTask(taskId) {
@@ -1688,6 +1699,8 @@ async function closeRetainedTask(taskId) {
           && task.review.review?.pending === "close") task.review.review.pending = null;
       if (!checkableOutcome(task.attempts.close.closeRecovery) && !fixedOutcome(task.attempts.close.closeRecovery)
           && task.review.inventoryReview?.pending === "close") task.review.inventoryReview.pending = null;
+      // The reads the Close deferred or retired are served once it ends.
+      resumeReviewReads(task);
     }
     renderTasks();
   }
@@ -2601,8 +2614,21 @@ function requestReviewRead(surface, task, reason) {
   const review = surface.review(task);
   // Inventory's invalidation slot remembers a stronger request until it is read.
   if (surface.inventory && reason !== "refresh" && reason !== "return") invalidateInventoryReview(task);
-  // A13c step 6 compat: a request during a load is not remembered (U6); the load rereads what it missed (run.again).
-  const gate = surface.loading(task) ? "defer" : surface.gate(task);
+  const gate = surface.gate(task);
+  // U6: a stronger request made during a load is remembered and served once
+  // when that load settles; the running load serves a refresh or return.
+  if (gate !== "refuse" && surface.loading(task)) {
+    if (!["refresh", "return"].includes(reason)) wantReviewRead(surface, task, strongestReason(wantedReviewRead(surface, task), reason));
+    return Promise.resolve("deferred");
+  }
+  // A request a pending Close defers is remembered and served when the Close
+  // ends (resumeReviewReads); a read that may start serves what was remembered.
+  const wanted = strongestReason(wantedReviewRead(surface, task), reason);
+  if (gate === "defer" && task.attempts.close.closePending) wantReviewRead(surface, task, wanted);
+  else if (gate !== "defer") {
+    reason = wanted;
+    wantReviewRead(surface, task, null);
+  }
   let start = gate === "start" && (!["refresh", "return"].includes(reason) || !surface.held(task));
   // A return to a review that carried on (Plan) with its view unconfirmed
   // recovers it; refreshes do not read it (U3). Inventory's return rereads it.
@@ -2631,18 +2657,26 @@ async function runReviewRead(surface, task, reason) {
   try {
     result = await surface.read(task, run);
     if (result === "adopted" && surface.unconfirmed(task)) result = "stale";
-    if (result === "failed" && tasks.get(task.id) === task && run.owns()) surface.outcome(task, result, run.error);
   } finally {
     // A load that a newer one replaced leaves the newer load's flag alone.
     if (tasks.get(task.id) === task && run.owns()) {
       if (surface.inventory) task.review.inventoryLoading = false;
       else task.review.reviewLoading = false;
-      renderTasks();
-      surface.after(task, run);
-      // A search typed during the load is sent once the review it read is shown.
-      if (result === "adopted" && reviewShown(surface, task)) flushReviewSearch(surface, task);
-      const again = run.again();
+      // A load a pending Close retired asks again for its own reason (U3). Safe
+      // only while the gate defers on every landing condition re-asked for here
+      // (today only closePending), or the request would start at once.
+      const again = strongestReason(strongestReason(wantedReviewRead(surface, task), run.again()),
+        result === "retired" && task.attempts.close.closePending ? reason : null);
+      wantReviewRead(surface, task, null);
       if (again !== null) void requestReviewRead(surface, task, again);
+      // A rerun that started owns the outcome and the epilogue.
+      if (!surface.loading(task)) {
+        if (result === "failed") surface.outcome(task, result, run.error);
+        renderTasks();
+        surface.after(task, run);
+        // A search typed during the load is sent once the review it read is shown.
+        if (result === "adopted" && reviewShown(surface, task)) flushReviewSearch(surface, task);
+      }
     }
   }
   // U8: a recovery that leaves the view unconfirmed offers Reload view, unless a newer load owns it.
@@ -2654,7 +2688,17 @@ async function runReviewRead(surface, task, reason) {
   return result;
 }
 
+// The strongest request remembered during a load (U6), per task and surface.
+const REVIEW_REASONS = [null, "refresh", "return", "recovery", "invalidated", "user"];
+const reviewReadsWanted = new WeakMap();
+const strongestReason = (a, b) => REVIEW_REASONS.indexOf(b) > REVIEW_REASONS.indexOf(a) ? b : a;
+const wantedReviewRead = (surface, task) => reviewReadsWanted.get(task)?.[surface.subject] ?? null;
+function wantReviewRead(surface, task, reason) {
+  reviewReadsWanted.set(task, { ...reviewReadsWanted.get(task), [surface.subject]: reason });
+}
+
 function cancelReviewRead(surface, task) {
+  wantReviewRead(surface, task, null);
   if (surface.inventory) {
     task.review.inventoryLoad.renew();
     task.review.inventoryLoading = false;
@@ -3053,7 +3097,7 @@ async function readPlanReview(task, run) {
   renderTasks();
   try {
     const summary = await openPlanView(task.id);
-    if (tasks.get(task.id) !== task || task.review.reviewLoad.token !== request
+    if (tasks.get(task.id) !== task || task.review.reviewLoad.token !== request || task.attempts.close.closePending
         || task.snapshot.executionSessionId !== sessionId || task.snapshot.planRequestId !== planRequestId) return "retired";
     observeOriginalExecution(task, summary.request_id, summary.execution);
     sessionId = task.snapshot.executionSessionId;
@@ -3064,7 +3108,7 @@ async function readPlanReview(task, run) {
       observeOriginalExecution(task, planRequestId, window.execution);
     }
     if (
-      tasks.get(task.id) !== task || task.review.reviewLoad.token !== request
+      tasks.get(task.id) !== task || task.review.reviewLoad.token !== request || task.attempts.close.closePending
       || task.snapshot.executionSessionId !== sessionId || task.snapshot.planRequestId !== planRequestId
       || (selectedTaskId === task.id && (!executionPaneVisible(task) || task.review.pane.token !== paneToken))
     ) return "retired";
@@ -3098,15 +3142,15 @@ async function readPlanReview(task, run) {
             ? "committed" : current.selection_state,
           execution: summary.execution,
         };
+      // A message written during the load stays unless the summary states one.
+      reviewOwner.message = planReviewMessage(task, reviewOwner.summary) ?? reviewOwner.message;
       task.review.reviewSessionId = task.snapshot.executionSessionId;
       if (task.review.planViewUnconfirmed === unconfirmed) task.review.planViewUnconfirmed = null;
       return "adopted";
     }
     // The summary read here commits the selection before the review holds it.
     const started = taskExecutionExists(task) || summary.selection_state === "committed";
-    const message = started
-      ? summary.execution.refusal !== null ? executionRefusalMessage(summary.execution.refusal) : null
-      : summary.preflight_ready ? null : cause("plan_failed_review");
+    const message = planReviewMessage(task, summary);
     const controlAttempt = task.attempts.executionControlAttempt?.sessionId === sessionId
       ? task.attempts.executionControlAttempt : null;
     const retainedRecovery = task.review.reviewSessionId === sessionId
@@ -3159,20 +3203,16 @@ async function readPlanReview(task, run) {
   } catch (_error) {
     // A failed first read has no review to reread: it reports while its task
     // stays selected, and selecting the task again reads it anew.
+    // A read that threw reports once; it marks no window for a reread.
     const disposition = reviewOwner === null
-      ? selectedTaskId === task.id ? "current" : "retired"
+      ? selectedTaskId === task.id && !task.attempts.close.closePending ? "current" : "retired"
       : reads.refreshDisposition(ticket, tasks.get(task.id) === task
         && task.review.reviewLoad.token === request && task.snapshot.executionSessionId === sessionId
-        && task.snapshot.planRequestId === planRequestId
+        && task.snapshot.planRequestId === planRequestId && !task.attempts.close.closePending
         && selectedTaskId === task.id && !settingsVisible && executionPaneVisible(task)
         && task.review.pane.token === paneToken, task.review.review === reviewOwner,
         task.review.executionWindowDemand.token);
-    if (disposition !== "current") {
-      // A view left unconfirmed is not read again by window: its recovery offers Reload view instead.
-      // A13c step 6 compat: a failed load marks the window dirty for a reread.
-      if (disposition === "reread" && !PLAN_SURFACE.unconfirmed(task)) task.review.executionWindowDirty = true;
-      return "retired";
-    }
+    if (disposition === "retired") return "retired";
     const owned = tasks.get(task.id) === task && task.review.reviewLoad.token === request
       && task.snapshot.executionSessionId === sessionId && task.snapshot.planRequestId === planRequestId;
     return owned ? "failed" : "retired";

@@ -2456,7 +2456,8 @@ await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(postTerminalReview.window.offset, 256,
   "the acquired window remains authoritative through deferred execution reconciliation");
 // A reload rejection is classified after foreground work has fully settled.
-// It retains one current-offset reread, while retired navigation remains silent.
+// A current one reports once and rereads no window (A13c step 6); retired
+// navigation remains silent.
 for (const retired of [false, true]) {
   const readsBefore = planWindows.length;
   const opensBefore = planOpens.length;
@@ -2472,18 +2473,17 @@ for (const retired of [false, true]) {
   await until(() => !liveTask.review.reviewLoading);
   assert.equal(liveTask.review.review, postTerminalReview);
   assert.equal(postTerminalReview.message, feedback);
-  assert.equal(liveTask.causes.error, error, "obsolete reload failure cannot claim task failure");
   if (retired) {
+    assert.equal(liveTask.causes.error, error, "obsolete reload failure cannot claim task failure");
     await turns();
     assert.equal(planWindows.length, readsBefore + 1, "retired reload failure cannot revive captured demand");
     taskButton("Task 7").click();
   } else {
-    await until(() => planWindows.length === readsBefore + 2);
-    assert.deepEqual(calls.at(-1), ["plan-window", TASK_G, postTerminalReview.summary.view_revision, 512, 256]);
-    planWindows.at(-1).resolve(executionWindow(postTerminalReview.summary, 512, 7, failedResult));
-    await until(() => !liveTask.review.executionWindowRefreshRunning);
+    assert.equal(postTerminalReview.reload?.message?.code, "view_unavailable", "a current reload failure reports");
+    // Today's message rule also stores plan_unavailable beside Reload view; U9 (next commit) changes it.
+    assert.equal(liveTask.causes.error?.code, "plan_unavailable");
     await turns();
-    assert.equal(planWindows.length, readsBefore + 2, "the fresh reread settles without polling");
+    assert.equal(planWindows.length, readsBefore + 1, "a failed reload marks no window for a reread");
   }
 }
 
@@ -4357,6 +4357,29 @@ assert.equal(planOpens.length, limitOpenCount, "a typed refusal has no Plan to r
 assert.equal(limitTask.causes.error, null, "the obsolete open failure cannot replace the typed refusal");
 assert.equal(taskStatusDigest(limitTask).title, "Plan limit exceeded");
 assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
+{
+  // The same race with a reply that succeeds: the load the refusal retired
+  // reads no further (the plan-review-load slot, not the owner's settle gate).
+  const raceSession = "7b".repeat(16);
+  const raceTask = globalThis.taskHarness.adoptTask({
+    task_id: "task-" + raceSession, session_id: raceSession, session_state: "active",
+    session_released: false, task_kind: "sync-plan", request_id: raceSession,
+    plan_request_id: raceSession, session_kind: "sync-plan",
+  });
+  globalThis.taskHarness.selectTask(raceTask.id);
+  const raceOpen = planOpens.at(-1);
+  const raceOpens = planOpens.length;
+  // A forced load asked for during the load is remembered (U6); the refusal drops it.
+  void globalThis.taskHarness.forceReview(raceTask, true);
+  drains.get(raceTask.id).acceptUpdate({update_type: "record", record: {kind: "sync-plan", state: "refused", result: limitResult}},
+    pageSnapshot(raceTask.id, raceSession, {session_state: "refused", terminal_result: limitResult}));
+  const raceWindows = planWindows.length;
+  raceOpen.resolve(planSummary({task_id: raceTask.id, request_id: raceSession}));
+  await turns();
+  assert.equal(planWindows.length, raceWindows, "a load the typed refusal retired cannot read on");
+  assert.equal(raceTask.review.review, null);
+  assert.equal(planOpens.length, raceOpens, "a refused review serves no load remembered before the refusal");
+}
 
 {
   // Adopting many built plans reads a Plan review only for the selected task.

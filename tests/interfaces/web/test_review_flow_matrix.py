@@ -41,18 +41,18 @@ plan      load             none         adopt          retire+notice        sent
 plan      load             select-other adopt          retire               sent
 plan      load             settings     adopt          retire               sent
 plan      load             pane         retire         retire               refused
-plan      load             close        adopt          retire+notice        sent
+plan      load             close        retire         retire               refused
 plan      load             newer-action adopt+pending  retire+notice+queued sent
 plan      load             session      adopt          retire+notice        sent
-plan      load             newer-read   adopt          retire+notice        refused
+plan      load             newer-read   adopt+reread   retire+reread        refused
 plan      first-load       none         adopt          retire+notice        n/a
 plan      first-load       select-other adopt          retire               n/a
 plan      first-load       settings     adopt          retire+latent        n/a
 plan      first-load       pane         retire         retire+latent        n/a
-plan      first-load       close        adopt          retire+notice        n/a
+plan      first-load       close        retire         retire               n/a
 plan      first-load       newer-action n/a            n/a                  n/a
 plan      first-load       session      adopt          retire               n/a
-plan      first-load       newer-read   adopt          retire+notice        n/a
+plan      first-load       newer-read   adopt+reread   retire+reread        n/a
 plan      window           none         adopt          retire+notice        sent
 plan      window           select-other retire         retire               refused
 plan      window           settings     retire         retire               refused
@@ -155,21 +155,10 @@ ALLOWED: dict[tuple[str, str, str], dict[str, str]] = {
         "reason": f"{_INPUTS}: a successful Plan review load does not check Settings"},
     ("load", "settings", "entry"): {"plan": "sent", "inventory": "refused", "tag": "intended",
         "reason": _FIRST_READ},
-    ("load", "close", "success"): {"plan": "adopt", "inventory": "retire", "tag": "finding",
-        "reason": "U3: the Plan review load must stop when a reply lands during a pending Close"},
-    ("load", "close", "failure"): {"plan": "retire+notice", "inventory": "retire", "tag": "finding",
-        "reason": "U3: the failed load reports during a pending Close; its failure disposition checks "
-                  "Settings but not Close"},
-    ("load", "close", "entry"): {"plan": "sent", "inventory": "refused", "tag": "finding",
-        "reason": "U3: the Plan review load must not start while a Close is pending"},
     ("load", "session", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
         "reason": _EXECUTION},
     ("load", "session", "failure"): {"plan": "retire+notice", "inventory": "retire", "tag": "intended",
         "reason": _EXECUTION},
-    ("load", "newer-read", "success"): {"plan": "adopt", "inventory": "adopt+reread", "tag": "finding",
-        "reason": "U6: a forced Plan load requested during a load is dropped; Inventory remembers it"},
-    ("load", "newer-read", "failure"): {"plan": "retire+notice", "inventory": "retire+reread",
-        "tag": "finding", "reason": "U6: the dropped forced Plan load leaves the failure shown"},
     ("first-load", "select-other", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
         "reason": f"{_INPUTS}: a successful Plan review load does not check navigation"},
     ("first-load", "settings", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
@@ -181,16 +170,8 @@ ALLOWED: dict[tuple[str, str, str], dict[str, str]] = {
         "reason": "a failed first Plan read stores plan_unavailable while Settings is open: its disposition "
                   "(reviewOwner === null) checks only selection (step 7: Plan load failure while Settings "
                   "is open)"},
-    ("first-load", "close", "success"): {"plan": "adopt", "inventory": "retire", "tag": "finding",
-        "reason": "U3: the Plan review load must stop when a reply lands during a pending Close"},
-    ("first-load", "close", "failure"): {"plan": "retire+notice", "inventory": "retire", "tag": "finding",
-        "reason": "U3: the failed first read reports during a pending Close"},
     ("first-load", "session", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
         "reason": _EXECUTION},
-    ("first-load", "newer-read", "success"): {"plan": "adopt", "inventory": "adopt+reread",
-        "tag": "finding", "reason": "U6: a forced Plan load requested during a load is dropped"},
-    ("first-load", "newer-read", "failure"): {"plan": "retire+notice", "inventory": "retire+reread",
-        "tag": "finding", "reason": "U6: the dropped forced Plan load leaves the failure shown"},
     ("view", "select-other", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
         "reason": "U7: a Plan view change carries on after the user navigates away"},
     ("view", "settings", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
@@ -355,3 +336,31 @@ def test_a_plan_return_recovery_after_a_session_change_shows_only_reload_view(pr
 def test_plan_reload_view_merged_in_place_says_nothing(probe_runs: dict[str, dict]) -> None:
     assert probe_runs["plan"]["witnesses"]["retryMergedInPlace"] == {
         "before": "view_unavailable", "reloads": 1, "merged": True, "reload": None}
+
+
+# Step 6 commit 2a: each witness below fails on ef864b0e.
+def test_a_forced_plan_load_during_a_load_is_served_after_it(probe_runs: dict[str, dict]) -> None:
+    # U6: remembered, read once when the running load settles, and the refusal it reads shows.
+    assert probe_runs["plan"]["witnesses"]["forcedLoadDuringLoad"] == {
+        "atRequest": 0, "reloads": 1, "message": "execution_refused"}
+
+
+def test_a_plan_load_merged_in_place_states_its_refusal(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["mergedLoadRefusal"] == {"merged": True, "message": "execution_refused"}
+
+
+def test_a_plan_load_merged_in_place_keeps_a_message_written_during_it(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["mergedKeepsMessage"] == {"merged": True, "message": "plan_view_changed"}
+
+
+def test_a_failed_plan_load_opens_once(probe_runs: dict[str, dict]) -> None:
+    # It reports once and marks no window for a reread that would force a second load.
+    assert probe_runs["plan"]["witnesses"]["failedLoadOpensOnce"] == {"opens": 1, "reload": "view_unavailable"}
+
+
+def test_plan_reads_a_failed_close_stopped_are_served_once_it_ends(probe_runs: dict[str, dict]) -> None:
+    # U3: a load whose reply lands during the Close retires, and a refresh asked
+    # for during it waits; each is read once when the Close fails.
+    assert probe_runs["plan"]["witnesses"]["closeFailureResumes"] == {
+        "loadInFlight": {"retired": True, "reloads": 1, "loading": False, "current": True},
+        "refreshDuringClose": {"duringClose": 0, "reloads": 1, "shown": True}}

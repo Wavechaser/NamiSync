@@ -1257,6 +1257,18 @@ Checkpoints:
       away. Five lines marked `A13c step 6 compat:` keep today's message
       and retry rules, the unremembered U6 request and the failed-load
       window reread for commit 2.
+    - Step 6 commit 2a done: a recovery, invalidated or user request made
+      during a load is remembered by strongest reason and served once when
+      it settles; a failure whose rerun starts stores no message; an
+      in-place merge restates the execution refusal and keeps a message
+      written during the load (U6). Plan replies landing under a pending
+      Close retire (U3); reads a pending Close stops are remembered and
+      served once when the Close ends without removing the task. A failed
+      Plan load reports once and no longer forces a window reread. The
+      matrix moved nine Plan cells; the only finding left is a failed first
+      Plan read while Settings is open. Recorded, inferred: a selection
+      change in flight on the same review can later clear a merged refusal
+      message.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.

@@ -740,7 +740,8 @@ _TOKEN_WITNESSES = {
     "follow": ("task_shell_probe.mjs", "the stale anchor reply cannot navigate after a newer follow generation"),
     "plan-review-load": ("task_shell_probe.mjs", "the obsolete open failure cannot replace the typed refusal"),
     "inventory-review-load": ("inventory_app_probe.mjs", "a retired load cannot start another load beside the new session's load"),
-    "inventory-invalidation": ("inventory_app_probe.mjs", "multiple later invalidations coalesce behind one full read"),
+    # A request during a load is also remembered by the owner (U6); a Gap invalidates only through the slot.
+    "inventory-invalidation": ("inventory_app_probe.mjs", "an older full read cannot consume a later Gap invalidation"),
     "inventory-overlay-demand": ("inventory_app_probe.mjs", "the coalesced reader performs only the latest pending overlay read"),
     "execution-window-demand": ("task_shell_probe.mjs", "a window read captured before the gap must reread"),
     "table-read": ("task_shell_probe.mjs", "a refresh overtaken by a viewport cancellation rereads"),

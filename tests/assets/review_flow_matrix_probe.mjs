@@ -80,8 +80,10 @@ const planSummary = () => ({
   destructive_operation_counts: { update: 0, move_update: 0, trash: 0, delete: 0 },
   irreversible_operation_count: 0, irreversible_update_count: 0, required_bytes: "0",
   visible_row_count: 1000, matched_item_count: 1000, search_query: server.planQuery, filters: [],
-  sort_column: "path", sort_direction: "ascending", collapsed_count: 0, execution: EXECUTION,
+  sort_column: "path", sort_direction: "ascending", collapsed_count: 0, execution: server.execution ?? EXECUTION,
 });
+// The execution facts once the host refused the execution.
+const REFUSED_EXECUTION = { ...EXECUTION, execution_revision: 2, refusal: { origin: "preflight", codes: [] } };
 const planRow = (nodeId, index, operationId) => ({
   node_id: nodeId, display: nodeId, depth: 0, is_container: false, visible_index: index,
   parent_visible_index: null, first_child_visible_index: null, position_in_set: index + 1,
@@ -128,6 +130,10 @@ const silent = new Set(["whenBridgeApiReady", "listTasks", "readSetup", "closeTa
 let cell = null;
 globalThis.flowBridge = (name, args) => {
   if (name === "startTaskDrain") return () => {};
+  // A witness that ends its Close holds the host's reply to reject it later.
+  if (name === "closeTask" && cell.closeHeld === null) {
+    return new Promise((_resolve, reject) => { cell.closeHeld = { reject }; });
+  }
   if (silent.has(name)) return NEVER();
   if (replies[name] === undefined) return Promise.reject(new Error(`unused bridge command ${name}`));
   // The offset the page already shows: a background refresh rereads it.
@@ -756,6 +762,117 @@ async function retryMergedInPlace() {
     reload: review(task).reload?.message?.code ?? null };
 }
 
+// M2-A13c step 6 commit 2a. Plan, U6: the host refuses the execution while a
+// load runs; a forced load requested then is served after it and shows the
+// refusal (base dropped the request).
+async function forcedLoadDuringLoad() {
+  const { app, task } = await freshReview();
+  cell.hold = isLoad;
+  void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  await settle();
+  server.execution = REFUSED_EXECUTION;
+  const mark = cell.calls.length;
+  void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  await settle();
+  const atRequest = loadsSince(mark);
+  cell.held.resolve(cell.held.value);
+  await settle();
+  return { atRequest, reloads: loadsSince(mark), message: review(task).message?.code ?? null };
+}
+
+// Plan, U6: a load that merges into the shown review in place (a foreground
+// window read holds the table) states the refusal its summary carries, as a
+// fresh adoption does.
+async function mergedLoadRefusal() {
+  const { app, task } = await freshReview();
+  const shown = review(task);
+  cell.hold = isWindow("getPlanWindow");
+  planWindowRead(OFFSET)(app, task);
+  await settle();
+  server.execution = REFUSED_EXECUTION;
+  await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  await settle();
+  return { merged: review(task) === shown, message: review(task).message?.code ?? null };
+}
+
+// Plan: a load that merges in place with no refusal to state keeps a message
+// written during the load (here a view change's conflict notice).
+async function mergedKeepsMessage() {
+  const { app, task } = await freshReview();
+  const shown = review(task);
+  cell.hold = isWindow("getPlanWindow");
+  planWindowRead(OFFSET)(app, task);
+  await settle();
+  const { cause } = await modules.load("causes.js");
+  const read = app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  shown.message = cause("plan_view_changed");
+  await read;
+  await settle();
+  return { merged: review(task) === shown, message: review(task).message?.code ?? null };
+}
+
+// Plan: a load that fails while a foreground window read holds the table
+// reports once and marks no window to reread (base reread the window, found it
+// stale and forced a second load).
+async function failedLoadOpensOnce() {
+  const { app, task } = await freshReview();
+  cell.hold = isWindow("getPlanWindow");
+  planWindowRead(OFFSET)(app, task);
+  await settle();
+  cell.refuse = isLoad;
+  const mark = cell.calls.length;
+  await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  await settle();
+  // The host's view moves on, so a window reread would find the shown one stale.
+  server.planRevision += 1;
+  cell.staleWindows = true;
+  cell.held.resolve(cell.held.value);
+  await settle();
+  return { opens: loadsSince(mark), reload: review(task).reload?.message?.code ?? null };
+}
+
+// Plan, U3: reads a pending Close stopped are served once the Close fails: a
+// load in flight when the Close starts (its reply lands during the Close), and
+// a task refresh asked for during the Close while no review is held.
+async function closeFailureResumes() {
+  const results = {};
+  {
+    const { app, task } = await freshReview();
+    const before = review(task);
+    cell.hold = isLoad;
+    void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+    await settle();
+    cell.closeHeld = null;
+    void app.closeRetainedTask(TASK);
+    await settle();
+    const mark = cell.calls.length;
+    cell.held.resolve(cell.held.value);
+    await settle();
+    const retired = !(review(task)?.summary?.__held === true);
+    cell.closeHeld.reject(new Error("close refused"));
+    await settle();
+    // Current: the served read replaced the review shown before the Close.
+    results.loadInFlight = { retired, reloads: loadsSince(mark), loading: task.review.reviewLoading,
+      current: review(task) !== before && review(task)?.summary?.__held !== true };
+  }
+  {
+    const { app, task } = await freshReview(TASK_SUMMARY, isLoad);
+    cell.held.reject(new Error("first read failed"));
+    await settle();
+    cell.closeHeld = null;
+    void app.closeRetainedTask(TASK);
+    await settle();
+    const mark = cell.calls.length;
+    app.adoptTask(TASK_SUMMARY);
+    await settle();
+    const duringClose = loadsSince(mark);
+    cell.closeHeld.reject(new Error("close refused"));
+    await settle();
+    results.refreshDuringClose = { duringClose, reloads: loadsSince(mark), shown: review(task) !== null };
+  }
+  return results;
+}
+
 const witnesses = {
   viewFailureWhileAway: await viewFailureWhileAway(),
   viewFailureReloads: await viewFailureReloads(false),
@@ -768,7 +885,9 @@ const witnesses = {
     returnRecoversUnreleased: await returnRecoversUnreleased(),
     paneBackAfterRetiredFirstLoad: await paneBackAfterRetiredFirstLoad(),
     returnRecoveryAfterSessionChange: await returnRecoveryAfterSessionChange(),
-    retryMergedInPlace: await retryMergedInPlace() } : {}),
+    retryMergedInPlace: await retryMergedInPlace(), forcedLoadDuringLoad: await forcedLoadDuringLoad(),
+    mergedLoadRefusal: await mergedLoadRefusal(), mergedKeepsMessage: await mergedKeepsMessage(), failedLoadOpensOnce: await failedLoadOpensOnce(),
+    closeFailureResumes: await closeFailureResumes() } : {}),
   newerSearchWins: await newerSearchWins(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),
 };
