@@ -1,0 +1,368 @@
+// Review flow matrix (M2-A13c). Each review flow on one surface meets one
+// boundary in two ways. A reply cell starts the flow with its bridge reply
+// held, applies the boundary, then delivers the reply (success or failure).
+// An entry cell applies the boundary first, then starts the flow. Every cell
+// runs in a fresh instance of the real app.js with stub panels and a fake
+// bridge; test_review_flow_matrix.py holds the expected table.
+//
+// Reply outcomes, observed from bridge calls the cell anchors by their
+// arguments and from the state the page renders:
+//   adopt   the held reply's data reached what the page shows
+//   retire  the held reply was dropped
+//   reread  after the release the flow sent its read again
+//   reload  after the release the surface's whole review was read again
+//   notice  a message on the task's causes or the flow's review appeared or
+//           changed, shown now (task selected, Settings closed, its pane)
+//   latent  such a message was stored while it is not shown
+//   pending the shown review waits on a view change (its own indicator)
+//   queued  the shown review holds a typed search unsent; the search field
+//           shows it (U5)
+// Entry outcomes: sent, or refused when the flow sent no read.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { assetModules } from "./asset_modules.mjs";
+import { installCauseHolderCheck } from "./cause_holders.mjs";
+import { ElementFake } from "./task_shell_dom.mjs";
+
+const [assetRoot, fixturePath, surface] = process.argv.slice(2);
+if (!["plan", "inventory"].includes(surface)) throw new Error(`unknown surface ${surface}`);
+const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
+
+globalThis.HTMLElement = ElementFake;
+const element = (tag) => Object.assign(new ElementFake(tag), { dataset: {} });
+globalThis.document = {
+  body: element("body"), documentElement: element("html"),
+  createElement: element, querySelector: () => element("div"),
+};
+globalThis.performance = { now: () => 0 };
+// No cell runs a live session, so no cadence timer is due; none fires.
+globalThis.window = { chrome: { webview: {} }, addEventListener() {},
+  setTimeout() { return {}; }, clearTimeout() {} };
+
+const inventory = fixture.views.default;
+const TASK = inventory.summary.task_id;
+const OTHER = `task-${"b".repeat(32)}`;
+const EXECUTION_SESSION = "3".repeat(32);
+const PLAN_REQUEST = "a".repeat(32);
+const FOCUS = `node-${"c".repeat(32)}`;
+const SIBLING = `node-${"d".repeat(32)}`;
+const OPERATION = "operation-1";
+const INVENTORY_NODE = fixture.detail.node_id;
+// The offsets a window cell reads, and the searches the flow types.
+const OFFSET = 256, NEWER_OFFSET = 512;
+const FLOW_SEARCHES = new Set(["held", "newer-read"]);
+// An executed sync task: both panes are reachable, Plan on "plan" and
+// Inventory (its integrity review) on "verify".
+const TASK_SUMMARY = { task_id: TASK, session_id: EXECUTION_SESSION, session_state: "completed",
+  session_released: true, task_kind: "sync-plan", request_id: "4".repeat(32),
+  plan_request_id: PLAN_REQUEST, session_kind: "sync-execution" };
+const OTHER_SUMMARY = { task_id: OTHER, session_id: null, session_state: null, session_released: false,
+  task_kind: null, request_id: null, plan_request_id: null, session_kind: null };
+const SESSION_CHANGE = { ...TASK_SUMMARY, session_id: "5".repeat(32), session_kind: "verify",
+  request_id: "6".repeat(32) };
+
+const EXECUTION = { execution_revision: 1, session_id: EXECUTION_SESSION, result: null,
+  failed_operation_count: 0, disk_capacity_failure_count: 0, has_successful_copied_files: true,
+  gap: null, trash_location: null, refusal: null };
+let server = null;
+const planSummary = () => ({
+  disposition: "opened", task_id: TASK, request_id: PLAN_REQUEST,
+  view_revision: server.planRevision, selection_revision: 0, selection_state: "committed",
+  highlight_revision: 0, highlight_anchor_node_id: FOCUS, highlight_focus_node_id: FOCUS,
+  highlight_focus_visible_index: 0, highlighted_count: 1,
+  source_path: "C:\\source", target_path: "D:\\target",
+  selected_operation_count: 1, selectable_operation_count: 1,
+  scope_selected_operation_count: 1, scope_selectable_operation_count: 1, operation_count: 1,
+  filter_counts: { all: 1, copy: 1, mkdir: 0, move: 0, rename: 0, update: 0, move_update: 0,
+    trash: 0, delete: 0, noop: 0, blocked: 0, unsupported: 0, error: 0, notice: 0 },
+  preflight_ready: true, preflight_refusal_count: 0, warning_count: 0,
+  requires_destructive_confirmation: false, destructive_operation_count: 0,
+  destructive_operation_counts: { update: 0, move_update: 0, trash: 0, delete: 0 },
+  irreversible_operation_count: 0, irreversible_update_count: 0, required_bytes: "0",
+  visible_row_count: 1000, matched_item_count: 1000, search_query: server.planQuery, filters: [],
+  sort_column: "path", sort_direction: "ascending", collapsed_count: 0, execution: EXECUTION,
+});
+const planRow = (nodeId, index, operationId) => ({
+  node_id: nodeId, display: nodeId, depth: 0, is_container: false, visible_index: index,
+  parent_visible_index: null, first_child_visible_index: null, position_in_set: index + 1,
+  set_size: 1000, expanded: null, row_kind: "operation", operation_id: operationId,
+  operation_kind: "copy", presentation_kind: "copy", prior_name: null, reason: null,
+  blocked_reason: null, selection: "selected", highlighted: nodeId === FOCUS,
+  selectable_operation_count: 1, selected_operation_count: 1, operation_count: 1, size: 1,
+  mtime_ns: null, dependency_count: 0, risk: "none", move_peer_id: null, move_group: null,
+  notice: null, selection_exclusion_reason: null, execution: null,
+});
+const planWindow = (revision, offset) => ({
+  disposition: "current", view_revision: revision, highlight_revision: 0, offset, total: 1000,
+  execution: EXECUTION, rows: [planRow(FOCUS, offset, OPERATION), planRow(SIBLING, offset + 1, null)],
+});
+const inventorySummary = () => ({ ...inventory.summary, task_id: TASK,
+  view_revision: server.inventoryRevision, search_query: server.inventoryQuery });
+
+const NEVER = () => new Promise(() => {});
+// What the host answers each command, read when the command is sent.
+const replies = {
+  openPlanView: () => planSummary(),
+  getPlanWindow: (_task, revision, offset) => planWindow(revision, offset),
+  getPlanAnchor: () => ({ disposition: "current", index: 0 }),
+  getPlanDetail: (_task, revision, nodeId) => ({ disposition: "current", view_revision: revision,
+    node_id: nodeId, detail: {} }),
+  getExecutionDetail: (_task, operationId, revision) => ({ disposition: "current",
+    operation_id: operationId, execution_revision: revision }),
+  updatePlanView: (_task, _revision, gesture) => {
+    server.planRevision += 1;
+    server.planQuery = gesture.searchQuery;
+    return { ...planSummary(), disposition: "updated" };
+  },
+  openInventoryView: () => inventorySummary(),
+  getInventoryWindow: (_task, revision, offset) => ({ ...inventory.window, view_revision: revision, offset }),
+  getInventoryDetail: (_task, revision) => ({ ...fixture.detail, view_revision: revision }),
+  updateInventoryView: (_task, _revision, gesture) => {
+    server.inventoryRevision += 1;
+    server.inventoryQuery = gesture.searchQuery;
+    return { ...inventorySummary(), disposition: "updated" };
+  },
+};
+const silent = new Set(["whenBridgeApiReady", "listTasks", "readSetup", "closeTask"]);
+
+let cell = null;
+globalThis.flowBridge = (name, args) => {
+  if (name === "startTaskDrain") return () => {};
+  if (silent.has(name)) return NEVER();
+  if (replies[name] === undefined) return Promise.reject(new Error(`unused bridge command ${name}`));
+  // The offset the page already shows: a background refresh rereads it.
+  const call = { name, args, shownOffset: cell.task === null ? null : review(cell.task)?.window?.offset };
+  cell.calls.push(call);
+  if (cell.holdForever?.(call)) {
+    cell.holdForever = null;
+    return NEVER();
+  }
+  const value = replies[name](...args);
+  if (cell.hold?.(call)) {
+    cell.hold = null;
+    let resolve, reject;
+    const promise = new Promise((accept, refuse) => { resolve = accept; reject = refuse; });
+    cell.held = { resolve, reject, value: { ...value, __held: true } };
+    return promise;
+  }
+  return Promise.resolve(value);
+};
+
+const appSource = await readFile(join(assetRoot, "app.js"), "utf8");
+const bridgeNames = appSource.match(/import \{([\s\S]*?)\} from "\.\/bridge\.js";/)[1]
+  .split(",").map((value) => value.trim()).filter(Boolean);
+const bridgeSource = bridgeNames.map((name) => /^[A-Z]/.test(name)
+  ? `export class ${name} extends Error {}`
+  : `export const ${name} = (...args) => globalThis.flowBridge(${JSON.stringify(name)}, args);`).join("\n");
+const modules = await assetModules(assetRoot, {
+  "app.js": `${appSource}\nexport { adoptTask, selectTask, showSettings, switchTaskPane, closeRetainedTask,
+    loadPlanReview, loadInventoryReview, readPlanDetail };\n`,
+  "bridge.js": bridgeSource,
+  "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter: () => new Promise(() => {}) });",
+  "appearance.js": "export const installAppearanceReceiver = () => ({});",
+  "theme.js": "export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({ open() {}, refresh() {}, invalidate() {} });",
+  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "about.js": "export const installAboutNotices = () => ({ element: new HTMLElement('dialog') });",
+  "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: new HTMLElement('dialog'), show() {} });",
+  "rail.js": `export const createTaskRail = () => ({ element: new HTMLElement('nav'), render(...args) {
+    globalThis.causeHolderCheck(args); globalThis.flowRendered(args[1], args[3]); } });`,
+  // The pages' callbacks, as the review pages call them.
+  "panels.js": `export const createWorkPanel = (_setup, plan, _settings, inventory) => {
+    globalThis.flowPages = { plan, inventory };
+    return { element: new HTMLElement('section'), render() {}, renderSettings() {} };
+  };`,
+});
+const { causeCodes } = await modules.load("causes.js");
+installCauseHolderCheck(causeCodes());
+
+async function settle() {
+  for (let index = 0; index < 24; index += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+const plan = (task) => task.review.review;
+const integrity = (task) => task.review.inventoryReview;
+const review = surface === "plan" ? plan : integrity;
+const focusedRow = (task) => plan(task).window.rows.find((row) => row.node_id === FOCUS);
+const isLoad = (call) => call.name === (surface === "plan" ? "openPlanView" : "openInventoryView")
+  && call.args[0] === TASK;
+// A window read at a cell offset the page does not already show.
+const isWindow = (name) => (call) => call.name === name && call.args[0] === TASK
+  && [OFFSET, NEWER_OFFSET].includes(call.args[2]) && call.args[2] !== call.shownOffset;
+const isSearch = (name, queries) => (call) => call.name === name && call.args[0] === TASK
+  && queries.has(call.args[2]?.searchQuery);
+// The rows the page shows: Plan's from the review, Inventory's as its
+// window callback received them or from the review.
+const shownWindow = (task) => surface === "plan" ? plan(task)?.window
+  : cell.pageWindow ?? integrity(task)?.window;
+const planWindowRead = (offset) => (_app, task) => {
+  globalThis.flowPages.plan.onWindow(plan(task), offset, (window) => window.offset === offset, () => {});
+};
+const inventoryWindowRead = (offset) => async (_app, task) => {
+  const window = await globalThis.flowPages.inventory.onWindow(integrity(task), offset);
+  if (window !== null) cell.pageWindow = window;
+};
+// Each flow: the read it sends (anchored by arguments the cell controls), how
+// it starts and starts again, and where an adopted reply lands.
+const FLOWS = {
+  plan: {
+    load: { read: isLoad, start: (app, task) => app.loadPlanReview(task, true),
+      adopted: (task) => plan(task)?.summary?.__held === true },
+    // The review's first read, when the task is first shown with no review.
+    "first-load": { read: isLoad, first: true,
+      start: (app, task) => app.loadPlanReview(task, true),
+      adopted: (task) => plan(task)?.summary?.__held === true },
+    window: { read: isWindow("getPlanWindow"), start: planWindowRead(OFFSET), again: planWindowRead(NEWER_OFFSET),
+      adopted: (task) => shownWindow(task)?.__held === true },
+    detail: { read: (call) => call.name === "getPlanDetail" && call.args[2] === FOCUS,
+      start: (app, task) => app.readPlanDetail(plan(task), focusedRow(task)),
+      adopted: (task) => plan(task)?.planDetail?.response?.__held === true },
+    "execution-detail": { read: (call) => call.name === "getExecutionDetail" && call.args[1] === OPERATION,
+      start: (_app, task) => globalThis.flowPages.plan.onExecutionDetail(plan(task), focusedRow(task)),
+      adopted: (task) => plan(task)?.executionDetail?.response?.__held === true },
+    view: { read: isSearch("updatePlanView", FLOW_SEARCHES),
+      start: (_app, task) => globalThis.flowPages.plan.onViewChange(plan(task), { searchQuery: "held" }),
+      again: (_app, task) => globalThis.flowPages.plan.onViewChange(plan(task), { searchQuery: "newer-read" }),
+      adopted: (task) => plan(task)?.summary?.__held === true },
+  },
+  inventory: {
+    load: { read: isLoad, start: (app, task) => app.loadInventoryReview(task, true),
+      adopted: (task) => integrity(task)?.summary?.__held === true },
+    "first-load": { read: isLoad, first: true,
+      start: (app, task) => app.loadInventoryReview(task, true),
+      adopted: (task) => integrity(task)?.summary?.__held === true },
+    window: { read: isWindow("getInventoryWindow"), start: inventoryWindowRead(OFFSET),
+      again: inventoryWindowRead(NEWER_OFFSET), adopted: (task) => shownWindow(task)?.__held === true },
+    detail: { read: (call) => call.name === "getInventoryDetail" && call.args[2] === INVENTORY_NODE,
+      start: (_app, task) => globalThis.flowPages.inventory.onDetail(integrity(task), INVENTORY_NODE),
+      adopted: (task) => integrity(task)?.detail?.response?.__held === true },
+    view: { read: isSearch("updateInventoryView", FLOW_SEARCHES),
+      start: (_app, task) => globalThis.flowPages.inventory.onViewChange(integrity(task), { searchQuery: "held" }),
+      again: (_app, task) => globalThis.flowPages.inventory.onViewChange(integrity(task), { searchQuery: "newer-read" }),
+      adopted: (task) => integrity(task)?.summary?.__held === true },
+  },
+}[surface];
+const VIEW_COMMAND = surface === "plan" ? "updatePlanView" : "updateInventoryView";
+const pages = () => globalThis.flowPages[surface];
+
+// Each boundary returns null once applied, or the reason it cannot be.
+const BOUNDARIES = {
+  none: () => null,
+  "select-other": (app) => { app.selectTask(OTHER); return null; },
+  settings: (app) => { app.showSettings(); return null; },
+  pane: (app, task) => {
+    app.switchTaskPane(task, surface === "plan" ? "verify" : "plan");
+    if (task.review.workPane !== (surface === "plan" ? "verify" : "plan")) throw new Error("pane switch refused");
+    return null;
+  },
+  close: (app) => { void app.closeRetainedTask(TASK); return null; },
+  "newer-action": (_app, task, flow, entry) => {
+    if (review(task) === null) return "no review exists yet to act on";
+    if (flow === "view" && !entry) return "every other action on the review waits for the pending view change; a newer view gesture is newer-read";
+    // A search typed into the same review; its own reply never arrives.
+    cell.holdForever = isSearch(VIEW_COMMAND, new Set(["newer-action"]));
+    pages().onViewChange(review(task), { searchQuery: "newer-action" });
+    return null;
+  },
+  session: (app) => { app.adoptTask(SESSION_CHANGE); return null; },
+  "newer-read": (app, task, flow, entry) => {
+    // Before an entry, the earlier read is still in flight.
+    if (entry) cell.holdForever = FLOWS[flow].read;
+    void (FLOWS[flow].again ?? FLOWS[flow].start)(app, task);
+    return null;
+  },
+};
+
+// The messages stored for the task: its causes and the flow's own review's.
+function stored(task) {
+  const view = {};
+  const code = (value) => value?.code === "view_pending" ? null : value?.code ?? null;
+  view.error = code(task.causes.error);
+  view["inventory-error"] = code(task.causes.inventoryError);
+  const shownReview = review(task);
+  view.message = code(shownReview?.message);
+  view.reload = code(shownReview?.reload?.message);
+  view["plan-detail"] = shownReview?.planDetail?.state === "error" ? code(shownReview.planDetail.message) : null;
+  view["execution-detail"] = shownReview?.executionDetail?.state === "error"
+    ? code(shownReview.executionDetail.message) : null;
+  view["inventory-detail"] = shownReview?.detail?.state === "error" ? "error" : null;
+  return view;
+}
+
+let instance = 0;
+async function runCell(flow, boundary, mode) {
+  server = { planRevision: 0, planQuery: "", inventoryRevision: 0, inventoryQuery: "" };
+  cell = { calls: [], hold: null, holdForever: null, held: null, released: false, adopted: false,
+    task: null, pageWindow: null, selected: null, settings: false };
+  const spec = FLOWS[flow];
+  const entry = mode === "entry";
+  if (entry && spec.first) return { outcome: "n/a", reason: "a first load starts when the review is first shown; the load row covers entry" };
+  globalThis.flowRendered = (selected, settings) => {
+    cell.selected = selected;
+    cell.settings = settings;
+    if (cell.released && cell.task !== null && spec.adopted(cell.task)) cell.adopted = true;
+  };
+  instance += 1;
+  const app = await import(`${modules.url("app.js")}?cell=${instance}`);
+  app.adoptTask(OTHER_SUMMARY);
+  const task = cell.task = app.adoptTask(TASK_SUMMARY);
+  if (spec.first) cell.hold = spec.read;
+  app.selectTask(TASK);
+  await settle();
+  if (surface === "inventory") { app.switchTaskPane(task, "verify"); await settle(); }
+  if (!spec.first && (review(task) === null || review(task).pending !== null)) throw new Error("setup did not read the review");
+  if (entry) {
+    const reason = BOUNDARIES[boundary](app, task, flow, true);
+    if (reason !== null) return { outcome: "n/a", reason };
+    await settle();
+    const before = cell.calls.length;
+    void spec.start(app, task);
+    await settle();
+    return { outcome: cell.calls.slice(before).some(spec.read) ? "sent" : "refused" };
+  }
+  if (!spec.first) {
+    cell.hold = spec.read;
+    void spec.start(app, task);
+    await settle();
+  }
+  if (cell.held === null) throw new Error(`${flow} did not send its read`);
+  const reason = BOUNDARIES[boundary](app, task, flow, false);
+  if (reason !== null) return { outcome: "n/a", reason };
+  await settle();
+  const before = stored(task);
+  const sent = cell.calls.length;
+  cell.released = true;
+  if (mode === "success") cell.held.resolve(cell.held.value);
+  else cell.held.reject(new Error("held reply failed"));
+  await settle();
+  if (spec.adopted(task)) cell.adopted = true;
+  const after = stored(task);
+  // Shown now: the task is selected, Settings is closed and its pane shows the flow's review.
+  const visible = cell.selected === TASK && !cell.settings
+    && (task.review.workPane === "verify") === (surface === "inventory");
+  const later = cell.calls.slice(sent);
+  const tokens = [cell.adopted ? "adopt" : "retire"];
+  if (later.some(spec.read)) tokens.push("reread");
+  if (spec.read !== isLoad && later.some(isLoad)) tokens.push("reload");
+  if (Object.entries(after).some(([key, code]) => code !== null && code !== before[key])) tokens.push(visible ? "notice" : "latent");
+  if (review(task)?.pending === "view") tokens.push("pending");
+  if (review(task)?.queuedSearchQuery != null) tokens.push("queued");
+  return { outcome: tokens.join("+") };
+}
+
+const unhandled = [];
+process.on("unhandledRejection", (error) => { unhandled.push(String(error?.stack ?? error)); });
+const cells = [];
+for (const flow of Object.keys(FLOWS)) {
+  for (const boundary of Object.keys(BOUNDARIES)) {
+    for (const mode of ["success", "failure", "entry"]) {
+      let result;
+      try {
+        result = await runCell(flow, boundary, mode);
+      } catch (error) {
+        result = { outcome: `error: ${error.message}` };
+      }
+      cells.push({ flow, boundary, mode, ...result });
+    }
+  }
+}
+process.stdout.write(JSON.stringify({ surface, cells, unhandled }));

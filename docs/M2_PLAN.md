@@ -1154,6 +1154,21 @@ Checkpoints:
       re-scope on more than about ten unexplained matrix differences, more
       than about six single-caller adapter members per flow, a fold that
       must move a capture point, or an `app.js` that does not shrink.
+    - Step 1 done: `test_review_flow_matrix.py` pins every cell per surface
+      in `GOLDEN_TABLE` (flows load, first load, window, detail, execution
+      detail and view; each boundary in flight with success and failure,
+      and before the flow starts) and requires the Plan/Inventory
+      differences to equal `ALLOWED`: 38, 14 intended and 24 findings. New
+      findings beyond the design: the execution detail failure guard lacks
+      the session, request, action and revision checks of its success
+      guard; Plan detail reads start while a view change is pending; a
+      failed Plan view change forces a whole-review load and stores Reload
+      view on a hidden review; a search typed during a failed Plan load is
+      lost; a Plan view change starts while Settings is open. Each is
+      aligned by the shared flow or fixed in step 7, or recorded. Not
+      witnessed: single guard conjuncts (boundaries are composites), the
+      U4 writes, background refreshes, U5's Follow half and the Close
+      action renew.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
