@@ -1344,7 +1344,8 @@ Checkpoints:
       `pending` writers. Candidate reorganization: one helper that renews
       the action and settles the pending state it retires, the only
       writer of `action.renew` on a review, with a static check, so a new
-      renew cannot strand a pending marker. Awaiting the user.
+      renew cannot strand a pending marker. User decision (2026-12-06):
+      build the helper.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
