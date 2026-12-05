@@ -964,7 +964,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const review = current;
     ensureTree(review);
     // An open Execute attempt holds the review like a pending action, also on
-    // a review read again while it is open (app.js loadPlanReview).
+    // a review read again while it is open (app.js readPlanReview).
     const attemptOpen = record.executeAttemptOpen(task);
     reviewToolbar.render({
       scope: record.taskId(task), owner: review, query: review.summary.search_query, queued: review.queuedSearchQuery,

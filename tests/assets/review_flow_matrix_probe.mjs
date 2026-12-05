@@ -166,7 +166,7 @@ const bridgeSource = bridgeNames.map((name) => /^[A-Z]/.test(name)
   : `export const ${name} = (...args) => globalThis.flowBridge(${JSON.stringify(name)}, args);`).join("\n");
 const modules = await assetModules(assetRoot, {
   "app.js": `${appSource}\nexport { adoptTask, selectTask, showSettings, switchTaskPane, closeRetainedTask,
-    loadPlanReview, loadInventoryReview, readPlanDetail };\n`,
+    requestReviewRead, PLAN_SURFACE, INVENTORY_SURFACE, readPlanDetail };\n`,
   "bridge.js": bridgeSource,
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter: () => new Promise(() => {}) });",
   "appearance.js": "export const installAppearanceReceiver = () => ({});",
@@ -215,11 +215,11 @@ const inventoryWindowRead = (offset) => async (_app, task) => {
 // it starts and starts again, and where an adopted reply lands.
 const FLOWS = {
   plan: {
-    load: { read: isLoad, start: (app, task) => app.loadPlanReview(task, true),
+    load: { read: isLoad, start: (app, task) => app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated"),
       adopted: (task) => plan(task)?.summary?.__held === true },
     // The review's first read, when the task is first shown with no review.
     "first-load": { read: isLoad, first: true,
-      start: (app, task) => app.loadPlanReview(task, true),
+      start: (app, task) => app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated"),
       adopted: (task) => plan(task)?.summary?.__held === true },
     window: { read: isWindow("getPlanWindow"), start: planWindowRead(OFFSET), again: planWindowRead(NEWER_OFFSET),
       adopted: (task) => shownWindow(task)?.__held === true },
@@ -235,10 +235,10 @@ const FLOWS = {
       adopted: (task) => plan(task)?.summary?.__held === true },
   },
   inventory: {
-    load: { read: isLoad, start: (app, task) => app.loadInventoryReview(task, true),
+    load: { read: isLoad, start: (app, task) => app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated"),
       adopted: (task) => integrity(task)?.summary?.__held === true },
     "first-load": { read: isLoad, first: true,
-      start: (app, task) => app.loadInventoryReview(task, true),
+      start: (app, task) => app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated"),
       adopted: (task) => integrity(task)?.summary?.__held === true },
     window: { read: isWindow("getInventoryWindow"), start: inventoryWindowRead(OFFSET),
       again: inventoryWindowRead(NEWER_OFFSET), adopted: (task) => shownWindow(task)?.__held === true },
@@ -393,7 +393,7 @@ async function searchAfterMergedLoad() {
   planWindowRead(OFFSET)(app, task);
   await settle();
   cell.hold = isLoad;
-  void app.loadPlanReview(task, true);
+  void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
   await settle();
   const load = cell.held;
   const shown = plan(task);
@@ -407,7 +407,8 @@ async function searchAfterMergedLoad() {
     sent: cell.calls.some(isSearch("updatePlanView", new Set(["typed-during-load"]))) };
 }
 // A fresh app whose surface shows its review read.
-async function freshReview(summary = TASK_SUMMARY) {
+// A first read to hold, if any, is held as the task is first shown.
+async function freshReview(summary = TASK_SUMMARY, firstHold = null) {
   server = { planRevision: 0, planQuery: "", inventoryRevision: 0, inventoryQuery: "" };
   cell = { calls: [], hold: null, holdForever: null, held: null, released: false, adopted: false,
     task: null, pageWindow: null, selected: null, settings: false };
@@ -416,6 +417,7 @@ async function freshReview(summary = TASK_SUMMARY) {
   const app = await import(`${modules.url("app.js")}?witness=${instance}`);
   app.adoptTask(OTHER_SUMMARY);
   const task = cell.task = app.adoptTask(summary);
+  cell.hold = firstHold;
   app.selectTask(TASK);
   await settle();
   if (surface === "inventory") { app.switchTaskPane(task, "verify"); await settle(); }
@@ -450,7 +452,7 @@ async function newerSearchWins() {
 async function searchAfterSettingsReturn() {
   const { app, task } = await freshReview();
   cell.hold = isLoad;
-  void (surface === "plan" ? app.loadPlanReview(task, true) : app.loadInventoryReview(task, true));
+  void (surface === "plan" ? app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated") : app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated"));
   await settle();
   pages().onViewChange(review(task), { searchQuery: "abc" });
   await settle();
@@ -536,7 +538,7 @@ async function failureDuringLoad() {
   pages().onViewChange(review(task), { searchQuery: "held" });
   await settle();
   cell.extraHold = isLoad;
-  void app.loadPlanReview(task, true);
+  void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
   await settle();
   const mark = cell.calls.length;
   cell.held.reject(new Error("held reply failed"));
@@ -649,6 +651,111 @@ async function viewFailureWhileAway() {
   return results;
 }
 
+// A Plan-only task whose planning session is active and not yet released.
+const PLAN_ACTIVE = { ...TASK_SUMMARY, session_id: "7".repeat(32), session_state: "active", session_released: false,
+  session_kind: "sync-plan", request_id: PLAN_REQUEST };
+
+// Plan, step 6 review read owner: Reload after a failed load reads once. On a
+// session that ended before its release the failed load is the first one; on a
+// released ended session a review was read before (base read nothing there).
+async function reloadAfterFailedLoad() {
+  const results = {};
+  {
+    const { app, task } = await freshReview(PLAN_ACTIVE, isLoad);
+    task.snapshot.sessionState = "completed";
+    cell.held.reject(new Error("held reply failed"));
+    await settle();
+    const failed = loadError(task);
+    const mark = cell.calls.length;
+    pages().onReloadPlan(task);
+    await settle();
+    results.endedUnreleased = { failed, reloads: loadsSince(mark), shown: review(task) !== null };
+  }
+  {
+    const { app, task } = await freshReview();
+    cell.refuse = isLoad;
+    await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+    await settle();
+    const mark = cell.calls.length;
+    pages().onReloadPlan(task);
+    await settle();
+    results.endedReleased = { reloads: loadsSince(mark), reload: review(task).reload?.message?.code ?? null };
+  }
+  return results;
+}
+
+// Plan: a view change fails while away and the session ends before its
+// release; selecting the task again recovers the view (base left it unconfirmed).
+async function returnRecoversUnreleased() {
+  const { app, task } = await freshReview(PLAN_ACTIVE);
+  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  app.selectTask(OTHER);
+  await settle();
+  task.snapshot.sessionState = "completed";
+  cell.held.reject(new Error("held reply failed"));
+  await settle();
+  const mark = cell.calls.length;
+  app.selectTask(TASK);
+  await settle();
+  return { reloads: loadsSince(mark), unconfirmed: task.review.planViewUnconfirmed !== null };
+}
+
+// Plan: a first load retired by a pane switch reads on switching back (base
+// left the Plan pane without a review).
+async function paneBackAfterRetiredFirstLoad() {
+  const { app, task } = await freshReview(TASK_SUMMARY, isLoad);
+  app.switchTaskPane(task, "verify");
+  await settle();
+  cell.held.resolve(cell.held.value);
+  await settle();
+  const retired = review(task) === null;
+  const mark = cell.calls.length;
+  app.switchTaskPane(task, "plan");
+  await settle();
+  return { retired, reloads: loadsSince(mark), shown: review(task) !== null };
+}
+
+// Plan: returning to an unconfirmed view whose review session no longer
+// matches recovers it; when that read fails only Reload view shows.
+async function returnRecoveryAfterSessionChange() {
+  const { app, task } = await freshReview();
+  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  app.selectTask(OTHER);
+  await settle();
+  cell.held.reject(new Error("held reply failed"));
+  await settle();
+  // The review was read for another session than the task's current one.
+  task.review.reviewSessionId = "9".repeat(32);
+  cell.refuseAll = isLoad;
+  const mark = cell.calls.length;
+  app.selectTask(TASK);
+  await settle();
+  return { reloads: loadsSince(mark), loadError: loadError(task), reload: review(task).reload?.message?.code ?? null };
+}
+
+// Plan: Reload view whose read merges into the shown review in place (a
+// foreground window read holds the table) leaves no review_unavailable.
+async function retryMergedInPlace() {
+  const { app, task } = await freshReview();
+  cell.refuse = isLoad;
+  await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  await settle();
+  const shown = review(task);
+  const before = shown.reload?.message?.code ?? null;
+  cell.hold = isWindow("getPlanWindow");
+  planWindowRead(OFFSET)(app, task);
+  await settle();
+  const mark = cell.calls.length;
+  pages().onRetryOutcome(shown);
+  await settle();
+  return { before, reloads: loadsSince(mark), merged: review(task) === shown,
+    reload: review(task).reload?.message?.code ?? null };
+}
+
 const witnesses = {
   viewFailureWhileAway: await viewFailureWhileAway(),
   viewFailureReloads: await viewFailureReloads(false),
@@ -657,7 +764,11 @@ const witnesses = {
   ...(surface === "plan" ? { searchAfterMergedLoad: await searchAfterMergedLoad(),
     refreshesWhileUnconfirmed: await refreshesWhileUnconfirmed(), failureDuringLoad: await failureDuringLoad(),
     staleWindowFailure: await staleWindowFailure(), returnReadFails: await returnReadFails(),
-    paneBounceDuringRecovery: await paneBounceDuringRecovery() } : {}),
+    paneBounceDuringRecovery: await paneBounceDuringRecovery(), reloadAfterFailedLoad: await reloadAfterFailedLoad(),
+    returnRecoversUnreleased: await returnRecoversUnreleased(),
+    paneBackAfterRetiredFirstLoad: await paneBackAfterRetiredFirstLoad(),
+    returnRecoveryAfterSessionChange: await returnRecoveryAfterSessionChange(),
+    retryMergedInPlace: await retryMergedInPlace() } : {}),
   newerSearchWins: await newerSearchWins(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),
 };

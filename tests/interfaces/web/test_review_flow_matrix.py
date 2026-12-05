@@ -328,3 +328,30 @@ def test_a_view_change_failing_while_away_reloads_on_return(probe_runs: dict[str
     expected = {"loadsAway": 0, "loadsOnReturn": 1, "sent": ["abc"], "reload": None}
     assert probe_runs[surface]["witnesses"]["viewFailureWhileAway"] == {
         away: expected for away in ("select-other", "settings", "pane")}
+
+# M2-A13c step 6, the review read owner. Each witness below except the ended
+# unreleased Reload and the session-changed return fails on base (0a512f03);
+# those two pin base behaviour the owner first broke.
+def test_plan_reload_after_a_failed_load_reads_once(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["reloadAfterFailedLoad"] == {
+        "endedUnreleased": {"failed": "plan_unavailable", "reloads": 1, "shown": True},
+        "endedReleased": {"reloads": 1, "reload": None}}
+
+
+def test_returning_to_an_unreleased_plan_task_recovers_its_view(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["returnRecoversUnreleased"] == {"reloads": 1, "unconfirmed": False}
+
+
+def test_a_plan_first_load_retired_by_a_pane_switch_reads_on_return(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["paneBackAfterRetiredFirstLoad"] == {
+        "retired": True, "reloads": 1, "shown": True}
+
+
+def test_a_plan_return_recovery_after_a_session_change_shows_only_reload_view(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["returnRecoveryAfterSessionChange"] == {
+        "reloads": 1, "loadError": None, "reload": "view_unavailable"}
+
+
+def test_plan_reload_view_merged_in_place_says_nothing(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["retryMergedInPlace"] == {
+        "before": "view_unavailable", "reloads": 1, "merged": True, "reload": None}

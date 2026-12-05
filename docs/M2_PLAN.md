@@ -1234,6 +1234,23 @@ Checkpoints:
       settles one outcome; accepted only with a static check that no other
       code starts a review read. User decision (2026-12-05): build the
       review read owner as step 6, before step 5, then continue.
+    - Step 6 commit 1 done: `requestReviewRead(surface, task, reason)`
+      (refresh, return, recovery, invalidated, user), `resumeReviewReads`
+      and `cancelReviewRead` are the only ways to start, cancel or settle
+      a review read; the bodies `readPlanReview` and `readInventoryReview`
+      return results and the surfaces' `gate`, `held`, `outcome` and
+      `after` decide the rest. `REVIEW_READ_SITES` in
+      `test_frontend_static.py` pins every site that may open a review,
+      run a read, write a loading flag, renew a load slot or build a read
+      outcome cause, by enclosing declaration and count, and its mutation
+      test flags 28 bypass forms; destructured parameters and names built
+      at run time are stated limits. Fixed with witnesses: Plan Reload view
+      after a failed load reads; Reload view that merges in place shows no
+      false failure; a Plan pane emptied by a retired first load reads on
+      return; an unreleased ended task recovers a view that failed while
+      away. Five lines marked `A13c step 6 compat:` keep today's message
+      and retry rules, the unremembered U6 request and the failed-load
+      window reread for commit 2.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.

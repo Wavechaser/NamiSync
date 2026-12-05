@@ -632,7 +632,7 @@ const themeSource = `
   });
 `;
 let appSource = await readFile(process.argv[2], "utf8");
-appSource += "\nglobalThis.taskHarness.forceReview = loadPlanReview;\n"
+appSource += "\nglobalThis.taskHarness.forceReview = (task) => requestReviewRead(PLAN_SURFACE, task, \"invalidated\");\n"
   + "globalThis.taskHarness.planReads = (task) => tableReadOwner(task);\n"
   + "globalThis.taskHarness.selectTask = selectTask;\n"
   + "globalThis.taskHarness.queuePlanFollow = queuePlanFollow;\n"

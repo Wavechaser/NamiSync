@@ -641,7 +641,7 @@ assert.deepEqual(viewChanges.slice(beforeActionSearch).map(([, change]) => chang
   [{ searchQuery: "during action" }], "search follows its admission during a pending Inventory action");
 task.attempts.inventoryAction = null;
 pane.render(task);
-// A reload that cancels the view read (app.js loadInventoryReview) keeps typed text
+// A reload that cancels the view read (app.js readInventoryReview) keeps typed text
 // while loading and sends it once to the replacing review.
 {
   const fire = (from) => { for (const [id, timer] of [...timers]) if (id > from) { timers.delete(id); timer.callback(); } };
@@ -1144,7 +1144,7 @@ const appOverrides = {
   "task_status.js": `export * from ${JSON.stringify(modules.url("task_status.js"))};`,
   "review_status.js": `export * from ${JSON.stringify(reviewStatusUrl)};`,
 };
-appSource += "\nexport { adoptTask, selectTask, panel, startCurrentInventory, loadInventoryReview, acceptTaskUpdate, runInventoryAction };";
+appSource += "\nexport { adoptTask, selectTask, panel, startCurrentInventory, requestReviewRead, INVENTORY_SURFACE, acceptTaskUpdate, runInventoryAction };";
 const appModules = await assetModules(assetRoot, { ...appOverrides, "app.js": appSource });
 const app = await appModules.load("app.js");
 const initialTask = app.adoptTask({task_id: "task-" + "9".repeat(32), session_id: null,
@@ -1450,7 +1450,7 @@ assert.equal(liveDetailsToggle.ariaExpanded, "true");
 const retainedKeyboardListener = treeRoot.listeners.get("keydown")[0];
 treeRoot.focus();
 viewportReply = delayedViewport();
-const reloadingReview = app.loadInventoryReview(liveTask, true);
+const reloadingReview = app.requestReviewRead(app.INVENTORY_SURFACE, liveTask, "invalidated");
 await settle();
 assert.equal(liveDetailsToggle.ariaExpanded, "true", "a reread keeps expanded task details mounted");
 assertSameNode(document.activeElement, treeRoot, "a reread keeps tree focus");
@@ -1471,7 +1471,7 @@ assert.equal(treeRoot.getAttribute("aria-activedescendant"), null, "reload may r
 assert.equal(liveReview.activeRefreshTarget.node_id, beforeReloadNode);
 treeRoot.focus();
 viewportReply = delayedViewport();
-const focusMovedReload = app.loadInventoryReview(liveTask, true);
+const focusMovedReload = app.requestReviewRead(app.INVENTORY_SURFACE, liveTask, "invalidated");
 await settle();
 const searchDuringReload = walk(app.panel.element).find(value => value.type === "search");
 searchDuringReload.focus();
