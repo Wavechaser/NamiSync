@@ -163,7 +163,7 @@ const CAUSES = Object.freeze({
   inventory_changed: { text: "Inventory changed. Select Reload view to continue." },
   inventory_refused_scan: { text: "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory." },
   // A failed first read of a task's Inventory review; the rail words it for a
-  // task that is not selected, since selecting it reads again (U10).
+  // task that is not selected when selecting it reads again (U10).
   inventory_unavailable: { text: "Inventory unavailable. Select Reload view to retry.", contexts: {
     "rail-unread": "Inventory unavailable. Select the task to retry.",
   } },

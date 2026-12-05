@@ -546,6 +546,13 @@ for (const [patch, expected, view = {}] of [
     "selecting another task's card retries its Inventory read");
   assert.equal(card(inventoryFailed, "unread", false)[1], "Inventory unavailable. Select Reload view to retry.",
     "the current task's page offers Reload view");
+  // A sync task reads Inventory on selection only from its Integrity pane.
+  const syncFailed = taskWith(unread, { executionExists: true, sessionReleased: true,
+    inventoryError: cause("inventory_unavailable") });
+  assert.equal(card(taskWith(syncFailed, { workPane: "verify" }), null, false)[1],
+    "Inventory unavailable. Select the task to retry.");
+  assert.equal(card(syncFailed, null, false)[1], "Inventory unavailable. Select Reload view to retry.",
+    "a sync task left on its Sync pane reads no Inventory when selected");
 }
 const setupSource = `
   export function createSetupPanel() {

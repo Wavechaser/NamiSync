@@ -181,8 +181,10 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const {checkRelease, checkClose, closeUnavailable} = recovery;
       renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = wording(view?.closeBlockReason);
+      // Selecting a sync task reads Inventory only from its Integrity pane.
       const inventoryErrorText = wording(record.inventoryError(task),
-        !current && record.inventoryError(task)?.code === "inventory_unavailable" ? "rail-unread" : null);
+        !current && record.inventoryError(task)?.code === "inventory_unavailable"
+          && (record.taskKind(task) === "inventory" || record.workPane(task) === "verify") ? "rail-unread" : null);
       const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
         : record.currentSnapshot(task)?.terminal_result;
       const detail = recovery.message ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
