@@ -1138,6 +1138,11 @@ Checkpoints:
         remembered, and the in-place reconcile recomputes the refusal.
       - U7: a Plan view change that carries on after the user navigates away
         is intended.
+      - U8 (2026-12-05): a failed view change on either surface reloads the
+        review once by itself, without a message; the view-unavailable
+        message and Reload view appear only if that reload fails too. This
+        replaces Plan's forced reload beside the message and Inventory's
+        message-only failure. Fixed in step 7 with a reproducer.
       Steps, each its own commit: (1) the matrix, test only; (2) surface
       adapters, a `reviewLease` over `read_token.js` capture/current, the
       foreground guard fold, and the dead Inventory Follow demand capture
