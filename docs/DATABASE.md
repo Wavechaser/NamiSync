@@ -734,7 +734,7 @@ desktop startup cases in `tests/interfaces/web/test_host.py`.
 v0.1.0 “Gertrud” released ledger v4 and history v8. From M2 on, a released
 database migrates forward or is refused: never reset, never half-migrated and
 never migrated under a writer. [M2_PLAN](M2_PLAN.md) holds the checkpoint's
-outcomes, gate and non-goals.
+outcome; its gate record is [EV-0045](../evidence/EV-0045/README.md).
 
 [DEFENSE §2.5.4](DEFENSE.md#254-migrating-a-released-database) sets two
 postures. A step from an M2 or later database meets its requirements in full.

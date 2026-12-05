@@ -40,7 +40,8 @@ casually change the live production databases (M2-A1).
   not a specification: exact populations, tests, gates and stops are fixed when
   the user accepts the row at its start, under [SCOPE](procedures/SCOPE.md).
   Rows are in dependency order; a row may be reordered within its dependencies
-  or split (M2-B5a, M2-B5b), and an id is never reused.
+  or split (M2-B5a, M2-B5b), and an id is never reused. Completed segments list
+  their rows in numerical order.
 - **Status.** Proposed, accepted, active or complete. Every row is proposed
   until the user accepts it, and a proposed row authorizes nothing.
 - **Where requirements go.** A checkpoint's first commit moves the decisions it
@@ -67,114 +68,99 @@ casually change the live production databases (M2-A1).
 
 - **Aim:** released data survives schema changes, development cannot casually
   damage the user's live data, and the foundations B and C build on exist.
-- **Entry:** none.
+- **Entry:** none. **Non-goals:** the History and Data pages (B); anything
+  surviving a restart (C).
 - **Exit:** the v0.1.0 fixture databases migrate to the current schema;
   maintenance refuses under any writer in any process; session progress and
   hold reason are core contracts; Plan and Inventory share one review surface.
-- **Non-goals:** the History and Data pages (B); anything surviving a restart (C).
+- **Closed** (2026-12-06, at `60b5b617`; every row complete, 2026-11-24 to
+  2026-12-06):
+  - Migration: met by M2-A3, with M2-A9d's amended v4→v5 step. The
+    rehearsal on a copy of real data belongs to M2-R1.
+  - Maintenance refusal: met by M2-A3's claims and M2-A4's commands and
+    admission refusal.
+  - Session progress and hold reason: met only in revised form. Progress and
+    the held state are core contracts (M2-A5); the hold reason itself has no
+    type until M2-B5 adds the predecessor (user decision, 2026-11-27).
+  - One review surface: met by M2-A6a (chrome), M2-A6b (rows) and M2-A13c
+    (flows).
+
+  Rows are listed in numerical order, not delivery order. Task history is in
+  [CHANGELOG](../CHANGELOG.md) "M2 Segment A"; each row's full record before
+  condensing is in Git (`git show 60b5b617:docs/M2_PLAN.md`). Open work found
+  in Segment A has moved to the rows that own it, [Unowned](#unowned) and
+  [Ride-Alongs](#ride-alongs-and-later).
 
 Checkpoints:
 
-- **M2-A1 Live-data guard** (complete, 2026-11-24, `9bb58fa9`). Source-tree
+- **M2-A1 Live-data guard** (complete, 2026-11-24; `9bb58fa9`). Source-tree
   work cannot change the live production databases unless told to by an
-  explicit path. Only the PyInstaller release defaults to
-  `%LOCALAPPDATA%\NamiSync`; source runs and the development shell share
-  `%LOCALAPPDATA%\NamiSync-Development`, and the desktop identity follows the
-  resolved root, revising SH-G-10 (user decisions, 2026-11-24;
-  [INTERFACES](INTERFACES.md), [COMMANDLINE](COMMANDLINE.md)). A session-wide
-  audit hook fails any test that tries to change the live root, even when the
-  refusal is swallowed ([TESTS](TESTS.md#live-data-guard)). Gate: the guard's
-  own tests prove refusal on the real live root without creating anything, and
-  a source CLI subprocess resolves to the development root; two adversarial
-  review rounds, 6675 ordinary tests passing except the seven known
-  interpreter-bound failures, headed SH-G-2 3/3. Residuals: native `ctypes`
-  calls, SQL `ATTACH` on open connections, UNC aliases, 8.3 names and links are
-  not seen by the hook; a GUI launched with a gallery data root keeps the
-  production identity.
+  explicit path. A session-wide audit hook fails any test that tries to change
+  the live root, even when the refusal is swallowed
+  ([TESTS](TESTS.md#live-data-guard)). CHANGELOG "Guard live production data
+  from source-tree work"; no evidence record.
+  - User decisions (2026-11-24): only the PyInstaller release defaults to
+    `%LOCALAPPDATA%\NamiSync`; source runs and the development shell share
+    `%LOCALAPPDATA%\NamiSync-Development`, and the desktop identity follows
+    the resolved root, revising SH-G-10 ([INTERFACES](INTERFACES.md),
+    [COMMANDLINE](COMMANDLINE.md)).
+  - Accepted residuals: native `ctypes` calls, SQL `ATTACH` on open
+    connections, UNC aliases, 8.3 names and links are not seen by the hook; a
+    GUI launched with a gallery data root keeps the production identity.
 - **M2-A2 Spikes** (complete, 2026-11-24). Window framing, drag-and-drop paths,
   completion notification, volume overview queries and Stop's
-  cancel-to-release time were checked live, and each result is recorded in its
-  feature's entry, with [EV-0040](../evidence/EV-0040/README.md), the desktop
-  checks in [EV-0041](../evidence/EV-0041/README.md) and the framing fixes in
-  [EV-0042](../evidence/EV-0042/README.md). The user's
-  decisions on the results are recorded there too: toasts as a user-enabled
-  setting, and a stoppable planner by B6. The maximized-caption follow-up
-  ([EV-0043](../evidence/EV-0043/README.md)) restores native hover with zero
-  non-client top inset and client-side padding; the user confirmed the visual
-  behavior. The prototype's pre-existing restore-size growth is traced to
-  WinForms with a demonstrated remedy ([EV-0044](../evidence/EV-0044/README.md)).
-  UNC drops, a cold sleeping-disk scan and USB disks remain unchecked;
-  the `J:\NamiSyncSpike\stop-latency` fixture kept for a few days
-  at the user's request.
-- **M2-A3 Maintenance claim and schema migration** (complete, 2026-11-25).
-  A database written by v0.1.0 migrates to ledger schema 5 and history schema 9
-  when the desktop starts or a mutating CLI command runs, with every row and id
-  kept and a verified backup published first; anything else is refused, never
-  half-migrated and never under a writer. The gate came first, with migration
-  as its first consumer (user decision, 2026-11-24). Behavior and reasons live
-  in [DATABASE](DATABASE.md#schema-evolution),
+  cancel-to-release time were checked live; each result is in its feature's
+  entry in the [feature specification](#feature-specification). Evidence:
+  [EV-0040](../evidence/EV-0040/README.md) (spikes),
+  [EV-0041](../evidence/EV-0041/README.md) (desktop checks),
+  [EV-0042](../evidence/EV-0042/README.md) (framing fixes),
+  [EV-0043](../evidence/EV-0043/README.md) (maximized caption, visual
+  behavior confirmed by the user) and
+  [EV-0044](../evidence/EV-0044/README.md) (restore-size growth traced to
+  WinForms, remedy demonstrated). CHANGELOG "Spikes for M2 designs".
+  - User decisions (2026-11-24): toasts are a user-enabled setting; the
+    planner is stoppable no later than M2-B6.
+  - Unchecked, each recorded in its feature entry: UNC drops (Drag-and-drop
+    Setup), stopping a cold scan of a sleeping disk (Stop while checking,
+    scanning or planning) and USB disk standby (Volume overview).
+- **M2-A3 Maintenance claim and schema migration** (complete, 2026-11-25; four
+  commits: the v0.1.0 fixture, format constants and vectors, the maintenance
+  claim, and the schema with its migrator and admission). A database written
+  by v0.1.0 migrates to ledger schema 5 and history schema 9 when the desktop
+  starts or a mutating CLI command runs, keeping every row and id and
+  publishing a verified backup first; anything else is refused, never
+  half-migrated and never under a writer. Behavior is in
+  [DATABASE](DATABASE.md#schema-evolution),
   [ARCHITECTURE](ARCHITECTURE.md#38-persistence-boundary) and
-  [CORE](CORE.md); the gate record is
-  [EV-0045](../evidence/EV-0045/README.md).
-  - **Delivered as four reviewed commits:** the v0.1.0 fixture, the format
-    constants and vectors, the maintenance claim, and the schema with its
-    migrator and admission. The accepted row listed schema and admission as two
-    outcomes; they landed together because a schema change without admission
-    would have refused every released pair.
-  - **Gate, passed:** the fixture migrates and reopens as ready; a migration
-    killed during backup, copy, commit or close left the old or the new
-    database in 15 of 15 trials and the next call finished it; a newer database
-    is refused without reset guidance; a format changed without its constant
-    and vector fails tests; migration refuses under another process's claim or
-    open handle; a killed process releases its claim; 7079 ordinary tests pass
-    apart from the seven known interpreter-bound failures, and 13 import
-    contracts hold. A follow-up CLI regression covers SQLite damage to either
-    role and verifies that refusal preserves the pair and advises keeping it.
-  - **Design decisions** (2026-11-25, made in the row's design and open to the
-    user's revision). The signal for a v0.1.0 process is the database files
-    themselves, not `Local\NamiSync.Desktop`, which cannot see a CLI run and
-    names every newer desktop. Migration is one transaction per database with
-    no automatic restore. `locations`, `mappings` and `inventory` get
-    `AUTOINCREMENT`. A history run's ledger instance is nullable, because
-    direct history writers in tests and tools have no ledger. The CLI announces
-    a migration on standard output; the desktop only in its log.
-  - **Accepted residuals:** migration limits are listed once in
+  [CORE](CORE.md); gate record [EV-0045](../evidence/EV-0045/README.md).
+  CHANGELOG "Maintenance claim and schema migration".
+  - Decisions: the gate first, with migration as its first consumer (user,
+    2026-11-24). Made in the row's design and open to the user's revision
+    (2026-11-25): a v0.1.0 process is detected by the database files, not by
+    `Local\NamiSync.Desktop`; one transaction per database with no automatic
+    restore; `locations`, `mappings` and `inventory` use `AUTOINCREMENT`; a
+    history run's ledger instance is nullable; the CLI announces a migration
+    on standard output, the desktop only in its log.
+  - Accepted residuals: migration limits are listed in
     [DATABASE](DATABASE.md#migration-limits) and decided by
-    [DEFENSE §2.5.4](DEFENSE.md#254-migrating-a-released-database). The
-    path-key residual moved to M2-A9d.
-  - **Found outside scope, not fixed:** the copied-dispatcher pause, resume and
-    cancel cases in `tests/interfaces/web/test_inventory_tasks.py` miss their fixed
-    deadlines under heavy parallel load, also on the commit before this row's
-    work (EV-0045).
-  - **Handed to A4:** refusal at admission when maintenance holds the claim
-    (in the A4 row), the read rule for runs with no or another ledger
-    instance, backup rotation, and a way forward for a damaged database.
-- **M2-A4 Maintenance commands** (complete, closed 2026-11-27; `650110fd` to
-  `1c940e60`). Check, backup and restore run as CLI maintenance commands under
-  both of A3's exclusive claims; restore issues a new ledger instance id with
-  its lineage, and History marks a run with no instance, or one outside the
-  ancestor chain, as belonging to an earlier ledger. Every plan held in
-  memory, and every integrity continuation, records the ledger instance it was
-  planned or saved against, and start or resume refuses a mismatch before any
-  filesystem change. Work started while maintenance holds a claim is refused
-  at admission; an admitted run holds both shared claims, ledger first, until
-  its observer closes. Rotation keeps three backups per database, a lone
-  database gains its partner, and creating a first pair holds both exclusive
-  claims. Behavior, decisions and limits are in
+    [DEFENSE §2.5.4](DEFENSE.md#254-migrating-a-released-database); M2-A9d
+    replaced the path-key residual.
+  - Moved out: the copied-dispatcher deadline misses to [Unowned](#unowned)
+    "Test-suite residuals"; what A3 handed to A4 was delivered there.
+- **M2-A4 Maintenance commands** (complete, 2026-11-25 to 2026-11-27;
+  `650110fd` to `1c940e60`). Check, backup and restore run as CLI maintenance
+  commands under both of A3's exclusive claims; restore issues a new ledger
+  instance id with its lineage, and History marks a run with no instance, or
+  one outside the ancestor chain, as belonging to an earlier ledger. Plans
+  held in memory and integrity continuations record their ledger instance,
+  and start or resume refuses a mismatch before any filesystem change. Work
+  started under maintenance is refused at admission; rotation keeps three
+  backups per database. Behavior is in
   [DATABASE](DATABASE.md#data-protection),
   [its maintenance claim](DATABASE.md#maintenance-claim) and
-  [COMMANDLINE](COMMANDLINE.md); each review round's fixes are in
-  [CHANGELOG](../CHANGELOG.md).
-  - **Gate:** met. The closing conditions (maintenance refuses under a GUI or
-    CLI run's claim, new runs are refused under maintenance, a plan reviewed
-    before a restore is refused at start) run through the real command with
-    child processes (`tests/interfaces/test_cli_maintenance.py`); restore killed during
-    image preparation and during the copy left the old or the new database
-    (`tests/workflows/test_database_maintenance.py`). Final: 7399 ordinary tests passed
-    with the seven known interpreter-bound failures, 13 import contracts kept;
-    each outcome, each review-fix commit and the closure fix were
-    independently reviewed. No evidence record was promoted.
-  - **Accepted residuals:**
+  [COMMANDLINE](COMMANDLINE.md); CHANGELOG "Database maintenance commands";
+  no evidence record.
+  - Accepted residuals:
     - A plan made while no ledger exists records no instance and runs against
       the ledger execution creates or finds (user decision, 2026-11-25).
     - An interruption between the ledger's migration and History's leaves a
@@ -183,1199 +169,348 @@ Checkpoints:
     - Not exercised by a real fault: an unconfirmed or failed CLI restore, an
       in-place restore stopped mid-copy by a lock, and a backup-removal
       failure.
-    - Open in [BUGS](BUGS.md#database-artifact-ownership-and-rollback), not
-      holding the row: BUG-0320, the cold validation beside a live writer
-      (accepted as bounded and harmless, user decision 2026-11-27; the
-      misleading closing-line direction to History is fixed with the race,
-      per BUGS), and
-      BUG-0321, nested custom database paths.
-    - At the first post-M2 schema step, the stamp condition ("the ledger
-      migrated in this call") must be narrowed to the 0.1.0 step.
-  - **Deferred:** five items to M2-B3 and one to M2-B2, recorded in those rows.
-- **M2-A5 Session progress and hold reason** (complete, closed 2026-11-27;
+    - Open in BUGS, not holding the row: [BUG-0320](BUGS.md#bug-0320), cold
+      validation beside a live writer (accepted as bounded and harmless, user
+      decision 2026-11-27), and [BUG-0321](BUGS.md#bug-0321), nested custom
+      database paths.
+  - Moved out: five items to M2-B3 and one to M2-B2; narrowing the stamp
+    condition at the first post-M2 schema step to M2-B1's staged-migration
+    item.
+- **M2-A5 Session progress and hold reason** (complete, 2026-11-27;
   `46c461a5` to `5ceaaa08`, review fixes to `222b89b7`). Pause all and Resume
-  all ship in the task rail header with a count notice, through one bounded
-  bridge command that runs off responsive threads. Pause all asks every running
-  session that can pause to pause and holds every pending one; Resume all
-  releases every paused session, in admission order, behind sessions admitted
-  meanwhile. A held session is `PAUSED` with no start time, reached by the one
-  new edge `PENDING` to `PAUSED`, and its launched attempt is withdrawn and
-  retires without running. Progress (none or a saved continuation) is derived
-  from the start time. Task snapshot v4 carries it with server-derived can
-  pause, can resume and can stop, which pages read; held tasks read "Paused,
-  not started". A resumed session that fails before running again is settled
-  from its checkpoint by the registration's `settle_failed`, keeping its
-  earlier work and recording evidence. Behavior and limits are in
-  [CORE](CORE.md), [DISPATCHER](DISPATCHER.md), [WORKFLOWS](WORKFLOWS.md),
-  [BRIDGE](BRIDGE.md) and [DESKTOP_UI](DESKTOP_UI.md).
-  - **User decisions (2026-11-27):** held is `PAUSED` with no start time, with
-    no `HELD` state and no format change; the hold reason gets no type until B5
-    adds the predecessor, and B5 narrows the one release predicate that single
-    resume and Resume all share; Pause all is point-in-time, not a mode; the
-    consumer is two rail buttons.
-  - **Gate:** met. Every gate item maps to a named test in
-    `tests/dispatcher/test_dispatcher.py`, `tests/core/test_session_events.py`
-    and `tests/interfaces/web/`, including the exact order S4 then S1 to S3
-    and the capability agreement for every state; the headed rail journey
-    (`tests/interfaces/web/test_task_rail_bulk_headed.py`) and all twelve
-    background headed tests passed. 7503 ordinary tests passed with the seven
-    known interpreter-bound failures; no event or database format changed, the
-    control matrix is unchanged, and 13 import contracts were kept. Each
-    outcome, each correction round and the whole checkpoint were independently
-    reviewed; dispatcher guards were checked by mutation. No evidence record
-    was promoted.
-  - **Fixed in delivery:** [BUG-0322](BUGS.md#bug-0322) in the row; after the
-    closing reviews [BUG-0323](BUGS.md#bug-0323),
-    [BUG-0324](BUGS.md#bug-0324), [BUG-0326](BUGS.md#bug-0326),
-    [BUG-0327](BUGS.md#bug-0327) (its second fix after a recurrence pause the
-    user adjudicated, 2026-11-28) and [BUG-0328](BUGS.md#bug-0328).
-  - **Moved out:** accepted limits and latent defects now live with their
-    owners: CORE (recording status derived from witnesses alone), WORKFLOWS
-    (a finisher altering the execution set, a Verify-paused run failing before
-    it runs again, unreported exclusions), DISPATCHER (the wedged-audit bound,
-    a pending session starting before Pause all takes its lock, two latent
-    defenses with no trigger) and DESKTOP_UI (Resume offered before an accepted
-    Stop settles, the notice's Paused count). The review pages' "in progress"
-    wording while pending moved to M2-A6a. The stale `control_state` after a Gap and the
-    swallowed start belong to M2-A10; Resume all and `INTERRUPTED` to M2-C2; a
-    refused resume returning to paused is [Unowned](#unowned).
-- **M2-A10 Task lifecycle on the wire** (complete, closed 2026-11-29;
-  `d9b11559`, `609056c3`, `3e72b2d1` and this closeout). Task snapshot v5
-  carries the session's current lifecycle, `pending` included, as
-  `lifecycle_state` in place of `control_state`; v4 is refused. Recovery from
-  the session record sets it, so a start or a pause and resume lost in a Gap
-  no longer leaves "Waiting to start" or "Pausing" behind. Pages word every
-  state from it and take actions only from the server capabilities; Pause all
-  is offered while a session can pause or is pending, and unknown progress
-  animates only while running, pausing or canceling. Contracts are in
-  [BRIDGE](BRIDGE.md) and [DESKTOP_UI](DESKTOP_UI.md).
-  - **User decisions:** v5 exposes the lifecycle directly, capabilities stay
-    the only source of actions, and `session_progress` still separates held
-    from paused after work (2026-11-28). A terminal state that arrives before
-    its record reads as in progress until the record lands, and the stale
+  all ship in the task rail header through one bounded bridge command. A held
+  session is `PAUSED` with no start time, reached by the one new edge
+  `PENDING` to `PAUSED`; progress (none or a saved continuation) derives from
+  the start time, and the snapshot carries server-derived can pause, can
+  resume and can stop. A resumed session that fails before running again is
+  settled from its checkpoint by the registration's `settle_failed`. Behavior
+  is in [CORE](CORE.md), [DISPATCHER](DISPATCHER.md),
+  [WORKFLOWS](WORKFLOWS.md), [BRIDGE](BRIDGE.md) and
+  [DESKTOP_UI](DESKTOP_UI.md); CHANGELOG "Pause all and Resume all"; no
+  evidence record. Fixed in delivery: [BUG-0322](BUGS.md#bug-0322),
+  [BUG-0323](BUGS.md#bug-0323), [BUG-0324](BUGS.md#bug-0324),
+  [BUG-0326](BUGS.md#bug-0326), [BUG-0327](BUGS.md#bug-0327) and
+  [BUG-0328](BUGS.md#bug-0328).
+  - User decisions (2026-11-27): held is `PAUSED` with no start time, with no
+    `HELD` state and no format change; the hold reason's type and release
+    predicate are recorded in M2-B5; Pause all is point-in-time, not a mode.
+  - Moved out: accepted limits and latent defects to CORE, WORKFLOWS,
+    DISPATCHER and DESKTOP_UI; Resume all and `INTERRUPTED` to M2-C2; a
+    refused resume returning to paused to [Unowned](#unowned).
+- **M2-A6a Shared review chrome** (complete, 2026-11-29; `bca696eb` to
+  `31b255a3`). Plan and Inventory build their chrome through one review
+  surface (`review_surface.js`): the task function selector, the status card,
+  the toolbar and Details; pages supply content, columns, cells, facts,
+  actions and strings. One guidance function words every lifecycle for both
+  pages, and every printed direction names a shown control that does what it
+  says. Behavior is in [DESKTOP_UI](DESKTOP_UI.md); CHANGELOG "Shared review
+  chrome"; no evidence record.
+  - User decisions: split from M2-A6 with M2-A10 first (2026-11-28); the
+    selector offers Sync and Integrity under the accessible name "Task
+    function", Setup's picker stays a form control, and Cancel arms first for
+    every pausable kind while plans and scans stop on one click (2026-11-29).
+  - Moved out: the "Unknown" wording to [Unowned](#unowned) "Review chrome
+    residual"; the other chrome residuals were delivered by M2-A11.
+- **M2-A6b One windowed row substrate** (complete, 2026-11-29; `f7b01073` to
+  `a2d46917`; GUI review closed 2026-12-02). Plan and Inventory rows come
+  from one component, `data_table.js`, which owns the header row, the
+  windowed body, the active row, the keyboard, the empty state and interrupt
+  listeners. Both pages follow the tree model with one list Tab stop and
+  `aria-activedescendant`. Behavior is in
+  [DESKTOP_UI](DESKTOP_UI.md#review-viewport-focus-and-navigation); CHANGELOG
+  "Shared review chrome" and "GUI review corrections"; window loading and
+  Down-hold measurements in [EV-0050](../evidence/EV-0050/README.md).
+  - User decisions (2026-11-29): headers drop table roles; parity compares
+    the row frame, with cells as page content; Plan's in-row keyboard matches
+    Inventory; Tab reaches only the active row's controls on both pages; a
+    focus-caused scroll never turns Follow off; Up/Down from inside the list
+    is its own travel; Plan commits app-published windows passively. The user
+    closed M2-A6 with high contrast unreviewed (2026-12-02).
+  - Moved out: the focus residuals, the Space toggle, treegrid roles and the
+    GUI review residuals to [Unowned](#unowned).
+- **M2-A7 One table component** (complete, 2026-12-02; `196dd6ac` to
+  `15e401f4`). Setup's Recent pairs and batch are instances of
+  `data_table.js`, so no native table remains, and every instance supplies
+  its row height. A flat instance publishes its rows as one window of at most
+  256 with inert fillers; its row-action mode paints whole-row pointer states
+  from one rule block, keeps rows by key and forwards a row click to the
+  row's one button. The component root is a `rowgroup`, and the page owns the
+  `role="table"` wrapper, header row and column template. CHANGELOG "One
+  table component" and "A7 review follow-ups"; no evidence record.
+  - Accepted residuals: the static no-native-table check does not see dynamic
+    tag names, `insertRow` or `display: table`; the review residuals are
+    [Unowned](#unowned) "A7 review residuals" (accepted as harmless, user
+    decision 2026-12-03).
+- **M2-A8 Physical-disk scheduling** (complete, 2026-11-27; `4e80056d` to
+  `7da7af2e`, review fixes to `35bf01d2`). Sessions whose roots sit on one
+  spinning disk run one at a time in the process; non-spinning roots are not
+  ordered. Each registration resolves its roots to physical disks at every
+  start attempt, from their paths; keys are opaque and never stored, and a
+  failed reading means no keys, never a refusal. A disk counts as spinning
+  unless it is a non-USB disk reporting no seek penalty. Behavior and limits
+  are in [CORE](CORE.md), [DISPATCHER](DISPATCHER.md) and
+  [WORKFLOWS](WORKFLOWS.md); gate record
+  [EV-0046](../evidence/EV-0046/README.md); CHANGELOG "Physical-disk
+  scheduling". Fixed in delivery: [BUG-0325](BUGS.md#bug-0325).
+  - User decisions (2026-11-27): keys serialize within one process only, and
+    volume custody stays the only cross-process lock; the fixture is disk 0,
+    a SATA HDD carrying `J:` and a 4 GB `M:`. The drive-letter consolidation
+    followed user direction (2026-11-28).
+  - Moved out: limits to WORKFLOWS and DISPATCHER; the quiet advisory for an
+    unreadable key to the drive-type notices ride-along.
+- **M2-A9 Capacity decision** (complete, 2026-12-02, reopened for A9e and
+  closed 2026-12-03; key commits: start-response split `60076534`, lazy
+  loading `f4080f5c`, bounds `f3b05d38`, notices `5709b5dc`, full-rail owner
+  `cc56bc09`, follow-ups `aface8f8`, `f84bf961`, `a6f8866d`). The task bound
+  is 128, with a bridge handler ceiling of 144 and a start-response cap of
+  304. Task start and execution entries are bounded by the task limit, at
+  most two per task; the 48-entry pool holds only Refresh, integrity and
+  visibility. Reviews load on selection, and one renderer state owns the
+  full-rail fact. Profile, drivers and the 128 remeasure are in
+  [PERFORMANCE](PERFORMANCE.md#task-capacity--2026-12-02) and
+  [EV-0052](../evidence/EV-0052/README.md); the planner investigation in
+  [EV-0051](../evidence/EV-0051/README.md). CHANGELOG "Task start capacity",
+  "Task bound and plan review loading" and "A9 review follow-ups".
+  - User decisions (2026-12-02): optimization rows A9a then A9b before the
+    profile; the remaining planner and adoption costs get no row, and
+    observation caching is not A9's; the start-response pools split as above,
+    stated in DEFENSE, ARCHITECTURE, INTERFACES and BRIDGE; task bound 128,
+    handler ceiling 144, lazy review loading, a start-response cap of exactly
+    304 (2 × 128 + 48) and a setup batch of 48 pairs; notices are the README
+    and the full-rail message, with no in-app rows notice and no `list_tasks`
+    change; one owner for the full-rail fact. 2026-12-03: one owner for the
+    execution fact (both writers of `executionStarted` mark the shown summary
+    committed).
+  - Accepted residuals:
+    - An execution card with no review keeps its session-state title; only
+      test harnesses reach it.
+    - A bulk cancel over 64 sessions: recorded in M2-B6.
+    - A read landing between the drain's execution publish and
+      `mark_selection_committed` can re-open selection until the next read
+      (gap measured at 0.7-4.2 µs; edits are refused with no effect).
+    - A start answered "frozen", then a failed reread, leaves selection
+      editable until rail adoption; only the CLI's non-task start does that.
+    - Wording: a refused terminal release reads "Task recovery paused. Select
+      Retry updates on this task."; a refused batch row shows the full-rail
+      text only as tooltip and accessible description; the inventory-capacity
+      message does not name Rebaseline; "Close a finished task" cannot be
+      followed literally when every task is live or queued.
+  - Moved out: "Planner secondary costs" and the checkpoint review residuals
+    to [Unowned](#unowned).
+- **M2-A9a Plan derivation scaling** (complete, 2026-12-02; `f654c6a2`,
+  `470800a0`, `4b25873f`). Directory cleanup indexes blockers, direct
+  children and removals once by ancestor key through the core helper
+  `relative_key_ancestors`; the rename search indexes stored pairs by source
+  identity once per plan. Every plan is byte-identical for the planner's typed
+  inputs, pinned by 340 fingerprint vectors
+  (`tests/planner/test_plan_vectors.py`). Bounds are in
+  [PLANNER](PLANNER.md); remeasure in
+  [PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02) and
+  [EV-0051](../evidence/EV-0051/README.md). CHANGELOG "Planner scaling".
+- **M2-A9b Quarantine scaling** (complete, 2026-12-02; `e0e28571`,
+  `c46c5f9b`). `quarantined_operation_ids` walks each operation path's
+  ancestors against the blocked sets and tests destructive paths against the
+  blocked targets' ancestor closure; with nothing blocked it walks none. A
+  whole A9a/A9b review found no correctness, safety or equivalence regression
+  over 7,000 differential cases and child-process CLI runs; its pre-existing
+  findings went to A9c and A9d (user decision, 2026-12-02). CHANGELOG
+  "Planner scaling".
+- **M2-A9c Planner record and collision fixes** (complete, 2026-12-02;
+  `cf092326`, `6494e947`, `e509e955`, `f3be0f50`). User decision
+  (2026-12-02): fix every pre-existing planner quirk found at the A9 review,
+  including unreachable ones. Each blocked row of a source case collision
+  carries its own record's spelling and stat; records refuse a `rel_path`
+  that is not canonically spelled; the planner requires every ancestor of a
+  source directory; a parent's cleanup depends on every child cleanup with an
+  exactly matching parent spelling. Fingerprints changed only for the inputs
+  each fix names. The planner/workflow split of unsupported entries is not a
+  defect and stays as PLANNER states it. CHANGELOG "Path keys and planner
+  records".
+- **M2-A9d NTFS path-key fold** (complete, 2026-12-02; `c35707d9`).
+  `rel_path_key` follows CORE's Windows/NTFS one-code-point case mapping
+  through a static upcase table, replacing Python `upper()`, which differed on
+  559 code points and left such mappings failing closed;
+  `FilterSet.excludes` uses the shared fold. CHANGELOG "Path keys and planner
+  records".
+  - User decisions (2026-12-02): the path-key format goes from 1 to 2 and
+    unreleased ledger v5 is amended in place, its v4→v5 step rekeying
+    `inventory.rel_path_key` and `locations.volume_relative_path_key`; a
+    development v5 ledger stamped path-key 1 is refused and needs a reset. On
+    a collision the migration keeps the row whose file is present; for two
+    locations on one volume, the latest `last_seen_at`, then the lower id. The
+    backup keeps dropped rows, startup is never blocked, and any other row
+    removal rolls back.
+  - Accepted residuals: NTFS volumes formatted by older Windows, and exFAT,
+    ReFS or SMB targets, may fold slightly differently and fail as a refusal
+    (case-sensitive NTFS file-level cases inferred); the location keep rule
+    can drop the location that owns a mapping, leaving its records only in the
+    backup (user disposition 2026-12-02, DEFENSE §2.5.4 best-effort import),
+    with no further refinement unless collisions become common.
+- **M2-A9e Plan review from scan evidence** (complete, 2026-12-03; product
+  `5e466e63`, remeasure `b567b875`, fixes `3c307ca5`, `e6f8ec9f`, `1a6053e7`
+  and `a3051a1f`). Plan review judges source, target, prior-target and parent
+  facts from the scans instead of observing each subject, plus a fresh
+  run-level judgment of roots and volume binding, free space, trash location
+  and writability. Orphan-temp enumeration runs only when required bytes
+  exceed free space, and representability is a pure length check. Execution
+  preflight and the executor's per-operation guards still re-observe
+  everything (DEFENSE §5.4). [EV-0053](../evidence/EV-0053/README.md)
+  remeasured 100k/30k files at 80.1 to 32.4 s. CHANGELOG "Plan review from
+  scan evidence".
+  - User decisions (2026-12-03): review observation is not a safety gate, and
+    DEFENSE §1.3 states the smaller charge; target folders the scan did not
+    enumerate refuse changed items at review with `incomplete_target_scan`,
+    so one change into an unlisted folder blocks the whole plan; the scanner
+    records an entry it cannot represent as an unsupported record (reusing
+    `unknown_type`), and an unrepresentable target root counts as an unlisted
+    root.
+  - Non-goals: admission caching, partial rescans, execution-preflight
+    speed-up (52-55 s at 100k, EV-0053), planner and adoption secondary
+    costs, new refusal codes.
+  - Accepted residuals: a destination at the 32,767-character limit passes
+    both preflights and fails at copy as one failed item; the over-long
+    refusal prints the whole path without "at"; "Phase: execution-preflight"
+    prints on the prompt line; review shows NFC and NFD twins alike; desktop
+    inventory detail shows "Unsupported reason: unknown_type" for
+    unrepresentable entries; `path_unrepresentable` entries stay unrecorded.
+  - Moved out: Execute after a target folder turns unreadable to
+    [Unowned](#unowned).
+- **M2-A10 Task lifecycle on the wire** (complete, 2026-11-29; `d9b11559`,
+  `609056c3`, `3e72b2d1`). Task snapshot v5 carries the session's current
+  lifecycle, `pending` included, as `lifecycle_state` in place of
+  `control_state`; v4 is refused. Recovery from the session record sets it,
+  so a start or a pause lost in a Gap no longer leaves stale wording. Pages
+  word every state from it and take actions only from the server
+  capabilities. Contracts are in [BRIDGE](BRIDGE.md) and
+  [DESKTOP_UI](DESKTOP_UI.md); the partial-replay window is measured in
+  [EV-0047](../evidence/EV-0047/README.md); CHANGELOG "Task lifecycle on the
+  wire".
+  - User decisions: v5 exposes the lifecycle directly, capabilities stay the
+    only source of actions, and `session_progress` still separates held from
+    paused after work (2026-11-28); a terminal state that arrives before its
+    record reads as in progress until the record lands, and the stale
     lifecycle a partial recovery replay can show for one drain is an accepted
     limit (2026-11-29).
-  - **Gate:** met. 7621 ordinary tests passed with 4 skipped; the twelve
-    background headed tests, which include the headed rail journey, passed
-    after the last product change; 13 import contracts were kept. The outcome,
-    its correction round and the whole checkpoint were independently reviewed;
-    the checkpoint review drove 1958 server snapshots through the real v5
-    validator and reducer with a Gap at every position. The partial-replay
-    window was measured in the headed app
-    ([EV-0047](../evidence/EV-0047/README.md)).
-  - **Moved out:** the partial-replay limit to BRIDGE; the finalizing window
-    and the rail detail and canceling wording gaps to DESKTOP_UI; Integrity
-    control replies worded as execution to M2-A6a. The checkpoint review also
-    found the browser validator admits a running or pausing snapshot with no
-    progress, which the server never emits; with no consumer harmed it is not
-    fixed.
-- **M2-A6a Shared review chrome** (complete, closed 2026-11-29; `bca696eb`,
-  `a0fb153f`, `08f45b80`, `64eb5c4b`, `c7b97710`, `6bf87065`, `7e27053b`,
-  `53af63c6`, `31b255a3` and this closeout). Plan and Inventory build their
-  chrome through one review surface (`review_surface.js`). Its parts are the task
-  function selector (`view_selector.js`), the status card with
-  Pause/Resume, Cancel and progress (`review_status.js`), the toolbar
-  (`review_toolbar.js`) and Details (`review_details.js`). Pages supply
-  content, columns, cells, facts, actions and strings. One guidance
-  function words every lifecycle for both pages by session kind, and names a
-  page control only while it is usable; every printed direction names a
-  shown control that does what it says. Behavior is in
-  [DESKTOP_UI](DESKTOP_UI.md).
-  - **User decisions:** split from M2-A6 with M2-A10 first (2026-11-28); the
-    selector's options are Sync and Integrity under the accessible name "Task
-    function" (2026-11-29); Setup's picker stays a form control; Cancel arms
-    first for every pausable kind (execution, Baseline, Verify, Rebaseline)
-    while plans and scans stop on one click; the checkpoint review's
-    misleading directions were fixed in this row, then after a recurrence
-    pause fixed at their choke points (2026-11-29).
-  - **Gate:** met. The review parity probe lists no M2-A6a drift (20 M2-A6b
-    entries remain, 42 allowed differences, 13 scenarios). The static page
-    check limits page imports and forbids roles, keydown listeners,
-    `ResizeObserver` and shared-part classes, with a finite exemption list
-    for M2-A6b; the gallery renders the real surface. 7691 ordinary tests
-    passed with 4 skipped; the twelve background headed tests passed after
-    the last product change; 13 import contracts were kept. Each outcome,
-    each correction round and the whole checkpoint were independently
-    reviewed; correction witnesses were checked by reverting each fix. No
-    evidence record was promoted.
-  - **Fixed in delivery:** Plan's "Open Verify" direction, stale since the
-    selector's labels; and pre-existing directions to a hidden, refused or
-    replaced control: Check outcome after a lifecycle change or for an
-    independent Cancel, Reload view beside a fixed outcome or after a
-    lifecycle change, "click Refresh", and Resume named while refused.
-  - **Moved out:** the remaining review chrome residuals and Plan's single
-    message slot dropping the Reload view direction are
-    [Unowned](#unowned). The checkpoint review found two unrecorded
-    assumptions, now in M2-A6b's list: panels are reused after `dispose()`
-    rather than replaced, and the hidden peer page stays mounted.
-- **M2-A6b One windowed row substrate** (complete, closed 2026-11-29;
-  `f7b01073`, `8aaa4638`, `9703b01c`, `ded86d2a`, `e4f48756`, `0be51837`,
-  `ff492a8c`, `539cb8ed`, `a2d46917` and this closeout). Plan and Inventory
-  rows come from one component, `data_table.js` (renamed from `tree.js`). It
-  owns the header row (sort buttons, resizers and select-all, without table
-  roles), the windowed body, the active row, the keyboard, the empty state
-  and interrupt listeners that act only while their page is shown. Plan's own
-  row renderer is gone. Both pages follow the tree model: one list Tab stop
-  with `aria-activedescendant`, and `aria-selected` on tree items. Tab
-  reaches only the active row's checkbox or move pill; Enter on a move-pill
-  row opens its destination. Zebra, hover, active, highlight and column
-  tracks are defined once. Behavior is in
-  [DESKTOP_UI](DESKTOP_UI.md#review-viewport-focus-and-navigation).
-  - **User decisions (2026-11-29):**
-    - At the seam refresh: headers drop table roles; pages may import
-      `data_table.js`; parity compares the row frame, with cells as page
-      content; Plan's migration splits into component additions (3a) and
-      the migration (3b).
-    - At 3b's design: Plan's in-row keyboard matches Inventory; the headed
-      row-focus checks are restated against the list root and its active-row
-      marker.
-    - At the checkpoint review's recurrence pause: Tab reaches only the
-      active row's controls (both pages), replacing "every row's checkbox is
-      a Tab stop"; a focus-caused scroll never turns Follow off; Up/Down from
-      inside the list is its own travel; Plan commits app-published windows
-      passively, so the active row keeps its place after Follow or a
-      same-view move reveal. High-contrast row states wait for the user's
-      GUI review.
-  - **Gate:** met. The review parity probe lists no drift (44 allowed
-    differences, 13 scenarios) and now compares the row frame and the
-    active row. Plan's static exemptions and the exemption machinery are
-    gone, with one `ResizeObserver` site. Every Plan in-row control is
-    keyboard reachable. Scale and table-loading criteria are unchanged.
-    The full ordinary suite passed with the fixes, 7670 with 4 skipped; the
-    twelve background headed tests passed after the last product change;
-    13 import contracts were kept. Each outcome and correction round was
-    independently reviewed, and correction witnesses were checked by
-    reverting each fix. The checkpoint review compared old and new assets in
-    real Chromium with trusted input; its four regressions were fixed and
-    re-reviewed. No second whole-checkpoint pass ran (inferred sufficient
-    from the fixes' review, which re-ran its scenarios). No evidence record
-    was promoted.
-  - **Behavior changes users may notice:** Plan's stripes follow Inventory's
-    phase; input on one page no longer cancels the hidden peer's follow
-    read or travel; an app-published window cancels the panel's own pending
-    read, which it then requests again.
-  - **Moved out:** the remaining focus residuals and the Space-toggle gap
-    are [Unowned](#unowned); treegrid roles stay [Unowned](#unowned).
-  - **GUI review** (closed 2026-12-02). The user's normal-theme review of
-    M2-A6 was corrected in `36072953`, `69ad3799`, `7cd508d2`, `f039a6a7`,
-    `b7f288ad` and `9bb5028c` (CHANGELOG "GUI review corrections"); window
-    loading and Down-hold measurements are in
-    [EV-0050](../evidence/EV-0050/README.md). The user closed M2-A6 with
-    high contrast unreviewed and the remaining findings deferred to
-    [Unowned](#unowned) "A6 GUI review residuals".
-- **M2-A11 Post-A6 bugfix and lifecycle consolidation** (delivered
-  2026-11-30). Opened at `cf3f4011` after the integrated A6/A10 review.
-  - **Journey failures** — `9fa08a4a`, `cadb1095`. The execution-review
-    harness retains the primary check or published child failure across
-    native close and termination. A cleanup-only failure still fails.
-  - **Review rows** — `8a4b1431`. Both tables account for device-pixel
-    rounding on reveal. Its visible-row travel origin after a manual scroll
-    was reversed by the review corrections below. Plan preserves highlight
-    on an off-range checkbox click.
-    Disabled focused controls have a list fallback and cross-view moves
-    retain the prior active identity.
-  - **Page lifetime and search** — `246efff6`. Returning to a review or
-    switching its subject requires a fresh Cancel arm. Hidden panes retain
-    unsent search text. Integrity start and search serialize the revision
-    change while the field stays editable.
-  - **Lifecycle and recovery** — `e6149525`. Rail and review pages use
-    observed lifecycle, control attempts and current recovery actions.
-    Reload owns its direction across foreground notices and control replies.
-    Lost observation withdraws session controls through validated recovery.
-    A delayed terminal record presents finishing with an idle bar, and the
-    directory-only Integrity review identifies the ledger and its available
-    actions. No snapshot or bulk dispatcher contract changed.
-  - **Disposition** — seven of eight A6a chrome residuals are addressed.
-    The missing-value wording, Settings-return viewport and remaining GUI,
-    focus and accessibility decisions are [Unowned](#unowned). A10's
-    measured partial-replay limit and B3/C2 deferrals stand. A7 remains
-    pending at the user's stop boundary.
-  - **Gate met** — all four outcomes independently reviewed. The integrated
-    black-box pass covered 11 private native scenarios and 66 browser
-    lifecycle renders. The installed Inventory journey was reconciled to
-    the visible travel origin at `575c84c6`, preserving the exact nonzero
-    scroll and focus checks. All 12 background headed journeys passed.
-    Ordinary suite: 7679 passed, 4 privilege-related skips. Import
-    contracts: 13 kept. Parity: zero drift, 191 differences covered by
-    the same 44 allowed entries in 13 scenarios.
-  - **Review corrections** (2026-12-02, after a whole-checkpoint review that
-    found nothing blocking). `c3c70af1`: an accepted control reply no
-    longer leaves "… requested…" once the lifecycle has moved past it, and
-    Inventory's page again prints a refused scan's Refresh inventory
-    direction while that control is usable. `ae890575` (user decisions,
-    2026-12-02): a manual scroll leaves the active row on its node,
-    detached outside the rendered window; Up/Down continue from the server
-    highlight and Shift+arrow from the anchor; Enter, Right/Left and the
-    context-menu key reveal the active row before acting; a published
-    window ends the manual-scroll travel; a focused Inventory checkbox whose
-    row pages out returns focus to the list. BUG-0330's device-pixel half
-    is unchanged. The installed Inventory journey and SH-G-7's scroll
-    evidence are restated to this behavior. Each was independently
-    reviewed with corrections applied; `tests/interfaces/web` 1999 passed,
-    13 import contracts kept, and all 12 background headed journeys plus
-    the installed Inventory journey passed.
-- **M2-A12 Test organization** (complete, reopened follow-up delivered
-  2026-12-01). The first delivery moved 139 collected modules under their
-  primary departments and derived ownership from paths (`b35b7152`,
-  `23a8f48e`; [EV-0048](../evidence/EV-0048/README.md)). The user reopened the
-  row on 2026-12-01 to repair the review defects and deliver names, coherent
-  splits, probe consolidation and remaining determined maintenance work.
-  - **F1 — repairs (`dd324eaa`):** URI fixtures encode reserved characters,
-    with explicit `#`-ancestor cases. Root pytest policy uses importlib even
-    with cleared `addopts`, so same basenames coexist across departments.
-    Existing fixture-type imports name their test owner. Six reserved-path
-    and eight collision/routing cases exercise the two fixes; original fault
-    controls fail the retained assertions.
-  - **F2 — names and Python families (`cff4152a`):** 34 filename migrations
-    remove misleading/redundant prefixes. Six large modules split by guarantee:
-    dispatcher admission/audit/bulk/shutdown; plan-review limits by component;
-    post-execution authority/recording/verification/runtime; executor
-    nonbyte/progress/root authority; settlement capacity/composite/effects/
-    nonbyte; web drain timing/execution/inventory. All 660 moved test functions,
-    parameters, assertions and setup dependencies are reconciled. Five shared
-    helpers retain their definitions; the opt-in root-hold fixture stays local.
-    Gallery remains intact because its large blocks share meaningful setup.
-  - **F3 — probes (`b5a6d346`):** native ESM fixture graphs replace duplicated
-    import rewriting, with explicit collaborators and parent cleanup on success,
-    failure and timeout. Setup exposes eight form and 56 app scenarios;
-    bulk rail/app have two independent required nodes. Setup stays supplemental.
-    All behavioral assertions survive, including the aggregate callback witness.
-    Six loader controls cover spelling, collaboration, module identity and
-    cleanup. Only the declared regex harness check is retired, replaced by
-    native linking and a retained adverse behavioral assertion. Specialized
-    focus/event/timer models remain distinct; probe containment is unchanged.
-  - **F4 — helpers, guide and investigation (`aecdacef`):** maintenance layers
-    share equivalent private main-plus-WAL reads and exact file-byte census
-    helpers; their scenario bodies and distinct constructors remain. TESTS puts
-    execution guidance before detailed references and documents direct-directory
-    collection alongside the existing department filter, without another hook.
-    Historical material and existing anchors remain. Executor native/private
-    state witnesses and database primitive/workflow/CLI tests cover distinct
-    obligations; no equivalent replacement detector or justified public hook
-    was established. Retain them. Optional private-progress rewriting was not
-    required for this investigation; no speculative coverage reduction shipped.
-  - **Final gate:** 7764 ordinary serial passes, four existing privilege skips
-    and 36 headed deselections; 13 import contracts kept. Complete collection
-    is 7804 cases in 163 modules. Against the reopened baseline, the only net
-    additions are 14 repair cases and 70 scenario/control nodes; no behavioral
-    detector was retired. Each outcome received fresh independent review, then
-    the integrated checkpoint passed its normal entry-point/marker/routing and
-    bounded xdist review. [EV-0049](../evidence/EV-0049/README.md) records exact
-    commands, reconciliation, controls, review corrections and limits.
-  - **Boundaries retained:** product and tooling sources, frozen custody
-    authority, live-data protection and headed witness bodies are unchanged.
-    Headed execution was not repeated; all 36 headed cases still collect.
-    No task branch/worktree or push. Workspace Holds, the Unowned timing flake
-    and R1's release note remain with their owners. A7 and other product
-    checkpoints were not advanced. Task-owned scratch is compacted into the
-    evidence record and removed at closeout.
-- **M2-A7 One table component** (complete, closed 2026-12-02; `196dd6ac`,
-  `0b2104c0`, `b955e000`, `ea3ed126`, `15e401f4`). Setup's Recent pairs and
-  batch are instances of `data_table.js`, so no native table remains, and every
-  instance supplies its row height (the 28 px default and the `--row-h` token
-  are gone). A flat instance publishes its rows as one window of at most 256
-  with inert fillers after them; its row-action mode paints hover, press, focus
-  and disabled on the whole row from one rule block, keeps rows by key and
-  forwards a row click to the row's one button. Recent pairs is a row-action
-  instance keyed by mapping; the batch is flat and rebuilt per render.
-  - **Interpretations at first use:** the component root is a `rowgroup` and
-    the page owns the `role="table"` wrapper, header row and column template;
-    there is no line-count option, since two lines are page content in a
-    56 px row. The Expansion's same-index reuse became keyed reuse at review,
-    restoring Setup's move-only-when-out-of-place order.
-  - **Preserved:** only both-Online pairs select; batch frozen values,
-    receipts and remove rules; full-row pointer states; inert slots; tree
-    mode, `table_controller.js`, review behavior, `app.js` and the Setup model
-    unchanged; every Setup headed expected value unchanged.
-  - **Gate:** met.
-    - The static check `test_m2_a7_shipped_assets_build_no_native_tables`
-      finds no table element, markup or table type selector; it does not see
-      dynamic tag names, `insertRow` or `display: table`.
-    - The component probe covers both modes, keyed placement and the rule
-      block; Setup headed is the token witness and passed its geometry.
-    - 8121 ordinary tests passed (four privilege skips; Node probes and the
-      review parity probe ran); 13 import contracts kept; all 12 background
-      headed journeys, including Setup and shell, passed after `15e401f4`.
-    - Each commit had a fresh review. The checkpoint review ran eight scratch
-      headed checks in WebView2: no page errors (48-row scroll included),
-      exact accessibility counts with no filler nodes, full-row hover and
-      press over the select, no list Tab stop or arrow travel, fillers not
-      hit, and an unclipped remove focus ring. Focus lost on an availability
-      refresh is older than A7.
-  - **Residuals:** [Unowned](#unowned) "A7 review residuals". Sorting, D1–D4
-    tables, the volume overview and the inherited Unowned items stay
-    non-goals.
-- **M2-A8 Physical-disk scheduling** (complete, closed 2026-11-27;
-  `4e80056d` to `7da7af2e`, review fixes to `35bf01d2`). Sessions whose roots
-  sit on one spinning disk run one at a time in the process; NVMe and other
-  non-spinning roots are not ordered. Every registration supplies a reader that
-  resolves the checkpoint's roots to physical disks at each start attempt, from
-  their paths rather than a volume captured at admission, so a letter change is
-  followed; the keys are opaque, kept apart from custody resources, and never
-  stored. A failed or malformed reading means no keys, never a refusal. Only
-  local volumes are read, so mapped, `subst`, UNC and unassigned roots get no
-  keys without I/O. An inventory or integrity binding is found at its current
-  mount, by its recorded mounts first and then every drive letter. The native
-  reads live in core, which also lists drive letters for inventory's resolver;
-  a disk counts as spinning unless it is a non-USB disk reporting no seek
-  penalty. Behavior and limits are in [CORE](CORE.md),
-  [DISPATCHER](DISPATCHER.md) and [WORKFLOWS](WORKFLOWS.md).
-  - **User decisions (2026-11-27):** keys serialize within one process only
-    (one dispatcher per product process), and volume custody stays the only
-    cross-process lock; the fixture is disk 0, a SATA HDD carrying `J:` and a
-    4 GB `M:`.
-  - **Gate:** met. Every injected-reader clause maps to a named test in
-    `tests/dispatcher/test_scheduling_keys.py`, nine scheduler mutants were
-    killed, and `tests/workflows/test_disk_scheduling.py` serializes `J:` and `M:`,
-    overlaps two NVMe roots and falls back on an injected unreadable read
-    through real topology. [EV-0046](../evidence/EV-0046/README.md) ran the
-    real inventory pair through the service in 3 of 3 runs each way. 7558
-    ordinary tests passed with the seven known interpreter-bound failures, and
-    13 import contracts were kept. Each outcome and the whole checkpoint were
-    independently reviewed.
-  - **Fixed in delivery:** [BUG-0325](BUGS.md#bug-0325), a remounted binding
-    getting no keys; the drive-letter consolidation (`35bf01d2`, user
-    direction 2026-11-28).
-  - **Moved out:** limits now live in WORKFLOWS (link roots, the letter scan
-    and a spun-down disk, mapped and `subst` tested by fake) and DISPATCHER
-    (cancel settlements take no keys, a non-`Exception` reader stops the
-    scheduler, about K² reads with no bound tested). The quiet advisory for an
-    unreadable key rides with the drive-type notices and estimates item.
-- **M2-A9 Capacity decision** (complete, closed 2026-12-02, reopened for
-  A9e and closed again 2026-12-03; follow-ups `aface8f8`, `f84bf961`,
-  `a6f8866d`; start-response
-  split `60076534`, guidance `eac43431`, lazy loading `f4080f5c`, bounds
-  `f3b05d38`, profile `e0e8c9c9`, notices `5709b5dc`, full-rail fixes
-  `1c7dcf11` and `cc56bc09`; register records `518322ad`, `a8a90649`,
-  `904125c6`, `f3e99e3b`). The task bound is 128 with a bridge handler ceiling
-  of 144 and a start-response cap of 304. The profile, drivers and the 128
-  remeasure are in [PERFORMANCE](PERFORMANCE.md#task-capacity--2026-12-02)
-  and [EV-0052](../evidence/EV-0052/README.md); the planner investigation is
-  in [EV-0051](../evidence/EV-0051/README.md). Closed on the profile, the
-  shipped bounds and notices, and the optimization decision (A9a, A9b and no
-  row for the rest).
-  - **User decision (2026-12-02, planner).** Two optimization rows, A9a then
-    A9b, implemented before the profile and bounds. After remeasurement the
-    remaining planner and adoption costs, about linear at the fixtures'
-    depth, get no row and are recorded in [Unowned](#unowned) (12.3 s planner,
-    83 s whole review at 100k/30k files,
-    [PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)). Observation
-    caching is not A9's.
-  - **User decisions (2026-12-02, start responses).** Desktop start paths
-    added start-response entries without checking the 48 bound, and an
-    executed task held two until Close, so inventory Refresh was refused with
-    26 of 48 task slots used. A9 fixed the accounting on every start path,
-    then split the pools: task start and execution entries are bounded by the
-    task limit, at most two per task, through the existing one-session
-    guards; the 48-entry pool holds only Refresh, integrity and visibility.
-    DEFENSE, ARCHITECTURE, INTERFACES and BRIDGE state the split.
-  - **User decisions (2026-12-02, bounds).** Task bound 128, handler ceiling
-    144, lazy review loading, and a start-response cap of exactly 304
-    (2 × 128 + 48, raised from 256). The setup batch stays at 48 pairs.
-    The false "Completed." status for an unloaded review is fixed. Notices
-    are the README (128-task limit, reviews load on selection, memory follows
-    rows) and a full-rail message ("All 128 task slots are in use. Close a
-    finished task, then try again."); no in-app rows notice and no
-    `list_tasks` change. BRIDGE, DEFENSE §1.3 and INTERFACES restate the
-    bounds (144 handlers, 64 browser attempts, 64 command posts); B6's close
-    criterion names the handler ceiling without a scope change.
-  - **Lazy loading.** An unselected, never-loaded completed plan shows "Plan
-    ready" with no counts. An execution card with no review keeps its
-    session-state title; that case exists only in test harnesses (accepted
-    deviation).
-  - **Accepted residual (128 bound).** Sessions reserve their volumes, but
-    canceled pending sessions end without a reservation, so a bulk cancel
-    could end more than 64 sessions together. The excess releases are refused
-    locally before sending, and each task keeps its terminal state and
-    offers Retry. No current UI path does this; B6's Stop all could, so it is
-    a B6 input.
-  - **Recurrence pause (2026-12-02).** Mechanism: the full-rail text states a
-    fact, but each place that showed it kept it for its own lifetime and so
-    outlived the fact once a slot freed (instances: host status after a
-    refused New task, Plan again form and review message, a refused batch
-    row's detail, and a create refusal delivered after a close, inferred).
-    User decision: one owner for the fact. The renderer keeps one full-rail
-    state that every `task_capacity` refusal sets; a freed slot, a successful
-    start or a definitive non-capacity failure of a slot-taking start clears
-    it, and each place returns to its lasting text unless another writer has
-    changed it. A refusal that lands after a slot freed shows generic text.
-    The failed slot-taking start was added by in-turn adjudication. Fixed in
-    `1c7dcf11` (host status) and `cc56bc09` (the owner).
-  - **Review dispositions (user decisions, 2026-12-03).**
-    - Fixed on `milestone2`: (1) in `aface8f8`, (2) in `f84bf961`. Recurrence
-      pause: (2)'s review found a second instance of its mechanism, page
-      gates reading the stale review summary where `task.executionStarted`
-      owns the fact. Row and scope selection stayed editable on a stale
-      summary, and a click during the run showed a false "Selection response
-      was refused. Reloading review…". User decision: one owner of the fact.
-      Both writers of `executionStarted` also mark the shown summary
-      committed, so every selection gate follows with no per-gate edit; the
-      failed-read Reload view keys on the summary's execution session. Fixed
-      in `a6f8866d`.
-    - Accepted residuals (user rule 2026-12-03: accept what normal use cannot
-      plausibly trigger; pre-existing, measured in-process with the real
-      service, no WebView2 run). (a) A read landing between the drain's
-      execution publish and `mark_selection_committed` (`drain.py`
-      ~2252-2260, no lock spans both) returns "reviewing" with the
-      execution's session and would re-open row and scope selection until the
-      next read. The natural gap measured 0.7-4.2 µs with no read landing in
-      it under a hot reader; the page needs three bridge round trips (several
-      ms) inside it, and its window read conflicts after the mark. Edits are
-      refused with no effect. (b) A start answered "frozen", then a failed
-      reread, leaves selection editable until rail adoption. The desktop
-      cannot send such a start: only the CLI's non-task start commits a plan
-      that way, in its own process.
-    - The two follow-ups, as decided: (1) after a task's inventory
-      Refresh, the lifecycle's same-kind guard in `begin_task_followup`
-      (`task_lifecycle.py` ~443) admits a second `task-execution` claim when
-      called directly; only the adapter's own preconditions refuse it. (2) After
-      a read review's refresh fails following Execute, the page keeps the
-      pre-execution summary with Execute enabled; clicking it is refused (no
-      second effect) but shows "Execution did not start. Selection remains
-      editable." and the card reads "Error" although the execution succeeded.
-    - Accepted: a refused terminal release reads "Task recovery paused. Select
-      Retry updates on this task."; a refused batch row shows the full-rail
-      text only as its tooltip and accessible description; the
-      inventory-capacity message does not name Rebaseline; "Close a finished
-      task" cannot be followed literally when every task is live or queued.
-    - The close/create task-list race rides along with M2-B6.
-- **M2-A9a Plan derivation scaling** (complete, closed 2026-12-02;
-  `f654c6a2`, `470800a0`, `4b25873f`). Directory cleanup indexes blockers,
-  direct children and removals once by ancestor key through the new core
-  helper `relative_key_ancestors`. The rename search indexes stored pairs by
-  source identity once per plan. Bounds are in [PLANNER](PLANNER.md).
-  - **Preserved:** every plan is byte-identical and raises the same
-    exceptions, for the planner's typed inputs. Pair identities are exact
-    `FileIdentity` values, as `snapshot_mapping_snapshot` enforces on the only
-    production path (decided at the rename commit's review).
-  - **Gate:** met.
-    - 340 fingerprint vectors (`tests/planner/test_plan_vectors.py`) were
-      committed on the unchanged product and are untouched since.
-    - The helper has a property test, and counted call events at n and 4n
-      stay within 5× on empty-directory and rename fixtures.
-    - A one-off differential over many seeds matched.
-    - A fresh reviewer per commit ran mutants and controls.
-- **M2-A9b Quarantine scaling** (complete, closed 2026-12-02; `e0e28571`,
-  `c46c5f9b`). `quarantined_operation_ids` walks each operation path's
-  ancestors against the blocked sets and tests a destructive path against
-  the blocked targets' ancestor closure. With nothing blocked it walks no
-  ancestors (`c46c5f9b`, fixing a preflight slowdown that the checkpoint
-  review found).
-  - **Gate:** met. The result agrees with a naive oracle in both overlap
-    directions. Counted call events at n and 4n blocked grow 4.04× (the base
-    grows 14.96×), and seven of eight mutants were killed; the survivor is
-    provably redundant.
-- **A9a/A9b checkpoint review** (2026-12-02). A fresh whole-checkpoint review
-  found no correctness, safety or equivalence regression.
-  - **Differentials:** base and candidate differed nowhere across 7,000
-    Unicode-heavy and duplicate-record cases, comparing fingerprints,
-    projections, exceptions, quarantine and selection.
-  - **CLI runs:** child-process `sync` runs (junctions, deep and Unicode
-    trees, renames from stored correspondence, additive runs, immediate
-    reruns) printed identical fingerprints to the base, and reruns were
-    no-ops.
-  - **Assumptions:** folding maps every code point to exactly one code point
-    (checked over all code points).
-  - **Verification:** planner, core, workflows and preflight departments:
-    3158 passed, 1 skipped; 13 import contracts kept.
-  - **Remeasurement:** results are in
-    [PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02) and
-    [EV-0051](../evidence/EV-0051/README.md).
-  - Pre-existing findings are fixed by A9c and A9d (user decision,
-    2026-12-02).
-- **M2-A9c Planner record and collision fixes** (complete, closed 2026-12-02;
-  `cf092326` collision rows, `6494e947` canonical spelling, `e509e955` source
-  directory ancestors, `f3be0f50` sibling cleanups). User decision
-  (2026-12-02): fix every pre-existing planner quirk found at the A9 review,
-  including those production cannot reach. Fingerprints changed only for the
-  inputs each fix names; each commit lists its changed vectors and why.
-  - **Shipped:** each blocked row of a source case collision carries its own
-    record's spelling and stat; `FileRecord`, `DirRecord` and
-    `UnsupportedRecord` refuse a `rel_path` that differs from its canonical
-    spelling (unreachable; the scanner always spells `\`); the planner
-    requires every ancestor of a source directory (unreachable); a parent's
-    cleanup depends on every child cleanup whose exact parent spelling
-    matches (unreachable for execution).
-  - **Not a defect:** the planner/workflow split of unsupported entries
-    stays as PLANNER states it; PLANNER gained a sentence and the two
-    vectors keep their pins.
-- **M2-A9d NTFS path-key fold** (complete, closed 2026-12-02; `c35707d9`).
-  `rel_path_key` follows CORE's Windows/NTFS one-code-point case mapping
-  through a static upcase table in core, replacing Python `upper()`, which
-  differed on 559 code points and left mappings holding such names failing
-  closed and never converging. `FilterSet.excludes` uses the shared fold.
-  - **User decisions (2026-12-02):** the path-key format goes from 1 to 2 and
-    unreleased ledger v5 is amended in place: the v4→v5 step rekeys
-    `inventory.rel_path_key` and `locations.volume_relative_path_key`. A
-    development v5 ledger stamped path-key 1 is refused and needs a reset.
-    When two rows in one location land on one key, the migration keeps the
-    row whose file is present and drops the other with its cascade; two
-    locations on one volume keep the latest `last_seen_at`, then the lower
-    id. The pre-migration backup keeps the dropped rows, startup is never
-    blocked, and any other row removal rolls back.
-  - **Accepted residual:** NTFS volumes formatted by older Windows, and
-    exFAT, ReFS or SMB targets, may fold slightly differently; the failure
-    stays a refusal. Case-sensitive NTFS folders failed closed the same way
-    in the checkpoint review's directory cases; file-level cases there are
-    inferred. This replaces A3's residual that keys follow the release
-    interpreter's Unicode tables.
-  - **Accepted residual (user disposition, 2026-12-02; DEFENSE §2.5.4
-    best-effort import):** the location keep rule can drop the location that
-    owns a mapping, so its runs, operations and correspondence stay only in
-    the backup and the next sync rebuilds the mapping. It needs one root
-    recorded under both spellings of a Greek iota-subscript name. No further
-    migration refinement (preferring the mapping owner, merging locations,
-    rekey-and-rebuild) unless a later identity change makes collisions
-    common.
-- **M2-A9e Plan review from scan evidence** (complete, closed 2026-12-03;
-  product `5e466e63`, remeasure `b567b875`, unlisted target folders
-  `3c307ca5`, scanner records `e6f8ec9f`, unrepresentable root `1a6053e7`,
-  Execute guidance `a3051a1f`; records `eaccee1e`, `005c19e3`, `652f435b`,
-  `928ee528`, `42588b6e`). Plan review stops observing per subject: review mode
-  judges source, target, prior-target and parent facts from the scans,
-  extending what NOOPs already do (PREFLIGHT "Repetition And Freshness"),
-  plus a fresh run-level judgment. Replaces the Unowned "Review observation
-  cost" entry (50.5 of 83 s at 100k/30k files).
-  - **User decisions (2026-12-03):** review observation is not a safety
-    gate; execution preflight and the executor's per-operation guards stay
-    exactly as they are and re-observe everything fresh (DEFENSE §5.4).
-    Cutting the review's observation time makes the presented plan more
-    current instead of re-checking facts seconds old. Fresh
-    at review, run-level only: roots and volume binding, free space, trash
-    location and writability. No per-subject or per-directory partial
-    rescans. Orphan-temp enumeration at review runs only when required bytes
-    exceed free space (lazy), so the nearly-full fix stays. Representability
-    becomes a pure length check of changed destinations against the target
-    profile, no I/O. DEFENSE §1.3 gets a descriptive correction: the review
-    plan retains no per-subject observations, and its smaller charge is
-    accepted. Root authority (ARCHITECTURE §3.3) is unchanged.
-  - **Design (inspected `c06ff000`):** the change is confined to the
-    `plan_review` branches of `modules/preflight.py`; execution mode,
-    workflows, core, executor and interfaces are untouched. Every mutating
-    executor kind has a conditional primitive or final guard (UPDATE's
-    replace and DELETE's file unlink are guard-then-act, the existing EW-3
-    residual, not widened). Profile at 100k/30k (scratch volume, diagnostic):
-    75.0 s, of which per-subject `stat` 40.6 s; a prototype took 31.9 s. On
-    an all-NOOP mirror the saving comes mostly from the lazy temp
-    enumeration (14.4 to about 7 s at 20k files).
-  - **Gate:** a counted witness that review makes no per-subject
-    observation (counts equal at n and 4n, fake and native); drift between
-    scan and Execute, including after review, refuses the whole run with no
-    target change and no executor call; incomplete and scoped scans keep
-    their refusal rules; execution-mode observe and preflight results equal
-    between base and candidate; PREFLIGHT, WORKFLOWS, PRESENTATION, FEATURES
-    and DEFENSE §1.3 restate the review promise; scan-to-review remeasured at
-    10k/30k/100k against the 83 s baseline with the saving attributed.
-  - **Non-goals:** admission caching, partial rescans, execution-preflight
-    speed-up (measured 52-55 s at 100k, EV-0053), planner and adoption
-    secondary costs, new refusal codes.
-  - **Gate:** met. Counted witnesses (fake and native) hold; drift before
-    and after review refuses at Execute before any effect (12 cases); the
-    execution-mode differential matched on 10,384 vector comparisons;
-    [EV-0053](../evidence/EV-0053/README.md) remeasured 100k/30k at 80.1 to
-    32.4 s on the same volume (10k 8.3 to 2.9 s, 30k 24.9 to 8.6 s, mirror
-    16.9 to 7.4 s), saving attributed to per-subject `stat` (48.8 s) and the
-    lazy temp scan. Each outcome had a fresh adversarial review with
-    mutants; a whole-checkpoint review drove the real CLI with drift,
-    junction, ACL and Unicode cells.
-  - **Whole-checkpoint review (2026-12-03), user decisions:**
-    - F1, regression: a changed item into a target folder the scan could
-      not list showed ready at review and was refused at Execute on every
-      retry; the old per-subject stat was the only catch. Fix: the plan
-      workflow passes review preflight the target folders the scan did not
-      enumerate, and review refuses changed items at or under them with
-      `incomplete_target_scan`, no I/O. This widens the design to the
-      workflow's preflight call and the Preflight protocol.
-      Fixed in `3c307ca5`. A review refusal blocks the whole plan, so one
-      change into an unlisted folder now stops unrelated work too
-      (FEATURES "Validated Safe-Subset Execution" says so).
-    - Recurrence pause (2026-12-03; user decision: the scanner records
-      them): F1's review found a
-      second instance of its mechanism. A9e left review with no evidence for
-      target entries the scanner drops without an unsupported record, so
-      such a plan shows ready and Execute refuses on every retry. Instance:
-      `scalar_unrepresentable` (`scanner.py` ~955-957 folders, ~998-1000
-      files), reproduced with the real CLI for a target file dated before
-      1970 and a folder dated 3000; pre-A9e review refused both. Common
-      choke point: which scanner warnings mean "no evidence for this target
-      path", now hard-coded to two codes in `unenumerated_directory_keys`
-      (`core/models.py`). Decision: the owner fix. The scanner records an
-      entry it cannot represent as an unsupported record instead of
-      dropping it, so the planner blocks or quarantines that item and the
-      rest of the plan still runs. It applies to both sides; a source
-      entry dated before 1970 then shows as blocked instead of being
-      silently left out (inferred before the build). The location root
-      cannot be an unsupported record; user decision: an unrepresentable
-      target root counts as an unlisted root, so review refuses the plan
-      with `incomplete_target_scan` (a bad source root already plans
-      nothing).
-      Fixed in `e6f8ec9f` (all seven non-root scan sites) and `1a6053e7`
-      (root). These entries reuse the `unknown_type` reason, since a new
-      reason would change the persisted evidence format, so desktop
-      inventory detail shows "Unsupported reason: unknown_type" (accepted);
-      the warning line names the cause. `path_unrepresentable` entries stay
-      unrecorded (no record can hold the path; no clash reachable).
-    - F2, pre-existing, now the usual drift path: a drift refusal at Execute
-      gave no next step. Fixed in `a3051a1f`: the rerun line when every
-      refusal is a change since the plan, the resolve line otherwise; a test
-      classifies every `RefusalCode`.
-    - Accepted residuals: a destination at the 32,767-character limit passes
-      both preflights and fails at copy as one failed item, since temp and
-      trash names add length (pre-existing, safe); the over-long refusal
-      prints the whole path without "at", "Phase: execution-preflight"
-      prints on the prompt line, and review shows NFC and NFD twins alike.
-- **M2-A13 Ownership consolidation** (accepted and active, user direction
-  2026-12-03; high risk). Segment A's three recurrence pauses shared one
-  mechanism: a fact kept in several places, each copy outliving it. The
-  consolidation review after A9 found the same structure in the desktop adapter
-  and the frontend, which Segment B builds on next (task starts and closes, the
-  task object). Each fact gets one owner, so a further copy cannot be written
-  without touching it. Two outcomes run in parallel; the wire does not change
-  beyond A13a's start race codes.
-  - **M2-A13a Desktop adapter** (complete, 2026-12-04; `e1fd401a`..`df5b8d96`).
-    Each desktop task fact has one owner. The lifecycle owns task existence
-    and its slot: one insert, one removal (`_release_slot_locked`), and a
-    closing task stays counted until the registry detaches it, which removes
-    B6's close/create race by construction. One lifecycle `_begin_start`
-    claims every start; one service `_start_task_session` holds the one
-    `abort_task_start` call; one registry `_start` holds the one
-    `_StartResponse` constructor; the registry's `_drop_task` writes the close
-    tombstone and removes the task, its views and its responses; the service's
-    `_drop_task` alone drops per-task service state. INTERFACES "Task
-    lifecycle ownership" owns the drop order. The dead `start_task_plan` path
-    is deleted, its two guarantees (failed candidate dropped; failed Setup
-    start's queued events discarded) hold on the live starts, and SH-G-8 v1
-    closes as [EV-0054](../evidence/EV-0054/README.md). Every lifecycle start
-    claim and start replay refusal maps through one table (user decisions
-    2026-12-03 and 2026-12-04); CHANGELOG lists the start race codes, the only
-    wire change.
-    - **Gate met.** Source at `df5b8d96`: one `_StartResponse(` and one
-      `abort_task_start(` call in product code; task slots removed only in
-      `_release_slot_locked`; the registry's task pop, view pops, tombstone
-      write and per-task response pops only in `_drop_task`. Three response
-      removals outside a task drop stay by design (a failed unretained start
-      leaving, `begin_close` at shutdown, a close failing during shutdown),
-      and `begin_close` clears both view maps. Close/create interleaving,
-      post-detach fault, failed-start guarantee and real-service race tests
-      pass; `tests/interfaces` 2710 passed, `lint-imports` 13 kept, evidence
-      check clean (54 records), and the headed task-shell (2) and transport
-      (6) tests passed at `8a9c43af`.
-    - **Accepted residuals:** a same-command retry attaching after the first
+  - Moved out: the partial-replay limit to BRIDGE; the finalizing window and
+    rail wording gaps to DESKTOP_UI; the browser validator gap to
+    [Unowned](#unowned).
+- **M2-A11 Post-A6 bugfix and lifecycle consolidation** (complete,
+  2026-11-30, review corrections 2026-12-02; `9fa08a4a`, `cadb1095`,
+  `8a4b1431`, `246efff6`, `e6149525`, `575c84c6`, `c3c70af1`, `ae890575`).
+  The execution-review harness keeps the primary failure across native close;
+  review tables account for device-pixel rounding on reveal; returning to a
+  review needs a fresh Cancel arm, and hidden panes keep unsent search text;
+  rail and review pages use observed lifecycle, control attempts and current
+  recovery actions, Reload owns its direction, and lost observation withdraws
+  session controls. Seven of the eight A6a chrome residuals were addressed.
+  CHANGELOG "Post-A6 review corrections"; no evidence record.
+  - User decisions (2026-12-02): a manual scroll leaves the active row on its
+    node; Up/Down continue from the server highlight and Shift+arrow from the
+    anchor; Enter, Right/Left and the context-menu key reveal the active row
+    before acting; a published window ends manual-scroll travel; a focused
+    Inventory checkbox whose row pages out returns focus to the list.
+  - Moved out: "A11 review residuals", the missing-value wording and the
+    Settings-return viewport to [Unowned](#unowned).
+- **M2-A12 Test organization** (complete, 2026-12-01; `b35b7152`, `23a8f48e`;
+  reopened follow-ups `dd324eaa`, `cff4152a`, `b5a6d346`, `aecdacef`). Test
+  modules live under their primary departments, with ownership derived from
+  paths ([TESTS](TESTS.md)). The user reopened the row on 2026-12-01 for the
+  review repairs (reserved-character URI fixtures, importlib collection so
+  basenames coexist), clearer names and guarantee-based splits of six large
+  modules, native ESM probe fixtures and shared maintenance helpers. No
+  behavioral detector was retired; product sources, custody authority,
+  live-data protection and headed witness bodies are unchanged. Evidence
+  [EV-0048](../evidence/EV-0048/README.md) and
+  [EV-0049](../evidence/EV-0049/README.md); CHANGELOG "Test organization and
+  maintainability".
+- **M2-A13 Ownership consolidation** (complete, 2026-12-06; `e1fd401a` to
+  `cdf111d8`; accepted by user direction, 2026-12-03). Segment A's recurrence
+  pauses shared one mechanism: a fact kept in several places, each copy
+  outliving it. The consolidation review after A9 found the same structure in
+  the desktop adapter and the frontend that Segment B builds on. Each fact now
+  has one owner, so a further copy cannot be written without touching it. The
+  wire changed only by A13a's start race codes. The cleanup before the row is
+  CHANGELOG "Segment A consolidation cleanup".
+  - **M2-A13a Desktop adapter** (complete, 2026-12-04;
+    `e1fd401a`..`df5b8d96`). The lifecycle owns task existence and its slot
+    (`_release_slot_locked`), and a closing task stays counted until the
+    registry detaches it, which removed B6's close/create race by
+    construction. One lifecycle `_begin_start` claims every start; one service
+    `_start_task_session` holds the one `abort_task_start` call; one registry
+    `_start` builds the one `_StartResponse`; the registry's `_drop_task`
+    writes the close tombstone and removes the task, its views and its
+    responses, in the order INTERFACES "Task lifecycle ownership" owns. The
+    dead `start_task_plan` path is deleted, and SH-G-8 v1 closes as
+    [EV-0054](../evidence/EV-0054/README.md). CHANGELOG "Desktop task
+    ownership".
+    - User decisions (2026-12-03 and 2026-12-04): every start claim and start
+      replay refusal maps through one table; review commitment moves to
+      M2-B5. Non-goals: the close-to-start-response coupling, the service's
+      unlocked dict reads and recalibrating custody.
+    - Accepted residuals: a same-command retry attaching after the first
       attempt's claim was released, before its response completes, gets
       `internal_error`; a failed slot release leaks that slot until restart;
       in a failed start's deferred-cleanup window a Refresh or integrity start
       on an ineligible task gets `command_conflict`, not `task_unavailable`.
-      Not taken: the close-to-start-response coupling, the service's unlocked
-      dict reads and recalibrating custody. Review commitment moved to M2-B5;
-      the execution start cleanup gaps are [Unowned](#unowned).
+    - Moved out: the execution start cleanup gaps to [Unowned](#unowned).
   - **M2-A13b Frontend task record** (complete, 2026-12-04;
-    `b0162e41`..`c5c0677c`). The task becomes snapshot, review,
-    attempts and causes, read through accessor functions;
-    `executionControlState`, the revision counters and the full-rail registry
-    go. One function turns a cause into wording. Closes on: no code compares
-    message texts.
-  - **A13b design** (2026-12-03, at `0d3160f4`; user decisions the same day).
-    Facts and owners:
-    - Snapshot part, written only by the adopt functions: session identity
-      and summary, the live v5 snapshot, the execution session's last
-      snapshot. Session state, execution session state, control state,
-      `executionPhase` and both presentations are derived accessors, never
-      stored. The phase is "exists" (an execution session id is known, or
-      the review summary says committed), "admission-unresolved" (this
-      page's Execute admission is submitting or uncertain) or "none".
-      Readers that decide on the admission or the execution use its
-      one-line accessors (`executionExists`, `admissionUnresolved`,
-      `admissionUncertain`, `executeAttemptOpen`); none reads the attempt
-      state itself. A forced Plan read rebuilds the review without a pending
-      action, so the review controls that gate on `review.pending` (rows,
-      scope, search, filters, Go to current, sort, Execute, Plan again, the
-      row menu) also gate on `executeAttemptOpen`. The one writer of the
+    `b0162e41`..`c5c0677c`). The frontend task is snapshot, review, attempts
+    and causes, read through accessor functions; `executionControlState`, the
+    client revision counters and the full-rail registry are gone. Every
+    message holder stores a frozen `{code, params}` cause from a closed table,
+    and one `wording(cause, context)` in `causes.js` renders text; no code
+    compares message texts except the bridge's wire-envelope check. Counters
+    became `read_token.js` identity slots, each kind witnessed by a probe that
+    fails when it never renews. Every expected text stayed byte-identical.
+    CHANGELOG "Desktop task record".
+    - User decisions (2026-12-03 and 2026-12-04): the one writer of the
       execution session settles any Execute attempt for that Plan as
-      accepted, so the first two never hold together; every proof of the
-      run (list, Plan read, snapshots, linked verification) goes through it
-      (user decision 2026-12-04). When it records an execution while the
-      task is still listed on its Plan session, the page reads the task list
-      to move the task, and Close and Plan again wait for the move
-      (2026-12-04, "Narrow fix, record rest"). The user waived the
-      recurrence acceptance test for this mechanism on 2026-12-04; its
-      remaining Verify-move gaps are [Unowned](#unowned).
-    - Review part: plan and inventory reviews, each carrying its own session
-      id, the original execution fact, the work pane and one automatic-review
-      cadence object. Loading flags, follow target and the pending mirror are
-      derived.
-    - Attempts part: start (with its recovery), execution, execution control,
-      inventory action, close (one object with a state) and drain.
-    - Causes part: every message holder stores a frozen `{code, params}`
-      from a closed table; one `wording(cause, context)` in `causes.js`
-      renders text, and `ERROR_MESSAGES` moves there for the bridge to
-      import. Wire free text rides in `params` and is never compared. One
-      exception, by user decision 2026-12-04: a full-rail cause carries a live
-      `isHeld()` check and a table-cause fallback, because `cause()` deep-copies
-      params and a fact's identity cannot survive; `cause()` and the holder walk
-      refuse a function param on every other code.
-    - Full-rail notice: one app-level fact with today's set and clear
-      events; each place stores a capacity cause that reads it at render
-      time; a capacity token replaces `freedTaskSlots`.
-    - Revision counters leave the record and all flow code; each protection
-      becomes an identity token (`read_token.js` slots) renewed where the
-      counter was bumped and compared where it was compared. Folding the
-      stillCurrent conjunctions into one capture/current lease moves to
-      A13c. Wire revisions stay.
-    - Exceptions: the bridge's wire-envelope check is the one named exception
-      to the text-comparison gate; the `"Starting..."` check becomes a
-      `data-state="starting"` marker that `index.html` sets and that the
-      host's two writers and every page write clear.
-  - **A13b gate:** a static test and probe-time invariant with a ratchet
-    allowlist that ends at the one exception; no `executionControlState`,
-    `railFull`, `freedTaskSlots` or client revision field; every counter's
-    protection kept, proven per token kind by a probe that fails when that
-    kind never renews (or, where a detail object's identity replaced the
-    counter, by a probe that fails without that check); every remaining
-    client counter increment listed with a reason;
-    every expected text byte-identical; wire untouched; the ordinary suite,
-    `lint-imports` and the headed gate green. The "no client revision field"
-    clause is met after step 11 F4: the increment list holds only kept
-    counters (the highlight step count `previous.version`, the
-    `table_controller.js` window generation, the bridge drain and release
-    epochs, the theme generation and the readiness revision) and the Setup
-    non-goals (`form.revision`, `form.source.revision`, `row.revision`,
-    `row.admissionRevision`, `pageBatch.generation`, `defaultSetupRevision`,
-    `recentPairProbeRevision`).
-  - **A13b gate layers** (settled at step 2, 2026-12-03). The static scan
-    finds comparisons, membership, switches and sets on text (prose
-    literals, wording constants, `wording(` calls, DOM text read outside
-    `render.js`); its ratchet ends at the one named exception. Holder
-    presence, holder copies and holder-to-holder comparisons belong to the
-    probe-time invariant (step 7): every message holder is null or a frozen
-    cause from the table. It covers at least `task.causes.error`,
-    `task.causes.inventoryError`, `task.causes.closeMessage`, the per-render
-    view's `closeBlockReason` and `setup.batchMessage` (derived since step 4),
-    `task.form.actionMessage`, the `message` of
-    `task.releaseRecovery`, `task.closeRecovery`, `task.startRecovery`,
-    `review.recovery` and `bulkControl.recovery`, `review.message`,
-    `review.follow.message`, `review.reload.message`, the plan and execution
-    detail `message`, `attempt.message`, `attempt.recovery.message` and the
-    batch rows' `message`; the invariant walks the record and each task's
-    per-render view rather than trust
-    this list where it can. Display-only dedupe of rendered text (the
-    inventory and plan status lines) moves into one `render.js` helper, as
-    render memoization does, so it needs no exception. The `railFull` text equality (`app.js` ~130,
-    ~139) is retired by the "no `railFull`" clause, with a static check that
-    landed in step 10 (`test_retired_page_state_names_are_absent_from_shipped_assets`).
-  - **A13b step 11** (user decisions 2026-12-04). Counters become read-token
-    slots in four families (F1-F4), swapped in place; the lease fold goes to
-    A13c. All four families are done. One parameterised test makes each
-    token kind inert in a patched `read_token.js` and expects its named
-    probe to fail. The table owner
-    epoch becomes a slot in F4; `table_controller.js` generation and the
-    bridge and theme transport counters stay. The retired-name check grows
-    each family. A static scan pins every client increment (`++x`, `x++`,
-    `x += 1`, `x + 1`, `(x ?? 0) + 1`) of a value whose last name ends in
-    revision, generation, epoch or version to an exact asset-and-lvalue list,
-    each with a reason, grouped as F2-F4 (shrinking by family), kept counters
-    and Setup non-goals. The highlight step count (`previous.version`) is
-    kept: it counts queued presses and is read as a count. Limit: the scan
-    cannot see a counter stepped by another amount, through a helper, or
-    under a name without those suffixes.
-    - F1: the task-mutation, setup-read and inventory-detail kinds are
-      slots. The Plan and execution detail counters went instead of becoming
-      slots: each renewal coincided with replacing or clearing the detail
-      object, which is never reinstalled, so the read's own detail identity
-      was already the guard (an inert-kind mutant passed the whole suite).
-      The execution detail's final repaint check now uses that identity too.
-      A probe case resolves an older Plan and execution detail read after a
-      newer read of the same row; it fails if the identity guards are dropped
-      from the Plan read or from the execution read's reply or repaint check.
-      Dropping it from the execution read's failure path only marks the
-      replaced detail object, which nothing holds, so no case can see it.
-      Inventory detail keeps its slot: two off-window focus reads both hold a
-      null detail, which a new probe case covers. The startup baseline was
-      already witnessed by the `manual-close` startup case. `taskWith` in
-      `task_fixture.mjs` spreads `attempts.start`, so a copied fixture shares
-      its setup slot; that is fixture-only.
-    - F2: `navigationRevision` is the page-wide `view` slot and each task's
-      `paneRevision` the `pane` slot, renewed at the old bump sites only
-      (linked verification renews the pane alone; switching panes renews
-      both). Witnesses: `view` is the `late create must not steal navigation`
-      case (task shell probe); `pane` is the `pane` boundary of the Inventory
-      Follow case. Writes that change the selection or Settings without a bump
-      stay unbumped, as before: the list read's selection clear and fallback
-      selection (`refreshTasks`, two writes) and `createBlankTask`'s selection
-      and Settings clear after a create. Not fixed here. Renews no probe kills,
-      on base and candidate alike: both renews in `switchTaskPane`, the
-      `closeRetainedTask` fallback renew, and the `inventoryForeground`
-      navigation compare; the per-kind gate is met. The table-loading
-      instrumentation maps the view token to a counted integer for its
-      unchanged `navigation_revision` field. `taskWith` spreads `review`, so a
-      copied fixture shares its pane slot; fixture-only.
-    - F3: each review's `actionRevision`, `windowRequestRevision` and
-      `highlightGeneration` are its `review-action`, `window-request` and
-      `highlight-run` slots, and its Follow object's `generation` is a
-      `follow` slot (`follow.reads`), renewed at the old bump sites only; the
-      highlight run stays out of the owned check and in the current check. The
-      Plan detail stores the action token. Both review builders create the
-      highlight slot that `?? 0` used to default. The Inventory review carries
-      its whole Follow object, slot included, as before; a rebuilt Plan review
-      gets a fresh Follow slot where it copied the number, because no check
-      compares one review's Follow value with another's. Witnesses (Inventory
-      probes unless named): `review-action`, `action invalidates the menu`;
-      `window-request`, a new case, `the cancelled overlay read is reread`; `highlight-run`,
-      `retired keyboard receipt cannot paint`; `follow`, the task shell probe's
-      `the stale anchor reply cannot navigate after a newer follow generation`
-      (now checked before the next anchor is awaited), with the Inventory
-      `blocked scroll-away retires Follow reads` as a supplement. The menu
-      invalidation case used to set the action to 20 and restore it; it now renews the action and restores nothing.
-      Count assertions on the Follow value became changed and unchanged
-      assertions. Renews no probe kills, on base and candidate alike (base
-      kills from the increment allowlist alone do not count): the Plan close
-      and execution control action renews, `cancelPlanViewport`, and the
-      `changePlanView`, `revealPlanMoveDestination` and Execute Follow renews.
-      `cancelInventoryWindow` is newly killed by the window case. When the
-      session changes, `inventoryFollow` replaces the Follow object with a new
-      one holding a fresh slot, so the pending read no longer matches it in
-      the dedupe (the old number restarted at 0 and could collide) and a read
-      is queued for the new session; that is intended identity semantics, and
-      the read's current check already compares the session. The table-loading
-      instrumentation maps these tokens to opaque identity ordinals for its
-      unchanged `action_revision`, `window_request_revision` and
-      `follow_generation` fields; they are no longer counts, and only
-      `navigation_revision` is validated. Probe reviews that lacked these
-      fields now get slots; a spread fixture shares them, fixture-only.
-    - F4: the task record's `reviewRevision`, `inventoryRevision`,
-      `inventoryInvalidationRevision`, `inventoryOverlayRevision` and
-      `executionWindowDirtyRevision` are its `reviewLoad`
-      (`plan-review-load`), `inventoryLoad` (`inventory-review-load`),
-      `inventoryInvalidation`, `inventoryOverlayDemand` and
-      `executionWindowDemand` slots, and the table read owner's `epoch` is a
-      `table-read` slot; each is renewed at the old bump sites only and
-      compared where the counter was. `inventoryForeground` stores the
-      invalidation token. Demand stays a task field passed to the owner's
-      `captureRefresh` and `refreshDisposition`, rather than moving into the
-      owner, so no owner is created earlier than before; the owner is created
-      once per task and never replaced. The Follow read still captures the
-      Inventory overlay demand and compares only Plan's (an A13c input
-      above). The overlay loop's self-renew keeps its extra pass. Loading
-      flags stay written separately, so the Plan load's `reviewLoading` early
-      return and its foreground-invalidated exit are unchanged. Witnesses
-      (task shell probe unless named): `plan-review-load`, `the obsolete open
-      failure cannot replace the typed refusal`, which also kills the refusal
-      retire alone; `inventory-review-load`, a new Inventory case, `a retired
-      load cannot start another load beside the new session's load`;
-      `inventory-invalidation`, the Inventory `multiple later invalidations
-      coalesce behind one full read`; `inventory-overlay-demand`, the
-      Inventory `the coalesced reader performs only the latest pending
-      overlay read`, while the F3 window case (`the cancelled overlay read is
-      reread`) kills the self-renew alone, on base and candidate;
-      `execution-window-demand`, a new check that a window read captured
-      before a Gap must reread (owner level; the end-to-end wait `a newer
-      dirty demand reopens the window after its read settles` also kills it
-      once the owner-level checks are removed); `table-read`, `a refresh overtaken by a
-      viewport cancellation rereads` (a named wait). The three "+1"
-      assertions became changed assertions; no count was the behaviour.
-      Per-site mutants (one renew removed, base and candidate alike): the
-      refusal retire, the overlay self-renew and the owner's foreground renew
-      are killed by behaviour; the Gap demand renew by its changed assertion
-      on base and by the new reread check on the candidate; the Inventory
-      load and lost-highlight invalidation renews only by their changed
-      assertions. No probe kills the Plan load renew (only the table-loading
-      anchor notices it), the Inventory close retire or the owner's cancel
-      renew. The table-loading instrumentation patches the renamed load lines
-      and reports `initial_load_revision` as an opaque identity ordinal.
-  - **A13b non-goals:** Setup form internals beyond their messages becoming
-    causes; status titles and labels that are not causes; any wording
-    change.
+      accepted, and when it records an execution while the task is still
+      listed on its Plan session the page reads the task list, and Close and
+      Plan again wait for the move; a full-rail cause carries a live
+      `isHeld()` check, the one function param allowed; the recurrence
+      acceptance test for the Verify-move mechanism is waived (2026-12-04).
+    - Non-goals: Setup form internals beyond their messages becoming causes;
+      status titles and labels that are not causes; any wording change.
+    - Accepted residual: the increment scan cannot see a counter stepped by
+      another amount, through a helper or under a name without a revision,
+      generation, epoch or version suffix.
+    - Moved out: the Verify-move gaps, the writes without a navigation bump
+      and the renews no probe kills to [Unowned](#unowned).
   - **M2-A13c Shared review flows** (complete, 2026-12-06;
-    `04c5846f`..`cdf111d8`; accepted, user decision 2026-12-03). Plan and Inventory share one flow each for detail reads,
-    window loads, view changes and review loads, following the existing
-    follow-adapter precedent. Closes on: one flow per pair with the review
-    parity probe extended to each, and any guard difference between the two
-    copies listed as intended or as a finding.
-    - Inputs from A13b step 11: fold each stillCurrent conjunction into one
-      capture/current lease over `read_token.js` slots. Plan and Inventory
-      differ today (`app.js` at `1b112ec2`). Intended: a Plan review load
-      checks the pane only when selected and, on success, not navigation,
-      closePending or Settings (2927-2930); Inventory checks all (2345-2349).
-      Likely intended: a Plan view change checks the retained task and action
-      (3191-3219); Inventory checks more and forces a reload (2464-2497).
-      Findings: a Plan load failure checks Settings but success does not
-      (3030); Plan reloads after a load only on a pane change (3056),
-      Inventory also on invalidation or navigation (2414-2415); the Plan
-      window read has no pending or close-recovery conjunct (3295-3298;
-      Inventory 2556-2559); execution detail lacks closePending (2853-2857);
-      Plan background refresh rereads on selection, Settings or pane changes
-      (2731-2735) where Inventory retires (2259-2263); the Inventory follow
-      demand is captured (928) but never compared (945); 1360-1363 and
-      1413-1414 change selection or Settings without a navigation bump.
-      No probe kills the Plan review's action renew on Close (~1515), on base
-      or candidate: a view or selection reply landing after Close starts could
-      still adopt, limited because pending and the close message are guarded
-      separately.
-    - Design (2026-12-05, at `1c83fc87`). The record's parity probe is a
-      render diff, so parity for flows is a new paired flow matrix: each flow
-      on each surface is driven across select other, Settings, pane switch,
-      Close start, newer action, session change and newer same-kind read, and
-      a test diffs the outcomes (adopt, retire, reread, notice) against an
-      allowlist tagged intended or finding. The root asymmetry is that
-      `currentInventoryTask` includes `!settingsVisible` and `!closePending`
-      while `currentReviewTask` does not. User decisions:
-      - U1: the flow matrix is the parity close condition.
-      - U2: the review-load pair shares only a load frame (owned and
-        compatible leases, the forced-reload memory and the epilogue); the
-        load bodies stay per surface.
-      - U3: Plan reads stop while a Close is pending, as Inventory's do: the
-        review load, execution detail and every other foreground read, both
-        when starting and when a reply lands. This replaces the Close part
-        of the intended Plan load item in the inputs above.
-      - U4: selection and Settings writes without a navigation bump
-        (1360-1363, 1413-1414) are recorded under Unowned unless a
-        reproducer fails.
-      - U5: a search typed while a view change is pending turns Follow off on
-        both surfaces (Plan's order today). Whether a failed view change
-        keeps the queued search (Inventory) or drops it (Plan) is settled by
-        the matrix; keeping it is proposed, since dropping loses typed input.
-      - U6: the lost Plan refusal race is fixed in the load frame if its
-        reproducer fails on base: a forced load requested during a load is
-        remembered, and the in-place reconcile recomputes the refusal.
-      - U7: a Plan view change that carries on after the user navigates away
-        is intended.
-      - U8 (2026-12-05): a failed view change on either surface reloads the
-        review once by itself, without a message; the view-unavailable
-        message and Reload view appear only if that reload fails too. This
-        replaces Plan's forced reload beside the message and Inventory's
-        message-only failure. Fixed in step 7 with a reproducer.
-      - U9 (2026-12-05): a failed review load while a read review stays
-        shown shows only view_unavailable with Reload view, on both
-        surfaces (no plan_unavailable or inventory_unavailable beside it).
-      - U10 (2026-12-05): a stored load failure is retried when the user
-        returns to the review or selects Reload view, never on a task-list
-        refresh, on both surfaces.
-      Steps, each its own commit: (1) the matrix, test only; (2) surface
-      adapters, a `reviewLease` over `read_token.js` capture/current, the
-      foreground guard fold, and the dead Inventory Follow demand capture
-      removed; (3) one detail read; (4) one view change; (5) one window-read
-      frame; (6) the load frame; (7) fixes, one commit each with a reproducer
-      that fails on base: a Plan load failure while Settings is open leaves
-      the stale review, Inventory overlay demand lost on navigation, U3, U6,
-      and a witness for the Close action renew (~1515). A reproducer that
-      passes on base lists its item as intended instead. Renews on rewritten
-      paths are witnessed; others stay recorded residuals. Gate: a static
-      check of one function per pair, the matrix allowlist with each finding
-      fixed or recorded, the per-kind witness gate, `tests/interfaces`,
-      `lint-imports`, table loading, and a closing headed run. Stop and
-      re-scope on more than about ten unexplained matrix differences, more
-      than about six single-caller adapter members per flow, a fold that
-      must move a capture point, or an `app.js` that does not shrink.
-    - Step 1 done: `test_review_flow_matrix.py` pins every cell per surface
-      in `GOLDEN_TABLE` (flows load, first load, window, detail, execution
-      detail and view; each boundary in flight with success and failure,
-      and before the flow starts) and requires the Plan/Inventory
-      differences to equal `ALLOWED`: 38, 14 intended and 24 findings. New
-      findings beyond the design: the execution detail failure guard lacks
-      the session, request, action and revision checks of its success
-      guard; Plan detail reads start while a view change is pending; a
-      failed Plan view change forces a whole-review load and stores Reload
-      view on a hidden review; a search typed during a failed Plan load is
-      lost; a Plan view change starts while Settings is open. Each is
-      aligned by the shared flow or fixed in step 7, or recorded. Not
-      witnessed: single guard conjuncts (boundaries are composites), the
-      U4 writes, background refreshes, U5's Follow half and the Close
-      action renew.
-    - Step 2 done: `lease(...slots)` in `read_token.js`; foreground guards
-      compare tokens through leases taken at the old capture points. A slot
-      whose holder can be replaced during a read (`review.follow`) is never
-      leased. 17 of 24 single-conjunct mutants survive on base and
-      candidate alike, so each merge review compares conjunct sets per
-      surface.
-    - Step 3 done: one `readReviewDetail` with Plan, execution and
-      Inventory kinds; one guard for start, success, failure and finally.
-      The six detail findings moved to Inventory's behaviour. Plan kinds
-      refuse to start only on a pending view change (a pending selection
-      must still reread a retired detail, now witnessed); Inventory refuses
-      on any pending state. Unwitnessed: execution detail starting under a
-      pending execution control.
-    - Step 4 done: one `changeReviewView` and `flushReviewSearch`; a Plan
-      view change carries on (U7). Both surfaces: a search typed during a
-      pending view change turns Follow off (U5); a failed view change keeps
-      the search typed meanwhile; a search typed during a load is queued
-      and sent when the load ends with the review shown, or on return to
-      it; the newest typed search always wins over a kept one; no view
-      change starts under Settings. Non-search Plan gestures during a load
-      are unchanged. Found and left for step 6: Plan's Reload view after a
-      failed load reads nothing when a review exists for the session
-      (`onReloadPlan` calls a non-forced `loadPlanReview`; on base too), so
-      a search queued during that failed load waits for the next gesture.
-      The view-change-end flush skips the Settings check that the load-end
-      and return flushes make (U7). The flush's `reload?.source !== "view"`
-      gate stands in for an unconfirmed view until U8.
-    - U8 done: `recoverReviewView` owns a failed view change's outcome on
-      both surfaces. One automatic reload (deferred while a load runs, or
-      until the user returns), no message if it confirms the view, and only
-      view_unavailable with Reload view if it fails (`clearLoadError`
-      removes the surface's own load error). Plan marks an unconfirmed view
-      (`planViewUnconfirmed`); task-list refreshes do not reload it, return
-      points recover it, and its failed recovery does not mark the window
-      dirty. Residuals, as on base: an Inventory view shown and unconfirmed
-      reloads on every task refresh and a failing one adds
-      inventory_unavailable; an Inventory view change failing while away
-      leaves view_pending, and a failed reload on return shows
-      inventory_unavailable.
-    - Recurrence pause (2026-12-05, after U8). Unplanned defects in one
-      mechanism, who starts a review read and settles its outcome, now
-      exceed the limit. Pre-existing: Plan Reload view after a failed load
-      reads nothing; a kept Inventory search overwrote a newer one (fixed in
-      step 4); the Inventory refresh reloads and stale messages above; a
-      failed Plan load marks the window dirty and `refreshExecutionWindow`
-      forces a second load; the U6 lost refusal. Caught in review of this
-      row's own candidates: steps 3 and 4 and U8 each needed two or more
-      rounds for reads started or skipped from a caller that bypassed the
-      flow (selection reread, gestures during a load, return points, task
-      refreshes, pane bounces). Owners today: `loadPlanReview`,
-      `loadInventoryReview`, `recoverReviewView`, `flushShownPlanSearch`,
-      `refreshExecutionWindow` and the callers `selectTask`,
-      `switchTaskPane`, `adoptTask`, `onReloadPlan`, `retryReviewOutcome`
-      and Inventory's `onReload`, each deciding forced or not, refusal and
-      the message. Common choke point: one review read owner per task that
-      every caller asks (reason: refresh, return, user reload, recovery,
-      forced), which starts, defers, remembers or refuses the read and
-      settles one outcome; accepted only with a static check that no other
-      code starts a review read. User decision (2026-12-05): build the
-      review read owner as step 6, before step 5, then continue.
-    - Step 6 commit 1 done: `requestReviewRead(surface, task, reason)`
-      (refresh, return, recovery, invalidated, user), `resumeReviewReads`
-      and `cancelReviewRead` are the only ways to start, cancel or settle
-      a review read; the bodies `readPlanReview` and `readInventoryReview`
-      return results and the surfaces' `gate`, `held`, `outcome` and
-      `after` decide the rest. `REVIEW_READ_SITES` in
-      `test_frontend_static.py` pins every site that may open a review,
-      run a read, write a loading flag, renew a load slot or build a read
-      outcome cause, by enclosing declaration and count, and its mutation
-      test flags 28 bypass forms; destructured parameters and names built
-      at run time are stated limits. Fixed with witnesses: Plan Reload view
-      after a failed load reads; Reload view that merges in place shows no
-      false failure; a Plan pane emptied by a retired first load reads on
-      return; an unreleased ended task recovers a view that failed while
-      away. Five lines marked `A13c step 6 compat:` keep today's message
-      and retry rules, the unremembered U6 request and the failed-load
-      window reread for commit 2.
-    - Step 6 commit 2a done: a recovery, invalidated or user request made
-      during a load is remembered by strongest reason and served once when
-      it settles; a failure whose rerun starts stores no message; an
-      in-place merge restates the execution refusal and keeps a message
-      written during the load (U6). Plan replies landing under a pending
-      Close retire (U3); reads a pending Close stops are remembered and
-      served once when the Close ends without removing the task. A failed
-      Plan load reports once and no longer forces a window reread. The
-      matrix moved nine Plan cells; the only finding left is a failed first
-      Plan read while Settings is open. Recorded, inferred: a selection
-      change in flight on the same review can later clear a merged refusal
-      message.
-    - Step 6 commit 2b done (U9, U10): a failed load beside a retained
-      review shows only view_unavailable with Reload view on both
-      surfaces; with none retained, the surface's own unavailable message.
-      A stored failure counts only for its session and is retried on
-      return or Reload view, never on a task refresh; a settled read clears
-      it. Plan hides its reload message and disables Reload view during its
-      own retry. The rail's read-review wording is removed; an unselected
-      Inventory first-read failure reads "Select the task to retry". A Gap
-      or stopped drain rereads a shown Inventory review at once. Recorded,
-      pre-existing: after a Plan read finds the view changed on return,
-      "Execution status refresh delayed. Select the task to retry." shows,
-      but selecting the task reads nothing.
-    - Step 5 done: one `readReviewWindow` with Plan and Inventory kinds
-      (owner, fetch, adopt, fail; Inventory adds its invalidation capture);
-      one `cancelReviewWindow`. Guards, capture points and the matrix are
-      unchanged; `app.js` lost 11 non-blank lines. The kind member is
-      `fetch`: a window read is a table read, outside REVIEW_READ_SITES.
-      Unwitnessed on base and candidate alike: the window lease's
-      `windowRequest` conjunct, the Inventory invalidation conjunct on
-      session adoption, the owner conjunct on Plan's "changed" settlement,
-      and a message on a changed Plan reply. Plan window reads still lack
-      `closePending` (U3, step 7).
-    - Step 7 done, one commit each: a first Plan read is not started while
-      Settings is open and one in flight retires, so the last matrix finding
-      is gone and ALLOWED holds only intended entries (U10 witness
-      `firstReadUnderSettings`); an Inventory overlay refresh retired by
-      navigation keeps its demand and rereads on return; witnesses for the
-      Inventory Close action renew and U5's Follow half. Held without a
-      change, as no reproducer fails on base: Plan window reads under Close
-      are stopped by pending "close" and the action renew rather than a
-      closePending conjunct, and the Plan Close renew was already killed by
-      three matrix cells. Recorded: the older-session half of the Plan
-      first-read gate is unwitnessed; while Settings stays open, a new
-      execution's gap and counts on the rail wait for the return read; kept
-      overlay demand after a failed Close is read on the next return, not at
-      Close end; `retainReviewOutcome` sets pending "outcome" without an
-      action check (inferred unreachable, Close is blocked meanwhile).
-    - Whole-checkpoint review (2026-12-05): two regressions from step 6
-      fixed, each with a reproducer that fails on base. An Inventory
-      review adopted by a return read after a Close with an unresolved
-      outcome holds pending "close" as Plan does (`closeHoldsReview`); the
-      rail says "Select the task to retry" for an Inventory first-read
-      failure only when selecting reads Inventory. User decision
-      (2026-12-06): also fix in this row a Plan review stuck in pending
-      "selection" after Reload view during a pending selection change,
-      and the false direction of execution_refresh_retry after a changed
-      Plan read on return. Recorded, pre-existing: a search typed during
-      a move-destination reveal is lost if the user navigates away; a
-      Plan invalidated read that fails while away is dropped (Inventory
-      rereads); a session change during a Plan load leaves the old review
-      until the next refresh; after a failed Reload view Plan shows
-      review_unavailable where Inventory shows view_unavailable (U9);
-      "Plan unavailable. Select the task to retry." is false for a task
-      left on its Integrity pane; `continuePendingClose` clears only
-      Plan's pending "close" (inferred harmless).
-    - Both fixes done (2026-12-06). Reload view no longer renews the
-      action under a pending selection, and a request deferred on it is
-      served once it settles; a stored execution_refresh_retry counts as a
-      stored failure, so selecting the task reads once. Recorded: if that
-      read merges in place beside a window read whose reply is dropped, the
-      message stays until the next selection; a Reload view deferred by a
-      pending Close now shows nothing until the Close ends (was
-      review_unavailable).
-    - Recurrence pause (2026-12-06). The fix review found a second
-      instance of one mechanism: an action renew orphans another flow's
-      pending marker, whose `finally` clears it only under its own token.
-      | Instance | Consequence | Owners |
-      | --- | --- | --- |
-      | Reload view under pending "selection" (fixed) | Plan stuck, gestures do nothing | `retryReviewOutcome`, `changePlanSelection` |
-      | Reload view under pending "view" (base too) | query not adopted, review stuck in "view", actions disabled | `retryReviewOutcome`, `changeReviewView` |
-      | Reload after "destination_delayed" (inferred) | same | `retryReviewOutcome`, `revealPlanMoveDestination` |
-      Common choke point: `review.action.renew()` (nine sites) and the
-      `pending` writers. Candidate reorganization: one helper that renews
-      the action and settles the pending state it retires, the only
-      writer of `action.renew` on a review, with a static check, so a new
-      renew cannot strand a pending marker. User decision (2026-12-06):
-      build the helper. User decision (2026-12-06): a sent search the host
-      never applied is not sent again after Reload view; the user retypes
-      it (a narrow exception to U5; a search typed while the change is
-      pending is still kept).
-    - Helper done (2026-12-06): `renewReviewAction(review, retire)` is the
-      only renewer of a review action. "view" is always retired, its
-      notices cleared and a Plan view marked unconfirmed for U8 recovery;
-      "selection" and "plan-again" settle under their own action unless a
-      Close or Inventory load retires them; held states (close, outcome,
-      execute, confirmation, pause, resume, cancel) are kept; an
-      unclassified value is not renewed. Static checks: REVIEW_ACTION_SITES
-      and every literal written to `pending`, plus control names, must be
-      classified. Fixes Reload view during a delayed view change, a
-      delayed move-destination reveal and a pending Plan again; witnesses
-      for an Inventory Close during a selection and a refused Close after a
-      retired view change. Residual: classification is by value name, so a
-      new flow reusing a held name with a token-gated `finally` could still
-      strand it (inferred, contrived); the static scan misses an action slot
-      aliased under another name.
-    - Closed (2026-12-06). One flow per pair: detail read, window read,
-      view change and the review read owner, with the flow matrix's
-      ALLOWED holding only intended differences. The "app.js shrinks"
-      falsifier is not met: non-blank lines went 4535 → 4654 across the
-      row, the growth coming from the read owner, the remembered-request
-      and session rules (U6, U10) and the action helper, each accepted by
-      the user; the shared detail and window frames shrank it. Residuals
-      are the recorded bullets above.
-  - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
-    patches `app.js` text and traces the registry, so their edits to it are
-    serialized. The error code and text tables change in neither.
-  - **Facts and owners:** recorded at the row's design.
+    `04c5846f`..`cdf111d8`). Plan and Inventory share one flow each for
+    detail reads (`readReviewDetail`), window reads (`readReviewWindow`) and
+    view changes (`changeReviewView`). `requestReviewRead` is the one review
+    read owner, which starts, defers, remembers or refuses a read and settles
+    one outcome; `renewReviewAction` is the only renewer of a review action
+    and settles the pending state it retires. Static checks pin both
+    (`REVIEW_READ_SITES` and `REVIEW_ACTION_SITES` in
+    `test_frontend_static.py`), and the flow matrix
+    (`test_review_flow_matrix.py`) pins every flow, boundary and outcome per
+    surface, its `ALLOWED` list holding only intended differences. CHANGELOG
+    "Desktop review flows".
+    - User decisions (2026-12-05 and 2026-12-06): the flow matrix is the
+      parity close condition (U1); the review-load pair shares only a load
+      frame (U2); Plan reads stop while a Close is pending (U3); a search
+      typed during a pending view change turns Follow off on both surfaces
+      (U5); a forced load requested during a load is remembered and the
+      refusal recomputed (U6); a Plan view change that carries on after the
+      user navigates away is intended (U7); a failed view change reloads once
+      by itself and shows view_unavailable with Reload view only if that
+      reload fails (U8); a failed load beside a shown review shows only
+      view_unavailable (U9); a stored load failure is retried on return or
+      Reload view, never on a task-list refresh (U10); after the two
+      recurrence pauses, build the review read owner and the action helper; a
+      sent search the host never applied is not sent again after Reload view.
+    - Accepted: the "`app.js` shrinks" falsifier is not met (non-blank lines
+      4535 → 4654); the growth comes from the read owner, U6/U10 and the
+      action helper, each accepted by the user.
+    - Residual limits: action classification is by value name, so a new flow
+      reusing a held name with a token-gated `finally` could still strand it
+      (inferred, contrived); the static scan misses an action slot aliased
+      under another name.
+    - Moved out: the recorded flow residuals and witness gaps to
+      [Unowned](#unowned).
 
 ### Segment B — See And Act On What Happened
 
@@ -1462,6 +597,9 @@ Checkpoints:
     accepted beyond today's behavior): review commitment has three holders,
     the service's selection phase, the lifecycle's execution binding and the
     review view's `selection_state`. B5's in-place retry gives it one owner.
+  - **Inherited from M2-A5** (user decision, 2026-11-27): the hold reason gets
+    its type when B5 adds the predecessor wait, and B5 narrows the one release
+    predicate that single resume and Resume all share.
 - **M2-B6 Rail actions** (proposed). Stop all, batch Close, the rail filter, the
   batch runner's pause, and Stop while checking, scanning or planning, with a
   stoppable planner (user decision, 2026-11-24). Depends on A5, B2 and B5.
@@ -1472,6 +610,12 @@ Checkpoints:
   - The registry's close/create race (the slot freed before the task leaves
     the registry's list) moved to M2-A13a (user direction, 2026-12-03), which
     removes it by construction before Batch Close widens it.
+  - **Inherited from M2-A9** (accepted residual, user decisions 2026-12-02):
+    sessions reserve their volumes, but canceled pending sessions end without
+    a reservation, so a bulk cancel could end more than 64 sessions together.
+    The excess releases are refused locally before sending, and each task
+    keeps its terminal state and offers Retry. No current UI path does this;
+    Stop all could.
 - **M2-B7 CLI parity** (proposed). JSON output, plan-only and commit tokens,
   per-run options, operation selection, settings, ledger browsing, acknowledge
   and restore, history filters, `verify --run`, `recent` and agent-usable review
@@ -1737,18 +881,6 @@ Deferred work that fits no row yet, under
   attach rejects after its response is opened but before the prior delivery
   is captured, `_restore_plan_delivery` returns early and the plan task stays
   in transition.
-- **Lost Plan refusal guidance** (found 2026-12-04 at the M2-A13b step 8
-  headed run; pre-existing, awaiting the user). Only the full-reload branch
-  of `loadPlanReview` sets the preflight refusal guidance. If the reload that
-  a release triggers overlaps one still in flight, it returns early on
-  `reviewLoading`, or the in-flight load exits as `foregroundInvalidated` and
-  keeps the old message. The page then shows "Execution did not start"
-  without "Resolve these issues, then restart task with Plan Again."
-  Observed once under the full headed background suite
-  (`test_task_shell_headed.py` `[larger]`, the preflight refusal guidance
-  wait). It did not recur in 11 isolated runs at `7a9b6e25`, `5da37424` and
-  `5da37424` plus step 8. Inferred mechanism; A13b step 11 rewrites these
-  counters.
 - **Close blocked after a fixed-unknown selection** (found 2026-12-04 at
   the M2-A13b step 9 build; pre-existing, awaiting the user). Under a Plan
   session, a selection whose outcome is fixed unknown leaves Close blocked.
@@ -1781,11 +913,63 @@ Deferred work that fits no row yet, under
   acceptance test for this mechanism on 2026-12-04. Fix direction the
   reviewers named: existence as a session fact (any non-Plan session of this
   Plan), and an owed evidence read kept until a read lands.
+- **Browser validator admits running without progress** (found 2026-11-29 at
+  M2-A10's checkpoint review; not fixed, since no consumer is harmed). The
+  browser's v5 validator admits a running or pausing snapshot with no
+  progress, which the server never emits.
+- **Selection and Settings writes without a navigation bump** (found
+  2026-12-04 at M2-A13b step 11; pre-existing; user decision 2026-12-05,
+  M2-A13c U4: recorded here unless a reproducer fails, and none was written).
+  The task list read's selection clear and fallback selection
+  (`refreshTasks`) and `createBlankTask`'s selection and Settings clear after a
+  create change the selection or Settings without renewing the page-wide
+  `view` token.
+- **A13c review flow residuals** (found 2026-12-05 to 2026-12-06 at M2-A13c's
+  steps and checkpoint review; recorded at the row's close, awaiting the
+  user):
+  - Pre-existing: a search typed during a move-destination reveal is lost if
+    the user navigates away; a Plan invalidated read that fails while away is
+    dropped (Inventory rereads); a session change during a Plan load leaves the
+    old review until the next refresh; after a failed Reload view Plan shows
+    review_unavailable where Inventory shows view_unavailable (U9); "Plan
+    unavailable. Select the task to retry." is false for a task left on its
+    Integrity pane; `continuePendingClose` clears only Plan's pending "close"
+    (inferred harmless).
+  - While Settings stays open, a new execution's gap and counts on the rail
+    wait for the return read; kept overlay demand after a failed Close is read
+    on the next return, not at Close end; `retainReviewOutcome` sets pending
+    "outcome" without an action check (inferred unreachable, since Close is
+    blocked meanwhile).
+  - A selection change in flight on the same review can later clear a merged
+    refusal message (inferred). If a read on selecting the task merges in
+    place beside a window read whose reply is dropped, its message stays until
+    the next selection. A Reload view deferred by a pending Close shows nothing
+    until the Close ends (it used to show review_unavailable).
+  - After an Inventory view change fails while away, a return read that also
+    fails may leave view_pending beside view_unavailable (inferred,
+    unwitnessed).
+- **A13 witness gaps** (recorded at M2-A13b step 11 and M2-A13c; no probe
+  kills them, on base and candidate alike):
+  - A13c: most single guard conjuncts (17 of 24 single-conjunct mutants
+    survived at step 2) and background refreshes; execution detail starting
+    under a pending execution control; the window lease's `windowRequest`
+    conjunct, the Inventory invalidation conjunct on session adoption, the
+    owner conjunct on Plan's "changed" settlement and a message on a changed
+    Plan reply; the older-session half of the Plan first-read gate.
+  - A13b token renews, some since rewritten by M2-A13c: both renews in
+    `switchTaskPane`, the `closeRetainedTask` fallback renew and the
+    `inventoryForeground` navigation compare; the Plan close and execution
+    control action renews, `cancelPlanViewport`, and the `changePlanView`,
+    `revealPlanMoveDestination` and Execute Follow renews; the Plan load renew
+    (only the table-loading anchor notices it), the Inventory close retire and
+    the table read owner's cancel renew.
 - **Test-suite residuals** (carried from the A11 handoff and found at the
   post-A12 review, 2026-11-30):
   - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
     (`tests/interfaces/web/test_inventory_tasks.py`) is a pre-existing timing flake
-    under load.
+    under load. Found at M2-A3: the module's copied-dispatcher pause, resume
+    and cancel cases miss their fixed deadlines under heavy parallel load, also
+    on the commit before A3's work ([EV-0045](../evidence/EV-0045/README.md)).
   - URI fixture encoding, cross-department filename collisions and misleading
     filenames were resolved in M2-A12 F1/F2 by user direction, 2026-12-01.
 
@@ -1793,14 +977,6 @@ Deferred work that fits no row yet, under
 
 Kept outside Git until the user decides or the named closeout releases them:
 
-- Builder worktrees `.claude/worktrees/agent-a1f6a0231379effb8` (at
-  `609056c3`) and `agent-acdf006a8287be5d8` (at `1a782d8b`). Both commits are
-  on `milestone2`; their uncommitted files are builder copies of the parity
-  probe and A6a work, which reached `milestone2` through reviewed commits.
-  Compare them before removing at final closeout.
-- Recovery branch `claude/wip-20261203-1700-dead-start-path` in worktree
-  `.claude/worktrees/agent-a504b46ff04a1eb35`, until M2-A13a rebuilds it into
-  reviewed commits.
 - Fixtures awaiting the user: `M:\NamiSyncA8` (384 files, 52 MB, seed
   20261127) and `J:\NamiSyncSpike\stop-latency` (read only; M2-A2).
 - `build\venv-cp313-old`, the old 3.13 venv, until the user clears it.
@@ -1830,7 +1006,8 @@ Ride-alongs never block M2. In priority order:
    Progress chart; Completion notification, as a user-enabled setting after
    A2's spike; Specific I/O errors; Session cleanup;
    Command-result retention, the lasting capacity fix that also allows D's
-   in-task snapshots; drive-type notices and estimates, after A8.
+   in-task snapshots; drive-type notices and estimates, after A8, with A8's
+   quiet advisory for a disk key that cannot be read.
 
 Checksum adoption stays unassigned; it needs A3, and its Browse home needs D3.
 Later: MCP adapter (postponed, after B7); Hydration-proof scanning (postponed,

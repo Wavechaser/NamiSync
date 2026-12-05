@@ -5,49 +5,49 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## M2-A9 closed with A9e — 2026-12-03, against `1a2266f1`
+## Segment A closed — 2026-12-06, against `60b5b617`
 
-M2-A9 (with A9a-A9e and its follow-ups) is complete and closed in
-[M2_PLAN](M2_PLAN.md). The A9 branch was merged with `milestone2` (A6/A7
-follow-ups `485e659b`..`3f2ae31a`) instead of rebased, so every cited A9 hash
-stays valid.
+M2-A13c, and with it M2-A13, is complete, which closes Segment A
+([M2_PLAN](M2_PLAN.md) "Segment A — Safe To Change The Databases").
 
-- **Shipped today:**
-  - Follow-ups: lifecycle execution-once (`aface8f8`), stale Execute
-    (`f84bf961`), one owner for execution acceptance (`a6f8866d`).
-  - A9e plan review from scan evidence: `5e466e63`; remeasure `b567b875`
-    ([EV-0053](../evidence/EV-0053/README.md), 100k/30k 80.1 to 32.4 s);
-    unlisted target folders refuse at review `3c307ca5`; the scanner records
-    entries with unrepresentable times as unsupported `e6f8ec9f`; an
-    unrepresentable target root refuses at review `1a6053e7`; CLI guidance
-    after an Execute refusal `a3051a1f`.
-- **Verified:** each outcome had a fresh adversarial review with mutants; a
-  whole-checkpoint review drove the real CLI (drift before and after review,
-  junction to outside the root, ACLs, Unicode). Merged tree `1a2266f1`:
-  ordinary suite 8247 passed, 4 skipped, 36 deselected, with only the 12
-  `tests/tools/test_gui.py` failures below; `lint-imports` 13 kept; evidence
-  check clean (53 records).
-- **Context and traps:**
-  - The A9 worktree has no `.venv`; use `F:\GitHubRepositories\NamiSync\.venv`
-    with `PYTHONPATH` set to the worktree (the editable install points at the
-    main checkout). `tests/tools/test_gui.py` fails 12 cases in the worktree
-    for that reason.
-  - Evidence files are byte-exact: a promoted file cannot be resealed after
-    it is committed.
-  - `python -m tools.desktop.headed_background` ignores its arguments unless
-    narrowed with `PYTEST_ADDOPTS`.
-  - Execution preflight still observes every subject (52-55 s at 100k); that
-    is the next large cost if Execute latency matters.
+- **Done:**
+  - A13c shared review flows: `04c5846f`..`cdf111d8`, closed in `60b5b617`
+    (CHANGELOG "Desktop review flows").
+  - Segment A's rows are condensed to outcome, evidence, binding decisions
+    and accepted residuals, listed in numerical order, with a closed record of
+    the exit conditions. The hold-reason exit condition is met only in its
+    revised form (no type until M2-B5). Open items left in A rows moved to
+    M2-B6 (bulk cancel over 64), Unowned (A10 validator gap, A13b U4 writes,
+    A13c flow residuals, A13 witness gaps, A3's test deadline misses merged
+    into "Test-suite residuals") and the drive-type ride-along (A8's quiet
+    advisory). The full pre-condensation rows are at
+    `git show 60b5b617:docs/M2_PLAN.md`.
+  - README's and CHANGELOG's Segment A summaries record the close.
+  - Workspace cleanup: the builder worktrees `agent-a1f6a0231379effb8` and
+    `agent-acdf006a8287be5d8` (patches archived outside the repo), the
+    recovery branch `claude/wip-20261203-1700-dead-start-path` with its
+    worktree `agent-a504b46ff04a1eb35`, and the merged worktrees and branches
+    for A13a, A13b and `m2-a9-planner-optimization-709ffe` were removed.
+    `milestone2` is pushed to `origin/milestone2`.
+- **Verified:** A13c's closing gate at `cdf111d8`: `tests/interfaces/web`
+  2220 passed; `lint-imports` 13 kept; the interfaces headed gate passed 34,
+  with two setup errors in `test_native_host_gates` (`br_g_30`, `br_g_31`)
+  that passed on rerun. The condensation is documentation only.
+- **Context:**
+  - `tests/interfaces/web/test_review_flow_matrix.py` cites "M2_PLAN A13c,
+    Inputs from A13b step 11 (as of 60b5b617)" as the reason for intended
+    matrix differences; that text lives in the pre-condensation record above.
+  - Unowned "Lost Plan refusal guidance" was removed: M2-A13c U6 (`4fa530c8`)
+    fixed it with witnesses; the headed flake was not re-observed.
+- **Next:** Segment B. Its first row is M2-B1 History page, still proposed;
+  it needs the user's acceptance before any work, and the row's inherited
+  staged-migration item is considered before the first B row that changes a
+  schema. Do not start it unasked.
 
-**Awaiting the user:** classify Unowned "A11 review residuals" and "A6 GUI
-review residuals" if still open.
-
-**In flight:** none.
+**In flight:** None.
 
 **Not verified:**
-- Short or unavailable free space on a real volume (needs elevation); covered
-  by tests only.
-- The desktop rendering of `incomplete_target_scan` and of unsupported
-  entries with reason `unknown_type`.
-- Older NTFS, exFAT, ReFS and SMB folding: inferred to fail closed.
-- A 128-executed cold start: covered only in EV-0052.
+- The two native host check setup errors were not investigated; they are
+  inferred unrelated to A13c because both passed on rerun.
+- No product test ran for the condensation; checks were links, anchors and
+  `git diff --check`.

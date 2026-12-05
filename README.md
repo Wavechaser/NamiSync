@@ -334,7 +334,12 @@ volume overview and stopping a scan. Databases written by v0.1.0 migrate to the
 M2 schema with a verified backup, under a cross-process maintenance claim that
 keeps migration and writers apart. The command line can check, back up and
 restore either database, and a plan made before a ledger restore is refused
-instead of run.
+instead of run. Pause all and Resume all act on every task, sessions on one
+spinning disk run one at a time, and up to 128 tasks stay open with reviews
+loading on selection. Plan and Inventory share one review surface, row table
+and set of read flows, and Setup's tables use the same component. Plan review
+judges files from the scans and leaves fresh checks to execution, and tests
+are organized by primary department. Segment A closed on 2026-12-06.
 
 ### M2 Planning
 

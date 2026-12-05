@@ -138,7 +138,7 @@ GOLDEN = _golden()
 # Plan's execution detail pairs with Inventory's one detail read.
 PAIRS = {"execution-detail": "detail"}
 
-_INPUTS = "M2_PLAN A13c, Inputs from A13b step 11"
+_INPUTS = "M2_PLAN A13c, Inputs from A13b step 11 (as of 60b5b617)"
 _EXECUTION = ("the Plan review belongs to its execution: loadPlanReview guards executionSessionId and "
               "changePlanView the retained task and action, so a new verify session leaves the load and "
               "the view change current; Plan's window, detail and execution detail check "
