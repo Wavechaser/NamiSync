@@ -132,7 +132,7 @@ globalThis.flowBridge = (name, args) => {
   if (name === "startTaskDrain") return () => {};
   // A witness that ends its Close holds the host's reply to reject it later.
   if (name === "closeTask" && cell.closeHeld === null) {
-    return new Promise((_resolve, reject) => { cell.closeHeld = { reject }; });
+    return new Promise((_resolve, reject) => { cell.closeHeld = { reject, args }; });
   }
   // A highlight mutation's reply is held for the witness to lose.
   if (name === "mutateInventoryHighlight") return new Promise((_resolve, reject) => { cell.loseMutation = reject; });
@@ -191,6 +191,7 @@ const modules = await assetModules(assetRoot, {
   };`,
 });
 const { causeCodes } = await modules.load("causes.js");
+const { TaskCloseUncertainError } = await modules.load("bridge.js");
 installCauseHolderCheck(causeCodes());
 
 async function settle() {
@@ -877,6 +878,26 @@ async function closeFailureResumes() {
   return results;
 }
 
+// Inventory: a view change reply that lands after a Close started and failed
+// with a checkable outcome is dropped; only the Close's action renew retires it.
+async function viewReplyAfterFailedClose() {
+  const { app, task } = await freshReview();
+  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  cell.closeHeld = null;
+  void app.closeRetainedTask(TASK);
+  await settle();
+  // A checkable outcome keeps the review's pending Close, so no return load replaces it.
+  cell.closeHeld.args[2]({ canCheck: true, message: null, check: async () => {} });
+  cell.closeHeld.reject(new TaskCloseUncertainError("close outcome unknown"));
+  await settle();
+  const closePending = task.attempts.close.closePending;
+  cell.held.resolve(cell.held.value);
+  await settle();
+  return { closePending, adopted: review(task)?.summary?.__held === true };
+}
+
 // Plan, U10: a first read that fails after Settings opens is not read again by
 // task refreshes while Settings stays open; closing Settings reads it once.
 async function firstReadUnderSettings() {
@@ -1086,7 +1107,8 @@ const witnesses = {
     returnRecoveryAfterSessionChange: await returnRecoveryAfterSessionChange(),
     retryMergedInPlace: await retryMergedInPlace(), forcedLoadDuringLoad: await forcedLoadDuringLoad(),
     mergedLoadRefusal: await mergedLoadRefusal(), mergedKeepsMessage: await mergedKeepsMessage(), failedLoadOpensOnce: await failedLoadOpensOnce(),
-    closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad() }),
+    closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
+    viewReplyAfterFailedClose: await viewReplyAfterFailedClose() }),
   newerSearchWins: await newerSearchWins(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),
 };

@@ -428,6 +428,14 @@ def test_a_failed_first_plan_read_under_settings_waits_for_settings_to_close(pro
     assert probe_runs["plan"]["witnesses"]["firstReadUnderSettings"] == {"refreshes": 0, "onClose": 1}
 
 
+def test_an_inventory_view_reply_after_a_close_with_a_checkable_outcome_is_dropped(
+        probe_runs: dict[str, dict]) -> None:
+    # Only the Close's action renew retires it: the Close has ended and its pending
+    # Close defers the return load.
+    assert probe_runs["inventory"]["witnesses"]["viewReplyAfterFailedClose"] == {
+        "closePending": False, "adopted": False}
+
+
 def test_plan_reads_a_failed_close_stopped_are_served_once_it_ends(probe_runs: dict[str, dict]) -> None:
     # U3: a load whose reply lands during the Close retires, and a refresh asked
     # for during it waits; each is read once when the Close fails.
