@@ -26,6 +26,42 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates.
 
+#### Desktop review flows (2026-12-05 – 2026-12-06)
+
+- Plan and Inventory reviews now behave alike when their reads fail or are
+  interrupted (M2-A13c). A failed load beside a review still shown shows only
+  "View response unavailable. Select Reload view to retry."; with no review,
+  the surface's own unavailable message. A failed view change reloads once by
+  itself and shows that message only if the reload fails too.
+- A failed load is retried when the user returns to the task or selects
+  Reload view, never by a background task-list refresh; a new session reads
+  fresh. Plan hides its reload message and disables Reload view during its
+  own retry. A first Plan read does not start while Settings is open; leaving
+  Settings reads it.
+- A Reload view, refresh or user request made during a load, a pending Close
+  or a pending selection change is remembered and served once when it ends,
+  instead of being lost. Plan replies landing under a pending Close are
+  dropped, as Inventory's were.
+- A search typed during a load or a pending view change is kept and sent when
+  the review is shown again, the newest one winning; typing during a pending
+  view change turns Follow off on both surfaces. Accepted limit: a sent search
+  the host never applied is not sent again after Reload view.
+- Reload view no longer strands a Plan review in a pending selection, view
+  change, move-destination reveal or Plan again (each left every later
+  gesture doing nothing). An Inventory review stays held while a Close
+  outcome is unresolved, so no view change or integrity start is sent.
+- Rail wording: an unselected task whose first Inventory read failed reads
+  "Inventory unavailable. Select the task to retry." when selecting it reads
+  again; "Plan view unavailable. Select the task, then Reload view." is gone.
+  "Execution status refresh delayed. Select the task to retry." now retries
+  when the task is selected. An Inventory overlay refresh interrupted by
+  navigation runs again on return.
+- Internal: one flow per Plan/Inventory pair for detail reads, window reads
+  and view changes, one review read owner (`requestReviewRead`) and one
+  review action renewer (`renewReviewAction`), each pinned by a static check.
+  A paired flow matrix test pins every flow, boundary and outcome per surface
+  against an allowlist of intended differences.
+
 #### Desktop task record (2026-12-04)
 
 - A task re-listed mid-execution (M2-A13b), for example after the desktop page

@@ -1084,8 +1084,8 @@ Checkpoints:
   - **A13b non-goals:** Setup form internals beyond their messages becoming
     causes; status titles and labels that are not causes; any wording
     change.
-  - **M2-A13c Shared review flows** (accepted, user decision 2026-12-03;
-    after A13b). Plan and Inventory share one flow each for detail reads,
+  - **M2-A13c Shared review flows** (complete, 2026-12-06;
+    `04c5846f`..`cdf111d8`; accepted, user decision 2026-12-03). Plan and Inventory share one flow each for detail reads,
     window loads, view changes and review loads, following the existing
     follow-adapter precedent. Closes on: one flow per pair with the review
     parity probe extended to each, and any guard difference between the two
@@ -1364,6 +1364,14 @@ Checkpoints:
       new flow reusing a held name with a token-gated `finally` could still
       strand it (inferred, contrived); the static scan misses an action slot
       aliased under another name.
+    - Closed (2026-12-06). One flow per pair: detail read, window read,
+      view change and the review read owner, with the flow matrix's
+      ALLOWED holding only intended differences. The "app.js shrinks"
+      falsifier is not met: non-blank lines went 4535 → 4654 across the
+      row, the growth coming from the read owner, the remembered-request
+      and session rules (U6, U10) and the action helper, each accepted by
+      the user; the shared detail and window frames shrank it. Residuals
+      are the recorded bullets above.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
