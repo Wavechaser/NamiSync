@@ -1291,6 +1291,21 @@ Checkpoints:
       session adoption, the owner conjunct on Plan's "changed" settlement,
       and a message on a changed Plan reply. Plan window reads still lack
       `closePending` (U3, step 7).
+    - Step 7 done, one commit each: a first Plan read is not started while
+      Settings is open and one in flight retires, so the last matrix finding
+      is gone and ALLOWED holds only intended entries (U10 witness
+      `firstReadUnderSettings`); an Inventory overlay refresh retired by
+      navigation keeps its demand and rereads on return; witnesses for the
+      Inventory Close action renew and U5's Follow half. Held without a
+      change, as no reproducer fails on base: Plan window reads under Close
+      are stopped by pending "close" and the action renew rather than a
+      closePending conjunct, and the Plan Close renew was already killed by
+      three matrix cells. Recorded: the older-session half of the Plan
+      first-read gate is unwitnessed; while Settings stays open, a new
+      execution's gap and counts on the rail wait for the return read; kept
+      overlay demand after a failed Close is read on the next return, not at
+      Close end; `retainReviewOutcome` sets pending "outcome" without an
+      action check (inferred unreachable, Close is blocked meanwhile).
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
