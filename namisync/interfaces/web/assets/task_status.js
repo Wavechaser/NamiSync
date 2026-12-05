@@ -295,12 +295,12 @@ export function terminalStatusLine(execution, sessionState = null) {
   return [outcome, completed, duration].filter(Boolean).join(" · ");
 }
 
-// A task error as the rail words it. A failed read of the selected task's Plan
-// review (plan_unavailable) offers Reload view on the page; selecting a task
-// whose first Plan read failed reads it again, and a read review stays shown.
+// A task error as the rail words it. A failed first read of the selected task's
+// Plan review (plan_unavailable) offers Reload view on the page; selecting a
+// task whose first Plan read failed reads it again.
 export function taskErrorText(task, unselected = false) {
   if (!unselected || record.error(task)?.code !== "plan_unavailable") return wording(record.error(task));
-  return wording(record.error(task), record.planReview(task) == null ? "rail-unread" : "rail-read");
+  return wording(record.error(task), "rail-unread");
 }
 
 // unselected: the rail shows this task while another task or Settings is current.
@@ -380,15 +380,11 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   const planItemCount = summary?.selected_operation_count ?? 0;
   const planHasItems = (summary?.filter_counts?.all ?? 0) > 0;
   const releaseMessage = wording(record.releaseRecovery(task)?.message);
-  // A failed reload of an accepted execution's read review loses a view, not the
-  // execution: the card keeps the execution's status, and its detail directs to Reload view.
-  const executionViewUnavailable = record.error(task)?.code === "plan_unavailable" && record.executionExists(task) === true
-    && record.planReview(task) != null;
   let title = "New task";
   let state = "new";
   // A code naming a digest that a reader treats specially; null for the rest.
   let kind = null;
-  if (releaseMessage !== null || (record.error(task) != null && !executionViewUnavailable)) {
+  if (releaseMessage !== null || record.error(task) != null) {
     [title, state] = ["Error", "error"];
   }
   else if (refusal !== null) [title, state] = ["Plan limit exceeded", "error"];

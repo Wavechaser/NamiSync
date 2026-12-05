@@ -1269,6 +1269,18 @@ Checkpoints:
       Plan read while Settings is open. Recorded, inferred: a selection
       change in flight on the same review can later clear a merged refusal
       message.
+    - Step 6 commit 2b done (U9, U10): a failed load beside a retained
+      review shows only view_unavailable with Reload view on both
+      surfaces; with none retained, the surface's own unavailable message.
+      A stored failure counts only for its session and is retried on
+      return or Reload view, never on a task refresh; a settled read clears
+      it. Plan hides its reload message and disables Reload view during its
+      own retry. The rail's read-review wording is removed; an unselected
+      Inventory first-read failure reads "Select the task to retry". A Gap
+      or stopped drain rereads a shown Inventory review at once. Recorded,
+      pre-existing: after a Plan read finds the view changed on return,
+      "Execution status refresh delayed. Select the task to retry." shows,
+      but selecting the task reads nothing.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.

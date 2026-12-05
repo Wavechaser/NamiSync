@@ -559,6 +559,8 @@ function switchTaskPane(task, paneName) {
     cancelInventoryWindow(task.review.inventoryReview);
     if (task.review.inventoryReview.detail?.state === "loading") retireInventoryDetail(task.review.inventoryReview);
   }
+  // A running execution's review shows on both panes, so this is no return to it.
+  const planShown = executionPaneVisible(task);
   task.review.workPane = "plan";
   if (task.review.review?.follow != null) task.review.review.follow.hasTarget = planFollowTarget(task) !== null;
   if (task.snapshot.sessionKind === "sync-execution") paintAutomaticReview(task);
@@ -566,7 +568,7 @@ function switchTaskPane(task, paneName) {
     renderTasks();
     if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
   }
-  resumeReviewReads(task);
+  if (!planShown) resumeReviewReads(task);
 }
 
 function showSettings() {
@@ -778,16 +780,16 @@ const PLAN_SURFACE = Object.freeze({
       review.message = null;
     } else if (result === "unconfirmed") {
       if (task.causes.error?.code === "plan_unavailable") task.causes.error = null;
-      review.reload = viewUnavailable();
+      review.reload = viewUnavailable(task.snapshot.executionSessionId);
     } else if (taskSessionState(task) !== "active" || !["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) {
-      // A13c step 6 compat: an ended Plan session stores plan_unavailable beside a read review's Reload view.
-      if (["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) task.causes.error = cause("plan_unavailable");
-      if (review !== null) review.reload ??= viewUnavailable();
+      // U9: a review still shown offers only Reload view; with none, the load's own cause.
+      if (review !== null) review.reload = viewUnavailable(task.snapshot.executionSessionId, review.reload);
+      else if (["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) task.causes.error = cause("plan_unavailable", { sessionId: task.snapshot.executionSessionId });
     } else if (taskExecutionExists(task) && review != null
         && review.summary.execution.session_id !== task.snapshot.executionSessionId) {
       // A running execution's review was never read for it and still shows its
       // pre-execution summary; Reload view reads it again.
-      review.reload ??= viewUnavailable();
+      review.reload = viewUnavailable(task.snapshot.executionSessionId, review.reload);
     }
   },
   after(task) {
@@ -828,10 +830,10 @@ const INVENTORY_SURFACE = Object.freeze({
       || selectedTaskId !== task.id || settingsVisible || task.attempts.close.closePending
       || (task.snapshot.taskKind === "sync-plan" && task.review.workPane !== "verify") ? "defer" : "start";
   },
+  // A stored load failure (Reload view) counts as held: only a return or Reload reads it (U10).
   held: task => task.review.inventoryReview !== null && task.review.inventoryReviewSessionId === task.snapshot.sessionId
-    && task.review.inventoryReview.reload == null && !task.review.inventoryReview.highlightPending
-    // A13c step 6 compat: an Inventory refresh also reads an unconfirmed view or a stored failure.
-    && !task.review.inventoryViewUnconfirmed && task.causes.inventoryError === null,
+    && (task.review.inventoryReview.reload == null || task.review.inventoryReview.reload.message?.code === "view_unavailable")
+    && !task.review.inventoryReview.highlightPending,
   outcome(task, result, error) {
     // An unread review keeps the load's own message.
     if (result === "unread") return;
@@ -840,15 +842,19 @@ const INVENTORY_SURFACE = Object.freeze({
         task.causes.inventoryError = null;
         task.review.inventoryReloadAvailable = false;
       }
-      task.review.inventoryReview.reload = viewUnavailable();
+      task.review.inventoryReview.reload = viewUnavailable(task.snapshot.sessionId);
       return;
     }
     const refusedScan = error?.code === "task_unavailable"
       && taskSessionState(task) === "refused" && task.review.inventoryReview !== null
       && task.review.inventoryReview.summary.request_id !== task.snapshot.requestId;
+    // U9: a review still shown offers only Reload view; with none, the load's own cause.
+    if (!refusedScan && task.review.inventoryReview !== null) {
+      task.review.inventoryReview.reload = viewUnavailable(task.snapshot.sessionId);
+      return;
+    }
     task.review.inventoryReloadAvailable = !refusedScan;
-    // A13c step 6 compat: a failed load beside a read review stores inventory_unavailable too.
-    task.causes.inventoryError = refusedScan ? cause("inventory_refused_scan") : cause("inventory_unavailable");
+    task.causes.inventoryError = refusedScan ? cause("inventory_refused_scan") : cause("inventory_unavailable", { sessionId: task.snapshot.sessionId });
   },
   after(task, run) {
     if (run.current() && task.review.inventoryReview !== run.previous) syncInventoryDetail(task.review.inventoryReview);
@@ -1352,6 +1358,9 @@ function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
       task.review.inventoryOverlayDemand.renew();
       task.review.inventoryOverlayDirty = true;
     }
+    // A new Gap changed the data under the Inventory review: it rereads while
+    // shown, and a return serves it otherwise (U10: a refresh no longer does).
+    if (newGap) void requestReviewRead(INVENTORY_SURFACE, task, "invalidated");
   }
   if (execution || integrity) {
     if (!immediate) {
@@ -1397,7 +1406,8 @@ function acceptTaskRefusal(task, sessionId, error, retry = null) {
   if (drainStopped) {
     cancelAutomaticReview(task);
     task.attempts.drain.drainUnavailable = true;
-    invalidateInventoryReview(task);
+    // Stopped updates leave the Inventory review unconfirmed: it rereads while shown.
+    void requestReviewRead(INVENTORY_SURFACE, task, "invalidated");
   }
   if (error instanceof TerminalSessionReleaseError && error.checkable) {
     task.attempts.drain.releaseRecovery = null;
@@ -2450,9 +2460,9 @@ async function readInventoryReview(task, run) {
   Object.assign(run, { current: stillCurrent, previous: previousReview,
     owns: () => task.review.inventoryLoad.token === request,
     // An invalidation or navigation during the load reads again after it.
-    again: () => selectedTaskId === task.id && !settingsVisible
-      && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify")
-      && (task.review.inventoryInvalidation.token !== invalidation || !lease()) ? "refresh" : null });
+    again: () => selectedTaskId !== task.id || settingsVisible
+      || (task.snapshot.taskKind !== "inventory" && task.review.workPane !== "verify") ? null
+      : task.review.inventoryInvalidation.token !== invalidation ? "invalidated" : !lease() ? "return" : null });
   try {
     const summary = await openInventoryView(task.id);
     if (!stillCurrent()) return "retired";
@@ -2629,7 +2639,11 @@ function requestReviewRead(surface, task, reason) {
     reason = wanted;
     wantReviewRead(surface, task, null);
   }
-  let start = gate === "start" && (!["refresh", "return"].includes(reason) || !surface.held(task));
+  // U10: a refresh reads only a review not yet held and no stored failure; a
+  // return also reads an unconfirmed view or a stored failure.
+  const failed = reviewReadFailed(surface, task);
+  let start = gate === "start" && (reason === "refresh" ? !surface.held(task) && !failed
+    : reason !== "return" || !surface.held(task) || failed || surface.unconfirmed(task));
   // A return to a review that carried on (Plan) with its view unconfirmed
   // recovers it; refreshes do not read it (U3). Inventory's return rereads it.
   if (gate === "start" && reason === "return" && surface.carriesOn && surface.unconfirmed(task)) [start, reason] = [true, "recovery"];
@@ -2657,6 +2671,9 @@ async function runReviewRead(surface, task, reason) {
   try {
     result = await surface.read(task, run);
     if (result === "adopted" && surface.unconfirmed(task)) result = "stale";
+    // U9: a read that settles with its own outcome retires a stored Reload view.
+    if (["adopted", "stale", "changed"].includes(result)
+        && surface.review(task)?.reload?.message?.code === "view_unavailable") surface.review(task).reload = null;
   } finally {
     // A load that a newer one replaced leaves the newer load's flag alone.
     if (tasks.get(task.id) === task && run.owns()) {
@@ -2719,7 +2736,22 @@ function reviewShown(surface, task) {
   return review !== null && surface.owner(review) === task && !settingsVisible && !task.attempts.close.closePending;
 }
 
-function viewUnavailable() { return { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) }; }
+// A load failure stored for the surface in the current session: its own load
+// cause, or Reload view (U9). An older session's does not hold back a refresh.
+function reviewReadFailed(surface, task) {
+  const loadError = surface.inventory ? task.causes.inventoryError : task.causes.error;
+  const reload = surface.review(task)?.reload;
+  return (loadError?.code === (surface.inventory ? "inventory_unavailable" : "plan_unavailable")
+      && loadError.params.sessionId === surface.session(task))
+    || (reload?.message?.code === "view_unavailable" && reload.sessionId === surface.session(task));
+}
+
+// Reload view after a failed load, for the session it failed in. It replaces an older
+// Reload view, never another message the review holds.
+function viewUnavailable(sessionId, current = null) {
+  return current != null && current.message?.code !== "view_unavailable" ? current
+    : { source: "view", sessionId, message: cause("view_unavailable", { reload: "Reload view" }) };
+}
 
 function flushReviewSearch(surface, task) {
   const review = surface.review(task);

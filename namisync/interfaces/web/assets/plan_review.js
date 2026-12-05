@@ -1140,13 +1140,15 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const guidance = advice
       || `${lifecycleGuidance(control.state, subject, page)}${linkedVerify ? " The Plan's tree and filters apply." : ""}`;
     const outcomeDisabled = review.recovery?.checking === true || controlAttempt?.recovery?.checking === true;
+    // While the review is read again (its own retry, U10), Reload view waits and its message hides, as Inventory's.
+    const reviewReading = record.reviewLoading(task) === true;
     const checkEnabled = Boolean((checkOutcome && !reloadOutcome && !outcomeDisabled)
       || checkExecution || (checkPlanAgain && !planAgain.disabled));
     const starting = record.admissionUnresolved(task)
       || review.pending === "plan-again";
     const controlMessages = [
       recoveryNotice(primaryRecovery, checkEnabled), starting && primaryRecovery?.message ? null : wording(review.message),
-      reloadOutcome && !outcomeDisabled ? wording(review.reload?.message) : null,
+      reloadOutcome && !outcomeDisabled && !reviewReading ? wording(review.reload?.message) : null,
       controlNotice(controlAttempt, checkEnabled),
     ];
     const actionMessage = record.drainUnavailable(task) ? digest.detail : joinDistinctText([...controlMessages,
@@ -1167,7 +1169,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       ...toggleModel,
       cancelBlocked: (review.pending !== null && !view?.canCancelAfterFixedReviewOutcome) || controlUnavailable,
       check: checkOutcome && !reloadOutcome ? { disabled: outcomeDisabled } : null,
-      reload: reloadOutcome ? { disabled: outcomeDisabled } : null,
+      reload: reloadOutcome ? { disabled: outcomeDisabled || reviewReading } : null,
       title: statusTitle, facts: factsText, status: actionMessage, tone: record.drainUnavailable(task) ? digest.state : tone, progress: progressBar,
     });
     reviewStatus.status.title = actionMessage;

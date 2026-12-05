@@ -619,7 +619,7 @@ REVIEW_READ_SITES = {
                        {("app.js", "requestReviewRead"): 1, ("app.js", "runReviewRead"): 2}),
     "viewUnavailable": (r"\bviewUnavailable\b", None,
                         {("app.js", "viewUnavailable"): 1, ("app.js", "PLAN_SURFACE"): 3,
-                         ("app.js", "INVENTORY_SURFACE"): 1}),
+                         ("app.js", "INVENTORY_SURFACE"): 2}),
     "openPlanView": (r"\bopenPlanView\b", None,
                      {("app.js", "import"): 1, ("app.js", "readPlanReview"): 1, ("bridge.js", "openPlanView"): 2}),
     # A selection conflict rereads the publication in place under its own
@@ -739,9 +739,12 @@ _TOKEN_WITNESSES = {
     "highlight-run": ("inventory_app_probe.mjs", "retired keyboard receipt cannot paint"),
     "follow": ("task_shell_probe.mjs", "the stale anchor reply cannot navigate after a newer follow generation"),
     "plan-review-load": ("task_shell_probe.mjs", "the obsolete open failure cannot replace the typed refusal"),
-    "inventory-review-load": ("inventory_app_probe.mjs", "a retired load cannot start another load beside the new session's load"),
-    # A request during a load is also remembered by the owner (U6); a Gap invalidates only through the slot.
-    "inventory-invalidation": ("inventory_app_probe.mjs", "an older full read cannot consume a later Gap invalidation"),
+    # A retired load now asks again as invalidated (U10), so the first session-change case catches it.
+    "inventory-review-load": ("inventory_app_probe.mjs", "a retired session read cannot reread beside the new session's rows"),
+    # A Gap during a load also requests a read, which the owner remembers (U6); a
+    # highlight mutation lost during a load invalidates it only through the slot.
+    "inventory-invalidation": ("review_flow_matrix_probe.mjs",
+                               "a highlight mutation lost during a load reads the review again after it"),
     "inventory-overlay-demand": ("inventory_app_probe.mjs", "the coalesced reader performs only the latest pending overlay read"),
     "execution-window-demand": ("task_shell_probe.mjs", "a window read captured before the gap must reread"),
     "table-read": ("task_shell_probe.mjs", "a refresh overtaken by a viewport cancellation rereads"),
@@ -767,6 +770,8 @@ def test_each_read_token_kind_has_a_probe_that_fails_when_it_never_renews(kind: 
         fixture = tmp_path / "inventory.json"
         fixture.write_text(json.dumps(inventory_probe_fixture()), encoding="utf-8")
         arguments = [str(assets), str(fixture)]
+        if probe == "review_flow_matrix_probe.mjs":
+            arguments.append("inventory")
     completed = run_node_probe([str(node), str(PROJECT_ROOT / "tests/assets" / probe), *arguments], timeout=15)
     assert completed.returncode != 0 and message in completed.stderr, completed.stdout + completed.stderr
 

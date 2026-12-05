@@ -539,6 +539,13 @@ for (const [patch, expected, view = {}] of [
   assert.deepEqual(card(failed, "unread", true), ["Error", retry, retry]);
   assert.equal(taskStatusDigest(failed).detail, PLAN_UNAVAILABLE);
   assert.equal(taskStatusDigest(failed, true).detail, retry);
+  // A failed first Inventory read is retried by selecting its task too (U10).
+  const inventoryFailed = taskWith(unread, { taskKind: "inventory", sessionKind: "inventory", sessionReleased: true,
+    workPane: "verify", inventoryError: cause("inventory_unavailable") });
+  assert.equal(card(inventoryFailed, null, false)[1], "Inventory unavailable. Select the task to retry.",
+    "selecting another task's card retries its Inventory read");
+  assert.equal(card(inventoryFailed, "unread", false)[1], "Inventory unavailable. Select Reload view to retry.",
+    "the current task's page offers Reload view");
 }
 const setupSource = `
   export function createSetupPanel() {
@@ -2423,7 +2430,7 @@ await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(liveTask.review.executionWindowDirty, false);
 assert.equal(liveReview.window.execution.execution_revision, 7);
 assert.equal(liveReview.summary, appliedView, "the foreground view response keeps presentation authority");
-const postTerminalReview = liveReview;
+let postTerminalReview = liveReview;
 assert.equal(
   postTerminalReview.window.execution.result,
   failedResult,
@@ -2478,10 +2485,20 @@ for (const retired of [false, true]) {
     await turns();
     assert.equal(planWindows.length, readsBefore + 1, "retired reload failure cannot revive captured demand");
     taskButton("Task 7").click();
+    // U10: the return retries the failure the first pass stored, once.
+    await until(() => planOpens.length === opensBefore + 2);
+    planOpens.at(-1).resolve(postTerminalReview.summary);
+    await until(() => planWindows.length === readsBefore + 2);
+    planWindows.at(-1).resolve(executionWindow(postTerminalReview.summary, 0, 7, failedResult));
+    await until(() => !liveTask.review.reviewLoading);
+    assert.equal(liveTask.review.review.reload, null, "the retried read clears Reload view");
+    postTerminalReview = liveTask.review.review;
+    await turns();
+    assert.equal(planOpens.length, opensBefore + 2);
   } else {
     assert.equal(postTerminalReview.reload?.message?.code, "view_unavailable", "a current reload failure reports");
-    // Today's message rule also stores plan_unavailable beside Reload view; U9 (next commit) changes it.
-    assert.equal(liveTask.causes.error?.code, "plan_unavailable");
+    // U9: Reload view is the one message; no plan_unavailable beside the retained review.
+    assert.equal(liveTask.causes.error, error, "a reload failure beside a shown review adds no task error");
     await turns();
     assert.equal(planWindows.length, readsBefore + 1, "a failed reload marks no window for a reread");
   }
@@ -4467,19 +4484,16 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planOpens.at(-1).reject(new Error("simulated read-review reload failure"));
   await until(() => secondTask.review.reviewLoading === false);
   assert.equal(secondTask.review.review, secondReview);
-  assert.equal(wording(secondTask.causes.error), "Plan unavailable. Select Reload view to retry.");
+  // U9: the read review's Reload view is the one message; no plan_unavailable beside it.
+  assert.equal(secondTask.causes.error, null);
   assert.match(wording(secondReview.reload?.message), /Select Reload view/, "the read review's page offers the named control");
   settingsButton().click();
   await turns();
-  assert.equal(taskButton(secondTask.label).children[1].textContent,
-    "Plan view unavailable. Select the task, then Reload view.",
-    "selecting a read review does not reread it, so its card directs to the page's Reload view");
-  const opensBeforeReselect = planOpens.length;
+  // U9: the failure lives on the page's Reload view; the card keeps the review's own text.
+  assert.equal(taskButton(secondTask.label).children[1].textContent, "1 items, 0 B required.",
+    "a card states no load failure beside a read review");
+  // U10: returning to the review retries its stored failure, once.
   globalThis.taskHarness.selectTask(second);
-  await turns();
-  assert.equal(planOpens.length, opensBeforeReselect, "reselecting a read review reads nothing");
-  assert.equal(taskButton(secondTask.label).children[1].textContent, PLAN_UNAVAILABLE);
-  globalThis.planReviewHarness.callbacks.onRetryOutcome(secondReview);
   await until(() => planOpens.length === openBase + 5);
   assert.equal(secondTask.causes.error, null);
   planOpens.at(-1).resolve(secondSummary);
@@ -4563,14 +4577,22 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   await until(() => planOpens.length === releaseOpenBase + 1);
   planOpens.at(-1).reject(new Error("release refresh failed"));
   await until(() => !staleTask.review.reviewLoading);
-  assert.equal(wording(staleTask.causes.error), PLAN_UNAVAILABLE);
-  assert.deepEqual(card(), ["Execution completed", PLAN_UNAVAILABLE],
-    "the card keeps the execution's outcome and directs to the page's Reload view");
+  // U9: the page's Reload view stays the one message; the card keeps the execution's outcome.
+  assert.equal(staleTask.causes.error, null);
+  assert.equal(wording(staleReview.reload?.message), "View response unavailable. Select Reload view to retry.");
+  assert.deepEqual(card(), ["Execution completed", "Execution completed."]);
   settingsButton().click();
   await turns();
-  assert.deepEqual(card(), ["Execution completed", "Plan view unavailable. Select the task, then Reload view."]);
+  // U10: returning to the review retries the stored failure once; here it fails again.
+  const returnOpenBase = planOpens.length;
   globalThis.taskHarness.selectTask(staleId);
+  await until(() => planOpens.length === returnOpenBase + 1);
+  planOpens.at(-1).reject(new Error("return retry failed"));
+  await until(() => !staleTask.review.reviewLoading);
   await turns();
+  assert.equal(planOpens.length, returnOpenBase + 1);
+  assert.equal(staleTask.review.review, staleReview);
+  assert.equal(staleTask.causes.error, null);
   globalThis.planReviewHarness.callbacks.onExecute(staleReview, executeInvoker);
   await turns();
   assert.equal(executeCalls(), 1, "a finished execution is never requested again");

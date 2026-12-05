@@ -567,6 +567,19 @@ assert.equal(executeButton.disabled, false);
     assert.deepEqual([executeButton.hidden, executeButton.disabled, executeButton.textContent], [true, true, "Execute"],
       `${name}: no Check outcome or Execute`);
   }
+  {
+    // While the review is read again (its own retry, U10), Reload view waits and its message hides.
+    const failedView = { ...afterRelease, review: stale({ reload: viewReload }) };
+    const viewReloadControl = findAction(panel.element, "plan-reload");
+    const statusText = () => findByClass(panel.element, "nami-plan-review__status").textContent;
+    panel.render(taskWith(task, failedView));
+    assert.deepEqual([viewReloadControl.hidden, viewReloadControl.disabled], [false, false]);
+    assert.match(statusText(), /View response unavailable/);
+    panel.render(taskWith(task, { ...failedView, reviewLoading: true }));
+    assert.deepEqual([viewReloadControl.hidden, viewReloadControl.disabled], [false, true],
+      "Reload view waits while the review is read again");
+    assert.doesNotMatch(statusText(), /View response unavailable/, "the stored failure hides while it is read again");
+  }
   panel.render(task);
 }
 const planGap = { session_id: "7".repeat(32), session_state: "completed",

@@ -276,8 +276,10 @@ def test_a_delayed_notice_ends_when_its_failed_view_change_is_recovered(
         "delayed": delayed, "reloads": 1, "reload": None}
 
 
-def test_plan_refreshes_read_no_unconfirmed_view(probe_runs: dict[str, dict]) -> None:
-    assert probe_runs["plan"]["witnesses"]["refreshesWhileUnconfirmed"] == {
+@pytest.mark.parametrize("surface", ("plan", "inventory"))
+def test_refreshes_read_no_unconfirmed_view(probe_runs: dict[str, dict], surface: str) -> None:
+    # U10 extends Plan's rule to Inventory (on 4fa530c8 a shown Inventory view was read on every refresh).
+    assert probe_runs[surface]["witnesses"]["refreshesWhileUnconfirmed"] == {
         away: 0 for away in ("shown", "select-other", "settings", "close")}
 
 
@@ -286,11 +288,14 @@ def test_a_plan_view_change_failing_during_a_load_is_recovered_after_it(probe_ru
         "atFailure": {"reloads": 0, "reload": None}, "reloads": 1, "reload": None, "unconfirmed": False}
 
 
-def test_a_failed_plan_read_on_return_shows_only_reload_view(probe_runs: dict[str, dict]) -> None:
-    # A running execution has no Verify pane, so its pane return is not reachable.
+@pytest.mark.parametrize("surface", ("plan", "inventory"))
+def test_a_failed_read_on_return_shows_only_reload_view(probe_runs: dict[str, dict], surface: str) -> None:
+    # A running execution has no Verify pane, so its pane return is not reachable;
+    # its Inventory review is not read while it runs. U9 brings Inventory in line
+    # (on 4fa530c8 it showed inventory_unavailable instead).
     expected = {"shown": True, "reloads": 1, "reload": "view_unavailable", "loadError": None}
-    assert probe_runs["plan"]["witnesses"]["returnReadFails"] == {
-        case: expected for case in ("ended-select-other", "ended-pane", "active-select-other")}
+    cases = ("ended-select-other", "ended-pane") + (("active-select-other",) if surface == "plan" else ())
+    assert probe_runs[surface]["witnesses"]["returnReadFails"] == {case: expected for case in cases}
 
 
 def test_a_pane_bounce_during_plan_recovery_ends_confirmed(probe_runs: dict[str, dict]) -> None:
@@ -356,6 +361,70 @@ def test_a_plan_load_merged_in_place_keeps_a_message_written_during_it(probe_run
 def test_a_failed_plan_load_opens_once(probe_runs: dict[str, dict]) -> None:
     # It reports once and marks no window for a reread that would force a second load.
     assert probe_runs["plan"]["witnesses"]["failedLoadOpensOnce"] == {"opens": 1, "reload": "view_unavailable"}
+
+
+# Step 6 commit 2b (U9, U10): each witness below fails on 4fa530c8.
+@pytest.mark.parametrize("surface", ("plan", "inventory"))
+def test_a_stored_load_failure_shows_one_message_and_retries_only_on_return_or_reload(
+        probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["storedLoadFailure"] == {
+        "failed": {"loadError": None, "reload": "view_unavailable"},
+        "refreshes": 0, "onReturn": 1, "onReload": 1, "reload": None, "loadError": None}
+
+
+def test_a_failed_first_plan_read_retries_on_return_not_on_refresh(probe_runs: dict[str, dict]) -> None:
+    # With no review retained, the load's own cause shows (U9).
+    assert probe_runs["plan"]["witnesses"]["firstReadFailure"] == {
+        "failed": "plan_unavailable", "refreshes": 0, "onReturn": 1, "shown": True}
+
+
+def test_a_failed_reload_of_an_ended_unreleased_plan_review_shows_one_message(probe_runs: dict[str, dict]) -> None:
+    # The Reload's own unread notice is the one message; no plan_unavailable beside it.
+    assert probe_runs["plan"]["witnesses"]["endedUnreleasedReloadFails"] == {
+        "reloads": 1, "loadError": None, "reload": "review_unavailable"}
+
+
+_STORED = {"loadError": None, "message": None, "reload": "view_unavailable"}
+# The read that settles "changed" shows only its own message (U9).
+_CHANGED = {
+    ("plan", "changedOnReturn"): {"loadError": None, "message": "execution_refresh_retry", "reload": None},
+    ("plan", "changedOnReload"): {"loadError": None, "message": None, "reload": "review_unavailable"},
+    ("inventory", "changedOnReturn"): {"loadError": "inventory_changed", "message": None, "reload": None},
+    ("inventory", "changedOnReload"): {"loadError": "inventory_changed", "message": None, "reload": None},
+}
+
+
+@pytest.mark.parametrize(("surface", "witness"), sorted(_CHANGED))
+def test_a_changed_read_after_a_stored_failure_shows_one_message(
+        probe_runs: dict[str, dict], surface: str, witness: str) -> None:
+    assert probe_runs[surface]["witnesses"][witness] == {"failed": _STORED, "settled": _CHANGED[surface, witness]}
+
+
+@pytest.mark.parametrize("surface", ("plan", "inventory"))
+def test_a_stored_failure_does_not_hold_back_a_new_sessions_refresh(
+        probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["newSessionAfterStoredFailure"] == {
+        "reads": 1, "loadError": None, "message": None, "reload": None}
+
+
+@pytest.mark.parametrize("surface", ("plan", "inventory"))
+def test_a_failed_first_read_does_not_hold_back_a_new_sessions_refresh(
+        probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["firstReadFailureSessions"] == {
+        "failed": f"{surface}_unavailable", "kept": False,
+        "newSession": {"reads": 1, "loadError": None, "message": None, "reload": None},
+        "sameSession": {"refresh": 0, "onReturn": 1}}
+
+
+def test_a_highlight_mutation_lost_during_an_inventory_load_rereads_after_it(probe_runs: dict[str, dict]) -> None:
+    # Only the invalidation slot carries the loss to the load.
+    assert probe_runs["inventory"]["witnesses"]["lostMutationDuringLoad"] == {
+        "sent": True, "adoptedUnconfirmed": True, "readAgain": 1, "reads": 2}
+
+
+def test_a_gap_under_a_shown_inventory_review_rereads_it_at_once(probe_runs: dict[str, dict]) -> None:
+    # No load runs and no refresh follows: the invalidation itself reads once.
+    assert probe_runs["inventory"]["witnesses"]["gapWhileShown"] == {"reads": 1, "unconfirmed": False}
 
 
 def test_plan_reads_a_failed_close_stopped_are_served_once_it_ends(probe_runs: dict[str, dict]) -> None:

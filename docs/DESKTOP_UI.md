@@ -880,11 +880,12 @@ read only for the selected task, including at adoption or enumeration; a read
 review keeps its own refreshes. A missing review never states an outcome or counts:
 an unselected built Plan not yet read reads Plan ready, "Select the task to review
 the plan.", and the selected one "Loading the plan…". An unselected card whose
-first read failed reads "Plan unavailable. Select the task to retry.", since
-selecting it reads again; after a failed reload of a read review, which selecting
-keeps, it reads "Plan view unavailable. Select the task, then Reload view." A
-failed read heads its card Error, except that a read review of an accepted
-execution keeps the execution's status as the headline. Stable card elements
+first Plan read failed reads "Plan unavailable. Select the task to retry.", and
+one whose first Inventory read failed "Inventory unavailable. Select the task to
+retry.", since selecting it reads again. A failed first read heads its card Error.
+A failed reload of a read review changes neither card: the review keeps "View
+response unavailable. Select Reload view to retry." on its page, retried when the
+task is selected again or Reload view is used, never by a task refresh. Stable card elements
 stay attached during same-order repaint so trusted press/release survives.
 Rail keeps its 18 rem cap, compact 14 px headlines and one-line path/detail text;
 headlines may wrap at native minimum instead of forcing horizontal overflow.

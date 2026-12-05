@@ -120,12 +120,11 @@ const CAUSES = Object.freeze({
   task_updates_unavailable: { family: "task-recovery",
     text: "Task updates are still unavailable. Select Retry updates to try again." },
 
-  // A failed read of a task's Plan review. The rail words it for a task that is
-  // not selected, before (unread) or after (read) its review was read; the Plan
+  // A failed first read of a task's Plan review (a read review offers Reload
+  // view instead). The rail words it for a task that is not selected; the Plan
   // status line words it while Reload view is busy.
   plan_unavailable: { text: "Plan unavailable. Select Reload view to retry.", contexts: {
     "rail-unread": "Plan unavailable. Select the task to retry.",
-    "rail-read": "Plan view unavailable. Select the task, then Reload view.",
     "reload-busy": "Plan view unavailable.",
   } },
   setup_unreadable: { text: "Task setup could not be read. Select the task to retry." },
@@ -163,7 +162,11 @@ const CAUSES = Object.freeze({
   more_rows_unavailable: { text: "More rows unavailable. Scroll to retry." },
   inventory_changed: { text: "Inventory changed. Select Reload view to continue." },
   inventory_refused_scan: { text: "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory." },
-  inventory_unavailable: { text: "Inventory unavailable. Select Reload view to retry." },
+  // A failed first read of a task's Inventory review; the rail words it for a
+  // task that is not selected, since selecting it reads again (U10).
+  inventory_unavailable: { text: "Inventory unavailable. Select Reload view to retry.", contexts: {
+    "rail-unread": "Inventory unavailable. Select the task to retry.",
+  } },
   inventory_rows_unavailable: { text: "Inventory rows unavailable. Select Reload view to retry." },
   inventory_detail_changed: { text: "Inventory changed. Select Reload view to read current details." },
   details_unavailable: { text: "Details unavailable. Select the item again to retry." },

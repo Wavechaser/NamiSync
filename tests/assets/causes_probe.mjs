@@ -113,7 +113,7 @@ const GOLDEN = [
   ["batch_pair_refused", {}, null, "That pair could not be created. Review its folders and settings, then try again."],
   ["batch_folder_delayed", {}, null, "Folder response delayed. Wait, or remove this pair and add it again after reviewing the folders."],
   ["plan_unavailable", {}, "rail-unread", "Plan unavailable. Select the task to retry."],
-  ["plan_unavailable", {}, "rail-read", "Plan view unavailable. Select the task, then Reload view."],
+  ["inventory_unavailable", {}, "rail-unread", "Inventory unavailable. Select the task to retry."],
   ["plan_unavailable", {}, "reload-busy", "Plan view unavailable."],
   ["batch_elsewhere", {"origin": "Task 3"}, null, "Resolve the batch request in Task 3 before starting this task separately."],
   ["batch_elsewhere", {"origin": null}, null, "Resolve the batch request in its originating task before starting this task separately."],

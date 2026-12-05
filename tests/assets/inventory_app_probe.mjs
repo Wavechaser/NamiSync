@@ -371,7 +371,7 @@ const replacementSessionReview = task.review.inventoryReview;
 obsoleteSessionOpen.reject(new Error("retired session read")); await obsoleteSessionRead;
 assertSameNode(task.review.inventoryReview, replacementSessionReview, "a retired session read cannot replace fresh rows");
 assert.equal(task.review.inventoryReviewSessionId, "6".repeat(32));
-assert.equal(task.review.inventoryViewUnconfirmed, false);
+assert.equal(task.review.inventoryViewUnconfirmed, false, "a retired session read cannot reread beside the new session's rows");
 app.adoptTask({...taskSnapshot, session_state:"completed", session_released:true}); await tick();
 review = task.review.inventoryReview;
 const retainedDrain = drains.at(-1);
@@ -418,8 +418,11 @@ failedRead.resolve(Promise.reject(new Error("ledger unavailable")));
 await failedOpen;
 assert.equal(task.review.inventoryReview, review, "failed reload retains prior complete publication");
 assert.equal(review.pending, null);
-assert.match(wording(task.causes.inventoryError), /Reload/);
-assert.equal(task.review.inventoryReloadAvailable, true);
+// U9: the retained publication offers only Reload view, no inventory_unavailable beside it.
+assert.equal(task.causes.inventoryError, null);
+assert.equal(review.reload?.message?.code, "view_unavailable");
+assert.match(wording(review.reload.message), /Reload/);
+assert.equal(task.review.inventoryReloadAvailable, false);
 await app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
 review = task.review.inventoryReview;
 assert.equal(task.causes.inventoryError, null);
@@ -866,8 +869,10 @@ delayedOpen = defer();
 const transportFailedOpen = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
 delayedOpen.resolve(Promise.reject(new Error("transport unavailable")));
 await transportFailedOpen;
-assert.match(wording(task.causes.inventoryError), /Reload/, "transport failure alone retains view retry guidance");
-assert.equal(task.review.inventoryReloadAvailable, true);
+// U9: beside the retained review the retry guidance is Reload view alone.
+assert.equal(task.causes.inventoryError, null);
+assert.match(wording(task.review.inventoryReview.reload?.message), /Reload/, "transport failure alone retains view retry guidance");
+assert.equal(task.review.inventoryReloadAvailable, false);
 delayedOpen = null;
 
 review = task.review.inventoryReview;
@@ -1973,6 +1978,11 @@ recoveredAnchor.resolve({disposition:"current", view_revision:followReview.summa
   node_id:real.node_id, index:300});
 await tick(); await tick();
 assert.equal(followReview.follow.scrollOffset, 296, "the recovered target can still land");
+// The Gap also reread the shown review, which keeps its Follow.
+assert.equal(followTask.review.inventoryLoading, false);
+assert.notEqual(followTask.review.inventoryReview, followReview, "a Gap rereads the shown Inventory review");
+assert.equal(followTask.review.inventoryReview.follow, followReview.follow);
+followReview = followTask.review.inventoryReview;
 
 // Actual read admission uses the latest cursor and the loaded-window budget.
 {
@@ -2148,6 +2158,12 @@ for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
   assert.ok(followWindows.slice(windowsBeforeBoundary).every(offset => offset !== 36),
     `${boundary} prevents a delayed explicit anchor from dispatching its old window`);
   assert.equal(followReview.follow.scrollOffset, null, `${boundary} cannot publish the retired jump`);
+  // A new Gap also rereads the shown review; the next boundary acts on that read.
+  if (boundary === "gap") {
+    await tick();
+    assert.notEqual(followTask.review.inventoryReview, followReview, "a Gap rereads the shown Inventory review");
+    followReview = followTask.review.inventoryReview;
+  }
 }
 followTask.review.inventoryViewUnconfirmed = false;
 followReview.follow.enabled = true;

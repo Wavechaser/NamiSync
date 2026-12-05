@@ -181,7 +181,8 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
       const {checkRelease, checkClose, closeUnavailable} = recovery;
       renderText(entry.title, closeUnavailable ? "Outcome unavailable" : digest.title);
       const closeReason = wording(view?.closeBlockReason);
-      const inventoryErrorText = wording(record.inventoryError(task));
+      const inventoryErrorText = wording(record.inventoryError(task),
+        !current && record.inventoryError(task)?.code === "inventory_unavailable" ? "rail-unread" : null);
       const result = record.sessionKind(task) === "sync-execution" ? selectTaskExecution(task).execution.result
         : record.currentSnapshot(task)?.terminal_result;
       const detail = recovery.message ?? (errorText || inventoryErrorText ? errorText ?? inventoryErrorText
