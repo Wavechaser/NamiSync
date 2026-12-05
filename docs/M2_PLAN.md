@@ -1143,6 +1143,12 @@ Checkpoints:
         message and Reload view appear only if that reload fails too. This
         replaces Plan's forced reload beside the message and Inventory's
         message-only failure. Fixed in step 7 with a reproducer.
+      - U9 (2026-12-05): a failed review load while a read review stays
+        shown shows only view_unavailable with Reload view, on both
+        surfaces (no plan_unavailable or inventory_unavailable beside it).
+      - U10 (2026-12-05): a stored load failure is retried when the user
+        returns to the review or selects Reload view, never on a task-list
+        refresh, on both surfaces.
       Steps, each its own commit: (1) the matrix, test only; (2) surface
       adapters, a `reviewLease` over `read_token.js` capture/current, the
       foreground guard fold, and the dead Inventory Follow demand capture
