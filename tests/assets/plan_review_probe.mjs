@@ -3424,6 +3424,9 @@ const scrollReview = scrollTask.review.review;
   assert.equal(scrollReview.summary.highlight_revision, 7);
   assert.equal(scrollReview.summary.highlight_anchor_node_id, rangeSummary.highlight_anchor_node_id);
   assert.equal(scrollReview.summary.highlight_focus_node_id, rangeSummary.highlight_focus_node_id);
+  await settleScroll();
+  assert.notEqual(scrollReview.planDetail, null,
+    "a selection change on a focused row rereads its detail, though a selection is pending");
   scrollReview.summary = oldSummary;
 }
 const scrollPane = findByClass(scrollApp.panel.element, "nami-plan-review");

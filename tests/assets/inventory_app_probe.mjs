@@ -1266,7 +1266,7 @@ function attachReleasedExecutionTask(taskId, originalSessionId, currentSessionId
     session_state:"completed", session_released:true, task_kind:"sync-plan",
     request_id:requestId, plan_request_id:requestId, session_kind:"sync-execution"});
   owner.review.reviewSessionId = originalSessionId;
-  owner.review.review = {summary:{task_id:taskId, request_id:requestId, highlight_focus_node_id:null},
+  owner.review.review = {summary:{task_id:taskId, request_id:requestId, highlight_focus_node_id:null}, pending:null,
     window:{execution:{session_id:originalSessionId, execution_revision:7,
       has_successful_copied_files:true,
       result:{headline, disposition:"ran", recording:headline === "degraded" ? "degraded" : "ok"}}}, ...reviewSlots()};

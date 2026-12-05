@@ -1169,6 +1169,19 @@ Checkpoints:
       witnessed: single guard conjuncts (boundaries are composites), the
       U4 writes, background refreshes, U5's Follow half and the Close
       action renew.
+    - Step 2 done: `lease(...slots)` in `read_token.js`; foreground guards
+      compare tokens through leases taken at the old capture points. A slot
+      whose holder can be replaced during a read (`review.follow`) is never
+      leased. 17 of 24 single-conjunct mutants survive on base and
+      candidate alike, so each merge review compares conjunct sets per
+      surface.
+    - Step 3 done: one `readReviewDetail` with Plan, execution and
+      Inventory kinds; one guard for start, success, failure and finally.
+      The six detail findings moved to Inventory's behaviour. Plan kinds
+      refuse to start only on a pending view change (a pending selection
+      must still reread a retired detail, now witnessed); Inventory refuses
+      on any pending state. Unwitnessed: execution detail starting under a
+      pending execution control.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.

@@ -2601,54 +2601,128 @@ function syncInventoryDetail(review) {
   }
 }
 
-async function readInventoryDetail(review, nodeId) {
-  const task = currentInventoryTask(review);
-  if (task === null || task.review.inventoryLoading || review.pending !== null) return;
-  let row = review.window.rows.find((value) => value.node_id === nodeId);
-  const focusIndex = review.summary.highlight_focus_node_id === nodeId
-    ? review.summary.highlight_focus_visible_index : null;
-  if (row === undefined && !Number.isSafeInteger(focusIndex)) return;
-  const request = review.detailRead.renew();
-  const lease = leaseOf(review.action, review.detailRead, view);
-  const sessionId = task.snapshot.sessionId;
-  const publication = review.summary.request_id;
-  const revision = review.summary.view_revision;
-  const navigation = view.token;
-  let detail = row === undefined ? null : { row, state: "loading", response: null };
-  review.detail = detail;
-  renderTasks();
-  const stillCurrent = () => currentInventoryTask(review) === task && lease()
-    && review.detail === detail && task.snapshot.sessionId === sessionId
-    && review.summary.request_id === publication && review.summary.view_revision === revision;
-  try {
-    if (row === undefined) {
-      const window = await getInventoryWindow(task.id, revision, focusIndex, 1);
-      if (!stillCurrent()) return;
-      row = window.rows.find(value => value.node_id === nodeId);
+// One detail read for every review. A kind names the holder and what differs
+// between surfaces; the frame owns the guards, so a read starts, adopts, fails
+// and renders under one set. The holder is never leased: a read replaces it, so
+// its identity is checked instead.
+const PLAN_DETAIL = Object.freeze({
+  key: "planDetail", owner: currentReviewTask, retry: "plan_detail_retry",
+  blocks: (pending) => pending === "view",
+  facts: (review) => [review.summary.request_id, review.summary.view_revision,
+    review.summary.highlight_focus_node_id],
+  open: (review, _task, row) => ({ detail: { nodeId: row.node_id,
+    viewRevision: review.summary.view_revision, action: review.action.token,
+    state: "loading", response: null, message: null } }),
+  async read(task, review, ctx) {
+    const { detail } = ctx;
+    const response = await getPlanDetail(task.id, detail.viewRevision, detail.nodeId);
+    if (!ctx.current()) return;
+    if (response.disposition === "current" && response.view_revision === detail.viewRevision) {
+      detail.state = "current";
+      detail.response = response;
+    } else {
+      detail.state = "error";
+      detail.message = cause("plan_detail_changed");
+      review.reload = { source: "detail", message: cause("plan_detail_changed") };
+    }
+  },
+});
+const EXECUTION_DETAIL = Object.freeze({
+  key: "executionDetail", owner: currentReviewTask, retry: "operation_detail_retry",
+  blocks: (pending) => pending === "view",
+  facts: (review) => [review.summary.request_id, review.window.execution.execution_revision],
+  open: (review, _task, row) => ({ detail: { operationId: row.operation_id,
+    executionRevision: review.window.execution.execution_revision, focusNodeId: row.node_id ?? null,
+    state: "loading", response: null, message: null } }),
+  async read(task, review, ctx) {
+    const { detail } = ctx;
+    const response = await getExecutionDetail(task.id, detail.operationId, detail.executionRevision);
+    if (!ctx.current()) return;
+    if (response.disposition === "current") {
+      detail.state = "current";
+      detail.response = response;
+    } else if (response.disposition === "not-retained") {
+      detail.state = "not-retained";
+    } else {
+      retireExecutionDetail(review);
+      markExecutionWindowDirty(task);
+    }
+  },
+});
+const INVENTORY_DETAIL = Object.freeze({
+  key: "detail", owner: currentInventoryTask, slot: "detailRead",
+  blocks: (pending) => pending !== null,
+  facts: (review) => [review.summary.request_id, review.summary.view_revision],
+  open(review, task, nodeId) {
+    if (task.review.inventoryLoading) return null;
+    const row = review.window.rows.find((value) => value.node_id === nodeId);
+    const focusIndex = review.summary.highlight_focus_node_id === nodeId
+      ? review.summary.highlight_focus_visible_index : null;
+    if (row === undefined && !Number.isSafeInteger(focusIndex)) return null;
+    return { detail: row === undefined ? null : { row, state: "loading", response: null }, focusIndex };
+  },
+  async read(task, review, ctx, nodeId) {
+    const revision = review.summary.view_revision;
+    if (ctx.detail === null) {
+      const window = await getInventoryWindow(task.id, revision, ctx.focusIndex, 1);
+      if (!ctx.current()) return;
+      const row = window.rows.find((value) => value.node_id === nodeId);
       if (window.disposition !== "current" || window.view_revision !== revision || row === undefined) {
         throw new Error("Focused inventory row is unavailable");
       }
-      detail = {row, state: "loading", response: null};
-      review.detail = detail;
+      ctx.detail = { row, state: "loading", response: null };
+      review.detail = ctx.detail;
       renderTasks();
     }
     const response = await getInventoryDetail(task.id, revision, nodeId);
-    if (!stillCurrent()) return;
+    if (!ctx.current()) return;
     if (response.disposition === "conflict") {
       retireInventoryDetail(review);
       review.reload = { source: "detail", message: cause("inventory_detail_changed") };
     } else {
-      detail.state = response.disposition;
-      detail.response = response;
+      ctx.detail.state = response.disposition;
+      ctx.detail.response = response;
     }
+  },
+});
+
+function readPlanDetail(review, row) { return readReviewDetail(PLAN_DETAIL, review, row); }
+function readExecutionDetail(review, row) { return readReviewDetail(EXECUTION_DETAIL, review, row); }
+function readInventoryDetail(review, nodeId) { return readReviewDetail(INVENTORY_DETAIL, review, nodeId); }
+
+async function readReviewDetail(kind, review, target) {
+  const task = kind.owner(review);
+  if (task === null || settingsVisible || task.attempts.close.closePending) return;
+  if (target === null) {
+    review[kind.key] = null;
+    renderTasks();
+    return;
+  }
+  if (kind.blocks(review.pending)) return;
+  const ctx = kind.open(review, task, target);
+  if (ctx === null) return;
+  const own = kind.slot === undefined ? null : review[kind.slot];
+  own?.renew();
+  const lease = own === null ? leaseOf(review.action, view) : leaseOf(review.action, view, own);
+  const sessionId = task.snapshot.sessionId;
+  const facts = kind.facts(review);
+  ctx.current = () => kind.owner(review) === task && !settingsVisible && !task.attempts.close.closePending
+    && review[kind.key] === ctx.detail && lease() && task.snapshot.sessionId === sessionId
+    && kind.facts(review).every((fact, index) => fact === facts[index]);
+  review[kind.key] = ctx.detail;
+  renderTasks();
+  try {
+    await kind.read(task, review, ctx, target);
   } catch (_error) {
-    if (stillCurrent()) {
-      if (detail !== null) detail.state = "error";
-      else review.message = cause("details_unavailable");
+    if (ctx.current()) {
+      if (ctx.detail === null) review.message = cause("details_unavailable");
+      else {
+        ctx.detail.state = "error";
+        if (kind.retry !== undefined) ctx.detail.message = cause(kind.retry);
+      }
     }
   } finally {
-    if (currentInventoryTask(review) === task && review.detailRead.token === request
-        && view.token === navigation) renderTasks();
+    if (ctx.current()) renderTasks();
   }
 }
 
@@ -2773,104 +2847,6 @@ async function refreshExecutionWindow(task) {
     if (task.review.executionWindowDirty && selectedTaskId === task.id && !settingsVisible) {
       void refreshExecutionWindow(task);
     }
-  }
-}
-
-async function readPlanDetail(review, row) {
-  const task = currentReviewTask(review);
-  if (task === null || settingsVisible || task.attempts.close.closePending) return;
-  if (row === null) {
-    review.planDetail = null;
-    renderTasks();
-    return;
-  }
-  const viewRevision = review.summary.view_revision;
-  const sessionId = task.snapshot.sessionId;
-  const requestId = review.summary.request_id;
-  const action = review.action.token;
-  const lease = leaseOf(review.action, view);
-  const detail = { nodeId: row.node_id, viewRevision, action,
-    state: "loading", response: null, message: null };
-  review.planDetail = detail;
-  // The detail object's identity is the guard: every retire or later read
-  // replaces review.planDetail, and a detail object is never reinstalled.
-  const stillCurrent = () => currentReviewTask(review) === task
-    && review.planDetail === detail
-    && task.snapshot.sessionId === sessionId && review.summary.request_id === requestId
-    && lease() && review.summary.view_revision === viewRevision
-    && review.summary.highlight_focus_node_id === row.node_id
-    && !settingsVisible && !task.attempts.close.closePending;
-  renderTasks();
-  try {
-    const response = await getPlanDetail(task.id, viewRevision, row.node_id);
-    if (!stillCurrent()) return;
-    if (response.disposition === "current" && response.view_revision === viewRevision) {
-      detail.state = "current";
-      detail.response = response;
-    } else {
-      detail.state = "error";
-      detail.message = cause("plan_detail_changed");
-      review.reload = { source: "detail", message: cause("plan_detail_changed") };
-    }
-  } catch (_error) {
-    if (stillCurrent()) {
-      detail.state = "error";
-      detail.message = cause("plan_detail_retry");
-    }
-  } finally {
-    if (stillCurrent()) renderTasks();
-  }
-}
-
-async function readExecutionDetail(review, row) {
-  if (settingsVisible) return;
-  const task = currentReviewTask(review);
-  if (task === null) return;
-  if (row === null) {
-    review.executionDetail = null;
-    renderTasks();
-    return;
-  }
-  const operationId = row.operation_id;
-  const executionRevision = review.window.execution.execution_revision;
-  const sessionId = task.snapshot.sessionId;
-  const requestId = review.summary.request_id;
-  const lease = leaseOf(review.action, view);
-  const navigation = view.token;
-  const detail = { operationId, executionRevision, focusNodeId: row.node_id ?? null,
-    state: "loading", response: null, message: null };
-  review.executionDetail = detail;
-  renderTasks();
-  // The detail object's identity is the guard: every retire or later read
-  // replaces review.executionDetail, and a detail object is never reinstalled.
-  try {
-    const response = await getExecutionDetail(task.id, operationId, executionRevision);
-    if (
-      currentReviewTask(review) !== task
-      || review.executionDetail !== detail || task.snapshot.sessionId !== sessionId
-      || review.summary.request_id !== requestId || !lease()
-      || review.window.execution.execution_revision !== executionRevision
-      || settingsVisible
-    ) return;
-    if (response.disposition === "current") {
-      detail.state = "current";
-      detail.response = response;
-    } else if (response.disposition === "not-retained") {
-      detail.state = "not-retained";
-    } else {
-      retireExecutionDetail(review);
-      markExecutionWindowDirty(task);
-    }
-  } catch (_error) {
-    if (currentReviewTask(review) === task
-        && review.executionDetail === detail && view.token === navigation
-        && !settingsVisible) {
-      detail.state = "error";
-      detail.message = cause("operation_detail_retry");
-    }
-  } finally {
-    if (currentReviewTask(review) === task && review.executionDetail === detail
-        && view.token === navigation && !settingsVisible) renderTasks();
   }
 }
 

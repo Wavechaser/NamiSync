@@ -66,16 +66,16 @@ plan      detail           select-other retire                  retire          
 plan      detail           settings     retire                  retire                  refused
 plan      detail           pane         retire                  retire                  refused
 plan      detail           close        retire                  retire                  refused
-plan      detail           newer-action retire+pending          retire+pending          sent
+plan      detail           newer-action retire+pending          retire+pending          refused
 plan      detail           session      retire                  retire                  sent
 plan      detail           newer-read   retire                  retire                  sent
 plan      execution-detail none         adopt                   retire+notice           sent
 plan      execution-detail select-other retire                  retire                  refused
 plan      execution-detail settings     retire                  retire                  refused
 plan      execution-detail pane         retire                  retire                  refused
-plan      execution-detail close        retire                  retire+notice           sent
-plan      execution-detail newer-action retire+pending          retire+notice+pending   sent
-plan      execution-detail session      retire                  retire+notice           sent
+plan      execution-detail close        retire                  retire                  refused
+plan      execution-detail newer-action retire+pending          retire+pending          refused
+plan      execution-detail session      retire                  retire                  sent
 plan      execution-detail newer-read   retire                  retire                  sent
 plan      view             none         adopt                   retire+reload+notice    sent
 plan      view             select-other adopt                   retire+reload+latent    refused
@@ -145,10 +145,6 @@ _EXECUTION = ("the Plan review belongs to its execution: loadPlanReview guards e
               "task.snapshot.sessionId and retire, as Inventory's do")
 _RELOAD = "the failed Plan view change forces a whole review load (changePlanView's catch: " \
           "void loadPlanReview(task, true)); Inventory offers Reload view only; intent unknown"
-_DETAIL_PENDING = ("readPlanDetail and readExecutionDetail start while a view change is pending; "
-                   "readInventoryDetail refuses on review.pending; intent unknown")
-_EXECUTION_CATCH = ("readExecutionDetail's catch guard lacks the session, request, action and revision "
-                    "checks of its success guard, so a failure retired by the boundary still shows")
 _FIRST_READ = "loadPlanReview: a review is first read only for the selected task; a read one keeps its refreshes"
 _SEARCH_DURING_LOAD = ("changePlanView has no reviewLoading check, so a search typed during a Plan load is "
                        "sent at once and its foreground read turns the failed load into a silent reread; "
@@ -202,18 +198,6 @@ ALLOWED: dict[tuple[str, str, str], dict[str, str]] = {
         "tag": "finding", "reason": "U6: a forced Plan load requested during a load is dropped"},
     ("first-load", "newer-read", "failure"): {"plan": "retire+notice", "inventory": "retire+reread",
         "tag": "finding", "reason": "U6: the dropped forced Plan load leaves the failure shown"},
-    ("detail", "newer-action", "entry"): {"plan": "sent", "inventory": "refused", "tag": "finding",
-        "reason": _DETAIL_PENDING},
-    ("execution-detail", "close", "failure"): {"plan": "retire+notice", "inventory": "retire",
-        "tag": "finding", "reason": f"U3 (no pending Close check); {_EXECUTION_CATCH}"},
-    ("execution-detail", "close", "entry"): {"plan": "sent", "inventory": "refused", "tag": "finding",
-        "reason": "U3: readExecutionDetail starts while a Close is pending"},
-    ("execution-detail", "newer-action", "failure"): {"plan": "retire+notice+pending",
-        "inventory": "retire+pending", "tag": "finding", "reason": _EXECUTION_CATCH},
-    ("execution-detail", "newer-action", "entry"): {"plan": "sent", "inventory": "refused",
-        "tag": "finding", "reason": _DETAIL_PENDING},
-    ("execution-detail", "session", "failure"): {"plan": "retire+notice", "inventory": "retire",
-        "tag": "finding", "reason": _EXECUTION_CATCH},
     ("view", "none", "failure"): {"plan": "retire+reload+notice", "inventory": "retire+notice",
         "tag": "finding", "reason": _RELOAD},
     ("view", "select-other", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",

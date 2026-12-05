@@ -2387,8 +2387,14 @@ assert.equal(readsFor(liveReview).foregroundReaders, 1);
 // A user detail read can observe the newly retained revision during reload.
 // Its real conflict disposition adds dirty intent after reload admission.
 const releaseDetailIndex = executionDetails.length;
+// A detail read does not start while a view change is pending (M2-A13c); this
+// one witnesses a read started before the view change takes hold, so the
+// pending view is set aside for the start only.
+const heldPending = liveReview.pending;
+liveReview.pending = null;
 globalThis.planReviewHarness.callbacks.onExecutionDetail(liveReview, liveReview.window.rows[0]);
 await until(() => executionDetails.length === releaseDetailIndex + 1);
+liveReview.pending = heldPending;
 executionDetails[releaseDetailIndex].resolve({
   disposition: "conflict", execution_revision: 7, operation_id: detailRow.operation_id,
   operation: null, automatic_verification: null, evidence: null,
