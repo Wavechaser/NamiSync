@@ -1122,8 +1122,10 @@ Checkpoints:
       - U2: the review-load pair shares only a load frame (owned and
         compatible leases, the forced-reload memory and the epilogue); the
         load bodies stay per surface.
-      - U3: Plan foreground reads, execution detail included, stop while a
-        Close is pending, as Inventory's do.
+      - U3: Plan reads stop while a Close is pending, as Inventory's do: the
+        review load, execution detail and every other foreground read, both
+        when starting and when a reply lands. This replaces the Close part
+        of the intended Plan load item in the inputs above.
       - U4: selection and Settings writes without a navigation bump
         (1360-1363, 1413-1414) are recorded under Unowned unless a
         reproducer fails.
