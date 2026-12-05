@@ -61,7 +61,7 @@ import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { bulkControlAvailability, isTerminalState, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
 import { controlState as taskControlState, createTaskRecord, admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved, executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists, lifecycleControlState, originalExecution, selectionCommitted, sessionState as taskSessionState } from "./task_record.js";
-import { slot } from "./read_token.js";
+import { lease as leaseOf, slot } from "./read_token.js";
 import { renderText } from "./render.js";
 import { cause, causeCodes, wording } from "./causes.js";
 
@@ -272,7 +272,7 @@ const panel = createWorkPanel({
   onCopiedStart: (review) => { void startInventoryIntegrityAction(review, "verify", null, "copied"); },
   onControl: (review, action) => { void controlInventoryIntegrity(review, action); },
   onFollowOverride: disableReviewFollow,
-  onNavigateCurrent: (review, enableFollow) => { queueReviewFollow(review, INVENTORY_FOLLOW, enableFollow, true); },
+  onNavigateCurrent: (review, enableFollow) => { queueReviewFollow(review, INVENTORY_SURFACE, enableFollow, true); },
   onCheckOutcome: (task) => { void checkInventoryOutcome(task); },
   onPaneChange: switchTaskPane,
   taskFunctions: taskFunctionOptions,
@@ -709,7 +709,7 @@ function followInventory(task) {
   const follow = inventoryFollow(task, review);
   if (!follow.hasTarget && review.followRead?.explicit) cancelReviewFollow(review);
   if (inventoryFollowTarget(task) === null) cancelReviewFollow(review);
-  else if (follow.enabled && follow.eligible) queueReviewFollow(review, INVENTORY_FOLLOW);
+  else if (follow.enabled && follow.eligible) queueReviewFollow(review, INVENTORY_SURFACE);
 }
 
 function cancelReviewFollow(review) {
@@ -717,19 +717,24 @@ function cancelReviewFollow(review) {
   review.followRead = null;
 }
 
-const PLAN_FOLLOW = Object.freeze({
+const PLAN_SURFACE = Object.freeze({
   inventory: false, subject: "operation", owner: currentReviewTask,
   loading: task => task.review.reviewLoading,
   session: task => task.snapshot.executionSessionId,
   target: planFollowTarget,
   anchor: getPlanOperationAnchor, window: getPlanWindow,
+  // Only Plan's Follow read settles the dirty mark, against the demand read before it.
+  demand(task) {
+    const token = task.review.executionWindowDemand.token;
+    return () => { if (task.review.executionWindowDemand.token === token) task.review.executionWindowDirty = false; };
+  },
   adopt(review, window) {
     if (window.highlight_revision !== review.summary.highlight_revision) return false;
     adoptExecutionWindow(review, window);
     return true;
   },
 });
-const INVENTORY_FOLLOW = Object.freeze({
+const INVENTORY_SURFACE = Object.freeze({
   inventory: true, subject: "item", owner: currentInventoryTask,
   loading: task => task.review.inventoryLoading,
   session: task => task.snapshot.sessionId, target: inventoryFollowTarget,
@@ -745,7 +750,7 @@ const INVENTORY_FOLLOW = Object.freeze({
 });
 
 function queuePlanFollow(review, enableFollow = false, explicit = false) {
-  queueReviewFollow(review, PLAN_FOLLOW, enableFollow, explicit);
+  queueReviewFollow(review, PLAN_SURFACE, enableFollow, explicit);
 }
 
 function navigationWindowOffset(index) { return Math.max(0, index - 4); }
@@ -772,7 +777,7 @@ function cachedFollowTarget(task, review, adapter, itemId) {
 function automaticFollowIsLocal(task) {
   const inventory = ["baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind);
   const review = inventory ? task.review.inventoryReview : task.review.review;
-  const adapter = inventory ? INVENTORY_FOLLOW : PLAN_FOLLOW;
+  const adapter = inventory ? INVENTORY_SURFACE : PLAN_SURFACE;
   const target = adapter.target(task);
   return review == null || !review.follow?.enabled || !followEligible(review) || target === null
     || loadedFollowTarget(task, review, adapter, target) != null
@@ -875,10 +880,8 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
   if (!explicit && review.followRead?.token === review.follow.reads.token) return;
   const sessionId = adapter.session(task);
   const viewRevision = review.summary.view_revision;
-  const actionToken = review.action.token;
+  const lease = leaseOf(review.action, view, task.review.pane);
   const followToken = review.follow.reads.token;
-  const navigation = view.token;
-  const paneToken = task.review.pane.token;
   const anchorKey = `${sessionId}:${viewRevision}:${operationId}`;
   const loadedTarget = adapter.inventory && explicit ? null : loadedFollowTarget(task, review, adapter, operationId);
   if (loadedTarget != null) {
@@ -915,10 +918,9 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
   const release = owner.beginForeground();
   const current = () => adapter.owner(review) === task
     && !settingsVisible && !task.attempts.close.closePending && !adapter.loading(task) && review.pending === null
-    && view.token === navigation
-    && task.review.pane.token === paneToken
+    && lease()
     && adapter.session(task) === sessionId && review.summary.view_revision === viewRevision
-    && review.action.token === actionToken && review.follow.reads.token === followToken
+    && review.follow.reads.token === followToken
     && (explicit || (review.follow.enabled && review.follow.eligible && adapter.target(task) !== null));
   const job = owner.request(current, async (stillCurrent) => {
     const anchor = review.follow.anchorKey === anchorKey && Number.isSafeInteger(review.follow.anchorIndex)
@@ -926,7 +928,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
       : await adapter.anchor(task.id, sessionId, viewRevision, operationId);
     if (!stillCurrent()) return null;
     if (anchor.disposition !== "current" || anchor.index === null) return {anchor, window: null};
-    const demand = adapter.inventory ? task.review.inventoryOverlayDemand.token : task.review.executionWindowDemand.token;
+    const demand = adapter.demand?.(task);
     if (!explicit) task.review.cadence.automaticReadAt = performance.now();
     const window = await adapter.window(task.id, viewRevision, navigationWindowOffset(anchor.index), 256);
     return {anchor, window, demand};
@@ -943,7 +945,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
     } else {
       if (window.disposition !== "current" || window.view_revision !== viewRevision
           || !adapter.adopt(review, window)) return;
-      if (!adapter.inventory && task.review.executionWindowDemand.token === demand) task.review.executionWindowDirty = false;
+      demand?.();
       review.follow.anchorKey = anchorKey;
       review.follow.anchorIndex = anchor.index;
       review.follow.scrollOffset = navigationWindowOffset(anchor.index);
@@ -2323,8 +2325,7 @@ async function loadInventoryReview(task, force = false) {
   const request = task.review.inventoryLoad.renew();
   const invalidation = task.review.inventoryInvalidation.token;
   const sessionId = task.snapshot.sessionId;
-  const navigation = view.token;
-  const paneToken = task.review.pane.token;
+  const lease = leaseOf(task.review.inventoryLoad, view, task.review.pane);
   const previousReview = task.review.inventoryReview;
   const viewport = previousReview?.viewport;
   const previousTop = previousReview?.scrollTop ?? 0;
@@ -2341,9 +2342,8 @@ async function loadInventoryReview(task, force = false) {
   task.causes.inventoryError = null;
   task.review.inventoryReloadAvailable = false;
   renderTasks();
-  const stillCurrent = () => tasks.get(task.id) === task && task.review.inventoryLoad.token === request
+  const stillCurrent = () => tasks.get(task.id) === task && lease()
     && task.snapshot.sessionId === sessionId && selectedTaskId === task.id
-    && view.token === navigation && task.review.pane.token === paneToken
     && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify")
     && !settingsVisible && !task.attempts.close.closePending;
   try {
@@ -2411,7 +2411,7 @@ async function loadInventoryReview(task, force = false) {
       if (selectedTaskId === task.id && !settingsVisible
           && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify")
           && (task.review.inventoryInvalidation.token !== invalidation
-            || view.token !== navigation || task.review.pane.token !== paneToken)) {
+            || !lease())) {
         void loadInventoryReview(task);
       }
     }
@@ -2446,6 +2446,7 @@ async function changeInventoryView(review, patch) {
   const sessionId = task.snapshot.sessionId;
   const publication = review.summary.request_id;
   const navigation = view.token;
+  const lease = leaseOf(review.action, view);
   const gesture = {
     searchQuery: patch.searchQuery ?? review.summary.search_query,
     filters: [...(patch.filters ?? review.summary.filters)],
@@ -2460,9 +2461,8 @@ async function changeInventoryView(review, patch) {
   const invalidation = invalidateInventoryReview(task);
   review.inventoryForeground = {sessionId, navigation, invalidation};
   renderTasks();
-  const stillCurrent = () => currentInventoryTask(review) === task && review.action.token === action
-    && task.snapshot.sessionId === sessionId && review.summary.request_id === publication
-    && view.token === navigation;
+  const stillCurrent = () => currentInventoryTask(review) === task && lease()
+    && task.snapshot.sessionId === sessionId && review.summary.request_id === publication;
   const releaseForeground = tableReadOwner(task, true).beginForeground();
   try {
     const summary = await updateInventoryView(task.id, review.summary.view_revision, gesture, () => {
@@ -2493,7 +2493,7 @@ async function changeInventoryView(review, patch) {
     }
   } finally {
     if (tasks.get(task.id) === task && task.snapshot.sessionId === sessionId
-        && (view.token !== navigation || task.review.inventoryReview !== review || review.action.token !== action)) {
+        && (!lease() || task.review.inventoryReview !== review)) {
       invalidateInventoryReview(task);
       void loadInventoryReview(task);
     }
@@ -2545,17 +2545,14 @@ async function loadInventoryWindow(review, offset) {
   const task = currentInventoryTask(review);
   if (!inventoryWindowReady(task, review)) return null;
   cancelInventoryWindow(review);
-  const request = review.windowRequest.token;
-  const action = review.action.token;
+  const lease = leaseOf(review.action, review.windowRequest, view);
   const sessionId = task.snapshot.sessionId;
   const publication = review.summary.request_id;
   const revision = review.summary.view_revision;
-  const navigation = view.token;
   const invalidation = task.review.inventoryInvalidation.token;
-  const current = () => inventoryWindowReady(task, review)
-    && review.windowRequest.token === request && review.action.token === action
+  const current = () => inventoryWindowReady(task, review) && lease()
     && task.snapshot.sessionId === sessionId && review.summary.request_id === publication
-    && review.summary.view_revision === revision && view.token === navigation;
+    && review.summary.view_revision === revision;
   const releaseForeground = tableReadOwner(task, true).beginForeground();
   const job = tableReadOwner(task, true).request(current,
     () => readInventoryWindow(task.id, revision, offset, 256));
@@ -2612,7 +2609,7 @@ async function readInventoryDetail(review, nodeId) {
     ? review.summary.highlight_focus_visible_index : null;
   if (row === undefined && !Number.isSafeInteger(focusIndex)) return;
   const request = review.detailRead.renew();
-  const action = review.action.token;
+  const lease = leaseOf(review.action, review.detailRead, view);
   const sessionId = task.snapshot.sessionId;
   const publication = review.summary.request_id;
   const revision = review.summary.view_revision;
@@ -2620,10 +2617,9 @@ async function readInventoryDetail(review, nodeId) {
   let detail = row === undefined ? null : { row, state: "loading", response: null };
   review.detail = detail;
   renderTasks();
-  const stillCurrent = () => currentInventoryTask(review) === task && review.detailRead.token === request
-    && review.detail === detail && review.action.token === action && task.snapshot.sessionId === sessionId
-    && review.summary.request_id === publication && review.summary.view_revision === revision
-    && view.token === navigation;
+  const stillCurrent = () => currentInventoryTask(review) === task && lease()
+    && review.detail === detail && task.snapshot.sessionId === sessionId
+    && review.summary.request_id === publication && review.summary.view_revision === revision;
   try {
     if (row === undefined) {
       const window = await getInventoryWindow(task.id, revision, focusIndex, 1);
@@ -2792,7 +2788,7 @@ async function readPlanDetail(review, row) {
   const sessionId = task.snapshot.sessionId;
   const requestId = review.summary.request_id;
   const action = review.action.token;
-  const navigation = view.token;
+  const lease = leaseOf(review.action, view);
   const detail = { nodeId: row.node_id, viewRevision, action,
     state: "loading", response: null, message: null };
   review.planDetail = detail;
@@ -2801,9 +2797,9 @@ async function readPlanDetail(review, row) {
   const stillCurrent = () => currentReviewTask(review) === task
     && review.planDetail === detail
     && task.snapshot.sessionId === sessionId && review.summary.request_id === requestId
-    && review.action.token === action && review.summary.view_revision === viewRevision
+    && lease() && review.summary.view_revision === viewRevision
     && review.summary.highlight_focus_node_id === row.node_id
-    && view.token === navigation && !settingsVisible && !task.attempts.close.closePending;
+    && !settingsVisible && !task.attempts.close.closePending;
   renderTasks();
   try {
     const response = await getPlanDetail(task.id, viewRevision, row.node_id);
@@ -2839,7 +2835,7 @@ async function readExecutionDetail(review, row) {
   const executionRevision = review.window.execution.execution_revision;
   const sessionId = task.snapshot.sessionId;
   const requestId = review.summary.request_id;
-  const action = review.action.token;
+  const lease = leaseOf(review.action, view);
   const navigation = view.token;
   const detail = { operationId, executionRevision, focusNodeId: row.node_id ?? null,
     state: "loading", response: null, message: null };
@@ -2852,9 +2848,9 @@ async function readExecutionDetail(review, row) {
     if (
       currentReviewTask(review) !== task
       || review.executionDetail !== detail || task.snapshot.sessionId !== sessionId
-      || review.summary.request_id !== requestId || review.action.token !== action
+      || review.summary.request_id !== requestId || !lease()
       || review.window.execution.execution_revision !== executionRevision
-      || view.token !== navigation || settingsVisible
+      || settingsVisible
     ) return;
     if (response.disposition === "current") {
       detail.state = "current";
@@ -3157,7 +3153,8 @@ async function changePlanView(review, patch, queued = false) {
     }
     return;
   }
-  const action = review.action.renew();
+  review.action.renew();
+  const lease = leaseOf(review.action);
   const anchorNodeId = review.window.rows[0]?.node_id ?? null;
   const sortColumn = patch.sortColumn ?? review.summary.sort_column;
   const gesture = {
@@ -3180,14 +3177,14 @@ async function changePlanView(review, patch, queued = false) {
       review.summary.view_revision,
       gesture,
       (_feedback) => {
-        if (retainedReviewTask(review) === task && review.action.token === action) {
+        if (retainedReviewTask(review) === task && lease()) {
           review.reload = { source: "view", message: cause("view_update_pending") };
           review.message = null;
           renderTasks();
         }
       },
     );
-    if (retainedReviewTask(review) !== task || review.action.token !== action) return;
+    if (retainedReviewTask(review) !== task || !lease()) return;
     const window = await readPlanWindowAtAnchor(
       task,
       review,
@@ -3196,7 +3193,7 @@ async function changePlanView(review, patch, queued = false) {
       0,
     );
     if (
-      retainedReviewTask(review) !== task || review.action.token !== action
+      retainedReviewTask(review) !== task || !lease()
       || window.disposition !== "current"
       || window.view_revision !== summary.view_revision
       || window.highlight_revision !== summary.highlight_revision
@@ -3208,14 +3205,14 @@ async function changePlanView(review, patch, queued = false) {
       ? cause("plan_view_changed")
       : null;
   } catch (_error) {
-    if (retainedReviewTask(review) === task && review.action.token === action) {
+    if (retainedReviewTask(review) === task && lease()) {
       review.queuedSearchQuery = null;
       review.reload = { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
       review.message = null;
       void loadPlanReview(task, true);
     }
   } finally {
-    if (retainedReviewTask(review) === task && review.action.token === action) {
+    if (retainedReviewTask(review) === task && lease()) {
       if (review.pending === "view") review.pending = null;
       renderTasks();
       const queuedSearchQuery = review.queuedSearchQuery;
@@ -3280,21 +3277,19 @@ async function loadPlanWindow(review, offset, overlapsViewport, settled) {
   if (offset !== null && review.viewportRead?.update?.(offset, overlapsViewport, settled)) return;
   review.viewportRead?.cancel();
   review.viewportRead = null;
-  const request = review.windowRequest.renew();
+  review.windowRequest.renew();
   if (offset === null) {
     const release = tableReadOwner(task).beginForeground();
     release();
     return;
   }
+  const lease = leaseOf(review.action, review.windowRequest, view);
   const sessionId = task.snapshot.sessionId;
   const publication = review.summary.request_id;
-  const navigation = view.token;
-  const action = review.action.token;
   const viewRevision = review.summary.view_revision;
-  const current = () => currentReviewTask(review) === task && !settingsVisible
-    && review.windowRequest.token === request && task.snapshot.sessionId === sessionId
-    && review.summary.request_id === publication && view.token === navigation
-    && review.action.token === action && review.summary.view_revision === viewRevision;
+  const current = () => currentReviewTask(review) === task && !settingsVisible && lease()
+    && task.snapshot.sessionId === sessionId && review.summary.request_id === publication
+    && review.summary.view_revision === viewRevision;
   const releaseForeground = tableReadOwner(task).beginForeground();
   const job = tableReadOwner(task).request(current,
     () => getPlanWindow(task.id, viewRevision, offset, 256));

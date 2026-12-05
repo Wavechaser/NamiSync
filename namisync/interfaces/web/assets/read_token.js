@@ -13,3 +13,5 @@ export function slot(kind) {
 export const capture = (...slots) => Object.freeze(slots.map((value) => [value, value.token]));
 
 export const current = (lease) => lease.every(([value, token]) => value.token === token);
+
+export const lease = (...slots) => current.bind(null, capture(...slots));
