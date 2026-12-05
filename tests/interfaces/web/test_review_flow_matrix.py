@@ -388,7 +388,8 @@ def test_a_failed_reload_of_an_ended_unreleased_plan_review_shows_one_message(pr
 
 
 _STORED = {"loadError": None, "message": None, "reload": "view_unavailable"}
-# The read that settles "changed" shows only its own message (U9).
+# The read that settles "changed" shows only its own message (U9). Plan's
+# "Select the task to retry" is true: changedThenSelect follows it.
 _CHANGED = {
     ("plan", "changedOnReturn"): {"loadError": None, "message": "execution_refresh_retry", "reload": None},
     ("plan", "changedOnReload"): {"loadError": None, "message": None, "reload": "review_unavailable"},
@@ -467,6 +468,13 @@ def test_plan_reload_view_during_a_pending_selection_is_read_once_it_settles(pro
                      "message": "updating_selection"},
         "settled": {"reads": 1, "adopted": True, "pending": None, "loadError": None, "reload": None, "message": None},
         "selectsAgain": 1}
+
+
+def test_selecting_the_task_retries_a_plan_read_that_found_the_view_changed(probe_runs: dict[str, dict]) -> None:
+    # Fails on 68b32e9b: "Select the task to retry" read nothing when followed.
+    # The changed outcome counts as a stored failure (U10): selecting reads, a refresh does not.
+    expected = {"changed": "execution_refresh_retry", "refreshes": 0, "reads": 1, "message": None}
+    assert probe_runs["plan"]["witnesses"]["changedThenSelect"] == {"in-place": expected, "other": expected}
 
 
 def test_plan_reads_a_failed_close_stopped_are_served_once_it_ends(probe_runs: dict[str, dict]) -> None:

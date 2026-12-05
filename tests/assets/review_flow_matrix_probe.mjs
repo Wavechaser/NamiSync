@@ -1209,6 +1209,37 @@ async function reloadDuringSelection() {
   }
 }
 
+// Plan, M2-A13c fix: after a stored failure, a return read that finds the view
+// changed says "Select the task to retry"; selecting the task (in place, or
+// from another task) reads the review once and the message clears.
+async function changedThenSelect() {
+  const { app, task } = await freshReview();
+  const original = replies.getPlanWindow;
+  // A stored failure, then a return whose window read answers stale.
+  const direct = async () => {
+    cell.refuse = isLoad;
+    await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated"); await settle();
+    replies.getPlanWindow = (...args) => { replies.getPlanWindow = original; return { ...original(...args), disposition: "stale" }; };
+    app.selectTask(OTHER); await settle();
+    app.selectTask(TASK); await settle();
+    replies.getPlanWindow = original;
+    return messages(task).message;
+  };
+  const results = {};
+  for (const from of ["in-place", "other"]) {
+    const changed = await direct();
+    // U10: a task refresh does not read it.
+    let mark = cell.calls.length;
+    app.adoptTask(TASK_SUMMARY); await settle();
+    const refreshes = loadsSince(mark);
+    if (from === "other") { app.selectTask(OTHER); await settle(); }
+    mark = cell.calls.length;
+    app.selectTask(TASK); await settle();
+    results[from] = { changed, refreshes, reads: loadsSince(mark), message: messages(task).message };
+  }
+  return results;
+}
+
 const witnesses = {
   viewFailureWhileAway: await viewFailureWhileAway(),
   viewFailureReloads: await viewFailureReloads(false),
@@ -1230,7 +1261,7 @@ const witnesses = {
     retryMergedInPlace: await retryMergedInPlace(), forcedLoadDuringLoad: await forcedLoadDuringLoad(),
     mergedLoadRefusal: await mergedLoadRefusal(), mergedKeepsMessage: await mergedKeepsMessage(), failedLoadOpensOnce: await failedLoadOpensOnce(),
     closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings(),
-    reloadDuringSelection: await reloadDuringSelection() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
+    reloadDuringSelection: await reloadDuringSelection(), changedThenSelect: await changedThenSelect() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
     overlayDemandAfterNavigation: await overlayDemandAfterNavigation(), viewReplyAfterFailedClose: await viewReplyAfterFailedClose(),
     closeOutcomeHoldsAfterReturnRead: await closeOutcomeHoldsAfterReturnRead() }),
   newerSearchWins: await newerSearchWins(),

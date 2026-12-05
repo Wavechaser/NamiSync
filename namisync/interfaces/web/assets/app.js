@@ -2745,12 +2745,15 @@ function reviewShown(surface, task) {
 
 // A load failure stored for the surface in the current session: its own load
 // cause, or Reload view (U9). An older session's does not hold back a refresh.
+// Plan's changed outcome directs the user to select the task, so it counts too.
 function reviewReadFailed(surface, task) {
   const loadError = surface.inventory ? task.causes.inventoryError : task.causes.error;
   const reload = surface.review(task)?.reload;
   return (loadError?.code === (surface.inventory ? "inventory_unavailable" : "plan_unavailable")
       && loadError.params.sessionId === surface.session(task))
-    || (reload?.message?.code === "view_unavailable" && reload.sessionId === surface.session(task));
+    || (reload?.message?.code === "view_unavailable" && reload.sessionId === surface.session(task))
+    || (!surface.inventory && surface.review(task)?.message?.code === "execution_refresh_retry"
+      && task.review.reviewSessionId === surface.session(task));
 }
 
 // Reload view after a failed load, for the session it failed in. It replaces an older
