@@ -1324,6 +1324,27 @@ Checkpoints:
       "Plan unavailable. Select the task to retry." is false for a task
       left on its Integrity pane; `continuePendingClose` clears only
       Plan's pending "close" (inferred harmless).
+    - Both fixes done (2026-12-06). Reload view no longer renews the
+      action under a pending selection, and a request deferred on it is
+      served once it settles; a stored execution_refresh_retry counts as a
+      stored failure, so selecting the task reads once. Recorded: if that
+      read merges in place beside a window read whose reply is dropped, the
+      message stays until the next selection; a Reload view deferred by a
+      pending Close now shows nothing until the Close ends (was
+      review_unavailable).
+    - Recurrence pause (2026-12-06). The fix review found a second
+      instance of one mechanism: an action renew orphans another flow's
+      pending marker, whose `finally` clears it only under its own token.
+      | Instance | Consequence | Owners |
+      | --- | --- | --- |
+      | Reload view under pending "selection" (fixed) | Plan stuck, gestures do nothing | `retryReviewOutcome`, `changePlanSelection` |
+      | Reload view under pending "view" (base too) | query not adopted, review stuck in "view", actions disabled | `retryReviewOutcome`, `changeReviewView` |
+      | Reload after "destination_delayed" (inferred) | same | `retryReviewOutcome`, `revealPlanMoveDestination` |
+      Common choke point: `review.action.renew()` (nine sites) and the
+      `pending` writers. Candidate reorganization: one helper that renews
+      the action and settles the pending state it retires, the only
+      writer of `action.renew` on a review, with a static check, so a new
+      renew cannot strand a pending marker. Awaiting the user.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
