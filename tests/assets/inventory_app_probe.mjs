@@ -639,8 +639,10 @@ assert.equal(Boolean(review.reload), false);
   const typed = app.changeInventoryView(review, {searchQuery:"three"});
   assert.ok(seen.length > 0 && seen.every(([pending]) => pending === "view"),
     `a typed search renders only as pending: ${JSON.stringify(seen)}`);
+  review.follow = {enabled:true, programmatic:false, anchorIndex:null, reads:slot("follow")};
   await app.changeInventoryView(review, {searchQuery:"four"});
   assert.equal(review.queuedSearchQuery, "four");
+  assert.equal(review.follow.enabled, false, "a search typed while a view change is pending turns Follow off");
   review.follow = {enabled:true, programmatic:false, anchorIndex:null, reads:slot("follow")};
   seen.length = 0;
   delayedView = defer();

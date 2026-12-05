@@ -560,6 +560,7 @@ function switchTaskPane(task, paneName) {
     renderTasks();
     if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
   }
+  flushShownPlanSearch(task);
 }
 
 function showSettings() {
@@ -733,6 +734,21 @@ const PLAN_SURFACE = Object.freeze({
     adoptExecutionWindow(review, window);
     return true;
   },
+  // View change (changeReviewView). U7: a Plan view change carries on after
+  // the user navigates away or a new session starts.
+  review: task => task.review.review, carriesOn: true, interruptOnEntry: true,
+  updateView: updatePlanView, delayed: "view_update_pending",
+  readView: (task, review, summary, anchorNodeId) => readPlanWindowAtAnchor(task, review, summary, anchorNodeId, 0),
+  adoptView(_task, review, summary, window) {
+    if (window.disposition !== "current" || window.view_revision !== summary.view_revision
+        || window.highlight_revision !== summary.highlight_revision) return;
+    review.summary = summary;
+    adoptExecutionWindow(review, window);
+    review.reload = null;
+    review.message = summary.disposition === "conflict" ? cause("plan_view_changed") : null;
+  },
+  // Not decided (M2-A13c step 4): a failed Plan view change reads the whole review again.
+  failed: task => { void loadPlanReview(task, true); },
 });
 const INVENTORY_SURFACE = Object.freeze({
   inventory: true, subject: "item", owner: currentInventoryTask,
@@ -746,6 +762,37 @@ const INVENTORY_SURFACE = Object.freeze({
     review.window = window;
     review.passiveRevealWindow = window;
     return true;
+  },
+  review: task => task.review.inventoryReview, carriesOn: false, interruptOnEntry: false,
+  // Every view change waits for the load or an integrity start; Plan's queues only a search.
+  blocks: task => task.review.inventoryLoading
+    || (task.attempts.inventoryAction?.kind === "integrity-start" && task.attempts.inventoryAction.pending),
+  unconfirmed: task => task.review.inventoryViewUnconfirmed,
+  updateView: updateInventoryView, delayed: "view_delayed",
+  readView: (task, _review, summary) => readInventoryWindow(task.id, summary.view_revision, 0, 256),
+  beginView(task, review, sessionId) {
+    retireInventoryDetail(review);
+    const invalidation = invalidateInventoryReview(task);
+    review.inventoryForeground = {sessionId, navigation: view.token, invalidation};
+    return invalidation;
+  },
+  adoptView(task, review, summary, window, invalidation) {
+    if (window.disposition !== "current" || window.view_revision !== summary.view_revision) {
+      review.reload = { source: "view", message: cause("inventory_changed") };
+      review.message = null;
+      return;
+    }
+    review.summary = summary;
+    review.window = window;
+    task.review.inventoryViewUnconfirmed = task.review.inventoryInvalidation.token !== invalidation;
+    review.scrollTop = 0;
+    review.reload = null;
+    review.message = summary.disposition === "conflict" ? cause("inventory_view_changed") : null;
+  },
+  // A view change that cannot carry on reads the review again when it was retired.
+  retired(task) {
+    invalidateInventoryReview(task);
+    void loadInventoryReview(task);
   },
 });
 
@@ -1008,6 +1055,7 @@ function selectTask(taskId) {
   ) {
     void loadPlanReview(task);
   }
+  flushShownPlanSearch(task);
   if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
   if (task.snapshot.taskKind === "inventory" || taskExecutionExists(task)) void loadInventoryReview(task);
   if (["sync-execution", "baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind)) paintAutomaticReview(task);
@@ -1983,7 +2031,7 @@ function cancelInventoryIntegrityStart(task, attempt) {
   if (task.attempts.inventoryAction !== attempt || attempt.kind !== "integrity-start") return;
   task.attempts.inventoryAction = null;
   renderTasks();
-  flushInventorySearch(task);
+  flushReviewSearch(INVENTORY_SURFACE, task);
 }
 
 async function startInventoryIntegrityAction(review, mode, returnFocus, scope = "selected") {
@@ -2054,7 +2102,7 @@ async function submitInventoryIntegrity(task, attempt) {
     review.message = null;
     renderTasks();
     if (task.review.inventoryReview?.queuedSearchQuery != null) {
-      flushInventorySearch(task);
+      flushReviewSearch(INVENTORY_SURFACE, task);
       void loadInventoryReview(task);
     }
     try { await refreshTasks(); } catch (_error) {
@@ -2407,7 +2455,7 @@ async function loadInventoryReview(task, force = false) {
       renderTasks();
       if (stillCurrent() && task.review.inventoryReview !== previousReview) syncInventoryDetail(task.review.inventoryReview);
       followInventory(task);
-      if (stillCurrent()) flushInventorySearch(task);
+      if (stillCurrent()) flushReviewSearch(INVENTORY_SURFACE, task);
       if (selectedTaskId === task.id && !settingsVisible
           && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify")
           && (task.review.inventoryInvalidation.token !== invalidation
@@ -2418,102 +2466,116 @@ async function loadInventoryReview(task, force = false) {
   }
 }
 
-async function changeInventoryView(review, patch) {
-  const task = currentInventoryTask(review);
-  if (task === null) return;
-  if (task.review.inventoryLoading
-      || (task.attempts.inventoryAction?.kind === "integrity-start" && task.attempts.inventoryAction.pending)) {
-    if (Object.keys(patch).length === 1 && typeof patch.searchQuery === "string") {
-      review.queuedSearchQuery = patch.searchQuery;
-    }
+// One view change for each review. The surface names what differs; the frame
+// owns the guards, so a change starts, adopts, fails and settles under one set.
+// A change that carries on (Plan, U7) holds its retained review and action;
+// one that does not also holds navigation, the session and the publication.
+function changePlanView(review, patch) { return changeReviewView(PLAN_SURFACE, review, patch); }
+function changeInventoryView(review, patch) { return changeReviewView(INVENTORY_SURFACE, review, patch); }
+
+function viewOwner(surface, review) {
+  if (!surface.carriesOn) return surface.owner(review);
+  const task = tasks.get(review?.summary?.task_id) ?? null;
+  return task !== null && surface.review(task) === review ? task : null;
+}
+
+async function changeReviewView(surface, review, patch, queued = false) {
+  if (surface.interruptOnEntry) interruptPlanNavigation(review);
+  const task = queued ? viewOwner(surface, review) : surface.owner(review);
+  if (task === null || (!queued && settingsVisible)) return;
+  const search = Object.keys(patch).length === 1 && typeof patch.searchQuery === "string";
+  // A search typed while the review loads is sent after it (flushReviewSearch);
+  // other Plan gestures are sent at once.
+  if ((search && surface.loading(task)) || surface.blocks?.(task)) {
+    if (search) review.queuedSearchQuery = patch.searchQuery;
     return;
   }
+  const leavesFollow = ["searchQuery", "filters", "sortColumn", "sortDirection"]
+    .some(key => Object.prototype.hasOwnProperty.call(patch, key));
+  // U5: a search typed while a view change is pending turns Follow off too.
   if (review.pending !== null) {
-    if (review.pending === "view" && Object.keys(patch).length === 1
-        && typeof patch.searchQuery === "string") review.queuedSearchQuery = patch.searchQuery;
+    if (review.pending === "view" && search) review.queuedSearchQuery = patch.searchQuery;
+    if (leavesFollow && review.follow != null) { review.follow.enabled = false; review.follow.reads.renew(); }
     return;
   }
   // Pending before anything that can render: a render that shows neither the
   // query pending nor queued lets the search field take the old query back.
   review.pending = "view";
   review.message = cause("view_pending");
-  interruptPlanHighlight(review);
-  if (["searchQuery", "filters", "sortColumn", "sortDirection"]
-      .some(key => Object.prototype.hasOwnProperty.call(patch, key))) {
-    disableReviewFollow(review);
-  }
+  // The newest typed search wins: one sent retires any older queued search.
+  if (typeof patch.searchQuery === "string") review.queuedSearchQuery = null;
+  if (leavesFollow && review.follow != null) { review.follow.enabled = false; review.follow.reads.renew(); }
+  if (!surface.interruptOnEntry) interruptPlanNavigation(review);
   const action = review.action.renew();
+  const lease = surface.carriesOn ? leaseOf(review.action) : leaseOf(review.action, view);
   const sessionId = task.snapshot.sessionId;
   const publication = review.summary.request_id;
-  const navigation = view.token;
-  const lease = leaseOf(review.action, view);
+  const anchorNodeId = review.window.rows[0]?.node_id ?? null;
+  const sortColumn = patch.sortColumn ?? review.summary.sort_column;
   const gesture = {
     searchQuery: patch.searchQuery ?? review.summary.search_query,
     filters: [...(patch.filters ?? review.summary.filters)],
-    sortColumn: patch.sortColumn ?? review.summary.sort_column,
-    sortDirection: (patch.sortColumn ?? review.summary.sort_column) === "path"
-      ? "ascending" : patch.sortDirection ?? review.summary.sort_direction,
+    sortColumn,
+    sortDirection: sortColumn === "path" ? "ascending" : patch.sortDirection ?? review.summary.sort_direction,
     collapseNodeId: patch.collapseNodeId ?? null,
     collapsed: patch.collapseNodeId === undefined ? null : patch.collapsed,
   };
-  cancelInventoryWindow(review);
-  retireInventoryDetail(review);
-  const invalidation = invalidateInventoryReview(task);
-  review.inventoryForeground = {sessionId, navigation, invalidation};
+  const begun = surface.beginView?.(task, review, sessionId);
+  const current = () => viewOwner(surface, review) === task && lease()
+    && (surface.carriesOn || (task.snapshot.sessionId === sessionId && review.summary.request_id === publication));
+  const releaseForeground = tableReadOwner(task, surface.inventory).beginForeground();
   renderTasks();
-  const stillCurrent = () => currentInventoryTask(review) === task && lease()
-    && task.snapshot.sessionId === sessionId && review.summary.request_id === publication;
-  const releaseForeground = tableReadOwner(task, true).beginForeground();
+  let failed = false;
   try {
-    const summary = await updateInventoryView(task.id, review.summary.view_revision, gesture, () => {
-      if (stillCurrent()) {
-        review.reload = { source: "view", message: cause("view_delayed") };
+    const summary = await surface.updateView(task.id, review.summary.view_revision, gesture, () => {
+      if (current()) {
+        review.reload = { source: "view", message: cause(surface.delayed) };
         review.message = null;
         renderTasks();
       }
     });
-    if (!stillCurrent()) return;
-    const window = await readInventoryWindow(task.id, summary.view_revision, 0, 256);
-    if (!stillCurrent()) return;
-    if (window.disposition !== "current" || window.view_revision !== summary.view_revision) {
-      review.reload = { source: "view", message: cause("inventory_changed") };
-      review.message = null;
-      return;
-    }
-    review.summary = summary;
-    review.window = window;
-    task.review.inventoryViewUnconfirmed = task.review.inventoryInvalidation.token !== invalidation;
-    review.scrollTop = 0;
-    review.reload = null;
-    review.message = summary.disposition === "conflict" ? cause("inventory_view_changed") : null;
+    if (!current()) return;
+    const window = await surface.readView(task, review, summary, anchorNodeId);
+    if (!current()) return;
+    surface.adoptView(task, review, summary, window, begun);
   } catch (_error) {
-    if (stillCurrent()) {
+    // U5: a failed view change keeps the search typed meanwhile, queued.
+    failed = true;
+    if (current()) {
       review.reload = { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
       review.message = null;
+      surface.failed?.(task);
     }
   } finally {
-    if (tasks.get(task.id) === task && task.snapshot.sessionId === sessionId
-        && (!lease() || task.review.inventoryReview !== review)) {
-      invalidateInventoryReview(task);
-      void loadInventoryReview(task);
-    }
-    if (tasks.get(task.id) === task && task.review.inventoryReview === review && review.action.token === action) {
-      review.pending = null;
+    if (surface.retired !== undefined && tasks.get(task.id) === task && task.snapshot.sessionId === sessionId
+        && (!lease() || surface.review(task) !== review)) surface.retired(task);
+    if (tasks.get(task.id) === task && surface.review(task) === review && review.action.token === action) {
+      if (review.pending === "view") review.pending = null;
       renderTasks();
-      flushInventorySearch(task);
+      if (!failed) flushReviewSearch(surface, task);
     }
     releaseForeground();
   }
 }
 
-function flushInventorySearch(task) {
-  const review = task.review.inventoryReview;
-  if (review?.queuedSearchQuery == null || currentInventoryTask(review) !== task
-      || task.review.inventoryLoading || task.review.inventoryViewUnconfirmed || review.pending !== null
-      || (task.attempts.inventoryAction?.kind === "integrity-start" && task.attempts.inventoryAction.pending)) return;
+function flushReviewSearch(surface, task) {
+  const review = surface.review(task);
+  if (review?.queuedSearchQuery == null || viewOwner(surface, review) !== task || surface.loading(task)
+      || surface.blocks?.(task) || surface.unconfirmed?.(task) || review.pending !== null) return;
   const query = review.queuedSearchQuery;
   review.queuedSearchQuery = null;
-  if (query !== review.summary.search_query) void changeInventoryView(review, {searchQuery: query});
+  if (query !== review.summary.search_query) void changeReviewView(surface, review, {searchQuery: query}, true);
+}
+
+// A Plan search queued while its review loaded is sent when the review is shown
+// and idle: at the load's end, or when the user returns to it (task selected or
+// pane switched back), where Inventory's return read sends its own. A review
+// still offering Reload view after a failed view change keeps it queued, as
+// Inventory's stays unconfirmed.
+function flushShownPlanSearch(task) {
+  const review = task.review.review;
+  if (review !== null && !settingsVisible && currentReviewTask(review) === task
+      && review.reload?.source !== "view") flushReviewSearch(PLAN_SURFACE, task);
 }
 
 function cancelInventoryWindow(review) {
@@ -2884,6 +2946,7 @@ async function loadPlanReview(task, force = false) {
   const ticket = reads.captureRefresh(dirtyDemand);
   task.review.reviewLoading = true;
   renderTasks();
+  let adopted = false;
   try {
     const summary = await openPlanView(task.id);
     if (tasks.get(task.id) !== task || task.review.reviewLoad.token !== request
@@ -2934,6 +2997,7 @@ async function loadPlanReview(task, force = false) {
             execution: summary.execution,
           };
         task.review.reviewSessionId = task.snapshot.executionSessionId;
+        adopted = true;
       }
       task.review.executionWindowDirty = true;
       return;
@@ -2962,7 +3026,7 @@ async function loadPlanReview(task, force = false) {
       recovery: retainedRecovery,
       outcomeAction: retainedOutcomeAction,
       reload: null,
-      queuedSearchQuery: null,
+      queuedSearchQuery: reviewOwner?.queuedSearchQuery ?? null,
       highlightQueue: Promise.resolve(),
       message,
       action: slot("review-action"),
@@ -2982,6 +3046,7 @@ async function loadPlanReview(task, force = false) {
       },
     };
     task.review.reviewSessionId = task.snapshot.executionSessionId;
+    adopted = true;
     adoptExecutionWindow(task.review.review, window);
     task.review.executionWindowDirty = task.review.executionWindowDemand.token !== dirtyDemand;
     if (["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) {
@@ -3028,6 +3093,9 @@ async function loadPlanReview(task, force = false) {
       if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
       if (task.review.review?.follow?.enabled && task.review.review.follow.eligible
           && planFollowTarget(task) !== null) queuePlanFollow(task.review.review);
+      // A search typed during the load is sent once the review it read, fresh or
+      // merged in place, is shown; a failed load keeps it queued.
+      if (adopted) flushShownPlanSearch(task);
     }
   }
 }
@@ -3107,95 +3175,6 @@ async function revealPlanMoveDestination(review, nodeId) {
       review.queuedSearchQuery = null;
       if (stillCurrent() && queued !== null && queued !== review.summary.search_query) {
         void changePlanView(review, { searchQuery: queued });
-      }
-    }
-    releaseForeground();
-  }
-}
-
-async function changePlanView(review, patch, queued = false) {
-  interruptPlanNavigation(review);
-  const task = queued ? retainedReviewTask(review) : currentReviewTask(review);
-  if (task === null) return;
-  if (review.follow !== null && ["searchQuery", "filters", "sortColumn", "sortDirection"]
-      .some((key) => Object.prototype.hasOwnProperty.call(patch, key))) {
-    review.follow.enabled = false;
-    review.follow.reads.renew();
-  }
-  if (review.pending !== null) {
-    if (review.pending === "view" && Object.keys(patch).length === 1
-        && typeof patch.searchQuery === "string") {
-      review.queuedSearchQuery = patch.searchQuery;
-    }
-    return;
-  }
-  review.action.renew();
-  const lease = leaseOf(review.action);
-  const anchorNodeId = review.window.rows[0]?.node_id ?? null;
-  const sortColumn = patch.sortColumn ?? review.summary.sort_column;
-  const gesture = {
-    searchQuery: patch.searchQuery ?? review.summary.search_query,
-    filters: [...(patch.filters ?? review.summary.filters)],
-    sortColumn,
-    sortDirection: sortColumn === "path"
-      ? "ascending"
-      : patch.sortDirection ?? review.summary.sort_direction,
-    collapseNodeId: patch.collapseNodeId ?? null,
-    collapsed: patch.collapseNodeId === undefined ? null : patch.collapsed,
-  };
-  review.pending = "view";
-  review.message = cause("view_pending");
-  const releaseForeground = tableReadOwner(task).beginForeground();
-  renderTasks();
-  try {
-    const summary = await updatePlanView(
-      task.id,
-      review.summary.view_revision,
-      gesture,
-      (_feedback) => {
-        if (retainedReviewTask(review) === task && lease()) {
-          review.reload = { source: "view", message: cause("view_update_pending") };
-          review.message = null;
-          renderTasks();
-        }
-      },
-    );
-    if (retainedReviewTask(review) !== task || !lease()) return;
-    const window = await readPlanWindowAtAnchor(
-      task,
-      review,
-      summary,
-      anchorNodeId,
-      0,
-    );
-    if (
-      retainedReviewTask(review) !== task || !lease()
-      || window.disposition !== "current"
-      || window.view_revision !== summary.view_revision
-      || window.highlight_revision !== summary.highlight_revision
-    ) return;
-    review.summary = summary;
-    adoptExecutionWindow(review, window);
-    review.reload = null;
-    review.message = summary.disposition === "conflict"
-      ? cause("plan_view_changed")
-      : null;
-  } catch (_error) {
-    if (retainedReviewTask(review) === task && lease()) {
-      review.queuedSearchQuery = null;
-      review.reload = { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
-      review.message = null;
-      void loadPlanReview(task, true);
-    }
-  } finally {
-    if (retainedReviewTask(review) === task && lease()) {
-      if (review.pending === "view") review.pending = null;
-      renderTasks();
-      const queuedSearchQuery = review.queuedSearchQuery;
-      review.queuedSearchQuery = null;
-      if (review.pending === null && queuedSearchQuery !== null
-          && queuedSearchQuery !== review.summary.search_query) {
-        void changePlanView(review, { searchQuery: queuedSearchQuery }, true);
       }
     }
     releaseForeground();

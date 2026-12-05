@@ -1187,6 +1187,20 @@ Checkpoints:
       must still reread a retired detail, now witnessed); Inventory refuses
       on any pending state. Unwitnessed: execution detail starting under a
       pending execution control.
+    - Step 4 done: one `changeReviewView` and `flushReviewSearch`; a Plan
+      view change carries on (U7). Both surfaces: a search typed during a
+      pending view change turns Follow off (U5); a failed view change keeps
+      the search typed meanwhile; a search typed during a load is queued
+      and sent when the load ends with the review shown, or on return to
+      it; the newest typed search always wins over a kept one; no view
+      change starts under Settings. Non-search Plan gestures during a load
+      are unchanged. Found and left for step 6: Plan's Reload view after a
+      failed load reads nothing when a review exists for the session
+      (`onReloadPlan` calls a non-forced `loadPlanReview`; on base too), so
+      a search queued during that failed load waits for the next gesture.
+      The view-change-end flush skips the Settings check that the load-end
+      and return flushes make (U7). The flush's `reload?.source !== "view"`
+      gate stands in for an unconfirmed view until U8.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.

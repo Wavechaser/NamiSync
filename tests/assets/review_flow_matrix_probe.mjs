@@ -365,4 +365,98 @@ for (const flow of Object.keys(FLOWS)) {
     }
   }
 }
-process.stdout.write(JSON.stringify({ surface, cells, unhandled }));
+// A search typed during a Plan load that merges into the shown review in place
+// (a foreground window read holds the table) is sent when the load ends.
+async function searchAfterMergedLoad() {
+  server = { planRevision: 0, planQuery: "", inventoryRevision: 0, inventoryQuery: "" };
+  cell = { calls: [], hold: null, holdForever: null, held: null, released: false, adopted: false,
+    task: null, pageWindow: null, selected: null, settings: false };
+  let mergedHeld = false;
+  globalThis.flowRendered = () => { if (cell.task !== null && plan(cell.task)?.summary?.__held === true) mergedHeld = true; };
+  instance += 1;
+  const app = await import(`${modules.url("app.js")}?witness=${instance}`);
+  app.adoptTask(OTHER_SUMMARY);
+  const task = cell.task = app.adoptTask(TASK_SUMMARY);
+  app.selectTask(TASK);
+  await settle();
+  cell.hold = isWindow("getPlanWindow");
+  planWindowRead(OFFSET)(app, task);
+  await settle();
+  cell.hold = isLoad;
+  void app.loadPlanReview(task, true);
+  await settle();
+  const load = cell.held;
+  const shown = plan(task);
+  pages().onViewChange(shown, { searchQuery: "typed-during-load" });
+  await settle();
+  const queued = shown.queuedSearchQuery;
+  load.resolve(load.value);
+  await settle();
+  return { queued, merged: plan(task) === shown && mergedHeld,
+    loading: task.review.reviewLoading,
+    sent: cell.calls.some(isSearch("updatePlanView", new Set(["typed-during-load"]))) };
+}
+// A fresh app whose surface shows its review read.
+async function freshReview() {
+  server = { planRevision: 0, planQuery: "", inventoryRevision: 0, inventoryQuery: "" };
+  cell = { calls: [], hold: null, holdForever: null, held: null, released: false, adopted: false,
+    task: null, pageWindow: null, selected: null, settings: false };
+  globalThis.flowRendered = () => {};
+  instance += 1;
+  const app = await import(`${modules.url("app.js")}?witness=${instance}`);
+  app.adoptTask(OTHER_SUMMARY);
+  const task = cell.task = app.adoptTask(TASK_SUMMARY);
+  app.selectTask(TASK);
+  await settle();
+  if (surface === "inventory") { app.switchTaskPane(task, "verify"); await settle(); }
+  return { app, task };
+}
+const sentSearches = (from) => cell.calls.slice(from).filter((call) => call.name === VIEW_COMMAND)
+  .map((call) => call.args[2].searchQuery);
+
+// The newest typed search wins: a view change fails with a search typed
+// meanwhile (kept queued), then the user types a newer one.
+async function newerSearchWins() {
+  const { task } = await freshReview();
+  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  pages().onViewChange(review(task), { searchQuery: "abc" });
+  await settle();
+  cell.held.reject(new Error("held reply failed"));
+  await settle();
+  const queued = review(task).queuedSearchQuery;
+  const mark = cell.calls.length;
+  pages().onViewChange(review(task), { searchQuery: "abcd" });
+  await settle();
+  return { queued, sent: sentSearches(mark), query: review(task).summary.search_query,
+    queuedAfter: review(task).queuedSearchQuery };
+}
+
+// A search typed during a load, with Settings opened before the load ends, is
+// sent when the user returns to the review.
+async function searchAfterSettingsReturn() {
+  const { app, task } = await freshReview();
+  cell.hold = isLoad;
+  void (surface === "plan" ? app.loadPlanReview(task, true) : app.loadInventoryReview(task, true));
+  await settle();
+  pages().onViewChange(review(task), { searchQuery: "abc" });
+  await settle();
+  app.showSettings();
+  await settle();
+  cell.held.resolve(cell.held.value);
+  await settle();
+  const queuedAtEnd = review(task)?.queuedSearchQuery ?? null;
+  app.selectTask(TASK);
+  await settle();
+  if (surface === "inventory") { app.switchTaskPane(task, "verify"); await settle(); }
+  return { queuedAtEnd, sent: sentSearches(0), queuedAfter: review(task)?.queuedSearchQuery ?? null,
+    query: review(task).summary.search_query };
+}
+
+const witnesses = {
+  ...(surface === "plan" ? { searchAfterMergedLoad: await searchAfterMergedLoad() } : {}),
+  newerSearchWins: await newerSearchWins(),
+  searchAfterSettingsReturn: await searchAfterSettingsReturn(),
+};
+process.stdout.write(JSON.stringify({ surface, cells, unhandled, witnesses }));

@@ -36,95 +36,95 @@ PROBE = PROJECT_ROOT / "tests/assets/review_flow_matrix_probe.mjs"
 MODES = ("success", "failure", "entry")
 
 GOLDEN_TABLE = """
-surface   flow             boundary     success                 failure                 entry
-plan      load             none         adopt                   retire+notice           sent
-plan      load             select-other adopt                   retire                  sent
-plan      load             settings     adopt                   retire                  sent
-plan      load             pane         retire                  retire                  refused
-plan      load             close        adopt                   retire+notice           sent
-plan      load             newer-action adopt+pending           retire+pending          sent
-plan      load             session      adopt                   retire+notice           sent
-plan      load             newer-read   adopt                   retire+notice           refused
-plan      first-load       none         adopt                   retire+notice           n/a
-plan      first-load       select-other adopt                   retire                  n/a
-plan      first-load       settings     adopt                   retire+latent           n/a
-plan      first-load       pane         retire                  retire+latent           n/a
-plan      first-load       close        adopt                   retire+notice           n/a
-plan      first-load       newer-action n/a                     n/a                     n/a
-plan      first-load       session      adopt                   retire                  n/a
-plan      first-load       newer-read   adopt                   retire+notice           n/a
-plan      window           none         adopt                   retire+notice           sent
-plan      window           select-other retire                  retire                  refused
-plan      window           settings     retire                  retire                  refused
-plan      window           pane         retire                  retire                  refused
-plan      window           close        retire                  retire                  refused
-plan      window           newer-action retire+pending          retire+pending          refused
-plan      window           session      retire                  retire                  sent
-plan      window           newer-read   retire+reread           retire+reread           refused
-plan      detail           none         adopt                   retire+notice           sent
-plan      detail           select-other retire                  retire                  refused
-plan      detail           settings     retire                  retire                  refused
-plan      detail           pane         retire                  retire                  refused
-plan      detail           close        retire                  retire                  refused
-plan      detail           newer-action retire+pending          retire+pending          refused
-plan      detail           session      retire                  retire                  sent
-plan      detail           newer-read   retire                  retire                  sent
-plan      execution-detail none         adopt                   retire+notice           sent
-plan      execution-detail select-other retire                  retire                  refused
-plan      execution-detail settings     retire                  retire                  refused
-plan      execution-detail pane         retire                  retire                  refused
-plan      execution-detail close        retire                  retire                  refused
-plan      execution-detail newer-action retire+pending          retire+pending          refused
-plan      execution-detail session      retire                  retire                  sent
-plan      execution-detail newer-read   retire                  retire                  sent
-plan      view             none         adopt                   retire+reload+notice    sent
-plan      view             select-other adopt                   retire+reload+latent    refused
-plan      view             settings     adopt                   retire+reload+latent    sent
-plan      view             pane         adopt                   retire+latent           refused
-plan      view             close        retire                  retire                  refused
-plan      view             newer-action n/a                     n/a                     refused
-plan      view             session      adopt                   retire+reload+notice    sent
-plan      view             newer-read   adopt+reread            retire+reload+notice    refused
-inventory load             none         adopt                   retire+notice           sent
-inventory load             select-other retire                  retire                  refused
-inventory load             settings     retire                  retire                  refused
-inventory load             pane         retire                  retire                  refused
-inventory load             close        retire                  retire                  refused
-inventory load             newer-action adopt+pending           retire+notice+queued    sent
-inventory load             session      retire                  retire                  sent
-inventory load             newer-read   adopt+reread            retire+reread           refused
-inventory first-load       none         adopt                   retire+notice           n/a
-inventory first-load       select-other retire                  retire                  n/a
-inventory first-load       settings     retire                  retire                  n/a
-inventory first-load       pane         retire                  retire                  n/a
-inventory first-load       close        retire                  retire                  n/a
-inventory first-load       newer-action n/a                     n/a                     n/a
-inventory first-load       session      retire                  retire                  n/a
-inventory first-load       newer-read   adopt+reread            retire+reread           n/a
-inventory window           none         adopt                   retire+notice           sent
-inventory window           select-other retire                  retire                  refused
-inventory window           settings     retire                  retire                  refused
-inventory window           pane         retire                  retire                  refused
-inventory window           close        retire                  retire                  refused
-inventory window           newer-action retire+pending          retire+pending          refused
-inventory window           session      retire                  retire                  sent
-inventory window           newer-read   retire+reread           retire+reread           refused
-inventory detail           none         adopt                   retire+notice           sent
-inventory detail           select-other retire                  retire                  refused
-inventory detail           settings     retire                  retire                  refused
-inventory detail           pane         retire                  retire                  refused
-inventory detail           close        retire                  retire                  refused
-inventory detail           newer-action retire+pending          retire+pending          refused
-inventory detail           session      retire                  retire                  sent
-inventory detail           newer-read   retire                  retire                  sent
-inventory view             none         adopt                   retire+notice           sent
-inventory view             select-other retire                  retire                  refused
-inventory view             settings     retire                  retire                  refused
-inventory view             pane         retire                  retire                  refused
-inventory view             close        retire                  retire                  refused
-inventory view             newer-action n/a                     n/a                     refused
-inventory view             session      retire                  retire                  sent
-inventory view             newer-read   adopt+reread            retire+notice+queued    refused
+surface   flow             boundary     success        failure                     entry
+plan      load             none         adopt          retire+notice               sent
+plan      load             select-other adopt          retire                      sent
+plan      load             settings     adopt          retire                      sent
+plan      load             pane         retire         retire                      refused
+plan      load             close        adopt          retire+notice               sent
+plan      load             newer-action adopt+pending  retire+notice+queued        sent
+plan      load             session      adopt          retire+notice               sent
+plan      load             newer-read   adopt          retire+notice               refused
+plan      first-load       none         adopt          retire+notice               n/a
+plan      first-load       select-other adopt          retire                      n/a
+plan      first-load       settings     adopt          retire+latent               n/a
+plan      first-load       pane         retire         retire+latent               n/a
+plan      first-load       close        adopt          retire+notice               n/a
+plan      first-load       newer-action n/a            n/a                         n/a
+plan      first-load       session      adopt          retire                      n/a
+plan      first-load       newer-read   adopt          retire+notice               n/a
+plan      window           none         adopt          retire+notice               sent
+plan      window           select-other retire         retire                      refused
+plan      window           settings     retire         retire                      refused
+plan      window           pane         retire         retire                      refused
+plan      window           close        retire         retire                      refused
+plan      window           newer-action retire+pending retire+pending              refused
+plan      window           session      retire         retire                      sent
+plan      window           newer-read   retire+reread  retire+reread               refused
+plan      detail           none         adopt          retire+notice               sent
+plan      detail           select-other retire         retire                      refused
+plan      detail           settings     retire         retire                      refused
+plan      detail           pane         retire         retire                      refused
+plan      detail           close        retire         retire                      refused
+plan      detail           newer-action retire+pending retire+pending              refused
+plan      detail           session      retire         retire                      sent
+plan      detail           newer-read   retire         retire                      sent
+plan      execution-detail none         adopt          retire+notice               sent
+plan      execution-detail select-other retire         retire                      refused
+plan      execution-detail settings     retire         retire                      refused
+plan      execution-detail pane         retire         retire                      refused
+plan      execution-detail close        retire         retire                      refused
+plan      execution-detail newer-action retire+pending retire+pending              refused
+plan      execution-detail session      retire         retire                      sent
+plan      execution-detail newer-read   retire         retire                      sent
+plan      view             none         adopt          retire+reload+notice        sent
+plan      view             select-other adopt          retire+reload+latent        refused
+plan      view             settings     adopt          retire+reload+latent        refused
+plan      view             pane         adopt          retire+latent               refused
+plan      view             close        retire         retire                      refused
+plan      view             newer-action n/a            n/a                         refused
+plan      view             session      adopt          retire+reload+notice        sent
+plan      view             newer-read   adopt+reread   retire+reload+notice+queued refused
+inventory load             none         adopt          retire+notice               sent
+inventory load             select-other retire         retire                      refused
+inventory load             settings     retire         retire                      refused
+inventory load             pane         retire         retire                      refused
+inventory load             close        retire         retire                      refused
+inventory load             newer-action adopt+pending  retire+notice+queued        sent
+inventory load             session      retire         retire                      sent
+inventory load             newer-read   adopt+reread   retire+reread               refused
+inventory first-load       none         adopt          retire+notice               n/a
+inventory first-load       select-other retire         retire                      n/a
+inventory first-load       settings     retire         retire                      n/a
+inventory first-load       pane         retire         retire                      n/a
+inventory first-load       close        retire         retire                      n/a
+inventory first-load       newer-action n/a            n/a                         n/a
+inventory first-load       session      retire         retire                      n/a
+inventory first-load       newer-read   adopt+reread   retire+reread               n/a
+inventory window           none         adopt          retire+notice               sent
+inventory window           select-other retire         retire                      refused
+inventory window           settings     retire         retire                      refused
+inventory window           pane         retire         retire                      refused
+inventory window           close        retire         retire                      refused
+inventory window           newer-action retire+pending retire+pending              refused
+inventory window           session      retire         retire                      sent
+inventory window           newer-read   retire+reread  retire+reread               refused
+inventory detail           none         adopt          retire+notice               sent
+inventory detail           select-other retire         retire                      refused
+inventory detail           settings     retire         retire                      refused
+inventory detail           pane         retire         retire                      refused
+inventory detail           close        retire         retire                      refused
+inventory detail           newer-action retire+pending retire+pending              refused
+inventory detail           session      retire         retire                      sent
+inventory detail           newer-read   retire         retire                      sent
+inventory view             none         adopt          retire+notice               sent
+inventory view             select-other retire         retire                      refused
+inventory view             settings     retire         retire                      refused
+inventory view             pane         retire         retire                      refused
+inventory view             close        retire         retire                      refused
+inventory view             newer-action n/a            n/a                         refused
+inventory view             session      retire         retire                      sent
+inventory view             newer-read   adopt+reread   retire+notice+queued        refused
 """
 
 
@@ -143,12 +143,9 @@ _EXECUTION = ("the Plan review belongs to its execution: loadPlanReview guards e
               "changePlanView the retained task and action, so a new verify session leaves the load and "
               "the view change current; Plan's window, detail and execution detail check "
               "task.snapshot.sessionId and retire, as Inventory's do")
-_RELOAD = "the failed Plan view change forces a whole review load (changePlanView's catch: " \
+_RELOAD = "the failed Plan view change forces a whole review load (PLAN_SURFACE.failed: " \
           "void loadPlanReview(task, true)); Inventory offers Reload view only; intent unknown"
 _FIRST_READ = "loadPlanReview: a review is first read only for the selected task; a read one keeps its refreshes"
-_SEARCH_DURING_LOAD = ("changePlanView has no reviewLoading check, so a search typed during a Plan load is "
-                       "sent at once and its foreground read turns the failed load into a silent reread; "
-                       "changeInventoryView queues it while loading")
 # (Plan flow, boundary, mode) -> the two outcomes, tag and reason.
 ALLOWED: dict[tuple[str, str, str], dict[str, str]] = {
     ("load", "select-other", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
@@ -167,8 +164,6 @@ ALLOWED: dict[tuple[str, str, str], dict[str, str]] = {
                   "Settings but not Close"},
     ("load", "close", "entry"): {"plan": "sent", "inventory": "refused", "tag": "finding",
         "reason": "U3: the Plan review load must not start while a Close is pending"},
-    ("load", "newer-action", "failure"): {"plan": "retire+pending", "inventory": "retire+notice+queued",
-        "tag": "finding", "reason": _SEARCH_DURING_LOAD},
     ("load", "session", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
         "reason": _EXECUTION},
     ("load", "session", "failure"): {"plan": "retire+notice", "inventory": "retire", "tag": "intended",
@@ -208,32 +203,28 @@ ALLOWED: dict[tuple[str, str, str], dict[str, str]] = {
         "reason": "U7: a Plan view change carries on after the user opens Settings"},
     ("view", "settings", "failure"): {"plan": "retire+reload+latent", "inventory": "retire", "tag": "finding",
         "reason": f"U7 carries the change on (intended); {_RELOAD}"},
-    ("view", "settings", "entry"): {"plan": "sent", "inventory": "refused", "tag": "finding",
-        "reason": "currentReviewTask lacks !settingsVisible (the design's root asymmetry), so a Plan "
-                  "view change starts while Settings is shown"},
     ("view", "pane", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
         "reason": "U7: a Plan view change carries on after the user switches pane"},
     ("view", "pane", "failure"): {"plan": "retire+latent", "inventory": "retire", "tag": "finding",
-        "reason": "changePlanView's catch, guarded only by the retained task and action, stores Reload "
+        "reason": "the failed Plan view change, guarded only by the retained task and action, stores Reload "
                   "view on the review the user returns to (its forced load stops on the hidden pane); "
                   "changeInventoryView invalidates and reloads on return"},
     ("view", "session", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
         "reason": f"{_EXECUTION}; the view change checks the retained task and action"},
     ("view", "session", "failure"): {"plan": "retire+reload+notice", "inventory": "retire",
         "tag": "finding", "reason": f"carrying on is intended ({_EXECUTION}); {_RELOAD}"},
-    ("view", "newer-read", "failure"): {"plan": "retire+reload+notice", "inventory": "retire+notice+queued",
-        "tag": "finding", "reason": f"U5: the failed Plan view change drops the search typed meanwhile "
-                                    f"(keeping it is proposed); {_RELOAD}"},
+    ("view", "newer-read", "failure"): {"plan": "retire+reload+notice+queued", "inventory": "retire+notice+queued",
+        "tag": "finding", "reason": f"both keep the search typed meanwhile (U5); {_RELOAD}"},
 }
 
 
 @pytest.fixture(scope="module")
-def matrix(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str, str, str], dict]:
+def probe_runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict]:
     node = _node_executable()
     assert node is not None, "Node.js is required for the review flow matrix"
     fixture = tmp_path_factory.mktemp("flow-matrix") / "inventory.json"
     fixture.write_text(json.dumps(inventory_probe_fixture()), encoding="utf-8")
-    cells = {}
+    runs = {}
     for surface in ("plan", "inventory"):
         completed = run_node_probe([
             str(node), str(PROBE), str(PROJECT_ROOT / ASSET_ROOT), str(fixture), surface,
@@ -242,8 +233,14 @@ def matrix(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str, str
         assert completed.stderr == ""
         result = json.loads(completed.stdout)
         assert result["unhandled"] == [], result["unhandled"]
-        cells.update({(surface, cell["flow"], cell["boundary"], cell["mode"]): cell for cell in result["cells"]})
-    return cells
+        runs[surface] = result
+    return runs
+
+
+@pytest.fixture(scope="module")
+def matrix(probe_runs: dict[str, dict]) -> dict[tuple[str, str, str, str], dict]:
+    return {(surface, cell["flow"], cell["boundary"], cell["mode"]): cell
+            for surface, result in probe_runs.items() for cell in result["cells"]}
 
 
 def test_every_cell_matches_the_golden_table(matrix: dict[tuple[str, str, str, str], dict]) -> None:
@@ -271,3 +268,20 @@ def test_plan_and_inventory_differ_only_as_allowed() -> None:
     assert (unlisted, stale) == ({}, {}), (
         "GOLDEN_TABLE differences between Plan and Inventory disagree with ALLOWED: unlisted holds "
         "(plan, inventory) differences to tag; stale holds entries the table no longer shows")
+
+
+def test_a_plan_search_typed_during_a_merged_load_is_sent_after_it(probe_runs: dict[str, dict]) -> None:
+    # The load merges into the shown review in place because a foreground window read holds the table.
+    assert probe_runs["plan"]["witnesses"]["searchAfterMergedLoad"] == {
+        "queued": "typed-during-load", "merged": True, "loading": False, "sent": True}
+
+@pytest.mark.parametrize("surface", ("plan", "inventory"))
+def test_the_newest_typed_search_wins_over_one_kept_by_a_failed_view_change(probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["newerSearchWins"] == {
+        "queued": "abc", "sent": ["abcd"], "query": "abcd", "queuedAfter": None}
+
+
+@pytest.mark.parametrize("surface", ("plan", "inventory"))
+def test_a_search_typed_during_a_load_hidden_by_settings_is_sent_on_return(probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["searchAfterSettingsReturn"] == {
+        "queuedAtEnd": "abc", "sent": ["abc"], "queuedAfter": None, "query": "abc"}
