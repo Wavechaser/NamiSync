@@ -265,7 +265,7 @@ const panel = createWorkPanel({
 }, settingsView, {
   onViewChange: (review, patch) => { void changeInventoryView(review, patch); },
   onWindow: loadInventoryWindow,
-  onWindowCancelled: cancelInventoryWindow,
+  onWindowCancelled: cancelReviewWindow,
   onDetail: (review, nodeId) => { void readInventoryDetail(review, nodeId); },
   onReload: (task) => { void requestReviewRead(INVENTORY_SURFACE, task, "user"); },
   onRefresh: (review, nodeId) => { void runInventoryAction(review, "refresh", nodeId); },
@@ -556,7 +556,7 @@ function switchTaskPane(task, paneName) {
   }
   if (task.review.inventoryReview !== null) {
     interruptPlanHighlight(task.review.inventoryReview);
-    cancelInventoryWindow(task.review.inventoryReview);
+    cancelReviewWindow(task.review.inventoryReview);
     if (task.review.inventoryReview.detail?.state === "loading") retireInventoryDetail(task.review.inventoryReview);
   }
   // A running execution's review shows on both panes, so this is no return to it.
@@ -582,7 +582,7 @@ function showSettings() {
   }
   if (task?.review.inventoryReview != null) {
     interruptPlanHighlight(task.review.inventoryReview);
-    cancelInventoryWindow(task.review.inventoryReview);
+    cancelReviewWindow(task.review.inventoryReview);
     retireInventoryDetail(task.review.inventoryReview);
   }
   view.renew();
@@ -1023,10 +1023,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
   if (loadedTarget != null) {
     if (explicit || review.follow.anchorKey !== anchorKey) {
       cancelReviewFollow(review);
-      if (explicit || review.viewportRead != null) {
-        if (adapter.inventory) cancelInventoryWindow(review);
-        else cancelPlanViewport(review);
-      }
+      if (explicit || review.viewportRead != null) cancelReviewWindow(review);
       review.follow.anchorKey = anchorKey;
       review.follow.anchorIndex = loadedTarget.visible_index;
       review.follow.scrollOffset = Math.max(review.window.offset, navigationWindowOffset(loadedTarget.visible_index));
@@ -1040,8 +1037,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
       && (!explicit || navigationWindowOffset(review.follow.anchorIndex) >= review.window.offset)) {
     if (explicit) {
       cancelReviewFollow(review);
-      if (adapter.inventory) cancelInventoryWindow(review);
-      else cancelPlanViewport(review);
+      cancelReviewWindow(review);
       review.follow.scrollOffset = navigationWindowOffset(review.follow.anchorIndex);
       renderTasks();
     }
@@ -1124,7 +1120,7 @@ function selectTask(taskId) {
   }
   if (previous?.review.inventoryReview != null) {
     interruptPlanHighlight(previous.review.inventoryReview);
-    cancelInventoryWindow(previous.review.inventoryReview);
+    cancelReviewWindow(previous.review.inventoryReview);
     retireInventoryDetail(previous.review.inventoryReview);
   }
   selectedTaskId = taskId;
@@ -1165,7 +1161,7 @@ function adoptTask(summary) {
       task.attempts.drain.stopDrain = null;
       if (task.review.inventoryReview !== null) {
         interruptPlanHighlight(task.review.inventoryReview);
-        cancelInventoryWindow(task.review.inventoryReview);
+        cancelReviewWindow(task.review.inventoryReview);
         retireInventoryDetail(task.review.inventoryReview);
       }
       cancelReviewRead(INVENTORY_SURFACE, task);
@@ -1636,7 +1632,7 @@ async function closeRetainedTask(taskId) {
   cancelReviewRead(INVENTORY_SURFACE, task);
   if (task.review.inventoryReview !== null) {
     interruptPlanHighlight(task.review.inventoryReview);
-    cancelInventoryWindow(task.review.inventoryReview);
+    cancelReviewWindow(task.review.inventoryReview);
     task.review.inventoryReview.action.renew();
     task.review.inventoryReview.pending = "close";
     retireInventoryDetail(task.review.inventoryReview);
@@ -2031,7 +2027,7 @@ async function changeInventorySelection(review, nodeId, selected, highlightedSco
   const clickedViewRevision = review.summary.view_revision;
   const clickedHighlightRevision = review.summary.highlight_revision;
   interruptPlanHighlight(review);
-  cancelInventoryWindow(review);
+  cancelReviewWindow(review);
   await (review.highlightQueue ?? Promise.resolve()).catch(() => {});
   const task = currentInventoryTask(review);
   if (task === null || task.review.inventoryLoading || task.attempts.inventoryAction?.pending
@@ -2286,7 +2282,7 @@ async function runInventoryAction(review, kind, nodeId) {
   };
   task.attempts.inventoryAction = attempt;
   const { requestId, revision } = attempt;
-  cancelInventoryWindow(review);
+  cancelReviewWindow(review);
   retireInventoryDetail(review);
   renderTasks();
   const stillOwned = () => tasks.get(task.id) === task && task.attempts.inventoryAction === attempt;
@@ -2444,7 +2440,7 @@ async function readInventoryReview(task, run) {
   const retainedFollow = task.review.inventoryReview?.follow?.sessionId === sessionId ? task.review.inventoryReview.follow : null;
   if (task.review.inventoryReview !== null) {
     interruptPlanHighlight(task.review.inventoryReview);
-    cancelInventoryWindow(task.review.inventoryReview);
+    cancelReviewWindow(task.review.inventoryReview);
     task.review.inventoryReview.action.renew();
     task.review.inventoryReview.pending = null;
     retireInventoryDetail(task.review.inventoryReview);
@@ -2762,7 +2758,7 @@ function flushReviewSearch(surface, task) {
   if (query !== review.summary.search_query) void changeReviewView(surface, review, {searchQuery: query}, true);
 }
 
-function cancelInventoryWindow(review) {
+function cancelReviewWindow(review) {
   review.windowRequest.renew();
   review.viewportRead?.cancel();
   review.viewportRead = null;
@@ -2787,51 +2783,119 @@ function readInventoryWindow(taskId, revision, offset, limit) {
     tasks.get(taskId)?.review.inventoryReview?.activeNodeId ?? null);
 }
 
+// One window read for every review table. A kind names what differs between
+// surfaces; the frame owns the guards, the lease, the foreground hold and the
+// highlight receipt, so a read starts, adopts and fails under one set. Only
+// Plan's table passes its viewport: a moving viewport may still use a read in
+// flight, so only its latest overlap matters.
+const PLAN_WINDOW = Object.freeze({
+  owner: (review) => settingsVisible ? null : currentReviewTask(review),
+  fetch: (task, revision, offset) => getPlanWindow(task.id, revision, offset, 256),
+  adopt(review, window) {
+    adoptExecutionWindow(review, window);
+    review.message = null;
+    renderTasks();
+  },
+  // A reply for a view that moved on is dropped silently.
+  fail(review, changed) {
+    if (changed) return;
+    review.message = cause("more_rows_unavailable");
+    renderTasks();
+  },
+});
+const INVENTORY_WINDOW = Object.freeze({
+  inventory: true,
+  owner(review) {
+    const task = currentInventoryTask(review);
+    return inventoryWindowReady(task, review) ? task : null;
+  },
+  capture: (task) => task.review.inventoryInvalidation.token,
+  fetch: (task, revision, offset) => readInventoryWindow(task.id, revision, offset, 256),
+  adopt(review, window, task, sessionId, invalidation) {
+    if (!review.highlightPending && task.review.inventoryInvalidation.token === invalidation) {
+      task.review.inventoryReviewSessionId = sessionId;
+    }
+    if (review.reload?.source === "window") {
+      review.reload = null;
+      renderTasks();
+    }
+    return window;
+  },
+  fail(review, changed) {
+    if (review.reload == null || review.reload.source === "window") {
+      review.reload = { source: "window", message: cause(changed ? "inventory_changed" : "inventory_rows_unavailable") };
+    }
+    renderTasks();
+  },
+});
+
+function loadPlanWindow(review, offset, overlapsViewport, settled) {
+  return readReviewWindow(PLAN_WINDOW, review, offset, overlapsViewport, settled);
+}
+
 async function loadInventoryWindow(review, offset) {
-  const task = currentInventoryTask(review);
-  if (!inventoryWindowReady(task, review)) return null;
-  cancelInventoryWindow(review);
+  return readReviewWindow(INVENTORY_WINDOW, review, offset);
+}
+
+async function readReviewWindow(kind, review, offset, overlapsViewport, settled) {
+  const task = kind.owner(review);
+  if (task === null) { settled?.("retired"); return null; }
+  if (offset !== null && review.pending !== null) { settled?.(); return null; }
+  if (offset !== null && overlapsViewport !== undefined
+      && review.viewportRead?.update?.(offset, overlapsViewport, settled)) return null;
+  cancelReviewWindow(review);
+  const reads = tableReadOwner(task, kind.inventory);
+  if (offset === null) {
+    reads.beginForeground()();
+    return null;
+  }
   const lease = leaseOf(review.action, review.windowRequest, view);
   const sessionId = task.snapshot.sessionId;
   const publication = review.summary.request_id;
   const revision = review.summary.view_revision;
-  const invalidation = task.review.inventoryInvalidation.token;
-  const current = () => inventoryWindowReady(task, review) && lease()
+  const captured = kind.capture?.(task);
+  const current = () => kind.owner(review) === task && lease()
     && task.snapshot.sessionId === sessionId && review.summary.request_id === publication
     && review.summary.view_revision === revision;
-  const releaseForeground = tableReadOwner(task, true).beginForeground();
-  const job = tableReadOwner(task, true).request(current,
-    () => readInventoryWindow(task.id, revision, offset, 256));
-  review.viewportRead = job;
+  const releaseForeground = reads.beginForeground();
+  const job = reads.request(current, () => kind.fetch(task, revision, offset));
+  const intent = {offset, overlapsViewport, settled, cancel() {
+    job.cancel();
+    intent.settled?.("retired");
+    intent.settled = null;
+  }, update(nextOffset, overlaps, complete) {
+    if (!current() || !job.latest) return false;
+    intent.settled?.("retired");
+    intent.offset = nextOffset;
+    intent.overlapsViewport = overlaps;
+    intent.settled = complete;
+    return true;
+  }};
+  review.viewportRead = intent;
+  let settlement;
+  let retry = false;
   try {
     const window = await job.promise;
-    if (window === null || !current()) return null;
+    if (window === null || !current()) { settlement = "retired"; return null; }
     const summary = inventoryWindowSummary(review, window, revision);
-    if (window.disposition === "current" && summary !== null) {
-      review.summary = summary;
-      if (!review.highlightPending && task.review.inventoryInvalidation.token === invalidation) {
-        task.review.inventoryReviewSessionId = sessionId;
-      }
-      const recovering = review.reload?.source === "window";
-      if (review.reload?.source === "window") {
-        review.reload = null;
-      }
-      if (recovering) renderTasks();
-      return window;
+    if (window.disposition !== "current" || window.view_revision !== revision || summary === null) {
+      kind.fail(review, true);
+      return null;
     }
-    if (review.reload == null || review.reload.source === "window") {
-      review.reload = { source: "window", message: cause("inventory_changed") };
+    if (intent.overlapsViewport !== undefined && !intent.overlapsViewport(window)) {
+      retry = intent.offset !== offset;
+      return null;
     }
-    renderTasks();
+    review.summary = summary;
+    return kind.adopt(review, window, task, sessionId, captured) ?? null;
   } catch (_error) {
-    if (current()) {
-      if (review.reload == null || review.reload.source === "window") {
-        review.reload = { source: "window", message: cause("inventory_rows_unavailable") };
-      }
-      renderTasks();
-    }
+    if (!current()) settlement = "retired";
+    else if (intent.offset !== offset) retry = true;
+    else kind.fail(review, false);
   } finally {
-    if (review.viewportRead === job) review.viewportRead = null;
+    if (review.viewportRead === intent) review.viewportRead = null;
+    if (retry && current() && job.latest) void readReviewWindow(kind, review, intent.offset, intent.overlapsViewport, intent.settled);
+    else intent.settled?.(settlement === "retired" && kind.owner(review) === task ? "changed" : settlement);
     releaseForeground();
   }
   return null;
@@ -3371,71 +3435,6 @@ async function retryReviewOutcome(review) {
   }
 }
 
-async function loadPlanWindow(review, offset, overlapsViewport, settled) {
-  const task = currentReviewTask(review);
-  if (task === null || settingsVisible) { settled?.("retired"); return; }
-  if (offset !== null && review.pending !== null) { settled?.(); return; }
-  if (offset !== null && review.viewportRead?.update?.(offset, overlapsViewport, settled)) return;
-  review.viewportRead?.cancel();
-  review.viewportRead = null;
-  review.windowRequest.renew();
-  if (offset === null) {
-    const release = tableReadOwner(task).beginForeground();
-    release();
-    return;
-  }
-  const lease = leaseOf(review.action, review.windowRequest, view);
-  const sessionId = task.snapshot.sessionId;
-  const publication = review.summary.request_id;
-  const viewRevision = review.summary.view_revision;
-  const current = () => currentReviewTask(review) === task && !settingsVisible && lease()
-    && task.snapshot.sessionId === sessionId && review.summary.request_id === publication
-    && review.summary.view_revision === viewRevision;
-  const releaseForeground = tableReadOwner(task).beginForeground();
-  const job = tableReadOwner(task).request(current,
-    () => getPlanWindow(task.id, viewRevision, offset, 256));
-  // A moving viewport may still use this read; only its latest overlap matters.
-  const intent = {offset, overlapsViewport, settled, cancel() {
-    job.cancel();
-    intent.settled?.("retired");
-    intent.settled = null;
-  }, update(nextOffset, overlaps, complete) {
-    if (!current() || !job.latest) return false;
-    intent.settled?.("retired");
-    intent.offset = nextOffset;
-    intent.overlapsViewport = overlaps;
-    intent.settled = complete;
-    return true;
-  }};
-  review.viewportRead = intent;
-  let settlement;
-  let retry = false;
-  try {
-    const window = await job.promise;
-    if (window === null || !current()) { settlement = "retired"; return; }
-    const receipt = review.highlightReceipt;
-    const summary = window.highlight_revision === review.summary.highlight_revision ? review.summary
-      : receipt?.request_id === publication && receipt.view_revision === viewRevision
-        && receipt.highlight_revision === window.highlight_revision ? receipt : null;
-    if (window.disposition !== "current" || window.view_revision !== viewRevision || summary === null) return;
-    if (!intent.overlapsViewport(window)) { retry = intent.offset !== offset; return; }
-    review.summary = summary;
-    adoptExecutionWindow(review, window);
-    review.message = null;
-    renderTasks();
-  } catch (_error) {
-    if (!current()) settlement = "retired";
-    else if (intent.offset !== offset) retry = true;
-    else { review.message = cause("more_rows_unavailable"); renderTasks(); }
-  } finally {
-    if (review.viewportRead === intent) review.viewportRead = null;
-    if (retry && current() && job.latest) void loadPlanWindow(review, intent.offset, intent.overlapsViewport, intent.settled);
-    else intent.settled?.(settlement === "retired" && !settingsVisible && currentReviewTask(review) === task
-      ? "changed" : settlement);
-    releaseForeground();
-  }
-}
-
 async function readPlanNavigationWindow(review, current, ...args) {
   const task = retainedReviewTask(review);
   if (task === null || !current()) return null;
@@ -3462,15 +3461,9 @@ function interruptPlanHighlight(review) {
   if (review.highlightPump != null) review.highlightPump.next = null;
 }
 
-function cancelPlanViewport(review) {
-  review.windowRequest.renew();
-  review.viewportRead?.cancel();
-  review.viewportRead = null;
-}
-
 function interruptPlanNavigation(review) {
   interruptPlanHighlight(review);
-  cancelPlanViewport(review);
+  cancelReviewWindow(review);
 }
 
 function queuePlanHighlight(review, gesture, nodeId) {
@@ -3495,10 +3488,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
     previous.version += 1;
     return review.highlightQueue;
   }
-  if (inventory) {
-    interruptPlanHighlight(review);
-    cancelInventoryWindow(review);
-  } else interruptPlanNavigation(review);
+  interruptPlanNavigation(review);
   const generation = review.highlightRun.token;
   const task = currentOwner(review);
   const viewRevision = review.summary.view_revision;

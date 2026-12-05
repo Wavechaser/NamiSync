@@ -1281,6 +1281,16 @@ Checkpoints:
       pre-existing: after a Plan read finds the view changed on return,
       "Execution status refresh delayed. Select the task to retry." shows,
       but selecting the task reads nothing.
+    - Step 5 done: one `readReviewWindow` with Plan and Inventory kinds
+      (owner, fetch, adopt, fail; Inventory adds its invalidation capture);
+      one `cancelReviewWindow`. Guards, capture points and the matrix are
+      unchanged; `app.js` lost 11 non-blank lines. The kind member is
+      `fetch`: a window read is a table read, outside REVIEW_READ_SITES.
+      Unwitnessed on base and candidate alike: the window lease's
+      `windowRequest` conjunct, the Inventory invalidation conjunct on
+      session adoption, the owner conjunct on Plan's "changed" settlement,
+      and a message on a changed Plan reply. Plan window reads still lack
+      `closePending` (U3, step 7).
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
