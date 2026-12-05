@@ -1345,7 +1345,25 @@ Checkpoints:
       the action and settles the pending state it retires, the only
       writer of `action.renew` on a review, with a static check, so a new
       renew cannot strand a pending marker. User decision (2026-12-06):
-      build the helper.
+      build the helper. User decision (2026-12-06): a sent search the host
+      never applied is not sent again after Reload view; the user retypes
+      it (a narrow exception to U5; a search typed while the change is
+      pending is still kept).
+    - Helper done (2026-12-06): `renewReviewAction(review, retire)` is the
+      only renewer of a review action. "view" is always retired, its
+      notices cleared and a Plan view marked unconfirmed for U8 recovery;
+      "selection" and "plan-again" settle under their own action unless a
+      Close or Inventory load retires them; held states (close, outcome,
+      execute, confirmation, pause, resume, cancel) are kept; an
+      unclassified value is not renewed. Static checks: REVIEW_ACTION_SITES
+      and every literal written to `pending`, plus control names, must be
+      classified. Fixes Reload view during a delayed view change, a
+      delayed move-destination reveal and a pending Plan again; witnesses
+      for an Inventory Close during a selection and a refused Close after a
+      retired view change. Residual: classification is by value name, so a
+      new flow reusing a held name with a token-gated `finally` could still
+      strand it (inferred, contrived); the static scan misses an action slot
+      aliased under another name.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.

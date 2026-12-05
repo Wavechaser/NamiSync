@@ -1640,12 +1640,12 @@ async function closeRetainedTask(taskId) {
   if (task.review.inventoryReview !== null) {
     interruptPlanHighlight(task.review.inventoryReview);
     cancelReviewWindow(task.review.inventoryReview);
-    task.review.inventoryReview.action.renew();
+    renewReviewAction(task.review.inventoryReview, true);
     task.review.inventoryReview.pending = "close";
     retireInventoryDetail(task.review.inventoryReview);
   }
   if (task.review.review !== null) {
-    task.review.review.action.renew();
+    renewReviewAction(task.review.review, true);
     task.review.review.pending = "close";
   }
   renderTasks();
@@ -2042,7 +2042,7 @@ async function changeInventorySelection(review, nodeId, selected, highlightedSco
       || review.pending !== null || !task.snapshot.sessionReleased || taskSessionState(task) === "active"
       || task.review.inventoryViewUnconfirmed || review.summary.request_id !== task.snapshot.requestId
       || typeof selected !== "boolean" || review.summary.view_revision !== clickedViewRevision) return;
-  const action = review.action.renew();
+  const action = renewReviewAction(review);
   const sessionId = task.snapshot.sessionId;
   const publication = review.summary.request_id;
   const revision = review.summary.view_revision;
@@ -2449,7 +2449,7 @@ async function readInventoryReview(task, run) {
   if (task.review.inventoryReview !== null) {
     interruptPlanHighlight(task.review.inventoryReview);
     cancelReviewWindow(task.review.inventoryReview);
-    task.review.inventoryReview.action.renew();
+    renewReviewAction(task.review.inventoryReview, true);
     task.review.inventoryReview.pending = closeHoldsReview(task) ? "close" : null;
     retireInventoryDetail(task.review.inventoryReview);
   }
@@ -2553,13 +2553,13 @@ async function changeReviewView(surface, review, patch, queued = false) {
   }
   // Pending before anything that can render: a render that shows neither the
   // query pending nor queued lets the search field take the old query back.
+  const action = renewReviewAction(review);
   review.pending = "view";
   review.message = cause("view_pending");
   // The newest typed search wins: one sent retires any older queued search.
   if (typeof patch.searchQuery === "string") review.queuedSearchQuery = null;
   if (leavesFollow && review.follow != null) { review.follow.enabled = false; review.follow.reads.renew(); }
   if (!surface.interruptOnEntry) interruptPlanNavigation(review);
-  const action = review.action.renew();
   const lease = surface.carriesOn ? leaseOf(review.action) : leaseOf(review.action, view);
   const sessionId = task.snapshot.sessionId;
   const publication = review.summary.request_id;
@@ -3350,7 +3350,7 @@ async function readPlanWindowAtAnchor(task, review, summary, anchorNodeId, fallb
 async function revealPlanMoveDestination(review, nodeId) {
   const task = currentReviewTask(review);
   if (task === null || settingsVisible || task.attempts.close.closePending || review.pending !== null) return;
-  const action = review.action.renew();
+  const action = renewReviewAction(review);
   const sessionId = task.snapshot.sessionId;
   const requestId = review.summary.request_id;
   const navigation = view.token;
@@ -3409,6 +3409,35 @@ async function revealPlanMoveDestination(review, nodeId) {
   }
 }
 
+// The one writer of a review's action, Plan's and Inventory's (static checks
+// hold it and these tables). A renew retires the flow holding the action, whose
+// finally clears its pending marker only under its own token, so the marker and
+// the notices only that flow ends are settled here. A view change or move
+// reveal is retired, and its view is unconfirmed until read again (U8; an
+// Inventory change marked it when it began). Any other unheld value (a
+// selection, Plan again, or one not listed) is retired only when the caller
+// ends the review's work (retire: Close, an Inventory load); else the action
+// stays with its flow and null is returned. Held states end with their own
+// attempt, not the action, so a renew leaves them.
+const RETIRED_NOTICES = {
+  view: ["view_pending", "opening_move", "view_update_pending", "view_delayed", "destination_delayed"],
+  selection: ["updating_selection", "updating_selected_files"], "plan-again": ["creating_plan"],
+};
+const HELD_PENDING = ["close", "outcome", "execute", "confirmation", "pause", "resume", "cancel"];
+function renewReviewAction(review, retire = false) {
+  if (review.pending !== null && !HELD_PENDING.includes(review.pending)) {
+    const notices = RETIRED_NOTICES[review.pending] ?? [];
+    if (review.pending !== "view" && !retire) return null;
+    if (review.pending === "view" && retainedReviewTask(review) !== null) {
+      retainedReviewTask(review).review.planViewUnconfirmed = {};
+    }
+    review.pending = null;
+    if (notices.includes(review.message?.code)) review.message = null;
+    if (notices.includes(review.reload?.message?.code)) review.reload = null;
+  }
+  return review.action.renew();
+}
+
 function retainReviewOutcome(review, error, actionName = review.outcomeAction ?? null) {
   if (!(error instanceof OutcomeUnavailableError)) return false;
   review.outcomeAction = actionName;
@@ -3434,8 +3463,9 @@ async function retryReviewOutcome(review) {
   if (task === null || review.recovery?.checking) return;
   if (review.reload != null) {
     review.reload = null;
-    // A pending selection settles under its own action; the owner reads after it.
-    if (review.pending !== "selection") review.action.renew();
+    // A pending view change is retired; a pending selection or Plan again
+    // settles under its own action (a selection's owner reads after it).
+    renewReviewAction(review);
     await requestReviewRead(PLAN_SURFACE, task, "user");
     return;
   }
@@ -3680,7 +3710,7 @@ async function changePlanSelection(review, row, selected, highlightedScope = fal
     || selectionCommitted(task)
     || taskExecuteAttemptOpen(task)
   ) return;
-  const action = review.action.renew();
+  const action = renewReviewAction(review);
   const anchorNodeId = review.window.rows[0]?.node_id ?? null;
   review.pending = "selection";
   review.message = cause("updating_selection");
@@ -3952,7 +3982,7 @@ async function controlReviewedExecution(review, actionName) {
     || task.attempts.drain.drainUnavailable || task.attempts.executionControlAttempt?.pending
     || (fixedOutcome(task.attempts.executionControlAttempt?.recovery) && !independentCancel)
   ) return;
-  review.action.renew();
+  renewReviewAction(review);
   const sessionId = task.snapshot.sessionId;
   const attempt = {
     sessionId,
@@ -4021,7 +4051,7 @@ async function planAgainFromReview(review) {
     renderTasks();
     return;
   }
-  const action = review.action.renew();
+  const action = renewReviewAction(review);
   review.pending = "plan-again";
   review.message = cause("creating_plan");
   renderTasks();

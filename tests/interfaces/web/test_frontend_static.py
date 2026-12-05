@@ -665,10 +665,10 @@ def _js_enclosing(source: str, index: int) -> str:
     return name
 
 
-def _review_read_owner_violations(sources: dict[str, str]) -> list[str]:
+def _review_read_owner_violations(sources: dict[str, str], table: dict = REVIEW_READ_SITES) -> list[str]:
     code = {name: _js_code(source) for name, source in sources.items()}
     violations = []
-    for label, (pattern, assets, expected) in REVIEW_READ_SITES.items():
+    for label, (pattern, assets, expected) in table.items():
         found: Counter[tuple[str, str]] = Counter(
             (name, _js_enclosing(source, match.start()))
             for name, source in code.items() if assets is None or name in assets
@@ -721,6 +721,115 @@ def test_review_read_owner_scan_flags_each_bypass(caller: str, mutation: str, la
     assert anchor is not None
     sources["app.js"] = f"{sources['app.js'][:anchor.end()]}  {mutation}\n{sources['app.js'][anchor.end():]}"
     violations = _review_read_owner_violations(sources)
+    assert [violation.split(":")[0] for violation in violations] == [label], violations
+
+
+# M2-A13c review action helper: a renew retires the flow holding a review's
+# action, and that flow clears its pending marker only under its own token, so
+# renewReviewAction, which settles the marker, is the one place a review's
+# action (or any slot named action) is renewed. A review's action slot is made
+# only with a new review, never assigned to one. Same scan as REVIEW_READ_SITES;
+# a slot aliased to another name (`const { action: a } = review; a.renew()`) is
+# invisible.
+_JS_ACTION = rf"(?:\baction\b|\[\s*{_JS_QUOTE}action{_JS_QUOTE}\s*\])"
+REVIEW_ACTION_SITES = {
+    "action renew": (rf"{_JS_ACTION}\s*(?:\??\.\s*renew\b|(?:\?\.)?\[\s*{_JS_QUOTE}renew{_JS_QUOTE})", None,
+                     {("app.js", "renewReviewAction"): 1}),
+    "action assignment": (rf"(?:\.\s*action\b|\[\s*{_JS_QUOTE}action{_JS_QUOTE}\s*\])\s*=(?!=)", {"app.js"}, {}),
+    "action slot": (r"\baction\s*:\s*slot\(", {"app.js"},
+                    {("app.js", "readInventoryReview"): 1, ("app.js", "readPlanReview"): 1}),
+}
+
+
+def test_review_actions_renew_only_through_their_owner() -> None:
+    assert _review_read_owner_violations(_source_assets(), REVIEW_ACTION_SITES) == []
+
+
+# The helper fails closed: a pending value it neither retires nor holds keeps
+# its flow's action. Every literal written to a `pending` member, and every
+# control name (a control's pending is its action name), must still be a key
+# of its tables, so a new value is classified there before it ships.
+def _js_expression_after(code: str, start: int) -> str:
+    depth, index = 0, start
+    while index < len(code):
+        char = code[index]
+        if char in "\"'`":
+            index = _JS_STRING_OR_COMMENT.match(code, index).end()
+            continue
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+            if depth < 0:
+                break
+        elif char in ";," and depth == 0:
+            break
+        index += 1
+    return code[start:index]
+
+
+def _unclassified_pending_values(sources: dict[str, str]) -> set[str]:
+    app = _js_code(sources["app.js"])
+    retired = re.search(r"^const RETIRED_NOTICES = \{(.*?)^\};", app, re.MULTILINE | re.DOTALL)
+    held = re.search(r"^const HELD_PENDING = \[(.*?)\];", app, re.MULTILINE | re.DOTALL)
+    assert retired is not None and held is not None
+    classified = set(re.findall(r"""^\s*(?:"([\w-]+)"|(\w+))\s*:|,\s*(?:"([\w-]+)"|(\w+))\s*:""",
+                                retired[1], re.MULTILINE))
+    known = {name for match in classified for name in match if name} | set(re.findall(r'"([\w-]+)"', held[1]))
+    written = set()
+    # Reviews are written only in app.js; the pages' own `pending` fields are views of them.
+    for name, source in ((name, _js_code(source)) for name, source in sources.items()):
+        writes = rf"(?:\.\s*pending\b|\[\s*{_JS_QUOTE}pending{_JS_QUOTE}\s*\])\s*=(?!=)|\bpending\s*:|" \
+            if name == "app.js" else ""
+        for match in re.finditer(rf"{writes}\btoggleAction\s*=(?!=)", source):
+            expression = _js_expression_after(source, match.end())
+            for literal in _JS_STRING_OR_COMMENT.finditer(expression):
+                # A literal compared in a condition is not written.
+                if literal[1] and not re.search(r"[=!]==?\s*$", expression[:literal.start()]):
+                    written.add(literal[1][1:-1])
+        written |= set(re.findall(rf"\bonControl\??\.?\(\s*{_JS_QUOTE}([^\"'`]*){_JS_QUOTE}", source))
+    return written - known
+
+
+def test_every_review_pending_value_is_classified_by_the_action_owner() -> None:
+    assert _unclassified_pending_values(_source_assets()) == set()
+
+
+@pytest.mark.parametrize(("mutation", "value"), (
+    ('task.review.review.pending = "rename";', "rename"),
+    ("Object.assign(task.review.review, { pending: 'refresh' });", "refresh"),
+    ('task.review.review.pending = task.id ? "a" : `b`;', "a"),
+))
+def test_the_pending_classification_scan_flags_a_new_value(mutation: str, value: str) -> None:
+    sources = _source_assets()
+    anchor = re.search(r"^function selectTask\(.*\{\n", sources["app.js"], re.MULTILINE)
+    assert anchor is not None
+    sources["app.js"] = f"{sources['app.js'][:anchor.end()]}  {mutation}\n{sources['app.js'][anchor.end():]}"
+    assert value in _unclassified_pending_values(sources)
+
+
+def test_a_new_control_name_is_flagged() -> None:
+    sources = _source_assets()
+    sources["review_status.js"] = sources["review_status.js"].replace('onControl("cancel")', 'onControl("stop")', 1)
+    assert _unclassified_pending_values(sources) == {"stop"}
+
+
+@pytest.mark.parametrize(("mutation", "label"), (
+    ("task.review.review.action.renew();", "action renew"),
+    ("task.review.inventoryReview?.action?.renew();", "action renew"),
+    ('task.review.review["action"].renew();', "action renew"),
+    ("task.review.review.action['renew']();", "action renew"),
+    ("const action = task.review.review.action; action.renew();", "action renew"),
+    ("const { action } = task.review.review; action.renew();", "action renew"),
+    ('task.review.review.action = slot("review-action");', "action assignment"),
+    ("Object.assign(task.review.review, { action: slot('review-action') });", "action slot"),
+), ids=lambda value: value[:40])
+def test_review_action_scan_flags_each_bypass(mutation: str, label: str) -> None:
+    sources = _source_assets()
+    anchor = re.search(r"^function selectTask\(.*\{\n", sources["app.js"], re.MULTILINE)
+    assert anchor is not None
+    sources["app.js"] = f"{sources['app.js'][:anchor.end()]}  {mutation}\n{sources['app.js'][anchor.end():]}"
+    violations = _review_read_owner_violations(sources, REVIEW_ACTION_SITES)
     assert [violation.split(":")[0] for violation in violations] == [label], violations
 
 

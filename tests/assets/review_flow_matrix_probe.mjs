@@ -1240,6 +1240,156 @@ async function changedThenSelect() {
   return results;
 }
 
+// Plan, M2-A13c review action helper: Reload view pressed on a view change's
+// delayed notice retires the change (its reply is dropped) and leaves nothing
+// pending. The review read shows the query if the host applied it; if not,
+// search is open to type it again. A search typed while it was pending is sent
+// after the read, and a later one at once.
+async function reloadDuringPendingView() {
+  const results = {};
+  for (const host of ["applied", "unapplied", "typed"]) {
+    const { task } = await freshReview();
+    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+    pages().onViewChange(review(task), { searchQuery: "held" });
+    await settle();
+    // The probe's host applies a view change when it is sent; this one never arrives.
+    if (host === "unapplied") Object.assign(server, { planRevision: 0, planQuery: "" });
+    cell.held.call.args[3]();
+    await settle();
+    const delayed = { pending: review(task).pending, reload: review(task).reload?.message?.code ?? null };
+    if (host === "typed") { pages().onViewChange(review(task), { searchQuery: "typed" }); await settle(); }
+    const mark = cell.calls.length;
+    pages().onRetryOutcome(review(task));
+    await settle();
+    const atReload = { reads: loadsSince(mark), pending: review(task).pending, query: review(task).summary.search_query,
+      ...messages(task) };
+    pages().onViewChange(review(task), { searchQuery: "later" });
+    await settle();
+    cell.held.resolve(cell.held.value);
+    await settle();
+    results[host] = { delayed, atReload, sent: sentSearches(mark), pending: review(task).pending,
+      query: review(task).summary.search_query, heldAdopted: review(task).summary.__held === true };
+  }
+  return results;
+}
+
+// Plan, M2-A13c review action helper: Reload view pressed on a move
+// destination's delayed notice retires the reveal and leaves nothing pending;
+// a later reveal and search are sent.
+async function reloadDuringDelayedReveal() {
+  const bridge = globalThis.flowBridge;
+  const reveals = [];
+  globalThis.flowBridge = (name, args) => name !== "revealPlanMove" ? bridge(name, args)
+    : new Promise((resolve) => { reveals.push({ resolve, args }); });
+  try {
+    const { task } = await freshReview();
+    pages().onRevealMove(review(task), SIBLING);
+    await settle();
+    reveals[0].args[3]();
+    await settle();
+    const delayed = { pending: review(task).pending, reload: review(task).reload?.message?.code ?? null };
+    const mark = cell.calls.length;
+    pages().onRetryOutcome(review(task));
+    await settle();
+    const atReload = { reads: loadsSince(mark), pending: review(task).pending, ...messages(task) };
+    reveals[0].resolve({ summary: { ...planSummary(), __reveal: true }, index: 0 });
+    await settle();
+    const dropped = review(task).summary.__reveal !== true;
+    const searched = cell.calls.length;
+    pages().onViewChange(review(task), { searchQuery: "later" });
+    await settle();
+    pages().onRevealMove(review(task), SIBLING);
+    await settle();
+    return { delayed, atReload, dropped, sent: sentSearches(searched), revealsAgain: reveals.length - 1 };
+  } finally {
+    globalThis.flowBridge = bridge;
+  }
+}
+
+// Plan, review action helper: Reload view pressed during a pending Plan again,
+// its read merged in place (a foreground window read holds the table), keeps
+// Plan again's own action, so its end clears the pending marker.
+async function reloadDuringPlanAgain() {
+  const bridge = globalThis.flowBridge;
+  const starts = [];
+  globalThis.flowBridge = (name, args) => name !== "planAgain" ? bridge(name, args)
+    : new Promise((_resolve, reject) => { starts.push({ reject }); });
+  try {
+    const { app, task } = await freshReview();
+    task.attempts.start.form = { canPlanAgain: true, attempt: null, revision: 0, editable: false, mode: "sync-plan",
+      planAgainMounts: { source: null, target: null }, actionMessage: null };
+    cell.refuse = isLoad;
+    await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+    await settle();
+    const shown = review(task);
+    cell.hold = isWindow("getPlanWindow");
+    planWindowRead(OFFSET)(app, task);
+    await settle();
+    pages().onPlanAgain(shown);
+    await settle();
+    const atStart = { sent: starts.length, pending: shown.pending, reload: shown.reload?.message?.code ?? null };
+    const mark = cell.calls.length;
+    pages().onRetryOutcome(shown);
+    await settle();
+    const atReload = { reads: loadsSince(mark), merged: review(task) === shown, pending: shown.pending };
+    starts[0]?.reject(new Error("plan again refused"));
+    await settle();
+    return { atStart, atReload, pending: review(task).pending };
+  } finally {
+    globalThis.flowBridge = bridge;
+  }
+}
+
+// Plan, review action helper: a Close started during a delayed view change
+// retires it and marks the view unconfirmed; when the Close is refused, the
+// return reads the review once (U8) and no notice of the change stays.
+async function closeDuringDelayedView() {
+  const results = {};
+  for (const notice of ["delayed", "pending"]) {
+    const { app, task } = await freshReview();
+    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+    pages().onViewChange(review(task), { searchQuery: "held" });
+    await settle();
+    if (notice === "delayed") cell.held.call.args[3]();
+    await settle();
+    cell.closeHeld = null;
+    void app.closeRetainedTask(TASK);
+    await settle();
+    const mark = cell.calls.length;
+    cell.closeHeld.reject(new Error("close refused"));
+    await settle();
+    results[notice] = { reads: loadsSince(mark), pending: review(task).pending,
+      reload: review(task).reload?.message?.code ?? null, message: review(task).message?.code ?? null,
+      unconfirmed: task.review.planViewUnconfirmed !== null };
+  }
+  return results;
+}
+
+// Inventory, review action helper: a Close during a pending selection retires
+// it, so the selection's reply cannot clear the Close's pending marker.
+async function closeDuringSelection() {
+  const bridge = globalThis.flowBridge;
+  const selections = [];
+  globalThis.flowBridge = (name, args) => name !== "setInventorySelection" ? bridge(name, args)
+    : new Promise((resolve) => { selections.push({ resolve }); });
+  try {
+    const { app, task } = await freshReview();
+    const shown = integrity(task);
+    shown.summary = { ...shown.summary, request_id: task.snapshot.requestId };
+    pages().onSelect(shown, INVENTORY_NODE, false);
+    await settle();
+    const atSelect = { sent: selections.length, pending: shown.pending };
+    cell.closeHeld = null;
+    void app.closeRetainedTask(TASK);
+    await settle();
+    selections[0]?.resolve({ ...inventorySummary(), disposition: "applied" });
+    await settle();
+    return { atSelect, closePending: task.attempts.close.closePending, pending: integrity(task).pending };
+  } finally {
+    globalThis.flowBridge = bridge;
+  }
+}
+
 const witnesses = {
   viewFailureWhileAway: await viewFailureWhileAway(),
   viewFailureReloads: await viewFailureReloads(false),
@@ -1261,7 +1411,11 @@ const witnesses = {
     retryMergedInPlace: await retryMergedInPlace(), forcedLoadDuringLoad: await forcedLoadDuringLoad(),
     mergedLoadRefusal: await mergedLoadRefusal(), mergedKeepsMessage: await mergedKeepsMessage(), failedLoadOpensOnce: await failedLoadOpensOnce(),
     closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings(),
-    reloadDuringSelection: await reloadDuringSelection(), changedThenSelect: await changedThenSelect() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
+    reloadDuringSelection: await reloadDuringSelection(), changedThenSelect: await changedThenSelect(),
+    reloadDuringPendingView: await reloadDuringPendingView(),
+    reloadDuringDelayedReveal: await reloadDuringDelayedReveal(),
+    reloadDuringPlanAgain: await reloadDuringPlanAgain(), closeDuringDelayedView: await closeDuringDelayedView() } : {
+    closeDuringSelection: await closeDuringSelection(), gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
     overlayDemandAfterNavigation: await overlayDemandAfterNavigation(), viewReplyAfterFailedClose: await viewReplyAfterFailedClose(),
     closeOutcomeHoldsAfterReturnRead: await closeOutcomeHoldsAfterReturnRead() }),
   newerSearchWins: await newerSearchWins(),

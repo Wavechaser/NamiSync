@@ -470,6 +470,49 @@ def test_plan_reload_view_during_a_pending_selection_is_read_once_it_settles(pro
         "selectsAgain": 1}
 
 
+def test_plan_reload_view_retires_a_delayed_view_change(probe_runs: dict[str, dict]) -> None:
+    # Fails on e5d86d54: the Reload renewed the action, so the view change never
+    # cleared its pending view and every later search queued behind it.
+    delayed = {"pending": "view", "reload": "view_update_pending"}
+    at_reload = {"reads": 1, "pending": None, "loadError": None, "reload": None, "message": None}
+    settled = {"pending": None, "query": "later", "heldAdopted": False}
+    assert probe_runs["plan"]["witnesses"]["reloadDuringPendingView"] == {
+        "applied": {"delayed": delayed, "atReload": {**at_reload, "query": "held"}, "sent": ["later"], **settled},
+        "unapplied": {"delayed": delayed, "atReload": {**at_reload, "query": ""}, "sent": ["later"], **settled},
+        "typed": {"delayed": delayed, "atReload": {**at_reload, "query": "typed"}, "sent": ["typed", "later"],
+                  **settled}}
+
+
+def test_plan_reload_view_retires_a_delayed_move_destination_reveal(probe_runs: dict[str, dict]) -> None:
+    # Fails on e5d86d54 as the view change does: the reveal's pending view stayed.
+    assert probe_runs["plan"]["witnesses"]["reloadDuringDelayedReveal"] == {
+        "delayed": {"pending": "view", "reload": "destination_delayed"},
+        "atReload": {"reads": 1, "pending": None, "loadError": None, "reload": None, "message": None},
+        "dropped": True, "sent": ["later"], "revealsAgain": 1}
+
+
+def test_plan_reload_view_during_plan_again_leaves_it_its_action(probe_runs: dict[str, dict]) -> None:
+    # Fails on e5d86d54: the Reload renewed the action, so Plan again's end could
+    # not clear its pending marker on the review merged in place.
+    assert probe_runs["plan"]["witnesses"]["reloadDuringPlanAgain"] == {
+        "atStart": {"sent": 1, "pending": "plan-again", "reload": "view_unavailable"},
+        "atReload": {"reads": 1, "merged": True, "pending": "plan-again"}, "pending": None}
+
+
+def test_a_close_during_a_plan_view_change_leaves_its_view_to_be_read_again(probe_runs: dict[str, dict]) -> None:
+    # Fails on e5d86d54: after the refused Close the view change's notice stayed
+    # and its view was not read again.
+    settled = {"reads": 1, "pending": None, "reload": None, "message": None, "unconfirmed": False}
+    assert probe_runs["plan"]["witnesses"]["closeDuringDelayedView"] == {"delayed": settled, "pending": settled}
+
+
+def test_an_inventory_close_during_a_selection_keeps_its_pending_close(probe_runs: dict[str, dict]) -> None:
+    # The Close retires the selection, so the selection's reply cannot clear the
+    # Close's marker (renewReviewAction's retire).
+    assert probe_runs["inventory"]["witnesses"]["closeDuringSelection"] == {
+        "atSelect": {"sent": 1, "pending": "selection"}, "closePending": True, "pending": "close"}
+
+
 def test_selecting_the_task_retries_a_plan_read_that_found_the_view_changed(probe_runs: dict[str, dict]) -> None:
     # Fails on 68b32e9b: "Select the task to retry" read nothing when followed.
     # The changed outcome counts as a stored failure (U10): selecting reads, a refresh does not.
