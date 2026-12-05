@@ -1110,6 +1110,48 @@ Checkpoints:
       or candidate: a view or selection reply landing after Close starts could
       still adopt, limited because pending and the close message are guarded
       separately.
+    - Design (2026-12-05, at `1c83fc87`). The record's parity probe is a
+      render diff, so parity for flows is a new paired flow matrix: each flow
+      on each surface is driven across select other, Settings, pane switch,
+      Close start, newer action, session change and newer same-kind read, and
+      a test diffs the outcomes (adopt, retire, reread, notice) against an
+      allowlist tagged intended or finding. The root asymmetry is that
+      `currentInventoryTask` includes `!settingsVisible` and `!closePending`
+      while `currentReviewTask` does not. User decisions:
+      - U1: the flow matrix is the parity close condition.
+      - U2: the review-load pair shares only a load frame (owned and
+        compatible leases, the forced-reload memory and the epilogue); the
+        load bodies stay per surface.
+      - U3: Plan foreground reads, execution detail included, stop while a
+        Close is pending, as Inventory's do.
+      - U4: selection and Settings writes without a navigation bump
+        (1360-1363, 1413-1414) are recorded under Unowned unless a
+        reproducer fails.
+      - U5: a search typed while a view change is pending turns Follow off on
+        both surfaces (Plan's order today). Whether a failed view change
+        keeps the queued search (Inventory) or drops it (Plan) is settled by
+        the matrix; keeping it is proposed, since dropping loses typed input.
+      - U6: the lost Plan refusal race is fixed in the load frame if its
+        reproducer fails on base: a forced load requested during a load is
+        remembered, and the in-place reconcile recomputes the refusal.
+      - U7: a Plan view change that carries on after the user navigates away
+        is intended.
+      Steps, each its own commit: (1) the matrix, test only; (2) surface
+      adapters, a `reviewLease` over `read_token.js` capture/current, the
+      foreground guard fold, and the dead Inventory Follow demand capture
+      removed; (3) one detail read; (4) one view change; (5) one window-read
+      frame; (6) the load frame; (7) fixes, one commit each with a reproducer
+      that fails on base: a Plan load failure while Settings is open leaves
+      the stale review, Inventory overlay demand lost on navigation, U3, U6,
+      and a witness for the Close action renew (~1515). A reproducer that
+      passes on base lists its item as intended instead. Renews on rewritten
+      paths are witnessed; others stay recorded residuals. Gate: a static
+      check of one function per pair, the matrix allowlist with each finding
+      fixed or recorded, the per-kind witness gate, `tests/interfaces`,
+      `lint-imports`, table loading, and a closing headed run. Stop and
+      re-scope on more than about ten unexplained matrix differences, more
+      than about six single-caller adapter members per flow, a fold that
+      must move a capture point, or an `app.js` that does not shrink.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
