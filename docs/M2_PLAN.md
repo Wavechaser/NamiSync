@@ -1201,6 +1201,38 @@ Checkpoints:
       The view-change-end flush skips the Settings check that the load-end
       and return flushes make (U7). The flush's `reload?.source !== "view"`
       gate stands in for an unconfirmed view until U8.
+    - U8 done: `recoverReviewView` owns a failed view change's outcome on
+      both surfaces. One automatic reload (deferred while a load runs, or
+      until the user returns), no message if it confirms the view, and only
+      view_unavailable with Reload view if it fails (`clearLoadError`
+      removes the surface's own load error). Plan marks an unconfirmed view
+      (`planViewUnconfirmed`); task-list refreshes do not reload it, return
+      points recover it, and its failed recovery does not mark the window
+      dirty. Residuals, as on base: an Inventory view shown and unconfirmed
+      reloads on every task refresh and a failing one adds
+      inventory_unavailable; an Inventory view change failing while away
+      leaves view_pending, and a failed reload on return shows
+      inventory_unavailable.
+    - Recurrence pause (2026-12-05, after U8). Unplanned defects in one
+      mechanism, who starts a review read and settles its outcome, now
+      exceed the limit. Pre-existing: Plan Reload view after a failed load
+      reads nothing; a kept Inventory search overwrote a newer one (fixed in
+      step 4); the Inventory refresh reloads and stale messages above; a
+      failed Plan load marks the window dirty and `refreshExecutionWindow`
+      forces a second load; the U6 lost refusal. Caught in review of this
+      row's own candidates: steps 3 and 4 and U8 each needed two or more
+      rounds for reads started or skipped from a caller that bypassed the
+      flow (selection reread, gestures during a load, return points, task
+      refreshes, pane bounces). Owners today: `loadPlanReview`,
+      `loadInventoryReview`, `recoverReviewView`, `flushShownPlanSearch`,
+      `refreshExecutionWindow` and the callers `selectTask`,
+      `switchTaskPane`, `adoptTask`, `onReloadPlan`, `retryReviewOutcome`
+      and Inventory's `onReload`, each deciding forced or not, refusal and
+      the message. Common choke point: one review read owner per task that
+      every caller asks (reason: refresh, return, user reload, recovery,
+      forced), which starts, defers, remembers or refuses the read and
+      settles one outcome; accepted only with a static check that no other
+      code starts a review read. Awaiting the user's decision.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.

@@ -10,7 +10,7 @@
 // The fields each grouped part of the record holds.
 export function taskFieldGroups() {
   return {
-    review: ["review", "reviewSessionId", "reviewLoading", "reviewLoad", "planReads",
+    review: ["review", "reviewSessionId", "reviewLoading", "reviewLoad", "planViewUnconfirmed", "planReads",
       "executionWindowDirty", "executionWindowDemand", "executionWindowRefreshRunning",
       "inventoryReview", "inventoryReviewSessionId", "inventoryLoading", "inventoryLoad",
       "inventoryInvalidation", "inventoryOverlayDemand", "inventoryOverlayRunning",

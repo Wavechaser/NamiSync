@@ -61,6 +61,7 @@ export function createTaskRecord(summary, label) {
       reviewSessionId: null,
       reviewLoading: false,
       reviewLoad: slot("plan-review-load"),
+      planViewUnconfirmed: null,
       planReads: null,
       executionWindowDirty: false,
       executionWindowDemand: slot("execution-window-demand"),

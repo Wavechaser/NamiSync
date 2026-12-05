@@ -560,6 +560,8 @@ function switchTaskPane(task, paneName) {
     renderTasks();
     if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
   }
+  // Returning to an unconfirmed view recovers it, as Inventory's return reads it.
+  if (PLAN_SURFACE.unconfirmed(task)) void recoverReviewView(PLAN_SURFACE, task, task.review.review);
   flushShownPlanSearch(task);
 }
 
@@ -739,16 +741,21 @@ const PLAN_SURFACE = Object.freeze({
   review: task => task.review.review, carriesOn: true, interruptOnEntry: true,
   updateView: updatePlanView, delayed: "view_update_pending",
   readView: (task, review, summary, anchorNodeId) => readPlanWindowAtAnchor(task, review, summary, anchorNodeId, 0),
-  adoptView(_task, review, summary, window) {
+  adoptView(task, review, summary, window) {
     if (window.disposition !== "current" || window.view_revision !== summary.view_revision
         || window.highlight_revision !== summary.highlight_revision) return;
     review.summary = summary;
     adoptExecutionWindow(review, window);
+    task.review.planViewUnconfirmed = null;
     review.reload = null;
     review.message = summary.disposition === "conflict" ? cause("plan_view_changed") : null;
   },
-  // Not decided (M2-A13c step 4): a failed Plan view change reads the whole review again.
-  failed: task => { void loadPlanReview(task, true); },
+  // A failed view change leaves the view unconfirmed (a mark object) until a
+  // load that started after it reads the review again.
+  unconfirmed: task => task.review.planViewUnconfirmed != null,
+  unconfirm: task => { task.review.planViewUnconfirmed = {}; },
+  reload: task => loadPlanReview(task, true),
+  clearLoadError: task => { if (task.causes.error?.code === "plan_unavailable") task.causes.error = null; },
 });
 const INVENTORY_SURFACE = Object.freeze({
   inventory: true, subject: "item", owner: currentInventoryTask,
@@ -768,6 +775,13 @@ const INVENTORY_SURFACE = Object.freeze({
   blocks: task => task.review.inventoryLoading
     || (task.attempts.inventoryAction?.kind === "integrity-start" && task.attempts.inventoryAction.pending),
   unconfirmed: task => task.review.inventoryViewUnconfirmed,
+  unconfirm: invalidateInventoryReview,
+  reload: task => loadInventoryReview(task, true),
+  clearLoadError(task) {
+    if (task.causes.inventoryError?.code !== "inventory_unavailable") return;
+    task.causes.inventoryError = null;
+    task.review.inventoryReloadAvailable = false;
+  },
   updateView: updateInventoryView, delayed: "view_delayed",
   readView: (task, _review, summary) => readInventoryWindow(task.id, summary.view_revision, 0, 256),
   beginView(task, review, sessionId) {
@@ -1053,7 +1067,9 @@ function selectTask(taskId) {
     task.snapshot.taskKind === "sync-plan"
     && (task.snapshot.sessionReleased || taskSessionState(task) === "active")
   ) {
-    void loadPlanReview(task);
+    // Returning to an unconfirmed view recovers it; refreshes do not read it (U3).
+    if (PLAN_SURFACE.unconfirmed(task)) void recoverReviewView(PLAN_SURFACE, task, task.review.review);
+    else void loadPlanReview(task);
   }
   flushShownPlanSearch(task);
   if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
@@ -2525,7 +2541,7 @@ async function changeReviewView(surface, review, patch, queued = false) {
     && (surface.carriesOn || (task.snapshot.sessionId === sessionId && review.summary.request_id === publication));
   const releaseForeground = tableReadOwner(task, surface.inventory).beginForeground();
   renderTasks();
-  let failed = false;
+  let recover = false;
   try {
     const summary = await surface.updateView(task.id, review.summary.view_revision, gesture, () => {
       if (current()) {
@@ -2539,12 +2555,13 @@ async function changeReviewView(surface, review, patch, queued = false) {
     if (!current()) return;
     surface.adoptView(task, review, summary, window, begun);
   } catch (_error) {
-    // U5: a failed view change keeps the search typed meanwhile, queued.
-    failed = true;
+    // U8: the view is unconfirmed until the review is read again; the search
+    // typed meanwhile stays queued until then (U5). A delayed notice is over.
     if (current()) {
-      review.reload = { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
       review.message = null;
-      surface.failed?.(task);
+      review.reload = null;
+      surface.unconfirm(task);
+      recover = true;
     }
   } finally {
     if (surface.retired !== undefined && tasks.get(task.id) === task && task.snapshot.sessionId === sessionId
@@ -2552,9 +2569,31 @@ async function changeReviewView(surface, review, patch, queued = false) {
     if (tasks.get(task.id) === task && surface.review(task) === review && review.action.token === action) {
       if (review.pending === "view") review.pending = null;
       renderTasks();
-      if (!failed) flushReviewSearch(surface, task);
+      flushReviewSearch(surface, task);
     }
+    // Started while the change still holds the table, so a Plan read merges
+    // into the review shown and keeps its viewport.
+    if (recover) void recoverReviewView(surface, task, review);
     releaseForeground();
+  }
+}
+
+// U8: a failed view change reads its review again once, by itself, while the
+// review is shown; only if that read fails too does it offer Reload view, as
+// the one message in place of the load's own. A review not shown stays
+// unconfirmed, so returning to it reads it again; a load already running ends
+// by starting this (loadPlanReview).
+async function recoverReviewView(surface, task, review) {
+  const shown = () => surface.review(task) !== null && surface.owner(surface.review(task)) === task && !settingsVisible
+    && !task.attempts.close.closePending;
+  if (surface.review(task) !== review || !shown() || surface.loading(task)) return;
+  await surface.reload(task);
+  // A newer recovery started meanwhile owns the outcome.
+  if (surface.loading(task)) return;
+  if (tasks.get(task.id) === task && surface.unconfirmed(task) && shown()) {
+    surface.clearLoadError(task);
+    surface.review(task).reload = { source: "view", message: cause("view_unavailable", { reload: "Reload view" }) };
+    renderTasks();
   }
 }
 
@@ -2569,13 +2608,11 @@ function flushReviewSearch(surface, task) {
 
 // A Plan search queued while its review loaded is sent when the review is shown
 // and idle: at the load's end, or when the user returns to it (task selected or
-// pane switched back), where Inventory's return read sends its own. A review
-// still offering Reload view after a failed view change keeps it queued, as
-// Inventory's stays unconfirmed.
+// pane switched back), where Inventory's return read sends its own. An
+// unconfirmed view keeps it queued (flushReviewSearch).
 function flushShownPlanSearch(task) {
   const review = task.review.review;
-  if (review !== null && !settingsVisible && currentReviewTask(review) === task
-      && review.reload?.source !== "view") flushReviewSearch(PLAN_SURFACE, task);
+  if (review !== null && !settingsVisible && currentReviewTask(review) === task) flushReviewSearch(PLAN_SURFACE, task);
 }
 
 function cancelInventoryWindow(review) {
@@ -2937,6 +2974,7 @@ async function loadPlanReview(task, force = false) {
   ) return;
   if (task.causes.error?.code === "plan_unavailable") task.causes.error = null;
   const request = task.review.reviewLoad.renew();
+  const unconfirmed = task.review.planViewUnconfirmed;
   const dirtyDemand = task.review.executionWindowDemand.token;
   let sessionId = task.snapshot.executionSessionId;
   const planRequestId = task.snapshot.planRequestId;
@@ -2998,6 +3036,7 @@ async function loadPlanReview(task, force = false) {
           };
         task.review.reviewSessionId = task.snapshot.executionSessionId;
         adopted = true;
+        if (task.review.planViewUnconfirmed === unconfirmed) task.review.planViewUnconfirmed = null;
       }
       task.review.executionWindowDirty = true;
       return;
@@ -3047,6 +3086,7 @@ async function loadPlanReview(task, force = false) {
     };
     task.review.reviewSessionId = task.snapshot.executionSessionId;
     adopted = true;
+    if (task.review.planViewUnconfirmed === unconfirmed) task.review.planViewUnconfirmed = null;
     adoptExecutionWindow(task.review.review, window);
     task.review.executionWindowDirty = task.review.executionWindowDemand.token !== dirtyDemand;
     if (["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) {
@@ -3067,7 +3107,9 @@ async function loadPlanReview(task, force = false) {
         && task.review.pane.token === paneToken, task.review.review === reviewOwner,
         task.review.executionWindowDemand.token);
     if (disposition !== "current") {
-      if (disposition === "reread") task.review.executionWindowDirty = true;
+      // A view left unconfirmed is not read again by window: its recovery
+      // (recoverReviewView) offers Reload view instead.
+      if (disposition === "reread" && !PLAN_SURFACE.unconfirmed(task)) task.review.executionWindowDirty = true;
       return;
     }
     const owned = tasks.get(task.id) === task && task.review.reviewLoad.token === request
@@ -3089,13 +3131,20 @@ async function loadPlanReview(task, force = false) {
     if (tasks.get(task.id) === task && task.review.reviewLoad.token === request) {
       task.review.reviewLoading = false;
       renderTasks();
-      if (task.review.pane.token !== paneToken && executionPaneVisible(task)) void loadPlanReview(task);
+      if (task.review.pane.token !== paneToken && executionPaneVisible(task)) {
+        void (PLAN_SURFACE.unconfirmed(task) ? recoverReviewView(PLAN_SURFACE, task, task.review.review) : loadPlanReview(task));
+      }
       if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
       if (task.review.review?.follow?.enabled && task.review.review.follow.eligible
           && planFollowTarget(task) !== null) queuePlanFollow(task.review.review);
       // A search typed during the load is sent once the review it read, fresh or
       // merged in place, is shown; a failed load keeps it queued.
       if (adopted) flushShownPlanSearch(task);
+      // A view change that failed during this load is recovered after it.
+      const mark = task.review.planViewUnconfirmed;
+      if (mark !== null && mark !== unconfirmed && task.review.review !== null) {
+        void recoverReviewView(PLAN_SURFACE, task, task.review.review);
+      }
     }
   }
 }

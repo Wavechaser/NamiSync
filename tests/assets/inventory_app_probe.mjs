@@ -620,10 +620,17 @@ assert.equal(Boolean(review.reload), false, "authoritative view recovery clears 
 retainedView.onDelayed();
 assert.equal(Boolean(review.reload), false, "retired delayed callback cannot restore recovery");
 delayedView = defer();
+delayedOpen = defer();
+const failedRecovery = delayedOpen;
 const failedView = app.changeInventoryView(review, {searchQuery:"two"});
 delayedView.reject(new Error("view unavailable"));
 await failedView;
-assert.equal(Boolean(review.reload), true);
+assert.equal(Boolean(review.reload), false, "a failed view change reads its review again before offering Reload view");
+failedRecovery.reject(new Error("recovery read unavailable"));
+await tick();
+delayedOpen = null;
+assert.equal(task.review.inventoryReview, review);
+assert.equal(Boolean(review.reload), true, "Reload view appears when the automatic read fails too");
 delayedView = null;
 await app.changeInventoryView(review, {searchQuery:"two"});
 assert.equal(Boolean(review.reload), false);

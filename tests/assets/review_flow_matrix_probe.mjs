@@ -137,12 +137,22 @@ globalThis.flowBridge = (name, args) => {
     cell.holdForever = null;
     return NEVER();
   }
-  const value = replies[name](...args);
-  if (cell.hold?.(call)) {
-    cell.hold = null;
+  if (cell.refuse?.(call)) {
+    cell.refuse = null;
+    return Promise.reject(new Error("refused reply"));
+  }
+  if (cell.refuseAll?.(call)) return Promise.reject(new Error("refused reply"));
+  let value = replies[name](...args);
+  // A host whose view moved on answers a window read for an older revision stale.
+  if (cell.staleWindows && name === "getPlanWindow" && args[1] !== server.planRevision) {
+    value = { ...value, disposition: "stale" };
+  }
+  for (const slot of ["hold", "extraHold"]) {
+    if (!cell[slot]?.(call)) continue;
+    cell[slot] = null;
     let resolve, reject;
     const promise = new Promise((accept, refuse) => { resolve = accept; reject = refuse; });
-    cell.held = { resolve, reject, value: { ...value, __held: true } };
+    cell[slot === "hold" ? "held" : "extra"] = { resolve, reject, call, value: { ...value, __held: true } };
     return promise;
   }
   return Promise.resolve(value);
@@ -397,7 +407,7 @@ async function searchAfterMergedLoad() {
     sent: cell.calls.some(isSearch("updatePlanView", new Set(["typed-during-load"]))) };
 }
 // A fresh app whose surface shows its review read.
-async function freshReview() {
+async function freshReview(summary = TASK_SUMMARY) {
   server = { planRevision: 0, planQuery: "", inventoryRevision: 0, inventoryQuery: "" };
   cell = { calls: [], hold: null, holdForever: null, held: null, released: false, adopted: false,
     task: null, pageWindow: null, selected: null, settings: false };
@@ -405,7 +415,7 @@ async function freshReview() {
   instance += 1;
   const app = await import(`${modules.url("app.js")}?witness=${instance}`);
   app.adoptTask(OTHER_SUMMARY);
-  const task = cell.task = app.adoptTask(TASK_SUMMARY);
+  const task = cell.task = app.adoptTask(summary);
   app.selectTask(TASK);
   await settle();
   if (surface === "inventory") { app.switchTaskPane(task, "verify"); await settle(); }
@@ -423,6 +433,8 @@ async function newerSearchWins() {
   await settle();
   pages().onViewChange(review(task), { searchQuery: "abc" });
   await settle();
+  // Its automatic reload fails too (U8), so the kept search stays queued.
+  cell.refuse = isLoad;
   cell.held.reject(new Error("held reply failed"));
   await settle();
   const queued = review(task).queuedSearchQuery;
@@ -454,8 +466,198 @@ async function searchAfterSettingsReturn() {
     query: review(task).summary.search_query };
 }
 
+// U8: a failed view change reads its review again once, by itself; the view
+// unavailable message and Reload view appear only if that read fails too. A
+// search typed meanwhile is sent once the read confirms the view.
+async function viewFailureReloads(reloadFails) {
+  const { task } = await freshReview();
+  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  pages().onViewChange(review(task), { searchQuery: "abc" });
+  await settle();
+  const mark = cell.calls.length;
+  if (reloadFails) cell.refuse = isLoad;
+  cell.held.reject(new Error("held reply failed"));
+  await settle();
+  const later = cell.calls.slice(mark);
+  return { reloads: later.filter(isLoad).length, sent: sentSearches(mark),
+    reload: review(task).reload?.message?.code ?? null, message: review(task).message?.code ?? null,
+    loadError: loadError(task), queued: review(task).queuedSearchQuery, query: review(task).summary.search_query };
+}
+// The surface's own load error, shown on the task's rail and status.
+const loadError = (task) => (surface === "plan" ? task.causes.error : task.causes.inventoryError)?.code ?? null;
+const loadsSince = (mark) => cell.calls.slice(mark).filter(isLoad).length;
+
+// A view change whose delayed notice showed, then failed, leaves no notice once
+// its automatic read succeeds.
+async function delayedThenFailed() {
+  const { task } = await freshReview();
+  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  cell.held.call.args[3]();
+  await settle();
+  const delayed = review(task).reload?.message?.code ?? null;
+  const mark = cell.calls.length;
+  cell.held.reject(new Error("held reply failed"));
+  await settle();
+  return { delayed, reloads: loadsSince(mark), reload: review(task).reload?.message?.code ?? null };
+}
+
+// Plan, U3: task refreshes read no unconfirmed view, shown or not; only a
+// return to it or Reload view does.
+async function refreshesWhileUnconfirmed() {
+  const results = {};
+  for (const away of ["shown", "select-other", "settings", "close"]) {
+    const { app, task } = await freshReview();
+    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+    pages().onViewChange(review(task), { searchQuery: "held" });
+    await settle();
+    cell.refuseAll = isLoad;
+    cell.held.reject(new Error("held reply failed"));
+    await settle();
+    if (away === "select-other") app.selectTask(OTHER);
+    else if (away === "settings") app.showSettings();
+    else if (away === "close") void app.closeRetainedTask(TASK);
+    await settle();
+    const mark = cell.calls.length;
+    for (let refresh = 0; refresh < 5; refresh += 1) { app.adoptTask(TASK_SUMMARY); await settle(); }
+    results[away] = loadsSince(mark);
+  }
+  return results;
+}
+
+// Plan: a view change that fails while a load runs is read again once that
+// load ends.
+async function failureDuringLoad() {
+  const { app, task } = await freshReview();
+  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  cell.extraHold = isLoad;
+  void app.loadPlanReview(task, true);
+  await settle();
+  const mark = cell.calls.length;
+  cell.held.reject(new Error("held reply failed"));
+  await settle();
+  const atFailure = { reloads: loadsSince(mark), reload: review(task).reload?.message?.code ?? null };
+  cell.extra.resolve(cell.extra.value);
+  await settle();
+  return { atFailure, reloads: loadsSince(mark), reload: review(task).reload?.message?.code ?? null,
+    unconfirmed: task.review.planViewUnconfirmed !== null };
+}
+
+// Plan: a view change fails while away; the read on return fails too. Only
+// Reload view shows, for an ended session and a running execution alike.
+async function returnReadFails() {
+  const results = {};
+  const active = { ...TASK_SUMMARY, session_state: "active", session_released: false };
+  // A running execution has no Verify pane to switch to (verifyPaneAvailable).
+  const cases = [["ended", TASK_SUMMARY, "select-other"], ["ended", TASK_SUMMARY, "pane"],
+    ["active", active, "select-other"]];
+  for (const [session, summary, away] of cases) {
+    const { app, task } = await freshReview(summary);
+    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+    pages().onViewChange(review(task), { searchQuery: "held" });
+    await settle();
+    if (away === "select-other") app.selectTask(OTHER);
+    else app.switchTaskPane(task, "verify");
+    await settle();
+    cell.held.reject(new Error("held reply failed"));
+    await settle();
+    cell.refuseAll = isLoad;
+    const mark = cell.calls.length;
+    if (away === "select-other") app.selectTask(TASK);
+    else app.switchTaskPane(task, "plan");
+    await settle();
+    results[`${session}-${away}`] = { shown: review(task) !== null, reloads: loadsSince(mark),
+      reload: review(task)?.reload?.message?.code ?? null, loadError: loadError(task) };
+  }
+  return results;
+}
+
+// Plan: switching pane away and back while the automatic read runs ends with
+// the view confirmed and the search typed meanwhile sent.
+async function paneBounceDuringRecovery() {
+  const { app, task } = await freshReview();
+  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  pages().onViewChange(review(task), { searchQuery: "abc" });
+  await settle();
+  cell.extraHold = isLoad;
+  const mark = cell.calls.length;
+  cell.held.reject(new Error("held reply failed"));
+  await settle();
+  app.switchTaskPane(task, "verify");
+  await settle();
+  app.switchTaskPane(task, "plan");
+  await settle();
+  cell.extra.resolve(cell.extra.value);
+  await settle();
+  return { reloads: loadsSince(mark), sent: sentSearches(mark), reload: review(task).reload?.message?.code ?? null,
+    unconfirmed: task.review.planViewUnconfirmed !== null };
+}
+
+// Plan: the host applied the change but its reply was lost, so the window the
+// review still shows is stale; the failed automatic read is the only one.
+async function staleWindowFailure() {
+  const { task } = await freshReview();
+  cell.staleWindows = true;
+  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  cell.refuseAll = isLoad;
+  const mark = cell.calls.length;
+  cell.held.reject(new Error("held reply failed"));
+  await settle();
+  return { reloads: loadsSince(mark), reload: review(task).reload?.message?.code ?? null, loadError: loadError(task) };
+}
+
+// U8 while away: a view change that fails while its review is not shown reads
+// nothing then; returning to the review reads it again and sends the search
+// typed meanwhile.
+async function viewFailureWhileAway() {
+  const results = {};
+  for (const away of ["select-other", "settings", "pane"]) {
+    const { app, task } = await freshReview();
+    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
+    pages().onViewChange(review(task), { searchQuery: "held" });
+    await settle();
+    pages().onViewChange(review(task), { searchQuery: "abc" });
+    await settle();
+    if (away === "select-other") app.selectTask(OTHER);
+    else if (away === "settings") app.showSettings();
+    else app.switchTaskPane(task, surface === "plan" ? "verify" : "plan");
+    await settle();
+    const mark = cell.calls.length;
+    cell.held.reject(new Error("held reply failed"));
+    await settle();
+    const loadsAway = cell.calls.slice(mark).filter(isLoad).length;
+    const back = cell.calls.length;
+    if (away === "pane") app.switchTaskPane(task, surface === "plan" ? "plan" : "verify");
+    else {
+      app.selectTask(TASK);
+      await settle();
+      if (surface === "inventory") app.switchTaskPane(task, "verify");
+    }
+    await settle();
+    results[away] = { loadsAway, loadsOnReturn: cell.calls.slice(back).filter(isLoad).length,
+      sent: sentSearches(back), reload: review(task).reload?.message?.code ?? null };
+  }
+  return results;
+}
+
 const witnesses = {
-  ...(surface === "plan" ? { searchAfterMergedLoad: await searchAfterMergedLoad() } : {}),
+  viewFailureWhileAway: await viewFailureWhileAway(),
+  viewFailureReloads: await viewFailureReloads(false),
+  viewFailureReloadFails: await viewFailureReloads(true),
+  delayedThenFailed: await delayedThenFailed(),
+  ...(surface === "plan" ? { searchAfterMergedLoad: await searchAfterMergedLoad(),
+    refreshesWhileUnconfirmed: await refreshesWhileUnconfirmed(), failureDuringLoad: await failureDuringLoad(),
+    staleWindowFailure: await staleWindowFailure(), returnReadFails: await returnReadFails(),
+    paneBounceDuringRecovery: await paneBounceDuringRecovery() } : {}),
   newerSearchWins: await newerSearchWins(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),
 };
