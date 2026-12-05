@@ -2386,12 +2386,13 @@ async function refreshInventoryOverlay(task, sessionId = task.snapshot.sessionId
         ? windowRead.value : null;
       const detailResponse = detailRead.status === "fulfilled" ? detailRead.value : null;
       const stillCurrent = tasks.get(task.id) === task && task.snapshot.sessionId === sessionId
-        && task.review.inventoryReview === review
-        && review.summary.request_id === publication && selectedTaskId === task.id
-        && view.token === navigation && !settingsVisible && !task.attempts.close.closePending
-        && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify");
+        && task.review.inventoryReview === review && review.summary.request_id === publication;
+      // Navigation away keeps the demand (reread), so a return reads it again.
       const disposition = reads.refreshDisposition(ticket, stillCurrent,
-        review.action.token === action && review.summary.view_revision === revision
+        selectedTaskId === task.id && view.token === navigation && !settingsVisible
+        && !task.attempts.close.closePending
+        && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify")
+        && review.action.token === action && review.summary.view_revision === revision
         && review.highlightRun.token === highlightRun && review.windowRequest.token === windowRequest
         && review.window.offset === offset && review.summary.highlight_revision === highlightRevision,
         task.review.inventoryOverlayDemand.token);

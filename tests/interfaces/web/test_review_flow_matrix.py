@@ -443,6 +443,11 @@ def test_an_inventory_view_reply_after_a_close_with_a_checkable_outcome_is_dropp
         "closePending": False, "adopted": False}
 
 
+def test_an_inventory_overlay_refresh_retired_by_navigation_rereads_on_return(probe_runs: dict[str, dict]) -> None:
+    # Step 7: fails on 83dfc4b3, where the retired refresh cleared its demand.
+    assert probe_runs["inventory"]["witnesses"]["overlayDemandAfterNavigation"] == {"held": True, "onReturn": 1}
+
+
 def test_plan_reads_a_failed_close_stopped_are_served_once_it_ends(probe_runs: dict[str, dict]) -> None:
     # U3: a load whose reply lands during the Close retires, and a refresh asked
     # for during it waits; each is read once when the Close fails.

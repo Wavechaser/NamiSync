@@ -1719,12 +1719,13 @@ const retiredOverlayRevision = alignedReview.window.integrity.revision;
 app.showSettings();
 retiredOverlayRead.reject(new Error("retired overlay unavailable"));
 await retiredOverlayWork; await tick();
-assert.equal(rowReads.length, retiredOverlayReads, "retired navigation cannot resurrect invalidated overlay demand");
+assert.equal(rowReads.length, retiredOverlayReads, "no overlay read starts while Settings is open");
 assert.equal(alignedReview.window.integrity.revision, retiredOverlayRevision);
 
 // A renderer interruption can retire paint while the admitted highlight still
 // changes the server. Navigation must reconcile both known and lost receipts.
 app.selectTask(alignedId); await tick();
+assert.equal(rowReads.length, retiredOverlayReads + 1, "the overlay demand kept through Settings is read once on return");
 for (const outcome of ["receipt", "lost"]) {
   const interruptedReview = alignedTask.review.inventoryReview;
   heldHighlight = defer();

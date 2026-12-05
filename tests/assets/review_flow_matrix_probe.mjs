@@ -174,7 +174,7 @@ const bridgeSource = bridgeNames.map((name) => /^[A-Z]/.test(name)
   : `export const ${name} = (...args) => globalThis.flowBridge(${JSON.stringify(name)}, args);`).join("\n");
 const modules = await assetModules(assetRoot, {
   "app.js": `${appSource}\nexport { adoptTask, acceptTaskUpdate, queueRowHighlight, selectTask, showSettings, switchTaskPane, closeRetainedTask,
-    requestReviewRead, PLAN_SURFACE, INVENTORY_SURFACE, readPlanDetail };\n`,
+    requestReviewRead, PLAN_SURFACE, INVENTORY_SURFACE, readPlanDetail, refreshInventoryOverlay };\n`,
   "bridge.js": bridgeSource,
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter: () => new Promise(() => {}) });",
   "appearance.js": "export const installAppearanceReceiver = () => ({});",
@@ -1032,6 +1032,26 @@ async function lostMutationDuringLoad() {
   return result;
 }
 
+// Inventory: an overlay refresh retired by navigation keeps its demand, so the
+// return reads the overlay again, as Plan's execution window refresh does.
+async function overlayDemandAfterNavigation() {
+  const { app, task } = await freshReview({ ...TASK_SUMMARY, task_kind: "inventory", session_kind: "verify",
+    plan_request_id: null });
+  const overlay = (call) => call.name === "getInventoryWindow" && call.args[0] === TASK;
+  cell.hold = overlay;
+  void app.refreshInventoryOverlay(task);
+  await settle();
+  const held = cell.held;
+  app.selectTask(OTHER);
+  await settle();
+  held?.resolve(held.value);
+  await settle();
+  const mark = cell.calls.length;
+  app.selectTask(TASK);
+  await settle();
+  return { held: held !== null, onReturn: cell.calls.slice(mark).filter(overlay).length };
+}
+
 // U9: a stored Reload view, then a read that settles with its own "changed"
 // message (on return, or on Reload view): that message is the only one.
 const messages = (task) => ({ loadError: loadError(task), reload: review(task)?.reload?.message?.code ?? null,
@@ -1121,7 +1141,7 @@ const witnesses = {
     retryMergedInPlace: await retryMergedInPlace(), forcedLoadDuringLoad: await forcedLoadDuringLoad(),
     mergedLoadRefusal: await mergedLoadRefusal(), mergedKeepsMessage: await mergedKeepsMessage(), failedLoadOpensOnce: await failedLoadOpensOnce(),
     closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
-    viewReplyAfterFailedClose: await viewReplyAfterFailedClose() }),
+    overlayDemandAfterNavigation: await overlayDemandAfterNavigation(), viewReplyAfterFailedClose: await viewReplyAfterFailedClose() }),
   newerSearchWins: await newerSearchWins(),
   searchDuringPendingViewLeavesFollow: await searchDuringPendingViewLeavesFollow(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),
