@@ -1166,6 +1166,49 @@ async function firstReadFailureSessions() {
   return { failed, kept, newSession, sameSession: { refresh, onReturn: loadsSince(mark) } };
 }
 
+// Plan, M2-A13c fix: Reload view (a stored failure) pressed while a selection
+// change is pending is not lost: it is read once the selection settles, and
+// the selection's own reply is adopted, so nothing stays pending.
+async function reloadDuringSelection() {
+  // A Plan not yet executed, whose selection can still change.
+  const PLAN_ONLY = { ...TASK_SUMMARY, session_id: "7".repeat(32), session_kind: "sync-plan" };
+  const unexecuted = { ...EXECUTION, execution_revision: 0, session_id: null };
+  const { openPlanView, getPlanWindow } = replies;
+  replies.openPlanView = () => ({ ...openPlanView(), selection_state: "reviewing", execution: unexecuted });
+  replies.getPlanWindow = (...args) => ({ ...getPlanWindow(...args), execution: unexecuted });
+  const bridge = globalThis.flowBridge;
+  let selections = [];
+  globalThis.flowBridge = (name, args) => name !== "mutatePlanSelection" ? bridge(name, args)
+    : new Promise((resolve, reject) => { selections.push({ resolve, reject }); });
+  try {
+    const { app, task } = await freshReview(PLAN_ONLY);
+    cell.refuse = isLoad;
+    await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+    await settle();
+    const before = review(task).reload?.message?.code ?? null;
+    pages().onSelect(review(task), focusedRow(task), false);
+    await settle();
+    const pendingAtReload = review(task).pending;
+    const mark = cell.calls.length;
+    pages().onRetryOutcome(review(task));
+    await settle();
+    const atReload = { reads: loadsSince(mark), pending: review(task).pending, ...messages(task) };
+    let adopted = false;
+    globalThis.flowRendered = () => { if (review(task)?.summary?.__selection === true) adopted = true; };
+    selections[0].resolve({ ...replies.openPlanView(), disposition: "applied", __selection: true });
+    await settle();
+    globalThis.flowRendered = () => {};
+    const settled = { reads: loadsSince(mark), adopted, pending: review(task).pending, ...messages(task) };
+    selections = [];
+    pages().onSelect(review(task), focusedRow(task), true);
+    await settle();
+    return { before, pendingAtReload, atReload, settled, selectsAgain: selections.length };
+  } finally {
+    globalThis.flowBridge = bridge;
+    Object.assign(replies, { openPlanView, getPlanWindow });
+  }
+}
+
 const witnesses = {
   viewFailureWhileAway: await viewFailureWhileAway(),
   viewFailureReloads: await viewFailureReloads(false),
@@ -1186,7 +1229,8 @@ const witnesses = {
     returnRecoveryAfterSessionChange: await returnRecoveryAfterSessionChange(),
     retryMergedInPlace: await retryMergedInPlace(), forcedLoadDuringLoad: await forcedLoadDuringLoad(),
     mergedLoadRefusal: await mergedLoadRefusal(), mergedKeepsMessage: await mergedKeepsMessage(), failedLoadOpensOnce: await failedLoadOpensOnce(),
-    closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
+    closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings(),
+    reloadDuringSelection: await reloadDuringSelection() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
     overlayDemandAfterNavigation: await overlayDemandAfterNavigation(), viewReplyAfterFailedClose: await viewReplyAfterFailedClose(),
     closeOutcomeHoldsAfterReturnRead: await closeOutcomeHoldsAfterReturnRead() }),
   newerSearchWins: await newerSearchWins(),

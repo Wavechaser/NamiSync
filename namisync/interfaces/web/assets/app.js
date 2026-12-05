@@ -2636,9 +2636,12 @@ function requestReviewRead(surface, task, reason) {
     return Promise.resolve("deferred");
   }
   // A request a pending Close defers is remembered and served when the Close
-  // ends (resumeReviewReads); a read that may start serves what was remembered.
+  // ends (resumeReviewReads), one a pending Plan selection defers when it
+  // settles (changePlanSelection); a read that may start serves what was remembered.
   const wanted = strongestReason(wantedReviewRead(surface, task), reason);
-  if (gate === "defer" && task.attempts.close.closePending) wantReviewRead(surface, task, wanted);
+  const remembered = gate === "defer"
+    && (task.attempts.close.closePending || (!surface.inventory && review?.pending === "selection"));
+  if (remembered) wantReviewRead(surface, task, wanted);
   else if (gate !== "defer") {
     reason = wanted;
     wantReviewRead(surface, task, null);
@@ -2655,8 +2658,8 @@ function requestReviewRead(surface, task, reason) {
   // A search queued on a review that carried on is sent on return; Inventory's return read sends its own.
   if (!start && reason === "return" && surface.carriesOn && reviewShown(surface, task)) flushReviewSearch(surface, task);
   const read = start ? runReviewRead(surface, task, reason) : Promise.resolve(gate === "refuse" ? "refused" : "deferred");
-  if (reason !== "user") return read;
-  // A Reload that leaves the same review unread says so.
+  if (reason !== "user" || remembered) return read;
+  // A Reload that leaves the same review unread says so; a remembered one, when served.
   return read.then((result) => {
     if (!["adopted", "stale"].includes(result) && review !== null && surface.review(task) === review) {
       surface.outcome(task, "unread");
@@ -3428,7 +3431,8 @@ async function retryReviewOutcome(review) {
   if (task === null || review.recovery?.checking) return;
   if (review.reload != null) {
     review.reload = null;
-    review.action.renew();
+    // A pending selection settles under its own action; the owner reads after it.
+    if (review.pending !== "selection") review.action.renew();
     await requestReviewRead(PLAN_SURFACE, task, "user");
     return;
   }
@@ -3741,6 +3745,8 @@ async function changePlanSelection(review, row, selected, highlightedScope = fal
       review.recovery = null;
       review.pending = null;
       renderTasks();
+      // A read asked for while it was pending (Reload view) is served now, merged in place.
+      if (wantedReviewRead(PLAN_SURFACE, task) !== null) void requestReviewRead(PLAN_SURFACE, task, "refresh");
     }
     releaseForeground();
   }

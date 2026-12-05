@@ -458,6 +458,17 @@ def test_an_inventory_overlay_refresh_retired_by_navigation_rereads_on_return(pr
     assert probe_runs["inventory"]["witnesses"]["overlayDemandAfterNavigation"] == {"held": True, "onReturn": 1}
 
 
+def test_plan_reload_view_during_a_pending_selection_is_read_once_it_settles(probe_runs: dict[str, dict]) -> None:
+    # Fails on 68b32e9b: Reload renewed the review action, so the selection never
+    # cleared pending, and the deferred read was lost behind review_unavailable.
+    assert probe_runs["plan"]["witnesses"]["reloadDuringSelection"] == {
+        "before": "view_unavailable", "pendingAtReload": "selection",
+        "atReload": {"reads": 0, "pending": "selection", "loadError": None, "reload": None,
+                     "message": "updating_selection"},
+        "settled": {"reads": 1, "adopted": True, "pending": None, "loadError": None, "reload": None, "message": None},
+        "selectsAgain": 1}
+
+
 def test_plan_reads_a_failed_close_stopped_are_served_once_it_ends(probe_runs: dict[str, dict]) -> None:
     # U3: a load whose reply lands during the Close retires, and a refresh asked
     # for during it waits; each is read once when the Close fails.
