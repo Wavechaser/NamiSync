@@ -443,6 +443,16 @@ def test_an_inventory_view_reply_after_a_close_with_a_checkable_outcome_is_dropp
         "closePending": False, "adopted": False}
 
 
+def test_a_checkable_close_outcome_holds_an_inventory_review_adopted_on_return(
+        probe_runs: dict[str, dict]) -> None:
+    # Fails on c2fe828f: the return read at Close end cleared the pending Close,
+    # so a view change and an integrity start were sent.
+    held = {"pending": "close", "sent": []}
+    assert probe_runs["inventory"]["witnesses"]["closeOutcomeHoldsAfterReturnRead"] == {
+        "control": {"returnReads": 0, **held}, "storedFailure": {"returnReads": 1, **held},
+        "returnReadFails": {"returnReads": 1, **held}}
+
+
 def test_an_inventory_overlay_refresh_retired_by_navigation_rereads_on_return(probe_runs: dict[str, dict]) -> None:
     # Step 7: fails on 83dfc4b3, where the retired refresh cleared its demand.
     assert probe_runs["inventory"]["witnesses"]["overlayDemandAfterNavigation"] == {"held": True, "onReturn": 1}

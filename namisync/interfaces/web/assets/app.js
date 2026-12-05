@@ -319,6 +319,10 @@ function checkableOutcome(recovery) {
   return recovery?.canCheck === true;
 }
 
+// A Close pending or with an unsettled outcome holds each review's actions ("close").
+const closeHoldsReview = (task) => task.attempts.close.closePending
+  || checkableOutcome(task.attempts.close.closeRecovery) || fixedOutcome(task.attempts.close.closeRecovery);
+
 function ownedAttemptRecovery(attempt, stillOwned, present = null) {
   return (recovery) => {
     if (!stillOwned()) return;
@@ -2446,7 +2450,7 @@ async function readInventoryReview(task, run) {
     interruptPlanHighlight(task.review.inventoryReview);
     cancelReviewWindow(task.review.inventoryReview);
     task.review.inventoryReview.action.renew();
-    task.review.inventoryReview.pending = null;
+    task.review.inventoryReview.pending = closeHoldsReview(task) ? "close" : null;
     retireInventoryDetail(task.review.inventoryReview);
   }
   task.review.inventoryViewUnconfirmed = true;
@@ -2495,7 +2499,7 @@ async function readInventoryReview(task, run) {
     const retainActive = retainedTarget?.node_id === window.anchor_node_id
       && Number.isSafeInteger(window.anchor_visible_index);
     task.review.inventoryReview = {
-      summary, window, pending: null, message: null, reload: null,
+      summary, window, pending: closeHoldsReview(task) ? "close" : null, message: null, reload: null,
       queuedSearchQuery: previousReview?.queuedSearchQuery ?? null,
       action: slot("review-action"), windowRequest: slot("window-request"), highlightRun: slot("highlight-run"), detailRead: slot("inventory-detail"), detail: null, scrollTop,
       passiveRevealWindow: previousReview === null ? null : window,
@@ -3263,8 +3267,7 @@ async function readPlanReview(task, run) {
     task.review.review = {
       summary,
       window,
-      pending: task.attempts.close.closePending || checkableOutcome(task.attempts.close.closeRecovery) || fixedOutcome(task.attempts.close.closeRecovery)
-        ? "close"
+      pending: closeHoldsReview(task) ? "close"
         : checkableOutcome(retainedRecovery) || fixedOutcome(retainedRecovery) ? "outcome"
         : controlAttempt?.pending ? controlAttempt.actionName : null,
       recovery: retainedRecovery,

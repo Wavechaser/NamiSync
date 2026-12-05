@@ -911,6 +911,52 @@ async function viewReplyAfterFailedClose() {
   return { closePending, adopted: review(task)?.summary?.__held === true };
 }
 
+// Inventory: a Close that fails with a checkable outcome holds the review, as
+// on Plan, also when the Close's return read adopts a new one (a stored load
+// failure is read on return, U10): no view change or integrity start is sent.
+async function closeOutcomeHoldsAfterReturnRead() {
+  const results = {};
+  const bridge = globalThis.flowBridge;
+  globalThis.flowBridge = (name, args) => {
+    if (name !== "startInventoryIntegrity") return bridge(name, args);
+    cell.calls.push({ name, args });
+    return NEVER();
+  };
+  // Each gesture on its own review: either one sent would hold back the other.
+  // returnReadFails: the return read fails too, so the review it began on stays.
+  for (const key of ["control", "storedFailure", "returnReadFails"]) for (const gesture of ["view", "start"]) {
+    const { app, task } = await freshReview();
+    if (key !== "control") {
+      cell.refuse = isLoad;
+      await app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+      await settle();
+    }
+    cell.closeHeld = null;
+    void app.closeRetainedTask(TASK);
+    await settle();
+    cell.closeHeld.args[2]({ canCheck: true, message: null, check: async () => {} });
+    if (key === "returnReadFails") cell.refuse = isLoad;
+    const mark = cell.calls.length;
+    cell.closeHeld.reject(new TaskCloseUncertainError("close outcome unknown"));
+    await settle();
+    const returnReads = loadsSince(mark);
+    const shown = integrity(task);
+    const pending = shown.pending;
+    // A selected-scope start is otherwise eligible.
+    shown.summary = { ...shown.summary, request_id: task.snapshot.requestId,
+      selected_file_count: Math.max(1, shown.summary.selected_file_count ?? 0) };
+    const sent = cell.calls.length;
+    if (gesture === "view") pages().onViewChange(shown, { searchQuery: "during-outcome" });
+    else pages().onStart(shown, "verify", null);
+    await settle();
+    results[key] = { returnReads, pending, sent: [...(results[key]?.sent ?? []),
+      ...cell.calls.slice(sent).map((call) => call.name)
+        .filter((name) => [VIEW_COMMAND, "startInventoryIntegrity"].includes(name))] };
+  }
+  globalThis.flowBridge = bridge;
+  return results;
+}
+
 // Plan, U10: a first read that fails after Settings opens is not read again by
 // task refreshes while Settings stays open; closing Settings reads it once.
 async function firstReadUnderSettings() {
@@ -1141,7 +1187,8 @@ const witnesses = {
     retryMergedInPlace: await retryMergedInPlace(), forcedLoadDuringLoad: await forcedLoadDuringLoad(),
     mergedLoadRefusal: await mergedLoadRefusal(), mergedKeepsMessage: await mergedKeepsMessage(), failedLoadOpensOnce: await failedLoadOpensOnce(),
     closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
-    overlayDemandAfterNavigation: await overlayDemandAfterNavigation(), viewReplyAfterFailedClose: await viewReplyAfterFailedClose() }),
+    overlayDemandAfterNavigation: await overlayDemandAfterNavigation(), viewReplyAfterFailedClose: await viewReplyAfterFailedClose(),
+    closeOutcomeHoldsAfterReturnRead: await closeOutcomeHoldsAfterReturnRead() }),
   newerSearchWins: await newerSearchWins(),
   searchDuringPendingViewLeavesFollow: await searchDuringPendingViewLeavesFollow(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),
