@@ -47,7 +47,7 @@ plan      load             session      adopt          retire+notice        sent
 plan      load             newer-read   adopt+reread   retire+reread        refused
 plan      first-load       none         adopt          retire+notice        n/a
 plan      first-load       select-other adopt          retire               n/a
-plan      first-load       settings     adopt          retire+latent        n/a
+plan      first-load       settings     adopt          retire               n/a
 plan      first-load       pane         retire         retire+latent        n/a
 plan      first-load       close        retire         retire               n/a
 plan      first-load       newer-action n/a            n/a                  n/a
@@ -164,12 +164,8 @@ ALLOWED: dict[tuple[str, str, str], dict[str, str]] = {
     ("first-load", "settings", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
         "reason": f"{_INPUTS}: a successful Plan review load does not check Settings"},
     ("first-load", "pane", "failure"): {"plan": "retire+latent", "inventory": "retire", "tag": "intended",
-        "reason": "loadPlanReview: a failed first read reports while its task stays selected, "
-                  "whichever pane is shown"},
-    ("first-load", "settings", "failure"): {"plan": "retire+latent", "inventory": "retire", "tag": "finding",
-        "reason": "a failed first Plan read stores plan_unavailable while Settings is open: its disposition "
-                  "(reviewOwner === null) checks only selection (step 7: Plan load failure while Settings "
-                  "is open)"},
+        "reason": "loadPlanReview: a failed first read reports while its task stays selected and Settings "
+                  "closed, whichever pane is shown"},
     ("first-load", "session", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
         "reason": _EXECUTION},
     ("view", "select-other", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
@@ -425,6 +421,11 @@ def test_a_highlight_mutation_lost_during_an_inventory_load_rereads_after_it(pro
 def test_a_gap_under_a_shown_inventory_review_rereads_it_at_once(probe_runs: dict[str, dict]) -> None:
     # No load runs and no refresh follows: the invalidation itself reads once.
     assert probe_runs["inventory"]["witnesses"]["gapWhileShown"] == {"reads": 1, "unconfirmed": False}
+
+
+def test_a_failed_first_plan_read_under_settings_waits_for_settings_to_close(probe_runs: dict[str, dict]) -> None:
+    # U10: task refreshes do not read it while Settings is open; closing Settings reads it once.
+    assert probe_runs["plan"]["witnesses"]["firstReadUnderSettings"] == {"refreshes": 0, "onClose": 1}
 
 
 def test_plan_reads_a_failed_close_stopped_are_served_once_it_ends(probe_runs: dict[str, dict]) -> None:

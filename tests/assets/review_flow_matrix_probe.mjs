@@ -877,6 +877,25 @@ async function closeFailureResumes() {
   return results;
 }
 
+// Plan, U10: a first read that fails after Settings opens is not read again by
+// task refreshes while Settings stays open; closing Settings reads it once.
+async function firstReadUnderSettings() {
+  const { app, task } = await freshReview(TASK_SUMMARY, isLoad);
+  app.showSettings();
+  await settle();
+  cell.refuseAll = isLoad;
+  cell.held.reject(new Error("first read failed"));
+  await settle();
+  const mark = cell.calls.length;
+  for (let index = 0; index < 3; index += 1) { app.adoptTask(TASK_SUMMARY); await settle(); }
+  const refreshes = loadsSince(mark);
+  const closed = cell.calls.length;
+  app.selectTask(TASK);
+  await settle();
+  cell.refuseAll = null;
+  return { refreshes, onClose: loadsSince(closed) };
+}
+
 // M2-A13c step 6 commit 2b. U9: a load that fails beside the review it keeps
 // shows only Reload view; U10: the stored failure is read again on a return or
 // Reload view, never on a task refresh.
@@ -1067,7 +1086,7 @@ const witnesses = {
     returnRecoveryAfterSessionChange: await returnRecoveryAfterSessionChange(),
     retryMergedInPlace: await retryMergedInPlace(), forcedLoadDuringLoad: await forcedLoadDuringLoad(),
     mergedLoadRefusal: await mergedLoadRefusal(), mergedKeepsMessage: await mergedKeepsMessage(), failedLoadOpensOnce: await failedLoadOpensOnce(),
-    closeFailureResumes: await closeFailureResumes() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad() }),
+    closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad() }),
   newerSearchWins: await newerSearchWins(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),
 };

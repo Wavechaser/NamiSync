@@ -766,9 +766,12 @@ const PLAN_SURFACE = Object.freeze({
   gate(task) {
     if (task.snapshot.taskKind !== "sync-plan" || task.snapshot.planRequestId === null
         || planReviewRefusal(task) !== null) return "refuse";
-    // U3: no Plan read starts while a Close is pending.
+    // U3: no Plan read starts while a Close is pending. A first read for the
+    // session waits for Settings to close, as Inventory's does (U10).
+    const first = task.review.review === null || task.review.reviewSessionId !== task.snapshot.executionSessionId;
     return (selectedTaskId === task.id && !executionPaneVisible(task)) || task.review.review?.pending === "selection"
-      || (task.review.review === null && selectedTaskId !== task.id) || task.attempts.close.closePending ? "defer" : "start";
+      || (task.review.review === null && selectedTaskId !== task.id) || (first && settingsVisible)
+      || task.attempts.close.closePending ? "defer" : "start";
   },
   // A review refreshes only once its session is released or active.
   held: task => !(task.snapshot.sessionReleased || taskSessionState(task) === "active")
@@ -3298,10 +3301,10 @@ async function readPlanReview(task, run) {
     return "adopted";
   } catch (_error) {
     // A failed first read has no review to reread: it reports while its task
-    // stays selected, and selecting the task again reads it anew.
+    // stays selected and Settings closed, and a return reads it anew.
     // A read that threw reports once; it marks no window for a reread.
     const disposition = reviewOwner === null
-      ? selectedTaskId === task.id && !task.attempts.close.closePending ? "current" : "retired"
+      ? selectedTaskId === task.id && !settingsVisible && !task.attempts.close.closePending ? "current" : "retired"
       : reads.refreshDisposition(ticket, tasks.get(task.id) === task
         && task.review.reviewLoad.token === request && task.snapshot.executionSessionId === sessionId
         && task.snapshot.planRequestId === planRequestId && !task.attempts.close.closePending
