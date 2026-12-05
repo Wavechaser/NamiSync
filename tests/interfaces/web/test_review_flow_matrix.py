@@ -245,6 +245,13 @@ def test_the_newest_typed_search_wins_over_one_kept_by_a_failed_view_change(prob
 
 
 @pytest.mark.parametrize("surface", ("plan", "inventory"))
+def test_a_search_typed_during_a_pending_view_change_turns_follow_off(probe_runs: dict[str, dict], surface: str) -> None:
+    # U5: the pending change (a collapse) keeps Follow; the search typed during it does not.
+    assert probe_runs[surface]["witnesses"]["searchDuringPendingViewLeavesFollow"] == {
+        "before": {"pending": "view", "follow": True}, "follow": False, "queued": "abc"}
+
+
+@pytest.mark.parametrize("surface", ("plan", "inventory"))
 def test_a_search_typed_during_a_load_hidden_by_settings_is_sent_on_return(probe_runs: dict[str, dict], surface: str) -> None:
     assert probe_runs[surface]["witnesses"]["searchAfterSettingsReturn"] == {
         "queuedAtEnd": "abc", "sent": ["abc"], "queuedAfter": None, "query": "abc"}

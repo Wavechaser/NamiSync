@@ -496,6 +496,19 @@ async function viewFailureReloads(reloadFails) {
     reload: review(task).reload?.message?.code ?? null, message: review(task).message?.code ?? null,
     loadError: loadError(task), queued: review(task).queuedSearchQuery, query: review(task).summary.search_query };
 }
+// U5: a search typed while a view change that keeps Follow (a collapse) is
+// pending turns Follow off at once, and is queued.
+async function searchDuringPendingViewLeavesFollow() {
+  const { task } = await freshReview();
+  review(task).follow.enabled = true;
+  cell.hold = (call) => call.name === VIEW_COMMAND;
+  pages().onViewChange(review(task), { collapseNodeId: surface === "plan" ? FOCUS : INVENTORY_NODE, collapsed: true });
+  await settle();
+  const before = { pending: review(task).pending, follow: review(task).follow.enabled };
+  pages().onViewChange(review(task), { searchQuery: "abc" });
+  await settle();
+  return { before, follow: review(task).follow.enabled, queued: review(task).queuedSearchQuery };
+}
 // The surface's own load error, shown on the task's rail and status.
 const loadError = (task) => (surface === "plan" ? task.causes.error : task.causes.inventoryError)?.code ?? null;
 const loadsSince = (mark) => cell.calls.slice(mark).filter(isLoad).length;
@@ -1110,6 +1123,7 @@ const witnesses = {
     closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings() } : { gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
     viewReplyAfterFailedClose: await viewReplyAfterFailedClose() }),
   newerSearchWins: await newerSearchWins(),
+  searchDuringPendingViewLeavesFollow: await searchDuringPendingViewLeavesFollow(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),
 };
 process.stdout.write(JSON.stringify({ surface, cells, unhandled, witnesses }));
