@@ -1232,7 +1232,8 @@ Checkpoints:
       every caller asks (reason: refresh, return, user reload, recovery,
       forced), which starts, defers, remembers or refuses the read and
       settles one outcome; accepted only with a static check that no other
-      code starts a review read. Awaiting the user's decision.
+      code starts a review read. User decision (2026-12-05): build the
+      review read owner as step 6, before step 5, then continue.
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
