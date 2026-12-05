@@ -1306,6 +1306,24 @@ Checkpoints:
       overlay demand after a failed Close is read on the next return, not at
       Close end; `retainReviewOutcome` sets pending "outcome" without an
       action check (inferred unreachable, Close is blocked meanwhile).
+    - Whole-checkpoint review (2026-12-05): two regressions from step 6
+      fixed, each with a reproducer that fails on base. An Inventory
+      review adopted by a return read after a Close with an unresolved
+      outcome holds pending "close" as Plan does (`closeHoldsReview`); the
+      rail says "Select the task to retry" for an Inventory first-read
+      failure only when selecting reads Inventory. User decision
+      (2026-12-06): also fix in this row a Plan review stuck in pending
+      "selection" after Reload view during a pending selection change,
+      and the false direction of execution_refresh_retry after a changed
+      Plan read on return. Recorded, pre-existing: a search typed during
+      a move-destination reveal is lost if the user navigates away; a
+      Plan invalidated read that fails while away is dropped (Inventory
+      rereads); a session change during a Plan load leaves the old review
+      until the next refresh; after a failed Reload view Plan shows
+      review_unavailable where Inventory shows view_unavailable (U9);
+      "Plan unavailable. Select the task to retry." is false for a task
+      left on its Integrity pane; `continuePendingClose` clears only
+      Plan's pending "close" (inferred harmless).
   - **Shared between A13a and A13b:** `tests/interfaces/web/_plan_again_trace.py`
     patches `app.js` text and traces the registry, so their edits to it are
     serialized. The error code and text tables change in neither.
