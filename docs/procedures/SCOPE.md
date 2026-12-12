@@ -88,6 +88,25 @@ may use in-turn adjudication, never waive the pause/review. Count mechanisms
 semantically, not by BUGS category spelling. Predeclared finite migrations
 are exempt from this recurrence rule.
 
+### Mechanism ledger
+
+Each segment of the delivery register keeps a mechanism ledger under its
+header. It is the memory between rows and review rounds; [BUGS](../BUGS.md)
+holds the defects and the ledger points at them.
+
+- Every recurrence pause adds one line: the date, the row, the mechanism in
+  words that name no file or function, the area, the BUGS entries or record,
+  and whether the acceptance test above was met, waived or not applied.
+- At a pause, compare its mechanism with the ledger's lines, including those
+  carried from earlier segments. Compare meaning, not wording. A match with an
+  earlier row means local fixes have not held: bring it to the user as a
+  proposed row, not an in-turn fix.
+- A review round is not a new pass. Instances of one mechanism found across
+  the rounds of one row count together.
+- A waived acceptance test leaves its mechanism open. Open mechanisms are
+  carried into the next segment's ledger when a segment closes.
+- The ledger is kept when a completed row condenses.
+
 ### Sibling analysis
 
 For sibling analysis in [BUGS](../BUGS.md), filter across owners using causal

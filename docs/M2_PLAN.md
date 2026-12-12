@@ -57,6 +57,12 @@ casually change the live production databases (M2-A1).
   becomes a register as M2 proceeds, without separate compaction passes.
 - **Deferred work.** Recorded in the row that will own it and reviewed when that
   row is expanded, under [SCOPE](procedures/SCOPE.md#deferred-work).
+- **Mechanism ledger.** Each segment keeps one, under its header: a line per
+  recurrence pause, kept when rows condense, under
+  [SCOPE](procedures/SCOPE.md#mechanism-ledger). Mechanisms still open when a
+  segment closes are carried into the next segment's ledger.
+- **Set aside.** Items the user chose not to pursue are listed under
+  [Set Aside](#set-aside), apart from Unowned. No row reviews them.
 - **Workspace holds.** Worktrees, fixtures, scratch and external folders kept
   across sessions until a user decision or a named closeout are listed under
   [Workspace Holds](#workspace-holds), not only in HANDOFF, which each session
@@ -89,7 +95,9 @@ casually change the live production databases (M2-A1).
   [CHANGELOG](../CHANGELOG.md) "M2 Segment A"; each row's full record before
   condensing is in Git (`git show 60b5b617:docs/M2_PLAN.md`). Open work found
   in Segment A has moved to the rows that own it, [Unowned](#unowned) and
-  [Ride-Alongs](#ride-alongs-and-later).
+  [Ride-Alongs](#ride-alongs-and-later). Where a row below says an item moved
+  to Unowned, the 2026-12-13 reorganization may have moved it on, to a
+  Segment B row, M2-C2 or [Set Aside](#set-aside).
 
 Checkpoints:
 
@@ -509,35 +517,163 @@ Checkpoints:
       reusing a held name with a token-gated `finally` could still strand it
       (inferred, contrived); the static scan misses an action slot aliased
       under another name.
-    - Moved out: the recorded flow residuals and witness gaps to
-      [Unowned](#unowned).
+    - Moved out: the recorded flow residuals to [Unowned](#unowned) and the
+      witness gaps to [Set Aside](#set-aside).
+
+Mechanism ledger (Segment A, closed; reconstructed on 2026-12-13 from the
+record before condensing, under
+[SCOPE](procedures/SCOPE.md#mechanism-ledger)):
+
+| Pause | Row | Mechanism | Area | Record | Acceptance test |
+| --- | --- | --- | --- | --- | --- |
+| 2026-11-25 | A4 | A schema stamp rule built wider than the migration policy | database | `ed4c85e3`; [DEFENSE §2.5.4](DEFENSE.md#254-migrating-a-released-database) | not yet in force |
+| 2026-11-28 | A5 | A failure settled outside the owner of the broken invariant | dispatcher, workflows | [BUG-0327](BUGS.md#bug-0327) | not yet in force |
+| 2026-11-29 | A6a | A direction naming a control the page does not offer | desktop page | [BUG-0335](BUGS.md#bug-0335) | not yet in force |
+| 2026-11-29 | A6b | Focus and keyboard travel decided per page | desktop page | A6b row | not yet in force |
+| 2026-12-02 | A9 | A fact kept in several places, each copy outliving it | desktop page | [BUG-0341](BUGS.md#bug-0341) | not yet in force |
+| 2026-12-03 | A9 | The same | desktop page | [BUG-0342](BUGS.md#bug-0342) | not yet in force |
+| 2026-12-03 | A9e | Review trusting scan evidence the scanner does not record | scanner, preflight | [BUG-0358](BUGS.md#bug-0358), [BUG-0359](BUGS.md#bug-0359) | met |
+| 2026-12-04 | A13b | A fact kept in several places (execution existence after a Verify move) | desktop page | M2-B5's inherited item | waived by the user; open |
+| 2026-12-05 | A13c | A fact kept in several places (who starts a review read and settles it) | desktop page | [BUG-0337](BUGS.md#bug-0337) | met |
+| 2026-12-06 | A13c | A fact kept in several places (a pending marker another flow retires) | desktop page | [BUG-0336](BUGS.md#bug-0336) | met; pending values are classified by name |
+
+The acceptance test dates from 2026-12-03. A6a's directions are arguably the
+copied-fact mechanism too.
 
 ### Segment B — See And Act On What Happened
 
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
   or change a task in place, and act on many tasks at once.
 - **Entry:** A3 and A4 for anything that reads or changes the databases in a new
-  way; A5 for retry and rail actions; A7 for new tables.
-- **Exit:** the History and Data pages, in-place retry and Edit setup, the
-  recorded queue contract, rail actions and CLI parity's decided parts.
+  way; A5 for retry and rail actions; A7 for new tables; A2's framing spike
+  for the window rows.
+- **Exit:** the History and Data pages, maintenance in the desktop, in-place
+  retry and Edit setup, the recorded queue contract, rail actions and CLI
+  parity's decided parts.
 - **Non-goals:** anything surviving a restart beyond M1's behavior (C).
+- **Reorganized** (user direction, 2026-12-13, after the Segment A review).
+  Existing ids are kept, since an id is never reused: B3 is split into B3a
+  to B3c, and B9 to B14 are new. Rows are listed in proposed work order, not
+  numerical order. The window rows come first so that new pages are built on
+  the final header and navigation; B9 and B11 were the Custom title bar
+  ride-along.
+
+Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
+
+| Pause | Row | Mechanism | Area | Record | Acceptance test |
+| --- | --- | --- | --- | --- | --- |
+| carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B5; review actions classified by name |
 
 Checkpoints:
 
+- **M2-B9 Window framing** (proposed). Content extends into the caption area
+  on the native frame, through the three host pieces M2-A2's spike proved
+  only work together: the frame subclass, WebView2 non-client region support
+  with CSS drag regions, and the host window-region hole over the top resize
+  band and caption buttons (Custom title bar and its spike result, in the
+  [feature specification](#feature-specification)). No page change beyond
+  the top inset and drag regions. First consumer: B11. Depends on A2. Closes
+  on: the spike's checks repeated on the product window (Snap Layouts, resize
+  from every edge and corner, double-click maximize, Alt+Space, caption hover
+  restored, snapped and maximized, mixed DPI, high contrast, and Mica across a
+  theme change) and the headed suite passing on the new frame.
+- **M2-B10 Overlay scrollbar spike** (proposed; investigation only, user
+  direction 2026-12-13). Finds what native Fluent overlay scrollbars would
+  cost on the pinned pywebview and WebView2 runtime: whether a browser
+  argument or environment setting NamiSync can supply before the window is
+  created turns them on, or pywebview's startup must be patched; and what the
+  page would change (the shared 10 px scrollbar allowance, table header
+  alignment, rendering tests). Independent; may run beside B9. Closes on: the
+  finding and its cost recorded. Adoption is a separate row for the user to
+  accept, and the user expects not to pursue it. Either way no new page
+  hard-codes the scrollbar width.
+- **M2-B11 Title selector and page navigation** (proposed). The task view
+  switcher moves into a SelectorBar-style control beside the title, carrying
+  M2-A6a's task function view model and labels, with an unavailable option's
+  reason reachable by keyboard. Decides once where app pages (History, Data,
+  Settings, later Browse) are entered and whether a page keeps its view when
+  the user leaves it. Depends on B9 and A6a. Closes on: the selector's
+  keyboard and unavailable-reason checks, and the navigation model recorded
+  in [DESKTOP_UI](DESKTOP_UI.md) before B1 builds on it.
+  - **From Unowned** (user direction, 2026-12-13):
+    - Returning from Settings can reopen a review at the first row while its
+      highlight remains farther down. Deferred at A11's opening. The user
+      decision covers travel within a live table; restoring a disposed view
+      remains a separate interaction decision.
+    - **Selection and Settings writes without a navigation bump** (found
+      2026-12-04 at M2-A13b step 11; pre-existing; user decision 2026-12-05,
+      M2-A13c U4: recorded here unless a reproducer fails, and none was written).
+      The task list read's selection clear and fallback selection
+      (`refreshTasks`) and `createBlankTask`'s selection and Settings clear after a
+      create change the selection or Settings without renewing the page-wide
+      `view` token.
+- **M2-B12 Table keyboard and focus** (proposed). One batch on the shared
+  table component before History adds a table. Depends on A6b and A7. Closes
+  on: each item below fixed with a probe, or named a non-goal by the user.
+  - **From Unowned** (user direction, 2026-12-13; found at the M2-A6b,
+    A6 GUI, A11 and A7 reviews, 2026-11-29 to 2026-12-02):
+    - **Space toggles the active row's checkbox** (user decision, 2026-11-29, at
+      M2-A6b's 3b design). No key on the list toggles the active row's checkbox;
+      Tab reaches it after M2-A6b's roving `tabindex`. The APG answer is Space on
+      the list root, which changes documented keyboard behavior on both pages.
+    - A fresh review list marks its first row active before any input, so the
+      row looks selected, and highlighted in high contrast (both pages).
+    - An open row menu closes on every execution tick, because it checks the
+      current window object (`plan_review.js`). Older than M2-A6b.
+    - Found at the fixes' review: after a click on a non-active row's control,
+      focus stays on that untabbable control and Tab follows DOM order, which
+      may leave the list.
+      `setRowTabbable` (`data_table.js`) overwrites any tabindex a page sets
+      on a `data-row-control` element; no page uses that marker yet.
+    - Review row stripes swap when the window offset is odd, because they
+      follow DOM order. Older than M2-A6b.
+    - After a click or a reply anchored on the active row, Inventory's table
+      sends the next arrow as a `replace` (`passiveReveal`, `data_table.js`),
+      which rebuilds all rows when it lands alone. Presses are no longer lost.
+    - An arrow whose Shift state differs from a pending click (plain click then
+      Shift+arrow, Shift-click then arrow, an arrow after Ctrl-click) still
+      interrupts it and can be refused as a conflict. Older than M2-A6.
+    - An arrow whose reveal does not scroll leaves the keydown's manual-scroll
+      mark set, so a later programmatic scroll counts as manual. Older than
+      A11.
+    - An availability refresh sets every pair to Checking, which disables the
+      focused Recent pair's select and drops focus to the document (seen
+      headed; `setup.js` with `app.js`).
+    - Keyed placement moves a row only when it is out of place, as before A7,
+      but a reorder can move a row whose index did not change, which drops its
+      focus (`data_table.js`).
 - **M2-B1 History page** (proposed). Run list, paged run detail and an
-  activity-kind filter over the existing readers, entered above Settings, with
-  Open in Setup carrying paths only. Reconciles FEATURES' Restorable Task Setup.
+  activity-kind filter over the existing readers, entered where B11's
+  navigation model places it, with Open in Setup carrying paths only.
+  Reconciles FEATURES' Restorable Task Setup. Depends on B11 and B12.
   Closes on: [INTERFACES](INTERFACES.md) SH-G-9, and pruned or degraded runs
   shown as what History holds.
   - **Inherited from the Segment A consolidation review** (user direction,
-    2026-12-03; less pressing, no consequence accepted). Before the first B
-    row that changes a schema, consider a staged migration design: steps
-    N to N+1 instead of one hop from each source into the current schema, so
-    a new step does not re-edit the v0.1.0 step. The A3 stamp condition (to be
-    narrowed to the 0.1.0 step at the first post-M2 schema step) belongs to the
-    same design. Design inputs here and for B3: the run list has no cursor or
-    filter (`HistoryRepository.list_summaries`), and History's delete triggers
-    block pruning.
+    2026-12-03; design input): the run list has no cursor or filter
+    (`HistoryRepository.list_summaries`). The staged migration design moved
+    to M2-B3c, B's first schema change.
+- **M2-B13 Integrity run status** (proposed; the user wants it soon). The
+  integrity page and the task rail show a run's status as sync's review
+  already does: degraded recording or audit from the terminal result,
+  throughput and ETA. A live audit signal needs a new event and may split
+  off as B13b. Moved out of M2-B3 (user direction, 2026-12-13), since
+  neither item needs the Data page. Depends on A5 and A6a. Closes on:
+  degraded recording or audit shown on the page that ran it, throughput and
+  ETA on the status card and rail tab, and a row's labels read from one
+  source or the difference stated to the user.
+  - **Inherited from M2-A4 through M2-B3** (left open at A4's closure):
+    - The integrity page shows no run-level status when item recording or
+      audit degraded, though the terminal result carries `recording` and
+      `audit`, and no session reports audit degradation before it ends (the
+      event hub's `audit_degraded` is unread). One fix family: first the
+      status lines sync's review already has, then a live audit signal.
+      The same status lines include throughput and ETA, which Inventory's
+      status card and task-rail tab lack; older than M2 (user's GUI review,
+      2026-12-01, placed in Segment B; the user wants it soon).
+    - The inventory review has two sources for a row, the run's live items
+      and the ledger. A canceled or failed verify whose mismatch could not be
+      recorded shows it only in Details, and rows keep a run's labels after a
+      CLI restore until the run is resumed or canceled, or until Refresh.
 - **M2-B2 Queue ownership and policy** (proposed). Settled in early-mid B, before
   rail actions and durability build on the queue, so B and C never fight over
   queue policy (user direction, 2026-11-23). Records one contract: the desktop
@@ -552,18 +688,21 @@ Checkpoints:
     paused continuations record the ledger instance when they first exist, as
     plans held in memory do (Database maintenance gate, Waiting work, in the
     [feature specification](#feature-specification)).
-- **M2-B3 Data page** (proposed). Location management (counts, purge of
-  acknowledged-missing rows, forget) and the A4 maintenance sessions in the GUI,
-  adding history pruning and a guided archive-and-reset. Reconciles FEATURES'
-  Soft-Deleted Mappings. Depends on A3 and A4. Closes on: counted confirmations,
-  restore refusing while the desktop's reviewed or queued work exists and naming
-  it (a courtesy on top of A4's instance check, which already covers work it
-  cannot see), and
-  History showing forgotten locations as forgotten.
+- **M2-B3 Data page** (proposed; split into B3a to B3c by user direction,
+  2026-12-13). Reconciles FEATURES' Soft-Deleted Mappings. Depends on A3 and
+  A4.
+- **M2-B3a Data page and locations** (proposed). The page, location counts,
+  purge of acknowledged-missing rows, and forget. Depends on B11 and B1.
+  Closes on: counted confirmations, and History showing forgotten locations
+  as forgotten.
+- **M2-B3b Maintenance in the desktop** (proposed). The A4 maintenance
+  sessions in the GUI, including restore. Depends on B3a. Closes on: restore
+  refusing while the desktop's reviewed or queued work exists and naming it
+  (a courtesy on top of A4's instance check, which already covers work it
+  cannot see).
   - **Inherited from M2-A4.** The first item is a user decision of
-    2026-11-25 and the last two of 2026-11-27, each with its consequence
-    accepted until B3; the other two were left open at A4's closure with B3
-    named as owner.
+    2026-11-25 and the last of 2026-11-27, each with its consequence
+    accepted until this row.
     - A plan refused because its ledger was replaced shows the desktop's
       generic commitment refusal; a bridge refusal that names the cause waits
       for restore's first desktop consumer.
@@ -572,21 +711,18 @@ Checkpoints:
       [feature specification](#feature-specification)).
     - Inventory acknowledge and restore by row id are not plans, so the
       plan's instance check does not cover them.
-    - The integrity page shows no run-level status when item recording or
-      audit degraded, though the terminal result carries `recording` and
-      `audit`, and no session reports audit degradation before it ends (the
-      event hub's `audit_degraded` is unread). One fix family: first the
-      status lines sync's review already has, then a live audit signal.
-      The same status lines include throughput and ETA, which Inventory's
-      status card and task-rail tab lack; older than M2 (user's GUI review,
-      2026-12-01, placed in Segment B; the user wants it soon).
-    - The inventory review has two sources for a row, the run's live items
-      and the ledger. A canceled or failed verify whose mismatch could not be
-      recorded shows it only in Details, and rows keep a run's labels after a
-      CLI restore until the run is resumed or canceled, or until Refresh.
-- **M2-B4 Task annotations** (proposed). Notes on History runs, first in run
-  detail. Decides whether the table moves to History through A3's migration.
-  Depends on B1.
+- **M2-B3c History pruning and archive-and-reset** (proposed). History
+  pruning and a guided archive-and-reset; B's first schema change. Depends
+  on B3a and B1. Closes on: counted confirmations, pruned runs shown as what
+  History holds, and the migration design below decided before the schema
+  changes.
+  - **Inherited from the Segment A consolidation review** (user direction,
+    2026-12-03; less pressing, no consequence accepted). Consider a staged
+    migration design: steps N to N+1 instead of one hop from each source
+    into the current schema, so a new step does not re-edit the v0.1.0 step.
+    The A3 stamp condition (to be narrowed to the 0.1.0 step at the first
+    post-M2 schema step) belongs to the same design. Design input:
+    History's delete triggers block pruning.
 - **M2-B5 Same-task retry and Edit setup** (proposed). In-place replacement with
   its routing, close-at-admission and reserved slot; Verification retries; task-
   owned admitted bindings. Replacing a paused run (the predecessor wait) may
@@ -600,6 +736,53 @@ Checkpoints:
   - **Inherited from M2-A5** (user decision, 2026-11-27): the hold reason gets
     its type when B5 adds the predecessor wait, and B5 narrows the one release
     predicate that single resume and Resume all share.
+  - **From Unowned** (user direction, 2026-12-13). Four gaps in who owns an
+    execution's admission and its settlement; review them as one mechanism
+    with the review commitment above:
+    - **Concurrent Setup plan starts** (A9 checkpoint review, pre-existing;
+      user decision 2026-12-02: recorded). They can fail with a generic
+      "task start failed" while the cause, `SessionCleanupPending`, is
+      retryable (7 of 15 in a 3-thread race).
+    - **Execution start cleanup gaps** (found 2026-12-03 at the M2-A13a registry
+      start review; pre-existing, awaiting the user). If `recover_task_execution`
+      or publishing its recovered start raises inside the registry cleanup
+      (`drain.py` execution rollback), the start response is never completed, so
+      joiners wait forever and the task's transition stays set. If the execution
+      attach rejects after its response is opened but before the prior delivery
+      is captured, `_restore_plan_delivery` returns early and the plan task stays
+      in transition.
+    - **Close blocked after a fixed-unknown selection** (found 2026-12-04 at
+      the M2-A13b step 9 build; pre-existing, awaiting the user). Under a Plan
+      session, a selection whose outcome is fixed unknown leaves Close blocked.
+      The fence survives the read-only review reload, and the task renders no
+      Close control. The Close exemption (`app.js`
+      `reviewSessionId === sessionId`) applies only under an execution session.
+      Not established: whether a reload or restart clears it. Possible user dead
+      end (inferred).
+    - **Unsettled Execute admission after a Verify move** (found 2026-12-04 at
+      the M2-A13b step 9 reviews; the same at base, awaiting the user). A list
+      move to a Verify session while an Execute admission is unresolved never
+      settles it when the Verify session is terminal and not yet released, when
+      the forced Plan read fails and is never retried, or when a Plan read
+      already in flight swallows the forced one. The page then shows "Plan
+      ready" with Check outcome, or blocks Close as `outcome_unconfirmed`.
+      Related residuals: the destructive confirmation dialog stays open after
+      evidence settles its attempt (base sent a duplicate `execute-plan` from
+      it; the candidate sends nothing); and a committed summary counts as an
+      existing execution without its session id. That rests on `drain.py`
+      publishing the execution start before it marks the selection committed
+      (`_publish_execution_start`, then `plan_view.mark_selection_committed()`).
+      A committed summary without a session id would reach no writer: the
+      Execute attempt lingers, so a later refusal is still processed (the review
+      message becomes `maintenance_pending` under "Execution in progress"), and
+      Close shows `execution_refresh_retry` with no list read started until the
+      task is selected. Inferred unreachable from the host. New in the
+      candidate, not at base: during the forced read the card shows "Planning /
+      Planning in progress." (`task_status.js` `planning`) where base showed
+      "Plan ready"; it is accepted under the waiver. The user waived the
+      acceptance test for this mechanism on 2026-12-04. Fix direction the
+      reviewers named: existence as a session fact (any non-Plan session of this
+      Plan), and an owed evidence read kept until a read lands.
 - **M2-B6 Rail actions** (proposed). Stop all, batch Close, the rail filter, the
   batch runner's pause, and Stop while checking, scanning or planning, with a
   stoppable planner (user decision, 2026-11-24). Depends on A5, B2 and B5.
@@ -616,12 +799,42 @@ Checkpoints:
     The excess releases are refused locally before sending, and each task
     keeps its terminal state and offers Retry. No current UI path does this;
     Stop all could.
+  - **From Unowned** (user direction, 2026-12-13; found at the A11 review,
+    2026-12-02):
+    - The rail prints `inventoryError` without checking that the named
+      control is usable (`rail.js`), so "…then select Refresh inventory." can
+      show while a pending action disables Refresh.
+    - While observation is lost, Plan and Inventory status lines show the
+      recovery message instead of Check/Reload guidance; with no retry
+      available it reads "Task updates stopped." with no next step.
+    - A held task's "Use Resume all" follows the global bulk availability,
+      which may not resume that task.
+- **M2-B4 Task annotations** (proposed). Notes on History runs, first in run
+  detail. Decides whether the table moves to History through A3's migration.
+  Depends on B1.
 - **M2-B7 CLI parity** (proposed). JSON output, plan-only and commit tokens,
   per-run options, operation selection, settings, ledger browsing, acknowledge
   and restore, history filters, `verify --run`, `recent` and agent-usable review
   output. Tokens and run-scoped refusals serve the thesis; the rest rides along.
   Independent of other B rows. Closes on: token mismatch refusals naming the
   difference, and run-scoped commands never silently widening.
+  - **From Unowned** (user direction, 2026-12-13):
+    - `inventory --path SUB\F.TXT` stores the typed case as the row's spelling
+      until the next full refresh.
+    - An invalid `settings.json` prints guidance about roots and database
+      paths (`cli.py` ~326-331).
+    - A fully blocked plan still prompts `execute`, then exits 4 with "Nothing
+      is selected".
+    - **Execute after a target folder turns unreadable** (found at M2-A9e's
+      review, pre-existing; user decision 2026-12-03: recorded, no row). A deny
+      ACL put on an existing target folder after review makes Execute end
+      `filesystem=failed; disposition=ran` with a raw `PermissionError` on
+      stderr and no next step. Nothing on disk changes, and the next run refuses
+      at review with `incomplete_target_scan` and guidance. The raising site is
+      unknown (execution preflight and the observer catch `OSError`). User view:
+      the outcome may be correct as is, since a run was attempted and the
+      filesystem did fail; at most the raw exception text and missing next step
+      are worth revisiting.
 - **M2-B8 Presets and the user config file** (proposed; presets ride along, the
   ownership decision does not). Presets live in a small db-owned config file of
   their own beside `settings.json`, outside the ledger and History (user
@@ -630,6 +843,16 @@ Checkpoints:
   decided before presets go live. Depends on A3's version discipline and A7.
   Closes on: the file versioned, migrated and backed up on its own; a corrupt
   file losing only presets; and presets conferring no admission authority.
+- **M2-B14 High contrast pass** (proposed). High contrast is unreviewed. One
+  pass after the window rows, which change it again. Depends on B9 and B11.
+  Closes on: the user's review under a real Windows contrast theme.
+  - **From Unowned** (user direction, 2026-12-13):
+    - In high contrast, highlighted, active and hovered review rows look alike
+      and their text renders as boxes on Highlight (both pages; seen under
+      emulated forced colors, unconfirmed under a real Windows theme). Owners
+      are the tokens and the review CSS. High contrast is unreviewed.
+    - A fresh review list's first row, active before any input, shows as
+      highlighted in high contrast (the focus item is in M2-B12).
 
 ### Segment C — Work Survives The App
 
@@ -674,6 +897,18 @@ Checkpoints:
     task snapshot's can resume also accept `INTERRUPTED`. When `INTERRUPTED`
     gets its first production use here, the rail's Resume all enablement and
     labels must agree with what Resume all releases.
+  - **From Unowned** (user direction, 2026-12-13):
+    - **Refused resume returning to paused** (user decision, 2026-11-27, at
+      M2-A5's design). A resume refused at preflight, for a missing drive or a
+      replaced ledger, ends the run `FAILED+RAN` with its partial counters and
+      loses the continuation; under Resume all that can end every paused run on
+      one unplugged drive. Accepted as an outcome. Returning a run refused for
+      a transient cause to paused with its reason is desirable, not required;
+      it changes workflow settlement and FEATURES' Resume Outcomes. A
+      pre-run failure of a resumed session (custody, `open`, worker start) is
+      now settled from its checkpoint through the registration's
+      `settle_failed` ([BUG-0327](BUGS.md#bug-0327)); that settlement path can
+      be reused when a refused or failed resume returns to paused instead.
 - **M2-C4 Durable queue** (proposed). Held, pending and queued sessions survive
   closing, crashes and restarts from what the store records at admission and at
   each transition: the queue-owner lock and persisted holds under B2's contract;
@@ -727,19 +962,46 @@ Checkpoints:
 ### Unowned
 
 Deferred work that fits no row yet, under
-[SCOPE](procedures/SCOPE.md#deferred-work):
+[SCOPE](procedures/SCOPE.md#deferred-work). Reorganized on 2026-12-13 by user
+direction: items moved into M2-B5, B6, B7, B11, B12, B14 and C2, and items the
+user chose not to pursue moved to [Set Aside](#set-aside).
 
-- **Refused resume returning to paused** (user decision, 2026-11-27, at
-  M2-A5's design). A resume refused at preflight, for a missing drive or a
-  replaced ledger, ends the run `FAILED+RAN` with its partial counters and
-  loses the continuation; under Resume all that can end every paused run on
-  one unplugged drive. Accepted as an outcome. Returning a run refused for
-  a transient cause to paused with its reason is desirable, not required;
-  it changes workflow settlement and FEATURES' Resume Outcomes. A
-  pre-run failure of a resumed session (custody, `open`, worker start) is
-  now settled from its checkpoint through the registration's
-  `settle_failed` ([BUG-0327](BUGS.md#bug-0327)); that settlement path can
-  be reused when a refused or failed resume returns to paused instead.
+- **Inventory search returns to the top** (A6 GUI review, user decision
+  2026-12-02). Each applied Inventory search returns the list to the top and
+  clears Details (`changeInventoryView`, `app.js`); Plan keeps its anchor.
+- **A13c review flow residuals** (found 2026-12-05 to 2026-12-06 at M2-A13c's
+  steps and checkpoint review; recorded at the row's close, awaiting the
+  user). The inferred ones are in Set Aside:
+  - Pre-existing: a search typed during a move-destination reveal is lost if
+    the user navigates away; a Plan invalidated read that fails while away is
+    dropped (Inventory rereads); a session change during a Plan load leaves the
+    old review until the next refresh; after a failed Reload view Plan shows
+    review_unavailable where Inventory shows view_unavailable (U9); "Plan
+    unavailable. Select the task to retry." is false for a task left on its
+    Integrity pane.
+  - While Settings stays open, a new execution's gap and counts on the rail
+    wait for the return read; kept overlay demand after a failed Close is read
+    on the next return, not at Close end.
+  - If a read on selecting the task merges in place beside a window read
+    whose reply is dropped, its message stays until the next selection. A
+    Reload view deferred by a pending Close shows nothing until the Close ends
+    (it used to show review_unavailable).
+- **Test-suite residuals** (carried from the A11 handoff and found at the
+  post-A12 review, 2026-11-30):
+  - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
+    (`tests/interfaces/web/test_inventory_tasks.py`) is a pre-existing timing flake
+    under load. Found at M2-A3: the module's copied-dispatcher pause, resume
+    and cancel cases miss their fixed deadlines under heavy parallel load, also
+    on the commit before A3's work ([EV-0045](../evidence/EV-0045/README.md)).
+  - URI fixture encoding, cross-department filename collisions and misleading
+    filenames were resolved in M2-A12 F1/F2 by user direction, 2026-12-01.
+
+### Set Aside
+
+Items the user chose not to pursue (2026-12-13, at the Segment B
+reorganization). They are neither active scope nor deferred work, and no row
+reviews them; they are kept for reference. Reviving one needs a user decision,
+and it then moves to a row or to Unowned.
 - **Treegrid roles for review tables** (found at M2-A6's design,
   2026-11-28). Plan and Inventory rows are hierarchical and carry cells and
   selection, which ARIA models as `treegrid`; after M2-A6b both pages use
@@ -747,61 +1009,18 @@ Deferred work that fits no row yet, under
   Narrator's behavior with `aria-activedescendant` in a treegrid under
   WebView2 is unverified, so the change needs a headed screen-reader check
   first.
-- **Space toggles the active row's checkbox** (user decision, 2026-11-29, at
-  M2-A6b's 3b design). No key on the list toggles the active row's checkbox;
-  Tab reaches it after M2-A6b's roving `tabindex`. The APG answer is Space on
-  the list root, which changes documented keyboard behavior on both pages.
 - **Review list focus residuals** (found at M2-A6b's checkpoint review, user
   decision, 2026-11-29):
-  - A fresh review list marks its first row active before any input, so the
-    row looks selected, and highlighted in high contrast (both pages).
   - Enter on a focused row checkbox acts on the active row, which may be
     another row with a move pill. This is documented.
-  - An open row menu closes on every execution tick, because it checks the
-    current window object (`plan_review.js`). Older than M2-A6b.
-  - Found at the fixes' review: after a click on a non-active row's control,
-    focus stays on that untabbable control and Tab follows DOM order, which
-    may leave the list.
-    `setRowTabbable` (`data_table.js`) overwrites any tabindex a page sets
-    on a `data-row-control` element; no page uses that marker yet.
-  - Returning from Settings can reopen a review at the first row while its
-    highlight remains farther down. Deferred at A11's opening. The user
-    decision covers travel within a live table; restoring a disposed view
-    remains a separate interaction decision.
 - **A6 GUI review residuals** (user decision, 2026-12-02, at M2-A6's
-  close). The user's review covered the normal theme only; window loading
+  close). The user's review covered the normal theme only, and window loading
   under fast scroll was accepted unchanged from v0.1.0
-  ([EV-0050](../evidence/EV-0050/README.md)), and Inventory throughput and
-  ETA moved to M2-B3:
-  - In high contrast, highlighted, active and hovered review rows look alike
-    and their text renders as boxes on Highlight (both pages; seen under
-    emulated forced colors, unconfirmed under a real Windows theme). Owners
-    are the tokens and the review CSS. High contrast is unreviewed.
-  - Review row stripes swap when the window offset is odd, because they
-    follow DOM order. Older than M2-A6b.
-  - Each applied Inventory search returns the list to the top and clears
-    Details (`changeInventoryView`, `app.js`); Plan keeps its anchor.
+  ([EV-0050](../evidence/EV-0050/README.md)):
   - Each painted step now reads Details, 60 reads per 60-press hold (was
     17–32); user impact unmeasured.
-  - After a click or a reply anchored on the active row, Inventory's table
-    sends the next arrow as a `replace` (`passiveReveal`, `data_table.js`),
-    which rebuilds all rows when it lands alone. Presses are no longer lost.
-  - An arrow whose Shift state differs from a pending click (plain click then
-    Shift+arrow, Shift-click then arrow, an arrow after Ctrl-click) still
-    interrupts it and can be refused as a conflict. Older than M2-A6.
 - **A11 review residuals** (found at the 2026-12-02 review and its
   corrections; none blocking):
-  - The rail prints `inventoryError` without checking that the named
-    control is usable (`rail.js`), so "…then select Refresh inventory." can
-    show while a pending action disables Refresh.
-  - While observation is lost, Plan and Inventory status lines show the
-    recovery message instead of Check/Reload guidance; with no retry
-    available it reads "Task updates stopped." with no next step.
-  - A held task's "Use Resume all" follows the global bulk availability,
-    which may not resume that task.
-  - An arrow whose reveal does not scroll leaves the keydown's manual-scroll
-    mark set, so a later programmatic scroll counts as manual. Older than
-    A11.
   - Inventory's app-published row replacement does not return focus to the
     list if a focused checkbox's row is gone (inferred unreachable while
     selection is blocked).
@@ -813,12 +1032,6 @@ Deferred work that fits no row yet, under
   2026-12-02; all older than A7 unless marked). User decision (2026-12-03):
   accepted as harmless, each left to whoever next changes its owner; the
   probe focus check was fixed (`485e659b`):
-  - An availability refresh sets every pair to Checking, which disables the
-    focused Recent pair's select and drops focus to the document (seen
-    headed; `setup.js` with `app.js`).
-  - Keyed placement moves a row only when it is out of place, as before A7,
-    but a reorder can move a row whose index did not change, which drops its
-    focus (`data_table.js`).
   - The batch remove button's tooltip reads "Remove queued pair" on a pending
     row whose label reads "Remove pending folder pair" (`setup.js`).
   - The Recent pairs table has no accessible name; the batch is "Pair
@@ -838,16 +1051,6 @@ Deferred work that fits no row yet, under
   reads "Unknown" for absent automatic verification or stored evidence in
   Details (`plan_review.js`). A11 covers the other seven recorded chrome
   items. This wording remains a low-priority nuisance.
-- **Execute after a target folder turns unreadable** (found at M2-A9e's
-  review, pre-existing; user decision 2026-12-03: recorded, no row). A deny
-  ACL put on an existing target folder after review makes Execute end
-  `filesystem=failed; disposition=ran` with a raw `PermissionError` on
-  stderr and no next step. Nothing on disk changes, and the next run refuses
-  at review with `incomplete_target_scan` and guidance. The raising site is
-  unknown (execution preflight and the observer catch `OSError`). User view:
-  the outcome may be correct as is, since a run was attempted and the
-  filesystem did fail; at most the raw exception text and missing next step
-  are worth revisiting.
 - **Planner secondary costs** (user decision 2026-12-02: recorded, no row).
   After A9a and A9b the planner took 12.3 s and adoption 10 s at 100k/30k
   files, both about linear at that depth; per-step key and filter work grows
@@ -856,95 +1059,23 @@ Deferred work that fits no row yet, under
   about ten destination-assignment field checks per file, two plan
   fingerprints, `FilterSet.excludes` and parent walks
   ([PERFORMANCE](PERFORMANCE.md#planner-scaling--2026-12-02)).
-- **A9 checkpoint review residuals** (pre-existing at `a8a90649`; user
-  decision 2026-12-02: recorded, no row):
-  - Concurrent Setup plan starts can fail with a generic "task start failed"
-    while the cause, `SessionCleanupPending`, is retryable (7 of 15 in a
-    3-thread race).
-  - `inventory --path SUB\F.TXT` stores the typed case as the row's spelling
-    until the next full refresh.
-  - An invalid `settings.json` prints guidance about roots and database
-    paths (`cli.py` ~326-331).
-  - A fully blocked plan still prompts `execute`, then exits 4 with "Nothing
-    is selected".
 - **Bridge retry policy unread** (found 2026-12-03 during the cleanup after
   Segment A; awaiting the user). `bridge.js` declares a retry rule per
   command in `COMMAND_POLICY_JSON` but no code reads it; each wrapper
   hand-writes its retry, and all agree except `readiness_echo`, whose retry
   lives in `app.js` `finishStartup` as [BRIDGE](BRIDGE.md) documents.
   Driving the wrappers from the policy needs a decision for that command.
-- **Execution start cleanup gaps** (found 2026-12-03 at the M2-A13a registry
-  start review; pre-existing, awaiting the user). If `recover_task_execution`
-  or publishing its recovered start raises inside the registry cleanup
-  (`drain.py` execution rollback), the start response is never completed, so
-  joiners wait forever and the task's transition stays set. If the execution
-  attach rejects after its response is opened but before the prior delivery
-  is captured, `_restore_plan_delivery` returns early and the plan task stays
-  in transition.
-- **Close blocked after a fixed-unknown selection** (found 2026-12-04 at
-  the M2-A13b step 9 build; pre-existing, awaiting the user). Under a Plan
-  session, a selection whose outcome is fixed unknown leaves Close blocked.
-  The fence survives the read-only review reload, and the task renders no
-  Close control. The Close exemption (`app.js`
-  `reviewSessionId === sessionId`) applies only under an execution session.
-  Not established: whether a reload or restart clears it. Possible user dead
-  end (inferred).
-- **Unsettled Execute admission after a Verify move** (found 2026-12-04 at
-  the M2-A13b step 9 reviews; the same at base, awaiting the user). A list
-  move to a Verify session while an Execute admission is unresolved never
-  settles it when the Verify session is terminal and not yet released, when
-  the forced Plan read fails and is never retried, or when a Plan read
-  already in flight swallows the forced one. The page then shows "Plan
-  ready" with Check outcome, or blocks Close as `outcome_unconfirmed`.
-  Related residuals: the destructive confirmation dialog stays open after
-  evidence settles its attempt (base sent a duplicate `execute-plan` from
-  it; the candidate sends nothing); and a committed summary counts as an
-  existing execution without its session id. That rests on `drain.py`
-  publishing the execution start before it marks the selection committed
-  (`_publish_execution_start`, then `plan_view.mark_selection_committed()`).
-  A committed summary without a session id would reach no writer: the
-  Execute attempt lingers, so a later refusal is still processed (the review
-  message becomes `maintenance_pending` under "Execution in progress"), and
-  Close shows `execution_refresh_retry` with no list read started until the
-  task is selected. Inferred unreachable from the host. New in the
-  candidate, not at base: during the forced read the card shows "Planning /
-  Planning in progress." (`task_status.js` `planning`) where base showed
-  "Plan ready"; it is accepted under the waiver. The user waived the
-  acceptance test for this mechanism on 2026-12-04. Fix direction the
-  reviewers named: existence as a session fact (any non-Plan session of this
-  Plan), and an owed evidence read kept until a read lands.
 - **Browser validator admits running without progress** (found 2026-11-29 at
   M2-A10's checkpoint review; not fixed, since no consumer is harmed). The
   browser's v5 validator admits a running or pausing snapshot with no
   progress, which the server never emits.
-- **Selection and Settings writes without a navigation bump** (found
-  2026-12-04 at M2-A13b step 11; pre-existing; user decision 2026-12-05,
-  M2-A13c U4: recorded here unless a reproducer fails, and none was written).
-  The task list read's selection clear and fallback selection
-  (`refreshTasks`) and `createBlankTask`'s selection and Settings clear after a
-  create change the selection or Settings without renewing the page-wide
-  `view` token.
-- **A13c review flow residuals** (found 2026-12-05 to 2026-12-06 at M2-A13c's
-  steps and checkpoint review; recorded at the row's close, awaiting the
-  user):
-  - Pre-existing: a search typed during a move-destination reveal is lost if
-    the user navigates away; a Plan invalidated read that fails while away is
-    dropped (Inventory rereads); a session change during a Plan load leaves the
-    old review until the next refresh; after a failed Reload view Plan shows
-    review_unavailable where Inventory shows view_unavailable (U9); "Plan
-    unavailable. Select the task to retry." is false for a task left on its
-    Integrity pane; `continuePendingClose` clears only Plan's pending "close"
-    (inferred harmless).
-  - While Settings stays open, a new execution's gap and counts on the rail
-    wait for the return read; kept overlay demand after a failed Close is read
-    on the next return, not at Close end; `retainReviewOutcome` sets pending
-    "outcome" without an action check (inferred unreachable, since Close is
-    blocked meanwhile).
+- **A13c review flow residuals, inferred** (found 2026-12-05 to 2026-12-06):
+  - `continuePendingClose` clears only Plan's pending "close" (inferred
+    harmless).
+  - `retainReviewOutcome` sets pending "outcome" without an action check
+    (inferred unreachable, since Close is blocked meanwhile).
   - A selection change in flight on the same review can later clear a merged
-    refusal message (inferred). If a read on selecting the task merges in
-    place beside a window read whose reply is dropped, its message stays until
-    the next selection. A Reload view deferred by a pending Close shows nothing
-    until the Close ends (it used to show review_unavailable).
+    refusal message (inferred).
   - After an Inventory view change fails while away, a return read that also
     fails may leave view_pending beside view_unavailable (inferred,
     unwitnessed).
@@ -963,15 +1094,6 @@ Deferred work that fits no row yet, under
     `revealPlanMoveDestination` and Execute Follow renews; the Plan load renew
     (only the table-loading anchor notices it), the Inventory close retire and
     the table read owner's cancel renew.
-- **Test-suite residuals** (carried from the A11 handoff and found at the
-  post-A12 review, 2026-11-30):
-  - `test_copied_dispatcher_partial_pause_and_terminal_reconciliation[1-resume]`
-    (`tests/interfaces/web/test_inventory_tasks.py`) is a pre-existing timing flake
-    under load. Found at M2-A3: the module's copied-dispatcher pause, resume
-    and cancel cases miss their fixed deadlines under heavy parallel load, also
-    on the commit before A3's work ([EV-0045](../evidence/EV-0045/README.md)).
-  - URI fixture encoding, cross-department filename collisions and misleading
-    filenames were resolved in M2-A12 F1/F2 by user direction, 2026-12-01.
 
 ### Workspace Holds
 
@@ -999,9 +1121,9 @@ Ride-alongs never block M2. In priority order:
    later they could be harder or costlier: Verification open lookahead; Small-file
    copy batching, after A3 because grouped commits move when a writer's claim
    ends, with settlement rules that C2 must accept; Unbuffered source reads.
-2. The rest, unordered (user decision, 2026-11-21): Window (Custom title bar and
-   Native Fluent overlay scrollbars, after A2's framing spike and A6a's label
-   settlement); Recent locations, after B8's ownership decision; Verify-only
+2. The rest, unordered (user decision, 2026-11-21): Native Fluent overlay
+   scrollbars, pending M2-B10's spike (the Custom title bar became M2-B9 and
+   M2-B11 by user direction, 2026-12-13); Recent locations, after B8's ownership decision; Verify-only
    batches; Drag-and-drop Setup, after A2's drop spike; Easier exclusions;
    Progress chart; Completion notification, as a user-enabled setting after
    A2's spike; Specific I/O errors; Session cleanup;

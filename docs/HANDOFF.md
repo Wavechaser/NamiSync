@@ -39,10 +39,13 @@ M2-A13c, and with it M2-A13, is complete, which closes Segment A
     matrix differences; that text lives in the pre-condensation record above.
   - Unowned "Lost Plan refusal guidance" was removed: M2-A13c U6 (`4fa530c8`)
     fixed it with witnesses; the headed flake was not re-observed.
-- **Next:** Segment B. Its first row is M2-B1 History page, still proposed;
-  it needs the user's acceptance before any work, and the row's inherited
-  staged-migration item is considered before the first B row that changes a
-  schema. Do not start it unasked.
+- **Next:** Segment B, reorganized on 2026-12-13 after the Segment A review
+  (M2_PLAN). Its rows are listed in proposed work order; the first are M2-B9
+  Window framing and the M2-B10 scrollbar spike. Every row is still proposed
+  and needs the user's acceptance before any work; do not start one unasked.
+  The same review filed BUG-0336 to BUG-0360, added the BUGS filing rule to
+  CLOSEOUT and the mechanism ledger to SCOPE, and moved items the user chose
+  not to pursue to M2_PLAN's Set Aside. The procedures review is still ahead.
 
 **In flight:** None.
 
