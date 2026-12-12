@@ -16,8 +16,8 @@ M2-A13c, and with it M2-A13, is complete, which closes Segment A
   - Segment A's rows are condensed to outcome, evidence, binding decisions
     and accepted residuals, listed in numerical order, with a closed record of
     the exit conditions. The hold-reason exit condition is met only in its
-    revised form (no type until M2-B5). Open items left in A rows moved to
-    M2-B6 (bulk cancel over 64), Unowned (A10 validator gap, A13b U4 writes,
+    revised form (no type until M2-B9). Open items left in A rows moved to
+    M2-B10 (bulk cancel over 64), Unowned (A10 validator gap, A13b U4 writes,
     A13c flow residuals, A13 witness gaps, A3's test deadline misses merged
     into "Test-suite residuals") and the drive-type ride-along (A8's quiet
     advisory). The full pre-condensation rows are at
@@ -40,8 +40,8 @@ M2-A13c, and with it M2-A13, is complete, which closes Segment A
   - Unowned "Lost Plan refusal guidance" was removed: M2-A13c U6 (`4fa530c8`)
     fixed it with witnesses; the headed flake was not re-observed.
 - **Next:** Segment B, reorganized on 2026-12-13 after the Segment A review
-  (M2_PLAN). Its rows are listed in proposed work order; the first are M2-B9
-  Window framing and the M2-B10 scrollbar spike. Every row is still proposed
+  (M2_PLAN). Its rows are listed in proposed work order; the first are M2-B1
+  Window framing and the M2-B2 scrollbar spike. Every row is still proposed
   and needs the user's acceptance before any work; do not start one unasked.
   The same review filed BUG-0336 to BUG-0360, added the BUGS filing rule to
   CLOSEOUT and the mechanism ledger to SCOPE, and moved items the user chose

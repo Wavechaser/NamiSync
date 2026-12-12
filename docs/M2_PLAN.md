@@ -40,7 +40,8 @@ casually change the live production databases (M2-A1).
   not a specification: exact populations, tests, gates and stops are fixed when
   the user accepts the row at its start, under [SCOPE](procedures/SCOPE.md).
   Rows are in dependency order; a row may be reordered within its dependencies
-  or split (M2-B5a, M2-B5b), and an id is never reused. Completed segments list
+  or split (M2-B9a, M2-B9b), and an id is never reused once its row is
+  accepted. Completed segments list
   their rows in numerical order.
 - **Status.** Proposed, accepted, active or complete. Every row is proposed
   until the user accepts it, and a proposed row authorizes nothing.
@@ -87,7 +88,7 @@ casually change the live production databases (M2-A1).
     admission refusal.
   - Session progress and hold reason: met only in revised form. Progress and
     the held state are core contracts (M2-A5); the hold reason itself has no
-    type until M2-B5 adds the predecessor (user decision, 2026-11-27).
+    type until M2-B9 adds the predecessor (user decision, 2026-11-27).
   - One review surface: met by M2-A6a (chrome), M2-A6b (rows) and M2-A13c
     (flows).
 
@@ -127,7 +128,7 @@ Checkpoints:
   [EV-0044](../evidence/EV-0044/README.md) (restore-size growth traced to
   WinForms, remedy demonstrated). CHANGELOG "Spikes for M2 designs".
   - User decisions (2026-11-24): toasts are a user-enabled setting; the
-    planner is stoppable no later than M2-B6.
+    planner is stoppable no later than M2-B10.
   - Unchecked, each recorded in its feature entry: UNC drops (Drag-and-drop
     Setup), stopping a cold scan of a sleeping disk (Stop while checking,
     scanning or planning) and USB disk standby (Volume overview).
@@ -181,8 +182,8 @@ Checkpoints:
       validation beside a live writer (accepted as bounded and harmless, user
       decision 2026-11-27), and [BUG-0321](BUGS.md#bug-0321), nested custom
       database paths.
-  - Moved out: five items to M2-B3 and one to M2-B2; narrowing the stamp
-    condition at the first post-M2 schema step to M2-B1's staged-migration
+  - Moved out: five items to M2-B3 and one to M2-B8; narrowing the stamp
+    condition at the first post-M2 schema step to M2-B3c's staged-migration
     item.
 - **M2-A5 Session progress and hold reason** (complete, 2026-11-27;
   `46c461a5` to `5ceaaa08`, review fixes to `222b89b7`). Pause all and Resume
@@ -201,7 +202,7 @@ Checkpoints:
   [BUG-0328](BUGS.md#bug-0328).
   - User decisions (2026-11-27): held is `PAUSED` with no start time, with no
     `HELD` state and no format change; the hold reason's type and release
-    predicate are recorded in M2-B5; Pause all is point-in-time, not a mode.
+    predicate are recorded in M2-B9; Pause all is point-in-time, not a mode.
   - Moved out: accepted limits and latent defects to CORE, WORKFLOWS,
     DISPATCHER and DESKTOP_UI; Resume all and `INTERRUPTED` to M2-C2; a
     refused resume returning to paused to [Unowned](#unowned).
@@ -292,7 +293,7 @@ Checkpoints:
   - Accepted residuals:
     - An execution card with no review keeps its session-state title; only
       test harnesses reach it.
-    - A bulk cancel over 64 sessions: recorded in M2-B6.
+    - A bulk cancel over 64 sessions: recorded in M2-B10.
     - A read landing between the drain's execution publish and
       `mark_selection_committed` can re-open selection until the next read
       (gap measured at 0.7-4.2 µs; edits are refused with no effect).
@@ -442,7 +443,7 @@ Checkpoints:
   - **M2-A13a Desktop adapter** (complete, 2026-12-04;
     `e1fd401a`..`df5b8d96`). The lifecycle owns task existence and its slot
     (`_release_slot_locked`), and a closing task stays counted until the
-    registry detaches it, which removed B6's close/create race by
+    registry detaches it, which removed B10's close/create race by
     construction. One lifecycle `_begin_start` claims every start; one service
     `_start_task_session` holds the one `abort_task_start` call; one registry
     `_start` builds the one `_StartResponse`; the registry's `_drop_task`
@@ -453,7 +454,7 @@ Checkpoints:
     ownership".
     - User decisions (2026-12-03 and 2026-12-04): every start claim and start
       replay refusal maps through one table; review commitment moves to
-      M2-B5. Non-goals: the close-to-start-response coupling, the service's
+      M2-B9. Non-goals: the close-to-start-response coupling, the service's
       unlocked dict reads and recalibrating custody.
     - Accepted residuals: a same-command retry attaching after the first
       attempt's claim was released, before its response completes, gets
@@ -533,7 +534,7 @@ record before condensing, under
 | 2026-12-02 | A9 | A fact kept in several places, each copy outliving it | desktop page | [BUG-0341](BUGS.md#bug-0341) | not yet in force |
 | 2026-12-03 | A9 | The same | desktop page | [BUG-0342](BUGS.md#bug-0342) | not yet in force |
 | 2026-12-03 | A9e | Review trusting scan evidence the scanner does not record | scanner, preflight | [BUG-0358](BUGS.md#bug-0358), [BUG-0359](BUGS.md#bug-0359) | met |
-| 2026-12-04 | A13b | A fact kept in several places (execution existence after a Verify move) | desktop page | M2-B5's inherited item | waived by the user; open |
+| 2026-12-04 | A13b | A fact kept in several places (execution existence after a Verify move) | desktop page | M2-B9's inherited item | waived by the user; open |
 | 2026-12-05 | A13c | A fact kept in several places (who starts a review read and settles it) | desktop page | [BUG-0337](BUGS.md#bug-0337) | met |
 | 2026-12-06 | A13c | A fact kept in several places (a pending marker another flow retires) | desktop page | [BUG-0336](BUGS.md#bug-0336) | met; pending values are classified by name |
 
@@ -552,49 +553,53 @@ copied-fact mechanism too.
   parity's decided parts.
 - **Non-goals:** anything surviving a restart beyond M1's behavior (C).
 - **Reorganized** (user direction, 2026-12-13, after the Segment A review).
-  Existing ids are kept, since an id is never reused: B3 is split into B3a
-  to B3c, and B9 to B14 are new. Rows are listed in proposed work order, not
-  numerical order. The window rows come first so that new pages are built on
-  the final header and navigation; B9 and B11 were the Custom title bar
-  ride-along.
+  No row had been accepted, so the rows were renumbered to the proposed work
+  order; the Data page keeps B3, split into B3a to B3c, and is worked after
+  B8. The window rows come first so that new pages are built on the final
+  header and navigation; B1 and B4 were the Custom title bar ride-along.
+  Records written before this date (Git history, evidence, and Segment B
+  rows named in commit messages) use the old ids: old B1 History is B6, B2
+  queue is B8, B4 annotations is B11, B5 retry is B9, B6 rail actions is B10,
+  B7 CLI parity is B12 and B8 presets is B13. B1, B2, B4, B5, B7 and B14 are
+  new rows.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
-| carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B5; review actions classified by name |
+| carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
 
 Checkpoints:
 
-- **M2-B9 Window framing** (proposed). Content extends into the caption area
+- **M2-B1 Window framing** (proposed). Content extends into the caption area
   on the native frame, through the three host pieces M2-A2's spike proved
   only work together: the frame subclass, WebView2 non-client region support
   with CSS drag regions, and the host window-region hole over the top resize
   band and caption buttons (Custom title bar and its spike result, in the
   [feature specification](#feature-specification)). No page change beyond
-  the top inset and drag regions. First consumer: B11. Depends on A2. Closes
+  the top inset and drag regions. First consumer: B4. Depends on A2. Closes
   on: the spike's checks repeated on the product window (Snap Layouts, resize
   from every edge and corner, double-click maximize, Alt+Space, caption hover
   restored, snapped and maximized, mixed DPI, high contrast, and Mica across a
   theme change) and the headed suite passing on the new frame.
-- **M2-B10 Overlay scrollbar spike** (proposed; investigation only, user
+- **M2-B2 Overlay scrollbar spike** (proposed; investigation only, user
   direction 2026-12-13). Finds what native Fluent overlay scrollbars would
   cost on the pinned pywebview and WebView2 runtime: whether a browser
   argument or environment setting NamiSync can supply before the window is
   created turns them on, or pywebview's startup must be patched; and what the
   page would change (the shared 10 px scrollbar allowance, table header
-  alignment, rendering tests). Independent; may run beside B9. Closes on: the
+  alignment, rendering tests). Independent; may run beside B1. Closes on: the
   finding and its cost recorded. Adoption is a separate row for the user to
   accept, and the user expects not to pursue it. Either way no new page
   hard-codes the scrollbar width.
-- **M2-B11 Title selector and page navigation** (proposed). The task view
+- **M2-B4 Title selector and page navigation** (proposed). The task view
   switcher moves into a SelectorBar-style control beside the title, carrying
   M2-A6a's task function view model and labels, with an unavailable option's
   reason reachable by keyboard. Decides once where app pages (History, Data,
   Settings, later Browse) are entered and whether a page keeps its view when
-  the user leaves it. Depends on B9 and A6a. Closes on: the selector's
+  the user leaves it. Depends on B1 and A6a. Closes on: the selector's
   keyboard and unavailable-reason checks, and the navigation model recorded
-  in [DESKTOP_UI](DESKTOP_UI.md) before B1 builds on it.
+  in [DESKTOP_UI](DESKTOP_UI.md) before B6 builds on it.
   - **From Unowned** (user direction, 2026-12-13):
     - Returning from Settings can reopen a review at the first row while its
       highlight remains farther down. Deferred at A11's opening. The user
@@ -607,7 +612,7 @@ Checkpoints:
       (`refreshTasks`) and `createBlankTask`'s selection and Settings clear after a
       create change the selection or Settings without renewing the page-wide
       `view` token.
-- **M2-B12 Table keyboard and focus** (proposed). One batch on the shared
+- **M2-B5 Table keyboard and focus** (proposed). One batch on the shared
   table component before History adds a table. Depends on A6b and A7. Closes
   on: each item below fixed with a probe, or named a non-goal by the user.
   - **From Unowned** (user direction, 2026-12-13; found at the M2-A6b,
@@ -642,21 +647,21 @@ Checkpoints:
     - Keyed placement moves a row only when it is out of place, as before A7,
       but a reorder can move a row whose index did not change, which drops its
       focus (`data_table.js`).
-- **M2-B1 History page** (proposed). Run list, paged run detail and an
-  activity-kind filter over the existing readers, entered where B11's
+- **M2-B6 History page** (proposed). Run list, paged run detail and an
+  activity-kind filter over the existing readers, entered where B4's
   navigation model places it, with Open in Setup carrying paths only.
-  Reconciles FEATURES' Restorable Task Setup. Depends on B11 and B12.
+  Reconciles FEATURES' Restorable Task Setup. Depends on B4 and B5.
   Closes on: [INTERFACES](INTERFACES.md) SH-G-9, and pruned or degraded runs
   shown as what History holds.
   - **Inherited from the Segment A consolidation review** (user direction,
     2026-12-03; design input): the run list has no cursor or filter
     (`HistoryRepository.list_summaries`). The staged migration design moved
     to M2-B3c, B's first schema change.
-- **M2-B13 Integrity run status** (proposed; the user wants it soon). The
+- **M2-B7 Integrity run status** (proposed; the user wants it soon). The
   integrity page and the task rail show a run's status as sync's review
   already does: degraded recording or audit from the terminal result,
   throughput and ETA. A live audit signal needs a new event and may split
-  off as B13b. Moved out of M2-B3 (user direction, 2026-12-13), since
+  off as B7b. Moved out of M2-B3 (user direction, 2026-12-13), since
   neither item needs the Data page. Depends on A5 and A6a. Closes on:
   degraded recording or audit shown on the page that ran it, throughput and
   ETA on the status card and rail tab, and a row's labels read from one
@@ -674,7 +679,7 @@ Checkpoints:
       and the ledger. A canceled or failed verify whose mismatch could not be
       recorded shows it only in Details, and rows keep a run's labels after a
       CLI restore until the run is resumed or canceled, or until Refresh.
-- **M2-B2 Queue ownership and policy** (proposed). Settled in early-mid B, before
+- **M2-B8 Queue ownership and policy** (proposed). Settled in early-mid B, before
   rail actions and durability build on the queue, so B and C never fight over
   queue policy (user direction, 2026-11-23). Records one contract: the desktop
   process owns the queue under one owner lock; every queue respects holds; the
@@ -692,7 +697,7 @@ Checkpoints:
   2026-12-13). Reconciles FEATURES' Soft-Deleted Mappings. Depends on A3 and
   A4.
 - **M2-B3a Data page and locations** (proposed). The page, location counts,
-  purge of acknowledged-missing rows, and forget. Depends on B11 and B1.
+  purge of acknowledged-missing rows, and forget. Depends on B4 and B6.
   Closes on: counted confirmations, and History showing forgotten locations
   as forgotten.
 - **M2-B3b Maintenance in the desktop** (proposed). The A4 maintenance
@@ -713,7 +718,7 @@ Checkpoints:
       plan's instance check does not cover them.
 - **M2-B3c History pruning and archive-and-reset** (proposed). History
   pruning and a guided archive-and-reset; B's first schema change. Depends
-  on B3a and B1. Closes on: counted confirmations, pruned runs shown as what
+  on B3a and B6. Closes on: counted confirmations, pruned runs shown as what
   History holds, and the migration design below decided before the schema
   changes.
   - **Inherited from the Segment A consolidation review** (user direction,
@@ -723,18 +728,18 @@ Checkpoints:
     The A3 stamp condition (to be narrowed to the 0.1.0 step at the first
     post-M2 schema step) belongs to the same design. Design input:
     History's delete triggers block pruning.
-- **M2-B5 Same-task retry and Edit setup** (proposed). In-place replacement with
+- **M2-B9 Same-task retry and Edit setup** (proposed). In-place replacement with
   its routing, close-at-admission and reserved slot; Verification retries; task-
   owned admitted bindings. Replacing a paused run (the predecessor wait) may
-  split off as B5b. Reconciles FEATURES' Plan Again. Depends on A5 and B1. Closes
+  split off as B9b. Reconciles FEATURES' Plan Again. Depends on A5 and B6. Closes
   on: routing tests for unrun, ran, degraded and unknown attempts, retry on a full
   rail, and two tasks never running together.
   - **Inherited from M2-A13a** (user decision, 2026-12-03; no consequence
     accepted beyond today's behavior): review commitment has three holders,
     the service's selection phase, the lifecycle's execution binding and the
-    review view's `selection_state`. B5's in-place retry gives it one owner.
+    review view's `selection_state`. B9's in-place retry gives it one owner.
   - **Inherited from M2-A5** (user decision, 2026-11-27): the hold reason gets
-    its type when B5 adds the predecessor wait, and B5 narrows the one release
+    its type when B9 adds the predecessor wait, and B9 narrows the one release
     predicate that single resume and Resume all share.
   - **From Unowned** (user direction, 2026-12-13). Four gaps in who owns an
     execution's admission and its settlement; review them as one mechanism
@@ -783,9 +788,9 @@ Checkpoints:
       acceptance test for this mechanism on 2026-12-04. Fix direction the
       reviewers named: existence as a session fact (any non-Plan session of this
       Plan), and an owed evidence read kept until a read lands.
-- **M2-B6 Rail actions** (proposed). Stop all, batch Close, the rail filter, the
+- **M2-B10 Rail actions** (proposed). Stop all, batch Close, the rail filter, the
   batch runner's pause, and Stop while checking, scanning or planning, with a
-  stoppable planner (user decision, 2026-11-24). Depends on A5, B2 and B5.
+  stoppable planner (user decision, 2026-11-24). Depends on A5, B8 and B9.
   Closes on: the late-stop-is-harmless test, a full rail within the bridge's
   bounds (64 browser command attempts and 144 admitted handlers since M2-A9),
   stop latency against A2's measurement, and a stop during
@@ -809,10 +814,10 @@ Checkpoints:
       available it reads "Task updates stopped." with no next step.
     - A held task's "Use Resume all" follows the global bulk availability,
       which may not resume that task.
-- **M2-B4 Task annotations** (proposed). Notes on History runs, first in run
+- **M2-B11 Task annotations** (proposed). Notes on History runs, first in run
   detail. Decides whether the table moves to History through A3's migration.
-  Depends on B1.
-- **M2-B7 CLI parity** (proposed). JSON output, plan-only and commit tokens,
+  Depends on B6.
+- **M2-B12 CLI parity** (proposed). JSON output, plan-only and commit tokens,
   per-run options, operation selection, settings, ledger browsing, acknowledge
   and restore, history filters, `verify --run`, `recent` and agent-usable review
   output. Tokens and run-scoped refusals serve the thesis; the rest rides along.
@@ -835,7 +840,7 @@ Checkpoints:
       the outcome may be correct as is, since a run was attempted and the
       filesystem did fail; at most the raw exception text and missing next step
       are worth revisiting.
-- **M2-B8 Presets and the user config file** (proposed; presets ride along, the
+- **M2-B13 Presets and the user config file** (proposed; presets ride along, the
   ownership decision does not). Presets live in a small db-owned config file of
   their own beside `settings.json`, outside the ledger and History (user
   direction, 2026-11-23), so it has its own format, migration and backup and
@@ -844,7 +849,7 @@ Checkpoints:
   Closes on: the file versioned, migrated and backed up on its own; a corrupt
   file losing only presets; and presets conferring no admission authority.
 - **M2-B14 High contrast pass** (proposed). High contrast is unreviewed. One
-  pass after the window rows, which change it again. Depends on B9 and B11.
+  pass after the window rows, which change it again. Depends on B1 and B4.
   Closes on: the user's review under a real Windows contrast theme.
   - **From Unowned** (user direction, 2026-12-13):
     - In high contrast, highlighted, active and hovered review rows look alike
@@ -852,13 +857,13 @@ Checkpoints:
       emulated forced colors, unconfirmed under a real Windows theme). Owners
       are the tokens and the review CSS. High contrast is unreviewed.
     - A fresh review list's first row, active before any input, shows as
-      highlighted in high contrast (the focus item is in M2-B12).
+      highlighted in high contrast (the focus item is in M2-B5).
 
 ### Segment C — Work Survives The App
 
 - **Aim:** tabs, reviewed plans, paused runs and the queue survive closing,
   crashes and restarts, and nothing acts on stale authority.
-- **Entry:** the B2 contract, B5 and B6.
+- **Entry:** the B8 contract, B9 and B10.
 - **Exit:** launch restores by the recorded rules, the crash rules are tested,
   and `INTERRUPTED` has its first production use.
 - **Non-goals:** scheduling; resuming anything that was running when the process died.
@@ -891,7 +896,7 @@ Checkpoints:
 - **M2-C2 Paused continuations and crash rules** (proposed). Paused state saved
   once at pause and marked resuming before filesystem work; launch reads the
   most specific evidence first; interrupted runs offer Retry. Depends on C1 and
-  B5. Closes on: process-kill tests at each mark, with no resumed run behind the files.
+  B9. Closes on: process-kill tests at each mark, with no resumed run behind the files.
   - **Inherited from M2-A5** (deferred 2026-11-27, orchestrator decision):
     Resume all releases only `PAUSED` sessions, while single resume and the
     task snapshot's can resume also accept `INTERRUPTED`. When `INTERRUPTED`
@@ -911,18 +916,18 @@ Checkpoints:
       be reused when a refused or failed resume returns to paused instead.
 - **M2-C4 Durable queue** (proposed). Held, pending and queued sessions survive
   closing, crashes and restarts from what the store records at admission and at
-  each transition: the queue-owner lock and persisted holds under B2's contract;
-  queued executions return held; CLI runs show as waiting. Depends on B2 and C1.
+  each transition: the queue-owner lock and persisted holds under B8's contract;
+  queued executions return held; CLI runs show as waiting. Depends on B8 and C1.
   Closes on: queued and held tasks come back held and in order after a close or
   a process kill, and none starts by itself.
 - **M2-C3 Closing the app** (proposed). The close flow only: Close applies
   Pause all, confirms with counts and shows what it waits for; sign-out and
   shutdown pause best effort. It saves nothing of its own, since paused state
   is saved at pause (C2) and pending and held sessions at admission (C4) (user
-  decision, 2026-11-24). Depends on B6, C2 and C4.
+  decision, 2026-11-24). Depends on B10, C2 and C4.
 - **M2-C5 Lazy restore and lineage** (proposed). Light launch restore, the
   opening mark that prevents launch loops, and the History lineage link. Depends
-  on C1 and B5. Closes on: a task killed while opening returning without its
+  on C1 and B9. Closes on: a task killed while opening returning without its
   heavy data, and Task-Grouped History whole across replacements.
 
 ### Segment D — Look Before Syncing
@@ -930,7 +935,7 @@ Checkpoints:
 - **Aim:** answer what exists where, what takes the space and how two places
   differ, without planning a sync. Part of late M2 (user decision, 2026-11-23):
   much of each page is GUI work over reads the backend already serves.
-- **Entry:** A7, A8 and B5's Setup prefill. D may overlap C; restored D tasks
+- **Entry:** A7, A8 and B9's Setup prefill. D may overlap C; restored D tasks
   keep only their paths once C5 lands.
 - **Exit:** the Browse page with both cards, disk usage, the volume overview and
   shell actions.
@@ -963,7 +968,7 @@ Checkpoints:
 
 Deferred work that fits no row yet, under
 [SCOPE](procedures/SCOPE.md#deferred-work). Reorganized on 2026-12-13 by user
-direction: items moved into M2-B5, B6, B7, B11, B12, B14 and C2, and items the
+direction: items moved into M2-B4, B5, B9, B10, B12, B14 and C2, and items the
 user chose not to pursue moved to [Set Aside](#set-aside).
 
 - **Inventory search returns to the top** (A6 GUI review, user decision
@@ -1122,8 +1127,8 @@ Ride-alongs never block M2. In priority order:
    copy batching, after A3 because grouped commits move when a writer's claim
    ends, with settlement rules that C2 must accept; Unbuffered source reads.
 2. The rest, unordered (user decision, 2026-11-21): Native Fluent overlay
-   scrollbars, pending M2-B10's spike (the Custom title bar became M2-B9 and
-   M2-B11 by user direction, 2026-12-13); Recent locations, after B8's ownership decision; Verify-only
+   scrollbars, pending M2-B2's spike (the Custom title bar became M2-B1 and
+   M2-B4 by user direction, 2026-12-13); Recent locations, after B13's ownership decision; Verify-only
    batches; Drag-and-drop Setup, after A2's drop spike; Easier exclusions;
    Progress chart; Completion notification, as a user-enabled setting after
    A2's spike; Specific I/O errors; Session cleanup;
@@ -1132,7 +1137,7 @@ Ride-alongs never block M2. In priority order:
    quiet advisory for a disk key that cannot be read.
 
 Checksum adoption stays unassigned; it needs A3, and its Browse home needs D3.
-Later: MCP adapter (postponed, after B7); Hydration-proof scanning (postponed,
+Later: MCP adapter (postponed, after B12); Hydration-proof scanning (postponed,
 low priority); Scheduling (beyond M2).
 
 ## Feature Specification
@@ -1229,13 +1234,13 @@ safety are settled here, and the rest are deferred to the owning segment.
 - **Drive-type awareness.** The same seek-penalty query, under Physical-disk scheduling's rule that unknown and USB disks count as spinning, informs scans elsewhere: a notice when a scan runs on a spinning disk, separate HDD and SSD time estimates, and possibly parallel folder listing on SSDs, only after measurement shows it helps. HDD scans stay serial.
 - **Shell actions.** Copy Path, Open in Explorer and Properties for rows on every page, with optional click-through. Each action resolves a server-owned node id to a path on the host side; the browser never supplies path text. No file is ever launched, and NamiSync performs no mutation. On Plan, side-labelled Source and Target actions avoid an implicit side choice. Missing items keep only Copy Path and Open containing folder. [Shell Actions Detail](#shell-actions-detail) holds the policy and cost notes.
 - **Checksum adoption.** Copy content evidence from one location to another for metadata-equal pairs (no-op pairs), so existing duplicate backups gain checksums without hashing. The next Verify confirms or mismatches them. Sync execution is the natural first home: each selected paired no-op already re-checks both live stats against the review and calls `record_noop` ([RECORDER](RECORDER.md)), so adoption would extend that recording as a reviewed, fingerprinted plan option, with the adoptable count shown in review. The Browse card is a second home when its ledger switch is on, behind a counted confirmation because it writes evidence, possibly in either direction. The origin's evidence must be current: its attested stats match its current observation and carry no invalidation. The receiving row must have no evidence; a different existing digest is never overwritten and is reported as disagreement. Recording uses the conditional primitive. Adopted evidence gets a new provenance naming its origin. It never advances `last_verified_at`, and the state stays unverified. Baseline skips it, so Verify is the check, and a later mismatch is labelled as differing from the adopted origin. The row then states what was observed (a metadata match plus the origin's evidence), not that target bytes were read, which preserves never-wrong-only-behind. Adoption may chain (user decision, 2026-11-20): evidence adopted from A into B may be adopted again from B into C, because metadata sameness is already the premise and each step stays unverified until Verify. The provenance names the original origin, the row whose bytes were actually read, plus how many adoption steps the evidence went through, never the intermediate row. Adoption rides on its pair's no-op (user decision, 2026-11-21): it is recorded only as part of a no-op that succeeded, so any filesystem failure or race that fails the no-op's checks (preflight, and the live-stat re-check against review) takes the adoption down with it. Plan and execution already largely enforce this. No change to adoption may relax, bypass or reinterpret those checks, or carry other changes in under them; in Browse, the same live-stat re-check is the prerequisite. Eligibility that changes after review (user decisions, 2026-11-21) covers only ledger evidence changing while the filesystem side still matches, and is rejected in both directions, because adoption acts only on what was reviewed or confirmed and only while it still holds. Each pair's evidence is checked again as it is written, through the conditional primitive: the origin's evidence is still current with the reviewed digest, and the receiving row still has no evidence. Any change skips that pair, including the receiving row gaining any checksum, same or different. A skip is not a failure, because adoption only adds evidence: the no-op is still recorded and the result says “12 adoptions skipped because evidence changed since review”. A pair that becomes eligible after review, such as an origin gaining a checksum, is never adopted, since the reviewed count and the fingerprint cover it. Disagreement found at review is still reported. Both homes call one workflow operation over the db layer's conditional primitive, so they cannot diverge: Browse re-checks live stats as execution already does, its counted confirmation plays review's role, and its write takes the Database maintenance gate's shared claim like any writer. A new `Provenance` value is a core, ledger and history contract change, carried by Schema migration's format versions; data epochs are dropped.
-- **User-defined presets.** Create, customize and persist reusable sync pairs and inventory roots that otherwise populate Setup and use availability checks like ledger-derived recent pairs. Persistent records and bridge commands are new work; presets do not retain admission or execution authority. Presets live in a small db-owned config file of their own, beside `settings.json` and outside the ledger and History, with its own format, migration and backup (user direction, 2026-11-23). Whether Recent locations move into it is settled before presets go live (M2-B8).
+- **User-defined presets.** Create, customize and persist reusable sync pairs and inventory roots that otherwise populate Setup and use availability checks like ledger-derived recent pairs. Persistent records and bridge commands are new work; presets do not retain admission or execution authority. Presets live in a small db-owned config file of their own, beside `settings.json` and outside the ledger and History, with its own format, migration and backup (user direction, 2026-11-23). Whether Recent locations move into it is settled before presets go live (M2-B13).
 - **Schema migration.** Delivered by M2-A3: the migration order, format constants, per-database metadata, the open rule, the ledger instance id and the never-reused-id rule with its inventory are now in [DATABASE → Schema Evolution](DATABASE.md#schema-evolution). What remains here is not A3's:
   - **Restore lineage.** Delivered by M2-A4 (user decisions, 2026-11-20 and 2026-11-25): a restored ledger gets a new instance id and keeps the backup's ancestry, and a run is current only inside that ancestor chain ([DATABASE → Ledger instance and ids](DATABASE.md#ledger-instance-and-ids)).
   - **Stale references fail cleanly.** History, the recovery store's bindings, stored plans and, if they stay in the ledger, annotations get not-found instead of a wrong match, and History shows a forgotten location as such, never as another path.
 
   Missing databases: delivered by M2-A4 ([DATABASE → One database missing](DATABASE.md#one-database-missing)); the History page's display of the boundary follows in B3. The old history is kept and never treated as describing the new ledger, and ledger records are never rebuilt from history. More history than ledger is acceptable, including after a ledger restore. Less history than ledger, after a History restore, is equivalent to History pruning, which the ledger already tolerates. Policy refinements with no open decision: an invalidating step for values that cannot be converted keeps observations and marks attestations unverified instead of resetting; `settings.json` and UI state carry their own versions; and a fixture database saved from every released version (today only v0.1.0) is migrated in tests.
-- **Database maintenance gate.** Delivered by M2-A3: the owner, the cross-process mechanism, who holds the claim and what stays outside it are now in [DATABASE → Maintenance Claim](DATABASE.md#maintenance-claim). The earlier accepted residual, that the first migration is unprotected against processes released before the gate, is superseded: migration refuses while any process has either database open (M2-A3). M2-A4 delivered the instance check for plans held in memory and refusal at admission under maintenance. What remains here is for B2 (stored plans and paused continuations) and B3 (refusal that names waiting work):
+- **Database maintenance gate.** Delivered by M2-A3: the owner, the cross-process mechanism, who holds the claim and what stays outside it are now in [DATABASE → Maintenance Claim](DATABASE.md#maintenance-claim). The earlier accepted residual, that the first migration is unprotected against processes released before the gate, is superseded: migration refuses while any process has either database open (M2-A3). M2-A4 delivered the instance check for plans held in memory and refusal at admission under maintenance. What remains here is for B8 (stored plans and paused continuations) and B3 (refusal that names waiting work):
   - **Waiting work.** Every plan, held in memory or stored, and every paused continuation records the ledger instance it was planned against, and preflight refuses a mismatch (user decisions, 2026-11-20 and 2026-11-24, the in-memory case from M2-A4). Because restore and archive-and-reset give the ledger a new instance id (Schema migration), work planned before them can never record against reused ids. On top of that, restore and archive-and-reset refuse while any reviewed plan, held or queued execution or paused run exists, and name them (“3 queued syncs were reviewed against the current ledger; stop them first”), so the user is not surprised later. The gate alone does not see this work because it is not writing.
   - Maintenance that touches files still takes volume custody through the dispatcher.
 - **History page.** The desktop form of the [History Dialog](FEATURES.md) feature: a run list and paged run detail over the existing history readers, with an activity-kind filter, so inventory and later pages need no history page of their own. [INTERFACES](INTERFACES.md) SH-G-9 applies. User decisions (2026-11-19): History storage stays as it is. A reopened run is a static record page, not a revived task: it shows the summary and per-item outcomes it retains (history keeps outcomes, not the plan's review tree), and only the summary once detail retention prunes items. It offers no Retry. “Open in Setup” opens a new task's Setup draft with the run's paths entered as typed paths, admitted by the ordinary checks, and settings at the current defaults, which the page says. Run settings are not stored: storing them would need a schema change and compatibility rules for every later settings change, to save a few clicks. History is permanent, so it would carry those rules forever, unlike the recovery store, which may discard a mismatch. FEATURES' [Restorable Task Setup](FEATURES.md) is narrowed to paths when this design is accepted. Recording location ids for the paths stays negotiable; sync runs already share a `run_token` with the ledger's run row.
@@ -1260,7 +1265,7 @@ safety are settled here, and the rest are deferred to the owning segment.
   - **Stop all** applies Pause all first, then asks for confirmation with a count, like destructive confirmations. Confirm cancels every unfinished session; regret leaves everything paused for an explicit resume. Pausing includes tasks with an Edit setup draft open: Edit setup's rule only means that opening the draft is not itself a reason to pause (user decision, 2026-11-20). Pausing first closes the race window for everything except running scans and plans: if they finish, they are harmless; if not, they receive the blanket stop. No preflight or fingerprint is needed. A late stop must be harmless by contract, not by accident. Finished states have no outgoing transitions and cancel on them returns `illegal-state` without a change; a released session returns `not-found`. Both are reported as “already finished”, and a test names this guarantee. Batch admissions (user decisions, 2026-11-20): a batch only ever starts scans, which are read-only, cost nothing to rerun and are canceled on confirmation if still running; no batch row starts execution or verification. The preferred design pauses the batch runner too, best-effort and page-side: the runner is a serial page loop that already checks before each row whether it may still submit, so Pause all sets a page flag before sending its command, the loop stops before its next row, and unstarted rows stay queued. Resume all restarts the runner for a batch it stopped, and Stop all's confirmation leaves queued rows queued, since they are not sessions. One row already being submitted can still start a scan, which confirmation cancels, and a close dialog the page does not own falls back to the plain race. That plain race is also an acceptable fallback if pausing the runner proves costly: the batch was started before the pause, scans it starts during the dialog are covered by the blanket stop, and the worst case is a count race (the dialog counts x and x+n are stopped). Harm would lie only where execution or verification could start without user confirmation; Durable queue rules that out.
 
   Same-task retry defines “finished” and which session a batch action targets. A server-side bulk command keeps a full rail within the bridge's bounds (64 browser command attempts and 144 admitted handlers since M2-A9). Ctrl/Shift multi-select, like browser tabs, is optional later; it needs listbox keyboard and screen-reader semantics, and a selected set distinct from the current task.
-- **Stop while checking, scanning or planning.** The review shell shows Checking, Scanning and Planning with no Stop control; Stop exists only for execution, so stopping a scan today means closing the task. Add the existing Stop control there. The scanner already checks cancellation between directory entries, and cancellation releases volume custody at settlement, so stopping should take well under a second. A single blocking Windows call cannot be interrupted, so a sleeping HDD's spin-up or an unresponsive network share can take longer. Planning computation after the scan has no checkpoints, but it does not use the scanned volumes. To measure: cancel-to-release latency on the HDD fixture ([PERFORMANCE](PERFORMANCE.md)). Spike result (M2-A2, 2026-11-24; [EV-0040](../evidence/EV-0040/README.md) `stop-latency/`, CPython 3.13.17 on a loaded machine). On NVMe a cancelled scan raised within 0.4 ms, and volume custody was free 3.6–11 ms at p50 and at most 23 ms after the cancel request (30 warm samples each for inventory, plan source and plan target scans). On the `J:` HDD fixture (130,000 files under `J:\NamiSyncSpike\stop-latency`) custody was free 4.2–11.4 ms at p50 and at most 17.5 ms, with directory metadata already cached. A cold scan of a sleeping disk needs a reboot first and was not measured. Two findings change this entry. Planning has no checkpoints, so a plan cancelled after its scans keeps volume custody until planning finishes and then ends completed with a plan. Planning time also grows faster than the trees: 10 s at 10k/3k files and 41 s at 30k/9k. User decision (2026-11-24): planning is stoppable no later than B6. The planner checks for cancellation in its loops, as the scanner does, so even a pathological stall can be interrupted without taking the session down with it; a plan stopped while planning ends canceled with no artifact and releases custody. The superlinear planning time was not expected; it is investigated, then optimized, under A9. A stopped scan or plan has no artifact, but the task keeps its setup and admitted bindings, so Retry and Edit setup rebuild it in place under Same-task retry.
+- **Stop while checking, scanning or planning.** The review shell shows Checking, Scanning and Planning with no Stop control; Stop exists only for execution, so stopping a scan today means closing the task. Add the existing Stop control there. The scanner already checks cancellation between directory entries, and cancellation releases volume custody at settlement, so stopping should take well under a second. A single blocking Windows call cannot be interrupted, so a sleeping HDD's spin-up or an unresponsive network share can take longer. Planning computation after the scan has no checkpoints, but it does not use the scanned volumes. To measure: cancel-to-release latency on the HDD fixture ([PERFORMANCE](PERFORMANCE.md)). Spike result (M2-A2, 2026-11-24; [EV-0040](../evidence/EV-0040/README.md) `stop-latency/`, CPython 3.13.17 on a loaded machine). On NVMe a cancelled scan raised within 0.4 ms, and volume custody was free 3.6–11 ms at p50 and at most 23 ms after the cancel request (30 warm samples each for inventory, plan source and plan target scans). On the `J:` HDD fixture (130,000 files under `J:\NamiSyncSpike\stop-latency`) custody was free 4.2–11.4 ms at p50 and at most 17.5 ms, with directory metadata already cached. A cold scan of a sleeping disk needs a reboot first and was not measured. Two findings change this entry. Planning has no checkpoints, so a plan cancelled after its scans keeps volume custody until planning finishes and then ends completed with a plan. Planning time also grows faster than the trees: 10 s at 10k/3k files and 41 s at 30k/9k. User decision (2026-11-24): planning is stoppable no later than B10. The planner checks for cancellation in its loops, as the scanner does, so even a pathological stall can be interrupted without taking the session down with it; a plan stopped while planning ends canceled with no artifact and releases custody. The superlinear planning time was not expected; it is investigated, then optimized, under A9. A stopped scan or plan has no artifact, but the task keeps its setup and admitted bindings, so Retry and Edit setup rebuild it in place under Same-task retry.
 - **Task capacity and resource policy.** User direction (2026-11-17): NamiSync bounds what it promises, not what users may attempt. Twenty 100k-file syncs are allowed. Keep a task count only as a transport-safety bound, raised from 48 to at most 256 (user preference, 2026-11-19; the value is chosen after profiling: 128, with 304 start-response entries, user decision 2026-12-02 in M2-A9) together with the start-response slots, which each open task holds until Close ([INTERFACES](INTERFACES.md)). Raising one without the other only moves the refusal; Command-result retention is the lasting fix. Do not refuse on memory. Instead, inform: the README notes that open tasks keep their plans in memory, and that memory follows rows; the in-app rows notice was dropped because unselected tasks no longer load their reviews (user decision 2026-12-02, M2-A9). Optimize large tasks first. The measured roughly 2.4 GB whole-application peak at 100k entries is about 23 KB per entry, browser included. Profile the plan, presentation projections, view windows and renderer before choosing compact row storage or releasing execution-only state after settlement. [PERFORMANCE](PERFORMANCE.md) owns the measurements.
 - **CLI parity.** Make the CLI good by M2. Anything with shell access may commit; NamiSync is not a barrier against file operations that other tools can perform anyway. A plan must still be reviewed, by a person or an agent. Additions:
   - `--json` on every command: event lines and one final result object.

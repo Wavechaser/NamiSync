@@ -551,7 +551,7 @@ BUG-0360.
   restore kill trials leave the old or the new database; 7310 ordinary tests
   pass apart from the seven known interpreter-bound failures; 13 import
   contracts hold. Each of the six outcomes had an independent adversarial
-  review. What is left for B2 and B3 is in M2_PLAN.
+  review. What is left for B8 and B3 is in M2_PLAN.
 
 - Fixed six findings from a review of M2-A4.
   - A database with foreign key violations is no longer backed up, so such a
@@ -736,7 +736,7 @@ BUG-0360.
   in a bare form and in the pywebview prototype.
 - Recorded the user's decisions on two results: toasts become a user-enabled
   setting whose off state removes the registry key, and planning becomes
-  stoppable no later than M2-B6, with planning time profiled under M2-A9.
+  stoppable no later than M2-B10, with planning time profiled under M2-A9.
 - Reordered M2 checkpoints: the maintenance claim moves into M2-A3 with
   migration as its first consumer, M2-A4 adds the ledger-instance check for
   plans held in memory, and M2-C1, C3 and C4 each own one restart scenario.
