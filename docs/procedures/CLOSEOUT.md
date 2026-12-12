@@ -10,6 +10,9 @@ Read this before each commit and at every session or stop boundary.
   before committing; stale behavior documentation blocks readiness.
 - Update/create the owning component doc with behavior changes. Update README
   for product, safety, limitations, roadmap or documentation-index changes.
+- A commit that fixes a defect present in an earlier commit carries its
+  [BUGS](../BUGS.md) entry, or extends the existing entry it belongs to. A
+  regression found and fixed before its own commit gets none.
 - Use `<category>(<optional-scope>): <imperative summary>` with the narrowest of
   `feat`, `fix`, `perf`, `test`, `docs`, `refactor`, `build`, `chore`; scope is a
   lowercase owning component, omitted for cross-cutting work. `wip` is recovery-
