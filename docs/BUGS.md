@@ -1182,7 +1182,126 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## INTERFACES
 
+### Review read and action flows
+
+<a id="bug-0336"></a>
+
+- MODERATE - FIXED (2026-12-06). Unsettled review action retirement. Reload
+  view pressed while a Plan selection change, view change, move-destination
+  reveal or Plan again was pending left that review stuck: the pending reply
+  matched no action and was dropped, its marker stayed, and every later
+  gesture did nothing. Cause: several callers renewed the review action
+  directly and none settled what it retired. `renewReviewAction` is now the
+  only renewer. It retires a pending view change with its notices and marks a
+  Plan view unconfirmed for recovery, lets a selection or Plan again settle
+  under its own action unless a Close or Inventory load retires it, keeps
+  held states and does not renew an unclassified pending value. Static checks
+  pin the renew sites and classify every pending value by name.
+
+<a id="bug-0337"></a>
+
+- MODERATE - FIXED (2026-12-05). Review read demand loss. A Reload view,
+  recovery or invalidation asked while a review load ran, or stopped by a
+  pending Close, was dropped, leaving the review stale until another gesture.
+  Plan replies that landed under a pending Close were applied where
+  Inventory's retired, and an Inventory overlay refresh retired by navigation
+  never ran again. Cause: each reader guarded itself and discarded demand it
+  could not serve. One review read owner (`requestReviewRead`) remembers a
+  request by its strongest reason and serves it once when the load or Close
+  ends and the task remains; a retired overlay refresh rereads on return. A
+  failed Plan load reports once and no longer forces a second load.
+
+<a id="bug-0338"></a>
+
+- MODERATE - FIXED (2026-12-05; retry on selection 2026-12-06). Review
+  failure state split. Plan and Inventory answered the same failed read
+  differently. A failed view change showed "View response unavailable" at
+  once on Inventory and beside a forced reload on Plan; a failed load could
+  show two messages; a stored failure was retried by every background task
+  refresh; and a first Plan read failing under Settings stored a failure that
+  Inventory did not. Cause: each surface kept its own failure state and retry
+  rule. Both now reload once by themselves after a failed view change, show
+  one message with Reload view beside a retained review, count a stored
+  failure only for its session, and retry on return, on Reload view or when
+  the task is selected. During this work the rail briefly told the user to
+  select a task whose Inventory read selecting would not retry; fixed before
+  the checkpoint closed. The remaining uncertain case is in M2_PLAN's Unowned.
+
+<a id="bug-0339"></a>
+
+- MODERATE - FIXED (2026-12-05). Close hold derivation split. After a Close
+  that ended with a checkable or fixed outcome, returning to an Inventory
+  review dropped its pending close, so a view change or integrity start could
+  be sent while the Close outcome was unresolved. Plan re-derived the hold on
+  its return read. Cause: a regression from moving review reads to one owner,
+  which kept the re-derivation on Plan's path only; the whole-checkpoint
+  review found it before the checkpoint closed. Both surfaces now ask one
+  `closeHoldsReview` check.
+
+### Task capacity
+
+<a id="bug-0340"></a>
+
+- MODERATE - FIXED (2026-12-02). Start and inventory capacity conflation.
+  Inventory Refresh, integrity checks and visibility changes were refused
+  once about 24 sync tasks had run, though few inventory commands were held.
+  Cause: task start and execution replay entries, two per executed task,
+  shared the 48-entry response capacity with task-owned inventory commands.
+  Starts and executions now hold their own entries, at most two per task
+  under the task bound, through the existing one-session guards in the
+  lifecycle and adapter; the 48-entry capacity counts only Refresh, integrity
+  and visibility. Its refusal had said only to close a task; it now names the
+  tasks where Refresh, Verify, Baseline, Acknowledge or Restore was used.
+
+<a id="bug-0341"></a>
+
+- MINOR - FIXED (2026-12-02). Full-rail notice retention. "All 128 task slots
+  are in use" stayed after a slot had freed: on New task, on a task's form and
+  review message after a refused Plan again, and as a refused batch row's
+  detail. A refusal delivered after another task's close also set it at 127
+  tasks. Cause: each place copied the refusal text into its own field and no
+  event cleared it. The first fix cleared one place and its review found the
+  other three, a recurrence pause. By user decision the renderer keeps one
+  full-rail state that every `task_capacity` refusal sets; a completed close,
+  a task dropped by refresh, or a definite success or other failure of a
+  slot-taking start clears it. Since M2-A13b each place reads the notice from
+  that one fact at render time.
+
 ### Live execution rendering
+
+<a id="bug-0342"></a>
+
+- MODERATE - FIXED (2026-12-03). Execution acceptance projection split. When
+  the review read after an accepted Execute failed, the Plan page kept the
+  pre-execution summary with Execute and the selection checkboxes enabled.
+  The registry refused a second Execute without effect, but the page said the
+  execution did not start and the card read "Error" while the execution ran;
+  a checkbox click showed a false "Selection response was refused". Cause:
+  acceptance was recorded on the task while the controls read the shown
+  review summary. The first fix covered Execute and its review found the
+  selection controls, a recurrence pause. Both writers of the acceptance now
+  mark the shown summary committed, the page offers Reload view, and the card
+  keeps the execution's status.
+
+<a id="bug-0343"></a>
+
+- MINOR - FIXED (2026-12-02). Control request text retention. Plan's
+  "… requested…" text outlived its request. When the lifecycle update arrived
+  before the accepted reply, Pause or Resume text stayed until the next
+  lifecycle change and Cancel text for the rest of the run; an independent
+  Cancel's stayed in either order. Cause: a lifecycle update cleared only an
+  attempt already accepted, so a later acceptance named a request the
+  lifecycle had passed. The update now marks a retained attempt superseded,
+  and a superseded acceptance shows no request text.
+
+<a id="bug-0344"></a>
+
+- MINOR - FIXED (2026-12-02). Refused-scan direction suppression. For a
+  refused scan, Inventory's page showed only "Inventory view unavailable."
+  and not the direction to Refresh inventory. Cause: a load error's direction
+  printed only while Reload view was usable, but a refused scan offers Refresh
+  inventory instead. The direction now prints while the control it names is
+  usable.
 
 <a id="bug-0334"></a>
 
@@ -1250,6 +1369,14 @@ entries to fit a batch; use explicit record offsets/limits.
   witness: [EV-0031](../evidence/EV-0031/README.md).
 
 ### Setup folder admission
+
+<a id="bug-0349"></a>
+
+- MINOR - FIXED (2026-12-03). Recent pair read omission. Recent pairs and
+  recent folders were read only at startup, so a sync started from another
+  task did not appear in a new setup until the app restarted; Refresh only
+  re-checked the availability of the pairs already listed. They are now read
+  again when a new setup opens or an editable setup is selected.
 
 <a id="bug-0091"></a>
 
@@ -1335,6 +1462,47 @@ entries to fit a batch; use explicit record offsets/limits.
   installed keyboard witnesses distinguish retained detail A from refreshed B.
 
 ### Review viewport loading
+
+<a id="bug-0345"></a>
+
+- MODERATE - FIXED (2026-12-02). Held arrow repaint starvation. Holding Up or
+  Down on Plan or Inventory stalled the highlight until release, and
+  Inventory dropped held presses with a conflict message. An arrow pressed
+  while a click's highlight was pending moved from the stale highlight and
+  was refused. Cause: an accepted step was not painted while later presses
+  waited, and travel took its origin from the last server highlight, not the
+  pending click; Inventory's table sent every other held press as a
+  replacement. Each accepted step now paints, in place when the shown rows
+  are unchanged, and an arrow after a click continues from the clicked row.
+
+<a id="bug-0346"></a>
+
+- MODERATE - FIXED (2026-12-01). Search draft overwrite race. Typing in
+  Inventory search while a search was being sent could put the previous query
+  back in the field and drop keystrokes on a slow reply. Cause:
+  `changeInventoryView` rendered once before marking the search pending, and
+  the shared toolbar takes a render that shows the query neither pending nor
+  queued as the server's answer. The view change is marked pending before
+  anything can render.
+
+<a id="bug-0347"></a>
+
+- MINOR - FIXED (2026-12-01). Pending control focus loss. On Plan, Space on a
+  row checkbox, move pill or select-all disabled the control for its request
+  and focus fell to the list, or to the page for select-all, so a second
+  Space paged the list. Cause: nothing returned focus when the request
+  finished; an earlier probe had pinned the row case as intended. Focus now
+  returns to the control unless the user interacted or moved focus meanwhile,
+  and a row control also needs its row to be the active row still.
+
+<a id="bug-0348"></a>
+
+- MINOR - FIXED (2026-12-01). Header focus scroll coupling. Tab or Shift+Tab
+  between a review's column header controls scrolled the list up. Cause: the
+  list's scroll padding, which keeps revealed rows below the sticky header,
+  also applied to the header controls inside it, so Chromium scrolled whenever
+  one took focus; older than M2. Header controls now carry a matching negative
+  scroll margin.
 
 <a id="bug-0330"></a>
 
@@ -1656,6 +1824,30 @@ entries to fit a batch; use explicit record offsets/limits.
   not retained (reproducer working copy: `build/gui-tuning/halo-10bit/`).
 
 ### Application task lifecycle
+
+<a id="bug-0350"></a>
+
+- MINOR - FIXED (2026-12-04). Start refusal code mapping omission. Execute's
+  lifecycle claim and the service's start replay bypassed the mapping every
+  other start used, so their refusals reached the bridge as `internal_error`.
+  The desktop could reach one: Execute losing follow-up eligibility after the
+  registry's checks, now `task_unavailable`. Callers that go to the service
+  directly could reach the rest: a command id reused for another intent and a
+  changed-intent replay now give `command_conflict` (Plan again had answered
+  `planning_refused`), and a replay after a failed close left settlement
+  pending gives `task_unavailable`. Every start claim and replay now goes
+  through one mapping table.
+
+<a id="bug-0351"></a>
+
+- MINOR - FIXED (2026-12-03). Execution follow-up admission gap. After a
+  task's inventory Refresh, a failed Refresh or an execution that ended after
+  publication, the lifecycle's `begin_task_followup` admitted a second
+  execution claim when called directly. No supported route ran a plan twice,
+  because the registry's own preconditions refused it. Cause: the guard
+  compared the new claim with the task's latest start kind, which an
+  inventory start overwrites. The lifecycle now refuses every follow-up claim
+  once an execution session is recorded; only an exact receipt replays it.
 
 <a id="bug-0332"></a>
 
@@ -2786,6 +2978,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database artifact ownership and rollback
 
+<a id="bug-0352"></a>
+
+- MINOR - FIXED (2026-12-02). Reset guidance restore mismatch. A development
+  ledger at v5 stamped with path-key format 1 was refused with guidance that
+  offered restoring a backup, but its backups carry the same old key format
+  and would be refused again. Cause: the reset direction was worded without
+  knowing why the reset was required; the path-key format change of the same
+  day added the first reset a backup cannot answer. The refusal now carries
+  whether a backup is usable, and the guidance omits the restore when not.
+
 <a id="bug-0321"></a>
 
 - MINOR - OPEN (2026-11-27). Nested database path validation gap. On first
@@ -3086,6 +3288,31 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## CORE AND SECURITY PROTOCOLS
 
+### Path keys and scan records
+
+<a id="bug-0353"></a>
+
+- MODERATE - FIXED (2026-12-02). Path-key fold table mismatch. `rel_path_key`
+  folded with Python `upper()`, which differs from NTFS's one-code-point
+  uppercase on 559 code points. Names NTFS keeps apart, such as `Iz` and `ız`
+  or `5µm` and `5μm`, blocked each other as case collisions, and names NTFS
+  treats as one, such as `ᾳ` and `ᾼ`, did not match; a mapping holding such
+  names failed closed and never converged. Keys now fold with a static table
+  generated from Windows' `RtlUpcaseUnicodeChar` (path-key format 2), and
+  filter patterns use the same fold. Importing a v0.1.0 ledger rebuilds its
+  stored keys, keeping the present or most recent row where two land on one
+  key. Volumes formatted by older Windows, and exFAT, ReFS or SMB targets, may
+  fold differently; that such a difference fails closed is inferred.
+
+<a id="bug-0354"></a>
+
+- MINOR - FIXED (2026-12-02). Scan record spelling admission gap.
+  `FileRecord`, `DirRecord` and `UnsupportedRecord` accepted a `rel_path`
+  that differed from its canonical spelling, such as one with `/`, so two
+  spellings of one path could enter a plan as distinct records. Production
+  could not reach it: the scanner always spells `\`. The three records now
+  refuse any spelling but the one `validate_relative_path` returns.
+
 ### M1 Hardening
 
 <a id="bug-0248"></a>
@@ -3349,6 +3576,14 @@ entries to fit a batch; use explicit record offsets/limits.
   `adapters-gui-ingress-receipt.json` in [EV-0009](../evidence/EV-0009/README.md).
 
 ### Output rendering
+
+<a id="bug-0360"></a>
+
+- MINOR - FIXED (2026-12-03). Execute refusal guidance omission. When Execute
+  refused a plan, the CLI printed only the refusal lines and no next step.
+  It now prints "Rerun the same sync command to review a new plan." when
+  every refusal is a change since the plan, and "Resolve the listed refusals,
+  then plan again." otherwise. A test classifies every `RefusalCode`.
 
 <a id="bug-0270"></a>
 
@@ -3744,6 +3979,33 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## SCANNER AND PREFLIGHT
 
+### Scan evidence for plan review
+
+<a id="bug-0358"></a>
+
+- MODERATE - FIXED (2026-12-03). Unlisted target folder evidence gap. Review
+  showed a copy, update or new folder inside a target folder the scan could
+  not list as ready, while an unseen file there made Execute refuse it on
+  every retry. Cause: a regression from judging plan review from scan
+  evidence, which removed review's per-item stat, the only catch for such a
+  folder; the whole-checkpoint review found it before the checkpoint closed.
+  The plan workflow now passes the target scan's unlisted folder keys, and
+  review refuses changed items at or under them with `incomplete_target_scan`
+  without reading the disk.
+
+<a id="bug-0359"></a>
+
+- MODERATE - FIXED (2026-12-03). Unrepresentable stat record omission. The
+  scanner dropped a file or folder whose times it could not represent, such
+  as one dated before 1970, leaving no record. On the target, review showed a
+  copy or new folder there as ready and Execute refused it on every retry; on
+  the source, the entry was skipped with only a warning; and a baseline or
+  verify of chosen files failed the whole run. Older than M2, exposed when
+  review began to rely on scan evidence. The scanner now records the entry as
+  unsupported, so the planner blocks it and its subtree while the rest of the
+  plan runs, and Inventory lists it. A target root in that state cannot be
+  recorded, so it counts as unlisted and review refuses every changed item.
+
 ### M1 Hardening
 
 <a id="bug-0307"></a>
@@ -3838,6 +4100,35 @@ entries to fit a batch; use explicit record offsets/limits.
   on stable-ID volumes and absent-identity-as-absent-evidence matching.
 
 ## PLANNER
+
+### Plan records and cleanup ordering
+
+<a id="bug-0355"></a>
+
+- MODERATE - FIXED (2026-12-02). Case-collision operation identity aliasing.
+  The blocked rows of a source case collision all carried one record's
+  spelling and stat, so two rows that shared a destination shared an
+  operation id and the whole plan was refused instead of showing the blocked
+  rows. Each row now carries its own record's exact spelling as source path
+  and its own stat as expected and intended state.
+
+<a id="bug-0356"></a>
+
+- MINOR - FIXED (2026-12-02). Source directory ancestor omission. For a
+  source folder whose parent folders were not themselves listed, the planner
+  required only that folder, so a plan could create inside a target folder it
+  also scheduled for cleanup. Production could not reach it: the scanner
+  lists every ancestor. The planner now requires every ancestor of a source
+  directory.
+
+<a id="bug-0357"></a>
+
+- MINOR - FIXED (2026-12-02). Sibling cleanup dependency omission. A parent
+  folder's cleanup depended on its child folders' cleanups by folded key, so
+  of children whose names differ only by case only one counted and the parent
+  could be ordered before the other. Recorded as unreachable for execution.
+  A cleanup now depends on every cleanup whose exact parent spelling is its
+  path, indexed once by exact path.
 
 ### M1 Hardening
 

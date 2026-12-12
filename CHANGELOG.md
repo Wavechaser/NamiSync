@@ -25,7 +25,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 Safe-to-change-the-databases work: guards and foundations that land before the
 first schema change. M2_PLAN owns checkpoint scope and gates. Segment A closed
-on 2026-12-06 with M2-A13; its condensed row record is in M2_PLAN.
+on 2026-12-06 with M2-A13; its condensed row record is in M2_PLAN. Its fixes
+from 2026-12-01 to 2026-12-06 were filed in BUGS on 2026-12-13 as BUG-0336 to
+BUG-0360.
 
 #### Desktop review flows (2026-12-05 – 2026-12-06)
 
