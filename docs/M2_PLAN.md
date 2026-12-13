@@ -611,7 +611,9 @@ Checkpoints:
   [EV-0055](../evidence/EV-0055/README.md). Not adopted: adoption would be a
   separate row for the user to accept. Binding either way: no new page
   hard-codes the scrollbar width.
-- **M2-B4 Title selector and page navigation** (proposed). The task view
+- **M2-B4 Title selector and page navigation** (accepted 2026-12-14; active;
+  expansion pending its design consult and the user's navigation-model
+  decision). The task view
   switcher moves into a SelectorBar-style control beside the title, carrying
   M2-A6a's task function view model and labels, with an unavailable option's
   reason reachable by keyboard. Decides once where app pages (History, Data,
