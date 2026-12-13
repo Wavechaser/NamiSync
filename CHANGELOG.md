@@ -27,6 +27,11 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Title selector and page navigation (2026-12-14 –)
+
+- Page and task moves now have one owner (M2-B4), so a reply for a page the
+  user just left is no longer applied after a task-list fallback or a create.
+
 #### Window framing (2026-12-13 – 2026-12-14)
 
 - While the window presents Mica, the page now extends into the native caption

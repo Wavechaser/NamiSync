@@ -93,6 +93,7 @@ globalThis.inventoryHarness = {
     calls.push(["detail", ...args]); return delayedDetail?.promise ?? Promise.resolve(fixture.snapshots[args[2]] ?? fixture.detail);
   },
   listTasks() { return Promise.resolve({ tasks: taskSnapshot === null ? [] : [taskSnapshot] }); },
+  createTask() { return Promise.reject(new Error("unused bridge command")); },
   refreshInventory(...args) {
     calls.push(["refresh", ...args.slice(0, 5)]);
     if (refuseRefresh) return Promise.reject(Object.assign(new Error(refuseRefresh === true ? CAPACITY_TEXT : "maintenance-guidance-sentinel"),
@@ -243,6 +244,8 @@ const replacements = {
   "./task_status.js": taskStatusUrl,
   "./task_record.js": taskRecordUrl,
   "./read_token.js": readTokenUrl,
+  "./navigation.js": url((await readFile(join(process.argv[2], "navigation.js"), "utf8"))
+    .replace("./read_token.js", readTokenUrl)),
   "./review_status.js": reviewStatusUrl,
   "./causes.js": causesUrl,
   "./readiness.js": url("export const installReadinessReceiver = () => ({ revision: () => 0 });"),
@@ -264,7 +267,7 @@ globalThis.inventoryRenders = renders;
 globalThis.inventoryConfirmations = [];
 for (const [key, value] of Object.entries(replacements)) source = source.replace(key, value);
 source += "\nexport { adoptTask, selectTask, acceptTaskUpdate, acceptTaskRelease, requestReviewRead, PLAN_SURFACE, INVENTORY_SURFACE, observeOriginalExecution, changeInventoryView, loadInventoryWindow, readInventoryNavigationWindow, readInventoryDetail, readPlanDetail, readExecutionDetail, runInventoryAction, changeInventorySelection, startInventoryIntegrityAction, switchTaskPane, controlInventoryIntegrity, checkInventoryOutcome, closeRetainedTask, showSettings, refreshTasks, executeReviewedPlan, tasks, queueRowHighlight, interruptPlanHighlight, refreshInventoryOverlay, observeLinkedVerification, planFollowTarget };";
-source += "\nexport { acceptTaskRecovery, refreshExecutionWindow };";
+source += "\nexport { acceptTaskRecovery, refreshExecutionWindow, createBlankTask, scheduleAutomaticReview };";
 source += "\nexport { OutcomeUnavailableError };";
 const app = await import(url(source));
 const taskId = fixture.views.default.summary.task_id;
@@ -2575,5 +2578,81 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   assert.equal(retiredTask.review.inventoryReviewSessionId, "6".repeat(32), "the new session's load settles");
   globalThis.inventoryHarness.openInventoryView = priorOpen;
   globalThis.inventoryHarness.getInventoryWindow = priorWindow;
+}
+
+{
+  // M2-B4: a create that opens its task is a move, so a selection conflict's
+  // reread, held while the user left, is not applied to the page left.
+  const leftId = "task-" + "b5".repeat(16);
+  const createdId = "task-" + "b6".repeat(16);
+  const priorOpen = globalThis.inventoryHarness.openInventoryView;
+  const priorWindow = globalThis.inventoryHarness.getInventoryWindow;
+  const windowReads = [];
+  const opens = [];
+  let heldOpen = null;
+  globalThis.inventoryHarness.openInventoryView = (taskId) => {
+    opens.push(taskId);
+    return heldOpen?.promise ?? Promise.resolve({...summary(), task_id:taskId});
+  };
+  globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset) => {
+    windowReads.push(taskId);
+    return Promise.resolve(windowResponse(revision, offset));
+  };
+  const left = app.adoptTask({task_id:leftId, session_id:"5".repeat(32), session_state:"completed",
+    session_released:true, task_kind:"inventory", request_id:fixture.views.default.summary.request_id,
+    plan_request_id:null, session_kind:"inventory"});
+  app.selectTask(leftId); await tick();
+  const review = left.review.inventoryReview;
+  assert.ok(review !== null && !left.review.inventoryLoading, "the left page's Inventory review is shown");
+  const shownSummary = review.summary;
+  const created = defer();
+  const priorCreate = globalThis.inventoryHarness.createTask;
+  globalThis.inventoryHarness.createTask = () => created.promise;
+  delayedSelection = defer();
+  const heldSelection = delayedSelection;
+  const selection = app.changeInventorySelection(review, null, true);
+  await tick(false);
+  heldOpen = defer();
+  const conflictRead = heldOpen;
+  const openBase = opens.length;
+  heldSelection.resolve({...summary(), task_id:leftId, request_id:review.summary.request_id, disposition:"conflict"});
+  await tick(false);
+  delayedSelection = null;
+  heldOpen = null;
+  assert.deepEqual(opens.slice(openBase), [leftId], "the conflict rereads the left page's publication");
+  const createWork = app.createBlankTask();
+  created.resolve({task_id:createdId});
+  await createWork; await tick(false);
+  assert.ok(app.tasks.has(createdId), "the create completed");
+  const replyBase = windowReads.length;
+  conflictRead.resolve({...summary(), task_id:leftId});
+  await selection; await tick(false);
+  assert.deepEqual(windowReads.slice(replyBase), [], "a held Inventory reply for the page a create left is not applied");
+  assert.equal(review.summary, shownSummary);
+  globalThis.inventoryHarness.createTask = priorCreate;
+  globalThis.inventoryHarness.openInventoryView = priorOpen;
+  globalThis.inventoryHarness.getInventoryWindow = priorWindow;
+}
+
+{
+  // M2-B4: leaving a task, for Settings or another task, cancels its pending
+  // automatic review, so none fires for the task the user left.
+  const active = (taskId, session) => app.adoptTask({task_id:taskId, session_id:session, session_state:"active",
+    session_released:false, task_kind:"inventory", request_id:"c".repeat(32), plan_request_id:null,
+    session_kind:"inventory"});
+  const watched = active("task-" + "b7".repeat(16), "b7".repeat(16));
+  const other = active("task-" + "b8".repeat(16), "b8".repeat(16));
+  for (const [destination, leave] of [["Settings", () => app.showSettings()], ["another task", () => app.selectTask(other.id)]]) {
+    app.selectTask(watched.id); await tick(false);
+    app.scheduleAutomaticReview(watched);
+    assert.notEqual(watched.review.cadence.automaticReviewTimer, null, "the shown task's automatic review is pending");
+    const reviewedAt = watched.review.cadence.automaticReviewAt;
+    leave();
+    assert.equal(watched.review.cadence.automaticReviewTimer, null,
+      `leaving for ${destination} cancels the left task's automatic review`);
+    await advanceClock(1000);
+    assert.equal(watched.review.cadence.automaticReviewAt, reviewedAt,
+      `no automatic review fires for a task left for ${destination}`);
+  }
 }
 process.stdout.write("ok\n");

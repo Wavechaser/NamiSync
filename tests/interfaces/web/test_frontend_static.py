@@ -317,6 +317,7 @@ def test_modules_use_only_local_explicit_js_imports(
             "./task_status.js",
             "./task_record.js",
             "./read_token.js",
+            "./navigation.js",
             "./render.js",
             "./causes.js",
         ],
@@ -340,6 +341,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./causes.js", "./task_status.js"],
         "task_status.js": ["./task_record.js", "./render.js", "./causes.js"],
         "task_record.js": ["./read_token.js"],
+        "navigation.js": ["./read_token.js"],
         "read_token.js": [],
         "readiness.js": [],
         "render.js": [],
@@ -833,6 +835,41 @@ def test_review_action_scan_flags_each_bypass(mutation: str, label: str) -> None
     assert [violation.split(":")[0] for violation in violations] == [label], violations
 
 
+# M2-B4: one navigation owner. navigation.js alone makes the view slot and
+# holds the location (the page shown and the selected task), written only by
+# its go(); app.js makes that one owner and reads it. Same scan as
+# REVIEW_READ_SITES; it also flags a declaration of the retired selection and
+# Settings flags in any asset. A holder under another name is invisible.
+NAVIGATION_SITES = {
+    "view slot": (rf"\bslot\(\s*{_JS_QUOTE}view{_JS_QUOTE}\s*\)", None, {("navigation.js", "createNavigation"): 1}),
+    "location variable": (r"\blet\s+location\b", None, {("navigation.js", "createNavigation"): 1}),
+    "navigation owner": (r"\bcreateNavigation\s*\(", None,
+                         {("navigation.js", "createNavigation"): 1, ("app.js", "nav"): 1}),
+    "retired flag": (r"\b(?:let|var|const|function)\s+(?:selectedTaskId|settingsVisible)\b", None, {}),
+}
+
+
+def test_only_navigation_holds_the_location_and_view_token() -> None:
+    assert _review_read_owner_violations(_source_assets(), NAVIGATION_SITES) == []
+
+
+@pytest.mark.parametrize(("mutation", "label"), (
+    ('const view = slot("view");', "view slot"),
+    ("const token = slot(`view`);", "view slot"),
+    ("let location = { page: 'task', taskId };", "location variable"),
+    ("const other = createNavigation(leaveLocation);", "navigation owner"),
+    ("let selectedTaskId = taskId;", "retired flag"),
+    ("let settingsVisible = false;", "retired flag"),
+), ids=lambda value: value[:40])
+def test_navigation_scan_flags_each_second_holder(mutation: str, label: str) -> None:
+    sources = _source_assets()
+    anchor = re.search(r"^function selectTask\(.*\{\n", sources["app.js"], re.MULTILINE)
+    assert anchor is not None
+    sources["app.js"] = f"{sources['app.js'][:anchor.end()]}  {mutation}\n{sources['app.js'][anchor.end():]}"
+    violations = _review_read_owner_violations(sources, NAVIGATION_SITES)
+    assert [violation.split(":")[0] for violation in violations] == [label], violations
+
+
 # M2-A13b step 11 witnesses: each read-token kind has a probe case that fails
 # when slots of that kind never renew. The probe runs on a copy of the assets
 # whose read_token.js is patched; the expected message names the protection.
@@ -841,7 +878,9 @@ _TOKEN_WITNESSES = {
     "task-mutation": ("inventory_app_probe.mjs", "Refresh retains admitted identity after stale task-list observation"),
     "setup-read": ("task_shell_probe.mjs", "an older Setup read stays stale"),
     "inventory-detail": ("inventory_app_probe.mjs", "the newer off-window focus read wins"),
-    "view": ("task_shell_probe.mjs", "late create must not steal navigation"),
+    # M2-B4: a create now yields only to a user move (navigation.js userMove), so
+    # a navigation reread is the view token's witness.
+    "view": ("inventory_app_probe.mjs", "a retired full read preserves one current navigation reread"),
     "pane": ("inventory_app_probe.mjs", "pane prevents a delayed explicit anchor from dispatching its old window"),
     "review-action": ("inventory_review_probe.mjs", "action invalidates the menu"),
     "window-request": ("inventory_app_probe.mjs", "the cancelled overlay read is reread"),

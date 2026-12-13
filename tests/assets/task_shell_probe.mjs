@@ -650,10 +650,11 @@ appSource += "\nglobalThis.taskHarness.forceReview = (task) => requestReviewRead
   + "globalThis.taskHarness.planReads = (task) => tableReadOwner(task);\n"
   + "globalThis.taskHarness.selectTask = selectTask;\n"
   + "globalThis.taskHarness.queuePlanFollow = queuePlanFollow;\n"
-  + "globalThis.taskHarness.followInSettings = (review) => { settingsVisible = true; try { queuePlanFollow(review); } finally { settingsVisible = false; } };\n"
+  + "globalThis.taskHarness.followInSettings = (review) => { const shown = taskPageShown; taskPageShown = () => false; try { queuePlanFollow(review); } finally { taskPageShown = shown; } };\n"
   + "globalThis.taskHarness.adoptTask = adoptTask;\n"
   + "globalThis.taskHarness.closeRetainedTask = closeRetainedTask;\n"
   + "globalThis.taskHarness.refreshTasks = refreshTasks;\n"
+  + "globalThis.taskHarness.viewToken = () => nav.view.token;\n"
   + "globalThis.taskHarness.taskCount = () => tasks.size;\n"
   + "globalThis.taskHarness.listedTasks = () => [...tasks.values()].map((task) => ({ task_id: task.id,"
   + " session_id: task.snapshot.sessionId, session_state: task.snapshot.sessionState,"
@@ -2641,6 +2642,57 @@ await until(() => postTerminalReview.pending === null);
   globalThis.taskHarness.deferTaskGSetup = false;
   for (const read of setupReads.slice(setupBase)) read.resolve(read.result);
   for (const id of adopted) globalThis.taskHarness.dropTask(id);
+  globalThis.taskHarness.selectTask(TASK_G);
+  await turns();
+}
+
+// M2-B4: every navigation write is a move through navigation.js, so the
+// task-list fallback and a create completed from Settings each renew the view
+// token. The fallback is automatic, not the user's move: a create it overtook
+// still opens its task.
+{
+  const create = async (taskId) => {
+    const base = creates.length;
+    createButton().click();
+    await until(() => creates.length === base + 1);
+    if (taskId !== undefined) {
+      creates[base].resolve({ task_id: taskId });
+      await until(() => globalThis.taskHarness.listedTasks().some((summary) => summary.task_id === taskId));
+      await turns();
+    }
+    return creates[base];
+  };
+  const currentCard = () => taskButtons().find((button) => button.ariaCurrent === "page")?.dataset.taskLabel;
+  const [fallbackId, droppedId, lateId, settingsId] = ["b1", "b2", "b3", "b4"].map((pair) => `task-${pair.repeat(16)}`);
+  await create(fallbackId);
+  await create(droppedId);
+  const fallbackLabel = taskButtons()[1].dataset.taskLabel;
+  const overtaken = await create();
+  const beforeFallback = globalThis.taskHarness.viewToken();
+  const listed = globalThis.taskHarness.listedTasks().filter((summary) => summary.task_id !== droppedId);
+  const listBase = lists.length;
+  void globalThis.taskHarness.refreshTasks();
+  await until(() => lists.length === listBase + 1);
+  lists.at(-1).resolve({ tasks: listed });
+  await until(() => !globalThis.taskHarness.listedTasks().some((summary) => summary.task_id === droppedId));
+  await turns();
+  assert.equal(currentCard(), fallbackLabel, "a dropped selection falls back to the newest task");
+  assert.notEqual(globalThis.taskHarness.viewToken(), beforeFallback, "the task-list fallback selection renews the view token");
+  overtaken.resolve({ task_id: lateId });
+  await until(() => globalThis.taskHarness.listedTasks().some((summary) => summary.task_id === lateId));
+  await turns();
+  assert.equal(currentCard(), taskButtons()[0].dataset.taskLabel,
+    "a create overtaken only by the fallback still opens its task");
+  settingsButton().click();
+  const fromSettings = await create();
+  const beforeCreate = globalThis.taskHarness.viewToken();
+  fromSettings.resolve({ task_id: settingsId });
+  await until(() => globalThis.taskHarness.listedTasks().some((summary) => summary.task_id === settingsId));
+  await turns();
+  assert.equal(settingsButton().ariaCurrent, "false", "a create completed from Settings opens its task");
+  assert.equal(currentCard(), taskButtons()[0].dataset.taskLabel);
+  assert.notEqual(globalThis.taskHarness.viewToken(), beforeCreate, "a create completed from Settings renews the view token");
+  for (const id of [fallbackId, lateId, settingsId]) globalThis.taskHarness.dropTask(id);
   globalThis.taskHarness.selectTask(TASK_G);
   await turns();
 }

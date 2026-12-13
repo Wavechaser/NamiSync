@@ -51,6 +51,7 @@ INITIAL_ASSETS = {
     "index.html",
     "integrity.js",
     "inventory_review.js",
+    "navigation.js",
     "panels.js",
     "plan.js",
     "plan_review.js",

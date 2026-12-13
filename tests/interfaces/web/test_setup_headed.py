@@ -342,9 +342,9 @@ def test_plan_again_trace_transforms_exact_assets_and_restores_bytes(
                 assert instrumented == expected.encode("utf-8")
                 if name == "app.js":
                     normalized = instrumented.decode("utf-8").replace("\r\n", "\n")
-                    assert 'const navigation = view.token;' in normalized
-                    assert '''  if (attempt.kind === "plan-again" && view.token === navigation
-      && selectedTaskId === task.id && !settingsVisible) {
+                    assert 'const navigation = nav.view.token;' in normalized
+                    assert '''  if (attempt.kind === "plan-again" && nav.view.token === navigation
+      && nav.location.taskId === task.id && taskPageShown()) {
     selectTask(startedTask.id);
   }''' in normalized
                 assert hashes[name] == {

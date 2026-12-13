@@ -225,7 +225,7 @@ _APP_BEGIN_TRACE = r'''  const attempt = beginFormAttempt(task, form, "plan-agai
 '''
 
 _APP_DISPATCH_START = r'''async function dispatchFormAttempt(task, form, attempt, submit) {
-  const navigation = view.token;
+  const navigation = nav.view.token;
   const requestToken = capacityToken;
   let startedTask = null;
   attempt.dispatched = true;
@@ -235,7 +235,7 @@ _APP_DISPATCH_START = r'''async function dispatchFormAttempt(task, form, attempt
     startedTask = adoptTaskStart(result, attempt.kind === "inventory" ? "inventory" : "sync-plan");
 '''
 _APP_DISPATCH_START_TRACE = r'''async function dispatchFormAttempt(task, form, attempt, submit) {
-  const navigation = view.token;
+  const navigation = nav.view.token;
   const requestToken = capacityToken;
   let startedTask = null;
   attempt.dispatched = true;
@@ -268,8 +268,8 @@ _APP_REFRESH = r'''  if (currentFormAttempt(task, form, attempt)) {
     form.attempt = null;
     task.attempts.start.startRecovery = null;
   }
-  if (attempt.kind === "plan-again" && view.token === navigation
-      && selectedTaskId === task.id && !settingsVisible) {
+  if (attempt.kind === "plan-again" && nav.view.token === navigation
+      && nav.location.taskId === task.id && taskPageShown()) {
     selectTask(startedTask.id);
   }
   renderTasks();
@@ -282,8 +282,8 @@ _APP_REFRESH_TRACE = r'''  if (currentFormAttempt(task, form, attempt)) {
     form.attempt = null;
     task.attempts.start.startRecovery = null;
   }
-  if (attempt.kind === "plan-again" && view.token === navigation
-      && selectedTaskId === task.id && !settingsVisible) {
+  if (attempt.kind === "plan-again" && nav.view.token === navigation
+      && nav.location.taskId === task.id && taskPageShown()) {
     selectTask(startedTask.id);
   }
   renderTasks();

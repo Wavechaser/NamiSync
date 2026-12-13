@@ -954,6 +954,13 @@ and derived assets. URLs are inert; no remote load/navigation. Close/Escape rest
 available invoker and background inertness through exit. Task navigation/drafts/
 activity survive Settings; background updates never navigate away. An unraced
 successful New task opens its task; clicking a task returns to it.
+`navigation.js` alone holds the page shown and the selected task, and every
+move, including the fallback when the selected task is dropped, goes through its
+`go()`: the task left stops its automatic review and reads, and the navigation
+token renews, so a reply for the page left is not applied. The automatic
+fallback renews that token but is not a user move, so a New task started before
+it still opens its task. A static check (`test_frontend_static.py`) keeps the
+location and token there.
 
 ### Live execution controls
 
