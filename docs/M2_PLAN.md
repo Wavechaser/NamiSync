@@ -654,11 +654,12 @@ Checkpoints:
     pywebview; a change to appearance's opaque evidence or frame extension
     (A7 failing); a BRIDGE or envelope change; restore drift persisting with
     the guard; window-procedure latency that needs a native shim.
-  - **Pending user decision.** The native caption no longer draws the window
-    title or icon; the page header still reads "NamiSync", and the taskbar
-    and Alt+Tab keep both. A development instance's "[Development]" title
-    marker is then visible only in the taskbar and Alt+Tab until B4 decides
-    the title's content. Recommended: accept that until B4.
+  - **Title and icon** (user decision, 2026-12-13). The native caption no
+    longer draws the window title or icon; the page header still reads
+    "NamiSync", and the taskbar and Alt+Tab keep both. A development
+    instance's "[Development]" title marker shows only in the taskbar and
+    Alt+Tab until B4 decides the title's content; accepted until then, and
+    recorded under B4.
 - **M2-B2 Overlay scrollbar spike** (complete, 2026-12-13; accepted the same
   day). Found what native Fluent overlay scrollbars would cost on the pinned
   pywebview and WebView2 runtime; the finding and its cost are the spike
@@ -675,6 +676,10 @@ Checkpoints:
   the user leaves it. Depends on B1 and A6a. Closes on: the selector's
   keyboard and unavailable-reason checks, and the navigation model recorded
   in [DESKTOP_UI](DESKTOP_UI.md) before B6 builds on it.
+  - **From M2-B1** (user decision, 2026-12-13): with content in the caption
+    area, a development instance's "[Development]" title marker shows only in
+    the taskbar and Alt+Tab, not in the window. B4 decides whether the page
+    title carries it; that is the accepted consequence until then.
   - **From Unowned** (user direction, 2026-12-13):
     - Returning from Settings can reopen a review at the first row while its
       highlight remains farther down. Deferred at A11's opening. The user
