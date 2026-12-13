@@ -42,6 +42,12 @@ expand authority or relax repository gates.
   mergeable commit. A bounded pre-existing substantive defect may receive a
   separate fix commit only while no stop rule applies; log and defer other
   verified findings. A blocked gate with no authorized remedy needs adjudication.
+- A finding that is not an introduced regression is fixed in its row only
+  above a floor. One whose consequence is display only, and that does not
+  mislead about a mutation or durable state, is filed `OPEN` in
+  [BUGS](../BUGS.md) and left for a later batch. One that no supported route
+  reaches is recorded as set aside. Either is fixed in the row only when the
+  user asks.
 - Only the user may change active scope. Suspend dependent work when an outcome,
   architectural ownership, safety/effect model or mechanism/verification boundary
   changes; do not split off a non-atomic commit to evade that boundary. Before a
@@ -87,6 +93,26 @@ touching its owner; fixing the instances found is not enough. Narrow reorganizat
 may use in-turn adjudication, never waive the pause/review. Count mechanisms
 semantically, not by BUGS category spelling. Predeclared finite migrations
 are exempt from this recurrence rule.
+
+### Review rounds
+
+An outcome gets two review rounds. When the second finds new defects of a
+mechanism the first already found, the design is at fault and the pause above
+applies: begin no third round. Park that outcome and continue independent ones.
+
+- Add the ledger line, preserve the outcome's state on a recovery branch, and
+  obtain one design for the mechanism's owner that states what would prove it
+  wrong.
+- If the design stays inside the outcome's accepted owner and population, and
+  the mechanism matches no earlier ledger line, apply it once without a new
+  decision, under a fresh review. A further instance found by that review
+  stops the outcome for the user.
+- If the design needs a new owner, changes a safety guarantee or effect, or
+  the mechanism matches an earlier ledger line, the outcome stays parked and
+  the design goes to the user as a proposal.
+
+Work stops as a whole only when every remaining outcome depends on the parked
+one.
 
 ### Mechanism ledger
 
