@@ -1,0 +1,294 @@
+{
+ "found_after": 2.241,
+ "hwnd": 3081480,
+ "trace": [
+  {
+   "t": 2.241,
+   "window": [
+    264,
+    264,
+    2504,
+    1664
+   ],
+   "client_offset": 52,
+   "visible": false
+  },
+  {
+   "t": 2.331,
+   "window": [
+    264,
+    264,
+    2504,
+    1664
+   ],
+   "client_offset": 52,
+   "visible": true
+  },
+  {
+   "t": 2.66,
+   "window": [
+    264,
+    264,
+    2504,
+    1664
+   ],
+   "client_offset": 0,
+   "visible": true
+  }
+ ],
+ "restored": {
+  "label": "restored_initial",
+  "t": 1075280.977,
+  "window": [
+   264,
+   264,
+   2504,
+   1664
+  ],
+  "client_size": [
+   2216,
+   1388
+  ],
+  "client_origin": [
+   276,
+   264
+  ],
+  "client_top_minus_window_top": 0,
+  "zoomed": false,
+  "iconic": false,
+  "visible": true,
+  "dpi": 168,
+  "normal": [
+   264,
+   264,
+   2504,
+   1664
+  ],
+  "showCmd": 1,
+  "style": "0x16cf0000",
+  "foreground": false,
+  "monitor": [
+   0,
+   0,
+   3840,
+   2160
+  ],
+  "work": [
+   0,
+   0,
+   3840,
+   2076
+  ],
+  "child_regions": [
+   {
+    "class": "WindowsForms10.Window.8.app.0.aec740_r21_ad1",
+    "rect": [
+     276,
+     264,
+     2492,
+     1652
+    ],
+    "type": "complex",
+    "box": [
+     0,
+     11,
+     2216,
+     1388
+    ],
+    "count": 2,
+    "rects": [
+     [
+      0,
+      11,
+      1972,
+      52
+     ],
+     [
+      0,
+      52,
+      2216,
+      1388
+     ]
+    ]
+   }
+  ],
+  "buttons": {
+   "min": [
+    2248,
+    265,
+    2330,
+    316
+   ],
+   "max": [
+    2330,
+    265,
+    2411,
+    316
+   ],
+   "close": [
+    2411,
+    265,
+    2493,
+    316
+   ],
+   "state": [
+    1048576,
+    32768,
+    0,
+    0,
+    32768,
+    0
+   ],
+   "dwm_bounds_window_rel": [
+    1970,
+    0,
+    2229,
+    51
+   ]
+  },
+  "hits": {
+   "top_band_y+2": {
+    "pt": [
+     1384,
+     266
+    ],
+    "form": "TOP",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "Intermediate D3D Window",
+    "geom_hit": "CLIENT"
+   },
+   "top_band_y+5": {
+    "pt": [
+     1384,
+     269
+    ],
+    "form": "TOP",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "Intermediate D3D Window",
+    "geom_hit": "CLIENT"
+   },
+   "top_band_y+8": {
+    "pt": [
+     1384,
+     272
+    ],
+    "form": "TOP",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "Intermediate D3D Window",
+    "geom_hit": "CLIENT"
+   },
+   "topleft_corner": {
+    "pt": [
+     267,
+     266
+    ],
+    "form": "TOPLEFT",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "WindowsForms10.Window.8.app.0.aec740_r21_ad1",
+    "geom_hit": "TOPLEFT"
+   },
+   "strip_left": {
+    "pt": [
+     564,
+     284
+    ],
+    "form": "CLIENT",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "Intermediate D3D Window",
+    "geom_hit": "CLIENT"
+   },
+   "strip_mid": {
+    "pt": [
+     1384,
+     284
+    ],
+    "form": "CLIENT",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "Intermediate D3D Window",
+    "geom_hit": "CLIENT"
+   },
+   "body": {
+    "pt": [
+     1384,
+     964
+    ],
+    "form": "CLIENT",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "Intermediate D3D Window",
+    "geom_hit": "CLIENT"
+   },
+   "min_center": {
+    "pt": [
+     2289,
+     290
+    ],
+    "form": "MINBUTTON",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "Intermediate D3D Window",
+    "geom_hit": "CLIENT"
+   },
+   "max_center": {
+    "pt": [
+     2370,
+     290
+    ],
+    "form": "MAXBUTTON",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "Intermediate D3D Window",
+    "geom_hit": "CLIENT"
+   },
+   "close_center": {
+    "pt": [
+     2452,
+     290
+    ],
+    "form": "CLOSE",
+    "wfp_class": "Chrome_RenderWidgetHostHWND",
+    "own": false,
+    "wfp_hit": null,
+    "geom_class": "Intermediate D3D Window",
+    "geom_hit": "CLIENT"
+   }
+  },
+  "occluded_buttons": true,
+  "button_ink": null
+ },
+ "log": [
+  "2026-12-13T16:47:39.750Z INFO pid=11928 thread=Dummy-44 logger=namisync: frame.mode mode=extended"
+ ],
+ "close": {
+  "exit": 0,
+  "seconds": 1.46,
+  "left": [],
+  "dialogs": [],
+  "tree": {
+   "57476": "namisync-gui.exe",
+   "51168": "pythonw.exe",
+   "11928": "pythonw.exe",
+   "56036": "msedgewebview2.exe",
+   "55220": "msedgewebview2.exe",
+   "5796": "msedgewebview2.exe",
+   "54968": "msedgewebview2.exe",
+   "16248": "msedgewebview2.exe",
+   "53268": "msedgewebview2.exe"
+  }
+ }
+}

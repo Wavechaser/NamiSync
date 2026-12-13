@@ -1,0 +1,100 @@
+{
+ "mode": "mica",
+ "hwnd": 2440300,
+ "subclass": true,
+ "foreground_set_early": true,
+ "titlebar_states": [
+  "0x100000",
+  "0x8000",
+  "0x0",
+  "0x0",
+  "0x8000",
+  "0x0"
+ ],
+ "caption_bounds_hr": 0,
+ "caption_bounds": [
+  1970,
+  0,
+  2229,
+  51
+ ],
+ "titlebar": [
+  [
+   0,
+   0,
+   0,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0
+  ],
+  [
+   2204,
+   221,
+   2286,
+   272
+  ],
+  [
+   2286,
+   221,
+   2367,
+   272
+  ],
+  [
+   0,
+   0,
+   0,
+   0
+  ],
+  [
+   2367,
+   221,
+   2449,
+   272
+  ]
+ ],
+ "webview_origin": [
+  232,
+  220
+ ],
+ "window": [
+  220,
+  220,
+  2460,
+  1620
+ ],
+ "form_backcolor": "Color [Black]",
+ "controller_bg": "Color [A=0, R=255, G=255, B=255]",
+ "backdrop": 2,
+ "dpi_awareness": 1,
+ "dpi": 168,
+ "foreground_set": true,
+ "pixels": {
+  "left_bg": [
+   27,
+   34,
+   36
+  ],
+  "mid": [
+   27,
+   34,
+   36
+  ]
+ },
+ "pixels_full": {
+  "left_bg": [
+   6,
+   7,
+   7
+  ],
+  "mid": [
+   27,
+   34,
+   37
+  ]
+ },
+ "exit_code": 0
+}

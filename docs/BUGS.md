@@ -1182,6 +1182,29 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## INTERFACES
 
+### Single-instance activation
+
+<a id="bug-0361"></a>
+
+- MINOR - OPEN (2026-12-14). Activation window-state override. Launching
+  NamiSync again while its window is maximized returns that window to its
+  restored size instead of only bringing it forward; a minimized window comes
+  back correctly. Cause: `acquire_desktop_instance` always calls
+  `restore_window`, which sends `SW_RESTORE` whatever the window's state
+  (`host.py`). Found by the M2-B1 checkpoint review; present at `28c302a4`,
+  before M2-B1, which restores the right size under either frame.
+
+<a id="bug-0362"></a>
+
+- MINOR - OPEN (2026-12-14). Activation refusal guidance omission. When a
+  second launch cannot activate the running window, its dialog states only
+  the failure ("could not be found", "could not be authenticated", "could not
+  be brought to the foreground", "could not be activated") and exits 0, with
+  no next step. Two launches about 10 ms apart reach "could not be found"
+  while the first instance is still creating its window, which then appears.
+  Cause: `acquire_desktop_instance`'s refusal texts (`host.py`) carry no
+  guidance. Found by the M2-B1 checkpoint review; pre-existing.
+
 ### Review read and action flows
 
 <a id="bug-0336"></a>

@@ -5,52 +5,51 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment A closed — 2026-12-06, against `60b5b617`
+## Segment B opened: M2-B1 and M2-B2 complete — 2026-12-14, against `4b86a01a`
 
-M2-A13c, and with it M2-A13, is complete, which closes Segment A
-([M2_PLAN](M2_PLAN.md) "Segment A — Safe To Change The Databases").
+The user accepted M2-B1 and M2-B2 on 2026-12-13 ([M2_PLAN](M2_PLAN.md)
+Segment B); both are complete.
 
 - **Done:**
-  - A13c shared review flows: `04c5846f`..`cdf111d8`, closed in `60b5b617`
-    (CHANGELOG "Desktop review flows").
-  - Segment A's rows are condensed to outcome, evidence, binding decisions
-    and accepted residuals, listed in numerical order, with a closed record of
-    the exit conditions. The hold-reason exit condition is met only in its
-    revised form (no type until M2-B9). Open items left in A rows moved to
-    M2-B10 (bulk cancel over 64), Unowned (A10 validator gap, A13b U4 writes,
-    A13c flow residuals, A13 witness gaps, A3's test deadline misses merged
-    into "Test-suite residuals") and the drive-type ride-along (A8's quiet
-    advisory). The full pre-condensation rows are at
-    `git show 60b5b617:docs/M2_PLAN.md`.
-  - README's and CHANGELOG's Segment A summaries record the close.
-  - Workspace cleanup: the builder worktrees `agent-a1f6a0231379effb8` and
-    `agent-acdf006a8287be5d8` (patches archived outside the repo), the
-    recovery branch `claude/wip-20261203-1700-dead-start-path` with its
-    worktree `agent-a504b46ff04a1eb35`, and the merged worktrees and branches
-    for A13a, A13b and `m2-a9-planner-optimization-709ffe` were removed.
-    `milestone2` is pushed to `origin/milestone2`.
-- **Verified:** A13c's closing gate at `cdf111d8`: `tests/interfaces/web`
-  2220 passed; `lint-imports` 13 kept; the interfaces headed gate passed 34,
-  with two setup errors in `test_native_host_gates` (`br_g_30`, `br_g_31`)
-  that passed on rerun. The condensation is documentation only.
+  - M2-B2 overlay scrollbar spike: costed, not adopted (`b283872b`,
+    [EV-0055](../evidence/EV-0055/README.md); result in the feature
+    specification's "Native Fluent overlay scrollbars" entry).
+  - M2-B1 window framing: `4b86a01a`, with its register record, decisions
+    and closeout in the commits after `33c22d6e`
+    ([EV-0056](../evidence/EV-0056/README.md)). The page extends into the
+    caption only while appearance presents Mica; opaque modes keep the
+    stock caption (A7 failed; user decision). The contract is in DESKTOP_UI
+    and INTERFACES "Window frame".
+  - The development title marker moved to M2-B4's row; BUG-0361 and
+    BUG-0362 (pre-existing activation defects) are OPEN; Unowned gained
+    "Close-time log errors" and "Startup caption switch".
+- **Verified:** on `4b86a01a`'s product bytes: interfaces headed 50 passed
+  (idle desktop), private-desktop journeys 12 passed, interfaces ordinary
+  2891 passed, `lint-imports` 13 kept; the user's hand checks; an adversarial
+  outcome review (six frame mutants all caught) and a black-box checkpoint
+  review with 15 real GUI launches. The closeout after `4b86a01a` is
+  documentation and evidence only, checked for links, anchors, `git diff
+  --check` and `tools.repo.evidence check`.
 - **Context:**
-  - `tests/interfaces/web/test_review_flow_matrix.py` cites "M2_PLAN A13c,
-    Inputs from A13b step 11 (as of 60b5b617)" as the reason for intended
-    matrix differences; that text lives in the pre-condensation record above.
-  - Unowned "Lost Plan refusal guidance" was removed: M2-A13c U6 (`4fa530c8`)
-    fixed it with witnesses; the headed flake was not re-observed.
-- **Next:** Segment B, reorganized on 2026-12-13 after the Segment A review
-  (M2_PLAN). Its rows are listed in proposed work order; the first are M2-B1
-  Window framing and the M2-B2 scrollbar spike. Every row is still proposed
-  and needs the user's acceptance before any work; do not start one unasked.
-  The same review filed BUG-0336 to BUG-0360, added the BUGS filing rule to
-  CLOSEOUT and the mechanism ledger to SCOPE, and moved items the user chose
-  not to pursue to M2_PLAN's Set Aside. The procedures review is still ahead.
+  - The headed frame gate needs the window foreground: when the desktop is
+    in use, samples fail with an explicit "lost the foreground" message.
+    That is environment loss, not a product failure; rerun on an idle
+    desktop.
+  - pywebview is system-DPI aware, so `WM_DPICHANGED` effectively never
+    arrives; mixed-DPI behavior is a hand check only.
+  - The frame relies on WinForms' private `Form.restoredWindowBoundsSpecified`
+    (.NET Framework 4.8); any pywebview, pythonnet or WebView2 runtime pin
+    change reruns the frame gate (INTERFACES "Window frame").
+- **Next:** M2-B4 (title selector and page navigation) is the next row in
+  work order; it is proposed and needs the user's acceptance. It now owns
+  the development title marker decision.
 
-**In flight:** None.
+**In flight:** None. `milestone2` is ahead of `origin/milestone2`
+(`c5d35f0b`); nothing was pushed this session.
 
 **Not verified:**
-- The two native host check setup errors were not investigated; they are
-  inferred unrelated to A13c because both passed on rerun.
-- No product test ran for the condensation; checks were links, anchors and
-  `git diff --check`.
+- A real OS high-contrast toggle and mixed-DPI monitors by automation; both
+  rest on the user's hand checks.
+- The overlay scrollbars' hover expansion and appearance over a sticky
+  header (EV-0055).
+- The cause of the close-time `ObjectDisposedException` log error.

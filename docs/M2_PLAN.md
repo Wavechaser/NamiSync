@@ -571,113 +571,38 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 
 Checkpoints:
 
-- **M2-B1 Window framing** (accepted 2026-12-13; active). Content extends into the caption area
-  on the native frame, through the three host pieces M2-A2's spike proved
-  only work together: the frame subclass, WebView2 non-client region support
-  with CSS drag regions, and the host window-region hole over the top resize
-  band and caption buttons (spike record in EV-0040 to EV-0044; the decisions
-  now live in DESKTOP_UI and INTERFACES "Window frame"). No page change beyond
-  the top inset and drag regions. First consumer: B4. Depends on A2. Closes
-  on: the spike's checks repeated on the product window (Snap Layouts, resize
-  from every edge and corner, double-click maximize, Alt+Space, caption hover
-  restored, snapped and maximized, mixed DPI, high contrast, and Mica across a
-  theme change) and the headed suite passing on the new frame.
-  Expansion (at `28c302a4`, from a design consult checked against source):
-  - **Population.** New `namisync/interfaces/web/frame.py` (frame controller,
-    a native protocol with its Windows implementation, pure geometry), wired
-    from `host.py`'s window initialization on pywebview's `before_show`, which
-    fires on the UI thread after the form and WebView2 control exist and
-    before the window shows or the message loop runs. The existing page header
-    (`index.html`, `app.css`, `tokens.css`) becomes the drag strip: moved into
-    the caption area, with a right reserve so nothing sits under the caption
-    buttons. Tests: new `test_frame.py` (fake native), a new headed frame
-    gate, `test_host.py` wiring, token and static tests, and headed
-    assertions only where the taller viewport moves them. Docs:
-    [DESKTOP_UI](DESKTOP_UI.md) Visual system (the frame and the strip's page
-    rules), [INTERFACES](INTERFACES.md) desktop host (the three pieces, seam,
-    fallback, the private-field dependency on .NET Framework 4.8, and the
-    title-bar icon statement), [TESTS](TESTS.md) headed witnesses. These move
-    from the Custom title bar entry with the implementing commit, not ahead
-    of it, so no owner describes a frame that does not exist yet; the entry
-    keeps the selector half for B4.
-  - **Facts and owners.** Frame mode (extended or stock): `frame.py`, logged
-    only. Caption-button rects, the restored top resize band and the
-    maximized top padding: `frame.py`, in one geometry snapshot per recompute
-    from which both the WebView2 region hole and the hit-test answer derive.
-    `IsNonClientRegionSupportEnabled`: `frame.py`, written once before the
-    first navigation by wrapping pywebview's WebView2 initialization handler
-    (the bridge's navigation-completion wrapper is the precedent). Drag and
-    no-drag geometry, the strip's inset and reserve: page CSS only. Caption
-    glyph dark/light, backdrop and frame extension: `appearance.py`,
-    unchanged. Restore-size correction: `frame.py`, which leaves the window
-    untouched if the private field is missing.
-  - **Preserved.** Caption, thick-frame and system-menu styles; the window
-    text, which single-instance activation and the Retry prompt find by
-    title; 1280×800 size and 1024×640 minimum; security guard attachment,
-    readiness and the appearance envelope; no BRIDGE change. A frame piece
-    that fails to install degrades to the stock frame and never refuses
-    startup.
-  - **Assumptions to break.** (A1) WebView2 initialization cannot complete
-    before `before_show`. (A2) Swapping pywebview's handler leaves the
-    original running exactly once. (A3) The form's window handle is never
-    recreated. (A4) Region hole and hit answer agree after every size, DPI
-    and state change. (A5) Restored size is identical across maximize and
-    restore cycles, including with the maximized padding. (A6) Nothing
-    interactive sits in the top band or under the caption buttons at 100%
-    zoom. (A7) DWM draws visible caption buttons on the opaque and
-    high-contrast paths, where appearance sets no frame extension (the
-    prototype always extended it); observed first.
-  - **Gate.** Unit: geometry at 96, 144, 168 and 192 DPI, restored and
-    maximized; one region apply per changed snapshot; a failed preflight
-    installs nothing; a failed setting write rolls back; a raising window
-    procedure falls through. Headed frame gate, sending no input: the setting
-    is on before the first navigation and initialization ran once;
-    [EV-0043](../evidence/EV-0043/README.md)'s 15-point button matrix,
-    restored and maximized; top band, drag strip and body hit answers; the
-    region after a programmatic resize; three maximize and restore cycles by
-    system command and by WindowState with identical restored size; the
-    maximized WebView equal to the work area; the caption buttons inside the
-    page's reserve. Then the interfaces headed gate, the background headed
-    journeys (12 passed at `28c302a4`), the affected ordinary departments and
-    `lint-imports`. User hand checks: Snap Layouts, resize from every edge and
-    corner, double-click maximize, Alt+Space from the page, hover on all
-    three buttons restored, snapped and maximized, monitors of different
-    scale, high contrast on and toggled live, and Mica and glyph color across
-    Windows dark and light and the app's Theme setting.
-  - **Commit.** One `feat(web)` commit: the three pieces only work together,
-    and the header strip is their only consumer.
-  - **Non-goals.** The title selector and new title content (B4);
-    custom-drawn caption buttons; a host-to-page geometry channel or envelope
-    change; zoom compensation; auto-hide taskbar; raising the WebView2
-    minimum; patching or re-pinning pywebview.
-  - **Stops** (besides [AGENTS](../AGENTS.md#stops)): patching or re-pinning
-    pywebview; a change to appearance's opaque evidence or frame extension
-    (A7 failing); a BRIDGE or envelope change; restore drift persisting with
-    the guard; window-procedure latency that needs a native shim.
-  - **Opaque modes** (A7 failed; user decision, 2026-12-13). On appearance's
-    opaque path (high contrast, no Mica, failed transparency) DWM draws no
-    caption buttons in the carved hole, because that path removes the frame
-    extension and paints the form opaque. The extended frame is therefore
-    used only while appearance has landed Mica; whenever it lands anything
-    else the frame switches live to the stock caption, and back. Appearance
-    gains one notification of its landed material, owned by its
-    presentation; its opaque evidence and writes are unchanged. The gate adds
-    the live switch both ways and visible buttons in each mode.
-  - **Title and icon** (user decision, 2026-12-13). The native caption no
-    longer draws the window title or icon; the page header still reads
-    "NamiSync", and the taskbar and Alt+Tab keep both. A development
-    instance's "[Development]" title marker shows only in the taskbar and
-    Alt+Tab until B4 decides the title's content; accepted until then, and
-    recorded under B4.
-  - **Hand checks** (user, 2026-12-14): every window-frame hand check in
-    [TESTS](TESTS.md#headed-witnesses) looked right on the development app.
-    The user asked for a small padding above the header's title line and
-    less space below it; the strip keeps its token height (applied before the
-    commit). Accepted residual: with Mica, the window shows the stock caption
-    for about 0.35 s at startup before the page extends into it, because
-    appearance lands Mica only after the first navigation. The user finds it
-    acceptable but would rather it were gone; it is recorded under
-    [Unowned](#unowned).
+- **M2-B1 Window framing** (complete, 2026-12-14; accepted 2026-12-13).
+  While the window presents Mica, the page extends into the native caption
+  area through the three host pieces M2-A2's spike proved only work together:
+  a `WM_NCCALCSIZE`/`WM_NCHITTEST` subclass, WebView2 non-client regions
+  enabled before the first navigation, and a window-region hole over the
+  restored top resize band and the caption buttons, all derived from one
+  geometry snapshot in `namisync/interfaces/web/frame.py`. The shell header
+  is the drag strip with a right reserve. Delivered in `4b86a01a`; evidence
+  [EV-0056](../evidence/EV-0056/README.md). The contract lives in
+  [DESKTOP_UI](DESKTOP_UI.md#window-frame) and
+  [INTERFACES](INTERFACES.md#window-frame); the spike record is EV-0040 to
+  EV-0044. Gate: frame unit tests, the headed frame gate, interfaces headed
+  50 passed, private-desktop journeys 12 passed, interfaces ordinary 2891
+  passed, `lint-imports` 13 kept, the user's hand checks (2026-12-14), an
+  adversarial outcome review and a black-box checkpoint review.
+  - **Opaque modes** (A7 failed; user decision, 2026-12-13). DWM draws no
+    caption buttons in the hole on appearance's opaque path, which removes the
+    frame extension and paints the form opaque. The extended frame therefore
+    applies only while appearance presents Mica and switches live to the
+    stock caption otherwise; appearance gained only a notification of its
+    landed material, and its opaque evidence and writes are unchanged.
+  - **Title and icon** (user decision, 2026-12-13). The extended caption
+    draws no window title or icon; the page header reads "NamiSync" and the
+    taskbar and Alt+Tab keep both. The development marker's place is M2-B4's.
+  - **Accepted residuals.** With Mica, the window shows the stock caption for
+    about 0.35 s at startup before the page extends into it (Unowned "Startup
+    caption switch"; the user would rather it were gone). Mixed-DPI monitors
+    were covered only by the user's hand check, since the process is
+    system-DPI aware.
+  - **Found, pre-existing:** activation un-maximizes the running window
+    ([BUG-0361](BUGS.md#bug-0361)), activation dialogs give no next step
+    ([BUG-0362](BUGS.md#bug-0362)), and close-time log errors (Unowned).
 - **M2-B2 Overlay scrollbar spike** (complete, 2026-12-13; accepted the same
   day). Found what native Fluent overlay scrollbars would cost on the pinned
   pywebview and WebView2 runtime; the finding and its cost are the spike
@@ -1069,6 +994,11 @@ Deferred work that fits no row yet, under
 direction: items moved into M2-B4, B5, B9, B10, B12, B14 and C2, and items the
 user chose not to pursue moved to [Set Aside](#set-aside).
 
+- **Close-time log errors** (M2-B1 checkpoint review, 2026-12-14; cause not
+  investigated). Many desktop closes log
+  `shutdown.status_render_failed exception_type=ObjectDisposedException` at
+  ERROR, and pywebview warns "Failed to delete user data folder" on every
+  close. Both appear in logs from before M2-B1.
 - **Startup caption switch** (M2-B1 hand checks, user, 2026-12-14). With Mica,
   the window first shows the stock caption and about 0.35 s later the page
   extends into the caption area, because appearance lands Mica in pywebview's

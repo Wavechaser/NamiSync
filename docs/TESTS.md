@@ -527,7 +527,7 @@ Mica, and each direction of a switch made while maximized restores the same
 outer size. Every sample checks that DWM drew all three buttons: a screen
 capture of each button's center must hold glyph pixels, not a uniform fill.
 M2-B1's A7 captures of an extended frame on the opaque path score zero by the
-same measure. Sampling requires a foreground, topmost window; the
+same measure ([EV-0056](../evidence/EV-0056/README.md)). Sampling requires a foreground, topmost window; the
 parent keeps the child's receipt beside its evidence.
 
 The gate cannot press, hover or drag. Before accepting a frame change, check by

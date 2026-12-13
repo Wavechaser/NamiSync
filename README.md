@@ -326,7 +326,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment B
 
-Segment B started on 2026-12-13. A spike costed native Fluent overlay
+Segment B started on 2026-12-13. While the window shows Mica, the page now
+extends into the native title bar, falling back to the standard title bar in
+high contrast and other opaque modes. A spike costed native Fluent overlay
 scrollbars, which are not adopted.
 
 ### M2 Segment A

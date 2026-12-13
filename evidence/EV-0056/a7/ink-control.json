@@ -1,0 +1,89 @@
+{
+ "mica": [
+  {
+   "dominant": [
+    27,
+    34,
+    36
+   ],
+   "ink_pixels": 15,
+   "total": 900
+  },
+  {
+   "dominant": [
+    27,
+    34,
+    36
+   ],
+   "ink_pixels": 104,
+   "total": 900
+  },
+  {
+   "dominant": [
+    27,
+    34,
+    36
+   ],
+   "ink_pixels": 81,
+   "total": 900
+  }
+ ],
+ "nomaterial": [
+  {
+   "dominant": [
+    31,
+    31,
+    31
+   ],
+   "ink_pixels": 0,
+   "total": 900
+  },
+  {
+   "dominant": [
+    31,
+    31,
+    31
+   ],
+   "ink_pixels": 0,
+   "total": 900
+  },
+  {
+   "dominant": [
+    31,
+    31,
+    31
+   ],
+   "ink_pixels": 0,
+   "total": 900
+  }
+ ],
+ "highcontrast": [
+  {
+   "dominant": [
+    255,
+    255,
+    255
+   ],
+   "ink_pixels": 0,
+   "total": 900
+  },
+  {
+   "dominant": [
+    255,
+    255,
+    255
+   ],
+   "ink_pixels": 0,
+   "total": 900
+  },
+  {
+   "dominant": [
+    255,
+    255,
+    255
+   ],
+   "ink_pixels": 0,
+   "total": 900
+  }
+ ]
+}

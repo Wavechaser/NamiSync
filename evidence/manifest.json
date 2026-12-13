@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 56,
+  "next_id": 57,
   "records": [
     {
       "id": "EV-0001",
@@ -1879,6 +1879,94 @@
           "path": "summary.json",
           "bytes": 3656,
           "sha256": "18c4d0c63f7992a5bbcffc74067e0c7cf49fd5046b13a459f0019957e7e3bd80"
+        }
+      ]
+    },
+    {
+      "id": "EV-0056",
+      "title": "M2-B1 window framing: opaque-path captures and gate receipts",
+      "date": "2026-12-14",
+      "origin": "build/m2-b1 at 4b86a01a",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 2850,
+          "sha256": "02cd29c4080b22352825d70693f2a1f539ea2d8b02fe09db0e2cca2cc75cc611"
+        },
+        {
+          "path": "a7/a7_probe.py",
+          "bytes": 9916,
+          "sha256": "8a6a87e145877f1e21b8d83c152c3088354754e377242dd82533a58556fe4598"
+        },
+        {
+          "path": "a7/highcontrast-caption.png",
+          "bytes": 1597,
+          "sha256": "941f9e5e9ab9296949b3e0ddf8b267f20d280ca4b3e265fb593f73440e2c4fb4"
+        },
+        {
+          "path": "a7/highcontrast-top.png",
+          "bytes": 12640,
+          "sha256": "2000bac56a574271f454d2c71bd26c836f31b5d597974eeaed14052a5fd004d8"
+        },
+        {
+          "path": "a7/highcontrast.json",
+          "bytes": 1361,
+          "sha256": "a399c0bce86d7939418a6b36ffd64135aa5e6b53f4cdaa09b797e8d7051083a4"
+        },
+        {
+          "path": "a7/ink-control.json",
+          "bytes": 980,
+          "sha256": "d7bebe650cbe0a62882546bfcd75505352895224889fe6c750bf19c2fd543954"
+        },
+        {
+          "path": "a7/mica-caption.png",
+          "bytes": 1714,
+          "sha256": "e58274709cf636e6129e15c651a895943a3a63a041b527543964917457237311"
+        },
+        {
+          "path": "a7/mica-top.png",
+          "bytes": 14005,
+          "sha256": "c35efff3b395300161953f29f128b1908b29b131e548a240ef2f124479fb3c47"
+        },
+        {
+          "path": "a7/mica.json",
+          "bytes": 1044,
+          "sha256": "a4d1495e5b066d3340eb6ad301c4d04adbd05d987ee964d7841b085701a4565a"
+        },
+        {
+          "path": "a7/nomaterial-caption.png",
+          "bytes": 1394,
+          "sha256": "4d3a1d8950753ba3a5d2a5f7c98183be149d259e52e9dcc87db9f621289c2f11"
+        },
+        {
+          "path": "a7/nomaterial-top.png",
+          "bytes": 10658,
+          "sha256": "6abd6733ef8d23f849c49c47a4987b11cefb87e1fb20d0f48b6c07ff0c72898d"
+        },
+        {
+          "path": "a7/nomaterial.json",
+          "bytes": 1352,
+          "sha256": "b4c84a7f40fbd6f97e135e444a548841325b40435b0e2f679edae56bbb1a0b96"
+        },
+        {
+          "path": "gates/background-headed-final2.txt",
+          "bytes": 130,
+          "sha256": "da59a26a7fc57db4ca5abb3083b258c80704e1b4a71d9f58ef5db6dd2c62f7e0"
+        },
+        {
+          "path": "gates/interfaces-headed-final2.txt",
+          "bytes": 130,
+          "sha256": "0d868b1c5d181987e96f64e3a8e52f6f612dfe55b68ca7999ad64a04f256a890"
+        },
+        {
+          "path": "gates/interfaces-ordinary-final.txt",
+          "bytes": 3372,
+          "sha256": "c05f6f6206de45b82a256775b0514f145a3799a502887a9828cb608490911584"
+        },
+        {
+          "path": "startup-timeline.json",
+          "bytes": 4982,
+          "sha256": "286fb53df80cb2fb92c130b8e0979e649e90a8dc15073cf9cd61c844ba13a2f7"
         }
       ]
     }

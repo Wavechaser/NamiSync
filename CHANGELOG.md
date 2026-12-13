@@ -41,6 +41,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   cannot be installed leaves the stock caption and never stops startup.
 - Maximize and minimize no longer grow the restored window under the extended
   frame, which WinForms would otherwise do on every cycle.
+- Checked by the user on the development app and by a black-box checkpoint
+  review (EV-0056), which filed two pre-existing single-instance activation
+  defects (BUG-0361, BUG-0362). M2-B1 is complete.
 
 #### Overlay scrollbar spike (2026-12-13)
 
