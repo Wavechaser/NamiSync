@@ -1079,6 +1079,13 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   `shutdown.status_render_failed exception_type=ObjectDisposedException` at
   ERROR, and pywebview warns "Failed to delete user data folder" on every
   close. Both appear in logs from before M2-B1.
+- **Rail bulk journey flake** (M2-B1 and M2-B4 gate runs, 2026-12-14; cause
+  not investigated). `test_task_rail_bulk_headed.py`'s Pause all journey
+  sometimes times out at its "held" stage inside the full private-desktop run:
+  the dispatched click never reaches the rail's handler (no "Pausing" state,
+  no notice). It failed in 3 of about 12 full runs across `4b86a01a` and
+  `bd40ee97`, passed 3 of 3 full runs on `829127f4` and 10 of 10 alone on
+  both; the handler touches no navigation state.
 - **Startup caption switch** (M2-B1 hand checks, user, 2026-12-14). With Mica,
   the window first shows the stock caption and about 0.35 s later the page
   extends into the caption area, because appearance lands Mica in pywebview's
