@@ -611,9 +611,8 @@ Checkpoints:
   [EV-0055](../evidence/EV-0055/README.md). Not adopted: adoption would be a
   separate row for the user to accept. Binding either way: no new page
   hard-codes the scrollbar width.
-- **M2-B4 Title selector and page navigation** (accepted 2026-12-14; active;
-  expansion pending its design consult and the user's navigation-model
-  decision). The task view
+- **M2-B4 Title selector and page navigation** (accepted 2026-12-14; active).
+  The task view
   switcher moves into a SelectorBar-style control beside the title, carrying
   M2-A6a's task function view model and labels, with an unavailable option's
   reason reachable by keyboard. Decides once where app pages (History, Data,
@@ -621,10 +620,89 @@ Checkpoints:
   the user leaves it. Depends on B1 and A6a. Closes on: the selector's
   keyboard and unavailable-reason checks, and the navigation model recorded
   in [DESKTOP_UI](DESKTOP_UI.md) before B6 builds on it.
+  Expansion (at `7b399e15`, from a design consult checked against source):
+  - **Decisions** (user, 2026-12-14). *Navigation:* the rail bottom keeps
+    Settings and gains one entrance shared by History and Data (refining the
+    2026-11-20 "Tasks and pages" decision, which gave each its own); once
+    entered, the same SelectorBar-style selector in the title strip switches
+    between them, whether they end up as two pages or two views of one; the
+    user asked for this to be tried first and revisited if it does not hold
+    up in use. On a
+    task review the strip's selector switches the task's function (Sync,
+    Integrity). The shared entrance ships with its first page (B6), so B4
+    adds no entry that leads nowhere; B4 records the model and builds the
+    selector generically. *Return view:* a task review left for Settings or
+    another task reopens where it was left, highlight unchanged, falling back
+    to revealing the highlight, then the top; app pages keep their view until
+    reload; server-held views and drafts are never lost. *Development
+    marker:* a non-interactive text badge after the page title in a
+    development instance, possibly an icon later. *Navigation owner:*
+    approved as a reorganization of the open ledger mechanism (below).
+  - **Population.** New `assets/navigation.js` owning the location (page,
+    selected task) and the `view` token; `app.js` (about 70 references
+    migrated, `settingsVisible` replaced by one derived predicate),
+    `task_record.js` (one `shownFunction`, replacing three derivations),
+    `view_selector.js` (generic SelectorBar-style control), `review_surface.js`,
+    `plan_review.js`, `inventory_review.js`, `panels.js`, `rail.js`,
+    `index.html`, `app.css`, `components.css` (forced colors included),
+    `data_table.js` if the shared table owns the left viewport, and `host.py`
+    for one load-time instance attribute. Node probes in `tests/assets`
+    (plan, inventory, parity with its allowed list, task shell, Setup app,
+    gallery), `test_frontend_static.py`, the review and shell headed children,
+    and the frame gate. Docs: DESKTOP_UI (window frame strip contents, the
+    selector's keyboard model, a new Navigation section), INTERFACES (the
+    instance attribute), the Custom title bar entry's selector half moved out.
+  - **Facts and owners.** Location and `view` token: `navigation.js`, written
+    only by its `go()`, which renews the token and runs one leave/enter
+    protocol. A task's requested pane: its task record, changed through the
+    owner. The function a task shows: `shownFunction(task)`. Options, labels
+    and reasons: A6a's `taskFunctionOptions`; the reason's `title` copy goes.
+    Page registry (id, label, glyph, order): one frozen list read by rail and
+    panels. A review's left viewport: its review record. Instance kind:
+    `DesktopInstanceIdentity` in `host.py`, published once to the page.
+  - **Selector keyboard model.** One Tab stop on the current option; arrows
+    visit every option; an available one activates as today; an unavailable
+    one is `aria-disabled`, does not activate, and shows its reason in a
+    visible tooltip on focus and hover, linked by `aria-describedby`; Escape
+    hides it.
+  - **Preserved.** No bridge command change; A6a's view model and labels; a
+    late create never steals navigation; Settings admits no review reads;
+    background updates never navigate; B1's band, reserve and stock-caption
+    header.
+  - **Assumptions to break.** Pages no longer tell the selector what they
+    show; nothing but `go()` writes the location; a disposed Plan reopens at
+    its left viewport even when that lies outside its retained window; the
+    reason no longer depends on `title`; the strip fits title, badge,
+    selector and status at the 1024 px minimum width.
+  - **Gate.** Selector probe (arrows reach an unavailable option, it does
+    not activate, the reason is visible and described, Escape hides it, the
+    Tab stop stays on the current option); `view` token witnesses for the
+    task-list fallback selection and a create from Settings, each failing on
+    `7b399e15`; a static check that only `navigation.js` holds the location
+    and token; Plan and Inventory reopening at their left viewport after
+    Settings and after a task switch; the parity probe without the allowed
+    switcher differences; the frame gate at 1024 px under Mica and the stock
+    caption; the interfaces headed gate, private-desktop journeys, interfaces
+    ordinary and `lint-imports`. User hand checks: drag beside the selector,
+    the keyboard reason on Integrity before a plan runs, the badge in a
+    development instance only, high contrast.
+  - **Commits.** In order: the navigation owner with its witnesses and no
+    visual change (closes the bump item); the selector in the strip with its
+    keyboard reason and the navigation model in DESKTOP_UI; the left-viewport
+    reopen; the development badge; closeout.
+  - **Non-goals.** The History and Data pages and their shared entrance
+    (B6, B3a); Browse creation (Segment D); B5's table items; B9's Verify
+    move; the rail filter; merging Setup's "Task type" choice into the
+    selector; a back/forward stack; navigation surviving a restart.
+  - **Stops** (besides [AGENTS](../AGENTS.md#stops)): a bridge command change
+    becomes necessary; a migrated reader changes an existing probe
+    expectation; a navigation write is found outside the owner after the
+    owner commit (a ledger pause, to the user); the frame gate finds an
+    interactive element in the band or reserve.
   - **From M2-B1** (user decision, 2026-12-13): with content in the caption
     area, a development instance's "[Development]" title marker shows only in
-    the taskbar and Alt+Tab, not in the window. B4 decides whether the page
-    title carries it; that is the accepted consequence until then.
+    the taskbar and Alt+Tab, not in the window. Decided 2026-12-14: a text
+    badge after the page title, in this row's gate.
   - **From Unowned** (user direction, 2026-12-13):
     - Returning from Settings can reopen a review at the first row while its
       highlight remains farther down. Deferred at A11's opening. The user
@@ -1259,7 +1337,7 @@ safety are settled here, and the rest are deferred to the owning segment.
   - **Browse card.** Answers “what exists in A and B, and how do they differ?” without planning a sync: a title, two path boxes and a row with the button and options, so it stays shorter than Sync's Setup. Difference means existence and metadata only: a file on one side only, a possibly modified version of the same file, or the same. Comparison data always comes from fresh scans, subject to the row limits. The verdict comes from the planner's own comparison, called as a pure function (user decision, 2026-11-20), so Browse never says “same” where Send to Sync would plan an update.
   - **Storage card.** A path box with Scan on one row, then the Volume overview. A path scans that folder; a volume row scans the whole volume (Disk usage view).
   - **Moving between them.** A folder shown on the Storage card can be compared with another on the same page. A comparison can send its paths to a new Sync task's Setup draft, the same prefill Edit setup uses; it never closes the Browse task.
-  - **Tasks and pages** (user decision, 2026-11-20). Every started comparison or disk usage scan is a rail task, beside Sync and Integrity tasks, and counts toward the task bound. Pause all and Stop all treat a running one as a scan and leave a finished one alone. Open Browse and Storage tasks are restored after a restart; for them that means only their paths and the ledger switch, under Durable task recovery's Scan button. History and Data are not tasks: like Settings, they are mostly static pages, with their own entry points at the bottom of the rail above Settings.
+  - **Tasks and pages** (user decision, 2026-11-20). Every started comparison or disk usage scan is a rail task, beside Sync and Integrity tasks, and counts toward the task bound. Pause all and Stop all treat a running one as a scan and leave a finished one alone. Open Browse and Storage tasks are restored after a restart; for them that means only their paths and the ledger switch, under Durable task recovery's Scan button. History and Data are not tasks: like Settings, they are mostly static pages, entered from the bottom of the rail above Settings (one shared entrance since M2-B4's decision, 2026-12-14).
   - **Ledger access.** An on/off switch on comparisons, off by default. Off, both scans stay in memory and the ledger is never touched. On, the two scans run as ordinary Inventory scans, so last-observed times, last-used paths, evidence status beside each file and checksum adoption come with them. There is no read-only ledger mode: showing evidence against a fresh scan needs Inventory's stale and missing reconciliation, which would be duplicated without its writes. Volume-wide disk usage scans never record.
   - **Row limits.** Display is allowed up to 150,000 rows with an advisory past 120,000: before the scan only when a count is known from a previous recorded scan, and during the scan when the count passes 120,000 (“approaching the limit; a narrower folder avoids a refusal”), without stopping it.
   - **Same disk.** Two scans on one spinning disk queue one after the other under Physical-disk scheduling.
