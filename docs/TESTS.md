@@ -504,6 +504,41 @@ launch can select a new task and hide the original button; inspecting that
 retired surface afterward is not evidence that the action was unavailable.
 The existing readiness, new-task identity and frozen-option assertions remain.
 
+The window-frame gate, `test_frame_headed.py` with `_frame_gate_child.py`, runs
+the installed host and sends no native input. Read-only Win32 queries
+(`WM_NCHITTEST` by SendMessage, `WindowFromPoint`, region and rectangle reads)
+and state changes by `SetWindowPos`, `WM_SYSCOMMAND` and `Form.WindowState`
+witness: non-client regions enabled before the first navigation, with
+pywebview's ready handler run once; unchanged form and WebView2 handles; the
+15-point caption-button matrix (four inside corners and the center of each)
+reaching the form, restored and maximized; the restored top band's three
+codes; header drag points answering `HTCAPTION` and the body `HTCLIENT` from
+`Chrome_WidgetWin_0`; holes and hit answers after a programmatic resize; a
+maximized WebView2 rectangle equal to the monitor work area; caption buttons
+inside the page's right reserve with no interactive element in the band or
+under them; and an identical restored outer size across three maximize/restore
+cycles by each driver and one minimize/restore. It also records the startup
+order (stock caption at `Form.Shown`, extended after the Mica landing). The
+child then makes appearance land opaque by reporting a Windows build below
+Mica's minimum through its own read and preference-change path. Restored and
+maximized, it witnesses the stock caption: Windows' own caption and button
+codes, no WebView2 region, the client below the caption. It switches back to
+Mica, and each direction of a switch made while maximized restores the same
+outer size. Every sample checks that DWM drew all three buttons: a screen
+capture of each button's center must hold glyph pixels, not a uniform fill.
+M2-B1's A7 captures of an extended frame on the opaque path score zero by the
+same measure. Sampling requires a foreground, topmost window; the
+parent keeps the child's receipt beside its evidence.
+
+The gate cannot press, hover or drag. Before accepting a frame change, check by
+hand in the development app: Snap Layouts flyout and snapping; drag-resize on
+all four edges and corners; double-click maximize; Alt+Space from page focus;
+hover on all three buttons restored, snapped and maximized; moving between
+monitors of different scale; high contrast on and toggled live, with the
+header still dragging and double-click maximizing under the stock caption; and
+Mica and button glyph color across Windows dark and light and the app Theme
+setting.
+
 #### Execution review completion trace
 
 When the installed execution review fails its final host receipt check,

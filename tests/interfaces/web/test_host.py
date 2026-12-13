@@ -175,6 +175,7 @@ def test_shell_identity_is_set_before_host_preparation(monkeypatch: pytest.Monke
     assert calls == ["NamiSync.Desktop", "prepare"]
 
 _OPEN_CONTEXT = ReadinessContext(CommandPhase.OPEN, 0)
+_REAL_CONFIGURE_WINDOW_FRAME = host._configure_window_frame
 
 
 def test_task_registry_composition_preserves_one_argument_constructor(
@@ -250,6 +251,7 @@ class _Window:
         self._callbacks: dict[str, object] = {}
         self.events = SimpleNamespace(
             before_load=_Hook(),
+            before_show=_Hook(),
             closing=_Hook(),
             loaded=_Hook(),
         )
@@ -808,6 +810,14 @@ def _patch_primary(
         )
         or Appearance(),
     )
+    monkeypatch.setattr(
+        host,
+        "_configure_window_frame",
+        lambda window, appearance: order.append(
+            ("configure_frame", window, appearance)
+        )
+        or object(),
+    )
 
     monkeypatch.setattr(host, "_document_channel", StartupHandshakeDocumentChannel)
     monkeypatch.setattr(
@@ -911,6 +921,7 @@ def test_host_prepares_before_create_and_starts_only_edge(
         "configure_security",
         "renderer",
         "configure_appearance",
+        "configure_frame",
         "reject_dispatch",
         "registry.begin_close",
         "wait_handlers",
@@ -2242,6 +2253,85 @@ def test_appearance_configuration_failure_keeps_opaque_safe_baseline(
     assert document.is_attached
     assert "service.close" in order
     assert "appearance.configuration_failed" in caplog.text
+
+
+def test_frame_configuration_failure_keeps_the_stock_frame_and_starts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        on_initialized()
+        drive_startup_handshake(webview.window)
+
+    paths, order, _webview, document, reports = _patch_primary(
+        monkeypatch,
+        tmp_path,
+        start=start,
+    )
+    monkeypatch.setattr(
+        host,
+        "_configure_window_frame",
+        lambda _window, _appearance: (_ for _ in ()).throw(
+            RuntimeError("injected frame failure")
+        ),
+    )
+
+    result = run_desktop(paths, _identity(), startup_error=reports.append)
+
+    assert result == 0
+    assert reports == []
+    assert document.is_attached
+    assert "service.close" in order
+    assert "frame.configuration_failed" in caplog.text
+
+
+def test_frame_registers_at_before_show_and_follows_appearance_material(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from namisync.interfaces.web import frame
+
+    paths, _order, webview, _document, reports = _patch_primary(
+        monkeypatch,
+        tmp_path,
+    )
+    configured: list[object] = []
+    observers: list[object] = []
+    original = frame.configure_window_frame
+
+    def configure(window: object) -> object:
+        controller = original(window, native=object())
+        configured.append(controller)
+        return controller
+
+    class _Appearance:
+        def request_initial_surface_settlement(self, callback) -> None:
+            callback(None)
+
+        def observe_material(self, observer) -> None:
+            observers.append(observer)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(frame, "configure_window_frame", configure)
+    monkeypatch.setattr(host, "_configure_window_frame", _REAL_CONFIGURE_WINDOW_FRAME)
+    monkeypatch.setattr(
+        host,
+        "_configure_window_appearance",
+        lambda _window, *_args: _Appearance(),
+    )
+
+    result = run_desktop(paths, _identity(), startup_error=reports.append)
+
+    assert result == 0
+    assert len(configured) == 1
+    assert observers == [configured[0].material_presented]
+    events = webview.window.events
+    assert events.before_show.handlers == [configured[0]._before_show]
+    assert configured[0]._before_show not in events.before_load.handlers
 
 
 def test_reload_reuses_the_single_document_channel_owner(

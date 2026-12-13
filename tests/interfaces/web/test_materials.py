@@ -6,6 +6,7 @@ import ctypes
 import gc
 import inspect
 import json
+import logging
 import sys
 from threading import Event, Thread, get_ident
 from types import SimpleNamespace
@@ -2238,6 +2239,93 @@ def test_unconfirmed_live_fallback_publishes_degraded_opaque_page_state() -> Non
         "advancedColor": False,
     }
     controller.close()
+
+
+def test_material_observer_sees_each_presented_material_change_once() -> None:
+    window = _window()
+    native = _FakeNative(_system())
+    controller = configure_window_appearance(window, native=native)
+    seen: list[object] = []
+    controller.observe_material(seen.append)
+    _request_initial(controller)
+
+    window.events.before_load.emit()
+    window.events.loaded.emit()
+    assert seen == ["mica"]
+
+    native.system = _system(dark=True, accent="#ABCDEF")
+    native.emit_preference_change()
+    assert seen == ["mica"]
+
+    native.apply_result = "opaque"
+    native.emit_preference_change()
+    native.emit_preference_change()
+    assert seen == ["mica", "opaque"]
+
+    native.apply_result = "mica"
+    native.apply_error = RuntimeError("injected live DWM failure")
+    native.force_opaque_result = False
+    native.emit_preference_change()
+    assert seen == ["mica", "opaque", "degraded"]
+
+    native.apply_error = None
+    native.emit_preference_change()
+    assert seen == ["mica", "opaque", "degraded", "mica"]
+    controller.close()
+
+
+def test_material_observer_sees_an_unavailable_initial_landing() -> None:
+    window = _window()
+    native = _FakeNative(_system())
+    native.apply_result = None
+    controller = configure_window_appearance(window, native=native)
+    seen: list[object] = []
+    controller.observe_material(seen.append)
+    _request_initial(controller)
+
+    window.events.before_load.emit()
+
+    assert seen == [None]
+    controller.close()
+
+
+def test_material_observer_failure_is_logged_and_appearance_continues(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    window = _window()
+    native = _FakeNative(_system())
+    controller = configure_window_appearance(window, native=native)
+
+    def refuse(_material: object) -> None:
+        raise RuntimeError("injected observer failure")
+
+    controller.observe_material(refuse)
+    _request_initial(controller)
+    with caplog.at_level(logging.ERROR, logger="namisync"):
+        window.events.before_load.emit()
+        window.events.loaded.emit()
+
+    assert "appearance.material_observer_failed" in caplog.text
+    assert window.appearance_messages.messages[-1]["material"] == "mica"
+    controller.close()
+
+
+def test_material_observer_binds_once_before_the_first_landing() -> None:
+    window = _window()
+    native = _FakeNative(_system())
+    controller = configure_window_appearance(window, native=native)
+    controller.observe_material(lambda _material: None)
+    with pytest.raises(RuntimeError, match="already bound"):
+        controller.observe_material(lambda _material: None)
+    with pytest.raises(TypeError):
+        configure_window_appearance(_window(), native=native).observe_material(None)
+
+    late = configure_window_appearance(_window(), native=_FakeNative(_system()))
+    late._window.events.before_load.emit()
+    with pytest.raises(RuntimeError, match="after the first landing"):
+        late.observe_material(lambda _material: None)
+    controller.close()
+    late.close()
 
 
 def test_material_failure_is_nonfatal_and_forces_opaque() -> None:

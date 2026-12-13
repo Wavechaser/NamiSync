@@ -237,6 +237,9 @@ class SystemAppearance:
         return _contrast_foreground(self.accent_fill)
 
 
+_UNREPORTED = object()
+
+
 @dataclass(frozen=True)
 class _Presentation:
     system: SystemAppearance
@@ -740,6 +743,10 @@ class WindowAppearanceController:
         ) = None
         self._document_epoch = object()
         self._publication_in_flight: tuple[object, int] | None = None
+        self._material_observer: (
+            Callable[[Literal["mica", "opaque", "degraded"] | None], None] | None
+        ) = None
+        self._observed_material: object = _UNREPORTED
 
     @property
     def surface_safety_failure(self) -> UnsafeSurfaceError | None:
@@ -767,6 +774,25 @@ class WindowAppearanceController:
             self._close_cosmetic_subscription(subscription)
             return
         self._on_cosmetic_changed(subscription.snapshot)
+
+    def observe_material(
+        self,
+        observer: Callable[[Literal["mica", "opaque", "degraded"] | None], None],
+    ) -> None:
+        """Report each change of presented material on the UI thread.
+
+        The first landing is always reported. Bind before the first document
+        loads so no landing is missed.
+        """
+
+        if not callable(observer):
+            raise TypeError("material observer must be callable")
+        with self._lock:
+            if self._closed or self._attempted:
+                raise RuntimeError("material observer bound after the first landing")
+            if self._material_observer is not None:
+                raise RuntimeError("material observer is already bound")
+            self._material_observer = observer
 
     def _bind_document_channel(self, channel: DocumentChannel) -> None:
         """Use the host's sole document-post owner for this window."""
@@ -1403,6 +1429,16 @@ class WindowAppearanceController:
                 self._advance_presentation_revision_locked()
             )
             should_publish = advanced and publish and self._loaded
+            observer = self._material_observer
+            if observer is None or presented_material == self._observed_material:
+                observer = None
+            else:
+                self._observed_material = presented_material
+        if observer is not None:
+            try:
+                observer(presented_material)
+            except Exception as error:
+                _log_failure("appearance.material_observer_failed", error)
         if report_exhaustion:
             self._report_presentation_revision_exhausted()
         if should_publish:

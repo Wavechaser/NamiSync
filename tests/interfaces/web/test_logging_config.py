@@ -134,6 +134,7 @@ class Window:
         self._callbacks = {}
         self.events = SimpleNamespace(
             before_load=Hook(),
+            before_show=Hook(),
             closing=Hook(),
             loaded=Hook(),
         )
@@ -202,6 +203,9 @@ class Appearance:
     def request_initial_surface_settlement(self, callback):
         self.surface_settlements += 1
         callback(None)
+
+    def observe_material(self, observer):
+        self.material_observer = observer
 
     def close(self):
         pass

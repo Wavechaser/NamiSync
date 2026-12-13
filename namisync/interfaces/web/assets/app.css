@@ -23,15 +23,33 @@ body {
   min-block-size: 100vh;
   overflow: hidden;
   padding: var(--space-6);
+  padding-block-start: 0;
   padding-inline-end: calc(var(--space-6) - var(--scrollbar-size));
 }
 
+/* The header is the window's drag strip in the caption area: full width,
+   clear of the caption buttons, and with no controls in the top resize band. */
 .nami-shell__header {
+  align-content: center;
   align-items: baseline;
+  app-region: drag;
+  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-5);
   grid-area: header;
+  margin-inline: calc(-1 * var(--space-6)) calc(var(--scrollbar-size) - var(--space-6));
+  /* The top padding and the shortened gap below keep the strip at its token
+     height while centering the title line between the window top and the
+     content (user review, 2026-12-14). */
+  margin-block-end: calc(-1 * var(--space-2));
+  min-block-size: var(--caption-strip-block-size);
+  padding-block-start: var(--space-3);
+  padding-inline: var(--space-6) var(--caption-buttons-reserve);
+}
+
+.nami-shell__header :is(a, button, input, select, textarea, [tabindex]) {
+  app-region: no-drag;
 }
 
 .nami-shell__header h1,

@@ -27,6 +27,21 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Window framing (2026-12-13 – 2026-12-14)
+
+- While the window presents Mica, the page now extends into the native caption
+  area (M2-B1): the shell header is the drag strip, and Windows still draws the
+  caption buttons, Snap Layouts, edge resizing and the system menu. The
+  extended caption draws no icon or window title; the taskbar and Alt+Tab keep
+  both.
+- Windows draws no caption buttons over the opaque fallback, so high
+  contrast, missing Mica support and failed transparency keep the stock
+  caption, switching live as appearance's material changes. The window first
+  shows with the stock caption and extends when Mica lands. A frame that
+  cannot be installed leaves the stock caption and never stops startup.
+- Maximize and minimize no longer grow the restored window under the extended
+  frame, which WinForms would otherwise do on every cycle.
+
 #### Overlay scrollbar spike (2026-12-13)
 
 - Costed native Fluent overlay scrollbars on the pinned pywebview and WebView2

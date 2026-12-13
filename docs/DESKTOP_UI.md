@@ -21,7 +21,8 @@ files or creates a second domain lifecycle.
 | [TOOLS](TOOLS.md) / [TESTS](TESTS.md) | Asset maintenance, development launch, installed/native evidence and verification routes. |
 | [M2_PLAN](M2_PLAN.md) | Delivery; completed M1 delivery, accepted residuals, exclusions and unresolved observations are in the archived [M1 register](obsolete/M1_REGISTER.md). |
 
-M1 keeps the standard native frame and separate GUI/console entry points over
+M1 kept the standard native frame; M2 extends the page into its caption area
+(below). The desktop keeps separate GUI/console entry points over
 workflow composition. There is no unattended execution, durable Plan/session
 storage, cross-process task visibility, settings CLI or hidden workflow API.
 Forced exit promises neither settlement nor restart-resume. Later work starts
@@ -34,7 +35,29 @@ Use Fluent 2 Windows 11 presentation, Segoe UI Variable body text and Cascadia
 Mono/Consolas paths/hashes. Mica is the whole-window base: page, rail and resting
 task cards remain transparent; content cards use their primary blend. High
 contrast, unavailable material or failed transparency uses an opaque neutral
-fallback. M1 adds neither Acrylic nor a custom caption.
+fallback. There is no Acrylic.
+
+### Window frame
+
+While the window presents Mica, the page extends into the native caption area;
+Windows still draws the frame's sides, its shadow and the three caption
+buttons, and keeps Snap Layouts, double-click maximize, Alt+Space and edge
+resizing. Windows draws those buttons there only over Mica, so on the opaque
+fallback (high contrast, no Mica support, failed transparency) and before the
+first material lands the window keeps the stock caption, switching live as the
+material changes. The window first shows with the stock caption and extends
+when Mica lands with the first document. The shell header is the
+caption strip: at least `--caption-strip-block-size` tall, `app-region: drag`,
+with an inline-end reserve of `--caption-buttons-reserve` kept clear for the
+buttons. Its links and controls opt out with `app-region: no-drag`. Nothing
+interactive sits in the top 6 px resize band of a restored window or under the
+buttons. The extended caption draws no icon or window title; the taskbar and
+Alt+Tab still show both. Under the stock caption the header sits below it; it
+still drags the window when the stock caption follows the material, but not
+when the host could not install the frame, since non-client regions are then
+never enabled. Host
+mechanics are in
+[INTERFACES](INTERFACES.md#window-frame).
 
 Microsoft's [Fluent](https://github.com/microsoft/fluentui/) and
 [WinUI](https://github.com/microsoft/microsoft-ui-xaml/) examples guide behavior,

@@ -993,7 +993,8 @@ def run_desktop(
             state.destroy_once(window)
 
         def initialize_security() -> None:
-            nonlocal appearance_controller, document_channel, document_loads
+            nonlocal appearance_controller
+            nonlocal document_channel, document_loads
             try:
                 real_url = window.real_url
                 _bind_document_origin(document, real_url)
@@ -1097,6 +1098,14 @@ def run_desktop(
                 request_surface_settlement = (
                     appearance_controller.request_initial_surface_settlement
                 )
+            try:
+                # A missing custom caption degrades to the stock frame; it
+                # never refuses startup.
+                # The before_show handler and the appearance observer keep the
+                # controller alive; the host holds no reference of its own.
+                _configure_window_frame(window, appearance_controller)
+            except Exception as error:
+                _log_presentation_failure("frame.configuration_failed", error)
 
             def request_challenge_post(
                 generation: int,
@@ -1590,6 +1599,17 @@ def _configure_window_appearance(
         cosmetics=cosmetics,
         initial_cosmetic=initial_appearance,
     )
+
+
+def _configure_window_frame(window: object, appearance: object | None):
+    from .frame import configure_window_frame
+
+    controller = configure_window_frame(window)
+    # The frame extends only while appearance presents Mica; without an
+    # appearance controller it keeps the stock caption.
+    if appearance is not None:
+        appearance.observe_material(controller.material_presented)
+    return controller
 
 
 def _bind_document_origin(document: object, trusted_url: str) -> None:

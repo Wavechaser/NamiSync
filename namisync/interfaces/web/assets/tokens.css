@@ -44,6 +44,10 @@
   --space-6: 24px;
   --space-7: 32px;
   --scrollbar-size: 10px;
+  /* The header strip shares the native caption area: its height, and the
+     inline-end reserve kept clear of the three 46px caption buttons. */
+  --caption-strip-block-size: 48px;
+  --caption-buttons-reserve: 152px;
 
   /* The local 4px radius labels select Fluent Medium, XLarge, and 2XLarge. */
   --radius-none: 0;

@@ -1042,7 +1042,8 @@ Windows shell grouping uses the stable process AppUserModelID
 `NamiSync.Desktop`, set before native window creation. This is independent of
 sync-task IDs, package version, data directory and the existing instance mutex.
 The host passes the packaged reviewed full-color ICO to pywebview for the
-title bar/taskbar. Portable executables embed the same artifact. No shortcut,
+taskbar and Alt+Tab; the extended caption no longer draws the icon or title.
+Portable executables embed the same artifact. No shortcut,
 registry installation or elevated launch is required to establish this identity.
 
 NamiSync has one GUI implementation and two correctly classified Windows entry-point families. `namisync` and `python -m namisync` are console entry points; without a subcommand they show usage and direct the user to `namisync-gui`. `namisync-gui` is a GUI entry point and does not retain a console window. `interfaces/launcher.py` owns `main(argv=None)` and `gui_main(argv=None)`; CLI work must not import pywebview. The GUI launcher resolves the local application paths before importing the web host.
@@ -1123,6 +1124,70 @@ Window close is host-owned. It rejects new dispatch while waiting boundedly for 
 Publishing native closing or retry guidance also reveals the status label that
 ordinary Ready hides. Text is written before revealing it, so a failed write
 cannot expose stale Ready as close feedback.
+
+### Window frame
+
+`interfaces/web/frame.py` extends the page into the native caption area with
+three host pieces. A comctl32 subclass on the form answers `WM_NCCALCSIZE` by
+restoring the proposed client top, so the client starts at the window top in
+both states while Windows keeps the side and bottom frame. WebView2's
+`IsNonClientRegionSupportEnabled` makes the page's CSS `app-region: drag`
+strip act as caption. A window region on the WebView2 control holes the
+restored top resize band (6 dip) and the caption buttons, so those points
+reach the form, whose `WM_NCHITTEST` asks `DwmDefWindowProc` first, then answers
+`HTTOP`/`HTTOPLEFT`/`HTTOPRIGHT` in the band and the button codes under the
+buttons. One immutable geometry snapshot per recompute serves both the hole and
+the hit test; the region is reapplied only when the snapshot changes. Recompute
+follows `WM_SIZE`, `WM_WINDOWPOSCHANGED`, `WM_DPICHANGED`, `WM_SETTINGCHANGE`
+and `WM_THEMECHANGED`, skips the minimized window and pads the form top by the
+frame metric while maximized. Non-client hover messages go to DWM first, which
+draws button hover. The frame writes no DWM attribute and no frame extension;
+appearance owns both.
+
+DWM draws the caption buttons in the hole only over Mica; on appearance's
+opaque path the hole shows the opaque form background without buttons. The
+frame therefore follows appearance's presented material: appearance owns that
+fact and reports each change, including the first landing, on the UI thread
+through `WindowAppearanceController.observe_material`, which the host binds to
+the frame controller. The frame is extended only while the material is `mica`;
+`opaque`, `degraded` or no material selects the stock caption. Leaving Mica
+removes the WebView2 region and the maximized padding, stops the
+`WM_NCCALCSIZE`, `WM_NCHITTEST` and hover overrides (the subclass stays but
+passes everything through) and sends `SWP_FRAMECHANGED`. Returning to Mica
+drops the old snapshot, sends `SWP_FRAMECHANGED` and takes a new snapshot on
+the extended client before any hit test is answered from it. An identical
+notification changes nothing. Non-client regions stay enabled under a
+material-driven stock caption, so the header strip below it still drags the
+window and its double-click still maximizes (a hand check; the gate does not
+sample it). After a failed installation they were never enabled, and the
+header does not drag.
+
+The host registers the frame in `initialize_security` on pywebview's
+`before_show` event, which runs synchronously on the STA GUI thread after the
+form and its WebView2 control exist and before the first show and message loop.
+A side-effect-free preflight checks that thread, that WebView2 has not yet
+initialized, pywebview's ready handler and the native entry points. Installation
+then replaces pywebview's `CoreWebView2InitializationCompleted` handler with a
+wrapper that enables non-client regions before calling it once and subclasses
+the form, which still shows with the stock caption. Appearance lands its first
+material in pywebview's `before_load`, after navigation completes and so after
+the first show; with Mica, the frame then extends. The frame's gate records
+that order: `before_show`, `Form.Shown` with the stock caption, then the Mica
+landing, at which the client grows by the caption height. On minimize and
+maximize the extended frame clears
+WinForms' private `Form.restoredWindowBoundsSpecified`, which would otherwise
+restore a saved client size through the stock frame and grow the window each
+cycle; a switch made while maximized or minimized clears it too. That field is
+tied to the .NET Framework 4.8 runtime pinned above; the preflight refuses the
+frame if it is missing, and any pywebview, pythonnet or WebView2 runtime pin
+change re-verifies the frame gate.
+
+Failure degrades to the stock frame for the session and never refuses
+startup: a failed preflight installs nothing, a failed setting write or switch
+removes the subclass, region and padding whatever the material, and a raising
+window procedure falls through to the default procedure and logs once. The log
+records `frame.mode mode=extended`, `frame.mode mode=stock reason=material` or
+`frame.mode mode=stock reason=...` for a failure; the page is not told.
 
 ### Exception-retention follow-up
 
