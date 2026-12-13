@@ -324,6 +324,11 @@ README intentionally stops at milestone and phase summaries.
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment B
+
+Segment B started on 2026-12-13. A spike costed native Fluent overlay
+scrollbars, which are not adopted.
+
 ### M2 Segment A
 
 Source-tree runs default to a separate development data root, and the test

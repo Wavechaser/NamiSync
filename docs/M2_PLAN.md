@@ -582,15 +582,13 @@ Checkpoints:
   from every edge and corner, double-click maximize, Alt+Space, caption hover
   restored, snapped and maximized, mixed DPI, high contrast, and Mica across a
   theme change) and the headed suite passing on the new frame.
-- **M2-B2 Overlay scrollbar spike** (proposed; investigation only, user
-  direction 2026-12-13). Finds what native Fluent overlay scrollbars would
-  cost on the pinned pywebview and WebView2 runtime: whether a browser
-  argument or environment setting NamiSync can supply before the window is
-  created turns them on, or pywebview's startup must be patched; and what the
-  page would change (the shared 10 px scrollbar allowance, table header
-  alignment, rendering tests). Independent; may run beside B1. Closes on: the
-  finding and its cost recorded. Adoption is a separate row for the user to
-  accept, and the user expects not to pursue it. Either way no new page
+- **M2-B2 Overlay scrollbar spike** (complete, 2026-12-13; accepted the same
+  day). Found what native Fluent overlay scrollbars would cost on the pinned
+  pywebview and WebView2 runtime; the finding and its cost are the spike
+  result in the "Native Fluent overlay scrollbars" entry of the
+  [feature specification](#feature-specification), from
+  [EV-0055](../evidence/EV-0055/README.md). Not adopted: adoption would be a
+  separate row for the user to accept. Binding either way: no new page
   hard-codes the scrollbar width.
 - **M2-B4 Title selector and page navigation** (proposed). The task view
   switcher moves into a SelectorBar-style control beside the title, carrying
@@ -1127,7 +1125,8 @@ Ride-alongs never block M2. In priority order:
    copy batching, after A3 because grouped commits move when a writer's claim
    ends, with settlement rules that C2 must accept; Unbuffered source reads.
 2. The rest, unordered (user decision, 2026-11-21): Native Fluent overlay
-   scrollbars, pending M2-B2's spike (the Custom title bar became M2-B1 and
+   scrollbars, costed by M2-B2's spike and not pursued unless the user
+   accepts a row (the Custom title bar became M2-B1 and
    M2-B4 by user direction, 2026-12-13); Recent locations, after B13's ownership decision; Verify-only
    batches; Drag-and-drop Setup, after A2's drop spike; Easier exclusions;
    Progress chart; Completion notification, as a user-enabled setting after
@@ -1203,6 +1202,7 @@ safety are settled here, and the rest are deferred to the owning segment.
   - **Registration** (user decision, 2026-11-24). The user chooses. A Settings item turns toasts on and writes the per-user key; turning them off removes the key, and the user can do that at any time from the app. With toasts off, NamiSync writes nothing to the registry and still uses taskbar flash and progress. Accepted residual: deleting the portable app while toasts are on leaves the key behind. A note in the release instructions and a CLI equivalent are welcome but cannot guarantee removal either, so the in-app control is the commitment. Delivery reconciles INTERFACES' no-registry stance and FEATURES' Completion Notification.
 - **Scheduling.** User decision (2026-11-19): deferred beyond M2, kept as an available future feature. A reviewed plan scheduled for later is usually refused by drift by the time it runs; a conditional run (“when this disk appears”) needs preauthorizing an unreviewed plan; recurring runs need a process that outlives the window, starts itself or lives in the tray. A planning-only reminder avoids all three, because planning changes nothing and still ends in review. Its smallest form needs no scheduler: show how long ago each recent pair or preset last synced, and let presets carry an optional “remind after N days” checked at launch and while the app runs. Due pairs are highlighted; plan tasks are not created unasked.
 - **Native Fluent overlay scrollbars.** Integrate WebView2's environment option through the Windows host when the backend work is justified. The current pywebview path needs coordinated startup, early navigation/HTML-loading and rendering-test changes; retain the CSS approximation for M1.
+  - **Spike result** (M2-B2, 2026-12-13; [EV-0055](../evidence/EV-0055/README.md)). On pywebview 6.2.1 (WebView2 SDK 1.0.3856.49) and runtime 158.0.4370.61, `CoreWebView2EnvironmentOptions.ScrollBarStyle = FluentOverlay` exists, but pywebview's WinForms creation properties cannot carry it, so using it means replacing pywebview's `EnsureCoreWebView2Async(None)` with a host-built environment (about a dozen lines, tried only as a prototype monkeypatch). The runtime implements it as `--enable-features=OverlayScrollbar`, and the same argument works without a patch through the process-wide `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` variable. The runtime merges that variable with pywebview's own arguments, and a feature both enabled and disabled ends up disabled, so an inherited value can cancel either route; NamiSync neither reads nor clears inherited `WEBVIEW2_*` variables today, which the one-user supported environment ([DEFENSE §2.1](DEFENSE.md#21-supported-environment-and-trusted-computing-base)) covers. With overlay on, default scrollers and `scrollbar-gutter: stable` reserve 0 px instead of 15 px, but any element styled with `::-webkit-scrollbar` keeps a classic 10 px bar, so nothing changes until the M1 approximation goes. Adoption therefore means deleting that approximation (`components.css`), retiring `--scrollbar-size` and the thumb tokens, restoring the 24 px inline-end shell padding, giving the headed test hosts the same startup switch, and rewriting the width, gutter and thumb-hover assertions in the static, shell, gallery, Setup and task-shell tests. Header and body gutters both collapse to 0, so columns stay aligned, but the overlay thumb would paint over the last column and the sticky header. Hover expansion, the overlay over a sticky header and a real high-contrast theme were not observed.
 - **Verify-only batches.** Batch standalone verification directories. The current Setup runner admits source/target pairs; extending it to single-directory tasks belongs with a reviewed M2 Setup change.
 - **Disk usage view.** Answer “what exists here, and what is taking up space?” for a folder or volume, including target capacity shortfalls and `.synctrash` growth. It is the Storage card's view on the Browse page: an icicle navigator beside a flat one-level table of logical sizes, built from a retained directory-aggregate tree and a listing-only walk. It is read-only, makes no ledger writes, and has no mutation path. [Disk Usage View Detail](#disk-usage-view-detail) records the user's direction, constraints and remaining questions. It is not implementation authorization.
 - **Volume overview.** User direction (2026-11-19): the Storage card shows something like Explorer's “This PC” below its path box. Each lettered volume shows its letter and label, space, disk type (SSD, HDD, optical, removable, network, RAM disk), connection (SATA, NVMe, USB, SAS, virtual) and filesystem. Space reads “120 GB free of 1 TB” beside a used-space bar in the progress bar's style, exposed as a meter rather than progress, with the warning color when nearly full. Reusing the progress bar also reuses its indeterminate animation while a drive is still being read, and while a disk usage scan is running. Clicking a row starts a volume-wide disk usage scan. It reads volume metadata only: no scan, no ledger.

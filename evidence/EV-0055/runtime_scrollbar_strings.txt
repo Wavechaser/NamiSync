@@ -1,0 +1,14 @@
+msedge.dll	Browser.OverlayScrollbarsEnabled
+msedge.dll	Microsoft.EdgeFluentScrollbar.ChangeScrollbarMode
+msedge.dll	Microsoft.EdgeFluentScrollbar.StartupMode
+msedge.dll	OverlayScrollbar
+msedge.dll	OverlayScrollbar:mode/edge-show-in-settings
+msedge.dll, msedge_renderer.dll	ShowNonMacOverlayScrollbars
+msedge.dll, msedge_renderer.dll	forceAndroidOverlayScrollbar
+msedge.dll, msedge_renderer.dll	kColorOverlayScrollbarFill
+msedge.dll, msedge_renderer.dll	kColorOverlayScrollbarFillHovered
+msedge.dll, msedge_renderer.dll	kColorOverlayScrollbarStroke
+msedge.dll, msedge_renderer.dll	kColorOverlayScrollbarStrokeHovered
+EmbeddedBrowserWebView.dll, msedge.dll, msedge_renderer.dll	kOverlayScrollbar
+msedge.dll, msedge_renderer.dll	kOverlayScrollbarFlashWhenMouseEnter
+msedge.dll, msedge_renderer.dll	rectExcludingOverlayScrollbars

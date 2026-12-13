@@ -21,6 +21,22 @@ versioning begins, headings use the version and codename, such as
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment B
+
+See-and-act-on-what-happened work: window framing and navigation, History and
+Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
+owns checkpoint scope and gates. Segment B started on 2026-12-13.
+
+#### Overlay scrollbar spike (2026-12-13)
+
+- Costed native Fluent overlay scrollbars on the pinned pywebview and WebView2
+  runtime (M2-B2, EV-0055). WebView2's scrollbar-style option needs
+  pywebview's startup replaced, while the same browser switch works unpatched
+  through a process-wide environment variable that the runtime merges with
+  pywebview's own arguments. With overlay on, unstyled scrollers reserve no
+  width, but NamiSync's styled 10 px scrollbars stay until the M1
+  approximation and its tests are rewritten. Not adopted; M2-B2 is complete.
+
 ### M2 Segment A
 
 Safe-to-change-the-databases work: guards and foundations that land before the

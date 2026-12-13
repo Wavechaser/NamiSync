@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 55,
+  "next_id": 56,
   "records": [
     {
       "id": "EV-0001",
@@ -1796,6 +1796,89 @@
           "path": "sh_g_8_transport_holdout.json",
           "bytes": 72305,
           "sha256": "96ec4003c74fa5ca2800ae2ec5672d3c509ceaaf79bca23ad0c864112e9d32d1"
+        }
+      ]
+    },
+    {
+      "id": "EV-0055",
+      "title": "M2-B2 overlay scrollbar spike",
+      "date": "2026-12-13",
+      "origin": "build/m2-b2 at 28c302a4",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 2889,
+          "sha256": "6c9c88cc71d92bd1626806e1414ef503bb2a352304b0335d2d3bf480b9737aab"
+        },
+        {
+          "path": "page.html",
+          "bytes": 2784,
+          "sha256": "0f14031c7b12061a9776a96544b3ef41b15c842bee6288e35984c0a695a312e7"
+        },
+        {
+          "path": "proto.py",
+          "bytes": 9162,
+          "sha256": "9c0940f046f5ae310aa0916bd5ed8491a58927fd7820aee05de2bc22b1e9c67d"
+        },
+        {
+          "path": "reflect_sdk.py",
+          "bytes": 2317,
+          "sha256": "83b439e3d4fa8f95e965213925a82fdeacdb052561d4bb1a07985f47e668abde"
+        },
+        {
+          "path": "run_all.ps1",
+          "bytes": 2335,
+          "sha256": "def9a24e3d0ce198a06308d7d347998e2da018ce696e861ca6b33ff856c984bf"
+        },
+        {
+          "path": "runtime_env_names.txt",
+          "bytes": 1006,
+          "sha256": "82a3674485681ec69bfb97cc193edd95a39b08101bd3b80fcbd3cdf4e8a5b3c8"
+        },
+        {
+          "path": "runtime_scrollbar_strings.txt",
+          "bytes": 840,
+          "sha256": "f4dbbb8a86bd4eee9bbb6ff53b9d4cccea425bf9376a7c6229b9c8d393ffb8d8"
+        },
+        {
+          "path": "scan_runtime_strings.py",
+          "bytes": 803,
+          "sha256": "eba68db28097865f2170c9de57abafd6346eab5f42453f8a1bf57bca0d40853b"
+        },
+        {
+          "path": "screens/baseline_boxes_after_scroll.png",
+          "bytes": 37933,
+          "sha256": "677d58e3e8f7a0e5a396d215c723668d5791cb575561d08a4d819ffb8a615b49"
+        },
+        {
+          "path": "screens/overlay_after_scroll.png",
+          "bytes": 37625,
+          "sha256": "a71837d96b617044af99ba6e8616cca55e4862c3248797f0680518ae8c8a1314"
+        },
+        {
+          "path": "screens/overlay_after_scroll_3s.png",
+          "bytes": 37497,
+          "sha256": "3e8f3abd4a2057f596f3aa5b7de43cf9e66415e5c42f478656d7a467a532b843"
+        },
+        {
+          "path": "screens/overlay_boxes_after_scroll.png",
+          "bytes": 36640,
+          "sha256": "c10d4ce835d0e77e0b7d39a8ae7b121c1fc70f85655e95a16e36d25128d52500"
+        },
+        {
+          "path": "screens/overlay_emulated_forced_colors.png",
+          "bytes": 33488,
+          "sha256": "a5d7b9ac457394c3173a4990769f1b5d638e0813d5813803c0dd223df3fa3625"
+        },
+        {
+          "path": "sdk_reflection.txt",
+          "bytes": 2576,
+          "sha256": "c6cde19a303ff80dacc881e448039b5e298a02dc2e118e4fca10b29c371dda27"
+        },
+        {
+          "path": "summary.json",
+          "bytes": 3656,
+          "sha256": "18c4d0c63f7992a5bbcffc74067e0c7cf49fd5046b13a459f0019957e7e3bd80"
         }
       ]
     }

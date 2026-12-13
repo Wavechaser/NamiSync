@@ -1,0 +1,18 @@
+== Microsoft.Web.WebView2.Core, Version=1.0.3856.49, Culture=neutral, PublicKeyToken=2a8ab48044d2601e @ F:\GitHubRepositories\NamiSync\.venv\Lib\site-packages\webview\lib\Microsoft.Web.WebView2.Core.dll
+type Microsoft.Web.WebView2.Core.CoreWebView2ScrollbarStyle enum=True
+   member Default = 0
+   member FluentOverlay = 1
+prop Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions.ScrollBarStyle: Microsoft.Web.WebView2.Core.CoreWebView2ScrollbarStyle get=True set=True
+prop Microsoft.Web.WebView2.Core.CoreWebView2WindowFeatures.ShouldDisplayScrollBars: System.Boolean get=True set=False
+type Microsoft.Web.WebView2.Core.Raw.COREWEBVIEW2_SCROLLBAR_STYLE enum=True
+   member COREWEBVIEW2_SCROLLBAR_STYLE_DEFAULT = 0
+   member COREWEBVIEW2_SCROLLBAR_STYLE_FLUENT_OVERLAY = 1
+prop Microsoft.Web.WebView2.Core.Raw.ICoreWebView2EnvironmentOptions8.ScrollBarStyle: Microsoft.Web.WebView2.Core.Raw.COREWEBVIEW2_SCROLLBAR_STYLE get=True set=True
+prop Microsoft.Web.WebView2.Core.Raw.ICoreWebView2WindowFeatures.ShouldDisplayScrollBars: System.Int32 get=True set=False
+== Microsoft.Web.WebView2.WinForms, Version=1.0.3856.49, Culture=neutral, PublicKeyToken=2a8ab48044d2601e @ F:\GitHubRepositories\NamiSync\.venv\Lib\site-packages\webview\lib\Microsoft.Web.WebView2.WinForms.dll
+prop Microsoft.Web.WebView2.WinForms.WebView2.AutoScrollOffset: System.Drawing.Point get=True set=True
+CoreWebView2CreationProperties properties: BrowserExecutableFolder, UserDataFolder, Language, ProfileName, AdditionalBrowserArguments, IsInPrivateModeEnabled
+WebView2.EnsureCoreWebView2Async(CoreWebView2Environment environment, CoreWebView2ControllerOptions controllerOptions)
+WebView2.EnsureCoreWebView2Async(CoreWebView2Environment environment)
+CoreWebView2EnvironmentOptions properties: AdditionalBrowserArguments, AllowSingleSignOnUsingOSPrimaryAccount, Language, TargetCompatibleBrowserVersion, ExclusiveUserDataFolderAccess, IsCustomCrashReportingEnabled, EnableTrackingPrevention, AreBrowserExtensionsEnabled, ScrollBarStyle, ChannelSearchKind, ReleaseChannels, CustomSchemeRegistrations
+CoreWebView2EnvironmentOptions ctors: (String additionalBrowserArguments, String language, String targetCompatibleBrowserVersion, Boolean allowSingleSignOnUsingOSPrimaryAccount, List`1 customSchemeRegistrations) | (String additionalBrowserArguments, String language, String targetCompatibleBrowserVersion, Boolean allowSingleSignOnUsingOSPrimaryAccount, List`1 customSchemeRegistrations, CoreWebView2ReleaseChannels releaseChannels, CoreWebView2ChannelSearchKind channelSearchKind)
