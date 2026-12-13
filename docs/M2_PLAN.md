@@ -654,6 +654,15 @@ Checkpoints:
     pywebview; a change to appearance's opaque evidence or frame extension
     (A7 failing); a BRIDGE or envelope change; restore drift persisting with
     the guard; window-procedure latency that needs a native shim.
+  - **Opaque modes** (A7 failed; user decision, 2026-12-13). On appearance's
+    opaque path (high contrast, no Mica, failed transparency) DWM draws no
+    caption buttons in the carved hole, because that path removes the frame
+    extension and paints the form opaque. The extended frame is therefore
+    used only while appearance has landed Mica; whenever it lands anything
+    else the frame switches live to the stock caption, and back. Appearance
+    gains one notification of its landed material, owned by its
+    presentation; its opaque evidence and writes are unchanged. The gate adds
+    the live switch both ways and visible buttons in each mode.
   - **Title and icon** (user decision, 2026-12-13). The native caption no
     longer draws the window title or icon; the page header still reads
     "NamiSync", and the taskbar and Alt+Tab keep both. A development
