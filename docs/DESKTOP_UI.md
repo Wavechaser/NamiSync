@@ -563,8 +563,10 @@ fresh checks—not first-match or cached authorization.
 Recent pairs and the batch are instances of the shared data table
 (`data_table.js`), not native tables. Recent pairs is a row-action instance
 that keeps each pair's row by mapping, so focus survives a render that neither
-moves the row nor disables its select; the batch is a flat instance rebuilt on
-every render. Each page owns its `role="table"` wrapper,
+moves the row nor disables its select; a pair whose endpoints are both
+checking keeps its select focusable as aria-disabled, painted and refused like
+a disabled one, and a settled unavailable pair disables it. The batch is a flat
+instance rebuilt on every render. Each page owns its `role="table"` wrapper,
 header row and column template; each instance sets its own row height. Both
 share caption/header/zebra surfaces, 56 px two-line rows, 28 px headers, 12 px
 folder-column insets and five reserved slots; excess scrolls below a fixed

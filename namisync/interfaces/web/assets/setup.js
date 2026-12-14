@@ -517,7 +517,9 @@ export function createSetupPanel(callbacks) {
         statuses[endpoint] = { layout: statusLayout, text: statusText };
       }
       row.append(paths, statusCell);
-      select.addEventListener("click", () => handlers.onRecentPair(recentParts.get(row).pair));
+      select.addEventListener("click", () => {
+        if (select.ariaDisabled !== "true") handlers.onRecentPair(recentParts.get(row).pair);
+      });
       recentParts.set(row, { select, sourcePath, targetPath, sourceValue, targetValue, statuses, pair });
     }
     const retained = recentParts.get(row);
@@ -526,7 +528,11 @@ export function createSetupPanel(callbacks) {
     row.dataset.sourceAvailability = states.source;
     row.dataset.targetAvailability = states.target;
     row.ariaDisabled = String(!editable || !online);
-    retained.select.disabled = !editable || !online;
+    // Both endpoints checking: the select stays focusable so a refresh does not drop focus
+    // to the document; a settled unavailable pair is disabled.
+    const checking = editable && states.source === "checking" && states.target === "checking";
+    retained.select.disabled = !editable || (!online && !checking);
+    retained.select.ariaDisabled = String(checking);
     renderFilesystemText(retained.sourceValue, pair.source.display);
     retained.sourcePath.title = pair.source.display;
     renderFilesystemText(retained.targetValue, pair.target.display);

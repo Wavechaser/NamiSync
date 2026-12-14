@@ -308,6 +308,22 @@ function recentPairKeys(harness) {
   assert.equal(globalThis.document.activeElement, select, "focus on the shifted row survives the insert");
   assert.equal(byClass(rowsOf()[0], "nami-setup__pair-select").disabled, true, "a pair with unknown availability does not select");
   assertSlots(2);
+  // A refresh sets both endpoints to checking: the focused select keeps focus
+  // as aria-disabled and acts on nothing; a settled unavailable pair disables.
+  const checkingSelect = byClass(rowsOf()[0], "nami-setup__pair-select");
+  checkingSelect.focus();
+  model.recentPairAvailability = { ...model.recentPairAvailability, "11": { source: "checking", target: "checking" } };
+  panel.render(model);
+  assert.equal(globalThis.document.activeElement, checkingSelect, "a checking pair's select keeps focus");
+  assert.equal(checkingSelect.disabled, false, "a checking pair's select stays focusable");
+  assert.equal(checkingSelect.ariaDisabled, "true", "a checking pair's select reads unavailable");
+  const beforeChecking = events.length;
+  checkingSelect.dispatch("click");
+  rowsOf()[0].dispatch("click", { target: statusCell });
+  assert.equal(events.length, beforeChecking, "an aria-disabled select selects nothing");
+  model.recentPairAvailability = { ...model.recentPairAvailability, "11": { source: "offline", target: "checking" } };
+  panel.render(model);
+  assert.equal(checkingSelect.disabled, true, "a settled unavailable pair is disabled");
   body.insertBefore = insertBefore;
   const insertedRow = rowsOf()[0];
   model.setup.recents.pairs = [current];

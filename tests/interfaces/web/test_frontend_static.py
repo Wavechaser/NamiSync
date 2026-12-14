@@ -1999,7 +1999,7 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
     # One ordered block: zebra, then hover, press and focus, each on the whole
     # row and only in row-action mode.
     row = ".nami-data-table--row-action .nami-data-table__row"
-    enabled = ":has([data-row-action]:not(:disabled))"
+    enabled = ':has([data-row-action]:not(:disabled):not([aria-disabled="true"]))'
     ordered = (
         (".nami-data-table__row:nth-child(even)", "background: var(--color-neutral-surface-subtle);"),
         (f"{row}{enabled}:hover", "background: var(--color-neutral-surface-hover);"),
@@ -2016,6 +2016,16 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
         assert declaration in rules[0].group(1), selector
         positions.append(rules[0].start())
     assert positions == sorted(positions)
+    # A checking pair's select is aria-disabled, not :disabled; it paints alike.
+    assert f'{row}:has([data-row-action]:is(:disabled, [aria-disabled="true"])) {{' in app_css
+    assert '.nami-data-table--row-action [data-row-action]:is(:disabled, [aria-disabled="true"]) {' in app_css
+    # In forced colors the shared button hover and press do not repaint it.
+    assert re.search(
+        r"@media \(forced-colors: active\) \{\s*"
+        r'\.nami-data-table--row-action \[data-row-action\]\[aria-disabled="true"\]:is\(:hover, :active\) \{'
+        r"\s*color: var\(--color-neutral-foreground-disabled\);\s*forced-color-adjust: auto;\s*\}\s*\}",
+        app_css,
+    )
     flat_selectors = [
         selector
         for selector in re.findall(r"^\s*([^{}@/]+?)\s*\{", app_css, re.M)
@@ -2038,7 +2048,9 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
     assert not [
         selector
         for selector in re.findall(r"[^{},]*\[data-row-action\][^{},]*(?=[,{])", rules)
-        if re.search(r":(hover|active)", selector) and "[data-row-action]:disabled" not in selector
+        if re.search(r":(hover|active)", selector)
+        and "[data-row-action]:disabled" not in selector
+        and '[data-row-action][aria-disabled="true"]' not in selector
     ]
 
     # Setup's two forced-colors rules, carried over verbatim.
