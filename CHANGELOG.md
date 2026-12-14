@@ -42,7 +42,8 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - A development instance shows a non-interactive "Development" badge after the
   page title; production shows nothing (M2-B4).
 - The title no longer jumps when the title strip's selector or status line
-  appears; the strip centers its items (user review, M2-B4).
+  appears; the strip centers its items (user review, M2-B4). A long status no
+  longer wraps the strip at the minimum width; it wraps inside its own box.
 
 #### Window framing (2026-12-13 – 2026-12-14)
 

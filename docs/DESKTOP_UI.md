@@ -53,7 +53,9 @@ buttons. It holds the title, then in a development instance its badge, then
 the strip's selector while a task review page shows (see
 [Navigation](#navigation)), then the status line, on one line whose items are
 centered in the strip, so the title stays put when the selector or the status
-line appears or changes.
+line appears or changes. The strip never wraps: the status line takes the
+remaining width and wraps inside its own box, and two body lines fit the strip
+at the 1024 px minimum.
 The badge reads "Development": the host marks the document root once per load
 (`data-instance`, see [INTERFACES](INTERFACES.md#instance-kind)), and the page
 shows a caption-size pill with a thin neutral border (ButtonBorder in forced

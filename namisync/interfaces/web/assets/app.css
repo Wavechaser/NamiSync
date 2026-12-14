@@ -37,7 +37,11 @@ body {
   app-region: drag;
   box-sizing: border-box;
   display: flex;
-  flex-wrap: wrap;
+  /* One row: the status line wraps inside its own box instead of the strip
+     wrapping, so a long status never moves the title or pushes the selector
+     into the resize band (M2-B4 checkpoint review). Two body lines fit the
+     strip. */
+  flex-wrap: nowrap;
   gap: var(--space-3) var(--space-5);
   grid-area: header;
   margin-inline: calc(-1 * var(--space-6)) calc(var(--scrollbar-size) - var(--space-6));
@@ -50,6 +54,11 @@ body {
   min-block-size: var(--caption-strip-block-size);
   padding-block-start: var(--space-1);
   padding-inline: var(--space-6) var(--caption-buttons-reserve);
+}
+
+.nami-shell__header #host-status {
+  flex: 1 1 0;
+  min-inline-size: 0;
 }
 
 .nami-shell__header :is(a, button, input, select, textarea, [tabindex]) {

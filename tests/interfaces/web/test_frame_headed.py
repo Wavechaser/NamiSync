@@ -364,3 +364,11 @@ def test_the_title_selector_fits_the_strip_at_the_minimum_width_on_both_frames(
         tops = dom["title_tops"]
         assert tops["with_status"] == pytest.approx(tops["bare"], abs=0.5), (label, tops)
         assert tops["with_selector"] == pytest.approx(tops["bare"], abs=0.5), (label, tops)
+        # The longest status text wraps inside its own box: the strip keeps its
+        # height, the title stays put and the selector stays below the band
+        # (M2-B4 checkpoint review).
+        long_status = dom["long_status"]
+        assert long_status["length"] > 100, (label, long_status)
+        assert long_status["title_top"] == pytest.approx(tops["bare"], abs=0.5), (label, long_status)
+        assert long_status["header_bottom"] == pytest.approx(dom["strip"], abs=1), (label, long_status)
+        assert long_status["selector_top"] >= 6, (label, long_status)

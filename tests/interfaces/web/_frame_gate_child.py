@@ -108,9 +108,17 @@ _DOM_PROBE = r"""
 _LOAD_SELECTOR = r"""
 (() => {
   window.__frameGateSelector = null;
-  import("/view_selector.js").then(
-    (module) => { window.__frameGateSelector = { create: module.createViewSelector, error: null }; },
-    (error) => { window.__frameGateSelector = { create: null, error: String(error) }; });
+  // The longest text any cause renders stands in for the longest status line
+  // (M2-B4 checkpoint review: long statuses wrapped the strip at 1024 px).
+  const longest = (causes) => causes.causeCodes().map((code) => {
+    try { return causes.wording(causes.cause(code)) ?? ""; } catch { return ""; }
+  }).filter((text) => typeof text === "string")
+    .reduce((best, text) => text.length > best.length ? text : best, "");
+  Promise.all([import("/view_selector.js"), import("/causes.js")]).then(
+    ([module, causes]) => {
+      window.__frameGateSelector = { create: module.createViewSelector, longest: longest(causes), error: null };
+    },
+    (error) => { window.__frameGateSelector = { create: null, longest: "", error: String(error) }; });
   return true;
 })()
 """
@@ -127,10 +135,12 @@ _SELECTOR_DOM_PROBE = r"""
   const titleTop = () => document.querySelector(".nami-shell__header h1").getBoundingClientRect().top;
   const status = document.querySelector("#host-status");
   const savedStatus = status?.textContent ?? "";
+  // The shell hides the status once the host is ready: show it while measuring.
+  const savedHidden = status?.hidden ?? false;
   if (slot instanceof HTMLElement) slot.hidden = true;
   if (status !== null) status.textContent = "";
   const bare = titleTop();
-  if (status !== null) status.textContent = savedStatus || "Ready.";
+  if (status !== null) { status.textContent = savedStatus || "Ready."; status.hidden = false; }
   const withStatus = titleTop();
   if (slot instanceof HTMLElement) {
     const selector = window.__frameGateSelector.create("Task function", () => {});
@@ -142,9 +152,20 @@ _SELECTOR_DOM_PROBE = r"""
     slot.hidden = false;
   }
   const withSelector = titleTop();
-  if (status !== null) status.textContent = savedStatus;
+  const longest = window.__frameGateSelector.longest;
+  if (status !== null) { status.textContent = longest; status.hidden = false; }
+  const header = document.querySelector(".nami-shell__header").getBoundingClientRect();
+  const selectorBox = slot instanceof HTMLElement ? slot.getBoundingClientRect() : null;
+  const longStatus = {
+    length: longest.length,
+    title_top: titleTop(),
+    header_bottom: header.bottom,
+    selector_top: selectorBox === null ? null : selectorBox.top,
+  };
+  if (status !== null) { status.textContent = savedStatus; status.hidden = savedHidden; }
   const measured = JSON.parse(PROBE);
   measured.title_tops = { bare, with_status: withStatus, with_selector: withSelector };
+  measured.long_status = longStatus;
   return JSON.stringify(measured);
 })()
 """.replace("PROBE", _DOM_PROBE.strip())
