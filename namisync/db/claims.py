@@ -14,11 +14,15 @@ from typing import Iterator
 
 from namisync.core.pathing import to_extended_length_path
 
-from .connections import validate_database_path
+from .connections import SQLITE_SIDECAR_SUFFIXES, validate_database_path
 from .schema import DatabaseAdmissionError
 
 
 CLAIM_SUFFIX = ".claim"
+# Every file the database layer creates beside a main at a fixed name: the
+# claim and SQLite's sidecars. Backup, creation, restore and migration
+# temporaries carry a random token and are created exclusively.
+DATABASE_FILE_SUFFIXES = (CLAIM_SUFFIX, *SQLITE_SIDECAR_SUFFIXES)
 _LOCKFILE_FAIL_IMMEDIATELY = 0x1
 _LOCKFILE_EXCLUSIVE_LOCK = 0x2
 _ERROR_LOCK_VIOLATION = 33

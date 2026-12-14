@@ -78,6 +78,8 @@ from namisync.workflows.database_maintenance import (
 )
 from namisync.workflows.views import result_item_view, session_record_view
 
+from _place_aliases import admin_share
+
 from _db_fixtures import (
     FakeClock,
     NOW,
@@ -2523,6 +2525,67 @@ def test_database_inside_managed_root_is_rejected_before_planning(tmp_path: Path
     assert not history.exists()
     assert not (target / "payload.txt").exists()
     assert "outside both roots" in stderr.getvalue()
+
+
+@pytest.mark.parametrize("role", ["ledger", "history"])
+def test_a_database_inside_a_root_through_an_admin_share_is_refused_in_a_real_process(
+    tmp_path: Path, role: str,
+) -> None:
+    # M2-B15 base hole: the admin-share spelling passed placement, the plan
+    # was offered, and its commit created the ledger and its sidecars in the target.
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "payload.txt").write_text("unchanged", encoding="utf-8")
+    share = admin_share(target)
+    if not os.path.isdir(share):
+        pytest.skip(f"admin share {admin_share(target.anchor)} unreachable")
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    if role == "ledger":
+        ledger = Path(share) / "ledger.db"
+    else:
+        history = Path(share) / "history.db"
+
+    completed = subprocess.run(
+        [sys.executable, "-m", "namisync", *_arguments(source, target, ledger, history),
+         "--plan-only"],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+    )
+
+    assert completed.returncode == EXIT_USAGE, (completed.stdout, completed.stderr)
+    assert "live database must be outside managed root" in completed.stderr
+    assert "outside both roots" in completed.stderr
+    assert "Commit token" not in completed.stdout
+    assert list(target.iterdir()) == []
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["source", "target"]
+
+
+def test_history_spelled_as_the_settings_file_is_a_configuration_error_in_a_real_process(
+    tmp_path: Path,
+) -> None:
+    # M2-B15: History given as ``\\localhost\C$\...\settings.json`` passed the
+    # settings check by spelling; the commit wrote History as settings.json
+    # and left the pair unreadable.
+    source, target, data = tmp_path / "source", tmp_path / "target", tmp_path / "data"
+    for folder in (source, target, data):
+        folder.mkdir()
+    (source / "payload.txt").write_text("unchanged", encoding="utf-8")
+    history = admin_share(data / "settings.json")
+    if not os.path.isdir(admin_share(data)):
+        pytest.skip(f"admin share {admin_share(data.anchor)} unreachable")
+
+    completed = subprocess.run(
+        [sys.executable, "-m", "namisync",
+         *_arguments(source, target, data / "ledger.db", Path(history)), "--plan-only"],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+    )
+
+    assert completed.returncode == EXIT_USAGE, (completed.stdout, completed.stderr)
+    assert completed.stderr.startswith(
+        "Configuration error: semantic settings must use a path distinct from both databases"
+    )
+    assert "Commit token" not in completed.stdout
+    assert list(data.iterdir()) == [] and list(target.iterdir()) == []
 
 
 def test_immediate_rerun_is_noop_and_each_explicit_run_is_retained(

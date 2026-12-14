@@ -49,6 +49,7 @@ from _db_fixtures import (
     snapshot_query as _query,
 )
 from _maintenance_children import DESKTOP as _DESKTOP, HOLD as _HOLD, RESTORE as _RESTORE
+from _place_aliases import ALIAS_KINDS, PlaceAliases
 from _released_fixture import copy_released_pair
 
 
@@ -199,6 +200,67 @@ def test_a_database_at_the_other_ones_claim_or_sidecar_path_is_refused_before_an
         ):
             call()
     assert list(tmp_path.iterdir()) == []
+
+
+def _pair_calls(ledger: Path, history: Path, absent: Path) -> tuple:
+    return (
+        lambda: check_database_pair(ledger, history),
+        lambda: backup_database_pair(ledger, history, clock=_Clock()),
+        lambda: restore_database_from_backup(ledger, history, "history", absent, clock=_Clock()),
+        lambda: validate_database_pair(ledger, history),
+        lambda: upgrade_database_pair(ledger, history, create=True),
+        lambda: initialize_database_pair(ledger, history),
+        lambda: NamiSyncService(ledger, history),
+    )
+
+
+@pytest.mark.parametrize("kind", (*ALIAS_KINDS, "hard-link"))
+def test_one_file_by_two_spellings_is_refused_as_the_pair_before_any_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    # M2-B15: the pair compared spellings, so the ledger and History as one
+    # file through ``\\?\`` or an admin share were admitted and refused late
+    # as "in use", leaving a claim file behind.
+    aliases = PlaceAliases(tmp_path, monkeypatch)
+    ledger = aliases.home / "pair.db"
+    if kind == "hard-link":
+        ledger.write_bytes(b"")
+        history = aliases.hard_link(ledger)
+    else:
+        history = Path(aliases.spell(kind, ledger))
+    before = sorted(str(path) for path in tmp_path.rglob("*"))
+    for call in _pair_calls(ledger, history, tmp_path / "absent"):
+        with pytest.raises(ValueError, match="ledger and history databases must use distinct paths"):
+            call()
+    assert sorted(str(path) for path in tmp_path.rglob("*")) == before
+
+
+def test_names_ntfs_keeps_distinct_are_admitted_as_a_pair(tmp_path: Path) -> None:
+    # Pins an M2-B15 decision: Path equality (str.lower) equated ``k.db`` and
+    # ``K.db`` with U+212A KELVIN SIGN, so the pair was refused; NTFS keeps
+    # them as two files, and identity admits them.
+    ledger, history = tmp_path / "k.db", tmp_path / "K.db"
+    assert ledger == history
+    with NamiSyncService(ledger, history):
+        pass
+    assert validate_database_pair(ledger, history).state is DatabasePairState.FRESH
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("kind", ALIAS_KINDS)
+def test_a_database_at_an_alias_of_the_other_ones_sidecar_is_refused_before_any_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    aliases = PlaceAliases(tmp_path, monkeypatch)
+    ledger = aliases.home / "pair.db"
+    for suffix in (".claim", "-wal", "-shm", "-journal"):
+        history = Path(aliases.spell(kind, aliases.home / f"PAIR.DB{suffix.upper()}"))
+        for call in _pair_calls(ledger, history, tmp_path / "absent"):
+            with pytest.raises(
+                ValueError, match=f"the history database path .* database's {suffix} file",
+            ):
+                call()
+    assert sorted(path.name for path in aliases.home.iterdir()) == ["sub"]
 
 
 def test_check_reports_every_role_in_any_pair_state(tmp_path: Path) -> None:

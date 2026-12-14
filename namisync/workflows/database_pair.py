@@ -11,15 +11,17 @@ import sqlite3
 import stat
 from typing import Iterator
 
+from namisync.core.place_identity import file_set_member, same_place
 from namisync.core.session import SessionAdmissionRefused
 from namisync.db.claims import (
-    CLAIM_SUFFIX,
+    DATABASE_FILE_SUFFIXES,
     DatabaseClaim,
     DatabaseClaimRefused,
     MaintenanceClaims,
     acquire_existing_shared_claim,
     hold_maintenance_claims,
 )
+from namisync.db.connections import SQLITE_SIDECAR_SUFFIXES
 from namisync.db.contracts import (
     DATABASE_UNAVAILABLE_DIRECTION,
     DatabaseArtifactsChanged,
@@ -83,7 +85,6 @@ _OLDER_KEPT = (
     " The existing {} was written by NamiSync 0.1.0 and is updated first; a "
     "backup of it is kept beside it."
 )
-_SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 _ARTIFACT_NATIVE: ArtifactNative = WindowsArtifactNative()
 
 
@@ -160,23 +161,24 @@ def require_distinct_database_paths(ledger: Path, history: Path) -> None:
 
     Taking a claim creates ``<main>.claim``, and SQLite creates the sidecars,
     so a main at one of those paths would be created or overwritten by the
-    other database. Takes resolved paths and opens nothing; Windows paths
-    compare ignoring case, as Windows does.
+    other database. Takes resolved paths and opens nothing; whether two paths
+    name one file is decided by ``place_identity``, so an extended-length,
+    admin-share or hard-link spelling of the same file is refused too.
     """
 
-    if ledger == history:
+    if same_place(ledger, history):
         raise ValueError("ledger and history databases must use distinct paths")
     for role, main, other_role, other in (
         ("history", history, "ledger", ledger), ("ledger", ledger, "history", history),
     ):
-        for suffix in (CLAIM_SUFFIX, *_SQLITE_SIDECAR_SUFFIXES):
-            if main == Path(f"{other}{suffix}"):
-                raise ValueError(
-                    f"the {role} database path {main} is the {other_role} database's "
-                    f"{suffix} file; the ledger and history databases must use distinct "
-                    "paths, neither one the other's path with .claim, -wal, -shm or "
-                    "-journal added"
-                )
+        suffix = file_set_member(main, other, DATABASE_FILE_SUFFIXES)
+        if suffix is not None:
+            raise ValueError(
+                f"the {role} database path {main} is the {other_role} database's "
+                f"{suffix} file; the ledger and history databases must use distinct "
+                "paths, neither one the other's path with .claim, -wal, -shm or "
+                "-journal added"
+            )
 
 
 def validate_database_pair(
@@ -837,7 +839,7 @@ def _release_owned(
 
 
 def _sidecars(path: Path) -> tuple[Path, ...]:
-    return tuple(Path(f"{path}{suffix}") for suffix in _SQLITE_SIDECAR_SUFFIXES)
+    return tuple(Path(f"{path}{suffix}") for suffix in SQLITE_SIDECAR_SUFFIXES)
 
 
 def _entry_exists(path: Path) -> bool:

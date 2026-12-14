@@ -37,6 +37,8 @@ from namisync.db.schema import (
 )
 from namisync.core.formats import FORMAT_VERSIONS
 
+from _place_aliases import ALIAS_KINDS, REFUSED_SPELLINGS, PlaceAliases
+
 
 def _pragma(connection: sqlite3.Connection, name: str):
     return connection.execute(f"PRAGMA {name}").fetchone()[0]
@@ -330,6 +332,41 @@ def test_database_path_is_refused_inside_managed_root(tmp_path: Path) -> None:
 
     outside = tmp_path / "local" / "ledger.db"
     assert validate_database_path(outside, managed_roots=(managed,)) == outside.resolve()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path aliases")
+@pytest.mark.parametrize("kind", ALIAS_KINDS)
+def test_database_placement_refuses_every_alias_of_a_place_inside_a_managed_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
+) -> None:
+    # M2-B15: placement compared spellings, so an admin-share spelling of a
+    # path inside a root was admitted and the ledger was created there.
+    aliases = PlaceAliases(tmp_path, monkeypatch)
+    managed = aliases.home / "managed"
+    (managed / "sub").mkdir(parents=True)
+    for inside in (managed / "ledger.db", managed / "sub" / "history.db", managed / "new" / "x.db"):
+        with pytest.raises(DatabaseLocationError):
+            validate_database_path(aliases.spell(kind, inside), managed_roots=(managed,))
+        with pytest.raises(DatabaseLocationError):
+            validate_database_path(inside, managed_roots=(aliases.spell(kind, managed),))
+    neighbour = aliases.home / "managed-x" / "ledger.db"
+    assert validate_database_path(
+        aliases.spell(kind, neighbour), managed_roots=(managed,),
+    ) is not None
+    assert sorted(path.name for path in managed.rglob("*")) == ["sub"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path aliases")
+@pytest.mark.parametrize("name", sorted(REFUSED_SPELLINGS))
+def test_database_placement_still_refuses_spellings_the_lexical_layer_refuses(
+    tmp_path: Path, name: str,
+) -> None:
+    managed = tmp_path / "managed"
+    managed.mkdir()
+    with pytest.raises(ValueError):
+        validate_database_path(
+            REFUSED_SPELLINGS[name](str(tmp_path / "ledger.db")), managed_roots=(managed,),
+        )
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows extended-length paths")

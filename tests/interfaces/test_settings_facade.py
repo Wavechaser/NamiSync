@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import os
 import shutil
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from namisync.interfaces.service import (
 )
 from namisync.workflows.runtime import LocalWorkflowRuntime
 
+from _place_aliases import admin_share
 from _service_fixtures import make_service
 
 
@@ -154,6 +156,35 @@ def test_settings_path_cannot_alias_a_database_or_managed_root(
             runtime.prepare_plan(request)
     finally:
         runtime.close()
+
+
+def test_settings_at_any_spelling_of_a_database_file_is_refused_before_any_file(
+    tmp_path: Path,
+) -> None:
+    # M2-B15: the settings check compared spellings, so History spelled as
+    # ``\\localhost\C$\...\settings.json`` was admitted and written as a database
+    # where the settings file belongs.
+    ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
+    share = admin_share(tmp_path)
+    if not os.path.isdir(share):
+        pytest.skip(f"admin share {admin_share(tmp_path.anchor)} unreachable")
+    cases = (
+        (ledger, Path(share) / "settings.json", None),
+        (ledger, history, "\\\\?\\" + str(history)),
+        (ledger, history, admin_share(f"{history}-wal")),
+        (ledger, history, "\\\\?\\" + str(ledger) + ".claim"),
+        (ledger, history, admin_share(f"{ledger}-journal").upper()),
+    )
+    for ledger_path, history_path, settings_path in cases:
+        with pytest.raises(ValueError, match="distinct from both databases"):
+            LocalWorkflowRuntime(ledger_path, history_path, settings_path=settings_path)
+        with pytest.raises(ValueError, match="distinct from both databases"):
+            NamiSyncService(ledger_path, history_path, settings_path=settings_path)
+    assert list(tmp_path.iterdir()) == []
+
+    # Beside the databases, and named like no file of theirs, it is admitted.
+    for settings_path in (tmp_path / "settings.json", tmp_path / "history.db-wal.json"):
+        LocalWorkflowRuntime(ledger, history, settings_path=settings_path).close()
 
 
 def test_invalid_public_settings_values_never_poison_or_create_a_file(

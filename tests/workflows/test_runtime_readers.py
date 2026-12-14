@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, field
+import os
 from pathlib import Path
 import sqlite3
 from threading import Event, Lock, Thread
@@ -29,6 +30,7 @@ from namisync.workflows.runtime import LocalWorkflowRuntime
 from namisync.workflows.models import PlanRequest
 
 from _db_fixtures import FakeClock, NOW, file_stat, operation, plan, setup_recorder
+from _place_aliases import admin_share
 
 
 @pytest.mark.parametrize("role", ["ledger", "history"])
@@ -160,6 +162,34 @@ def test_live_writer_keeps_managed_root_placement_guard(runtime: LocalWorkflowRu
             runtime.ledger_path, clock=FakeClock(), database=database,
             managed_roots=(runtime.ledger_path.parent,),
         )
+
+
+@pytest.mark.parametrize("role", ["ledger", "history", "settings"])
+def test_a_store_inside_a_root_through_an_admin_share_is_refused_before_any_file(
+    tmp_path: Path, role: str,
+) -> None:
+    # M2-B15: placement compared spellings, so a store spelled through
+    # ``\\localhost\C$`` was admitted inside the root and created there.
+    source, target, data = tmp_path / "source", tmp_path / "target", tmp_path / "data"
+    for folder in (source, target, data):
+        folder.mkdir()
+    (source / "a.txt").write_text("alpha", encoding="utf-8")
+    share = admin_share(target)
+    if not os.path.isdir(share):
+        pytest.skip(f"admin share {admin_share(target.anchor)} unreachable")
+    paths = {"ledger": data / "ledger.db", "history": data / "history.db",
+             "settings": data / "settings.json"}
+    paths[role] = Path(share) / paths[role].name
+    runtime = LocalWorkflowRuntime(
+        paths["ledger"], paths["history"], settings_path=paths["settings"],
+    )
+    try:
+        request = runtime.create_plan_request("aliased-store", str(source), str(target))
+        with pytest.raises(ValueError, match="outside managed root"):
+            runtime.prepare_plan(request)
+    finally:
+        runtime.close()
+    assert list(target.iterdir()) == []
 
 
 @pytest.mark.parametrize("role", ["ledger", "history"])

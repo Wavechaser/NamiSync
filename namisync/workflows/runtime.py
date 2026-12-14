@@ -37,6 +37,7 @@ from namisync.core.integrity import (
 from namisync.core.models import ScanResult, VolumeEvidence, VolumeId
 from namisync.core.review import MAX_PLAN_REVIEW_ROWS
 from namisync.core.pathing import normalize_relative_path
+from namisync.core.place_identity import file_set_member
 from namisync.core.planning import (
     DeletionPolicy,
     FilterSet,
@@ -74,7 +75,9 @@ from namisync.core.scalars import (
     require_utf8_text,
     scalar_64_to_text,
 )
-from namisync.db.claims import DatabaseClaim, DatabaseMaintenanceActive, acquire_database_claim
+from namisync.db.claims import (
+    DATABASE_FILE_SUFFIXES, DatabaseClaim, DatabaseMaintenanceActive, acquire_database_claim,
+)
 from namisync.db.connections import validate_database_path
 from namisync.db.contracts import DatabaseConnectionOwner
 from namisync.db.history import (
@@ -347,7 +350,13 @@ class LocalWorkflowRuntime:
             if settings_path is None
             else Path(settings_path).resolve()
         )
-        if self.settings_path in {self.ledger_path, self.history_path}:
+        # By identity, so an admin-share or ``\\?\`` spelling of a database
+        # main, its claim or a SQLite sidecar is refused too.
+        if any(
+            file_set_member(self.settings_path, main, ("", *DATABASE_FILE_SUFFIXES))
+            is not None
+            for main in (self.ledger_path, self.history_path)
+        ):
             raise ValueError(
                 "semantic settings must use a path distinct from both databases"
             )

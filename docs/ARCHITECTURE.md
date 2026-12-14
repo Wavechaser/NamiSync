@@ -389,6 +389,7 @@ such as the session states, outcome vocabulary, or observation/judgment split.
 | Filesystem identity, complete Windows file-id adaptation, capability, metadata, records, and scan scopes | `namisync/core/models.py`, `namisync/core/file_identity.py` |
 | Safe integer, signed-64, canonical scalar/file-index codecs, shared population-measure/excess primitives, distinct retained-plan and counter-free producer admissions, admission-bound private exact plan-review signals, scanner population-admission protocol, exact immutable scan adoption, and final shallow-slot admission | `namisync/core/scalars.py`, `namisync/core/review.py` |
 | Relative-path validation, keys, hierarchy, containment, and Windows spelling | `namisync/core/pathing.py` |
+| Whether two absolute paths name the same file or place, or one is at or under a root, by ephemeral volume and file identity with the spelling fallback inside the owner | `namisync/core/place_identity.py` |
 | Ephemeral root authority, native volume evidence, admission probes, and scoped root holds | `namisync/core/root_authority.py` |
 | Physical-disk topology: drive-letter listing, volume GUID name, disk extents, bus type, seek penalty, and the spinning rule | `namisync/core/disk_topology.py` |
 | Planning policy, operations, mappings, plans, fingerprints, selection digests, planner-used metadata/link-count comparison, and same-file-version recognition | `namisync/core/planning.py` |

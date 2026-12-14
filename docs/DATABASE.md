@@ -368,11 +368,19 @@ repository constructors use the shared cold preflight or the runtime's live
 role owner before opening that reader, then check the exact current contract
 before exposing it.
 Live database paths can be validated against
-managed roots before creation; that containment resolver converts long managed
-roots only at the native I/O boundary and compares ordinary logical spellings.
-This is not a claim that SQLite database files themselves may use overlong
-paths. `timestamps.py` is the single fixed-width aware-UTC
-representation used by both schemas.
+managed roots before creation. `validate_database_path` returns the ordinary
+logical spelling, converting long paths only at the native I/O boundary, and
+decides containment with `core/place_identity.py`'s `is_at_or_under`: by
+volume and file identity from the path's real path, so a place inside a root
+spelled through an admin share (`\\localhost\C$`), `\\?\`, an 8.3 name or a
+junction is inside it. Identity the filesystem cannot give falls back, inside
+that owner, to the spelling comparison, which also still refuses whatever it
+refused before, except where the old spelling comparison equated names NTFS
+keeps distinct (`k.db` and `K.db` with U+212A KELVIN SIGN are two files and
+are admitted as a pair). A volume root that reports no file index of its own,
+as exFAT's does, contains every place on its volume. This is not a claim that
+SQLite database files themselves may use overlong paths. `timestamps.py` is
+the single fixed-width aware-UTC representation used by both schemas.
 
 The M1 desktop shell service composes these per-file checks into one
 read-only `validate_database_contracts()` preflight returning a
@@ -532,8 +540,10 @@ snapshot/patch views and never imports this package or leaks
 `SemanticSettingsStore`, `SemanticSettings`, core enums, or `SyncOptions`.
 Missing settings mean the schema defaults; malformed or wrong-schema settings
 refuse planning before dispatcher submission.
-Runtime refuses a settings path that aliases either database or lies inside a
-managed root. Primitive view validation rejects non-boolean scalar values,
+Runtime refuses a settings path that is either database main or one of its
+files (`DATABASE_FILE_SUFFIXES`: claim and SQLite sidecars), decided by
+`core/place_identity.py` so a `\\?\` or admin-share spelling counts, or that
+lies inside a managed root. Primitive view validation rejects non-boolean scalar values,
 non-tuple/non-string filters, hidden deletion values, and wrong preservation
 objects before the store can replace an existing or missing file.
 
@@ -1354,9 +1364,11 @@ records are still being written to either database, in any process.
   reservations consider only the main file and its `-wal`, `-shm` and `-journal`
   sidecars, and the desktop path lease (`AppPathLease.bind_databases`) pins only
   the two main files. Neither database path may be the other's, or the other's
-  with `.claim`, `-wal`, `-shm` or `-journal` added (compared ignoring case, as
-  Windows does): taking the claim would create the other's main, and SQLite
-  would overwrite it as a sidecar. `require_distinct_database_paths` refuses
+  with `.claim`, `-wal`, `-shm` or `-journal` added (decided by
+  `core/place_identity.py`, so case, `\\?\`, admin-share and hard-link
+  spellings of one file count as one; the suffix set is the database layer's
+  `DATABASE_FILE_SUFFIXES`): taking the claim would create the other's main,
+  and SQLite would overwrite it as a sidecar. `require_distinct_database_paths` refuses
   such a pair with `ValueError` naming the overlap before any file is opened:
   in the service constructor, which every adapter reaches first (the CLI's
   `Configuration error`, exit `2`), in `validate_database_pair`, and before

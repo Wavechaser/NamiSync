@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sqlite3
 from pathlib import Path
 from typing import Iterable
@@ -11,10 +10,13 @@ from namisync.core.pathing import (
     from_extended_length_path,
     to_extended_length_path,
 )
+from namisync.core.place_identity import is_at_or_under
 
 
 DEFAULT_BUSY_TIMEOUT_MS = 5_000
 QUERY_SUBJECT_BATCH_SIZE = 400
+# The files SQLite creates beside a database main by appending to its name.
+SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
 class DatabaseLocationError(ValueError):
@@ -32,11 +34,9 @@ def validate_database_path(
     resolved = _resolved_logical_path(path)
     for root in managed_roots:
         managed = _resolved_logical_path(root)
-        try:
-            common = Path(os.path.commonpath((resolved, managed)))
-        except ValueError:
-            continue
-        if common == managed:
+        # By identity, so an admin-share, ``\\?\`` or junction spelling of a
+        # place inside the root is inside it too.
+        if is_at_or_under(resolved, managed):
             raise DatabaseLocationError(
                 f"live database must be outside managed root: {managed}"
             )

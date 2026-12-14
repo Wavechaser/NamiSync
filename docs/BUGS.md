@@ -3021,6 +3021,21 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database artifact ownership and rollback
 
+<a id="bug-0366"></a>
+
+- MODERATE - FIXED (2026-12-14). Database placement spelling aliasing. With
+  `--database \\localhost\C$\...\target\ledger.db` (or History, or settings,
+  so spelled), `sync --plan-only` offered a plan whose commit created the
+  ledger, its sidecars and claim inside the target, then exited `4` with
+  cleanup incomplete; one file as both databases through `\\?\` or a share
+  was refused only at commit as "in use", leaving a claim; History given as
+  `\\localhost\C$\...\settings.json` was written where settings belong. Cause:
+  `validate_database_path`, `require_distinct_database_paths` and the
+  runtime's settings check compared resolved spellings. All three now use
+  `core/place_identity.py` (file identity, spelling as a floor, exFAT volume
+  roots included); root overlap, rotation and the settings mutex stay
+  spelling sites by recorded decision (M2-B15).
+
 <a id="bug-0352"></a>
 
 - MINOR - FIXED (2026-12-02). Reset guidance restore mismatch. A development

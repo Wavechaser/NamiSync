@@ -27,6 +27,28 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Path identity owner (2026-12-14)
+
+- One core owner, `core/place_identity.py`, decides whether two paths name the
+  same file or place, and whether a path is at or under a root, from volume and
+  file identity read from the real path (M2-B15). Database placement and the
+  ledger/History pair check now use it, so a ledger, History or settings file
+  spelled inside a sync root through an admin share such as `\\localhost\C$`
+  is refused before anything is created, and one file given as both databases
+  through `\\?\`, an admin share or a hard link is refused at once as a
+  configuration error instead of at commit as "in use"
+  ([BUG-0366](docs/BUGS.md#bug-0366)). The settings check uses it too, so a
+  database spelled as `settings.json` (or settings spelled as a database or
+  one of its claim and sidecar files) is a configuration error, where History
+  given as `\\localhost\C$\...\settings.json` was written in its place. A
+  database under an exFAT volume root given as a managed root is caught too,
+  though that root reports no file index. Every spelling refused before is
+  still refused, except where the old spelling comparison equated names NTFS
+  keeps distinct, such as `k.db` and
+  `K.db` with U+212A KELVIN SIGN, now admitted as the two files they are. A
+  drift guard names the modules where a direct spelling comparison is banned,
+  with a counted allowlist of the sites left for later.
+
 #### Run-scoped verify (2026-12-14)
 
 - `namisync verify --run RUN` verifies exactly the files one sync run copied,
