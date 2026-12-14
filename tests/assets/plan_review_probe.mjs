@@ -355,6 +355,9 @@ const review = {
   message: cause("plan_failed_review"),
   action: slot("review-action"),
 };
+// The table keeps a review's left viewport on its record (data_table.js); the
+// records this probe spreads from this one stand for new reviews, which have none.
+Object.defineProperty(review, "scrollTop", { value: undefined, writable: true, enumerable: false });
 const task = taskFixture({
   review,
   error: null,
@@ -3026,7 +3029,8 @@ const triggerResize = () => {
     if (observer.observed === resizeBody) observer.trigger();
   }
 };
-const resizeTask = taskWith(task, { review });
+// A review this panel opens first: the shared record's left viewport is another panel's.
+const resizeTask = taskWith(task, { review: { ...review } });
 for (const cell of resizeHeader.children) cell.measuredWidth = 0;
 resizePanel.render(resizeTask);
 document.defaultView.flushAnimationFrame();
@@ -3647,4 +3651,146 @@ recallTask.review.review.window = { ...recallTask.review.review.window,
 recallPanel.render(recallTask);
 assert.equal(walk(recallPanel.element).filter((item) => item.classList.contains("nami-file-row__availability")).length, 0);
 recallPanel.dispose();
+
+// Return view: panels.js disposes the review page when the user leaves for
+// Settings or another task. The review reopens at its left viewport with the
+// highlight unchanged; when that row is gone, with the highlight revealed,
+// else at the top. A left viewport past the retained window reads the window
+// there through the table's ordinary request.
+{
+  const workModules = await assetModules(assetRoot, {
+    "setup.js": "export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });",
+    "inventory_review.js": "export const createInventoryReviewPanel = () => ({ element: document.createElement('div'), render() {}, suspend() {}, dispose() {} });",
+  });
+  const { createWorkPanel } = await workModules.load("panels.js");
+  const leftCalls = [];
+  const leftCallbacks = Object.fromEntries(Object.keys(callbacks)
+    .map((name) => [name, (...args) => leftCalls.push([name, ...args])]));
+  const callsNamed = (name) => leftCalls.filter(([called]) => called === name);
+  const work = createWorkPanel({}, leftCallbacks, document.createElement("div"), {});
+  const view = { canPlanAgain: true };
+  const nodeAt = (index) => `node-${index.toString(16).padStart(32, "0")}`;
+  const rowsFrom = (offset, count, highlight) => Array.from({ length: count }, (_, index) => ({
+    ...row, node_id: nodeAt(offset + index), display: `item ${offset + index}`, visible_index: offset + index,
+    highlighted: offset + index === highlight,
+  }));
+  const highlightAt = (index) => ({ highlight_revision: 1, highlight_anchor_node_id: index === null ? null : nodeAt(index),
+    highlight_focus_node_id: index === null ? null : nodeAt(index), highlight_focus_visible_index: index,
+    highlighted_count: index === null ? 0 : 1 });
+  const leftWindow = (offset, count, total, highlight) => ({ ...review.window, highlight_revision: 1,
+    offset, total, rows: rowsFrom(offset, count, highlight) });
+  const leftTask = (taskId, window, highlight) => taskFixture({ taskId, taskKind: "sync-plan", error: null,
+    executionExists: false, sessionState: "completed", closePending: false, executionAttempt: null,
+    review: { ...review, pending: null, message: null, action: slot("review-action"),
+      summary: { ...summary, ...highlightAt(highlight) }, window } });
+  const rowAt = (index) => findByDataset(work.element, "nodeId", nodeAt(index));
+  document.defaultView.flushAnimationFrame();
+
+  const shortTask = leftTask("left-short", leftWindow(0, 150, 150, 100), 100);
+  const shortReview = shortTask.review.review;
+  work.render(shortTask, view);
+  const leftViewport = findByClass(work.element, "nami-plan-review__list");
+  leftViewport.clientHeight = 10 * ROW_HEIGHT;
+  leftViewport.scrollTop = 95 * ROW_HEIGHT;
+  leftViewport.dispatch("scroll");
+  document.defaultView.flushAnimationFrame();
+  assert.equal(callsNamed("onWindow").length, 0, "a Plan under one window reads no rows while scrolled");
+  const assertLeftView = (message) => {
+    assert.equal(leftViewport.scrollTop, 95 * ROW_HEIGHT, message);
+    assert.equal(rowAt(100).dataset.highlighted, "true", `${message}: the highlight is unchanged`);
+    assert.equal(rowAt(100).dataset.active, "true", `${message}: keys continue from the highlight`);
+    assert.equal(callsNamed("onHighlight").length, 0, `${message}: reopening sends no highlight`);
+  };
+  work.renderSettings();
+  work.render(shortTask, view);
+  assertLeftView("returning from Settings reopens the Plan where it was left");
+  const otherTask = leftTask("left-other", leftWindow(0, 150, 150, null), null);
+  work.render(otherTask, view);
+  assert.equal(leftViewport.scrollTop, 0, "another task's Plan opens at its own window");
+  work.render(shortTask, view);
+  assertLeftView("returning from another task reopens the Plan where it was left");
+  document.defaultView.flushAnimationFrame();
+  assert.equal(callsNamed("onWindow").length, 0, "a reopened covered viewport reads no rows");
+
+  // A hidden viewport reads 0 (panels.js hides a review page while its task
+  // shows the peer page), so leaving from there keeps the last shown position.
+  const planPage = work.element.children[0].children[0];
+  planPage.hidden = true;
+  leftViewport.scrollTop = 0;
+  work.renderSettings();
+  work.render(shortTask, view);
+  assertLeftView("a review left while hidden reopens where it was last shown");
+
+  // Rows gone while away: the highlight is revealed, else the top shows.
+  work.renderSettings();
+  Object.assign(shortReview, { window: leftWindow(0, 50, 50, 30), summary: { ...summary, ...highlightAt(30) } });
+  work.render(shortTask, view);
+  const revealedTop = leftViewport.scrollTop;
+  assert.ok(revealedTop <= 30 * ROW_HEIGHT && 31 * ROW_HEIGHT <= revealedTop + leftViewport.clientHeight - ROW_HEIGHT,
+    "a left viewport whose row is gone reveals the highlight");
+  assert.equal(rowAt(30).dataset.highlighted, "true", "the revealed highlight is unchanged");
+  work.renderSettings();
+  Object.assign(shortReview, { window: leftWindow(0, 10, 10, null), summary: { ...summary, ...highlightAt(null) } });
+  work.render(shortTask, view);
+  assert.equal(leftViewport.scrollTop, 0, "without a highlight a left viewport whose row is gone shows the top");
+  assert.equal(callsNamed("onHighlight").length, 0, "the fallbacks send no highlight");
+
+  // A left viewport past the retained window reads the window there.
+  const wideTask = leftTask("left-wide", leftWindow(0, 256, 1000, 100), 100);
+  const wideReview = wideTask.review.review;
+  work.render(wideTask, view);
+  leftViewport.scrollTop = 600 * ROW_HEIGHT;
+  leftViewport.dispatch("scroll");
+  document.defaultView.flushAnimationFrame();
+  assert.equal(callsNamed("onWindow").at(-1)?.[2], 568, "scrolling past the window reads the rows there");
+  work.renderSettings();
+  assert.equal(wideReview.window.offset, 0, "leaving drops the unanswered read");
+  const readsBeforeReturn = callsNamed("onWindow").length;
+  work.render(wideTask, view);
+  assert.equal(leftViewport.scrollTop, 600 * ROW_HEIGHT, "a left viewport outside the window is restored");
+  document.defaultView.flushAnimationFrame();
+  const returnRead = callsNamed("onWindow").at(-1);
+  assert.equal(callsNamed("onWindow").length, readsBeforeReturn + 1, "the reopened review reads its left viewport once");
+  assert.deepEqual([returnRead[1], returnRead[2]], [wideReview, 568], "the read is the review's own, at its left viewport");
+  const returnedWindow = leftWindow(568, 256, 1000, 100);
+  assert.equal(returnRead[3](returnedWindow), true, "the table admits the window at its left viewport");
+  wideReview.window = returnedWindow;
+  work.render(wideTask, view);
+  returnRead[4]("adopted");
+  assert.equal(leftViewport.scrollTop, 600 * ROW_HEIGHT, "the admitted window keeps the left viewport");
+  assert.ok(rowAt(600) !== null, "the rows at the left viewport show");
+  assert.equal(callsNamed("onHighlight").length, 0, "the read sends no highlight");
+  // A reopened Plan keeps its highlight as the active row when the highlight
+  // lies outside the window read at the left position: row keys act on it.
+  {
+    const farTask = leftTask("left-far-highlight", leftWindow(0, 256, 1000, 120), 120);
+    const farReview = farTask.review.review;
+    work.render(farTask, view);
+    leftViewport.scrollTop = 115 * ROW_HEIGHT;
+    leftViewport.dispatch("scroll");
+    document.defaultView.flushAnimationFrame();
+    rowAt(120).dispatch("click");
+    leftViewport.dispatch("wheel");
+    leftViewport.scrollTop = 600 * ROW_HEIGHT;
+    leftViewport.dispatch("scroll");
+    document.defaultView.flushAnimationFrame();
+    const farRead = callsNamed("onWindow").at(-1);
+    const farWindow = leftWindow(568, 256, 1000, 120);
+    assert.equal(farRead[3](farWindow), true);
+    farReview.window = farWindow;
+    work.render(farTask, view);
+    farRead[4]("adopted");
+    document.defaultView.flushAnimationFrame();
+    work.renderSettings();
+    work.render(farTask, view);
+    document.defaultView.flushAnimationFrame();
+    const rows = findByClass(work.element, "nami-plan-review__rows");
+    assert.deepEqual(walk(work.element).filter((n) => n.dataset?.active === "true").map((n) => n.dataset.nodeId), [],
+      "a reopened Plan must not make a visible row active in place of its highlight");
+    assert.equal(rows.getAttribute("aria-activedescendant"), null);
+    rows.dispatch("keydown", { key: "ArrowRight", target: rows });
+    assert.equal(leftCalls.at(-1)?.[0], "onWindow");
+    assert.equal(leftCalls.at(-1)?.[2], 88, "a row key on a reopened Plan pages its highlight back in");
+  }  work.render(null);
+}
 process.stdout.write("ok");

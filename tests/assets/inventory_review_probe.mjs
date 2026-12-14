@@ -2747,4 +2747,63 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
   assert.notEqual(rowsForReuse()[0], beforeNewSession, "a new session cannot reuse prior-session decorations");
   reusedPane.dispose();
 }
+
+// Return view: panels.js disposes the Integrity page when the user leaves for
+// Settings or another task. The review reopens at its left viewport; when that
+// row is gone, with the highlight revealed, else at the top.
+{
+  const leftPages = [];
+  const leftWork = createWorkPanel({}, {}, document.createElement("div"), {
+    onViewChange() {}, onDetail() {}, onReload() {},
+    onWindow: (...args) => { leftPages.push(args); return new Promise(() => {}); },
+  });
+  const leftTask = (taskId) => taskFixture({ taskId, taskKind: "inventory", sessionState: "completed",
+    requestId: fixture.views.maximum.summary.request_id, inventoryLoading: false, closePending: false,
+    inventoryError: null, sessionReleased: true, inventoryViewUnconfirmed: false, inventoryAction: null,
+    inventoryReview: { ...fixture.views.maximum, pending: null, message: null, detail: null, queuedSearchQuery: null,
+      scrollTop: 0, action: slot("review-action") } });
+  const shownTask = leftTask("inventory-left");
+  const leftReview = shownTask.review.inventoryReview;
+  while (frames.length) frames.shift()();
+  leftWork.render(shownTask);
+  const leftViewport = walk(leftWork.element).find((value) => value.classList.contains("nami-inventory-review__list"));
+  leftViewport.scrollTop = 100 * 24;
+  leftViewport.dispatch("scroll");
+  while (frames.length) frames.shift()();
+  const leftAnchor = leftReview.viewport.nodeId;
+  leftWork.renderSettings();
+  leftWork.render(shownTask);
+  assert.equal(leftViewport.scrollTop, 100 * 24, "returning from Settings reopens Integrity where it was left");
+  leftWork.render(leftTask("inventory-other"));
+  assert.equal(leftViewport.scrollTop, 0, "another task's review opens at its own position");
+  leftWork.render(shownTask);
+  assert.equal(leftViewport.scrollTop, 100 * 24, "returning from another task reopens Integrity where it was left");
+  // A hidden viewport reads 0 (panels.js hides a review page while its task
+  // shows the peer page), so leaving from there keeps the last shown position.
+  leftWork.element.children[0].children[0].hidden = true;
+  leftViewport.scrollTop = 0;
+  leftWork.renderSettings();
+  assert.deepEqual([leftReview.scrollTop, leftReview.viewport.nodeId], [100 * 24, leftAnchor],
+    "leaving a hidden review keeps its last shown viewport and anchor");
+  leftWork.render(shownTask);
+  assert.equal(leftViewport.scrollTop, 100 * 24, "a review left while hidden reopens where it was last shown");
+  // Rows gone while away: the highlight is revealed, else the top shows.
+  leftWork.renderSettings();
+  const fewerRows = fixture.views.maximum.window.rows.slice(0, 40);
+  Object.assign(leftReview, { window: { ...fixture.views.maximum.window, total: 40, rows: fewerRows },
+    summary: { ...fixture.views.maximum.summary, highlight_focus_node_id: fewerRows[30].node_id,
+      highlight_focus_visible_index: 30 } });
+  leftWork.render(shownTask);
+  const revealedTop = leftViewport.scrollTop;
+  assert.ok(revealedTop <= 30 * 24 && 31 * 24 <= revealedTop + leftViewport.clientHeight - 24,
+    "a left viewport whose row is gone reveals the highlight");
+  leftWork.renderSettings();
+  Object.assign(leftReview, { window: { ...leftReview.window, total: 10, rows: fewerRows.slice(0, 10) },
+    summary: { ...fixture.views.maximum.summary } });
+  leftWork.render(shownTask);
+  assert.equal(leftViewport.scrollTop, 0, "without a highlight a left viewport whose row is gone shows the top");
+  while (frames.length) frames.shift()();
+  assert.equal(leftPages.length, 0, "reopening within the window reads no rows");
+  leftWork.render(null);
+}
 process.stdout.write("ok\n");

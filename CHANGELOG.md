@@ -35,6 +35,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   the title strip after the title, shown while a task review page is. Arrows
   now reach an unavailable option, which shows its reason in a tooltip on
   focus or hover, and Escape hides it (M2-B4).
+- A Plan review left for Settings or another task now reopens where it was
+  left, like an Integrity review, with its highlight unchanged; if that row is
+  gone it reveals the highlight, else the top. Leaving a hidden review page no
+  longer resets its position (M2-B4).
 
 #### Window framing (2026-12-13 – 2026-12-14)
 

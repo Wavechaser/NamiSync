@@ -170,9 +170,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   let selectionFocus = null;
   const baselineMenu = surface.createMenu({trigger: baselineMenuTrigger, label: "Baseline actions",
     onTrigger: openBaselineMenu});
+  // The anchor a review read again restores (app.js readInventoryReview); the
+  // table keeps the review's scrollTop beside it.
   function saveViewport() {
     if (current === null) return;
-    current.scrollTop = list.scrollTop;
     const height = Math.max(0, list.clientHeight - ROW_HEIGHT);
     const row = current.window.rows.find(value => value.warning === null
       && (value.visible_index + 1) * ROW_HEIGHT > list.scrollTop
@@ -381,6 +382,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     if (tree !== null) return;
     tree = createTree(rows, {
       emptyText: NO_MATCH_MESSAGE,
+      viewportRecord: () => current,
       resized: () => { if (current !== null) header.refresh(); },
       initialActive: activeNodeId === null ? null : {
         nodeId:activeNodeId, visibleIndex:current.window.anchor_visible_index,
@@ -653,7 +655,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     surface.dispose();
     header?.dispose();
     header = null;
-    saveViewport();
+    // A hidden viewport reads 0: the anchor last shown stands.
+    if (list.checkVisibility()) saveViewport();
     tree?.dispose();
     tree = null;
     committedWindow = null;
@@ -887,13 +890,16 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       const focusedCheckbox = [...selectionControls].find(([, control]) => control === document.activeElement)?.[0];
       const scrollTop = review.scrollTop ?? list.scrollTop;
       const keyboard = review.keyboardRevealWindow === review.window;
+      // A table created again shows the review at its left viewport (data_table.js).
+      const reopening = committedWindow === null && !keyboard;
       list.scrollTop = scrollTop;
       const generation = tree.beginWindowRequest();
       commitTreeWindow(tree, generation, review.window,
         keyboard ? review.summary.highlight_focus_node_id : null, keyboard,
         review.passiveRevealWindow === review.window);
       review.passiveRevealWindow = null;
-      if (!keyboard) list.scrollTop = scrollTop;
+      if (reopening) tree.restoreViewport(scrollTop, review.summary.highlight_focus_visible_index);
+      else if (!keyboard) list.scrollTop = scrollTop;
       if (focusedCheckbox !== undefined && review.pending !== "selection") {
         selectionControls.get(focusedCheckbox)?.focus?.({preventScroll: true});
       }

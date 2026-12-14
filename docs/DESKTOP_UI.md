@@ -995,11 +995,19 @@ fallback renews that token but is not a user move, so a New task started before
 it still opens its task. A static check (`test_frontend_static.py`) keeps the
 location and token there.
 
-Return view, the decided target: a task review left for Settings or another
-task reopens where it was left, highlight unchanged, falling back to revealing
-the highlight, then the top; app pages keep their view until reload;
-server-held views and drafts are never lost. A disposed Plan review does not
-yet reopen at its left viewport.
+Return view: a task review left for Settings or another task reopens where it
+was left, highlight unchanged; app pages keep their view until reload;
+server-held views and drafts are never lost. The review record holds its left
+viewport (`scrollTop`). The shared table (`data_table.js`, `createTree`'s
+`viewportRecord`) writes it on each scroll and when the page is disposed,
+except while the viewport is hidden, so a page left from behind its peer keeps
+its last shown position. When Plan or Inventory builds its table again for the
+same record, `restoreViewport` shows that position while the view still has a
+row there (the position, not necessarily the same row); otherwise it reveals
+the highlight, else shows the top. A position outside the retained window
+reads the window there through the table's ordinary window request. A reopened
+Plan's active row is the highlight, even when the highlight lies outside that
+window, so keys continue from it. A new review opens as before.
 
 ### Live execution controls
 

@@ -97,6 +97,11 @@ export class FakeElement {
     this.parentElement = null;
   }
   contains(value) { return value === this || this.children.some((child) => child.contains(value)); }
+  // The fake has no layout, so only a hidden element or ancestor hides it.
+  checkVisibility() {
+    for (let value = this; value !== null; value = value.parentElement) if (value.hidden) return false;
+    return true;
+  }
   closest(selector) {
     for (let node = this; node !== null; node = node.parentElement) if (matches(node, selector)) return node;
     return null;

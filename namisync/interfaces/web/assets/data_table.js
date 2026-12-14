@@ -195,6 +195,17 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     },
     travelScroll: (first, last) => callbacks.manualScroll?.(first, last),
   });
+  // A review's left viewport: the record viewportRecord() returns (the review
+  // the table shows) keeps scrollTop, the position the table last showed,
+  // written on each scroll and at dispose while the viewport is rendered; a
+  // hidden viewport reads 0, so its last shown position stands. A page whose
+  // table is created again for that record shows it with restoreViewport.
+  const viewportRecord = callbacks.viewportRecord === undefined ? null : optionalCallback(callbacks, "viewportRecord");
+  function keepViewport() {
+    const record = viewportRecord?.() ?? null;
+    if (record !== null && viewport.checkVisibility()) record.scrollTop = viewport.scrollTop;
+  }
+  if (viewportRecord !== null) viewport.addEventListener("scroll", keepViewport, {passive: true});
   root.addEventListener("keydown", onKeyDown);
   root.addEventListener("focus", onFocus);
   // With an interrupt callback, any input in the document except this table's
@@ -688,6 +699,10 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       return;
     }
     disposed = true;
+    if (viewportRecord !== null) {
+      keepViewport();
+      viewport.removeEventListener("scroll", keepViewport);
+    }
     table.dispose();
     root.removeEventListener("keydown", onKeyDown);
     root.removeEventListener("focus", onFocus);
@@ -725,12 +740,27 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     passiveReveal = true;
     table.setFollowScrollTop(offset * rowHeight);
   }
+  // Shows a table created again for a record at its left viewport (scrollTop),
+  // after the first window commits: there while its first row still exists,
+  // else with the row at highlightIndex revealed, else at the top. A position
+  // outside the window reads the window there through requestIndex.
+  function restoreViewport(scrollTop, highlightIndex = null) {
+    if (disposed) return;
+    if (Number.isFinite(scrollTop) && scrollTop >= 0 && Math.floor(scrollTop / rowHeight) < table.total) {
+      table.setScrollTop(scrollTop);
+      return;
+    }
+    table.setScrollTop(0);
+    if (Number.isSafeInteger(highlightIndex) && highlightIndex >= 0 && highlightIndex < table.total) {
+      table.revealRow(highlightIndex);
+    }
+  }
   function cancelNavigation() {
     table.cancelNavigation();
   }
 
   return Object.freeze({beginWindowRequest: table.beginWindowRequest, commitWindow,
-    commitPassiveWindow, refreshWindow, setPassiveScrollOffset, setEmptyText,
+    commitPassiveWindow, refreshWindow, setPassiveScrollOffset, restoreViewport, setEmptyText,
     acceptsWindow: table.acceptsWindow, finishWindowRequest: table.finishWindowRequest,
     schedule: table.schedule, cancelNavigation, dispose});
 }
