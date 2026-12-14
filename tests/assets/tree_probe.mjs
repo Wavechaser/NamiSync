@@ -2689,6 +2689,73 @@ for (const nested of [false, true]) {
   markTree.dispose();
 }
 
+// Plain Space on the list clicks the active row's first enabled, shown
+// checkbox, after the row keys' reveal; it is prevented whenever a row is
+// active, marks no manual scroll, and waits while interaction is blocked.
+// Shift+Space and Space on a control keep the browser's behavior.
+{
+  const spaceDocument = new TestDocument();
+  const spaceRoot = spaceDocument.createElement("div");
+  spaceRoot.clientHeight = 4 * ROW_H;
+  const spaceChanges = [];
+  const spaceOverrides = [];
+  let spaceAllowed = true;
+  const spaceTree = createTree(spaceRoot, {
+    decorateRow: (element, row) => {
+      const boxes = ["hidden", "shown"].map((name) => {
+        const box = spaceDocument.createElement("input");
+        box.type = "checkbox";
+        box.hidden = name === "hidden";
+        // As HTMLElement.click() on a checkbox: it toggles and fires change.
+        box.click = () => { spaceChanges.push([row.node_id, name]); };
+        return box;
+      });
+      element.append(...boxes);
+    },
+    interactionAllowed: () => spaceAllowed,
+    manualScroll: (...bounds) => spaceOverrides.push(bounds),
+  });
+  const spaceKey = (target, shiftKey = false, repeat = false) => {
+    const event = {key: " ", target, shiftKey, repeat, defaultPrevented: false, altKey: false, ctrlKey: false,
+      metaKey: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}};
+    target.dispatch("keydown", event);
+    return event.defaultPrevented;
+  };
+  spaceRoot.focus();
+  spaceTree.commitWindow(spaceTree.beginWindowRequest(), fixtureWindow(0, 8));
+  const spaceRows = treeItems(spaceRoot);
+  assert.equal(spaceKey(spaceRoot), true, "Space on the list is prevented while a row is active");
+  assert.deepEqual(spaceChanges, [[spaceRows[0].dataset.nodeId, "shown"]],
+    "Space clicks the active row's first enabled, shown checkbox once");
+  spaceRoot.scrollTop = ROW_H;
+  spaceRoot.dispatch("scroll");
+  assert.deepEqual(spaceOverrides, [], "Space marks no manual scroll");
+  assert.equal(spaceKey(spaceRoot, true), false, "Shift+Space keeps the browser's behavior");
+  assert.equal(spaceKey(spaceRows[0].children.at(-1)), false, "an input keeps its own Space");
+  assert.equal(spaceChanges.length, 1);
+  spaceAllowed = false;
+  assert.equal(spaceKey(spaceRoot), true, "blocked Space is consumed");
+  assert.equal(spaceChanges.length, 1, "blocked Space clicks nothing");
+  spaceAllowed = true;
+  spaceRoot.dispatch("wheel");
+  spaceRoot.scrollTop = 4 * ROW_H;
+  spaceRoot.dispatch("scroll");
+  spaceDocument.defaultView.flushAnimationFrame();
+  assert.equal(spaceKey(spaceRoot), true);
+  assert.equal(spaceRoot.scrollTop, 0, "Space first reveals an active row out of view");
+  assert.deepEqual(spaceChanges.at(-1), [spaceRows[0].dataset.nodeId, "shown"]);
+  assert.equal(spaceChanges.length, 2);
+  // A held Space toggles once, as a native checkbox does: its repeats are
+  // consumed and click nothing.
+  assert.deepEqual([1, 2, 3].map(() => spaceKey(spaceRoot, false, true)), [true, true, true],
+    "a held Space's repeats are consumed");
+  assert.equal(spaceChanges.length, 2, "a held Space's repeats click nothing");
+  spaceRoot.scrollTop = ROW_H;
+  spaceRoot.dispatch("scroll");
+  assert.equal(spaceOverrides.length, 1, "a held Space marks no manual scroll");
+  spaceTree.dispose();
+}
+
 // The page can change its empty text after creation, shown or not.
 const changingRoot = new TestDocument().createElement("div");
 const changingTree = createTree(changingRoot, {emptyText: "No items match this view."});

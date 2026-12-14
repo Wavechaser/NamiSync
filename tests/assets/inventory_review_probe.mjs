@@ -2628,6 +2628,34 @@ alignedPane.dispose();
   assert.equal(left.dataset.highlighted, "true");
   assert.equal(leftBox.ariaLabel, "Select highlighted files only", "a reused row repaints its checkbox label");
   assert.notEqual(rightBox.ariaLabel, "Select highlighted files only");
+  {
+    // Plain Space on the list clicks the active row's checkbox as a click on
+    // it does: the highlighted files from a highlighted row, else the row.
+    // As HTMLElement.click() on a checkbox: it toggles and fires change.
+    const nativeClick = (box) => { box.click = () => { box.checked = !box.checked; box.dispatch("change"); }; };
+    const space = () => {
+      let prevented = false;
+      stepTree.dispatch("keydown", {key:" ", preventDefault() { prevented = true; }});
+      return prevented;
+    };
+    assert.equal(stepTree.getAttribute("aria-activedescendant"), left.id);
+    nativeClick(leftBox);
+    leftBox.checked = false;
+    assert.equal(space(), true, "Space on Inventory's list is the active row's");
+    assert.deepEqual([stepHighlighted.length, stepSelections.length], [2, 1],
+      "Space on a highlighted active row selects the highlighted files");
+    assert.ok(stepHighlighted[1][0] === stepReview && stepHighlighted[1][1] === true);
+    nativeClick(rightBox);
+    rightBox.checked = false;
+    rightBox.focus();
+    rightBox.dispatch("focusin");
+    assert.equal(stepTree.getAttribute("aria-activedescendant"), right.id);
+    stepTree.focus();
+    assert.equal(space(), true);
+    assert.deepEqual([stepHighlighted.length, stepSelections.length], [2, 2],
+      "Space on a plain active row selects only that row");
+    assert.deepEqual(stepSelections[1].slice(1), [source.window.rows[first + 1].node_id, true]);
+  }
   stepPane.dispose();
 }
 const recallRequests = [];

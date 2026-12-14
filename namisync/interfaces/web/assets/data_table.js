@@ -623,8 +623,13 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       return;
     }
     const contextKey = event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
-    if (contextKey || event.key === "Enter" || event.key === "ArrowRight" || event.key === "ArrowLeft") {
+    // Plain Space on the list acts on the active row's checkbox; an input
+    // keeps its own Space and Shift+Space keeps the browser's.
+    const spaceKey = event.key === " " && !event.shiftKey && !inRowControl(event.target);
+    if (contextKey || spaceKey || event.key === "Enter" || event.key === "ArrowRight" || event.key === "ArrowLeft") {
       if (!contextKey) event.preventDefault();
+      // A held Space toggles once, as a native checkbox does.
+      if (spaceKey && event.repeat) return;
       const reveal = revealActiveForRowKey(event);
       if (reveal !== "wait") actOnActiveRow(event, reveal === "revealed");
       return;
@@ -711,7 +716,21 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     } else if (event.key === "Enter") {
       table.invalidateInternalRequest();
       activate(active.row.node_id);
+    } else if (event.key === " ") {
+      // As a click on that checkbox, so the page's own handlers run.
+      table.invalidateInternalRequest();
+      rowCheckbox(active.element)?.click();
     }
+  }
+
+  // A row's first enabled, shown checkbox, in document order.
+  function rowCheckbox(element) {
+    for (const child of element.children) {
+      if (child.tagName === "INPUT" && child.type === "checkbox" && !child.disabled && !child.hidden) return child;
+      const nested = rowCheckbox(child);
+      if (nested !== null) return nested;
+    }
+    return null;
   }
 
   function dispose() {

@@ -820,6 +820,35 @@ const checkbox = findByClass(renderedRow, "nami-checkbox");
 checkbox.checked = false;
 checkbox.dispatch("change");
 assert.deepEqual(calls.at(-1), ["onSelect", review, row, false]);
+{
+  // Plain Space on the list clicks the active row's checkbox as a click on it
+  // does: onSelect on a plain row, onHighlightedSelect on a highlighted one.
+  const activeCheckbox = () => findByClass(findByDataset(planRows, "nodeId", row.node_id), "nami-checkbox");
+  // As HTMLElement.click() on a checkbox: it toggles and fires change.
+  const nativeClick = (box) => { box.click = () => { box.checked = !box.checked; box.dispatch("change"); }; };
+  const space = () => {
+    let prevented = false;
+    planRows.dispatch("keydown", { key: " ", target: planRows, preventDefault() { prevented = true; } });
+    return prevented;
+  };
+  assert.equal(planRows.getAttribute("aria-activedescendant"), findByDataset(planRows, "nodeId", row.node_id).id);
+  nativeClick(activeCheckbox());
+  activeCheckbox().checked = false;
+  assert.equal(space(), true, "Space on the list is the active row's");
+  assert.deepEqual(calls.at(-1), ["onSelect", review, row, true], "Space selects the active row as its checkbox does");
+  const plainWindow = review.window;
+  review.window = { ...plainWindow, rows: plainWindow.rows.map((value) =>
+    value.node_id === row.node_id ? { ...value, highlighted: true } : value) };
+  panel.render(task);
+  assert.equal(findByDataset(planRows, "nodeId", row.node_id).dataset.highlighted, "true");
+  nativeClick(activeCheckbox());
+  activeCheckbox().checked = true;
+  assert.equal(space(), true);
+  assert.deepEqual(calls.at(-1), ["onHighlightedSelect", review, false],
+    "Space on a highlighted row selects the highlighted set as its checkbox does");
+  review.window = plainWindow;
+  panel.render(task);
+}
 
 const scopeCheckbox = findByClass(panel.element, "nami-plan-review__scope-checkbox");
 assert.ok(scopeCheckbox);

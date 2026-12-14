@@ -629,7 +629,10 @@ which neither move nor activate the row; the focus a control takes does make its
 row the active row, with no highlight, action or scroll, and the next Up or
 Down moves on from that row. A button or marked element also keeps
 its own Enter and Space; an input keeps Space, which the table consumes only
-while interaction is blocked. Every other key on a control reaches the table
+while interaction is blocked. Plain Space on the list itself acts as a click on
+the active row's first enabled, shown checkbox, after the same reveal as the row
+keys, so on a highlighted row it selects the highlighted set; it is consumed
+whenever a row is active, and Shift+Space keeps the browser's scroll. Every other key on a control reaches the table
 as if pressed on it, so arrows, Home, End, Escape and the Menu key work there
 and Enter on a row checkbox activates the active row. On Plan, Enter on a row
 with a move pill opens the pill's destination, a keyboard path only; a click
@@ -656,7 +659,8 @@ focus is never the user's scroll. Server position/parent/
 child metadata supports arrow/Home/End/Enter navigation across windows. Expansion
 state/disclosure exists only for a retained immediate child. Disclosures focus and
 request one expand/collapse without activation; labels activate. A manual
-scroll (wheel, scrollbar, touch or a scrolling key) leaves the active row on its
+scroll (wheel, scrollbar, touch or a scrolling key the table leaves to the
+browser) leaves the active row on its
 node, detached while that row is outside the rendered window: no row is active
 in ARIA and Tab skips the rows. A fresh list marks no row active until focus or
 input; a server-held highlight still paints, and focus marks the first fully

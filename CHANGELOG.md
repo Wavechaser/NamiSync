@@ -37,6 +37,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   list marks its first fully visible row (M2-B5).
 - A click on another row's checkbox or move pill now makes that row the active
   one, so Tab from the control stays within the list (M2-B5).
+- Space on a review list now toggles the active row's checkbox, as a click on
+  it does, so a highlighted row selects the highlighted set; Shift+Space still
+  scrolls the list (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 
