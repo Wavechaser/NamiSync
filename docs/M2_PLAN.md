@@ -1040,6 +1040,13 @@ Checkpoints:
   - **Named non-goal** (user decision, 2026-12-14): a raw `PermissionError`
     after a target folder turns unreadable,
     [BUG-0365](BUGS.md#bug-0365).
+  - **Stopped** (2026-12-15) before review, under AGENTS' always-stop: the
+    builder's real-process test of `settings set` ran without settings
+    isolation, saved the user's default
+    `%LOCALAPPDATA%\NamiSync-Development\settings.json`, then moved that file
+    to the session scratchpad. Whether a user-saved file existed before is
+    unknown. Saved on `claude/wip-20261215-b12e` (`5b67cd6c`, base
+    `3e37b570`); the built work and its gates are in the commit body.
 - **M2-B13 Presets and the user config file** (accepted 2026-12-14; split into
   B13a and B13b by user decision the same day; presets ride along, the
   ownership decision does not). Presets live in a small db-owned file of
