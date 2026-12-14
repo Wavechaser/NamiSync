@@ -568,7 +568,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
-| 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | open: owner accepted as M2-B15 (user, 2026-12-14) |
+| 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B15's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
 
 Checkpoints:
 
@@ -962,8 +962,21 @@ Checkpoints:
   naming the modules where a direct spelling comparison is banned, with a
   counted allowlist of the surviving sites; DATABASE, ARCHITECTURE and
   DEFENSE §2.5.3 updated. Non-goals: refusing UNC database paths as a
-  contract change; subst and mounted-folder aliases needing elevation,
-  which the user may check by hand.
+  contract change; subst and mounted-folder aliases, which the user may
+  check by hand.
+  - **Delivered** in `96ca249d` ([BUG-0366](BUGS.md#bug-0366)). Also
+    migrated by user decision at its review: the runtime's
+    settings-versus-database check, through which History given as a
+    spelling of `settings.json` was written in its place. An exFAT volume
+    root, which has no file index, contains its whole volume. One pair the
+    old spelling comparison refused is now admitted: names NTFS keeps
+    distinct but `str.lower` equates (`k.db` and `K.db` with U+212A).
+  - **Accepted residuals.** The drift guard catches 17 of 18 probe forms; a
+    comparison of neutrally named values, and modules it does not list,
+    still rest on review, and M2-B13a's presets store joins its list. A
+    share root without file ids that maps to a server subfolder over-refuses
+    placements elsewhere on that volume. A hard link from outside a root to
+    a file inside it is not seen as inside (no plausible trigger).
 - **M2-B12c Machine output and agent review** (accepted 2026-12-14). `--json`
   on every existing command (one versioned result object on stdout, event
   lines on stderr); the sync review leads with a summary, lists destructive
@@ -1031,7 +1044,9 @@ Checkpoints:
   table exercised by an injected step; an offline, re-lettered or replaced
   volume never yielding a slot for the wrong volume; forged or expired slot
   ids refused on save; two processes saving under the mutex. Non-goals: UI,
-  CLI, recents, ledger schema, import and export.
+  CLI, recents, ledger schema, import and export. `presets.json`'s
+  placement decides through M2-B15's place-identity owner, and the store
+  module joins its drift guard's list.
 - **M2-B13b Presets UI** (accepted 2026-12-14). A Presets card in Setup with
   availability like Recent pairs, Save as preset, and rename and delete in
   Settings. Depends on B13a and on M2-B5 landing, since both edit
