@@ -3617,6 +3617,20 @@ entries to fit a batch; use explicit record offsets/limits.
   since a run was attempted and the filesystem did fail. A named non-goal of
   M2-B12 (user decision, 2026-12-14).
 
+### CLI cancellation
+
+<a id="bug-0367"></a>
+
+- MODERATE - OPEN (2026-12-14). CLI commit interrupt cancellation omission.
+  An interrupt during `namisync sync --commit` prints "Cancellation requested;
+  waiting for cleanup", yet the run copies every file (1,501 of 1,501) and
+  exits 0 with success; the same happens during `--plan-only`, and on base
+  `79eb8597` in human mode. Observed with `_thread.interrupt_main` at swept
+  delays in a real process, not a console Ctrl+C. The success shown is true
+  (the files were copied); the cancellation is what is lost. Cause not traced;
+  the interrupt may reach a session other than the one doing the work. Found
+  at M2-B12c's second review (reproducers in that review's scratch, not kept).
+
 ### Disk scheduling
 
 <a id="bug-0325"></a>

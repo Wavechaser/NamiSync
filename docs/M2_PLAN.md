@@ -991,7 +991,18 @@ Checkpoints:
     spelling and exited 0; an admin-share spelling wrote inside a root; an
     unexpected error left no result object. Saved on
     `claude/wip-20261214-b12c` (`1de3e38d`, base `121342ca`), with its gates
-    and the review's reproducers in the commit body. B12d waits on it.
+    and the review's reproducers in the commit body.
+  - **Delivered** in `c98303da`, rebuilt on M2-B15 from that branch, which
+    is accounted for and deleted. The operations file is refused on any file
+    of either database, `settings.json`, or anything at or under a root,
+    decided only by the place-identity owner; a `--json` command that ends
+    on an unexpected error or interrupt still prints its one result, exit 4
+    (never 5, since no cancellation settled). A second review found no
+    recurrence. `reason_detail` for `history-admission-refused` and
+    `unexpected-error` is an error type name, documented as diagnostic, not
+    stable within schema 1. Not refused: a user-named file such as a backup.
+    Recorded, not fixed: [BUG-0367](BUGS.md#bug-0367), an interrupt during
+    `sync` that cancels nothing (also on base).
 - **M2-B12d Selection and per-run options** (accepted 2026-12-14).
   `--select-op`, `--exclude-op`, an id file, kind and path filters, and the
   Setup plan options per run, never saved. Selection meaning is
