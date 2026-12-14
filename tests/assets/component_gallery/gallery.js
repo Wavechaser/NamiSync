@@ -2216,6 +2216,9 @@ window.addEventListener("unhandledrejection", (event) => {
       outer_y: getComputedStyle(viewport).overflowY,
       header_position: getComputedStyle(headers[0].parentElement).position,
       body_x: getComputedStyle(body).overflowX, body_y: getComputedStyle(body).overflowY };
+    // A fresh list marks no row until focus (M2-B5): focus it to observe the active row.
+    body.focus({preventScroll:true});
+    await settled();
     const labels = cases.map((name, index) => {
       const state = viewport.querySelector(`[data-node-id="${index + 1}"] .nami-file-state-label`);
       const style = getComputedStyle(state);

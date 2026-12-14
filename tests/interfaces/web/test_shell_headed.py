@@ -319,7 +319,8 @@ def test_sh_g_7_installed_shell_tree_keyboard_reflow_and_forced_colors(
         "client_height": 28,
         "row_h": 28,
         "fixture_schema": TREE_WINDOW_FIXTURE_SCHEMA,
-        "active_node": keyboard_root_id,
+        # A fresh list marks no row until focus or input (M2-B5).
+        "active_node": None,
     }
     assert page["theme_focus"] == {
         "active": True,
