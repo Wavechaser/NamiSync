@@ -1145,6 +1145,12 @@ assert.equal(
   atomicTree.commitWindow(atomicGeneration, fixtureWindow(1, 2)),
   true,
 );
+// Stripes follow visible_index, not DOM order, so an odd window offset keeps them.
+assert.deepEqual(
+  treeItems(atomicRoot).map((element) => [element.id.split("-row-")[1], element.dataset.stripe ?? null]),
+  [["1", "true"], ["2", null]],
+  "a window at offset 1 marks index 1 and not index 2",
+);
 
 // Enter is newer than an in-flight passive page and invalidates that response.
 const intentDocument = new TestDocument();

@@ -360,7 +360,8 @@ freezes fixed tracks; File/path alone flexes with a 12 rem minimum, Notes at lea
 intervening tracks and right edge. Effective minimum is max(48 rem, fixed tracks +
 12 rem File + stored Notes); overflow preserves customized widths. Widths are
 DOM-local, not persisted/bridge state. Only direct rows own zebra fill, ending at
-the last row; cells/group backgrounds stay transparent with no filler height.
+the last row, on the odd ones by row index so a window at an odd offset keeps
+each row's stripe; cells/group backgrounds stay transparent with no filler height.
 Folders have borderless disclosure/mixed checkbox, children indented basenames.
 
 ### App icon and glyph vocabulary

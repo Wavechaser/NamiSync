@@ -46,6 +46,8 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Refreshing availability no longer drops focus from a Recent pair's Select button;
   a pair being checked keeps it focusable but inert, and a pair found unavailable
   still disables it (M2-B5).
+- Review row stripes no longer swap when the visible window starts at an odd
+  offset; they follow each row's position in the list (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 

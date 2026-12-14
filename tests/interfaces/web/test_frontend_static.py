@@ -1970,6 +1970,20 @@ def test_sh_g_7_tree_row_height_and_accessibility_ownership(
     assert 'root.removeAttribute("aria-activedescendant");' in tree
 
 
+def test_tree_row_stripes_follow_visible_index_not_child_position(
+    built_wheel: BuiltWheel,
+) -> None:
+    assets = _wheel_assets(built_wheel)
+    app_css = assets["app.css"]
+    assert not re.search(r"\.nami-tree-row:nth-child", app_css)
+    assert re.search(
+        r'^\.nami-file-list__grid \.nami-tree-row\[data-stripe="true"\] \{\s*'
+        r"background: var\(--color-neutral-surface-subtle\);",
+        app_css, re.M,
+    )
+    assert 'element.dataset.stripe = "true"' in assets["data_table.js"]
+
+
 def test_flat_table_rule_block_paints_zebra_then_row_action_states(
     built_wheel: BuiltWheel,
 ) -> None:

@@ -980,6 +980,9 @@ function createRow(document, treeId, row, onDisclosureClick) {
   element.classList.add("nami-tree-row");
   element.id = `nami-tree-${treeId}-row-${row.visible_index}`;
   element.dataset.nodeId = row.node_id;
+  // Zebra follows the row's index, not its place among the children, which
+  // shifts with an odd window offset.
+  if (row.visible_index % 2 === 1) element.dataset.stripe = "true";
   element.setAttribute("role", "treeitem");
   element.ariaLevel = String(row.depth + 1);
   element.ariaPosInSet = String(row.position_in_set);

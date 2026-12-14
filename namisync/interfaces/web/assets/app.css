@@ -1663,7 +1663,7 @@ body {
   padding: 0;
 }
 
-.nami-file-list__grid .nami-tree-row:nth-child(odd) {
+.nami-file-list__grid .nami-tree-row[data-stripe="true"] {
   background: var(--color-neutral-surface-subtle);
 }
 
