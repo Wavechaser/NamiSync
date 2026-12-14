@@ -625,7 +625,9 @@ hidden peer page is never interrupted. Any pointer, wheel, touch, input,
 context menu or key except the table's own Up/Down travel retires pending
 keyboard travel, then reaches the page; Plan and Inventory use this. A button,
 an input or an element marked `data-row-control` inside a row owns its clicks,
-which neither move nor activate the row. A button or marked element also keeps
+which neither move nor activate the row; the focus a control takes does make its
+row the active row, with no highlight, action or scroll, and the next Up or
+Down moves on from that row. A button or marked element also keeps
 its own Enter and Space; an input keeps Space, which the table consumes only
 while interaction is blocked. Every other key on a control reaches the table
 as if pressed on it, so arrows, Home, End, Escape and the Menu key work there
@@ -646,7 +648,9 @@ window.
 
 Tree root is one Tab stop using aria-activedescendant. Tab from the root reaches
 only the active row's in-row controls, and Shift+Tab from them returns to the
-root; other rows' controls stay out of the tab order. Arrows, Home and End on a
+root; other rows' controls stay out of the tab order. The table owns the
+tabindex of every button, input and `data-row-control` element in a row,
+overwriting any the page sets. Arrows, Home and End on a
 control return focus to the root before the travel, and a scroll that follows
 focus is never the user's scroll. Server position/parent/
 child metadata supports arrow/Home/End/Enter navigation across windows. Expansion

@@ -208,6 +208,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   if (viewportRecord !== null) viewport.addEventListener("scroll", keepViewport, {passive: true});
   root.addEventListener("keydown", onKeyDown);
   root.addEventListener("focus", onFocus);
+  root.addEventListener("focusin", onFocusIn);
   // With an interrupt callback, any input in the document except this table's
   // own Up/Down travel, pressed on the root or a control inside it, retires
   // pending keyboard travel and reaches the page. The listeners live until
@@ -247,6 +248,21 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
         acceptRenderedIntent(first);
       }
     }
+  }
+
+  // The row holding focus is the active row: focus on a control in another
+  // row, such as after a click on it, makes that row active without a
+  // highlight, an action or a scroll. It places the row passively, so the
+  // next Up or Down moves on from it rather than from the server highlight.
+  function onFocusIn(event) {
+    if (event.target === root || callbacks.interactionAllowed?.() === false) return;
+    let row = event.target;
+    while (row != null && row.parentElement !== root) row = row.parentElement;
+    const entry = [...renderedByIndex.values()].find((value) => value.element === row);
+    if (entry === undefined || entry.element === activeElement) return;
+    passiveReveal = true;
+    manualNavigation = false;
+    setActive(entry, false);
   }
 
   // Paints a window's rows and spacers. A retained row the page accepts in
@@ -710,6 +726,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     table.dispose();
     root.removeEventListener("keydown", onKeyDown);
     root.removeEventListener("focus", onFocus);
+    root.removeEventListener("focusin", onFocusIn);
     for (const [name, listener] of interruptListeners) {
       document.removeEventListener(name, listener, {capture: true});
     }

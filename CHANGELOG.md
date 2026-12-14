@@ -35,6 +35,8 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - A fresh review list no longer marks its first row active, painted as
   selected and highlighted in high contrast, before any input; focusing the
   list marks its first fully visible row (M2-B5).
+- A click on another row's checkbox or move pill now makes that row the active
+  one, so Tab from the control stays within the list (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 

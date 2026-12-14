@@ -2121,6 +2121,16 @@ rovingReuse = false;
 assert.equal(rovingTree.refreshWindow(fixtureWindow(0, 8)), true);
 assert.notEqual(treeItems(rovingRoot)[1], rovingElements[1]);
 assert.deepEqual(rovingStops(), onlyActive(1), "a replaced row takes the Tab state of its activity");
+// A click on another row's control leaves the row inactive; the focus it
+// takes makes that row the active one, so Tab stays within the list.
+const focusedControl = rovingControls(treeItems(rovingRoot)[3])[1];
+dispatchClick(focusedControl);
+assert.deepEqual(rovingStops(), onlyActive(1), "a control's click neither moves nor activates its row");
+rovingDocument.activeElement = focusedControl;
+focusedControl.dispatch("focusin");
+assert.deepEqual(rovingStops(), onlyActive(3), "the row holding focus is the active row");
+assert.equal(rovingRoot.getAttribute("aria-activedescendant"), treeItems(rovingRoot)[3].id);
+assert.equal(rovingRoot.scrollTop, 0, "focus on a control does not scroll");
 rovingReuse = true;
 rovingTree.commitPassiveWindow(rovingTree.beginWindowRequest(), fixtureWindow(20, 8));
 assert.deepEqual(rovingStops(), Array(8).fill([-1, -1, -1]), "a detached active row leaves no Tab stop in the window");
@@ -2135,6 +2145,42 @@ rovingRoot.scrollTop = 22 * ROW_H;
 rovingRoot.dispatch("scroll");
 assert.equal(rovingOverrides.length, 1, "a wheel scroll after focus is still the user's");
 rovingTree.dispose();
+{
+  // Focus that makes a control's row active sends no highlight or action,
+  // scrolls nothing and keeps a passive placement passive.
+  const focusDocument = new TestDocument();
+  const focusRoot = focusDocument.createElement("div");
+  focusRoot.clientHeight = 4 * ROW_H;
+  const focusCalls = [];
+  const focusTree = createTree(focusRoot, {
+    decorateRow: (element) => element.append(focusDocument.createElement("input")),
+    highlight: (...args) => focusCalls.push(["highlight", ...args]),
+    activate: (...args) => focusCalls.push(["activate", ...args]),
+  });
+  focusRoot.focus();
+  focusTree.commitWindow(focusTree.beginWindowRequest(), fixtureWindow(0, 8));
+  focusTree.commitPassiveWindow(focusTree.beginWindowRequest(), fixtureWindow(0, 8));
+  const focusInput = treeItems(focusRoot)[2].children.at(-1);
+  focusDocument.activeElement = focusInput;
+  focusInput.dispatch("focusin");
+  assert.equal(focusRoot.getAttribute("aria-activedescendant"), treeItems(focusRoot)[2].id);
+  assert.deepEqual([focusCalls, focusRoot.scrollTop], [[], 0], "focus on a control sends nothing and scrolls nothing");
+  dispatchKey(focusRoot, "ArrowDown");
+  assert.deepEqual(focusCalls, [["highlight", "replace", fixtureWindow(0, 8).rows[3].node_id]],
+    "a passive placement stays passive: the next arrow moves from the focused row");
+  // With nothing placed passively, focus that moves the active row still
+  // sends the next arrow from the focused row, not from the server highlight.
+  dispatchClick(treeItems(focusRoot)[1]);
+  assert.equal(focusRoot.getAttribute("aria-activedescendant"), treeItems(focusRoot)[1].id);
+  const laterInput = treeItems(focusRoot)[3].children.at(-1);
+  focusDocument.activeElement = laterInput;
+  laterInput.dispatch("focusin");
+  const callsBeforeArrow = focusCalls.length;
+  dispatchKey(focusRoot, "ArrowDown");
+  assert.deepEqual(focusCalls.slice(callsBeforeArrow), [["highlight", "replace", fixtureWindow(0, 8).rows[4].node_id]],
+    "the next arrow after focus moves the active row on from the focused row");
+  focusTree.dispose();
+}
 
 // Chromium rounds scroll offsets to device pixels. A keyboard reveal whose
 // bottom edge is less than half a device pixel clipped still owns the next Tab.
