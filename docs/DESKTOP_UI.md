@@ -1379,7 +1379,14 @@ it to its owner: a row menu to the list, a baseline menu to its trigger. Stale/p
 closing/replaced owners cannot act. Owned gestures suppress browser menu, including
 its Menu-key follow-up. Popup stays in viewport/work area, arrows/Home/End navigate,
 Escape restores current invoker, Tab dismisses and continues. Outside/focus loss,
-scroll/resize/replace/dispose dismiss without stealing focus. Pointer may preserve
+resize/replace/dispose dismiss without stealing focus. A scroll is the user's
+only by its input: a wheel outside the menu dismisses it, returning focus to
+its owner if the menu held it, and a scroll bar, touch or middle click dismiss
+it as outside pointers; any other scroll, such as Follow's, keeps it open and
+moves it with its anchor (a pointer-opened menu at its offset from the row),
+pinned at the panel's edge while the row is out of view. A menu whose anchor
+the page removed or replaced closes on the next scroll or render as reconcile
+does. Pointer may preserve
 partly visible-row scroll; keyboard uses current active authority.
 
 ## Presentation and responsiveness

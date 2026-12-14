@@ -685,8 +685,9 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     if (event.key === "ContextMenu" || event.key === "F10") {
       table.invalidateInternalRequest();
       if (revealed) {
-        // An open menu closes on any scroll; open it after the reveal's own
-        // scroll event, which the browser dispatches before the next frame.
+        // Open the menu after the reveal's own scroll event, which the browser
+        // dispatches before the next frame, so it is placed on the row where
+        // the reveal leaves it.
         event.preventDefault();
         const pending = pendingRowAction = {event, nodeId: active.row.node_id};
         document.defaultView.requestAnimationFrame(() => {

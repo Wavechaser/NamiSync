@@ -59,6 +59,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - An arrow after a click's highlight arrives, or after focusing a row control,
   no longer rebuilds every Inventory row; the step repaints in place as other
   arrows do (M2-B5).
+- A row or baseline menu on Plan and Inventory now stays open while a scroll
+  that is not the user's, such as Follow's during a run, moves the list; it
+  moves with its row and keeps focus. A mouse wheel over the list closes it and
+  returns focus to the list, as does the menu's row leaving the page (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 

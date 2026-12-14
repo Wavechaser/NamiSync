@@ -3238,7 +3238,43 @@ noticeElement.dispatch("contextmenu", {clientX: 200, clientY: 200});
 assert.deepEqual(contextPopup.children.map((item) => item.textContent), ["Show details"]);
 contextPopup.children[0].dispatch("click");
 assert.deepEqual(contextCalls.at(-1), ["onHighlight", contextReview, "replace", notice.node_id]);
-for (const dismissal of ["scroll", "pointerdown", "visibilitychange", "blur", "resize", "focusout"]) {
+{
+  // A scroll that is not the user's, such as Follow's, keeps an open row menu
+  // open on its anchor, a pointer-opened one at its offset; a wheel outside
+  // the menu is the user's scroll and closes it, returning focus to the list.
+  const anchor = contextRow();
+  let anchorTop = 200;
+  anchor.getBoundingClientRect = () => ({left: 16, right: 116, width: 100, height: 32, top: anchorTop, bottom: anchorTop + 32});
+  ownedContext(anchor, "contextmenu", {clientX: 50, clientY: 210});
+  const item = document.activeElement;
+  assertSameNode(item, contextPopup.children[0]);
+  const placedTop = Number.parseFloat(contextPopup.style.getPropertyValue("top"));
+  assert.equal(placedTop, 210);
+  anchorTop -= 24;
+  document.dispatch("scroll", {target: contextRoot});
+  assert.equal(contextPopup.hidden, false, "a scroll without user input keeps the row menu open");
+  assertSameNode(document.activeElement, item, "the open menu keeps focus on its item");
+  assert.equal(Number.parseFloat(contextPopup.style.getPropertyValue("top")), placedTop - 24,
+    "the menu moves with its anchor");
+  assert.equal(contextPopup.style.getPropertyValue("left"), "50px");
+  document.dispatch("wheel", {target: contextRoot});
+  assert.equal(contextPopup.hidden, true, "a wheel outside the menu closes it");
+  assertSameNode(document.activeElement, contextRoot, "a wheel that closes a focused menu returns focus to the list");
+  // A menu whose anchor the page removed or replaced closes on the next scroll
+  // or render instead of floating, returning the focus it held to the list.
+  for (const closing of ["scroll", "render"]) {
+    ownedContext(anchor, "contextmenu", {clientX: 50, clientY: 210});
+    assert.equal(contextPopup.hidden, false);
+    anchor.isConnected = false;
+    if (closing === "scroll") document.dispatch("scroll", {target: contextRoot});
+    else contextPanel.render(contextTask);
+    delete anchor.isConnected;
+    assert.equal(contextPopup.hidden, true, `a ${closing} after the menu's row left the page closes the menu`);
+    assertSameNode(document.activeElement, contextRoot, `a ${closing} that closes an unanchored menu returns focus`);
+  }
+  delete anchor.getBoundingClientRect;
+}
+for (const dismissal of ["pointerdown", "visibilitychange", "blur", "resize", "focusout"]) {
   pointerMenu();
   const focus = document.activeElement;
   if (dismissal === "focusout") contextPopup.dispatch(dismissal, {relatedTarget: null});
