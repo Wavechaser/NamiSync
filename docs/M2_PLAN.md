@@ -1010,6 +1010,19 @@ Checkpoints:
   Depends on B12a and B12c. Closes on: two spellings of one closed selection
   giving one digest, a different selection refused naming counts, a
   safety-excluded id refused, and `settings.json` unchanged by per-run flags.
+  - **Delivered** in `47ee91aa`. Ids, id files, kinds and paths resolve in
+    `workflows/selection.py` and apply as one desktop selection mutation, so
+    a commit runs exactly the reviewed set; a blocked or deferred id is
+    refused (exit 3), an unknown id is an input error (exit 2), and kind and
+    path filters never refuse. Review found no safety defect; two display
+    and usage fixes landed before commit.
+  - **Residuals.** A saved `preserve_ads=true`, which the desktop never
+    writes but the settings decoder accepts, still plans with ADS enabled on
+    the CLI while desktop Setup forces it off; ADS transfer is latent, so
+    only the fingerprint and display differ (pre-existing, orchestrator
+    ruling). `--select-path` refuses `New\` and `.\New`. The literal
+    select/exclude overlap refusal is the CLI's; through the workflow,
+    exclude wins.
 - **M2-B12e Ledger commands** (accepted 2026-12-14; rides along). `settings
   show/set`, `recent`, inventory listing without a rescan, `missing
   {list,acknowledge,restore}` and `history --kind/--since`, whose filtered
@@ -1022,6 +1035,8 @@ Checkpoints:
       scanner fix in its own commit.
     - An invalid `settings.json` prints guidance about roots and database
       paths: `SettingsFormatError` falls into the CLI's generic handler.
+      Same mechanism, found at M2-B12d's review: saved filters plus
+      `--exclude` over the filter limits print the same roots guidance.
   - **Named non-goal** (user decision, 2026-12-14): a raw `PermissionError`
     after a target folder turns unreadable,
     [BUG-0365](BUGS.md#bug-0365).
