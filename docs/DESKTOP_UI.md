@@ -652,7 +652,9 @@ it, so a key the table handles leaves a later page scroll passive, as does a row
 click on the focused list. While the active row was placed passively,
 by such a follow, an external reveal or an anchored reply, the first Up or Down
 moves from that row's retained position even when it is scrolled out of the
-window.
+window. That move, such as Down after a click's highlight arrives, is keyboard
+travel like any other arrow: the page repaints its rows in place and reveals
+the highlight rather than rebuilding them.
 
 Tree root is one Tab stop using aria-activedescendant. Tab from the root reaches
 only the active row's in-row controls, and Shift+Tab from them returns to the

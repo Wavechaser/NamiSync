@@ -512,8 +512,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       toggle: (nodeId, expanded) => {
         if (current === review) callbacks.onViewChange(review, { collapseNodeId: nodeId, collapsed: !expanded });
       },
-      highlight: (gesture, nodeId) => {
-        if (current === review) callbacks.onHighlight(review, gesture, nodeId);
+      // Forwards gesture, node and, from keyboard travel, its keyboard mark.
+      highlight: (...gesture) => {
+        if (current === review) callbacks.onHighlight(review, ...gesture);
       },
       // Enter reveals a move group's destination, as its pill does; a click
       // on the row (with its event) only highlights it.

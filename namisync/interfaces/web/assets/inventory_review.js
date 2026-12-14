@@ -464,8 +464,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           collapseNodeId: nodeId, collapsed: !expanded,
         });
       },
-      highlight: typeof callbacks.onHighlight !== "function" ? undefined : (gesture, nodeId) => {
-        if (current !== null && !blocked()) callbacks.onHighlight(current, gesture, nodeId);
+      // Forwards gesture, node and, from keyboard travel, its keyboard mark.
+      highlight: typeof callbacks.onHighlight !== "function" ? undefined : (...gesture) => {
+        if (current !== null && !blocked()) callbacks.onHighlight(current, ...gesture);
       },
       activate: (nodeId) => {
         if (current === null || blocked()) return;

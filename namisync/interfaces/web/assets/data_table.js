@@ -411,7 +411,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
         if (requestKind === "keyboard" || preferredNodeId !== null) passiveReveal = false;
         setActive(target, reveal && requestKind !== "scroll", requestKind === "keyboard" || preferredNodeId !== null);
         if (pendingAction !== null) rowAction = pendingAction;
-        else if (requestKind === "keyboard" && callbacks.highlight !== undefined) highlight(keyboardGesture, target.row.node_id);
+        else if (requestKind === "keyboard" && callbacks.highlight !== undefined) highlight(keyboardGesture, target.row.node_id, true);
       }
     }, reveal);
     if (rowAction !== null) {
@@ -483,7 +483,8 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     const rendered = renderedByIndex.get(visibleIndex);
     if (rendered !== undefined) {
       acceptRenderedIntent(rendered, true, true);
-      if (callbacks.highlight !== undefined) highlight(gesture, rendered.row.node_id);
+      // The third argument says the highlight comes from keyboard travel.
+      if (callbacks.highlight !== undefined) highlight(gesture, rendered.row.node_id, true);
       return;
     }
     keyboardGesture = gesture;

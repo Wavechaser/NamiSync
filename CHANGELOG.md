@@ -56,6 +56,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   navigation finished"; it moves on from the clicked row. A click, Home/End or
   Escape follows the server's highlight from any such earlier gesture; an arrow
   follows only one that accepted a click or table step to a named row (M2-B5).
+- An arrow after a click's highlight arrives, or after focusing a row control,
+  no longer rebuilds every Inventory row; the step repaints in place as other
+  arrows do (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 

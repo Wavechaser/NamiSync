@@ -1386,6 +1386,25 @@ for (const cancel of [() => firstLiveRow().click(),
   resetNavigation();
 }
 
+// An arrow after a click's adopted reply travels from the clicked row: the
+// keyboard step repaints the highlight in place instead of rebuilding the rows.
+{
+  const clickedRow = treeRoot.children.find((value) => value.dataset.nodeId === liveReview.window.rows[5].node_id);
+  clickedRow.dispatch("click");
+  await settle(); await liveReview.highlightQueue;
+  assert.equal(liveReview.summary.highlight_focus_visible_index, 5);
+  const treeItems = () => treeRoot.children.filter((value) => value.getAttribute("role") === "treeitem");
+  const beforeArrow = treeItems();
+  treeRoot.dispatch("keydown", {key:"ArrowDown"});
+  await settle(); await liveReview.highlightQueue;
+  assert.deepEqual(liveHighlights.at(-1), ["replace", liveReview.window.rows[6].node_id]);
+  assert.equal(liveReview.summary.highlight_focus_visible_index, 6);
+  assert.equal(treeRoot.getAttribute("aria-activedescendant"), treeItems()[6].id);
+  assert.equal(treeItems().every((element, index) => element === beforeArrow[index]), true,
+    "an arrow after a click keeps every row element");
+  resetNavigation();
+}
+
 // A click after a retired relative move needs no base row, so it follows the
 // move's receipt with no conflict.
 {

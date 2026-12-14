@@ -243,8 +243,8 @@ const panel = createWorkPanel({
   onScopeSelect: (review, selected) => {
     void changePlanSelection(review, null, selected);
   },
-  onHighlight: (review, gesture, nodeId) => {
-    queuePlanHighlight(review, gesture, nodeId);
+  onHighlight: (review, gesture, nodeId, keyboard) => {
+    queuePlanHighlight(review, gesture, nodeId, keyboard);
   },
   onNavigationInterrupt: interruptPlanHighlight,
   onHighlightedSelect: (review, selected) => {
@@ -273,7 +273,7 @@ const panel = createWorkPanel({
   onVisibility: (review, action, nodeId) => { void runInventoryAction(review, action, nodeId); },
   onSelect: (review, nodeId, selected) => { void changeInventorySelection(review, nodeId, selected); },
   onHighlightedSelect: (review, selected) => { void changeInventorySelection(review, null, selected, true); },
-  onHighlight: (review, gesture, nodeId) => { void queueRowHighlight(review, gesture, nodeId, true); },
+  onHighlight: (review, gesture, nodeId, keyboard) => { void queueRowHighlight(review, gesture, nodeId, true, keyboard); },
   onInterrupt: interruptPlanHighlight,
   onStart: (review, mode, returnFocus) => { void startInventoryIntegrityAction(review, mode, returnFocus); },
   onCopiedStart: (review) => { void startInventoryIntegrityAction(review, "verify", null, "copied"); },
@@ -3509,11 +3509,13 @@ function interruptPlanNavigation(review) {
   cancelReviewWindow(review);
 }
 
-function queuePlanHighlight(review, gesture, nodeId) {
-  return queueRowHighlight(review, gesture, nodeId);
+function queuePlanHighlight(review, gesture, nodeId, keyboard = false) {
+  return queueRowHighlight(review, gesture, nodeId, false, keyboard);
 }
 
-function queueRowHighlight(review, gesture, nodeId, inventory = false) {
+// keyboard marks a replacement or extension from keyboard travel: its window
+// is a keyboard reveal, as a relative move's is.
+function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard = false) {
   const currentOwner = inventory ? currentInventoryTask : currentReviewTask;
   const retainedOwner = inventory ? (value) => {
     const owner = tasks.get(value.summary.task_id);
@@ -3642,7 +3644,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
           return;
         }
         review.summary = summary;
-        review.keyboardRevealWindow = (moving || intent.version > 0) && summary.disposition !== "conflict"
+        review.keyboardRevealWindow = (moving || keyboard || intent.version > 0) && summary.disposition !== "conflict"
           ? window : null;
         if (inventory) {
           review.window = window;

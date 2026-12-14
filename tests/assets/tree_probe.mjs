@@ -1645,7 +1645,7 @@ retainedRoot.dispatch("keydown", {key:"ArrowDown", shiftKey:true, preventDefault
 assert.deepEqual(retainedRequests.map(request => request.index), [1, 2], "held arrows accumulate from retained index");
 const retainedRequest = retainedRequests.at(-1);
 retainedTree.commitWindow(retainedRequest.generation, fixtureWindow(0, 4));
-assert.deepEqual(retainedHighlights, [["extend", fixtureWindow(0, 4).rows[2].node_id]]);
+assert.deepEqual(retainedHighlights, [["extend", fixtureWindow(0, 4).rows[2].node_id, true]]);
 assert.equal(retainedRoot.getAttribute("aria-activedescendant"), treeItems(retainedRoot)[2].id);
 retainedTree.dispose();
 
@@ -2187,7 +2187,7 @@ rovingTree.dispose();
   assert.equal(focusRoot.getAttribute("aria-activedescendant"), treeItems(focusRoot)[2].id);
   assert.deepEqual([focusCalls, focusRoot.scrollTop], [[], 0], "focus on a control sends nothing and scrolls nothing");
   dispatchKey(focusRoot, "ArrowDown");
-  assert.deepEqual(focusCalls, [["highlight", "replace", fixtureWindow(0, 8).rows[3].node_id]],
+  assert.deepEqual(focusCalls, [["highlight", "replace", fixtureWindow(0, 8).rows[3].node_id, true]],
     "a passive placement stays passive: the next arrow moves from the focused row");
   // With nothing placed passively, focus that moves the active row still
   // sends the next arrow from the focused row, not from the server highlight.
@@ -2198,7 +2198,7 @@ rovingTree.dispose();
   laterInput.dispatch("focusin");
   const callsBeforeArrow = focusCalls.length;
   dispatchKey(focusRoot, "ArrowDown");
-  assert.deepEqual(focusCalls.slice(callsBeforeArrow), [["highlight", "replace", fixtureWindow(0, 8).rows[4].node_id]],
+  assert.deepEqual(focusCalls.slice(callsBeforeArrow), [["highlight", "replace", fixtureWindow(0, 8).rows[4].node_id, true]],
     "the next arrow after focus moves the active row on from the focused row");
   focusTree.dispose();
 }
@@ -2325,7 +2325,7 @@ for (const anchored of [true, false]) {
     publishedTree.commitWindow(publishedTree.beginWindowRequest(), {...fixtureWindow(0, 64),
       anchor_node_id: publishedWindow.rows[3].node_id, anchor_visible_index: 3}, null, false);
     dispatchKey(publishedRoot, "ArrowDown");
-    assert.deepEqual(publishedHighlights.at(-1), ["replace", publishedWindow.rows[4].node_id],
+    assert.deepEqual(publishedHighlights.at(-1), ["replace", publishedWindow.rows[4].node_id, true],
       "after a manual scroll, an anchored view change returns Down to travel from the active row");
   } else {
     const paged = publishedRequests.at(-1);
