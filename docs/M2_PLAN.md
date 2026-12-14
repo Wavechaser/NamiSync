@@ -906,9 +906,15 @@ Checkpoints:
   and no token; both real process entry points. Non-goals: JSON, selection
   flags, expiry, signing, stored plans, a plan diff naming changed files.
   - **From Unowned** (user direction, 2026-12-13): a fully blocked plan still
-    prompts `execute`, then exits 4 with "Nothing is selected"; a plan
-    already in sync does the same (`PlanReview.can_commit` reads only
-    refusals). Closed here by the empty-selection decision.
+    prompts `execute`, then exits 4 with "Nothing is selected"; a plan with
+    no operations does the same (`PlanReview.can_commit` reads only
+    refusals). Closed here by the empty-selection decision. "Already in
+    sync" means a plan with no operations; an all-noop plan over existing
+    files stays ready and runs, since its run records correspondence and is
+    kept in History (user decision, 2026-12-14). A token is not single-use:
+    an all-noop plan's token matches again and reruns it.
+  - **Delivered** in `ef35014c`; review fixes made the refusal texts name a
+    differently typed root and another database as possible causes.
 - **M2-B12b Run-scoped verify** (accepted 2026-12-14). `verify --run RUN`
   verifies exactly the files that run copied, or refuses with exit 3, starting
   no session, naming the reason and the wider command: a degraded audit
