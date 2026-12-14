@@ -439,10 +439,33 @@ assert.equal(firstRows[0].ariaLevel, "1");
 assert.equal(firstRows[0].ariaPosInSet, "1");
 assert.equal(firstRows[0].ariaSetSize, "1");
 assert.equal(firstRows[0].ariaExpanded, "true");
-assert.equal(firstRows[0].dataset.active, "true");
-assert.equal(root.getAttribute("aria-activedescendant"), firstRows[0].id);
-assert.deepEqual(activeChanges, [fixtureViews.head.rows[0].node_id]);
+assert.equal(firstRows[0].dataset.active, undefined, "a fresh list marks no row before focus or input");
+assert.equal(root.getAttribute("aria-activedescendant"), null);
+assert.deepEqual(activeChanges, []);
 assert.equal(root.ariaActiveDescendant, undefined);
+{
+  // Focus marks the first fully visible row; a scroll that is not the user's
+  // marks none before it.
+  const freshDocument = new TestDocument();
+  const freshRoot = freshDocument.createElement("div");
+  freshRoot.clientHeight = 4 * ROW_H;
+  const freshChanges = [];
+  const freshTree = createTree(freshRoot, {activeChanged: (nodeId) => freshChanges.push(nodeId)});
+  freshTree.commitWindow(freshTree.beginWindowRequest(), fixtureWindow(0, 8));
+  freshRoot.scrollTop = ROW_H / 2;
+  freshRoot.dispatch("scroll");
+  freshDocument.defaultView.flushAnimationFrame();
+  assert.equal(freshRoot.getAttribute("aria-activedescendant"), null, "a scroll before focus marks no row");
+  assert.deepEqual(freshChanges, []);
+  freshRoot.focus();
+  const freshRows = treeItems(freshRoot);
+  assert.equal(freshRoot.getAttribute("aria-activedescendant"), freshRows[1].id,
+    "focus marks the first fully visible row");
+  assert.deepEqual([freshRows[0].dataset.active, freshRows[1].dataset.active], [undefined, "true"]);
+  assert.equal(freshRoot.scrollTop, ROW_H / 2, "focus on a fresh list does not scroll it");
+  assert.deepEqual(freshChanges, [freshRows[1].dataset.nodeId]);
+  freshTree.dispose();
+}
 for (const [index, element] of firstRows.entries()) {
   const sourceRow = fixtureViews.head.rows[index];
   assert.equal(element.ariaLevel, String(sourceRow.depth + 1));
@@ -583,6 +606,7 @@ keyTree = createTree(keyTreeRoot, {
   },
 });
 const keyGeneration = keyTree.beginWindowRequest();
+keyTreeRoot.focus();
 keyTree.commitWindow(keyGeneration, fixtureViews.pointer_collapsed);
 dispatchKey(keyTreeRoot, "ArrowDown");
 dispatchKey(keyTreeRoot, "ArrowRight");
@@ -679,6 +703,7 @@ const viewportRoot = new TestDocument().createElement("div");
 viewportRoot.clientHeight = 2 * ROW_H;
 const viewportTree = createTree(viewportRoot);
 const viewportGeneration = viewportTree.beginWindowRequest();
+viewportRoot.focus();
 viewportTree.commitWindow(viewportGeneration, fixtureWindow(0, 4));
 assert.equal(viewportRoot.scrollTop, 0);
 dispatchKey(viewportRoot, "ArrowDown");
@@ -819,6 +844,7 @@ scrollTree = createTree(scrollRoot, {
   },
 });
 const scrollInitial = scrollTree.beginWindowRequest();
+scrollRoot.focus();
 assert.equal(
   scrollTree.commitWindow(scrollInitial, fixtureWindow(0, 4)),
   true,
@@ -980,6 +1006,7 @@ const coveredTree = createTree(coveredRoot, {
   activate: (...value) => coveredActivations.push(value),
 });
 const coveredGeneration = coveredTree.beginWindowRequest();
+coveredRoot.focus();
 coveredTree.commitWindow(coveredGeneration, fixtureWindow(0, 8));
 coveredDocument.defaultView.flushAnimationFrame();
 coveredRoot.scrollTop = 4 * ROW_H;
@@ -1132,6 +1159,7 @@ const intentTree = createTree(intentRoot, {
   activate: (nodeId) => intentActivations.push(nodeId),
 });
 const intentInitial = intentTree.beginWindowRequest();
+intentRoot.focus();
 intentTree.commitWindow(intentInitial, fixtureWindow(0, 4));
 intentDocument.defaultView.flushAnimationFrame();
 intentRoot.scrollTop = ROW_H;
@@ -1158,6 +1186,7 @@ const programTree = createTree(programRoot, {
   },
 });
 const programInitial = programTree.beginWindowRequest();
+programRoot.focus();
 programTree.commitWindow(programInitial, fixtureWindow(0, 8));
 programDocument.defaultView.flushAnimationFrame();
 for (let index = 0; index < 4; index += 1) {
@@ -1196,6 +1225,7 @@ const narrowTree = createTree(narrowRoot, {
   },
 });
 const narrowInitial = narrowTree.beginWindowRequest();
+narrowRoot.focus();
 narrowTree.commitWindow(narrowInitial, fixtureWindow(0, 4));
 narrowDocument.defaultView.flushAnimationFrame();
 narrowRoot.scrollTop = 4 * ROW_H;
@@ -1223,6 +1253,7 @@ const movingRequests = [];
 const movingTree = createTree(movingRoot, {
   requestIndex: (index, generation) => movingRequests.push({index, generation}),
 });
+movingRoot.focus();
 movingTree.commitWindow(movingTree.beginWindowRequest(), fixtureWindow(0, 4));
 movingDocument.defaultView.flushAnimationFrame();
 movingRoot.scrollTop = 4 * ROW_H;
@@ -1308,6 +1339,7 @@ const unmeasuredRoot = new TestDocument().createElement("div");
 unmeasuredRoot.scrollTop = 17;
 const unmeasuredTree = createTree(unmeasuredRoot);
 const unmeasuredGeneration = unmeasuredTree.beginWindowRequest();
+unmeasuredRoot.focus();
 unmeasuredTree.commitWindow(unmeasuredGeneration, fixtureWindow(5, 1));
 assert.equal(unmeasuredRoot.scrollTop, 17);
 unmeasuredRoot.clientHeight = ROW_H;
@@ -1323,6 +1355,7 @@ const compactTree = createTree(compactRoot, {
   requestIndex: (index, generation) => compactRequests.push({index, generation}),
 }, 24);
 const compactGeneration = compactTree.beginWindowRequest();
+compactRoot.focus();
 compactTree.commitWindow(compactGeneration, fixtureWindow(0, 4));
 compactDocument.defaultView.flushAnimationFrame();
 assert.equal(compactRoot.style.getPropertyValue("--row-h"), "24px");
@@ -1358,6 +1391,7 @@ const outerRequests = [];
 const outerTree = createTree(outerRoot, {
   requestIndex: (index, generation) => outerRequests.push({index, generation}),
 }, 24, outerViewport, 24);
+outerRoot.focus();
 outerTree.commitWindow(outerTree.beginWindowRequest(), fixtureWindow(0, 4));
 outerDocument.defaultView.flushAnimationFrame();
 dispatchKey(outerRoot, "ArrowDown");
@@ -1388,6 +1422,7 @@ const passiveRoot = passiveDocument.createElement("div");
 passiveRoot.clientHeight = 2 * ROW_H;
 const passiveChanges = [];
 const passiveTree = createTree(passiveRoot, {activeChanged: nodeId => passiveChanges.push(nodeId)});
+passiveRoot.focus();
 passiveTree.commitWindow(passiveTree.beginWindowRequest(), fixtureWindow(0, 4));
 const retiredPassiveGeneration = passiveTree.beginWindowRequest();
 const acceptedOrdinaryGeneration = passiveTree.beginWindowRequest();
@@ -1445,6 +1480,7 @@ const followRequests = [];
 const followTree = createTree(followRoot, {
   requestIndex: index => followRequests.push(index),
 });
+followRoot.focus();
 followTree.commitWindow(followTree.beginWindowRequest(), fixtureWindow(0, 256));
 const followActive = followRoot.getAttribute("aria-activedescendant");
 followTree.commitPassiveWindow(followTree.beginWindowRequest(), fixtureWindow(0, 256));
@@ -1552,6 +1588,7 @@ const blockedTree = createTree(blockedRoot, {
   activeChanged:nodeId => blockedChanges.push(nodeId),
   manualScroll:(...bounds) => blockedScrolls.push(bounds),
 });
+blockedRoot.focus();
 blockedTree.commitWindow(blockedTree.beginWindowRequest(), fixtureWindow(0, 4));
 const blockedActive = blockedRoot.getAttribute("aria-activedescendant");
 blockedTree.commitPassiveWindow(blockedTree.beginWindowRequest(), fixtureWindow(0, 4));
@@ -1579,6 +1616,7 @@ const retainedTree = createTree(retainedRoot, {
   requestIndex:(index, generation) => retainedRequests.push({index, generation}),
   highlight:(...args) => retainedHighlights.push(args),
 });
+retainedRoot.focus();
 retainedTree.commitWindow(retainedTree.beginWindowRequest(), fixtureWindow(0, 4));
 retainedTree.commitPassiveWindow(retainedTree.beginWindowRequest(), fixtureWindow(200, 4));
 dispatchKey(retainedRoot, "ArrowDown");
@@ -1599,6 +1637,7 @@ const anchoredTree = createTree(anchoredRoot, {
   activeChanged:nodeId => anchoredChanges.push(nodeId),
   requestIndex:(index, generation) => anchoredRequests.push({index, generation}),
 });
+anchoredRoot.focus();
 anchoredTree.commitWindow(anchoredTree.beginWindowRequest(), fixtureWindow(0, 4));
 const anchoredNode = anchoredChanges.at(-1);
 anchoredTree.commitWindow(anchoredTree.beginWindowRequest(), {...fixtureWindow(200, 4),

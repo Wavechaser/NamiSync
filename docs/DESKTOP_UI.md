@@ -654,7 +654,9 @@ state/disclosure exists only for a retained immediate child. Disclosures focus a
 request one expand/collapse without activation; labels activate. A manual
 scroll (wheel, scrollbar, touch or a scrolling key) leaves the active row on its
 node, detached while that row is outside the rendered window: no row is active
-in ARIA and Tab skips the rows. A manual scroll with no active row, or a scroll
+in ARIA and Tab skips the rows. A fresh list marks no row active until focus or
+input; a server-held highlight still paints, and focus marks the first fully
+visible row. A manual scroll with no active row while the list holds focus, or a scroll
 that is not the user's (such as a resize) while no manual scroll or passive
 publication holds the active row, moves presentation focus to a fully visible
 row, or clears ARIA until the window covers the viewport; neither activates a

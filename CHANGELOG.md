@@ -32,6 +32,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Autoscroll no longer turns off by itself when the page scrolls after an
   arrow that stayed in view or a row click on the focused list; a key now
   counts as the user's scroll only when the browser may scroll for it (M2-B5).
+- A fresh review list no longer marks its first row active, painted as
+  selected and highlighted in high contrast, before any input; focusing the
+  list marks its first fully visible row (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 

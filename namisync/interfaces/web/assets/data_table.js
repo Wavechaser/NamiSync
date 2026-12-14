@@ -229,14 +229,20 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     return false;
   }
 
+  function withinFocus() {
+    return withinRoot(document.activeElement);
+  }
+
+  // A list with no active node gets one only from focus or input: focus marks
+  // its first fully visible row, even after a passive publication.
   function onFocus() {
-    if (passiveReveal || callbacks.interactionAllowed?.() === false) return;
+    if (callbacks.interactionAllowed?.() === false) return;
     if (activeElement !== null) {
-      revealActiveRow();
+      if (!passiveReveal) revealActiveRow();
       return;
     }
     if (!initializedActive) {
-      const first = firstRenderedEntry();
+      const first = visibleEntry();
       if (first !== null) {
         acceptRenderedIntent(first);
       }
@@ -334,6 +340,9 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       const entries = paintRows(window);
       restoreScroll();
 
+      // With no active node, only a list that holds focus takes a nearby row;
+      // otherwise focus marks one later.
+      const adopting = activeNodeId !== null || withinFocus();
       const anchorMatches = activeNodeId !== null && window.anchor_node_id === activeNodeId;
       const disappeared = anchorMatches && window.anchor_visible_index === null;
       if (disappeared) { passiveReveal = true; clearActive(true); }
@@ -355,13 +364,13 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       } else if (passiveReveal) {
         target = entries.find(entry => entry.row.node_id === activeNodeId) ?? null;
       } else if (requestKind === "scroll") {
-        target = visibleEntry();
+        target = adopting ? visibleEntry() : null;
       } else if (anchorMatches) {
         target = entries.find(entry => entry.row.node_id === activeNodeId) ?? null;
       }
       if (
         !passiveReveal && !anchorMatches && target === null && requestKind !== "scroll" &&
-        requestedIndex !== null
+        requestedIndex !== null && adopting
       ) {
         target = renderedByIndex.get(requestedIndex) ?? null;
       }
@@ -374,12 +383,13 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       }
       if (
         !passiveReveal && !anchorMatches && target === null && requestKind !== "scroll" && entries.length > 0
+        && adopting
       ) {
         target = nearestEntry(entries, activeVisibleIndex);
       }
       if (target === null) {
         if ((passiveReveal || anchorMatches) && !disappeared && total > 0) detachActive();
-        else clearActive(passiveReveal || requestKind === "scroll" || disappeared);
+        else clearActive(adopting && (passiveReveal || requestKind === "scroll" || disappeared));
       } else {
         if (preferredNodeId !== null || requestKind === "keyboard") manualNavigation = false;
         if (requestKind === "keyboard" || preferredNodeId !== null) passiveReveal = false;
@@ -471,6 +481,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       else detachActive();
       return;
     }
+    if (activeNodeId === null && !withinFocus()) return;
     const target = visibleEntry(preferredIndex);
     if (target !== null) {
       if (target.element !== activeElement) {
@@ -685,13 +696,6 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       table.invalidateInternalRequest();
       activate(active.row.node_id);
     }
-  }
-
-  function firstRenderedEntry() {
-    for (const entry of renderedByIndex.values()) {
-      return entry;
-    }
-    return null;
   }
 
   function dispose() {

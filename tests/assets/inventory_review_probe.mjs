@@ -201,6 +201,8 @@ const rowSelection = (nodeId) => walk(rowElement(nodeId))
 const text = (root) => [root.textContent, ...root.children.map(text)].join(" ");
 const tick = async () => { await Promise.resolve(); await Promise.resolve(); };
 pane.render(task);
+assert.equal(review.activeNodeId ?? null, null, "a fresh review marks no row before focus or input");
+assert.equal(rowElements().some((value) => value.dataset.active !== undefined), false);
 const statusLine = find((value) => value.classList.contains("nami-plan-review__status"));
 const statusSummary = find((value) => value.classList.contains("nami-plan-review__status-summary"));
 const progressTrack = find((value) => value.classList.contains("nami-plan-review__progress"));
