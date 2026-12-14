@@ -521,6 +521,62 @@ remain local and outside managed roots.
 - Desktop availability is discovered at the composition root, not inferred by
   swallowing an unknown subcommand.
 
+## Accepted M2 Additions
+
+Accepted as M2-B12 ([M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened),
+user decisions 2026-11-20 and 2026-12-14) and unrealized until each sub-row
+lands; this section moves to the command sections above as they do. Anything
+with shell access may commit; NamiSync is not a barrier against file
+operations other tools can perform anyway. A plan must still be reviewed, by a
+person or an agent, and no flag plans and executes unreviewed.
+
+- **Commit tokens (M2-B12a).** `sync --plan-only` prints the review and one
+  token; `sync --commit TOKEN` plans again and executes only on a match. The
+  interactive prompt remains for people. The token carries the fields of
+  `Commitment` (`namisync/core/execution.py`): the plan fingerprint, the
+  selection digest taken after dependency closure, and the ledger instance,
+  plus the reviewed count for display. It is unsigned and never expires.
+  `--commit` repeats the selection flags, which must reproduce the digest; no
+  selection flags means every operation, which is also a digest. A mismatch
+  exits `3` with nothing started or written and names the difference ("The
+  plan matches, but this command selects 1,310 operations and you reviewed
+  1,204"). A plan with nothing to run never prompts and issues no token: one
+  already in sync exits `0` with "Nothing to do", one fully blocked exits `3`
+  with "Nothing can run".
+- **Run-scoped commands (M2-B12b).** `verify --run RUN` verifies a past run's
+  copies. A command scoped to a run refuses when History can no longer define
+  that scope, and never silently widens it: it names the reason and the wider
+  command. After a degraded audit History holds only a prefix of the run, so
+  the command refuses and says how much History holds ("History has 1,204 of
+  this run's 1,310 copies"). The pruned refusal ("Run X's file details were
+  pruned on <date>; to verify the whole destination, run `namisync verify
+  <target>`") arrives with pruning in M2-B3c. The History page's run detail
+  follows the same rule.
+- **Machine output and agent review (M2-B12c).** `--json` on every command:
+  stdout carries exactly one versioned result object, and events go to stderr
+  as JSON lines. A 100k-operation plan is tens of megabytes, so sync review
+  leads with a sufficient summary (counts and bytes per kind, the destructive
+  breakdown, refusals, filters and options), lists destructive operations in
+  full up to a bound, and writes the complete operation list as JSON lines to
+  a file that tools can query.
+- **Selection and per-run options (M2-B12d).** Partial runs by exact
+  operation id, which is a deterministic hash of operation intent, so a
+  fingerprint-matched replan reproduces it: `--select-op`, `--exclude-op`, or
+  a file of ids for long lists, with dependency closure applied as in the GUI
+  and the result shown before commit; kind and path filters cover broader
+  selections. Per-run plan options match Setup (`--exclude`, which adds to the
+  saved filters, `--preserve-created`, `--preserve-acl`, `--propagate-casing`,
+  `--trash-on-update`) and are never saved as settings.
+- **Ledger commands (M2-B12e).** `settings show|set`, `recent` locations,
+  inventory listing by location without rescanning, `missing
+  {list,acknowledge,restore}` for missing files, and history filters
+  (`--kind`, `--since`). The Data page's purge and forget arrive with M2-B3a,
+  pruning and archive-and-reset with M2-B3c.
+
+Not ported: tree browsing, search and sort (query the JSON instead), batches
+(shell loops and exit codes), the folder picker, appearance, Plan Again (run
+the command again) and Pause/Resume (Ctrl+C cancels a foreground run).
+
 ## Latent Features
 
 Machine-readable output, durable plan files, service/client transport, replay,
