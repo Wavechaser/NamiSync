@@ -27,6 +27,12 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Table keyboard and focus (2026-12-14 –)
+
+- Autoscroll no longer turns off by itself when the page scrolls after an
+  arrow that stayed in view or a row click on the focused list; a key now
+  counts as the user's scroll only when the browser may scroll for it (M2-B5).
+
 #### Title selector and page navigation (2026-12-14)
 
 - Page and task moves now have one owner (M2-B4), so a reply for a page the

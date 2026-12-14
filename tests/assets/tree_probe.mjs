@@ -2556,6 +2556,54 @@ travelRoot.dispatch("scroll");
 assert.equal(travelOverrides.length, 3, "a plain window commit's reveal is not travel");
 travelTree.dispose();
 
+// A key marks a manual scroll only if the browser may scroll for it: after an
+// arrow the table handles in view, or a row click while the list holds focus,
+// a later direct scroll is the page's. A key the table leaves to the browser,
+// a wheel and a pointer on the scrollbar still mark it. The viewport is the
+// root itself or, as on Plan and Inventory, its ancestor.
+for (const nested of [false, true]) {
+  const markDocument = new TestDocument();
+  const markViewport = markDocument.createElement("div");
+  const markRoot = nested ? markDocument.createElement("div") : markViewport;
+  if (nested) markViewport.append(markRoot);
+  markViewport.clientHeight = 4 * ROW_H;
+  const markOverrides = [];
+  const markTree = createTree(markRoot, {manualScroll: (...bounds) => markOverrides.push(bounds)},
+    ROW_H, markViewport);
+  markTree.commitWindow(markTree.beginWindowRequest(), fixtureWindow(0, 8));
+  markRoot.focus();
+  const markKey = (key) => {
+    const event = {key, defaultPrevented: false, altKey: false, ctrlKey: false, metaKey: false,
+      shiftKey: false, preventDefault() { this.defaultPrevented = true; }};
+    markRoot.dispatch("keydown", event);
+    return event.defaultPrevented;
+  };
+  const markScroll = (top) => {
+    markViewport.scrollTop = top;
+    markViewport.dispatch("scroll");
+    markDocument.defaultView.flushAnimationFrame();
+  };
+  assert.equal(markKey("ArrowDown"), true);
+  markScroll(ROW_H);
+  assert.deepEqual(markOverrides, [], `an arrow the table handles in view marks no manual scroll (nested ${nested})`);
+  treeItems(markRoot)[2].dispatch("pointerdown");
+  dispatchClick(treeItems(markRoot)[2]);
+  assert.equal(markDocument.activeElement, markRoot);
+  markScroll(2 * ROW_H);
+  assert.deepEqual(markOverrides, [], `a row click on the focused list ends the pointer's mark (nested ${nested})`);
+  assert.equal(markKey("PageDown"), false);
+  markScroll(3 * ROW_H);
+  assert.equal(markOverrides.length, 1, `a key the browser scrolls for is the user's scroll (nested ${nested})`);
+  markViewport.dispatch("pointerdown");
+  dispatchClick(markViewport);
+  markScroll(4 * ROW_H);
+  assert.equal(markOverrides.length, 2, `a pointer on the scrollbar is the user's scroll (nested ${nested})`);
+  markViewport.dispatch("wheel");
+  markScroll(0);
+  assert.equal(markOverrides.length, 3, `a wheel is the user's scroll (nested ${nested})`);
+  markTree.dispose();
+}
+
 // The page can change its empty text after creation, shown or not.
 const changingRoot = new TestDocument().createElement("div");
 const changingTree = createTree(changingRoot, {emptyText: "No items match this view."});

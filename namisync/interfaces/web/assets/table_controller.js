@@ -12,6 +12,7 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   let expectedScroll = null;
   let pendingFollowTop = null;
   let manualScroll = false;
+  let scrollKey = null;
   let framePending = false;
   let disposed = false;
 
@@ -159,19 +160,27 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   function markManualScroll() { pendingFollowTop = null; manualScroll = true; cancelNavigation(); }
   // A scroll that brings newly focused content into view is the focus's, not
   // the user's; later input arms manual scroll again.
-  function onFocusIn() { manualScroll = false; }
+  function onFocusIn() { manualScroll = false; scrollKey = null; }
+  // A scrolling key marks a manual scroll only if the browser may scroll for
+  // it: the next scroll reads its event once dispatch is over, so a key the
+  // table prevented marks nothing, whichever listener ran first.
   function onKeyDown(event) {
     if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) {
       pendingFollowTop = null;
-      manualScroll = true;
+      scrollKey = event;
     }
   }
+  // A click inside the list's content, such as on a row of the focused list,
+  // follows a pointer that scrolled nothing: it ends that pointer's mark. A
+  // click on the viewport itself, as on its scroll bar, keeps it.
+  function onClick(event) { if (event.target !== viewport) manualScroll = false; }
   function onScroll() {
     if (expectedScroll !== null && viewport.scrollTop === expectedScroll.scrollTop) {
       const {reconcile, travel} = expectedScroll;
       expectedScroll = null;
       observedTop = viewport.scrollTop;
       manualScroll = false;
+      scrollKey = null;
       if (travel) callbacks.travelScroll?.(...bounds());
       if (!reconcile) return;
     } else {
@@ -181,8 +190,9 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
       if (travel !== 0) direction = travel;
       observedTop = viewport.scrollTop;
       cancelNavigation();
-      if (manualScroll) callbacks.manualScroll?.(...bounds());
+      if (manualScroll || (scrollKey !== null && !scrollKey.defaultPrevented)) callbacks.manualScroll?.(...bounds());
       manualScroll = false;
+      scrollKey = null;
     }
     schedule();
   }
@@ -231,6 +241,7 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   viewport.addEventListener("touchstart", markManualScroll, {passive: true});
   viewport.addEventListener("keydown", onKeyDown);
   viewport.addEventListener("focusin", onFocusIn);
+  viewport.addEventListener("click", onClick);
   const resizeObserver = new document.defaultView.ResizeObserver(() => {
     height();
     schedule();
@@ -249,6 +260,7 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     viewport.removeEventListener("touchstart", markManualScroll);
     viewport.removeEventListener("keydown", onKeyDown);
     viewport.removeEventListener("focusin", onFocusIn);
+    viewport.removeEventListener("click", onClick);
   }
   return Object.freeze({beginWindowRequest, finishWindowRequest, acceptsWindow, setWindow,
     commitWindow, requestKeyboard, invalidateInternalRequest, cancelNavigation,

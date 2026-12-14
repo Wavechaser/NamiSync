@@ -637,7 +637,9 @@ shown window with newer cell data, the same offset, total and rows, without
 cancelling a pending read or moving the active row; any other window comes
 through a request. A scroll position the page sets to follow a moving item is passive and
 never counts as the user's scroll; a scroll that reveals the row keyboard travel
-reached does. While the active row was placed passively,
+reached does. A key marks the user's scroll only when the browser may scroll for
+it, so a key the table handles leaves a later page scroll passive, as does a row
+click on the focused list. While the active row was placed passively,
 by such a follow, an external reveal or an anchored reply, the first Up or Down
 moves from that row's retained position even when it is scrolled out of the
 window.
