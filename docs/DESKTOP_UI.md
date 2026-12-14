@@ -56,11 +56,12 @@ centered in the strip, so the title stays put when the selector or the status
 line appears or changes. The strip never wraps: the status line takes the
 remaining width and wraps inside its own box, and two body lines fit the strip
 at the 1024 px minimum.
-The badge reads "Development": the host marks the document root once per load
-(`data-instance`, see [INTERFACES](INTERFACES.md#instance-kind)), and the page
-shows a caption-size pill with a thin neutral border (ButtonBorder in forced
-colors), with no focus stop and no `no-drag`, so it drags with the strip. A
-production instance shows nothing. Its links and controls opt out with `app-region: no-drag`. Nothing
+The badge is the Regular `apps` icon at the medium size in the secondary
+foreground (CanvasText in forced colors), named "Development" as an image (user,
+2026-12-14): the host marks the document root once per load (`data-instance`,
+see [INTERFACES](INTERFACES.md#instance-kind)), and the page shows it with no
+focus stop and no `no-drag`, so it drags with the strip. A production instance
+shows nothing. Its links and controls opt out with `app-region: no-drag`. Nothing
 interactive sits in the top 6 px resize band of a restored window or under the
 buttons. The extended caption draws no icon or window title; the taskbar and
 Alt+Tab still show both. Under the stock caption the header sits below it; it
@@ -411,6 +412,7 @@ artwork.
 | Settings | `settings` | Open settings. |
 | Search | `search` | Find/filter in the named scope. |
 | Delete | `delete` | An actual removal action; retain consequence wording where needed. |
+| Development instance | `apps` | The title strip's development badge, an image named "Development"; not an action. |
 
 ## Host and security boundary
 

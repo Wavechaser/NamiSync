@@ -73,7 +73,8 @@ _DOM_PROBE = r"""
   const titleBox = document.querySelector(".nami-shell__header h1")?.getBoundingClientRect();
   return JSON.stringify({
     badge: badge === null ? null : {
-      text: badge.textContent,
+      label: badge.getAttribute("aria-label"),
+      mask: getComputedStyle(badge).getPropertyValue("mask-image"),
       display: getComputedStyle(badge).display,
       instance: document.documentElement.getAttribute("data-instance"),
       tabindex: badge.getAttribute("tabindex"),

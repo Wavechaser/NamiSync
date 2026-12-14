@@ -316,7 +316,8 @@ def test_the_development_badge_is_plain_caption_text_after_the_title_on_both_fra
         badge = dom["badge"]
         assert badge is not None, label
         assert badge["instance"] == "development", label
-        assert badge["text"] == "Development", label
+        assert badge["label"] == "Development", label
+        assert "apps_20_regular.svg" in badge["mask"], (label, badge["mask"])
         assert badge["display"] != "none", label
         assert badge["tabindex"] is None, label
         assert badge["app_region"] != "no-drag", label

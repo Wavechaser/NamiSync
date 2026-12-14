@@ -1504,7 +1504,11 @@ def test_title_selector_is_the_shells_one_task_function_selector() -> None:
     assert header is not None
     assert re.findall(r"<(h1|span|div|p)\b([^>]*)>", header.group("body")) == [
         ("h1", ""),
-        ("span", ' class="nami-instance-badge"'),
+        (
+            "span",
+            ' class="nami-instance-badge nami-icon nami-icon--apps nami-icon--md"'
+            ' role="img" aria-label="Development"',
+        ),
         ("div", ' id="title-selector" hidden'),
         ("p", ' id="host-status" role="status" aria-live="polite" data-state="starting"'),
     ]
@@ -1517,14 +1521,18 @@ def test_title_selector_is_the_shells_one_task_function_selector() -> None:
     assert 'setAttribute("aria-describedby"' in assets["view_selector.js"]
 
 
-def test_development_badge_is_plain_text_shown_only_by_the_hosts_root_attribute() -> None:
+def test_development_badge_is_a_named_icon_shown_only_by_the_hosts_root_attribute() -> None:
     # M2-B4: the host publishes `data-instance` on the document root once per
-    # load; the badge after the title is non-interactive text that shows from
-    # that attribute alone, so no page script reads or writes either.
+    # load; the badge after the title is the non-interactive apps icon (user,
+    # 2026-12-14), named "Development", that shows from that attribute alone,
+    # so no page script reads or writes either.
     assets = _source_assets()
     index = (PROJECT_ROOT / ASSET_ROOT / "index.html").read_text(encoding="utf-8")
     badge = re.findall(r"<[^>]*nami-instance-badge[^>]*>[^<]*</span>", index)
-    assert badge == ['<span class="nami-instance-badge">Development</span>']
+    assert badge == [
+        '<span class="nami-instance-badge nami-icon nami-icon--apps nami-icon--md"'
+        ' role="img" aria-label="Development"></span>'
+    ]
     source_css = (PROJECT_ROOT / ASSET_ROOT / "app.css").read_text(encoding="utf-8")
     css = re.sub(r"/\*.*?\*/", "", source_css, flags=re.S)
     rules = {

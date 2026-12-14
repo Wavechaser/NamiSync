@@ -3,6 +3,7 @@ const GLYPH_CLASSES = Object.freeze({
   "add": "nami-icon--add",
   "add-circle": "nami-icon--add-circle",
   "add-square-multiple": "nami-icon--add-square-multiple",
+  "apps": "nami-icon--apps",
   "approvals-app": "nami-icon--approvals-app",
   "archive-clock": "nami-icon--archive-clock",
   "arrow-clockwise": "nami-icon--arrow-clockwise",

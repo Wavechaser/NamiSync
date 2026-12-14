@@ -848,6 +848,12 @@ body {
   --nami-icon-mask-lg: url("./icons/add_square_multiple_24_regular.svg");
 }
 
+.nami-icon--apps {
+  --nami-icon-mask-sm: url("./icons/apps_16_regular.svg");
+  --nami-icon-mask-md: url("./icons/apps_20_regular.svg");
+  --nami-icon-mask-lg: url("./icons/apps_24_regular.svg");
+}
+
 .nami-icon--approvals-app {
   --nami-icon-mask-sm: url("./icons/approvals_app_16_regular.svg");
   --nami-icon-mask-md: url("./icons/approvals_app_20_regular.svg");
