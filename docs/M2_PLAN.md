@@ -568,6 +568,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
+| 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | open: awaiting the user |
 
 Checkpoints:
 
@@ -948,6 +949,13 @@ Checkpoints:
   Closes on: each command's JSON parsing and matching its exit code, no raw
   control character on either stream, the operation file's line count
   equalling the plan's, and the exit table unchanged.
+  - **Stopped** (2026-12-14) at its review, under AGENTS' always-stop and a
+    recurrence pause (Segment B ledger). The candidate's `--operations-file`
+    replaced History, its claim and `settings.json` through a `\\?\`
+    spelling and exited 0; an admin-share spelling wrote inside a root; an
+    unexpected error left no result object. Saved on
+    `claude/wip-20261214-b12c` (`1de3e38d`, base `121342ca`), with its gates
+    and the review's reproducers in the commit body. B12d waits on it.
 - **M2-B12d Selection and per-run options** (accepted 2026-12-14).
   `--select-op`, `--exclude-op`, an id file, kind and path filters, and the
   Setup plan options per run, never saved. Selection meaning is
