@@ -571,14 +571,20 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   function openRowMenu(event, rowElement, review, row) {
-    const window = review.window;
+    const { node_id: nodeId, selection, expanded, row_kind: rowKind } = row;
     const owner = currentTask;
     const actionToken = review.action.token;
     const viewRevision = review.summary.view_revision;
     const selectionCommitted = record.selectionCommitted(owner);
     const sessionId = record.sessionId(owner);
+    // An execution tick replaces the window object; the menu outlives it while the row,
+    // its selection, expansion and kind hold.
+    const rowStillHolds = () => {
+      const now = review.window?.rows.find((value) => value.node_id === nodeId);
+      return now !== undefined && now.selection === selection && now.expanded === expanded && now.row_kind === rowKind;
+    };
     const isCurrent = () => current === review && currentTask === owner
-      && review.window === window && review.action.token === actionToken
+      && rowStillHolds() && review.action.token === actionToken
       && review.summary.view_revision === viewRevision && record.selectionCommitted(owner) === selectionCommitted
       && record.sessionId(owner) === sessionId
       && review.pending === null && !record.executeAttemptOpen(owner)

@@ -40,6 +40,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Space on a review list now toggles the active row's checkbox, as a click on
   it does, so a highlighted row selects the highlighted set; Shift+Space still
   scrolls the list (M2-B5).
+- A Plan row menu now stays open across an execution tick while its row, selection,
+  expansion and kind are unchanged, and a menu closed by a change that leaves
+  focus in it returns focus to the list (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 

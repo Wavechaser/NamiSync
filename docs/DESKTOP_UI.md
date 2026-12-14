@@ -1358,7 +1358,10 @@ selection. Domain file/folder rows offer Refresh selected; eligible missing/ackn
 rows offer missing visibility, notices Details only. Opening never dispatches.
 
 Menu currency binds nominated row, view/publication and action/session; same-row
-highlight repaint alone need not dismiss, lost row/changed view does. Stale/pending/
+highlight repaint alone need not dismiss, lost row/changed view does. Plan's menu
+survives an execution tick that replaces the window while its row, selection,
+expansion and kind hold; a menu that reconcile closes while holding focus returns
+it to its owner: a row menu to the list, a baseline menu to its trigger. Stale/pending/
 closing/replaced owners cannot act. Owned gestures suppress browser menu, including
 its Menu-key follow-up. Popup stays in viewport/work area, arrows/Home/End navigate,
 Escape restores current invoker, Tab dismisses and continues. Outside/focus loss,

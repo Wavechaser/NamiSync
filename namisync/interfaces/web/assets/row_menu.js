@@ -31,7 +31,13 @@ export function createRowMenu(owner, {trigger = null, label = "Item actions"} = 
   function outside(event) { if (!menu.contains(event.target) && !trigger?.contains(event.target)) close(); }
   function scrolled(event) { if (!menu.contains(event.target)) close(); }
   function foreground() { if (document.hidden) close(); }
-  function reconcile() { if (current !== null && !current.isCurrent()) close(); }
+  function reconcile() {
+    if (current === null || current.isCurrent()) return;
+    const { returnFocus } = current;
+    const held = menu.contains(document.activeElement);
+    close();
+    if (held) returnFocus.focus();
+  }
 
   function open(event, anchor, returnFocus, actions, isCurrent) {
     close();
