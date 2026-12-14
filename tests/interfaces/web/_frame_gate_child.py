@@ -68,7 +68,19 @@ _DOM_PROBE = r"""
   const slot = document.querySelector("#title-selector");
   const items = slot === null ? [] : [...slot.querySelectorAll(".nami-selector-bar__item")];
   const slotBox = slot?.getBoundingClientRect();
+  const badge = document.querySelector(".nami-instance-badge");
+  const badgeBox = badge?.getBoundingClientRect();
+  const titleBox = document.querySelector(".nami-shell__header h1")?.getBoundingClientRect();
   return JSON.stringify({
+    badge: badge === null ? null : {
+      text: badge.textContent,
+      display: getComputedStyle(badge).display,
+      instance: document.documentElement.getAttribute("data-instance"),
+      tabindex: badge.getAttribute("tabindex"),
+      app_region: getComputedStyle(badge).getPropertyValue("app-region"),
+      rect: { left: badgeBox.left, top: badgeBox.top, right: badgeBox.right, bottom: badgeBox.bottom },
+      title_right: titleBox.right,
+    },
     header: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
     app_region: style.getPropertyValue("app-region"),
     reserve,
@@ -489,11 +501,19 @@ class _Gate:
             scale = float(dom["device_pixel_ratio"])
             viewport = dom["viewport"]
             header = dom["header"]
-            for name, css_x, css_y, expected in (
+            probes = [
                 ("header_drag", viewport["width"] / 2, (header["top"] + header["bottom"]) / 2, 2),
                 ("header_left", 8, (header["top"] + header["bottom"]) / 2, 2),
                 ("body", viewport["width"] / 2, viewport["height"] * 0.6, 1),
-            ):
+            ]
+            if dom.get("badge") is not None:
+                # M2-B4: the badge is plain text, so its center still drags.
+                box = dom["badge"]["rect"]
+                probes.append((
+                    "badge_drag",
+                    (box["left"] + box["right"]) / 2, (box["top"] + box["bottom"]) / 2, 2,
+                ))
+            for name, css_x, css_y, expected in probes:
                 x = webview[0] + round(css_x * scale)
                 y = webview[1] + round(css_y * scale)
                 receiver = _receiver(x, y)
@@ -828,7 +848,8 @@ def main() -> int:
             _install_observers(stack, recorder)
             exit_code = host.run_desktop(
                 AppPaths.from_root(arguments.data_dir),
-                DesktopInstanceIdentity(arguments.mutex, arguments.title),
+                # A development instance, so the page shows its badge (M2-B4).
+                DesktopInstanceIdentity(arguments.mutex, arguments.title, development=True),
                 startup_error=recorder.startup_error,
             )
         if not recorder.settled:

@@ -1189,6 +1189,24 @@ window procedure falls through to the default procedure and logs once. The log
 records `frame.mode mode=extended`, `frame.mode mode=stock reason=material` or
 `frame.mode mode=stock reason=...` for a failure; the page is not told.
 
+### Instance kind
+
+`DesktopInstanceIdentity` also carries `development`, which product code sets
+true only for the identity `development_instance_identity()` returns (SH-G-10 gives the launcher's one
+choice between the two constructors; no argument, environment, bridge or page
+input sets it). It is the page's one host-published instance fact. On every
+`loaded` event, after the close status binds, the host writes
+`data-instance="development"` on the document root through the same pywebview
+DOM write that publishes close status. A production identity writes nothing, so
+the absence of the attribute is the production value. The write is the host's
+alone: no bridge command, envelope, document-channel message or page script
+carries or reads it. The page shows its development badge from the attribute
+through CSS only ([DESKTOP_UI](DESKTOP_UI.md#window-frame)). A reload is
+unsupported (above), so the write is repeated only for a later document, which
+the host then marks as reloaded. A failed or missing-root write logs
+`instance.kind_publish_failed` with the exception type only, leaves the page
+unmarked and never changes startup, readiness or close.
+
 ### Exception-retention follow-up
 
 The 2026-10-01 bounded disposition covers host startup/finalization,

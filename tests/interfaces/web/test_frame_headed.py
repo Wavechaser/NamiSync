@@ -301,6 +301,40 @@ def test_caption_buttons_sit_inside_the_page_reserve_and_clear_of_controls(
 
 
 @pytest.mark.headed
+def test_the_development_badge_is_plain_caption_text_after_the_title_on_both_frames(
+    frame_gate_result: dict[str, object],
+) -> None:
+    # M2-B4: the child runs a development instance, so the host marks the page
+    # and the badge shows after the title, inside the strip and clear of the
+    # reserve, as text that still drags the window and takes no focus. At the
+    # minimum width the selector follows it on the same line.
+    stock = {item["label"]: item for item in frame_gate_result["stock_samples"]}
+    samples = [_samples(frame_gate_result)[label] for label in _EXTENDED_LABELS]
+    doms = [(sample["label"], sample["dom"]) for sample in samples]
+    doms.append(("stock_minimum_selector", stock["stock_minimum_selector"]["dom"]))
+    for label, dom in doms:
+        badge = dom["badge"]
+        assert badge is not None, label
+        assert badge["instance"] == "development", label
+        assert badge["text"] == "Development", label
+        assert badge["display"] != "none", label
+        assert badge["tabindex"] is None, label
+        assert badge["app_region"] != "no-drag", label
+        rect = badge["rect"]
+        assert rect["right"] > rect["left"] and rect["bottom"] > rect["top"], (label, rect)
+        assert rect["top"] >= 6, (label, rect)
+        assert rect["bottom"] <= dom["strip"], (label, rect, dom["strip"])
+        assert rect["left"] >= badge["title_right"], (label, rect)
+        assert rect["right"] <= dom["viewport"]["width"] - dom["reserve"], (label, rect)
+        assert dom["interactive_in_caption"] == [], label
+        if dom["selector"]["visible"]:
+            assert rect["right"] <= dom["selector"]["rect"]["left"], (label, rect)
+    for sample in samples:
+        points = {point["name"]: point for point in sample["page_points"]}
+        assert points["badge_drag"]["widget_code"] == _HTCAPTION, sample["label"]
+
+
+@pytest.mark.headed
 def test_the_title_selector_fits_the_strip_at_the_minimum_width_on_both_frames(
     frame_gate_result: dict[str, object],
 ) -> None:

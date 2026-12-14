@@ -4293,6 +4293,114 @@ def test_host_status_writers_clear_the_page_starting_marker_before_text() -> Non
     assert events == ["data-state=None", "text", "hidden=None"]
 
 
+def _marking_window(
+    root: object | None,
+    selectors: list[str] | None = None,
+) -> SimpleNamespace:
+    seen = [] if selectors is None else selectors
+    return SimpleNamespace(
+        dom=SimpleNamespace(get_element=lambda selector: seen.append(selector) or root)
+    )
+
+
+def test_development_instance_marks_the_document_root_and_production_writes_nothing() -> None:
+    root = SimpleNamespace(attributes={})
+    selectors: list[str] = []
+
+    host._publish_instance_kind(
+        _marking_window(root, selectors), host.development_instance_identity(),
+    )
+    assert selectors == ["html"]
+    assert root.attributes == {"data-instance": "development"}
+
+    other = SimpleNamespace(attributes={})
+    selectors.clear()
+    host._publish_instance_kind(
+        _marking_window(other, selectors), host.production_instance_identity(),
+    )
+    host._publish_instance_kind(_marking_window(other, selectors), _identity())
+    assert selectors == [] and other.attributes == {}
+
+
+def test_instance_kind_comes_from_the_identity_alone() -> None:
+    assert host.development_instance_identity().development is True
+    assert host.production_instance_identity().development is False
+    assert _identity().development is False
+
+
+@pytest.mark.parametrize("root", [None, "failing"])
+def test_failed_instance_kind_write_is_logged_without_detail_and_raises_nothing(
+    root: str | None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Failing:
+        @property
+        def attributes(self) -> object:
+            raise RuntimeError(r"C:\private\marker-sentinel")
+
+    caplog.set_level("ERROR", logger="namisync")
+
+    host._publish_instance_kind(
+        _marking_window(None if root is None else Failing()),
+        host.development_instance_identity(),
+    )
+
+    assert "instance.kind_publish_failed exception_type=RuntimeError" in caplog.text
+    assert "marker-sentinel" not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+@pytest.mark.parametrize("development", [True, False])
+def test_every_loaded_document_is_marked_only_for_a_development_instance(
+    development: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    marks: list[tuple[str, object]] = []
+
+    class Attributes(dict):
+        def __init__(self, selector: str) -> None:
+            super().__init__()
+            self.selector = selector
+
+        def __setitem__(self, key: str, value: object) -> None:
+            if key.startswith("data-instance"):
+                marks.append((self.selector, value))
+            super().__setitem__(key, value)
+
+    elements = {
+        selector: SimpleNamespace(text="Starting...", attributes=Attributes(selector))
+        for selector in ("html", "#host-status")
+    }
+
+    def start(webview, *, on_initialized, storage_path) -> None:
+        del storage_path
+        on_initialized()
+        window = webview.window
+        window.events.before_load.emit()
+        window.events.loaded.emit()
+        first = list(marks)
+        document.emit_replacement()
+        window.events.before_load.emit()
+        window.events.loaded.emit()
+        assert first == ([("html", "development")] if development else [])
+        assert marks == first * 2
+        assert window.events.closing.emit() == [False]
+        assert window.destroyed.wait(1.0)
+
+    paths, order, webview, document, reports = _patch_primary(
+        monkeypatch, tmp_path, start=start,
+    )
+    webview.window.dom = SimpleNamespace(get_element=elements.__getitem__)
+    identity = DesktopInstanceIdentity(
+        r"Local\NamiSync.Test.Host", "NamiSync Test Host", development=development,
+    )
+
+    assert run_desktop(paths, identity, startup_error=reports.append) == 0
+    assert reports == []
+    assert order.count("service.close") == 1
+
+
 def test_close_status_binds_each_loaded_document_before_async_render() -> None:
     first = SimpleNamespace(text="first", attributes={"hidden": ""})
     second = SimpleNamespace(text="second", attributes={"hidden": ""})

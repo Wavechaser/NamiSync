@@ -85,8 +85,10 @@ def test_development_identity_is_fixed_and_distinct_from_production() -> None:
     assert development == DesktopInstanceIdentity(
         mutex_name=r"Local\NamiSync.Development.Desktop",
         window_title="NamiSync [Development]",
+        development=True,
     )
     assert development != production_instance_identity()
+    assert production_instance_identity().development is False
 
 
 def test_sh_g_10_production_namespace_has_no_external_override(

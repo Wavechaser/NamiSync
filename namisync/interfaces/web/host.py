@@ -131,10 +131,15 @@ class _NativeFolderPicker:
 
 @dataclass(frozen=True, slots=True)
 class DesktopInstanceIdentity:
-    """One injected mutex/title pair shared by holder and activator."""
+    """One injected mutex/title pair shared by holder and activator.
+
+    ``development`` marks the development instance; the host publishes it once
+    to each loaded page, which shows its development badge from it (M2-B4).
+    """
 
     mutex_name: str
     window_title: str
+    development: bool = False
 
     def __post_init__(self) -> None:
         if not self.mutex_name or not self.window_title:
@@ -156,6 +161,7 @@ def development_instance_identity() -> DesktopInstanceIdentity:
     return DesktopInstanceIdentity(
         mutex_name=r"Local\NamiSync.Development.Desktop",
         window_title="NamiSync [Development]",
+        development=True,
     )
 
 
@@ -1170,6 +1176,7 @@ def run_desktop(
 
         def loaded_watchdog() -> None:
             close_controller._bind_status_target()
+            _publish_instance_kind(window, identity)
             if replacement_retired:
                 if close_controller._mark_loaded():
                     _render_reloaded_window_status(window)
@@ -1641,6 +1648,24 @@ def _render_close_status(window: object, phase: _ClosePhase) -> None:
     if status is None:
         raise RuntimeError("desktop close status element is unavailable")
     _render_close_status_target(status, phase)
+
+
+def _publish_instance_kind(window: object, identity: DesktopInstanceIdentity) -> None:
+    """Mark a development document's root once; production writes nothing.
+
+    The page shows its development badge from this attribute alone. A failed
+    write leaves the page unmarked and never changes startup.
+    """
+
+    if not identity.development:
+        return
+    try:
+        root = window.dom.get_element("html")
+        if root is None:
+            raise RuntimeError("desktop document element is unavailable")
+        root.attributes["data-instance"] = "development"
+    except Exception as error:
+        _log_presentation_failure("instance.kind_publish_failed", error)
 
 
 def _render_reloaded_window_status(window: object) -> None:

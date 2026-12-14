@@ -61,6 +61,26 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* The development marker: text after the title, shown only while the host has
+   marked the document root (host.py publishes `data-instance` once per load).
+   It is not interactive, so it stays part of the drag strip. */
+.nami-instance-badge {
+  border: 1px solid var(--color-neutral-border);
+  border-radius: var(--radius-circular);
+  box-sizing: border-box;
+  color: var(--color-neutral-foreground-secondary);
+  display: none;
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-caption);
+  margin-inline-start: calc(var(--space-3) - var(--space-5));
+  padding-inline: var(--space-3);
+}
+
+:root[data-instance="development"] .nami-instance-badge {
+  display: inline-block;
+}
+
 .nami-shell__theme {
   align-items: center;
   display: flex;

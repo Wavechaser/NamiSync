@@ -49,9 +49,14 @@ material changes. The window first shows with the stock caption and extends
 when Mica lands with the first document. The shell header is the
 caption strip: at least `--caption-strip-block-size` tall, `app-region: drag`,
 with an inline-end reserve of `--caption-buttons-reserve` kept clear for the
-buttons. It holds the title, then the strip's selector while a task review page
-shows (see [Navigation](#navigation)), then the status line, on one
-baseline-aligned line. Its links and controls opt out with `app-region: no-drag`. Nothing
+buttons. It holds the title, then in a development instance its badge, then
+the strip's selector while a task review page shows (see
+[Navigation](#navigation)), then the status line, on one baseline-aligned line.
+The badge reads "Development": the host marks the document root once per load
+(`data-instance`, see [INTERFACES](INTERFACES.md#instance-kind)), and the page
+shows a caption-size pill with a thin neutral border (ButtonBorder in forced
+colors), with no focus stop and no `no-drag`, so it drags with the strip. A
+production instance shows nothing. Its links and controls opt out with `app-region: no-drag`. Nothing
 interactive sits in the top 6 px resize band of a restored window or under the
 buttons. The extended caption draws no icon or window title; the taskbar and
 Alt+Tab still show both. Under the stock caption the header sits below it; it

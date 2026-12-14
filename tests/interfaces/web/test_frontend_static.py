@@ -1502,8 +1502,9 @@ def test_title_selector_is_the_shells_one_task_function_selector() -> None:
         re.S,
     )
     assert header is not None
-    assert re.findall(r"<(h1|div|p)\b([^>]*)>", header.group("body")) == [
+    assert re.findall(r"<(h1|span|div|p)\b([^>]*)>", header.group("body")) == [
         ("h1", ""),
+        ("span", ' class="nami-instance-badge"'),
         ("div", ' id="title-selector" hidden'),
         ("p", ' id="host-status" role="status" aria-live="polite" data-state="starting"'),
     ]
@@ -1514,6 +1515,40 @@ def test_title_selector_is_the_shells_one_task_function_selector() -> None:
     # The reason is a tooltip that describes the option, never a title.
     assert ".title" not in assets["view_selector.js"]
     assert 'setAttribute("aria-describedby"' in assets["view_selector.js"]
+
+
+def test_development_badge_is_plain_text_shown_only_by_the_hosts_root_attribute() -> None:
+    # M2-B4: the host publishes `data-instance` on the document root once per
+    # load; the badge after the title is non-interactive text that shows from
+    # that attribute alone, so no page script reads or writes either.
+    assets = _source_assets()
+    index = (PROJECT_ROOT / ASSET_ROOT / "index.html").read_text(encoding="utf-8")
+    badge = re.findall(r"<[^>]*nami-instance-badge[^>]*>[^<]*</span>", index)
+    assert badge == ['<span class="nami-instance-badge">Development</span>']
+    source_css = (PROJECT_ROOT / ASSET_ROOT / "app.css").read_text(encoding="utf-8")
+    css = re.sub(r"/\*.*?\*/", "", source_css, flags=re.S)
+    rules = {
+        selector.strip(): body
+        for selector, body in re.findall(r"^([^{}@\n][^{}]*?)\s*\{([^}]*)\}", css, re.M)
+        if "nami-instance-badge" in selector
+    }
+    assert set(rules) == {
+        ".nami-instance-badge",
+        ':root[data-instance="development"] .nami-instance-badge',
+    }
+    assert "display: none;" in rules[".nami-instance-badge"]
+    assert "display: inline-block;" in rules[
+        ':root[data-instance="development"] .nami-instance-badge'
+    ]
+    for body in rules.values():
+        assert "app-region" not in body and "pointer-events" not in body
+    for name, source in assets.items():
+        if name.endswith(".js"):
+            assert not re.search(r"nami-instance-badge|data-instance|dataset\.instance", source), name
+    host = (PROJECT_ROOT / "namisync" / "interfaces" / "web" / "host.py").read_text(
+        encoding="utf-8"
+    )
+    assert host.count('"data-instance"') == 1
 
 
 def test_title_selector_keeps_one_tab_stop_and_a_keyboard_reachable_reason() -> None:
