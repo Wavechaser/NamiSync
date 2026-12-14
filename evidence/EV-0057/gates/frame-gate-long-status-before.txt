@@ -1,0 +1,53 @@
+.................F                                                       [100%]
+================================== FAILURES ===================================
+_ test_the_title_selector_fits_the_strip_at_the_minimum_width_on_both_frames __
+
+frame_gate_result = {'counts': {'before_load': 1, 'frame_ready': 1, 'load_url': 1, 'pywebview_ready': 1}, 'cycles': [{'driver': 'syscomman...eader': {'bottom': 48.000003814697266, 'left': 0, 'right': 1267.4285888671875, 'top': 0}, ...}, 'dpi_scale': 1.75, ...}
+
+    @pytest.mark.headed
+    def test_the_title_selector_fits_the_strip_at_the_minimum_width_on_both_frames(
+        frame_gate_result: dict[str, object],
+    ) -> None:
+        # M2-B4: the shown task function selector sits after the title inside the
+        # 48 px strip, below the 6 px band and clear of the caption-button reserve,
+        # at the host's 1024 x 640 logical minimum.
+        scale = frame_gate_result["dpi_scale"]
+        assert frame_gate_result["minimum_outer"] == [int(1024 * scale), int(640 * scale)]
+        stock = {item["label"]: item for item in frame_gate_result["stock_samples"]}
+        for sample in (_samples(frame_gate_result)["minimum_selector"], stock["stock_minimum_selector"]):
+            dom = sample["dom"]
+            selector = dom["selector"]
+            label = sample["label"]
+            assert selector["visible"] is True, label
+            assert selector["options"] == 2, label
+            assert selector["app_region"] == ["no-drag", "no-drag"], label
+            assert dom["viewport"]["width"] <= 1024, label
+            rect = selector["rect"]
+            assert rect["top"] >= 6, (label, rect)
+            assert rect["bottom"] <= dom["strip"], (label, rect, dom["strip"])
+            assert rect["right"] <= dom["viewport"]["width"] - dom["reserve"], (label, rect)
+            # Title, selector and status still fit one strip-high line.
+            assert dom["header"]["bottom"] == pytest.approx(dom["strip"], abs=1), (label, dom["header"])
+            assert dom["interactive_in_caption"] == [], label
+            # The title stays put when the status line or the selector appears
+            # (user review, 2026-12-14).
+            tops = dom["title_tops"]
+            assert tops["with_status"] == pytest.approx(tops["bare"], abs=0.5), (label, tops)
+            assert tops["with_selector"] == pytest.approx(tops["bare"], abs=0.5), (label, tops)
+            # The longest status text wraps inside its own box: the strip keeps its
+            # height, the title stays put and the selector stays below the band
+            # (M2-B4 checkpoint review).
+            long_status = dom["long_status"]
+            assert long_status["length"] > 100, (label, long_status)
+>           assert long_status["title_top"] == pytest.approx(tops["bare"], abs=0.5), (label, long_status)
+E           AssertionError: ('minimum_selector', {'header_bottom': 82, 'length': 140, 'selector_top': 2, 'title_top': 8})
+E           assert 8 == 15.000000953674316 ± 0.5
+E             
+E             comparison failed
+E             Obtained: 8
+E             Expected: 15.000000953674316 ± 0.5
+
+tests\interfaces\web\test_frame_headed.py:372: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/interfaces/web/test_frame_headed.py::test_the_title_selector_fits_the_strip_at_the_minimum_width_on_both_frames
+1 failed, 17 passed, 1 deselected in 55.74s

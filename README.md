@@ -329,7 +329,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Segment B started on 2026-12-13. While the window shows Mica, the page now
 extends into the native title bar, falling back to the standard title bar in
 high contrast and other opaque modes. A spike costed native Fluent overlay
-scrollbars, which are not adopted.
+scrollbars, which are not adopted. A task's function selector now sits in the
+title strip with its unavailable reasons reachable by keyboard, a task review
+reopens where it was left, and a development instance shows a badge after the
+title.
 
 ### M2 Segment A
 

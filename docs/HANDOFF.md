@@ -5,51 +5,57 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment B opened: M2-B1 and M2-B2 complete — 2026-12-14, against `4b86a01a`
 
-The user accepted M2-B1 and M2-B2 on 2026-12-13 ([M2_PLAN](M2_PLAN.md)
-Segment B); both are complete.
+## M2-B4 complete: title selector and page navigation — 2026-12-14, against `23435883`
+
+The user accepted M2-B4 on 2026-12-14 and it is complete; the row in
+[M2_PLAN](M2_PLAN.md) Segment B holds its decisions, commits and dispositions.
 
 - **Done:**
-  - M2-B2 overlay scrollbar spike: costed, not adopted (`b283872b`,
-    [EV-0055](../evidence/EV-0055/README.md); result in the feature
-    specification's "Native Fluent overlay scrollbars" entry).
-  - M2-B1 window framing: `4b86a01a`, with its register record, decisions
-    and closeout in the commits after `33c22d6e`
-    ([EV-0056](../evidence/EV-0056/README.md)). The page extends into the
-    caption only while appearance presents Mica; opaque modes keep the
-    stock caption (A7 failed; user decision). The contract is in DESKTOP_UI
-    and INTERFACES "Window frame".
-  - The development title marker moved to M2-B4's row; BUG-0361 and
-    BUG-0362 (pre-existing activation defects) are OPEN; Unowned gained
-    "Close-time log errors" and "Startup caption switch".
-- **Verified:** on `4b86a01a`'s product bytes: interfaces headed 50 passed
-  (idle desktop), private-desktop journeys 12 passed, interfaces ordinary
-  2891 passed, `lint-imports` 13 kept; the user's hand checks; an adversarial
-  outcome review (six frame mutants all caught) and a black-box checkpoint
-  review with 15 real GUI launches. The closeout after `4b86a01a` is
-  documentation and evidence only, checked for links, anchors, `git diff
-  --check` and `tools.repo.evidence check`.
+  - `navigation.js` is the one owner of the page/task location and the `view`
+    token (`bd40ee97`).
+  - The task function selector moved into the title strip, with keyboard-reachable
+    reasons for unavailable options (`0731fa7e`).
+  - Plan and Integrity reviews reopen where they were left (`afd271ce`).
+  - A development instance shows the `apps` icon badge after the title
+    (`1fa294c2`, `23435883`); the `gui.ps1` shell now passes `--development`
+    (`bbb46427`).
+  - The strip keeps the title still and never wraps (`a10b3647`, `43e037be`).
+  - Opened BUG-0363 and BUG-0364 (both pre-existing).
+  - Unowned gained "Other headed sample flakes" and "Title selector position
+    and styling" (user-deferred).
+  - M2-B6 now carries the shared History/Data rail entrance.
+- **Verified** on `23435883`
+  ([EV-0057](../evidence/EV-0057/README.md)):
+  - interfaces headed 54 passed;
+  - frame gate 18 passed;
+  - private-desktop journeys 12 passed;
+  - interfaces and tools ordinary 3510 passed;
+  - `lint-imports` 13 kept.
+  - Each outcome's witness failed on its base.
+  - Adversarial outcome reviews and a black-box checkpoint review.
+  - The user's hand checks passed, apart from the badge.
 - **Context:**
-  - The headed frame gate needs the window foreground: when the desktop is
-    in use, samples fail with an explicit "lost the foreground" message.
-    That is environment loss, not a product failure; rerun on an idle
-    desktop.
-  - pywebview is system-DPI aware, so `WM_DPICHANGED` effectively never
-    arrives; mixed-DPI behavior is a hand check only.
-  - The frame relies on WinForms' private `Form.restoredWindowBoundsSpecified`
-    (.NET Framework 4.8); any pywebview, pythonnet or WebView2 runtime pin
-    change reruns the frame gate (INTERFACES "Window frame").
-- **Next:** M2-B4 (title selector and page navigation) is the next row in
-  work order; it is proposed and needs the user's acceptance. It now owns
-  the development title marker decision.
+  - Headed runs need an idle foreground. TeamViewer's "Sponsored session"
+    dialog and Lightroom stealing focus caused every "lost the foreground"
+    failure this session; close them first.
+  - The frame gate measures the status line with it shown, since the shell
+    hides it once ready (`_frame_gate_child.py`).
+  - Node probes need `NAMISYNC_TEST_ASSET_WORK` set to a `build\` folder.
+- **Next:**
+  - The user is to look at the new `apps` badge in the `gui.ps1` shell, which
+    needs a restart of the development app.
+  - M2-B5 (table keyboard and focus) is next in work order. It is proposed
+    and needs the user's acceptance.
 
 **In flight:** None. `milestone2` is ahead of `origin/milestone2`
-(`c5d35f0b`); nothing was pushed this session.
+(`c5d35f0b`); nothing was pushed.
 
 **Not verified:**
-- A real OS high-contrast toggle and mixed-DPI monitors by automation; both
-  rest on the user's hand checks.
-- The overlay scrollbars' hover expansion and appearance over a sticky
-  header (EV-0055).
-- The cause of the close-time `ObjectDisposedException` log error.
+- The checkpoint review could not reach:
+  - the automatic fallback while a create is pending;
+  - the stock caption under high contrast;
+  - a real drag;
+  - window sizes between 1024 and 1267 px.
+- No one has seen the badge by hand.
+- The causes of the Unowned flakes.

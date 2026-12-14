@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 57,
+  "next_id": 58,
   "records": [
     {
       "id": "EV-0001",
@@ -1967,6 +1967,44 @@
           "path": "startup-timeline.json",
           "bytes": 4982,
           "sha256": "286fb53df80cb2fb92c130b8e0979e649e90a8dc15073cf9cd61c844ba13a2f7"
+        }
+      ]
+    },
+    {
+      "id": "EV-0057",
+      "title": "M2-B4 title selector and page navigation",
+      "date": "2026-12-14",
+      "origin": "build/m2-b4 at 23435883",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 3400,
+          "sha256": "cd3c929e86a1516a206115ce36735f8ff66a0d025e52375f88117e52fb82a742"
+        },
+        {
+          "path": "gates/background-headed.txt",
+          "bytes": 130,
+          "sha256": "f9965b86f0675aac1b9cf4ef97390e8e6e87fae8f2fa6cfdd822fa21eda667bf"
+        },
+        {
+          "path": "gates/frame-gate-long-status-before.txt",
+          "bytes": 3495,
+          "sha256": "0dd4d0bac3cef2e4d916182f1b20f21c6dca6d7bff7eced4b743cef316e80dd5"
+        },
+        {
+          "path": "gates/frame-gate.txt",
+          "bytes": 116,
+          "sha256": "8ac42343b9d0b0f6c1ef7fd043789e5ccaf660013f7ff8be578a4708d373da4e"
+        },
+        {
+          "path": "gates/interfaces-headed.txt",
+          "bytes": 130,
+          "sha256": "0083c1c2253d711b704bf679410333ab5b9216a04628e0b68ba760f0c6d836f6"
+        },
+        {
+          "path": "gates/interfaces-tools-ordinary.txt",
+          "bytes": 4031,
+          "sha256": "663e44dfa5ad1ea168216839fdf1b5dec6e037eaae68ebae80f2f70020f18c5d"
         }
       ]
     }

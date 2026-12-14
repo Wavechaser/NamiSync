@@ -611,110 +611,49 @@ Checkpoints:
   [EV-0055](../evidence/EV-0055/README.md). Not adopted: adoption would be a
   separate row for the user to accept. Binding either way: no new page
   hard-codes the scrollbar width.
-- **M2-B4 Title selector and page navigation** (accepted 2026-12-14; active).
-  The task view
-  switcher moves into a SelectorBar-style control beside the title, carrying
-  M2-A6a's task function view model and labels, with an unavailable option's
-  reason reachable by keyboard. Decides once where app pages (History, Data,
-  Settings, later Browse) are entered and whether a page keeps its view when
-  the user leaves it. Depends on B1 and A6a. Closes on: the selector's
-  keyboard and unavailable-reason checks, and the navigation model recorded
-  in [DESKTOP_UI](DESKTOP_UI.md) before B6 builds on it.
-  Expansion (at `7b399e15`, from a design consult checked against source):
-  - **Decisions** (user, 2026-12-14). *Navigation:* the rail bottom keeps
-    Settings and gains one entrance shared by History and Data (refining the
-    2026-11-20 "Tasks and pages" decision, which gave each its own); once
-    entered, the same SelectorBar-style selector in the title strip switches
-    between them, whether they end up as two pages or two views of one; the
-    user asked for this to be tried first and revisited if it does not hold
-    up in use. On a
-    task review the strip's selector switches the task's function (Sync,
-    Integrity). The shared entrance ships with its first page (B6), so B4
-    adds no entry that leads nowhere; B4 records the model and builds the
-    selector generically. *Return view:* a task review left for Settings or
-    another task reopens where it was left, highlight unchanged, falling back
-    to revealing the highlight, then the top; app pages keep their view until
-    reload; server-held views and drafts are never lost. *Development
-    marker:* a non-interactive text badge after the page title in a
-    development instance, possibly an icon later. *Navigation owner:*
-    approved as a reorganization of the open ledger mechanism (below).
-  - **Population.** New `assets/navigation.js` owning the location (page,
-    selected task) and the `view` token; `app.js` (about 70 references
-    migrated, `settingsVisible` replaced by one derived predicate),
-    `task_record.js` (one `shownFunction`, replacing three derivations),
-    `view_selector.js` (generic SelectorBar-style control), `review_surface.js`,
-    `plan_review.js`, `inventory_review.js`, `panels.js`, `rail.js`,
-    `index.html`, `app.css`, `components.css` (forced colors included),
-    `data_table.js` if the shared table owns the left viewport, and `host.py`
-    for one load-time instance attribute. Node probes in `tests/assets`
-    (plan, inventory, parity with its allowed list, task shell, Setup app,
-    gallery), `test_frontend_static.py`, the review and shell headed children,
-    and the frame gate. Docs: DESKTOP_UI (window frame strip contents, the
-    selector's keyboard model, a new Navigation section), INTERFACES (the
-    instance attribute), the Custom title bar entry's selector half moved out.
-  - **Facts and owners.** Location and `view` token: `navigation.js`, written
-    only by its `go()`, which renews the token and runs one leave/enter
-    protocol. A task's requested pane: its task record, changed through the
-    owner. The function a task shows: `shownFunction(task)`. Options, labels
-    and reasons: A6a's `taskFunctionOptions`; the reason's `title` copy goes.
-    Page registry (id, label, glyph, order): one frozen list read by rail and
-    panels. A review's left viewport: its review record. Instance kind:
-    `DesktopInstanceIdentity` in `host.py`, published once to the page.
-  - **Selector keyboard model.** One Tab stop on the current option; arrows
-    visit every option; an available one activates as today; an unavailable
-    one is `aria-disabled`, does not activate, and shows its reason in a
-    visible tooltip on focus and hover, linked by `aria-describedby`; Escape
-    hides it.
-  - **Preserved.** No bridge command change; A6a's view model and labels; a
-    late create never steals navigation; Settings admits no review reads;
-    background updates never navigate; B1's band, reserve and stock-caption
-    header.
-  - **Assumptions to break.** Pages no longer tell the selector what they
-    show; nothing but `go()` writes the location; a disposed Plan reopens at
-    its left viewport even when that lies outside its retained window; the
-    reason no longer depends on `title`; the strip fits title, badge,
-    selector and status at the 1024 px minimum width.
-  - **Gate.** Selector probe (arrows reach an unavailable option, it does
-    not activate, the reason is visible and described, Escape hides it, the
-    Tab stop stays on the current option); `view` token witnesses for the
-    task-list fallback selection and a create from Settings, each failing on
-    `7b399e15`; a static check that only `navigation.js` holds the location
-    and token; Plan and Inventory reopening at their left viewport after
-    Settings and after a task switch; the parity probe without the allowed
-    switcher differences; the frame gate at 1024 px under Mica and the stock
-    caption; the interfaces headed gate, private-desktop journeys, interfaces
-    ordinary and `lint-imports`. User hand checks: drag beside the selector,
-    the keyboard reason on Integrity before a plan runs, the badge in a
-    development instance only, high contrast.
-  - **Commits.** In order: the navigation owner with its witnesses and no
-    visual change (closes the bump item); the selector in the strip with its
-    keyboard reason and the navigation model in DESKTOP_UI; the left-viewport
-    reopen; the development badge; closeout.
-  - **Non-goals.** The History and Data pages and their shared entrance
-    (B6, B3a); Browse creation (Segment D); B5's table items; B9's Verify
-    move; the rail filter; merging Setup's "Task type" choice into the
-    selector; a back/forward stack; navigation surviving a restart.
-  - **Stops** (besides [AGENTS](../AGENTS.md#stops)): a bridge command change
-    becomes necessary; a migrated reader changes an existing probe
-    expectation; a navigation write is found outside the owner after the
-    owner commit (a ledger pause, to the user); the frame gate finds an
-    interactive element in the band or reserve.
-  - **From M2-B1** (user decision, 2026-12-13): with content in the caption
-    area, a development instance's "[Development]" title marker shows only in
-    the taskbar and Alt+Tab, not in the window. Decided 2026-12-14: a text
-    badge after the page title, in this row's gate.
-  - **From Unowned** (user direction, 2026-12-13):
-    - Returning from Settings can reopen a review at the first row while its
-      highlight remains farther down. Deferred at A11's opening. The user
-      decision covers travel within a live table; restoring a disposed view
-      remains a separate interaction decision.
-    - **Selection and Settings writes without a navigation bump** (found
-      2026-12-04 at M2-A13b step 11; pre-existing; user decision 2026-12-05,
-      M2-A13c U4: recorded here unless a reproducer fails, and none was written).
-      The task list read's selection clear and fallback selection
-      (`refreshTasks`) and `createBlankTask`'s selection and Settings clear after a
-      create change the selection or Settings without renewing the page-wide
-      `view` token.
+- **M2-B4 Title selector and page navigation** (complete, 2026-12-14;
+  accepted the same day). Delivered in `bd40ee97` (one navigation owner),
+  `0731fa7e` (the selector in the title strip), `afd271ce` (reviews reopen
+  where they were left), `1fa294c2`, `bbb46427` and `23435883` (the
+  development badge), `a10b3647` and `43e037be` (the strip keeps the title
+  still and never wraps); evidence [EV-0057](../evidence/EV-0057/README.md).
+  The navigation model, the selector's keyboard model and the return-view rule
+  live in [DESKTOP_UI](DESKTOP_UI.md#navigation); the strip's contents in its
+  [Window frame](DESKTOP_UI.md#window-frame); the instance attribute in
+  [INTERFACES](INTERFACES.md#instance-kind). Gate: per-commit witnesses failing
+  on their bases, adversarial reviews of each outcome, a black-box checkpoint
+  review, the gates listed in EV-0057, and the user's hand checks
+  (2026-12-14), apart from the badge, which the frame gate observed and the
+  user has yet to see by hand.
+  - **Decisions** (user, 2026-12-14). The rail bottom keeps Settings and gains
+    one entrance shared by History and Data, switched by the strip's selector
+    once entered, to be tried first and revisited if it does not hold up; it
+    ships with its first page (M2-B6). On a task review the selector switches
+    the task's function. A task review left for Settings or another task
+    reopens where it was left, highlight unchanged, falling back to the
+    highlight, then the top. A development instance shows a badge after the
+    title: text first, then the Regular `apps` icon at the user's request after
+    the hand checks. `navigation.js` owns the location and view token,
+    approved as a reorganization of the ledger's open mechanism.
+  - **Inherited items closed.** The navigation bump: the task-list fallback and
+    a completed create renew the view token through `go()`; the fallback is an
+    automatic move, so a New task started before it still opens its task. The
+    Settings return: Plan reopens at its left viewport, and leaving a hidden
+    review page no longer resets it. The development marker: the badge.
+  - **Review fixes.** The title no longer jumps when the selector or status
+    appears (user); a long status at the 1024 px minimum no longer wraps the
+    strip into the resize band (checkpoint review); the `gui.ps1` shell now
+    shows the badge (user hand check).
+  - **Recorded behaviour.** A pane switch and a re-click of the current task are
+    user moves, so a create pending at that moment does not open its task.
+    After a far scroll from a reopened Plan, the first row key pages the
+    highlight back into view. `executionPaneVisible` follows `shownFunction`
+    and differs only in a state no product path creates.
+  - **Deferred:** the selector's position and styling (user, Unowned).
+    **Found, pre-existing:** a delayed create leaves a stale status
+    ([BUG-0363](BUGS.md#bug-0363)); Tab past a path field's Clear button skips
+    validation ([BUG-0364](BUGS.md#bug-0364)); headed sample flakes and the
+    rail bulk flake (Unowned).
 - **M2-B5 Table keyboard and focus** (proposed). One batch on the shared
   table component before History adds a table. Depends on A6b and A7. Closes
   on: each item below fixed with a probe, or named a non-goal by the user.
@@ -751,8 +690,10 @@ Checkpoints:
       but a reorder can move a row whose index did not change, which drops its
       focus (`data_table.js`).
 - **M2-B6 History page** (proposed). Run list, paged run detail and an
-  activity-kind filter over the existing readers, entered where B4's
-  navigation model places it, with Open in Setup carrying paths only.
+  activity-kind filter over the existing readers, entered from the rail
+  bottom's one entrance shared with Data, which ships with this page, and
+  switched by the title strip's selector (M2-B4's model), with Open in Setup
+  carrying paths only.
   Reconciles FEATURES' Restorable Task Setup. Depends on B4 and B5.
   Closes on: [INTERFACES](INTERFACES.md) SH-G-9, and pruned or degraded runs
   shown as what History holds.
@@ -1086,6 +1027,16 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   no notice). It failed in 3 of about 12 full runs across `4b86a01a` and
   `bd40ee97`, passed 3 of 3 full runs on `829127f4` and 10 of 10 alone on
   both; the handler touches no navigation state.
+- **Other headed sample flakes** (M2-B4 gate runs, 2026-12-14; causes not
+  investigated). The forced-colors gallery run in the private-desktop journeys
+  once failed three cases with `WinError 1400` when the harness posted
+  WM_CLOSE to a window already gone (`_headed_native.py`; the child exited 0);
+  the rerun passed. The Setup headed journey once reported
+  `table_gallery_style` false, plausibly a pointer resting over a table row,
+  and passed twice on rerun.
+- **Title selector position and styling** (M2-B4 hand checks, user,
+  2026-12-14). The selector works as intended; the user would like its
+  position and styling tweaked later.
 - **Startup caption switch** (M2-B1 hand checks, user, 2026-12-14). With Mica,
   the window first shows the stock caption and about 0.35 s later the page
   extends into the caption area, because appearance lands Mica in pywebview's

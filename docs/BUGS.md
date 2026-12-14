@@ -1393,6 +1393,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Setup folder admission
 
+<a id="bug-0364"></a>
+
+- MINOR - OPEN (2026-12-14). Path validation keyboard omission. Typing a path
+  and pressing Tab moves focus to the field's Clear button, and a blur onto
+  Clear deliberately skips validation; a second Tab then leaves the field
+  unresolved until the user presses Enter or edits it again. Cause: the input's
+  blur handler skips validation for its Clear button, and nothing validates
+  when focus later leaves Clear (`setup.js`). Found by the M2-B4 checkpoint
+  review; pre-existing and outside M2-B4.
+
 <a id="bug-0349"></a>
 
 - MINOR - FIXED (2026-12-03). Recent pair read omission. Recent pairs and
@@ -1847,6 +1857,16 @@ entries to fit a batch; use explicit record offsets/limits.
   not retained (reproducer working copy: `build/gui-tuning/halo-10bit/`).
 
 ### Application task lifecycle
+
+<a id="bug-0363"></a>
+
+- MINOR - OPEN (2026-12-14). Create recovery status retention. When a New task
+  reply is delayed, the status line reads "Checking the original outcome…";
+  once the observe path finds the task and opens it, the line keeps that text
+  (still shown more than 20 s later), a direction that is no longer true.
+  Cause: `createBlankTask` writes recovery messages into the host status and
+  nothing returns it to idle when the create settles (`app.js`). Found by the
+  M2-B4 checkpoint review; present since `94daae67`, before M2-B4.
 
 <a id="bug-0350"></a>
 
