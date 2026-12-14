@@ -51,7 +51,9 @@ caption strip: at least `--caption-strip-block-size` tall, `app-region: drag`,
 with an inline-end reserve of `--caption-buttons-reserve` kept clear for the
 buttons. It holds the title, then in a development instance its badge, then
 the strip's selector while a task review page shows (see
-[Navigation](#navigation)), then the status line, on one baseline-aligned line.
+[Navigation](#navigation)), then the status line, on one line whose items are
+centered in the strip, so the title stays put when the selector or the status
+line appears or changes.
 The badge reads "Development": the host marks the document root once per load
 (`data-instance`, see [INTERFACES](INTERFACES.md#instance-kind)), and the page
 shows a caption-size pill with a thin neutral border (ButtonBorder in forced

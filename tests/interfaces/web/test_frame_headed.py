@@ -359,3 +359,8 @@ def test_the_title_selector_fits_the_strip_at_the_minimum_width_on_both_frames(
         # Title, selector and status still fit one strip-high line.
         assert dom["header"]["bottom"] == pytest.approx(dom["strip"], abs=1), (label, dom["header"])
         assert dom["interactive_in_caption"] == [], label
+        # The title stays put when the status line or the selector appears
+        # (user review, 2026-12-14).
+        tops = dom["title_tops"]
+        assert tops["with_status"] == pytest.approx(tops["bare"], abs=0.5), (label, tops)
+        assert tops["with_selector"] == pytest.approx(tops["bare"], abs=0.5), (label, tops)

@@ -31,7 +31,9 @@ body {
    clear of the caption buttons, and with no controls in the top resize band. */
 .nami-shell__header {
   align-content: center;
-  align-items: baseline;
+  /* Centered, not baseline-aligned: the title must not move when the taller
+     selector or the status line appears (user review, 2026-12-14). */
+  align-items: center;
   app-region: drag;
   box-sizing: border-box;
   display: flex;
@@ -41,10 +43,12 @@ body {
   margin-inline: calc(-1 * var(--space-6)) calc(var(--scrollbar-size) - var(--space-6));
   /* The top padding and the shortened gap below keep the strip at its token
      height while centering the title line between the window top and the
-     content (user review, 2026-12-14). */
+     content (user review, 2026-12-14). With centered items the title's top is
+     (strip + padding - title height) / 2, which this padding keeps where the
+     user approved it. */
   margin-block-end: calc(-1 * var(--space-2));
   min-block-size: var(--caption-strip-block-size);
-  padding-block-start: var(--space-3);
+  padding-block-start: var(--space-1);
   padding-inline: var(--space-6) var(--caption-buttons-reserve);
 }
 

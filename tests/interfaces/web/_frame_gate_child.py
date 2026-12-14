@@ -121,6 +121,17 @@ _SELECTOR_LOADED = r"""
 _SELECTOR_DOM_PROBE = r"""
 (() => {
   const slot = document.querySelector("#title-selector");
+  // The title must not move when the status line or the selector appears
+  // (user review, 2026-12-14): measure its top bare, with status, then with
+  // the selector, forcing layout each time.
+  const titleTop = () => document.querySelector(".nami-shell__header h1").getBoundingClientRect().top;
+  const status = document.querySelector("#host-status");
+  const savedStatus = status?.textContent ?? "";
+  if (slot instanceof HTMLElement) slot.hidden = true;
+  if (status !== null) status.textContent = "";
+  const bare = titleTop();
+  if (status !== null) status.textContent = savedStatus || "Ready.";
+  const withStatus = titleTop();
   if (slot instanceof HTMLElement) {
     const selector = window.__frameGateSelector.create("Task function", () => {});
     selector.render([
@@ -130,7 +141,11 @@ _SELECTOR_DOM_PROBE = r"""
     slot.replaceChildren(selector.element);
     slot.hidden = false;
   }
-  return PROBE;
+  const withSelector = titleTop();
+  if (status !== null) status.textContent = savedStatus;
+  const measured = JSON.parse(PROBE);
+  measured.title_tops = { bare, with_status: withStatus, with_selector: withSelector };
+  return JSON.stringify(measured);
 })()
 """.replace("PROBE", _DOM_PROBE.strip())
 
