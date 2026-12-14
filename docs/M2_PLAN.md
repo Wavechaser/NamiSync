@@ -871,7 +871,8 @@ Checkpoints:
   decision the same day). The [feature specification](#feature-specification)'s
   CLI parity entry. Tokens (B12a) and run-scoped refusals (B12b) serve the
   thesis; the rest rides along. Independent of other B rows. Worked one
-  sub-row at a time in the order B12a, B12b, then M2-B13a, then B12c to B12e.
+  sub-row at a time, B12a to B12e in order, before M2-B13 (user direction,
+  2026-12-14).
   Each sub-row closes on its witnesses failing on base, the interfaces
   department with direct workflows/core consumers, `lint-imports` and an
   adversarial outcome review; one black-box checkpoint review follows B12e.
