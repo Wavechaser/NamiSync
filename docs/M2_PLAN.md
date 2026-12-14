@@ -568,7 +568,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
-| 2026-12-14 | B5 | The row a list marks current and the row its next key acts from are decided apart, so they can differ | shared table | B5 checkpoint review F1, F2; the item 4 review finding | pending: one rule in the shared table, approved by the user in-turn (2026-12-14); akin to the carried line, which the user saw |
+| 2026-12-14 | B5 | The row a list marks current and the row its next key acts from are decided apart, so they can differ | shared table | B5 checkpoint review F1, F2; the item 4 review finding | not met: the one rule held (no settled origin mismatch found), but its named travel broke held-arrow painting and the repair's second review found two more instances (a Shift key after a held arrow refused as a conflict; Space after a held arrow leaving the highlight behind); parked on `claude/m2-b5-active` for the user (2026-12-14); akin to the carried line |
 
 Checkpoints:
 
@@ -747,6 +747,16 @@ Checkpoints:
       Follow on; under forced colors the active or highlighted row's text and
       checkbox are hidden behind Chromium's backplate (emulated only); Space
       on an active row with nothing to toggle still reveals and highlights it.
+    - **Parked** (2026-12-14). Branch `claude/m2-b5-active` (base
+      `6b1525e6`): `37bd7d85` the active row as every travel's origin, with
+      fixup `fc1c8f03` (a fourth placement state, "travel step", accepted by
+      the user to keep held arrows painting); `d92d8aab` the row menu kept
+      open through a scroll not the user's, with fixup `ba66b10e`. The
+      menu outcome passed both reviews. The travel outcome's second review
+      found a Shift key pressed during a held arrow refused as a conflict and
+      Space after a held arrow leaving the highlight up to three rows behind
+      (reproducers in `build/m2-b5/review2/fix2/`); its design stops for the
+      user.
   - **From Unowned** (user direction, 2026-12-13; found at the M2-A6b,
     A6 GUI, A11 and A7 reviews, 2026-11-29 to 2026-12-02):
     - **Space toggles the active row's checkbox** (user decision, 2026-11-29, at
