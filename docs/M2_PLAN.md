@@ -568,7 +568,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
-| 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | open: awaiting the user |
+| 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | open: owner accepted as M2-B15 (user, 2026-12-14) |
 
 Checkpoints:
 
@@ -941,6 +941,29 @@ Checkpoints:
     was bound by History's drive-letter path, so a drive now holding that
     letter could be verified and reported clean; and a first fix's guidance
     suggested `--path FOLDER`, which selects only the folder itself.
+- **M2-B15 Path identity owner** (accepted 2026-12-14, by user decision at
+  M2-B12c's recurrence pause; worked before B12c resumes). One core owner,
+  `namisync/core/place_identity.py`, decides whether two paths name the same
+  file or place, and whether a path is at or under a root, from volume and
+  file identity (`os.stat`), walking the nearest existing ancestor by its
+  real path; a not-yet-existing file is its parent's identity plus its folded
+  name, so sidecars that appear later are covered; identity the filesystem
+  cannot give falls back inside the owner, never in a caller. Migrated now:
+  database placement (`validate_database_path`), the ledger/History pair
+  check (`require_distinct_database_paths`), and M2-B12c's output file when
+  it resumes. Later, each with a recorded reason: the three root-overlap
+  checks, backup rotation's protected set, and the settings mutex name. Left
+  alone: executor, preflight and verifier containment, which root authority
+  owns. Closes on: an alias matrix (`\\?\`, `\\?\UNC\`, loopback
+  `\\localhost\C$` and `\\127.0.0.1\C$`, 8.3, case, trailing dot and space,
+  junction, hard link, `..`) passing at both choke points, each skipped row
+  recorded; the base hole (a ledger placed inside a sync root through an
+  admin share) refused as a witness that fails on base; an AST drift guard
+  naming the modules where a direct spelling comparison is banned, with a
+  counted allowlist of the surviving sites; DATABASE, ARCHITECTURE and
+  DEFENSE §2.5.3 updated. Non-goals: refusing UNC database paths as a
+  contract change; subst and mounted-folder aliases needing elevation,
+  which the user may check by hand.
 - **M2-B12c Machine output and agent review** (accepted 2026-12-14). `--json`
   on every existing command (one versioned result object on stdout, event
   lines on stderr); the sync review leads with a summary, lists destructive
