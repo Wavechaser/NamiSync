@@ -106,7 +106,7 @@ def test_sync_plan_only_then_commit_keeps_hostile_names_exact(tmp_path: Path) ->
         "copy": {"count": 2, "bytes": "6"}, "trash": {"count": 1, "bytes": "0"},
     }
     assert review["selection"] == {
-        "runnable": 3, "blocked": 0, "deferred": 0, "exclusions": [],
+        "runnable": 3, "blocked": 0, "deferred": 0, "skipped": 0, "exclusions": [],
     }
     destructive = review["destructive"]
     assert destructive["counts"]["trash"] == destructive["total"] == 1
@@ -208,7 +208,7 @@ def test_a_fully_blocked_plan_reports_its_exclusions_and_no_token(tmp_path: Path
     assert result["reason"] == "nothing-can-run"
     assert result["review"]["readiness"] == "nothing-can-run"
     assert result["review"]["selection"] == {
-        "runnable": 0, "blocked": 1, "deferred": 0,
+        "runnable": 0, "blocked": 1, "deferred": 0, "skipped": 0,
         "exclusions": [{"outcome": "blocked", "reason": "unsupported", "count": 1}],
     }
     assert "token" not in result

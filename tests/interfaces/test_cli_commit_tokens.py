@@ -172,7 +172,8 @@ def test_commit_refuses_a_tree_changed_since_review(tmp_path: Path) -> None:
     assert code == EXIT_REFUSED, (output, errors)
     assert errors.startswith(
         "Commit refused: The plan changed since it was reviewed, or its roots "
-        f"were typed differently (reviewed {reviewed}, now "
+        "were typed differently or its plan options were not given the same "
+        f"way (reviewed {reviewed}, now "
     )
     assert errors.endswith(
         "Nothing was executed. Run the same sync command with --plan-only to "
@@ -209,7 +210,7 @@ def test_commit_refuses_another_selection_of_the_same_plan(
     (source / "b.txt").write_text("bravo", encoding="utf-8")
     _code, planned, _errors = _sync(source, target, ledger, history, "--plan-only")
     version, fingerprint, _digest, ledger_id, _count = _token(planned).split(".")
-    # Until selection flags exist, only an edited token selects another set.
+    # An edited token names another set; test_cli_selection.py covers the flags.
     edited = ".".join((version, fingerprint, "ab" * 32, ledger_id, str(count)))
 
     code, output, errors = _sync(source, target, ledger, history, "--commit", edited)

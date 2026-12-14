@@ -34,8 +34,11 @@ from namisync.core.session import (
 from namisync.workflows.selection import (
     ExclusionReason,
     SELECTION_EXCLUSION_REASONS,
+    SelectionRequest,
+    SelectionRequestError,
     apply_selection_mutation,
     derive_execution_selection,
+    resolve_selection_request,
 )
 from namisync.workflows.sync import run_execution
 from namisync.workflows.views import operation_result_view
@@ -296,3 +299,95 @@ def test_br_g_11_empty_effective_selection_is_refused_before_preflight() -> None
     assert result.status is SessionState.REFUSED
     assert result.disposition is Disposition.UNRUN
     assert preflight_calls == []
+
+
+def _digest(plan: Plan, request: SelectionRequest) -> bytes:
+    return derive_execution_selection(
+        plan, user_deselected=resolve_selection_request(plan, request)
+    ).selection_digest
+
+
+def test_m2_b12d_spellings_of_one_selection_give_one_digest() -> None:
+    plan, (folder, child, leaf_removal, cleanup, noop) = _selection_plan()
+    by_ids = SelectionRequest(select_ids=frozenset({str(child.op_id), str(noop.op_id)}))
+
+    # Selecting a copy brings the folder it needs, as the desktop's reselect does.
+    selected = derive_execution_selection(
+        plan, user_deselected=resolve_selection_request(plan, by_ids)
+    ).selection
+    assert selected == frozenset({folder.op_id, child.op_id, noop.op_id})
+    spellings = (
+        SelectionRequest(
+            select_ids=frozenset({str(noop.op_id), str(folder.op_id), str(child.op_id)})
+        ),
+        SelectionRequest(select_kinds=frozenset({"copy", "noop"})),
+        SelectionRequest(select_paths=frozenset({"FOLDER", "same.bin"})),
+        SelectionRequest(exclude_kinds=frozenset({"trash"})),
+        SelectionRequest(exclude_paths=frozenset({"old"})),
+    )
+    assert {_digest(plan, spelling) for spelling in spellings} == {_digest(plan, by_ids)}
+    assert _digest(plan, SelectionRequest()) == derive_execution_selection(plan).selection_digest
+
+
+def test_m2_b12d_exclusion_defers_dependants_and_wins_over_selection() -> None:
+    plan, (folder, child, leaf_removal, cleanup, noop) = _selection_plan()
+
+    decision = derive_execution_selection(
+        plan,
+        user_deselected=resolve_selection_request(
+            plan,
+            SelectionRequest(
+                select_paths=frozenset({"folder"}),
+                exclude_ids=frozenset({str(folder.op_id)}),
+            ),
+        ),
+    )
+    exclusions = {item.op_id: item for item in decision.exclusions}
+
+    assert decision.selection == frozenset()
+    assert exclusions[folder.op_id].reason == ExclusionReason.USER_DESELECTED
+    assert exclusions[child.op_id].reason == ExclusionReason.BLOCKED_DEPENDENCY
+    # A path selects by target at or under it, never a sibling sharing its prefix.
+    assert resolve_selection_request(
+        plan, SelectionRequest(select_paths=frozenset({"fold"}))
+    ) == frozenset({folder.op_id, child.op_id, leaf_removal.op_id, cleanup.op_id, noop.op_id})
+
+
+def test_m2_b12d_named_ids_the_plan_cannot_toggle_are_refused() -> None:
+    blocked = _operation(1, OperationKind.MKDIR, "blocked", blocked_reason=BlockedReason.UNSUPPORTED)
+    child = _operation(2, OperationKind.COPY, r"blocked\child.bin", dependencies=(blocked.op_id,))
+    free = _operation(3, OperationKind.COPY, "free.bin")
+    plan = _plan((blocked, child, free))
+
+    with pytest.raises(SelectionRequestError) as refused:
+        resolve_selection_request(
+            plan,
+            SelectionRequest(
+                select_ids=frozenset({str(child.op_id), "f" * 32}),
+                exclude_ids=frozenset({str(blocked.op_id)}),
+            ),
+        )
+
+    assert refused.value.unknown == ("f" * 32,)
+    assert [(item.op_id, item.outcome, item.reason) for item in refused.value.excluded] == [
+        (blocked.op_id, Outcome.BLOCKED, "unsupported"),
+        (child.op_id, Outcome.DEFERRED, ExclusionReason.BLOCKED_CORRESPONDENCE.value),
+    ]
+    # Broad filters toggle only what the plan leaves selectable.
+    assert resolve_selection_request(
+        plan, SelectionRequest(exclude_kinds=frozenset({"copy", "mkdir"}))
+    ) == frozenset({free.op_id})
+
+
+@pytest.mark.parametrize(
+    "fields",
+    (
+        {"select_kinds": frozenset({"rename"})},
+        {"exclude_paths": frozenset({r"C:\outside"})},
+        {"select_paths": frozenset({r"..\up"})},
+        {"select_paths": frozenset({""})},
+    ),
+)
+def test_m2_b12d_a_request_no_plan_can_hold_is_refused_on_construction(fields) -> None:
+    with pytest.raises(ValueError):
+        SelectionRequest(**fields)

@@ -59,6 +59,7 @@ from namisync.workflows.models import (
     HistoryItemPageView,
     HistoryItemView,
     HistoryRunSummaryView,
+    PlanOptionOverrides,
     PlanReadiness,
     PlanRequest,
     PlanReview,
@@ -86,6 +87,12 @@ from namisync.workflows.runtime import (
     VERIFY_KIND,
     LocalWorkflowRuntime,
     default_database_paths,
+)
+from namisync.workflows.selection import (
+    SELECTION_KINDS,
+    SelectionRequest,
+    SelectionRequestError,
+    is_operation_id,
 )
 from namisync.workflows.sync import (
     SyncDependencies,
@@ -164,6 +171,7 @@ __all__ = [
     "LocationBinding",
     "LocalWorkflowRuntime",
     "PLAN_KIND",
+    "PlanOptionOverrides",
     "PlanReadiness",
     "PlanRequest",
     "PlanReview",
@@ -178,6 +186,9 @@ __all__ = [
     "RememberedPair",
     "RunScope",
     "RunScopeRefusal",
+    "SELECTION_KINDS",
+    "SelectionRequest",
+    "SelectionRequestError",
     "SessionAdmissionRefused",
     "SyncDependencies",
     "SyncOptions",
@@ -193,6 +204,7 @@ __all__ = [
     "build_plan_projection",
     "build_inventory_projection",
     "integrity_request",
+    "is_operation_id",
     "parse_commit_token",
     "run_execution",
     "run_plan",

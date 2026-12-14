@@ -5,15 +5,26 @@ INVALID_COMMAND_REQUEST = "Invalid command request."
 
 
 def arguments_within_ingress_bound(arguments: list[str]) -> bool:
+    return ingress_bytes(arguments) is not None
+
+
+def ingress_bytes(arguments: list[str]) -> int | None:
+    """The vector's UTF-8 bytes with one separator between arguments, or None
+    for a vector the bound refuses.
+
+    A command that reads part of its request from files charges those files
+    against what is left, so the whole request stays within the bound.
+    """
+
     total = 0
     for index, argument in enumerate(arguments):
         if type(argument) is not str:
-            return False
+            return None
         try:
             encoded_size = len(argument.encode("utf-8"))
         except UnicodeEncodeError:
-            return False
+            return None
         total += encoded_size + (index > 0)
         if total > MAX_COMMAND_ENVELOPE_BYTES:
-            return False
-    return True
+            return None
+    return total

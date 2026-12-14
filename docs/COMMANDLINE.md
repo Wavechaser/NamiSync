@@ -5,8 +5,9 @@ Status: reviewed `sync`, retained `history`, M1 location-centric
 commands `check`/`backup`/`restore` are implemented through the shared
 interface service. Optional execute-to-verify, final typed result
 classification, explicit location binding, isolated ledger/history overrides,
-`sync` commit tokens (M2-B12a), run-scoped `verify --run` (M2-B12b) and
-`--json` machine output (M2-B12c) are active. Queue release remains deferred.
+`sync` commit tokens (M2-B12a), run-scoped `verify --run` (M2-B12b),
+`--json` machine output (M2-B12c) and `sync` operation selection with per-run
+plan options (M2-B12d) are active. Queue release remains deferred.
 
 ## Entry Points
 
@@ -54,8 +55,10 @@ change its filters, trash-on-update, preservation, or casing settings.
 `--verify-after-copy` keeps successfully published copy/update/move-update
 files under the same session and volume custody for immediate readback.
 `--plan-only` and `--commit TOKEN` are described under [Commit
-tokens](#commit-tokens), and `--json` and `--operations-file PATH` under
-[Machine Output](#machine-output). `history` accepts `--limit N` for `1..256`
+tokens](#commit-tokens), the selection options and the other per-run plan
+options under [Selection and per-run options](#selection-and-per-run-options),
+and `--json` and `--operations-file PATH` under [Machine
+Output](#machine-output). `history` accepts `--limit N` for `1..256`
 summaries, `--database PATH` and `--history-database PATH`. For every command, neither database path may be
 the other's, or the other's with `.claim`, `-wal`, `-shm` or `-journal` added
 (compared ignoring case): such a pair is a `Configuration error:` naming the
@@ -254,13 +257,16 @@ difference:
   refused: No ledger existed when this plan was reviewed, and one exists now,
   so it cannot run.`;
 - the plan: `Commit refused: The plan changed since it was reviewed, or its
-  roots were typed differently (reviewed <fingerprint>, now <fingerprint>).`,
-  each the fingerprint's first 12 digits, since the root text is part of the
+  roots were typed differently or its plan options were not given the same
+  way (reviewed <fingerprint>, now <fingerprint>).`, each the fingerprint's
+  first 12 digits, since the root text and the plan options are part of the
   fingerprint;
 - the selection: `Commit refused: The plan matches, but this command selects N
   operation(s) and you reviewed M.`, or with equal counts `Commit refused: The
   plan matches, and this command selects the same number of operations (N),
-  but a different set.`
+  but a different set.`, then `Give --commit the same --select-* and
+  --exclude-* options, and the same id files, as the command that printed the
+  token.`
 
 Each is followed by `Nothing was executed. Run the same sync command with
 --plan-only to review the current plan, then commit its token.` A plan with
@@ -269,9 +275,11 @@ compared before the nothing-to-do and nothing-can-run checks, so a plan
 emptied since review is refused as changed. A token is not single-use: once
 its run has changed the target or ledger the plan reads, it no longer matches,
 but a run that changed neither, such as an all-noop plan, matches again and
-reruns the same reviewed plan. Until selection flags
-arrive (M2-B12d) the selection is every operation the workflow selects by
-default, after its safety exclusions and dependency closure.
+reruns the same reviewed plan. Without selection options the selection is
+every operation the workflow selects by default, after its safety exclusions
+and dependency closure; with them it is the one [Selection and per-run
+options](#selection-and-per-run-options) describes, which `--commit` must
+reproduce.
 
 The token is plain ASCII,
 `ns1.<plan fingerprint>.<selection digest>.<ledger instance or ->.<count>`:
@@ -285,16 +293,96 @@ commit token NamiSync printed.` or `... is a commit token from another NamiSync
 version.`, never repeating the value. `--plan-only` with `--commit` is a usage
 error, exit `2`. `--verify-after-copy` is outside the fingerprint, so it may
 differ between the two commands and takes effect on the `--commit` run;
-`--deletion-policy` changes the plan and must be repeated.
+`--deletion-policy` and the other per-run plan options change the plan and
+must be repeated.
 
 A plan with nothing to run never prompts and issues no token, decided from the
 workflow's derived selection. With no operations it prints `Nothing to do: this
 plan has no operations. Run the same sync command again after the source
 changes.` and exits `0`; when every operation is blocked or deferred it prints
 `Nothing can run: every operation in this plan is blocked or deferred. Resolve
-the listed exclusions, then plan again.` and exits `3`. A plan whose operations
-are all `noop` still runs, since running it records the source and target
-correspondence in the ledger.
+the listed exclusions, then plan again.` and exits `3`. When this command's
+selection options left out every operation that could run, it prints
+`Nothing is selected: this command's selection leaves out every operation
+that could run. Change its --select-* and --exclude-* options, then run it
+again.` and exits `3`. A plan whose operations are all `noop` still runs,
+since running it records the source and target correspondence in the ledger.
+
+#### Selection and per-run options
+
+`sync` selects operations and overrides the saved Setup options for one run.
+Neither is ever saved: `settings.json` is read, never written.
+
+Selection options, each repeatable except the files:
+
+- `--select-op ID` and `--exclude-op ID`: one operation by its id, the
+  deterministic hash of its intent that a review prints as `id=` on its line
+  and the operations file as `operation_id`, so a replan with the same
+  fingerprint has the same ids. A value that is not 32 lowercase hexadecimal
+  digits is a usage error, exit `2`.
+- `--select-op-file PATH` and `--exclude-op-file PATH`: every id in a UTF-8
+  file (a byte-order mark is allowed), one per line, blank lines ignored. The
+  file is part of the request: with the arguments, each file joined by one
+  separator byte, it stays within the 65,536-byte bound
+  ([Entry Points](#entry-points)), and at most that much is read. A file
+  that is missing, unreadable, not UTF-8, over the bound, or has a line that
+  is not an id is refused with exit `2` (`Input error: the file given to
+  --select-op-file ...`) before anything opens, as is a `--select-op-file`
+  that lists no ids, which would otherwise read as no selection at all. Each
+  takes one file: giving either twice is a usage error, exit `2`.
+- `--select-kind KIND` and `--exclude-kind KIND`: every operation of a kind
+  (`copy`, `update`, `move`, `move_update`, `recase`, `mkdir`, `trash`,
+  `delete`, `noop`).
+- `--select-path RELATIVE_PATH` and `--exclude-path RELATIVE_PATH`: every
+  operation whose target is that root-relative path or inside it, compared as
+  NTFS compares names, as the desktop's review tree places operations. A path
+  that is absolute or has an empty, `.`, `..` or otherwise unsafe component is
+  an input error, exit `2`, before anything opens.
+
+Their meaning is the workflow's (`resolve_selection_request` in
+`namisync/workflows/selection.py`), built from the desktop's own deselect and
+reselect: when any `--select-*` is given the selection starts empty and each
+matching operation is selected with the operations it depends on; then each
+`--exclude-*` match is deselected and operations that depend on it are
+deferred. Kinds and paths match only operations the plan leaves selectable.
+The selection is applied before the review is printed, so the review, its
+selection digest, the token, the `--json` review and the operations file all
+show it: a deselected operation is `SKIPPED=user-deselected` and the
+`Selection:` line adds `skipped=N`. Two spellings of one selection, such as
+ids in another order, ids from a file or a path naming the same operations,
+have one selection digest.
+
+A named id the plan does not have is an input error, exit `2`: `Selection
+refused: this plan has no operation with N of the ids given: <ids>.` and where
+ids come from. A named id the plan already leaves out (blocked or deferred) is
+refused, exit `3`, never silently dropped: `Selection refused: the plan
+already leaves out N of the operations named, so they can be neither selected
+nor excluded:`, each id with its outcome and reason as the review prints them,
+then `Blocked and deferred operations never run. Leave these ids out, or
+resolve the listed reasons and plan again.` Both end `Nothing was executed.`
+and list at most ten ids, counting the rest. Under `--commit` the token's
+ledger and plan are compared first, so an id that a changed plan no longer
+holds is refused as a changed plan; since this command's selection could not
+be applied, the `--json` `commit.current` then has `selection_digest` and
+`selected_count` `null`. The same id, kind or path given to both a
+`--select-*` and an `--exclude-*` option is a usage error, exit `2`.
+
+Per-run plan options, merged over the saved settings by the workflow
+(`create_plan_request` with `PlanOptionOverrides`), so the plan is the one
+the desktop's Setup freezes when its options show the same values:
+
+- `--exclude PATTERN`, repeatable: a filter pattern added to the saved
+  filters for this plan. Patterns follow the saved filters' bounds (at most
+  64, each up to 1,024 bytes and 16,384 in all); one refused alone is an
+  input error before anything opens, and the merged set is checked when the
+  plan starts.
+- `--trash-on-update` or `--no-trash-on-update`, `--preserve-created` or
+  `--no-preserve-created`, `--preserve-acl` or `--no-preserve-acl`, and
+  `--propagate-casing` or `--no-propagate-casing`: each replaces its saved
+  value; both of a pair together is a usage error, exit `2`.
+
+The per-run options and `--deletion-policy` are part of the plan, and the
+selection options of its selection, so `--commit` is given the same ones.
 
 ### M1 Location And Integrity Commands
 
@@ -572,6 +660,8 @@ Print roots/volume evidence, policy, filter/policy snapshot, operation counts an
 content bytes, runnable/blocked/deferred selection counts, per-item exclusion
 reasons, required/free capacity for the selected subset, trash behavior,
 computed ingest destinations when applicable, and a stable plan fingerprint.
+Each operation's line ends its bracket with `id=<operation id>`, the id the
+[selection options](#selection-and-per-run-options) take.
 The capacity line also shows old temporary-file bytes that a run would reclaim;
 review counts them only when free space alone is short, so the line reads
 `reclaimable-temp=not-needed` whenever the free space shown covers the
@@ -618,7 +708,11 @@ Implemented exit categories:
 
 For `sync`, a plan with nothing to do exits `0` and one where nothing can run
 exits `3`, as does a `--commit` token that does not match; an unreadable token
-exits `2` ([Commit tokens](#commit-tokens)). `verify --run` exits `3` when
+exits `2` ([Commit tokens](#commit-tokens)). A selection naming an id the plan
+does not have, a refused id file, path or pattern, and conflicting selection
+or option flags exit `2`; a selection naming an id the plan leaves out, or
+leaving nothing selected, exits `3` ([Selection and per-run
+options](#selection-and-per-run-options)). `verify --run` exits `3` when
 the run's copies cannot be defined or exceed one verify, `0` when the run copied
 nothing, `2` when empty or combined with another scope, and `4` when History or
 the ledger cannot be read ([Run-scoped verify](#run-scoped-verify)).
@@ -700,7 +794,8 @@ diagnostic text from the system can hold one.
 `reason` is one of `invalid-request`, `usage`, `help`, `configuration`,
 `input`, `database-pair-refused`, `admission-refused`, `could-not-start`,
 `did-not-settle`, `planning-did-not-complete`, `plan-refused`,
-`nothing-to-do`, `nothing-can-run`, `commit-mismatch`,
+`nothing-to-do`, `nothing-can-run`, `nothing-selected`, `selection-refused`
+(`reason_detail` `unknown-operation` or `excluded-operation`), `commit-mismatch`,
 `execution-not-admitted`, `operations-file-failed`, `location-unresolved`,
 `unknown-location`, `run-scope-refused`, `nothing-to-verify`, `unknown-run`,
 `history-admission-refused`, `history-unreadable`, `no-databases`,
@@ -728,9 +823,13 @@ every axis, phases, bytes, error and recording issues) whenever the exit code
 comes from a session, a failed planning session included. By command:
 
 - `sync`: `databases` (what was migrated or created, when the pair was
-  updated), `review`, `operations_file`, `token` (with `--plan-only`),
+  updated), `selection_refused` (`unknown` ids, and `excluded` ones with each
+  `operation_id`, `outcome` and `reason`, when the selection was refused),
+  `review`, `operations_file`, `token` (with `--plan-only`),
   `commit` (`{"outcome": "match", "executing": N}`, or `{"outcome":
-  "mismatch", "difference", "reviewed", "current"}` with each token's fields),
+  "mismatch", "difference", "reviewed", "current"}` with each token's fields;
+  `current`'s `selection_digest` and `selected_count` are `null` when this
+  command's selection could not be applied to the changed plan),
   `execution` (`run`, every item, `refusals`, `commitment_error`) and
   `result`.
 - `inventory`, `baseline`, `verify`, `rebaseline`: `databases`, `location`
@@ -755,11 +854,12 @@ volumes, `deletion_policy`, `trash_on_update`, `filters`, `preservation`,
 `propagate_source_casing`, `capacity` (required and free bytes, and
 reclaimable temporary bytes, `null` when free space alone covers the
 requirement, as the human line's `not-needed`), `fingerprint`,
-`selection_digest`, `readiness` (`ready`, `refused`, `nothing-to-do` or
-`nothing-can-run`), `operation_count`, `operations_by_kind` (count and content
-bytes per kind), `selection` (runnable, blocked and deferred counts, and each
-exclusion outcome and reason with its count), `destructive`, `warnings` and
-`refusals`.
+`selection_digest`, `readiness` (`ready`, `refused`, `nothing-to-do`,
+`nothing-can-run` or `nothing-selected`), `operation_count`,
+`operations_by_kind` (count and content bytes per kind), `selection`
+(runnable, blocked, deferred and skipped counts, and each exclusion outcome
+and reason with its count), `destructive`, `warnings` and `refusals`. All of
+it reflects this command's [selection](#selection-and-per-run-options).
 
 `destructive` is the selection's destructive breakdown: `counts` per kind
 (`update`, `move_update`, `trash`, `delete`), their `total`,
@@ -774,7 +874,10 @@ exit `2`), writes every plan operation, blocked and deferred ones included, as
 one ASCII JSON line each in plan order: `operation_id` (the operation's
 deterministic id), `kind`, `source_path`, `target_path`, `prior_target_path`,
 `reason`, `blocked_reason`, `selection_outcome`, `selection_reason` and
-`content_bytes`, the shape of a `destructive` entry. Its line count equals
+`content_bytes`, the shape of a `destructive` entry. It stays the complete
+plan under a selection: an operation the selection left out keeps its line,
+with `selection_outcome` `skipped` (or `deferred` when what it depends on was
+left out). Its line count equals
 `review.operation_count`; `operations_file` names the path and that count. The
 path is refused with exit `2` (`input`, `operations-file-refused`), before the
 pair is opened or migrated and with nothing written, when it is not a path to
@@ -846,9 +949,11 @@ Accepted as M2-B12 ([M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened
 user decisions 2026-11-20 and 2026-12-14) and unrealized until each sub-row
 lands; this section moves to the command sections above as they do. Commit
 tokens (M2-B12a) have moved to [Commit tokens](#commit-tokens), run-scoped
-verify (M2-B12b) to [Run-scoped verify](#run-scoped-verify) and machine
-output (M2-B12c) to [Machine Output](#machine-output). No flag plans and
-executes unreviewed.
+verify (M2-B12b) to [Run-scoped verify](#run-scoped-verify), machine
+output (M2-B12c) to [Machine Output](#machine-output) and selection with
+per-run options (M2-B12d) to [Selection and per-run
+options](#selection-and-per-run-options). No flag plans and executes
+unreviewed.
 
 - **Pruned runs (M2-B3c).** The pruned refusal of a run-scoped command ("Run
   X's file details were pruned on <date>; to verify the whole destination, run
@@ -856,15 +961,6 @@ executes unreviewed.
   the other refusals do) arrives with pruning in M2-B3c, through the same
   run-scope resolver. The History page's run detail (M2-B6) reads that
   resolver and follows the same rule.
-- **Selection and per-run options (M2-B12d).** Partial runs by exact
-  operation id, which is a deterministic hash of operation intent, so a
-  fingerprint-matched replan reproduces it: `--select-op`, `--exclude-op`, or
-  a file of ids for long lists, with dependency closure applied as in the GUI
-  and the result shown before commit; kind and path filters cover broader
-  selections. `--commit` repeats the selection flags, which must reproduce the
-  reviewed token's selection digest. Per-run plan options match Setup (`--exclude`, which adds to the
-  saved filters, `--preserve-created`, `--preserve-acl`, `--propagate-casing`,
-  `--trash-on-update`) and are never saved as settings.
 - **Ledger commands (M2-B12e).** `settings show|set`, `recent` locations,
   inventory listing by location without rescanning, `missing
   {list,acknowledge,restore}` for missing files, and history filters

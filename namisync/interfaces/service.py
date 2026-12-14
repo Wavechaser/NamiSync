@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from datetime import datetime, timezone
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, astuple, dataclass
 from hashlib import sha256
 from json import dumps
 from pathlib import Path
@@ -67,9 +67,14 @@ from namisync.workflows import (
     default_database_paths,
     integrity_request,
     parse_commit_token,
+    PlanOptionOverrides,
     PlanReadiness,
     RunScope,
     RunScopeRefusal,
+    SELECTION_KINDS,
+    SelectionRequest,
+    SelectionRequestError,
+    is_operation_id,
 )
 from namisync.workflows.database_maintenance import (
     DatabasePairBackup,
@@ -1157,13 +1162,14 @@ class NamiSyncService:
         target: str,
         *,
         deletion_policy: str | None = None,
+        overrides: PlanOptionOverrides | None = None,
         command_id: str | None = None,
     ) -> PlanSession:
         signature = (
             source,
             target,
             deletion_policy,
-        )
+        ) + (() if overrides is None else (astuple(overrides),))
         with self._lifecycle.command_guard(command_id):
             replay = self._replay_start(
                 command_id,
@@ -1178,6 +1184,8 @@ class NamiSyncService:
                 source_path,
                 target_path,
                 deletion_policy=deletion_policy,
+                # Only the CLI gives overrides; other starts keep their call shape.
+                **({} if overrides is None else {"overrides": overrides}),
             )
             session_id, _receipt = self._submit_session(
                 PLAN_KIND,
@@ -1252,6 +1260,45 @@ class NamiSyncService:
                 state,
                 artifact,
             )
+
+    def apply_selection_request(
+        self,
+        request_id: str,
+        request: SelectionRequest,
+        *,
+        expected_token: CommitToken | None = None,
+    ) -> SelectionPreviewView:
+        """Apply one command's selection to an untouched review and return its preview.
+
+        The workflow resolves the request into a deselection, applied as one
+        desktop selection mutation. ``SelectionRequestError`` and, with
+        ``expected_token``, a plan or ledger ``CommitTokenMismatch`` leave the
+        review unchanged.
+        """
+
+        if type(request) is not SelectionRequest:
+            raise TypeError("selection request must be an exact SelectionRequest")
+        if expected_token is not None and type(expected_token) is not CommitToken:
+            raise TypeError("expected_token must be a CommitToken or None")
+        state, artifact = self._selection_state(request_id)
+        with self._lock:
+            if state.user_deselected or state.phase != "reviewing":
+                raise ValueError("a selection request applies only to an untouched review")
+            revision = state.revision
+        deselect = self._runtime.resolve_selection(
+            request_id,
+            request,
+            expected_artifact=artifact,
+            expected_token=expected_token,
+        )
+        if not deselect:
+            return self.preview_selection(request_id)
+        view = self.mutate_selection(
+            request_id, revision, deselect=tuple(sorted(deselect)),
+        )
+        if view.disposition != "applied":
+            raise ValueError(f"the selection was not applied: {view.disposition}")
+        return view.preview
 
     def mutate_selection(
         self,
@@ -3538,9 +3585,12 @@ __all__ = [
     "SelectionMutationView",
     "SelectionOperationView",
     "SelectionPreviewView",
+    "SELECTION_KINDS",
+    "SelectionRequestError",
     "ShutdownView",
     "SyncPathInputError",
     "classify_result",
     "default_database_paths",
+    "is_operation_id",
     "parse_commit_token",
 ]

@@ -20,9 +20,12 @@ from typing import TextIO
 
 from namisync.interfaces.command_ingress import (
     INVALID_COMMAND_REQUEST,
+    MAX_COMMAND_ENVELOPE_BYTES,
     arguments_within_ingress_bound,
+    ingress_bytes,
 )
 from namisync.interfaces.service import (
+    SELECTION_KINDS,
     CommitMismatch,
     CommitTokenError,
     CommitTokenMismatch,
@@ -30,14 +33,18 @@ from namisync.interfaces.service import (
     ExecutionAdmissionView,
     LocationResolutionError,
     NamiSyncService,
+    PlanOptionOverrides,
     PlanReadiness,
     RunScopeRefusal,
+    SelectionRequest,
+    SelectionRequestError,
     SessionAdmissionRefused,
     SessionEventView,
     SessionRecordView,
     SyncPathInputError,
     classify_result,
     default_database_paths,
+    is_operation_id,
     parse_commit_token,
 )
 
@@ -377,6 +384,79 @@ def build_parser() -> argparse.ArgumentParser:
         help="with --json --plan-only, also write every plan operation as one "
         "JSON line to this file, outside both roots",
     )
+    selection = sync.add_argument_group(
+        "operation selection",
+        "Select or exclude planned operations for this run. Selecting starts "
+        "from nothing and adds each match with what it depends on; excluding "
+        "then removes matches and defers what depends on them. Give --commit "
+        "the same selection that was reviewed.",
+    )
+    for verb, meaning in (("select", "select"), ("exclude", "exclude")):
+        selection.add_argument(
+            f"--{verb}-op",
+            dest=f"{verb}_ops",
+            action="append",
+            default=[],
+            type=_operation_id,
+            metavar="ID",
+            help=f"{meaning} the operation with this id, as the review lists it; repeatable",
+        )
+        selection.add_argument(
+            f"--{verb}-op-file",
+            dest=f"{verb}_op_file",
+            # Appended so a second file is refused, not silently kept instead.
+            action="append",
+            default=[],
+            metavar="PATH",
+            help=f"{meaning} every operation id in this UTF-8 file, one per line",
+        )
+        selection.add_argument(
+            f"--{verb}-kind",
+            dest=f"{verb}_kinds",
+            action="append",
+            default=[],
+            choices=SELECTION_KINDS,
+            metavar="KIND",
+            help=f"{meaning} every operation of this kind ({', '.join(SELECTION_KINDS)}); "
+            "repeatable",
+        )
+        selection.add_argument(
+            f"--{verb}-path",
+            dest=f"{verb}_paths",
+            action="append",
+            default=[],
+            metavar="RELATIVE_PATH",
+            help=f"{meaning} every operation whose target is this root-relative "
+            "path or inside it; repeatable",
+        )
+    options = sync.add_argument_group(
+        "plan options for this run",
+        "Override the saved Setup options for this plan only; nothing is saved. "
+        "They change the plan, so give --commit the same ones.",
+    )
+    options.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="PATTERN",
+        help="leave paths matching this filter pattern out of the plan, in "
+        "addition to the saved filters; repeatable",
+    )
+    for name, dest, meaning in (
+        ("trash-on-update", "trash_on_update", "move replaced target files to NamiSync trash"),
+        ("preserve-created", "preserve_created", "preserve creation times"),
+        ("preserve-acl", "preserve_acl", "preserve access control lists"),
+        ("propagate-casing", "propagate_casing", "rename targets to match source name casing"),
+    ):
+        switch = options.add_mutually_exclusive_group()
+        switch.add_argument(
+            f"--{name}", dest=dest, action="store_const", const=True, default=None,
+            help=meaning,
+        )
+        switch.add_argument(
+            f"--no-{name}", dest=dest, action="store_const", const=False, default=None,
+            help=f"do not {meaning}",
+        )
 
     history = subcommands.add_parser("history", help="browse retained sync history")
     history.add_argument("run", nargs="?", help="run token to show in detail")
@@ -574,7 +654,9 @@ def _main(
         report.command = namespace.command
 
     if namespace.command == "sync":
-        return _run_sync(namespace, input_stream, output, errors)
+        # Id files are part of the request, so they share the argument bound.
+        budget = MAX_COMMAND_ENVELOPE_BYTES - ingress_bytes(arguments)
+        return _run_sync(namespace, input_stream, output, errors, budget)
     if namespace.command == "history":
         return _run_history(namespace, output, errors)
     if namespace.command in {
@@ -596,6 +678,7 @@ def _run_sync(
     stdin: TextIO,
     stdout: TextIO,
     stderr: TextIO,
+    budget: int,
 ) -> int:
     machine = _JSON.get() is not None
     if machine and not namespace.plan_only and namespace.commit is None:
@@ -634,6 +717,26 @@ def _run_sync(
             )
             _reason("input", "commit-token-unreadable")
             return EXIT_USAGE
+    selection = _selection_request(namespace, budget, stderr)
+    if type(selection) is int:
+        return selection
+    try:
+        overrides = PlanOptionOverrides(
+            exclude=tuple(namespace.exclude),
+            trash_on_update=namespace.trash_on_update,
+            preserve_created=namespace.preserve_created,
+            preserve_acl=namespace.preserve_acl,
+            propagate_source_casing=namespace.propagate_casing,
+        )
+    except ValueError as error:
+        print(f"Input error: an --exclude pattern is refused: {_safe(error)}.", file=stderr)
+        print(
+            "Give at most 64 nonempty patterns, each up to 1,024 bytes and "
+            "16,384 in all, with the saved filters. Nothing was opened.",
+            file=stderr,
+        )
+        _reason("input", "exclude-pattern")
+        return EXIT_USAGE
     default_ledger, default_history = default_database_paths()
     ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
     history = (
@@ -686,6 +789,7 @@ def _run_sync(
                 namespace.source,
                 namespace.target,
                 deletion_policy=namespace.deletion_policy,
+                overrides=None if overrides == PlanOptionOverrides() else overrides,
             )
             plan_record = _wait_for_result(
                 service, plan_session.session_id, stdout, stderr
@@ -726,6 +830,17 @@ def _run_sync(
             _reason("planning-did-not-complete")
             return _exit_for_record(plan_record)
 
+        if not selection.empty:
+            # Before the review, so it, the token and any commit use this selection.
+            try:
+                service.apply_selection_request(
+                    plan_session.request_id, selection, expected_token=expected_token,
+                )
+            except CommitTokenMismatch as mismatch:
+                _render_commit_mismatch(mismatch, stderr, selection_applied=False)
+                return EXIT_REFUSED
+            except SelectionRequestError as error:
+                return _render_selection_refusal(error, stderr)
         review = service.get_plan_review(plan_session.request_id)
         _render_plan(review, stdout)
         readiness = review.readiness
@@ -777,6 +892,15 @@ def _run_sync(
                 )
                 _reason("nothing-can-run")
                 return EXIT_REFUSED
+            if readiness is PlanReadiness.NOTHING_SELECTED:
+                print(
+                    "Nothing is selected: this command's selection leaves out "
+                    "every operation that could run. Change its --select-* and "
+                    "--exclude-* options, then run it again.",
+                    file=stderr,
+                )
+                _reason("nothing-selected")
+                return EXIT_REFUSED
 
         selection_preview = service.preview_selection(plan_session.request_id)
         irreversible_updates = selection_preview.irreversible_update_count
@@ -818,6 +942,7 @@ def _run_sync(
                 admission = service.start_execution(
                     plan_session.request_id,
                     verify_after_execute=namespace.verify_after_copy,
+                    expected_revision=selection_preview.revision,
                     destructive_acknowledged=True,
                     expected_token=expected_token,
                 )
@@ -884,6 +1009,188 @@ def _run_sync(
         return _exit_for_record(execution_record)
     finally:
         _close_service(service, stderr)
+
+
+def _selection_request(
+    namespace: argparse.Namespace, budget: int, stderr: TextIO,
+) -> SelectionRequest | int:
+    """The selection options as one request, or a usage exit; nothing is opened."""
+
+    ids: dict[str, frozenset[str]] = {}
+    for verb in ("select", "exclude"):
+        found = list(getattr(namespace, f"{verb}_ops"))
+        paths = getattr(namespace, f"{verb}_op_file")
+        if len(paths) > 1:
+            print(
+                f"Usage error: --{verb}-op-file is given {len(paths):,} times; "
+                "it takes one file.",
+                file=stderr,
+            )
+            print(
+                "Put every id in one file, or give the others with "
+                f"--{verb}-op.",
+                file=stderr,
+            )
+            _reason("usage", "repeated-op-file")
+            return EXIT_USAGE
+        if paths:
+            read = _read_op_file(f"--{verb}-op-file", paths[0], budget, stderr)
+            if type(read) is int:
+                return read
+            listed, size = read
+            budget -= size + 1
+            found.extend(listed)
+        ids[verb] = frozenset(found)
+    for options, selected, excluded in (
+        ("--select-op and --exclude-op (or their files)", ids["select"], ids["exclude"]),
+        ("--select-kind and --exclude-kind",
+         frozenset(namespace.select_kinds), frozenset(namespace.exclude_kinds)),
+        ("--select-path and --exclude-path",
+         frozenset(namespace.select_paths), frozenset(namespace.exclude_paths)),
+    ):
+        both = selected & excluded
+        if both:
+            print(
+                f"Usage error: {options} both name {_safe(min(both))}.", file=stderr
+            )
+            print("Name each value to select or to exclude, not both.", file=stderr)
+            _reason("usage", "selection-conflict")
+            return EXIT_USAGE
+    try:
+        return SelectionRequest(
+            select_ids=ids["select"],
+            exclude_ids=ids["exclude"],
+            select_kinds=frozenset(namespace.select_kinds),
+            exclude_kinds=frozenset(namespace.exclude_kinds),
+            select_paths=frozenset(namespace.select_paths),
+            exclude_paths=frozenset(namespace.exclude_paths),
+        )
+    except ValueError as error:
+        print(
+            "Input error: a --select-path or --exclude-path value is not a "
+            f"path inside a root: {_safe(error)}.",
+            file=stderr,
+        )
+        print(
+            "Give a path relative to the roots, such as Photos\\2024, as the "
+            "review prints it. Nothing was opened.",
+            file=stderr,
+        )
+        _reason("input", "selection-path")
+        return EXIT_USAGE
+
+
+def _read_op_file(
+    option: str, path: str, budget: int, stderr: TextIO,
+) -> tuple[list[str], int] | int:
+    """The ids an id file lists, and its size, or a usage exit.
+
+    The file is part of the request: with the arguments it stays within the
+    65,536-byte bound, and at most that much is read.
+    """
+
+    problem = "is not an existing file"
+    if _is_file(path):
+        try:
+            with open(path, "rb") as stream:
+                # One separator byte joins the file to the request, as between arguments.
+                data = stream.read(max(budget - 1, 0) + 1)
+        except OSError as error:
+            problem = f"could not be read: {_safe(error.strerror or error)}"
+        else:
+            lines = None
+            if len(data) + 1 > budget:
+                problem = (
+                    "and the arguments together exceed the 65,536-byte request "
+                    "bound; split the selection across runs or use --select-kind "
+                    "and --select-path"
+                )
+            else:
+                try:
+                    lines = [line.strip() for line in data.decode("utf-8-sig").splitlines()]
+                except UnicodeDecodeError:
+                    problem = "is not UTF-8 text"
+            if lines is not None:
+                bad = next(
+                    (
+                        number
+                        for number, line in enumerate(lines, 1)
+                        if line and not is_operation_id(line)
+                    ),
+                    None,
+                )
+                listed = [line for line in lines if line]
+                if bad is not None:
+                    problem = f"has a line that is not an operation id (line {bad:,})"
+                elif not listed and option == "--select-op-file":
+                    # Selecting from an empty list must not mean the default selection.
+                    problem = "lists no operation ids, so it selects nothing"
+                else:
+                    return listed, len(data)
+    print(f"Input error: the file given to {option} {problem}.", file=stderr)
+    print(
+        "List one operation id per line (32 lowercase hexadecimal digits, as "
+        "the review and the operations file give them). Nothing was opened.",
+        file=stderr,
+    )
+    _reason("input", "op-file-refused")
+    return EXIT_USAGE
+
+
+def _render_selection_refusal(error: SelectionRequestError, errors: TextIO) -> int:
+    """Name the ids this plan cannot toggle; an unknown id is an input error."""
+
+    bound = 10
+    _record("selection_refused", {
+        "unknown": error.unknown,
+        "excluded": [
+            {
+                "operation_id": exclusion.op_id,
+                "outcome": exclusion.outcome,
+                "reason": exclusion.reason,
+            }
+            for exclusion in error.excluded
+        ],
+    })
+    if error.unknown:
+        shown = ", ".join(_safe(op_id) for op_id in error.unknown[:bound])
+        more = len(error.unknown) - bound
+        print(
+            f"Selection refused: this plan has no operation with {len(error.unknown):,} "
+            f"of the ids given: {shown}{f', and {more:,} more' if more > 0 else ''}.",
+            file=errors,
+        )
+        print(
+            "Ids come from the review of the plan made now: run the same sync "
+            "command with --plan-only to see them (add --json --operations-file "
+            "PATH to list every one).",
+            file=errors,
+        )
+    if error.excluded:
+        print(
+            f"Selection refused: the plan already leaves out {len(error.excluded):,} "
+            "of the operations named, so they can be neither selected nor excluded:",
+            file=errors,
+        )
+        for exclusion in error.excluded[:bound]:
+            print(
+                f"  {_safe(exclusion.op_id)} "
+                f"{exclusion.outcome.value.upper()}={exclusion.reason}",
+                file=errors,
+            )
+        if len(error.excluded) > bound:
+            print(f"  and {len(error.excluded) - bound:,} more", file=errors)
+        print(
+            "Blocked and deferred operations never run. Leave these ids out, or "
+            "resolve the listed reasons and plan again.",
+            file=errors,
+        )
+    print("Nothing was executed.", file=errors)
+    if error.unknown:
+        _reason("selection-refused", "unknown-operation")
+        return EXIT_USAGE
+    _reason("selection-refused", "excluded-operation")
+    return EXIT_REFUSED
 
 
 def _run_location_workflow(
@@ -2177,10 +2484,14 @@ def _render_plan(review, output: TextIO) -> None:
         + (", ".join(f"{kind}={count}" for kind, count in sorted(counts.items())) or "none"),
         file=output,
     )
+    # Only a selection given on the command line leaves operations skipped.
+    skipped = (
+        f"; skipped={exclusion_counts['skipped']}" if exclusion_counts["skipped"] else ""
+    )
     print(
         f"Selection: runnable={runnable_count}; "
         f"blocked={exclusion_counts['blocked']}; "
-        f"deferred={exclusion_counts['deferred']}",
+        f"deferred={exclusion_counts['deferred']}{skipped}",
         file=output,
     )
     # Under --json the result and the operations file carry these instead.
@@ -2198,7 +2509,8 @@ def _render_plan(review, output: TextIO) -> None:
         )
         print(
             f"  {operation.kind:11} {origin}{_safe(operation.target_path)} "
-            f"[{operation.reason}; {operation.content_bytes} bytes]{exclusion}",
+            f"[{operation.reason}; {operation.content_bytes} bytes; "
+            f"id={operation.operation_id}]{exclusion}",
             file=output,
         )
     for warning in review.warnings:
@@ -2350,6 +2662,7 @@ def _review_summary(review, preview) -> dict[str, object]:
             "runnable": review.selected_count,
             "blocked": sum(n for (outcome, _), n in exclusions.items() if outcome == "blocked"),
             "deferred": sum(n for (outcome, _), n in exclusions.items() if outcome == "deferred"),
+            "skipped": sum(n for (outcome, _), n in exclusions.items() if outcome == "skipped"),
             "exclusions": [
                 {"outcome": outcome, "reason": reason, "count": count}
                 for (outcome, reason), count in sorted(exclusions.items())
@@ -2405,8 +2718,14 @@ def _token_fields(token) -> dict[str, object]:
     }
 
 
-def _render_commit_mismatch(mismatch: CommitTokenMismatch, errors: TextIO) -> None:
-    """Name the first difference the workflow found; every value is validated."""
+def _render_commit_mismatch(
+    mismatch: CommitTokenMismatch, errors: TextIO, *, selection_applied: bool = True,
+) -> None:
+    """Name the first difference the workflow found; every value is validated.
+
+    Without `selection_applied` this command's selection could not be
+    resolved on the current plan, so `current` carries no selection.
+    """
 
     reviewed = mismatch.reviewed
     current = mismatch.current
@@ -2421,7 +2740,8 @@ def _render_commit_mismatch(mismatch: CommitTokenMismatch, errors: TextIO) -> No
     elif mismatch.difference is CommitMismatch.PLAN_FINGERPRINT:
         text = (
             "The plan changed since it was reviewed, or its roots were typed "
-            f"differently (reviewed {reviewed.plan_fingerprint[:12]}, now "
+            "differently or its plan options were not given the same way "
+            f"(reviewed {reviewed.plan_fingerprint[:12]}, now "
             f"{current.plan_fingerprint[:12]})."
         )
     elif reviewed.selected_count != current.selected_count:
@@ -2439,10 +2759,19 @@ def _render_commit_mismatch(mismatch: CommitTokenMismatch, errors: TextIO) -> No
         "outcome": "mismatch",
         "difference": mismatch.difference,
         "reviewed": _token_fields(reviewed),
-        "current": _token_fields(current),
+        "current": _token_fields(current) | (
+            {} if selection_applied
+            else {"selection_digest": None, "selected_count": None}
+        ),
     })
     _reason("commit-mismatch", mismatch.difference.value)
     print(f"Commit refused: {text}", file=errors)
+    if mismatch.difference is CommitMismatch.SELECTION_DIGEST:
+        print(
+            "Give --commit the same --select-* and --exclude-* options, and the "
+            "same id files, as the command that printed the token.",
+            file=errors,
+        )
     print(
         "Nothing was executed. Run the same sync command with --plan-only to "
         "review the current plan, then commit its token.",
@@ -2784,6 +3113,15 @@ def _positive_limit(value: str) -> int:
             "history limit must be between 1 and 256"
         )
     return parsed
+
+
+def _operation_id(value: str) -> str:
+    if not is_operation_id(value):
+        raise argparse.ArgumentTypeError(
+            "not an operation id (32 lowercase hexadecimal digits, as the review "
+            "lists it)"
+        )
+    return value
 
 
 def _positive_id(value: str) -> int:

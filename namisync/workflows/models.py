@@ -22,10 +22,11 @@ from namisync.core.integrity import (
     snapshot_post_copy_selection_authority,
 )
 from namisync.core.models import ScanResult
-from namisync.core.planning import OperationKind, Plan, SyncOptions
+from namisync.core.planning import FilterSet, OperationKind, Plan, SyncOptions
 from namisync.core.preflight import RefusalCode, Verdict
 from namisync.core.scalars import bounded_utf8_text, require_safe_int
 from namisync.core.session import OperationResult, PhaseResult, PhaseStatus, SessionState
+from namisync.workflows.selection import ExclusionReason
 from namisync.workflows.views import (
     IntegrityOutcomeView,
     OperationResultView,
@@ -63,6 +64,36 @@ class PlanRequest:
     # Set by the runtime when it prepares planning: the ledger the plan reads,
     # or None when no ledger exists yet.
     ledger_instance_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlanOptionOverrides:
+    """Setup options given for one plan only, merged over the saved ones, never saved.
+
+    ``exclude`` adds filter patterns to the saved filters; a switch left
+    ``None`` keeps its saved value.
+    """
+
+    exclude: tuple[str, ...] = ()
+    trash_on_update: bool | None = None
+    preserve_created: bool | None = None
+    preserve_acl: bool | None = None
+    propagate_source_casing: bool | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.exclude) is not tuple or not all(
+            type(pattern) is str for pattern in self.exclude
+        ):
+            raise TypeError("exclude must be a tuple of text")
+        # The filter bounds, checked alone before the saved filters are read.
+        FilterSet(self.exclude)
+        for name in (
+            "trash_on_update", "preserve_created",
+            "preserve_acl", "propagate_source_casing",
+        ):
+            value = getattr(self, name)
+            if value is not None and type(value) is not bool:
+                raise TypeError(f"{name} must be a bool or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -428,6 +459,8 @@ class PlanReadiness(StrEnum):
     REFUSED = "refused"
     NOTHING_TO_DO = "nothing-to-do"
     NOTHING_CAN_RUN = "nothing-can-run"
+    # The user's selection left out every operation that could run.
+    NOTHING_SELECTED = "nothing-selected"
 
 
 class CommitMismatch(StrEnum):
@@ -491,6 +524,11 @@ class PlanReview:
         if not self.operations:
             return PlanReadiness.NOTHING_TO_DO
         if not self.selected_count:
+            if any(
+                operation.selection_reason == ExclusionReason.USER_DESELECTED
+                for operation in self.operations
+            ):
+                return PlanReadiness.NOTHING_SELECTED
             return PlanReadiness.NOTHING_CAN_RUN
         return PlanReadiness.READY
 

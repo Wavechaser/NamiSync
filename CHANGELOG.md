@@ -27,6 +27,29 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Selection and per-run options (2026-12-14)
+
+- `namisync sync` selects operations for one run (M2-B12d): `--select-op` and
+  `--exclude-op` by id (each review line now ends with its `id=`), one id file
+  for each, `--select-kind`/`--exclude-kind` and
+  `--select-path`/`--exclude-path` for a folder's operations. Selecting starts
+  from nothing and brings what each operation depends on; excluding defers
+  what depends on it, the desktop's own deselect and reselect, resolved by the
+  workflow. The review, digest, token, `--json` review and operations file
+  show the selection, and `--commit` must reproduce it, else exit `3` naming
+  the counts. An id the plan does not have exits `2`; one it already blocks or
+  defers is refused with its reason, exit `3`, never dropped. An id file
+  shares the 65,536-byte argument bound, and a second one is a usage error.
+  When a changed plan keeps `--commit` from applying the selection, the
+  `--json` `commit.current` selection fields are `null`.
+- Per-run Setup options: `--exclude PATTERN` adds to the saved filters, and
+  `--[no-]trash-on-update`, `--[no-]preserve-created`, `--[no-]preserve-acl`
+  and `--[no-]propagate-casing` replace saved values, for that plan only,
+  merged by the workflow as Setup would; `settings.json` is never written.
+- A selection that leaves nothing to run exits `3` with "Nothing is
+  selected", and a commit refused for a changed plan now also names plan
+  options given differently as a cause.
+
 #### Machine output (2026-12-14)
 
 - Every command accepts `--json` (M2-B12c): standard output carries one

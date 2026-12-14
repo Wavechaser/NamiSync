@@ -73,6 +73,8 @@ from namisync.workflows.selection import (
     DestructiveOperationCounts,
     ExecutionSelection,
     ExclusionReason,
+    SelectionRequest,
+    SelectionRequestError,
     derive_execution_selection,
 )
 from namisync.workflows.sync import run_execution, validate_sync_paths
@@ -81,6 +83,7 @@ from namisync.workflows.models import (
     CommitTokenMismatch,
     ExecuteContinuation,
     PlanArtifact,
+    PlanOptionOverrides,
     PlanReadiness,
     PlanRequest,
     RefusalView,
@@ -1315,6 +1318,93 @@ def test_review_readiness_comes_from_the_derived_selection(
     refused = replace(review, refusals=(RefusalView("space", None, ""),))
     assert refused.readiness is PlanReadiness.REFUSED
     assert not refused.can_commit
+
+
+def test_review_readiness_names_a_user_selection_that_selects_nothing(
+    tmp_path: Path,
+) -> None:
+    runtime, artifact = _saved_token_plan(tmp_path, _two_copies())
+    try:
+        everything = frozenset(str(item.op_id) for item in artifact.plan.operations)
+        review = runtime.get_plan_review("request", user_deselected=everything)
+    finally:
+        runtime.close()
+
+    assert review.readiness is PlanReadiness.NOTHING_SELECTED
+    assert not review.can_commit
+
+
+@pytest.mark.parametrize(
+    ("change", "raised"),
+    (
+        ({"plan_fingerprint": "f" * 64}, CommitTokenMismatch),
+        ({"ledger_instance_id": "2" * 32}, CommitTokenMismatch),
+        ({"selection_digest": bytes(32)}, SelectionRequestError),
+        ({}, SelectionRequestError),
+    ),
+    ids=("plan-changed", "ledger-replaced", "selection-differs", "token-matches"),
+)
+def test_a_selection_naming_unknown_ids_at_commit_reports_a_changed_plan_first(
+    tmp_path: Path, change: dict[str, object], raised: type[Exception]
+) -> None:
+    runtime, artifact = _saved_token_plan(tmp_path, _two_copies())
+    request = SelectionRequest(select_ids=frozenset({"f" * 32}))
+    try:
+        reviewed = replace(runtime.issue_commit_token("request"), **change)
+        with pytest.raises(raised):
+            runtime.resolve_selection(
+                "request", request, expected_artifact=artifact, expected_token=reviewed
+            )
+        with pytest.raises(SelectionRequestError):
+            runtime.resolve_selection("request", request)
+    finally:
+        runtime.close()
+
+
+def test_plan_option_overrides_merge_over_saved_settings_without_saving(
+    tmp_path: Path,
+) -> None:
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+    try:
+        runtime.commit_semantic_settings(
+            SemanticSettingsPatchView(filters=("*.tmp",), propagate_source_casing=True)
+        )
+        saved = runtime.settings_path.read_bytes()
+        request = runtime.create_plan_request(
+            "request",
+            str(tmp_path / "source"),
+            str(tmp_path / "target"),
+            deletion_policy="additive",
+            overrides=PlanOptionOverrides(
+                exclude=("*.log",),
+                trash_on_update=False,
+                preserve_created=False,
+                preserve_acl=True,
+                propagate_source_casing=False,
+            ),
+        )
+        unchanged = runtime.create_plan_request(
+            "other", str(tmp_path / "source"), str(tmp_path / "target"),
+            overrides=PlanOptionOverrides(),
+        )
+        with pytest.raises(ValueError, match="overrides"):
+            runtime.create_plan_request(
+                "complete", "a", "b",
+                options=SyncOptions(), overrides=PlanOptionOverrides(),
+            )
+    finally:
+        runtime.close()
+
+    assert request.options == SyncOptions(
+        deletion_policy=DeletionPolicy.ADDITIVE,
+        preservation=PreservationPolicy(preserve_created=False, preserve_acl=True),
+        filters=FilterSet(("*.log", "*.tmp")),
+        trash_on_update=False,
+        propagate_source_casing=False,
+    )
+    assert unchanged.options.filters == FilterSet(("*.tmp",))
+    assert unchanged.options.propagate_source_casing is True
+    assert (tmp_path / "settings.json").read_bytes() == saved
 
 
 @pytest.mark.parametrize("drift_side", ("source", "target"))

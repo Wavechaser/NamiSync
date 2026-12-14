@@ -197,6 +197,7 @@ from .models import (
     CommitTokenMismatch,
     PlanArtifact,
     PlanOperationView,
+    PlanOptionOverrides,
     PlanRequest,
     PlanReview,
     RunScope,
@@ -216,8 +217,11 @@ from .node_tree import NodeTree, NodeTreeKind, NodeTreeMember, build_node_tree
 from .selection import (
     SELECTION_EXCLUSION_REASONS,
     ExecutionSelection,
+    SelectionRequest,
+    SelectionRequestError,
     derive_execution_selection,
     require_derived_execution_selection,
+    resolve_selection_request,
 )
 from .views import (
     PreservationSettingsView,
@@ -279,6 +283,32 @@ def _commit_token(artifact: PlanArtifact, decision: ExecutionSelection) -> Commi
         decision.selection_digest,
         artifact.request.ledger_instance_id,
         len(decision.selection),
+    )
+
+
+def _override_plan_options(
+    options: SyncOptions, overrides: PlanOptionOverrides,
+) -> SyncOptions:
+    """The saved options with one plan's overrides; nothing else changes."""
+
+    def pick(value: bool | None, saved: bool) -> bool:
+        return saved if value is None else value
+
+    preservation = options.preservation
+    return replace(
+        options,
+        filters=FilterSet(options.filters.patterns + overrides.exclude),
+        trash_on_update=pick(overrides.trash_on_update, options.trash_on_update),
+        preservation=replace(
+            preservation,
+            preserve_created=pick(
+                overrides.preserve_created, preservation.preserve_created
+            ),
+            preserve_acl=pick(overrides.preserve_acl, preservation.preserve_acl),
+        ),
+        propagate_source_casing=pick(
+            overrides.propagate_source_casing, options.propagate_source_casing
+        ),
     )
 
 
@@ -707,12 +737,20 @@ class LocalWorkflowRuntime:
         source_binding: LocationBinding | None = None,
         target_binding: LocationBinding | None = None,
         verify_after_execute: bool = False,
+        overrides: PlanOptionOverrides | None = None,
     ) -> PlanRequest:
-        """Capture one immutable semantic-settings snapshot for planning."""
+        """Capture one immutable semantic-settings snapshot for planning.
+
+        Without complete ``options``, the saved settings are read and
+        ``deletion_policy`` and ``overrides`` replace them for this plan
+        only; nothing is saved.
+        """
 
         self._require_open()
         if type(verify_after_execute) is not bool:
             raise TypeError("verify_after_execute must be a bool")
+        if overrides is not None and type(overrides) is not PlanOptionOverrides:
+            raise TypeError("plan option overrides must be exact PlanOptionOverrides")
         if options is None:
             settings = self._settings_store.read()
             if deletion_policy is not None:
@@ -721,8 +759,12 @@ class LocalWorkflowRuntime:
                     deletion_policy=DeletionPolicy(deletion_policy),
                 )
             options = settings.to_sync_options()
+            if overrides is not None:
+                options = _override_plan_options(options, overrides)
         elif deletion_policy is not None:
             raise ValueError("complete options cannot override deletion policy")
+        elif overrides is not None:
+            raise ValueError("complete options cannot take plan option overrides")
         if type(options) is not SyncOptions:
             raise TypeError("plan options must be exact SyncOptions")
         return PlanRequest(
@@ -1356,6 +1398,40 @@ class LocalWorkflowRuntime:
         if not decision.selection:
             raise ValueError("Nothing is selected to synchronize")
         return _commit_token(artifact, decision)
+
+    def resolve_selection(
+        self,
+        request_id: str,
+        request: SelectionRequest,
+        *,
+        expected_artifact: object | None = None,
+        expected_token: CommitToken | None = None,
+    ) -> frozenset[str]:
+        """Return the user deselection one command's selection makes on this plan.
+
+        A selection naming ids the plan does not have, or ids it already
+        leaves out, raises ``SelectionRequestError``. With ``expected_token``
+        the token's ledger and plan are compared first, so a plan that
+        changed since review is refused as changed (``CommitTokenMismatch``),
+        not for the ids it no longer holds.
+        """
+
+        artifact = self.get_plan(request_id)
+        if expected_artifact is not None and artifact is not expected_artifact:
+            raise ValueError("plan changed before selection")
+        try:
+            return resolve_selection_request(artifact.plan, request)
+        except SelectionRequestError:
+            if expected_token is not None:
+                current = _commit_token(
+                    artifact, derive_execution_selection(artifact.plan)
+                )
+                try:
+                    require_commit_token_match(expected_token, current)
+                except CommitTokenMismatch as mismatch:
+                    if mismatch.difference is not CommitMismatch.SELECTION_DIGEST:
+                        raise
+            raise
 
     def _committable_selection(
         self,
