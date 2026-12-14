@@ -654,9 +654,82 @@ Checkpoints:
     ([BUG-0363](BUGS.md#bug-0363)); Tab past a path field's Clear button skips
     validation ([BUG-0364](BUGS.md#bug-0364)); headed sample flakes and the
     rail bulk flake (Unowned).
-- **M2-B5 Table keyboard and focus** (proposed). One batch on the shared
-  table component before History adds a table. Depends on A6b and A7. Closes
-  on: each item below fixed with a probe, or named a non-goal by the user.
+- **M2-B5 Table keyboard and focus** (accepted 2026-12-14; active). One
+  batch on the shared table component before History adds a table. Depends on
+  A6b and A7. Closes on: each item below fixed with a probe, or named a
+  non-goal by the user.
+  Expansion (at `8727c6b7`, from a source recheck and a design consult checked
+  against source; all ten items present):
+  - **Decisions** (user, 2026-12-14). A fresh list marks no row until focus or
+    input; a server-held highlight still paints, and focus marks the first
+    fully visible row. Plain Space on the list acts as a click on the active
+    row's checkbox; Shift+Space keeps the browser's scroll. A keyboard run may
+    start from a retired click's receipt, relaxing "only unconditional
+    replace/clear may follow a retired receipt". Item 9 stays; the two
+    same-cause extras below join; item 10 is fixed with `moveBefore`
+    (WebView2 158 here; `insertBefore` fallback). The table's ownership of a
+    `data-row-control` element's tabindex is documented, not changed.
+  - **Fixes, facts and owners.** Item 8: a key marks a manual scroll only if
+    the browser may scroll for it (`table_controller.js`), and a row click
+    with the list focused ends the mark (extra). Item 2: a list with no
+    active node gets one only from focus or user input (`createTree`). Item
+    4: the row holding focus is the active row (`createTree`, a root
+    `focusin`). Item 1: Space on the list clicks the active row's first
+    enabled checkbox after the row reveal (`createTree`). Item 3: a row menu
+    is current while the row, its selection, expansion and kind hold
+    (`plan_review.js`), and a menu closed by reconcile returns focus (extra,
+    `row_menu.js`). Item 9: a checking pair's select is `aria-disabled` and
+    focusable, a settled unavailable one stays `disabled` (`setup.js`;
+    "checking rows cannot acquire choices" stays the app's guard). Item 5:
+    stripe parity follows `visible_index` (`createRow`, `app.css`). Item 10: a
+    kept row's move preserves its state (`createFlatTable`). Item 7: a run's
+    base revision is the newer of the adopted summary and a matching receipt
+    (`queueRowHighlight`). Item 6: a highlight from keyboard travel says so,
+    and the app keeps the keyboard reveal window (`navigateTo`, `app.js`).
+  - **Population.** `data_table.js`, `table_controller.js`, `row_menu.js`,
+    `plan_review.js`, `inventory_review.js`, `setup.js`, `app.js`, `app.css`;
+    Node probes `tree_probe`, `plan_review_probe`, `inventory_review_probe`,
+    `review_parity_probe`, `task_shell_probe`, `setup_probe`,
+    `setup_app_probe`; `test_frontend_static.py`; existing headed children;
+    DESKTOP_UI's review viewport, menu, tables and Setup paragraphs; CHANGELOG.
+  - **Preserved.** The server-held highlight is authoritative; no bridge,
+    DTO or Python change; retired replies paint nothing; M2-B4's
+    `initialActive` and reopen restore; passive and anchored placement and
+    the retained-origin `replace`; Follow turning off on travel out of view
+    and on wheel, touch, scrollbar and unhandled keys; roving Tab stops;
+    `interactionAllowed` blocking, Space included; flat-table and gallery
+    zebra.
+  - **Assumptions to break.** The root `keydown` runs before the
+    controller's where the viewport is the root's ancestor; no arrow reaches
+    the browser unprevented while a row is active; few assertions rely on
+    activation before focus; a clicked checkbox or button takes focus and no
+    page focuses a control on a row it wants inactive; `click()` on a
+    checkbox fires `change`, and a row's first checkbox is its selection;
+    highlight revisions are ordered and a retired receipt comes from a gesture
+    the table showed; an execution tick keeps a row's selection and expansion;
+    nothing else needs a checking select to be `:disabled`.
+  - **Gate.** For each item, a probe assertion that fails on its base and
+    passes after; `test_frontend_static`; headed evidence through existing
+    children for the menu across a tick (3), Tab after a control click (4),
+    stripes at an odd offset and gallery zebra (5), a focused select through
+    Refresh (9), focus through a reorder (10) and a fresh list in forced
+    colors (2); interfaces ordinary, interfaces headed, private-desktop
+    journeys and `lint-imports`; outcome reviews and a black-box checkpoint
+    review.
+  - **Commits.** One per item, each with its probe, DESKTOP_UI sentence and
+    CHANGELOG line, in one lane: 8, 2, 4, 1, 3, 9, 5, 10, 7, 6. Reverting 8
+    after 1 reopens the Space mark.
+  - **Non-goals.** History's table; a bridge, DTO or Python change; restyling
+    the active or highlight paint; a least-moves reorder; Shift+Space range
+    selection; when Follow resumes; Inventory's full rebuild on a pointer
+    click; changing `setRowTabbable`'s ownership of `data-row-control`
+    tabindex.
+  - **Stops** (besides [AGENTS](../AGENTS.md#stops)): item 2 changes the
+    meaning of more than a handful of probe sites beyond "focus first", or a
+    headed child depends on activation before focus; item 7 needs a change
+    to interrupt semantics or the bridge; any fix needs a fourth placement
+    flag beside `passiveReveal`, `manualNavigation` and `initializedActive`
+    (a recurrence signal in that area).
   - **From Unowned** (user direction, 2026-12-13; found at the M2-A6b,
     A6 GUI, A11 and A7 reviews, 2026-11-29 to 2026-12-02):
     - **Space toggles the active row's checkbox** (user decision, 2026-11-29, at
