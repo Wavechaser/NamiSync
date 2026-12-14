@@ -157,22 +157,13 @@ const { cause, causeCodes, wording } = await modules.load("causes.js");
 const { slot } = await modules.load("read_token.js");
 // Every app render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
-// app.js builds the real task function view model (task_shell_probe); the page
-// renders the one it receives. This fixture copies its Integrity-page shapes.
-const inventoryTaskFunctions = (value, shown) => [
-  value.snapshot.taskKind === "sync-plan"
-    ? { id: "plan", label: "Sync", available: true, current: shown === "plan", reason: null }
-    : { id: "plan", label: "Sync", available: false, current: shown === "plan", reason: "This task has no sync plan" },
-  { id: "verify", label: "Integrity", available: true, current: shown === "verify", reason: null },
-];
-const createInventoryReviewPanel = (callbacks, ...rest) => {
-  const panel = createPanel({ taskFunctions: inventoryTaskFunctions, ...callbacks }, ...rest);
+const createInventoryReviewPanel = (...args) => {
+  const panel = createPanel(...args);
   return { ...panel, render(task, view) { panel.render(task, view); assertReviewDirections(panel.element, view?.bulkResumeAvailable === true); } };
 };
-assert.throws(() => createPanel({ onPaneChange() {} }), TypeError, "the page needs its task function view model");
 const fixture = JSON.parse(await readFile(process.argv[3], "utf8"));
 const viewChanges = [], details = [], pages = [], reloads = [], refreshes = [], visibility = [], checks = [];
-const selections = [], starts = [], controls = [], paneSelections = [];
+const selections = [], starts = [], controls = [];
 let pendingPage;
 const pane = createInventoryReviewPanel({
   onViewChange: (...args) => viewChanges.push(args),
@@ -185,7 +176,6 @@ const pane = createInventoryReviewPanel({
   onStart: (...args) => starts.push(args),
   onControl: (...args) => controls.push(args),
   onCheckOutcome: (task) => checks.push(task),
-  onPaneChange: (...args) => paneSelections.push(args),
 });
 const review = { ...fixture.views.default, pending: null, message: null, detail: null, queuedSearchQuery: null, scrollTop: 0,
   action: slot("review-action") };
@@ -807,18 +797,8 @@ assert.equal(diagnostics.hidden, true);
 action("inventory-details").click();
 assert.equal(find(value => value.dataset.action === "inventory-refresh-selected"), undefined,
   "selected Refresh is available only through the row context menu");
-const functionSelector = walk(pane.element).find((value) => value.getAttribute("role") === "radiogroup");
-assert.equal(functionSelector.ariaLabel, "Task function");
-const modes = walk(pane.element).filter((value) => value.getAttribute("role") === "radio");
-assert.deepEqual(modes, functionSelector.children);
-assert.deepEqual(modes.map((value) => [value.textContent, value.ariaChecked, value.disabled, value.title, value.tabIndex]),
-  [["Sync", "false", true, "This task has no sync plan", -1], ["Integrity", "true", false, "", 0]],
-  "an inventory-only task keeps Sync, unavailable with its reason");
-modes[1].focus();
-modes[1].dispatch("keydown", { key: "ArrowLeft" });
-modes[0].dispatch("click");
-assert.equal(document.activeElement, modes[1], "arrows skip the unavailable function");
-assert.deepEqual(paneSelections, [], "an unavailable function cannot be activated");
+assert.equal(walk(pane.element).find((value) => value.getAttribute("role") === "radiogroup"), undefined,
+  "the task function selector lives in the title strip, not on the page");
 const checksumCell = realElement.querySelector(".nami-inventory-row__checksum");
 assert.equal(checksumCell.textContent, real.recorded_checksum.slice(0, 8));
 assert.ok(checksumCell.title.includes(real.recorded_checksum));
@@ -969,7 +949,7 @@ Object.assign(task, beforeLoading);
 pane.dispose();
 const panelModules = await assetModules(assetRoot, {
   "setup.js": "export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });",
-  "plan_review.js": "export const createPlanReviewPanel = (callbacks, detailsState) => { globalThis.workDetailsState = detailsState; return { element: document.createElement('div'), taskFunction: {element: document.createElement('div'), focus() {}}, render() {}, suspend() {}, dispose() {} }; };",
+  "plan_review.js": "export const createPlanReviewPanel = (callbacks, detailsState) => { globalThis.workDetailsState = detailsState; return { element: document.createElement('div'), render() {}, suspend() {}, dispose() {} }; };",
   "inventory_review.js": `export * from ${JSON.stringify(modules.url("inventory_review.js"))};`,
 });
 const { createWorkPanel } = await panelModules.load("panels.js");
@@ -978,7 +958,7 @@ const workSearches = [], workControls = [];
 
 const work = createWorkPanel({onStartInventory: () => { startChecks += 1; }}, {}, document.createElement("div"), {
   onViewChange: (...args) => workSearches.push(args), onControl: (...args) => workControls.push(args),
-  onDetail() {}, onWindow() {}, onReload() {}, taskFunctions: inventoryTaskFunctions,
+  onDetail() {}, onWindow() {}, onReload() {},
 });
 task.snapshot.sessionReleased = true; task.review.review = null;
 work.render(task);
@@ -1748,12 +1728,10 @@ const presentationReview = {...fixture.views.default, pending:null, detail:null,
   window:{...fixture.views.default.window, offset:0, total:presentationRows.length, rows:presentationRows},
   action:slot("review-action")};
 const presentationTask = taskWith(menuTask, { inventoryReview:presentationReview});
-const paneChanges = [], copiedStarts = [];
-let presentationFunctions = inventoryTaskFunctions;
-const presentationPane = createInventoryReviewPanel({taskFunctions:(value, shown)=>presentationFunctions(value, shown),
-  onViewChange:()=>{}, onDetail:()=>{},
+const copiedStarts = [];
+const presentationPane = createInventoryReviewPanel({onViewChange:()=>{}, onDetail:()=>{},
   onWindow:async()=>null, onReload:()=>{}, onCheckOutcome:()=>{}, onRefresh:()=>{}, onVisibility:()=>{},
-  onPaneChange:(...args)=>paneChanges.push(args), onCopiedStart:(...args)=>copiedStarts.push(args)});
+  onCopiedStart:(...args)=>copiedStarts.push(args)});
 presentationPane.render(presentationTask);
 const presented = walk(presentationPane.element).filter(value => value.getAttribute("role") === "treeitem");
 assert.deepEqual(presented.map(value => value.querySelector(".nami-file-state-label").textContent),
@@ -2200,27 +2178,6 @@ for (const unknown of [null,
 }
 presentationTask.review.originalExecutionFact = retainedCopiedFact;
 presentationPane.render(presentationTask);
-assert.equal(presentationAction("pane-verify").disabled, false, "selected Integrity retains normal interaction");
-// The page follows the view model it receives: an unavailable function says
-// why, and neither a click nor an arrow opens it.
-const beforeLockedPane = paneChanges.length;
-presentationFunctions = (value, shown) => [
-  { ...inventoryTaskFunctions(value, shown)[0], available: false, reason: "Sync is locked" },
-  inventoryTaskFunctions(value, shown)[1]];
-presentationPane.render(presentationTask);
-assert.deepEqual([presentationAction("pane-plan").disabled, presentationAction("pane-plan").title], [true, "Sync is locked"]);
-presentationAction("pane-plan").dispatch("click");
-presentationAction("pane-verify").focus();
-presentationAction("pane-verify").dispatch("keydown", { key: "ArrowRight" });
-assert.equal(paneChanges.length, beforeLockedPane);
-presentationAction("pane-verify").click();
-assert.deepEqual(paneChanges.at(-1), [presentationTask, "verify"]);
-presentationFunctions = inventoryTaskFunctions;
-presentationPane.render(presentationTask);
-assert.deepEqual([presentationAction("pane-plan").disabled, presentationAction("pane-plan").title], [false, ""]);
-presentationAction("pane-verify").dispatch("keydown", { key: "ArrowRight" });
-assert.deepEqual(paneChanges.at(-1), [presentationTask, "plan"], "an arrow activates through the click path");
-assert.equal(document.activeElement, presentationAction("pane-plan"));
 presentationPane.dispose();
 
 // An asynchronously committed viewport must use its candidate result session,

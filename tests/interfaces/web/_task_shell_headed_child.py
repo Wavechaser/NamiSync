@@ -901,7 +901,7 @@ window.addEventListener("error", (event) => {
     [".nami-task-card__progress", "height", "4px"],
     [".nami-plan-review__summary", "paddingTop", "16px"],
     [".nami-plan-review__table-card", "paddingTop", "16px"],
-    [".nami-plan-review__view-switcher", "borderTopLeftRadius", "6px"],
+    [".nami-shell__header .nami-selector-bar__item", "borderTopLeftRadius", "4px"],
     [".nami-task-rail__row .nami-task-card", "paddingLeft", "20px"],
   ]) {
     if (styleValue(selector, property) !== expected) {

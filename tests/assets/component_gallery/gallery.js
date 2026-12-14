@@ -1202,10 +1202,11 @@ window.addEventListener("unhandledrejection", (event) => {
   const planReviewCallbacks = Object.fromEntries([
     "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl",
     "onPlanAgain", "onHighlight", "onHighlightedSelect", "onExecutionDetail",
-    "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onPaneChange",
+    "onFollowOverride", "onNavigateCurrent", "onRevealMove",
   ].map((name) => [name, () => {}]));
-  // app.js builds the real task function view model; this fixture opens
-  // Integrity once a Plan has run and keeps Sync unavailable for an inventory.
+  // app.js builds the real task function view model for the title strip's
+  // selector; this fixture opens Integrity once a Plan has run and keeps Sync
+  // unavailable for an inventory.
   const { executionExists: galleryExecutionExists } = await import("/task_record.js");
   const { slot } = await import("/read_token.js");
   const galleryTaskFunctions = (task, shown) => {
@@ -1218,7 +1219,7 @@ window.addEventListener("unhandledrejection", (event) => {
         reason: integrity ? null : "This plan has not run yet" },
     ];
   };
-  planReviewCallbacks.taskFunctions = galleryTaskFunctions;
+
   planReviewCallbacks.onWindow = (review, offset) => {
     galleryWindowRequests.push(offset);
     if (offset === null || renderedGalleryTask === null) return;
@@ -2075,7 +2076,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const panel = createInventoryReviewPanel({
       onWindow: async (_owner, offset) => { requests.push(offset); return windowAt(offset); },
       onDetail() {}, onViewChange() {}, onRefresh() {}, onReload() {}, onCheckOutcome() {}, onVisibility() {},
-      onSelect() {}, onStart() {}, onControl() {}, taskFunctions: galleryTaskFunctions,
+      onSelect() {}, onStart() {}, onControl() {},
     }, galleryDetailsState);
     const root = panel.element;
     root.dataset.gallerySection = "inventory_panel";
@@ -2165,27 +2166,37 @@ window.addEventListener("unhandledrejection", (event) => {
     const highlightedPositions = [...firstRow().children].map(rectangle);
     firstRow().ariaSelected = "false";
     firstRow().dataset.highlighted = "false";
+    // The title strip's selector as the shell renders it for each review page;
+    // its current option carries the accent underline.
+    const { createViewSelector } = await import("/view_selector.js");
+    const stripSelector = (task, shown) => {
+      const selector = createViewSelector("Task function", () => {});
+      selector.render(galleryTaskFunctions(task, shown));
+      app.append(selector.element);
+      return selector;
+    };
+    const planSelector = stripSelector(planReviewTask, "plan");
+    const inventorySelector = stripSelector(inventoryTask, "verify");
     const accentedSelection = (segment) => {
-      const transition = segment.style.transition;
       const checked = segment.ariaChecked;
       try {
-        segment.style.transition = "none";
-        const selected = getComputedStyle(segment).backgroundColor;
+        const selected = getComputedStyle(segment, "::after").backgroundColor;
         segment.ariaChecked = "false";
-        const unselected = getComputedStyle(segment).backgroundColor;
+        const unselected = getComputedStyle(segment, "::after").backgroundColor;
         return selected !== unselected;
       } finally {
         segment.ariaChecked = checked;
-        segment.style.transition = transition;
       }
     };
+    const selectorOption = (selector, action) => selector.element.querySelector(`[data-action="${action}"]`);
     const selectedState = {
       stable_columns: JSON.stringify(unhighlightedPositions) === JSON.stringify(highlightedPositions),
-      plan_accent: accentedSelection(planReviewPanel.element.querySelector('[data-action="pane-plan"]')),
-      inventory_accent: accentedSelection(root.querySelector('[data-action="pane-verify"]')),
-      plan_interactive: !planReviewPanel.element.querySelector('[data-action="pane-plan"]').disabled,
-      inventory_interactive: !root.querySelector('[data-action="pane-verify"]').disabled,
+      plan_accent: accentedSelection(selectorOption(planSelector, "pane-plan")),
+      inventory_accent: accentedSelection(selectorOption(inventorySelector, "pane-verify")),
+      plan_interactive: selectorOption(planSelector, "pane-plan").ariaDisabled !== "true",
+      inventory_interactive: selectorOption(inventorySelector, "pane-verify").ariaDisabled !== "true",
     };
+    for (const selector of [planSelector, inventorySelector]) selector.element.remove();
     const toolbarControls = [...root.querySelector('.nami-plan-review__actions').querySelectorAll('button')]
       .filter(control => control.closest('[hidden]') === null);
     const toolbarEvidence = {
@@ -2436,8 +2447,7 @@ window.addEventListener("unhandledrejection", (event) => {
     detailEvidence.focus_restored = document.activeElement === toggle && diagnostics.hidden;
     await settled();
     const workCallbacks = {onWindow:async () => null, onDetail() {}, onViewChange() {}, onRefresh() {},
-      onReload() {}, onCheckOutcome() {}, onVisibility() {}, onSelect() {}, onStart() {}, onControl() {},
-      taskFunctions: galleryTaskFunctions};
+      onReload() {}, onCheckOutcome() {}, onVisibility() {}, onSelect() {}, onStart() {}, onControl() {}};
     const setupCallbacks = Object.fromEntries(["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair",
       "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount",
       "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch",
@@ -2513,8 +2523,8 @@ window.addEventListener("unhandledrejection", (event) => {
     await settled();
     const adoptedOffset = review.window.offset;
     const evidence = { headers: headers.map((value) => value.textContent), checkbox_count: root.querySelectorAll('input[type="checkbox"]').length,
-      appearance, resizing, timestamps, switcher: [...root.querySelectorAll(".nami-segmented__item")].map((value) => ({ text: value.textContent,
-        selected: value.ariaChecked, disabled: value.disabled })), labels, checksum: checksumEvidence,
+      appearance, resizing, timestamps, switcher: [...inventorySelector.element.querySelectorAll(".nami-selector-bar__item")].map((value) => ({ text: value.textContent,
+        selected: value.ariaChecked, disabled: value.ariaDisabled === "true" })), labels, checksum: checksumEvidence,
       first_widths: firstWidths, row_widths: rowWidths, grown_widths: grownWidths,
       header_positions: headerPositions, row_positions: rowPositions, selected_state: selectedState, item_progress: itemProgress,
       reload_actions_top: [root.querySelector('[data-action="inventory-reload"]'),
@@ -3816,7 +3826,11 @@ window.addEventListener("unhandledrejection", (event) => {
   minimumStatus.id = "host-status";
   renderText(minimumHeading, "NamiSync");
   renderText(minimumStatus, "Execution review");
-  minimumHeader.append(minimumHeading, minimumStatus);
+  // The shell shows the task function selector after the title on a review page.
+  const { createViewSelector: createMinimumSelector } = await import("/view_selector.js");
+  const minimumSelector = createMinimumSelector("Task function", () => {});
+  minimumSelector.render(galleryTaskFunctions(planReviewTask, "plan"));
+  minimumHeader.append(minimumHeading, minimumSelector.element, minimumStatus);
   const minimumRail = galleryRail.element;
   const minimumWork = document.createElement("main");
   minimumWork.className = "nami-work-panel";
@@ -4018,7 +4032,7 @@ window.addEventListener("unhandledrejection", (event) => {
     const heading = document.createElement("h3");
     renderText(heading, label);
     const callbacks = Object.fromEntries(Object.keys(planReviewCallbacks).map((name) => [name, () => {}]));
-    const panel = createPlanReviewPanel({ ...callbacks, taskFunctions: galleryTaskFunctions, ...overrides });
+    const panel = createPlanReviewPanel({ ...callbacks, ...overrides });
     panel.element.style.blockSize = "480px";
     panel.element.style.inlineSize = "min(100%, 48rem)";
     panel.render(task);

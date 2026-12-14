@@ -1,4 +1,3 @@
-import { createViewSelector } from "./view_selector.js";
 import {
   controlNotice, createReviewStatus, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
   loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
@@ -17,14 +16,12 @@ export {
 const classes = (...names) => names.filter(Boolean).join(" ");
 
 // The review surface shared by the Plan and Inventory reviews. It composes the
-// page header card (the task function selector, then the page's header
-// content), the status card with the Details toggle, the table card (the
-// toolbar, the page's table region, then Go to current), Details, and the
-// menus, in that order, and disposes every part. Pages supply content,
+// page header card with the page's header content, the status card with the
+// Details toggle, the table card (the toolbar, the page's table region, then
+// Go to current), Details, and the menus, in that order, and disposes every part. Pages supply content,
 // strings and callbacks; each difference between the pages is an option:
 // - pageClass, label: the page root's class and accessible name;
 // - headerClass, header: an extra header card class and the header content;
-// - onTaskFunction(id): an available task function was chosen;
 // - status: review_status.js options except meta, which holds the Details toggle;
 // - detailsAction: the Details toggle's data-action;
 // - toolbar: review_toolbar.js options;
@@ -34,14 +31,13 @@ const classes = (...names) => names.filter(Boolean).join(" ");
 //   appended to the Task details and Item details regions.
 // detailsState is the app session's Details disclosure, shared by both pages.
 export function createReviewSurface({
-  pageClass, label = null, headerClass = "", header = [], onTaskFunction, status, detailsAction,
+  pageClass, label = null, headerClass = "", header = [], status, detailsAction,
   toolbar: toolbarOptions, contentClass, tableClass = "", table = [], details: detailsOptions = {},
 }, detailsState) {
   const root = element("section", pageClass);
   if (label !== null) root.ariaLabel = label;
-  const taskFunction = createViewSelector(onTaskFunction);
   const headerCard = element("div", classes("nami-card nami-plan-review__plan", headerClass));
-  headerCard.append(taskFunction.element, ...header);
+  headerCard.append(...header);
 
   const detailsToggle = element("button", "nami-button nami-button--clear nami-plan-review__details-toggle");
   detailsToggle.type = "button";
@@ -134,7 +130,7 @@ export function createReviewSurface({
   }
 
   return Object.freeze({
-    element: root, taskFunction, status: reviewStatus, toolbar: reviewToolbar, details: reviewDetails,
+    element: root, status: reviewStatus, toolbar: reviewToolbar, details: reviewDetails,
     detailsToggle, rowMenu, createMenu, syncDetails, showDetails, detailsHasFocus, restoreDetailsFocus, suspend, dispose,
   });
 }

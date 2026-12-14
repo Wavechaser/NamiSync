@@ -30,12 +30,10 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     body.replaceChildren(value);
   }
 
-  // Swapping between the two review pages keeps a focused task function
-  // selector focused on the newly shown page.
+  // Swapping between the two review pages suspends and hides the page left.
   function showTaskPane(page, peerPage, task, view) {
     const value = page.element;
     const peer = peerPage.element;
-    const selectorFocused = content === peer && peerPage.taskFunction.element.contains(document.activeElement);
     if (content !== value) {
       value.hidden = false;
       if (content === peer && peer.parentNode === body) {
@@ -46,7 +44,6 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
       } else show(value);
     }
     page.render(task, view);
-    if (selectorFocused) page.taskFunction.focus();
   }
 
   // view: the task's render view from app.js.
@@ -68,8 +65,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
     }
     renderedTaskId = record.taskId(task);
     const starting = record.form(task)?.attempt?.kind;
-    if (record.taskKind(task) === "sync-plan" && record.executionExists(task) && record.workPane(task) === "verify"
-        && (record.sessionKind(task) !== "sync-execution" || record.sessionReleased(task))) {
+    if (record.taskKind(task) === "sync-plan" && record.shownFunction(task) === "verify" && !record.linkedRun(task)) {
       showTaskPane(inventory, review, task, view);
       return;
     }
@@ -113,5 +109,9 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
   }
 
   render(null);
-  return Object.freeze({ element: panel, render, renderSettings });
+  return Object.freeze({
+    element: panel, render, renderSettings,
+    // Whether a task review page, Plan or Integrity, is shown.
+    get reviewShown() { return content === review.element || content === inventory.element; },
+  });
 }

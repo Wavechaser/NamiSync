@@ -184,6 +184,7 @@ if (process.argv[3] === "rail") {
         return { ...rail, render(...args) { globalThis.causeHolderCheck(args); rail.render(...args); } };
       }`,
     "panels.js": 'export const createWorkPanel = () => ({element: new HTMLElement("div"),render(){},renderSettings(){}});',
+    "view_selector.js": 'export const createViewSelector = () => ({element: new HTMLElement("div"),render(){}});',
     "readiness.js": 'export const installReadinessReceiver = () => ({revision: () => 0,whenReceivedAfter: () => Promise.resolve("0".repeat(32))});',
     "appearance.js": 'export const installAppearanceReceiver = () => ({});',
     "theme.js": 'export const installThemeCombobox = (root) => root; export const installThemeSelector = () => ({invalidate(){},refresh(){return Promise.resolve();},open(){}});',

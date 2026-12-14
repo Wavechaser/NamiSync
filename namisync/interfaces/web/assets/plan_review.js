@@ -226,7 +226,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   const required = [
     "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl", "onPlanAgain",
     "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove",
-    "onPaneChange", "taskFunctions",
   ];
   if (callbacks === null || typeof callbacks !== "object"
       || !required.every((name) => typeof callbacks[name] === "function")) {
@@ -322,9 +321,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   const surface = createReviewSurface({
     pageClass: "nami-plan-review",
     header: [paths, settings],
-    onTaskFunction: (paneName) => {
-      if (currentTask !== null) callbacks.onPaneChange(currentTask, paneName);
-    },
     status: {
       actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
       trailing: [planAgain, execute],
@@ -350,7 +346,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     table: [list],
     details: { task: [globalStatus, planDiagnostics, planBreakdown, executionReview, executionIssues, executionTrash] },
   }, detailsState);
-  const { element, taskFunction, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
+  const { element, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
   const diagnostics = details.element;
 
   let current = null;
@@ -880,11 +876,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     currentTask = task;
     planAgain.hidden = (record.sessionState(task) === "active" && (record.executionExists(task) || record.planReview(task) === null))
       || record.executeAttemptOpen(task);
-    const linkedVerify = record.workPane(task) === "verify" && record.sessionKind(task) === "sync-execution" && !record.sessionReleased(task);
+    const linkedVerify = record.shownFunction(task) === "verify" && record.linkedRun(task);
     if (linkedVerify && element.dataset.view !== "linked-verify") reviewToolbar.closeFilters();
     element.dataset.view = linkedVerify ? "linked-verify" : "plan";
     body.ariaLabel = linkedVerify ? "Automatic verification" : "Reviewed plan";
-    taskFunction.render(callbacks.taskFunctions(task, linkedVerify ? "verify" : "plan"));
     sourcePath.hidden = settings.hidden = linkedVerify;
     const labels = {
       primary: linkedVerify ? "Verification" : "Action",
@@ -1216,5 +1211,5 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   ensureHeader();
-  return Object.freeze({ element, render, suspend: surface.suspend, dispose, taskFunction });
+  return Object.freeze({ element, render, suspend: surface.suspend, dispose });
 }

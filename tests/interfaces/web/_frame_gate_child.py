@@ -65,6 +65,9 @@ _DOM_PROBE = r"""
       interactive.push({ tag: element.tagName, id: element.id, top: box.top, right: box.right });
     }
   }
+  const slot = document.querySelector("#title-selector");
+  const items = slot === null ? [] : [...slot.querySelectorAll(".nami-selector-bar__item")];
+  const slotBox = slot?.getBoundingClientRect();
   return JSON.stringify({
     header: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
     app_region: style.getPropertyValue("app-region"),
@@ -74,10 +77,50 @@ _DOM_PROBE = r"""
     device_pixel_ratio: devicePixelRatio,
     interactive_in_caption: interactive,
     status: document.querySelector("#host-status")?.textContent ?? null,
+    selector: {
+      visible: slot !== null && !slot.hidden && slotBox.width > 0 && slotBox.height > 0,
+      options: items.length,
+      rect: slotBox === undefined ? null
+        : { left: slotBox.left, top: slotBox.top, right: slotBox.right, bottom: slotBox.bottom },
+      app_region: items.map((item) => getComputedStyle(item).getPropertyValue("app-region")),
+    },
   });
 })()
 """
 
+# M2-B4: show the title strip's task function selector as a task review page
+# does, through the real component the page serves. The gate's empty data root
+# has no task, so the selector renders Sync (current) and Integrity
+# (unavailable) into `#title-selector`. Showing and measuring run in one
+# evaluation, so the shell's renderTasks cannot hide the slot in between.
+_LOAD_SELECTOR = r"""
+(() => {
+  window.__frameGateSelector = null;
+  import("/view_selector.js").then(
+    (module) => { window.__frameGateSelector = { create: module.createViewSelector, error: null }; },
+    (error) => { window.__frameGateSelector = { create: null, error: String(error) }; });
+  return true;
+})()
+"""
+_SELECTOR_LOADED = r"""
+(() => window.__frameGateSelector === null ? null
+  : JSON.stringify({ error: window.__frameGateSelector.error }))()
+"""
+_SELECTOR_DOM_PROBE = r"""
+(() => {
+  const slot = document.querySelector("#title-selector");
+  if (slot instanceof HTMLElement) {
+    const selector = window.__frameGateSelector.create("Task function", () => {});
+    selector.render([
+      { id: "plan", label: "Sync", available: true, current: true, reason: null },
+      { id: "verify", label: "Integrity", available: false, current: false, reason: "This plan has not run yet" },
+    ]);
+    slot.replaceChildren(selector.element);
+    slot.hidden = false;
+  }
+  return PROBE;
+})()
+""".replace("PROBE", _DOM_PROBE.strip())
 
 class _TITLEBARINFOEX(ctypes.Structure):
     _fields_ = [
@@ -268,8 +311,8 @@ class _Gate:
             raise box["error"]  # type: ignore[misc]
         return box.get("value")
 
-    def dom(self) -> dict[str, object]:
-        raw = self.window.evaluate_js(_DOM_PROBE)
+    def dom(self, script: str = _DOM_PROBE) -> dict[str, object]:
+        raw = self.window.evaluate_js(script)
         value = json.loads(raw) if isinstance(raw, str) else raw
         if type(value) is not dict or value.get("header") is None:
             raise RuntimeError("packaged header is unavailable")
@@ -617,6 +660,34 @@ class _Gate:
         data["switch_cycles"] = switches
         self.topmost()
         data["samples"].append(self.sample("mica_restored_final", self.dom()))
+
+        # M2-B4: the title selector shown in the strip at the minimum window
+        # size (the host's 1024 x 640 logical minimum clamps the request), on
+        # the extended frame and on the stock caption.
+        self.window.evaluate_js(_LOAD_SELECTOR)
+        deadline = time.monotonic() + 10
+        while (loaded := self.window.evaluate_js(_SELECTOR_LOADED)) is None:
+            if time.monotonic() > deadline:
+                raise RuntimeError("view_selector.js did not load")
+            time.sleep(0.1)
+        if json.loads(loaded)["error"] is not None:
+            raise RuntimeError(f"view_selector.js failed to load: {loaded}")
+        _USER32.SetWindowPos(
+            self.hwnd, None, 0, 0, 1, 1, _SWP_NOMOVE | _SWP_NOZORDER | _SWP_NOACTIVATE,
+        )
+        self.settle()
+        data["minimum_outer"] = self.outer_size()
+        data["samples"].append(self.sample("minimum_selector", self.dom(_SELECTOR_DOM_PROBE)))
+        self.force_material("nomaterial")
+        minimum_stock = self.stock_sample("stock_minimum_selector")
+        minimum_stock["dom"] = self.dom(_SELECTOR_DOM_PROBE)
+        stock.append(minimum_stock)
+        self.force_material(None)
+        _USER32.SetWindowPos(
+            self.hwnd, None, 0, 0, initial[0], initial[1],
+            _SWP_NOMOVE | _SWP_NOZORDER | _SWP_NOACTIVATE,
+        )
+        self.settle()
         data["handles_end"] = self.ui(lambda: [
             int(self.window.native.Handle.ToInt64()),
             int(self.window.native.browser.webview.Handle.ToInt64()),

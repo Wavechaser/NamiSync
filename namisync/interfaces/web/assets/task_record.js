@@ -227,6 +227,17 @@ export const planReview = (task) => task?.review.review;
 export const inventoryReview = (task) => task?.review.inventoryReview;
 export const reviewSessionId = (task) => task?.review.reviewSessionId;
 export const workPane = (task) => task?.review.workPane;
+// A Sync task's own run not yet released: its Integrity shows on the Plan page
+// as linked verification rather than on the Integrity page.
+export const linkedRun = (task) => sessionKind(task) === "sync-execution" && !sessionReleased(task);
+// The task function the task shows, "plan" (Sync) or "verify" (Integrity): an
+// Inventory task shows Integrity; a Sync task shows the pane it asked for, but
+// Integrity only for a linked run or once its execution exists. The work panel
+// shows its page and the title strip's selector marks it current.
+export function shownFunction(task) {
+  if ((taskKind(task) ?? form(task)?.attempt?.kind) === "inventory") return "verify";
+  return workPane(task) === "verify" && (linkedRun(task) || executionExists(task)) ? "verify" : "plan";
+}
 export const originalExecutionFact = (task) => task?.review.originalExecutionFact;
 export const linkedVerificationStarted = (task) => task?.review.linkedVerificationStarted;
 export const reviewLoading = (task) => task?.review.reviewLoading;

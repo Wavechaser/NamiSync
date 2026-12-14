@@ -27,42 +27,6 @@
     "reason": "Rows are page cells: each page's cell module words its row checkboxes, and the two fixtures hold different rows."
   },
   {
-    "part": "view-option.plan",
-    "field": "disabled",
-    "scenario": "*",
-    "plan": false,
-    "inventory": true,
-    "kind": "allowed",
-    "reason": "Task function selector: the view model marks a function the task lacks unavailable."
-  },
-  {
-    "part": "view-option.plan",
-    "field": "state",
-    "scenario": "*",
-    "plan": "aria-checked=true",
-    "inventory": "aria-checked=false",
-    "kind": "allowed",
-    "reason": "Task function selector: the view model marks the task's current function."
-  },
-  {
-    "part": "view-option.verify",
-    "field": "disabled",
-    "scenario": ["loading","idle","view-pending","pending","running","pausing","paused","recovery","reload","no-match","details-empty","details-ready"],
-    "plan": true,
-    "inventory": false,
-    "kind": "allowed",
-    "reason": "Task function selector: the view model marks a function the task lacks unavailable."
-  },
-  {
-    "part": "view-option.verify",
-    "field": "state",
-    "scenario": "*",
-    "plan": "aria-checked=false",
-    "inventory": "aria-checked=true",
-    "kind": "allowed",
-    "reason": "Task function selector: the view model marks the task's current function."
-  },
-  {
     "part": "status-title",
     "field": "text",
     "scenario": ["loading"],

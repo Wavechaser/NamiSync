@@ -26,8 +26,6 @@ const filterUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "filt
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl));
 const rowMenuUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "row_menu.js"), "utf8"))
   .replace("./render.js", renderUrl));
-const viewSelectorUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "view_selector.js"), "utf8"))
-  .replace("./render.js", renderUrl));
 const reviewDetailsUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_details.js"), "utf8"))
   .replace("./render.js", renderUrl));
 const reviewToolbarUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_toolbar.js"), "utf8"))
@@ -37,7 +35,6 @@ const reviewStatusUrl = moduleUrl((await readFile(join(dirname(process.argv[2]),
   .replace("./task_record.js", taskRecordUrl)
   .replace("./icons.js", iconsUrl).replace("./render.js", renderUrl).replace("./causes.js", causesUrl));
 const reviewSurfaceUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "review_surface.js"), "utf8"))
-  .replace("./view_selector.js", viewSelectorUrl)
   .replace("./review_status.js", reviewStatusUrl)
   .replace("./review_toolbar.js", reviewToolbarUrl)
   .replace("./review_details.js", reviewDetailsUrl)

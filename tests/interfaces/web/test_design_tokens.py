@@ -1183,6 +1183,7 @@ def test_sh_g_11_components_cover_controls_states_and_non_color_cues() -> None:
         "nami-dialog",
         "nami-menu",
         "nami-segmented",
+        "nami-selector-bar",
         "nami-badge",
         "nami-banner",
         "nami-status-pill",
@@ -2057,6 +2058,42 @@ def test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states() -> N
         assert "color: var(--color-accent-fill-foreground);" in interaction
     assert "inset-inline-start: calc(100% - 0.1875rem - 0.75rem);" in toggle_thumb
     assert "inset-inline-start var(--motion-duration-fast)" in toggle_off_thumb
+
+
+def test_title_selector_marks_its_current_option_in_every_color_mode() -> None:
+    # M2-B4: the title strip's SelectorBar-style selector (view_selector.js).
+    source = COMPONENTS.read_text(encoding="utf-8")
+    item = _block(source, ".nami-selector-bar__item ")
+    assert "background: var(--color-neutral-subtle-background);" in item
+    assert "color: var(--color-neutral-foreground-secondary);" in item
+    underline = _block(source, '.nami-selector-bar__item[aria-checked="true"]::after ')
+    assert "background: var(--color-accent-fill);" in underline
+    assert "position: absolute;" in underline
+    unavailable = _block(
+        source,
+        '.nami-selector-bar__item[aria-disabled="true"]:active ',
+    )
+    assert "background: var(--color-neutral-subtle-background);" in unavailable
+    assert "color: var(--color-neutral-foreground-disabled);" in unavailable
+    assert "cursor: default;" in unavailable
+    focus = _block(source, ".nami-selector-bar__item:focus-visible ")
+    assert "var(--color-focus-ring)" in focus
+    tip = _block(source, ".nami-selector-bar__tip ")
+    assert "pointer-events: none;" in tip
+    assert "position: absolute;" in tip
+    assert "display: none;" in _block(source, ".nami-selector-bar__tip[hidden] ")
+
+    forced = _block(source, "@media (forced-colors: active)")
+    kept = _block(
+        forced,
+        '.nami-selector-bar__item[aria-checked="true"]::after,\n'
+        '  .nami-selector-bar__item[aria-disabled="true"] ',
+    )
+    assert "forced-color-adjust: none;" in kept
+    forced_focus = _block(forced, ".nami-selector-bar__item:focus-visible ")
+    assert "outline: 2px solid var(--color-focus-ring);" in forced_focus
+    reduced = _block(source, "@media (prefers-reduced-motion: reduce)")
+    assert ".nami-selector-bar__item," in reduced
 
 
 def test_sh_g_11_shipped_page_loads_tokens_components_then_layout() -> None:

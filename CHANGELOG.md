@@ -31,6 +31,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
 - Page and task moves now have one owner (M2-B4), so a reply for a page the
   user just left is no longer applied after a task-list fallback or a create.
+- The task function selector (Sync, Integrity) moved from each review page into
+  the title strip after the title, shown while a task review page is. Arrows
+  now reach an unavailable option, which shows its reason in a tooltip on
+  focus or hover, and Escape hides it (M2-B4).
 
 #### Window framing (2026-12-13 – 2026-12-14)
 

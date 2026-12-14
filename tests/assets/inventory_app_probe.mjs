@@ -256,6 +256,7 @@ const replacements = {
   "./execution_confirmation.js": url(`export const createExecutionConfirmation = (...factory) => ({
     element: new HTMLElement('dialog'), show(request) { globalThis.inventoryConfirmations.push({factory, request}); }
   });`),
+  "./view_selector.js": url("export const createViewSelector = () => ({ element: new HTMLElement('div'), render() {} });"),
   "./rail.js": url("export const createTaskRail = () => ({ element: new HTMLElement('nav'), render(...args) { globalThis.causeHolderCheck(args); } });"),
   "./panels.js": url(`export const createWorkPanel = (setup, plan, settings, inventory) => {
     globalThis.inventoryPlanCallbacks = plan;
@@ -914,7 +915,7 @@ await tick();
 const syncReview = { ...review, summary: { ...review.summary, task_id: syncTaskId,
   request_id: syncCurrentRequestId }, pending: null, message: null };
 syncTask.review.inventoryReview = syncReview;
-globalThis.inventoryCallbacks.onPaneChange(syncTask, "verify");
+app.switchTaskPane(syncTask, "verify");
 await tick();
 await app.runInventoryAction(syncTask.review.inventoryReview, "refresh", null, new HTMLElement("button"));
 await tick();

@@ -53,7 +53,6 @@ function rollupText(rollup, includeFileCount = true) {
 }
 
 export function createInventoryReviewPanel(callbacks, detailsState = { expanded: false }) {
-  if (typeof callbacks?.taskFunctions !== "function") throw new TypeError("inventory review callbacks are incomplete");
   const paths = element("div", "nami-plan-review__paths");
   const rootLine = element("p", "nami-plan-review__path nami-labeled-path");
   const rootPath = element("span", "nami-labeled-path__value");
@@ -116,9 +115,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   const surface = createReviewSurface({
     pageClass: "nami-inventory-review", label: "Inventory review",
     headerClass: "nami-inventory-review__header", header: [paths],
-    onTaskFunction: (paneName) => {
-      if (task !== null) callbacks.onPaneChange?.(task, paneName);
-    },
     status: {
       actions: { pause: "inventory-pause", resume: "inventory-resume", cancel: "inventory-cancel",
         check: "inventory-check-outcome", reload: "inventory-reload" },
@@ -148,7 +144,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       statusClass: "nami-integrity-row__presence",
       task: [globalScanFacts, globalFacts], item: [detailActions, scopeHint] },
   }, detailsState);
-  const { element: pane, taskFunction, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
+  const { element: pane, status: reviewStatus, toolbar: reviewToolbar, details, rowMenu } = surface;
   document.addEventListener("focusin", (event) => {
     if (selectionFocus !== null && event.target !== selectionFocus.control) selectionFocus = null;
   }, true);
@@ -707,7 +703,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // execution; an unknown copied truth there leaves admission to the server.
     const copiedExecution = record.originalExecution(value);
     const copiedScopeEmpty = copiedExecution?.has_successful_copied_files === false;
-    taskFunction.render(callbacks.taskFunctions(value, "verify"));
     const reloadAvailable = record.inventoryError(value) ? record.inventoryReloadAvailable(value) === true : review?.reload != null;
     const actionBlocked = !available || blocked() || !record.sessionReleased(value) || record.sessionState(value) === "active";
     refresh.disabled = actionBlocked;
@@ -941,5 +936,5 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     baselineMenu.reconcile();
   }
 
-  return Object.freeze({ element: pane, render, suspend: surface.suspend, dispose, taskFunction });
+  return Object.freeze({ element: pane, render, suspend: surface.suspend, dispose });
 }

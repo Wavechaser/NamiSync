@@ -49,7 +49,9 @@ material changes. The window first shows with the stock caption and extends
 when Mica lands with the first document. The shell header is the
 caption strip: at least `--caption-strip-block-size` tall, `app-region: drag`,
 with an inline-end reserve of `--caption-buttons-reserve` kept clear for the
-buttons. Its links and controls opt out with `app-region: no-drag`. Nothing
+buttons. It holds the title, then the strip's selector while a task review page
+shows (see [Navigation](#navigation)), then the status line, on one
+baseline-aligned line. Its links and controls opt out with `app-region: no-drag`. Nothing
 interactive sits in the top 6 px resize band of a restored window or under the
 buttons. The extended caption draws no icon or window title; the taskbar and
 Alt+Tab still show both. Under the stock caption the header sits below it; it
@@ -439,26 +441,14 @@ Cancel and original diagnosis; no silent force-close or authority reopening.
 
 Card labels/file rows are not browser-text-selectable; expanded Task/Item details
 and editable fields retain selection/copy. Detail buttons remain controls.
-Selection/highlight paint never changes tracks. Both review pages head with one
-task function selector (`view_selector.js`): a radiogroup named "Task function"
-always holding Sync then Integrity, built from app.js's per-option availability,
-current state and reason. The current option is the function being shown (the
-Integrity page or linked-verify view shows Integrity, otherwise Sync), not the
-requested pane; it is always available, keeps accent and ordinary button
-behavior, and clicking it stays put. An unavailable option
-keeps the disabled appearance, leaves Tab and arrow order, ignores activation
-and carries its reason as its title: Sync for an inventory-only task, Integrity
-before a Plan runs, while it runs, and after it stops until linked Verify or
-original release. The title is meant as the hover tooltip and accessible
-description (not yet observed in WebView2); keyboard focus cannot reach it. One
-Tab stop sits on the current
-option; arrows wrap to the next available option and activate it as a click
-does, and focus stays on the selector when the page swaps. Plan Again is
+Selection/highlight paint never changes tracks. A task's function (Sync or
+Integrity) is switched by the title strip's selector, whose place and keyboard
+model [Navigation](#navigation) owns. Plan Again is
 absent during execution or unsettled admission, with original-outcome recovery
 still available.
 
 Plan and Inventory build their review chrome through one surface
-(`review_surface.js`): the task function selector and page header card, the
+(`review_surface.js`): the page header card, the
 status card with its Details toggle, the toolbar card around the page's table
 slot, and the Details pane, in that order. Header content, status actions,
 filters, search wording, the table slot and Details content are explicit
@@ -954,6 +944,49 @@ and derived assets. URLs are inert; no remote load/navigation. Close/Escape rest
 available invoker and background inertness through exit. Task navigation/drafts/
 activity survive Settings; background updates never navigate away. An unraced
 successful New task opens its task; clicking a task returns to it.
+
+### Navigation
+
+Decided by the user on 2026-12-14 (M2-B4). The rail bottom keeps Settings and
+will gain one entrance shared by History and Data; once entered, the title
+strip's selector switches between them, whether they end up as two pages or
+two views of one. This model is tried first and revisited if it does not hold
+up in use. History and Data are not built yet; their entrance ships with the
+first of them (M2-B6), so no entry leads nowhere.
+
+On a task review page (the Plan or Integrity review) the strip's selector
+switches the task's function. The shell renders one selector
+(`view_selector.js`, generic: options in, choice out) in the header strip right
+after the title, leaving room for the development badge between them, and
+shows it only while a task review page shows; Setup, Settings and an empty work
+area hide it. It is a radiogroup named "Task function" always holding Sync then
+Integrity, from app.js's `taskFunctionOptions`: each option's availability,
+current state and reason. The current option is the function the task shows,
+`shownFunction(task)` in `task_record.js`, which also picks the page: Integrity
+for an inventory task, and for a Sync task asking for it whose run is linked
+(the linked-verify view on the Plan page) or whose execution exists; otherwise
+Sync. The current option is always available. Choosing an available option
+goes through the pane switch (`switchTaskPane`), which changes the task's
+requested pane through `go()`; choosing the pane the task already asks for,
+as the current option usually is, changes nothing. It is styled as a
+SelectorBar: text items on a clear background, the
+current one marked by a short accent underline (Highlight in forced colors),
+32 px targets on the title's baseline inside the strip; unavailable items use
+the disabled text color.
+
+One Tab stop sits on the current option. Left/Up and Right/Down move focus to
+the previous or next option, wrapping, over every option including unavailable
+ones, and arriving on an available option activates it as a click does. An
+unavailable option is `aria-disabled` and does not activate on arrows, Enter,
+Space or click. Its reason shows in a visible tooltip that describes it through
+`aria-describedby` while the pointer is on it, or while it has focus and the
+pointer is not on another unavailable option; one reason shows at a time, and
+Escape anywhere in the page hides it until the pointer or focus moves to an
+option again. The reasons: Sync for an inventory-only task; Integrity before a
+Plan runs, while it runs, and after it stops until linked Verify or original
+release. The selector is one element whichever review page shows, so focus on
+it survives the page swap.
+
 `navigation.js` alone holds the page shown and the selected task, and every
 move, including the fallback when the selected task is dropped, goes through its
 `go()`: the task left stops its automatic review and reads, and the navigation
@@ -961,6 +994,12 @@ token renews, so a reply for the page left is not applied. The automatic
 fallback renews that token but is not a user move, so a New task started before
 it still opens its task. A static check (`test_frontend_static.py`) keeps the
 location and token there.
+
+Return view, the decided target: a task review left for Settings or another
+task reopens where it was left, highlight unchanged, falling back to revealing
+the highlight, then the top; app pages keep their view until reload;
+server-held views and drafts are never lost. A disposed Plan review does not
+yet reopen at its left viewport.
 
 ### Live execution controls
 

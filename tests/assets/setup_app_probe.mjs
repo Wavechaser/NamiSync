@@ -328,6 +328,7 @@ async function loadScenario({
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
     "about.js": 'export const installAboutNotices = () => ({element:new HTMLElement("div",document)});',
+    "view_selector.js": 'export const createViewSelector = () => ({element:new HTMLElement("div",document),render(){}});',
     "task_status.js": `export * from ${JSON.stringify(real.url("task_status.js"))};`,
     "review_status.js": `export * from ${JSON.stringify(real.url("review_status.js"))};`,
   });

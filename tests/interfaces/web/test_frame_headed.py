@@ -144,7 +144,7 @@ def test_the_window_first_shows_stock_and_extends_when_mica_lands(
 
 _EXTENDED_LABELS = (
     "restored", "resized", "maximized", "maximized_state", "restored_after_cycles",
-    "mica_again", "mica_maximized_again", "mica_restored_final",
+    "mica_again", "mica_maximized_again", "mica_restored_final", "minimum_selector",
 )
 _MAXIMIZED_LABELS = {"maximized", "maximized_state", "mica_maximized_again"}
 _MINIMUM_INK = 8
@@ -251,7 +251,7 @@ def test_restored_size_survives_maximize_and_minimize_cycles(
 
 
 @pytest.mark.headed
-@pytest.mark.parametrize("label", ("stock_restored", "stock_maximized"))
+@pytest.mark.parametrize("label", ("stock_restored", "stock_maximized", "stock_minimum_selector"))
 def test_an_opaque_landing_returns_the_stock_caption_with_drawn_buttons(
     frame_gate_result: dict[str, object],
     label: str,
@@ -297,4 +297,31 @@ def test_caption_buttons_sit_inside_the_page_reserve_and_clear_of_controls(
             assert rect[0] >= reserve_left, (label, rect, reserve_left)
             assert rect[3] <= strip_bottom, (label, rect, strip_bottom)
         # Nothing interactive in the top resize band or under the buttons.
+        assert dom["interactive_in_caption"] == [], label
+
+
+@pytest.mark.headed
+def test_the_title_selector_fits_the_strip_at_the_minimum_width_on_both_frames(
+    frame_gate_result: dict[str, object],
+) -> None:
+    # M2-B4: the shown task function selector sits after the title inside the
+    # 48 px strip, below the 6 px band and clear of the caption-button reserve,
+    # at the host's 1024 x 640 logical minimum.
+    scale = frame_gate_result["dpi_scale"]
+    assert frame_gate_result["minimum_outer"] == [int(1024 * scale), int(640 * scale)]
+    stock = {item["label"]: item for item in frame_gate_result["stock_samples"]}
+    for sample in (_samples(frame_gate_result)["minimum_selector"], stock["stock_minimum_selector"]):
+        dom = sample["dom"]
+        selector = dom["selector"]
+        label = sample["label"]
+        assert selector["visible"] is True, label
+        assert selector["options"] == 2, label
+        assert selector["app_region"] == ["no-drag", "no-drag"], label
+        assert dom["viewport"]["width"] <= 1024, label
+        rect = selector["rect"]
+        assert rect["top"] >= 6, (label, rect)
+        assert rect["bottom"] <= dom["strip"], (label, rect, dom["strip"])
+        assert rect["right"] <= dom["viewport"]["width"] - dom["reserve"], (label, rect)
+        # Title, selector and status still fit one strip-high line.
+        assert dom["header"]["bottom"] == pytest.approx(dom["strip"], abs=1), (label, dom["header"])
         assert dom["interactive_in_caption"] == [], label

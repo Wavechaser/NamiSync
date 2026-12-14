@@ -26,6 +26,7 @@ const settings = new HTMLElementFake();
 const themeOptions = new HTMLElementFake();
 const themeOutcomeStatus = new HTMLElementFake();
 const themeRefresh = new HTMLElementFake();
+const titleSelector = new HTMLElementFake();
 themeRefresh.addEventListener = () => {};
 const body = new HTMLElementFake();
 globalThis.document = {
@@ -42,7 +43,8 @@ globalThis.document = {
             ? settings
             : selector === "#theme-options" ? themeOptions
               : selector === "#theme-outcome-status" ? themeOutcomeStatus
-                : selector === "#theme-refresh" ? themeRefresh : null;
+                : selector === "#theme-refresh" ? themeRefresh
+                  : selector === "#title-selector" ? titleSelector : null;
   },
 };
 
@@ -196,6 +198,9 @@ const themeStub = moduleUrl(`
 const railStub = moduleUrl(`
   export const createTaskRail = () => ({ element: {}, render() {} });
 `);
+const viewSelectorStub = moduleUrl(`
+  export const createViewSelector = () => ({ element: {}, render() {} });
+`);
 const panelsStub = moduleUrl(`
   export const createWorkPanel = () => ({ element: {}, render() {} });
 `);
@@ -239,6 +244,7 @@ source = source
   .replace("./about.js", `data:text/javascript,${encodeURIComponent("export const installAboutNotices = () => ({ element: {} });")}`)
   .replace("./execution_confirmation.js", executionConfirmationStub)
   .replace("./panels.js", panelsStub)
+  .replace("./view_selector.js", viewSelectorStub)
   .replace("./rail.js", railStub)
   .replace("./render.js", renderStub)
   .replace("./task_status.js", taskStatusStub)

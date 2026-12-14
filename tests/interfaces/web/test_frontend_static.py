@@ -314,6 +314,7 @@ def test_modules_use_only_local_explicit_js_imports(
             "./execution_confirmation.js",
             "./panels.js",
             "./rail.js",
+            "./view_selector.js",
             "./task_status.js",
             "./task_record.js",
             "./read_token.js",
@@ -354,7 +355,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "review_details.js": ["./render.js"],
         "review_toolbar.js": ["./filter_menu.js", "./icons.js", "./render.js"],
         "review_status.js": ["./task_record.js", "./task_status.js", "./icons.js", "./render.js", "./causes.js"],
-        "review_surface.js": ["./view_selector.js", "./review_status.js", "./review_toolbar.js", "./review_details.js", "./row_menu.js", "./render.js"],
+        "review_surface.js": ["./review_status.js", "./review_toolbar.js", "./review_details.js", "./row_menu.js", "./render.js"],
     }
     assert all(
         value.startswith("./") and value.endswith(".js")
@@ -1484,6 +1485,45 @@ def test_execution_review_projects_independent_terminal_and_row_axes() -> None:
             str(PROJECT_ROOT / "tests" / "assets" / "execution_review_probe.mjs"),
             str(assets / "plan_review.js"),
             str(assets / "task_status.js"),
+        ],
+        timeout=10,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == "ok"
+
+
+def test_title_selector_is_the_shells_one_task_function_selector() -> None:
+    # M2-B4: the shell renders the selector once, in the title strip right after
+    # the title, hidden until a task review page shows; the pages carry none.
+    assets = _source_assets()
+    header = re.search(
+        r'<header class="nami-shell__header">(?P<body>.*?)</header>',
+        (PROJECT_ROOT / ASSET_ROOT / "index.html").read_text(encoding="utf-8"),
+        re.S,
+    )
+    assert header is not None
+    assert re.findall(r"<(h1|div|p)\b([^>]*)>", header.group("body")) == [
+        ("h1", ""),
+        ("div", ' id="title-selector" hidden'),
+        ("p", ' id="host-status" role="status" aria-live="polite" data-state="starting"'),
+    ]
+    assert assets["app.js"].count("createViewSelector(") == 1
+    assert "titleSelector.hidden = task === null || !panel.reviewShown;" in assets["app.js"]
+    for name in ("review_surface.js", "plan_review.js", "inventory_review.js", "panels.js"):
+        assert re.search(r"taskFunction|onPaneChange|onTaskFunction", assets[name]) is None, name
+    # The reason is a tooltip that describes the option, never a title.
+    assert ".title" not in assets["view_selector.js"]
+    assert 'setAttribute("aria-describedby"' in assets["view_selector.js"]
+
+
+def test_title_selector_keeps_one_tab_stop_and_a_keyboard_reachable_reason() -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the title selector witness"
+    completed = run_node_probe(
+        [
+            str(node),
+            str(PROJECT_ROOT / "tests" / "assets" / "view_selector_probe.mjs"),
+            str(PROJECT_ROOT / "namisync" / "interfaces" / "web" / "assets"),
         ],
         timeout=10,
     )

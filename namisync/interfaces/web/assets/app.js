@@ -59,8 +59,9 @@ import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
+import { createViewSelector } from "./view_selector.js";
 import { bulkControlAvailability, isTerminalState, planReviewRefusal, taskControls, taskRecoveryActions } from "./task_status.js";
-import { controlState as taskControlState, createTaskRecord, admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved, executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists, lifecycleControlState, originalExecution, selectionCommitted, sessionState as taskSessionState } from "./task_record.js";
+import { controlState as taskControlState, createTaskRecord, admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved, executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists, lifecycleControlState, linkedRun, originalExecution, selectionCommitted, sessionState as taskSessionState, shownFunction } from "./task_record.js";
 import { lease as leaseOf, slot } from "./read_token.js";
 import { createNavigation } from "./navigation.js";
 import { renderText } from "./render.js";
@@ -73,6 +74,8 @@ const themeOutcomeStatus = document.querySelector("#theme-outcome-status");
 const themeRefresh = document.querySelector("#theme-refresh");
 const settingsView = document.querySelector("#settings-view");
 const themeOptions = document.querySelector("#theme-options");
+// The title strip's slot for the task function selector.
+const titleSelector = document.querySelector("#title-selector");
 const UNKNOWN_OUTCOME_GUIDANCE = cause("outcome_unconfirmed");
 
 // Fixed bridge refusals before session admission carry their own guidance.
@@ -89,6 +92,7 @@ if (
   || !(themeRefresh instanceof HTMLElement)
   || !(settingsView instanceof HTMLElement)
   || !(themeOptions instanceof HTMLElement)
+  || !(titleSelector instanceof HTMLElement)
 ) {
   throw new TypeError("NamiSync shell elements are unavailable");
 }
@@ -259,8 +263,6 @@ const panel = createWorkPanel({
   onFollowOverride: disableReviewFollow,
   onNavigateCurrent: (review, enableFollow) => { queuePlanFollow(review, enableFollow, true); },
   onRevealMove: (review, nodeId) => { void revealPlanMoveDestination(review, nodeId); },
-  onPaneChange: switchTaskPane,
-  taskFunctions: taskFunctionOptions,
 }, settingsView, {
   onViewChange: (review, patch) => { void changeInventoryView(review, patch); },
   onWindow: loadInventoryWindow,
@@ -279,9 +281,11 @@ const panel = createWorkPanel({
   onFollowOverride: disableReviewFollow,
   onNavigateCurrent: (review, enableFollow) => { queueReviewFollow(review, INVENTORY_SURFACE, enableFollow, true); },
   onCheckOutcome: (task) => { void checkInventoryOutcome(task); },
-  onPaneChange: switchTaskPane,
-  taskFunctions: taskFunctionOptions,
 });
+// The task function selector, shown in the title strip while a task review
+// page is (renderTasks).
+const taskFunction = createViewSelector("Task function", (id) => switchTaskPane(currentTask(), id));
+titleSelector.append(taskFunction.element);
 const rail = createTaskRail({
   onCreate: () => { void createBlankTask(); },
   onSelect: selectTask,
@@ -433,11 +437,14 @@ function renderTasks() {
     bulkControl,
     views,
   );
+  let task = null;
   if (!taskPageShown()) panel.renderSettings();
   else {
-    const task = nav.location.taskId === null ? null : tasks.get(nav.location.taskId) ?? null;
+    task = nav.location.taskId === null ? null : tasks.get(nav.location.taskId) ?? null;
     panel.render(task, task === null ? null : views.get(task.id));
   }
+  titleSelector.hidden = task === null || !panel.reviewShown;
+  if (!titleSelector.hidden) taskFunction.render(taskFunctionOptions(task));
 }
 
 
@@ -505,10 +512,10 @@ function verifyPaneAvailable(task) {
 
 // The task function selector's view model: every function in a fixed order,
 // with the reason an unavailable one cannot open. The current function is the
-// one the rendering page shows ("plan" or "verify"), never the requested
-// workPane, and is always available. A task still starting has only its start
-// attempt's kind.
-function taskFunctionOptions(task, shown) {
+// one the task shows (shownFunction), which the shown page displays, and is
+// always available. A task still starting has only its start attempt's kind.
+function taskFunctionOptions(task) {
+  const shown = shownFunction(task);
   const sync = shown === "plan" || (task.snapshot.taskKind ?? task.attempts.start.form?.attempt?.kind) === "sync-plan";
   const integrity = shown === "verify" || !sync || verifyPaneAvailable(task);
   const unreleasedRun = task.snapshot.sessionKind === "sync-execution" && !task.snapshot.sessionReleased;
@@ -521,8 +528,9 @@ function taskFunctionOptions(task, shown) {
   ];
 }
 
+// Whether the Plan page shows the task's review: Sync, or a linked run's Integrity.
 function executionPaneVisible(task) {
-  return task.review.workPane !== "verify" || (task.snapshot.sessionKind === "sync-execution" && !task.snapshot.sessionReleased);
+  return shownFunction(task) === "plan" || linkedRun(task);
 }
 
 function observeLinkedVerification(task, snapshot, update) {

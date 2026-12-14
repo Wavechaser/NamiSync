@@ -46,7 +46,6 @@ const modules = new Map();
 const { createPlanReviewPanel } = await importAsset(assetRoot, "plan_review.js", modules);
 const { createInventoryReviewPanel } = await importAsset(assetRoot, "inventory_review.js", modules);
 const { cause } = await importAsset(assetRoot, "causes.js", modules);
-const { executionExists, sessionState } = await importAsset(assetRoot, "task_record.js", modules);
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 const allowed = JSON.parse(await readFile(allowedPath, "utf8"));
 
@@ -62,10 +61,10 @@ const inRow = (selector) => (panel) => {
 };
 const cell = (name, plan, inventory = plan) => part(name, inRow(plan), inRow(inventory), [], true);
 const PARTS = [
-  part("page-header", ".nami-plan-review__plan", undefined, ["view-switcher"]),
-  part("view-switcher", ".nami-plan-review__view-switcher", undefined, ["view-option.plan", "view-option.verify"]),
-  part("view-option.plan", "[data-action=pane-plan]"),
-  part("view-option.verify", "[data-action=pane-verify]"),
+  // The header card holds only page content (paths, settings) since the task
+  // function selector moved to the title strip; it still compares its children,
+  // so an extra control on one page is a difference.
+  { ...part("page-header", ".nami-plan-review__plan"), container: true },
   part("status-card", ".nami-plan-review__summary", undefined, ["status-header", "status-meta", "progress"]),
   part("status-header", ".nami-plan-review__summary > .nami-plan-review__actions", undefined,
     ["status-title", "control-cluster"]),
@@ -263,7 +262,7 @@ function extract(panel, side) {
       record.state = FRAME_PARTS.has(value.name) ? frameState(node) : state(node);
       if (value.page) {
         // A cell's content is its page's.
-      } else if (value.children.length > 0) {
+      } else if (value.children.length > 0 || value.container) {
         record.children = children(node, new Map(value.children
           .filter((name) => elements.get(name) !== null).map((name) => [elements.get(name), name])));
       } else if (!FRAME_PARTS.has(value.name)) record.text = normalize(visibleText(node));
@@ -445,27 +444,10 @@ const SCENARIO_NAMES = new Set(SCENARIOS.map(([name]) => name));
 const noop = () => {};
 const PLAN_CALLBACKS = Object.fromEntries(["onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute",
   "onControl", "onPlanAgain", "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride",
-  "onNavigateCurrent", "onRevealMove", "onNavigationInterrupt", "onPaneChange"].map((name) => [name, noop]));
-// The task function view model copied from app.js taskFunctionOptions and
-// verifyPaneAvailable; task_shell_probe tests the real one.
-function taskFunctions(task, shown) {
-  const sync = shown === "plan" || task.snapshot.taskKind === "sync-plan";
-  const integrity = shown === "verify" || !sync || (task.snapshot.taskKind === "sync-plan" && executionExists(task)
-    && task.snapshot.executionSessionId !== null
-    && (task.snapshot.sessionKind !== "sync-execution" || task.snapshot.sessionReleased || task.review.linkedVerificationStarted));
-  const unreleasedRun = task.snapshot.sessionKind === "sync-execution" && !task.snapshot.sessionReleased;
-  return [
-    { id: "plan", label: "Sync", available: sync, current: shown === "plan",
-      reason: sync ? null : "This task has no sync plan" },
-    { id: "verify", label: "Integrity", available: integrity, current: shown === "verify",
-      reason: integrity ? null : !unreleasedRun ? "This plan has not run yet"
-        : sessionState(task) === "active" ? "This plan is still running" : "Available once this run is released" },
-  ];
-}
-PLAN_CALLBACKS.taskFunctions = taskFunctions;
+  "onNavigateCurrent", "onRevealMove", "onNavigationInterrupt"].map((name) => [name, noop]));
 const INVENTORY_CALLBACKS = { ...Object.fromEntries(["onViewChange", "onDetail", "onReload", "onRefresh",
   "onVisibility", "onSelect", "onStart", "onControl", "onCheckOutcome"].map((name) => [name, noop])),
-  onWindow: async () => null, taskFunctions };
+  onWindow: async () => null };
 const differences = [];
 const found = new Set(); // "plan:part" and "inventory:part" seen in some scenario
 for (const [scenario, plan, inventory, expanded = false] of SCENARIOS) {

@@ -570,7 +570,7 @@ body {
 .nami-plan-review__plan {
   align-items: center;
   column-gap: var(--space-5);
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .nami-plan-review__plan > :is(h2, p),
@@ -581,10 +581,6 @@ body {
 
 .nami-plan-review__plan > * {
   margin: 0;
-}
-
-.nami-plan-review__view-switcher {
-  justify-self: start;
 }
 
 .nami-plan-review__summary,

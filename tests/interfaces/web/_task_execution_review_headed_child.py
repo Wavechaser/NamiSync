@@ -1041,6 +1041,11 @@ _PAGE = r"""
     return value instanceof HTMLButtonElement && value.isConnected && !value.hidden
       && !value.disabled && value.closest('[hidden]') === null ? value : null;
   };
+  // The title strip's task function selector; an unavailable option is aria-disabled.
+  const usableOption = (name) => {
+    const value = usable(document.querySelector('.nami-shell__header'), name);
+    return value?.getAttribute('aria-disabled') === 'true' ? null : value;
+  };
   const visibleFact = (root, selector) => [...root.querySelectorAll(selector)].find((value) => {
     const rect = value.getBoundingClientRect();
     const viewport = value.closest('.nami-plan-review__list, .nami-inventory-review__list')
@@ -1247,7 +1252,7 @@ _PAGE = r"""
     disclosureHit: hit === disclosure || disclosure.contains(hit),
   };
 
-  const verifyPane = usable(review, 'pane-verify');
+  const verifyPane = usableOption('pane-verify');
   if (verifyPane === null || verifyPane.getAttribute('aria-checked') !== 'false') {
     throw new Error('Verify pane control unavailable');
   }
@@ -1296,7 +1301,7 @@ _PAGE = r"""
   const copiedRow = visibleFact(inventory, '.nami-inventory-review__rows [data-integrity-state="verified"]');
   const copiedRowVisible = copiedRow !== null;
 
-  const planPane = usable(inventory, 'pane-plan');
+  const planPane = usableOption('pane-plan');
   if (planPane === null || planPane.getAttribute('aria-checked') !== 'false') {
     throw new Error('Plan pane control unavailable');
   }
@@ -1322,7 +1327,7 @@ _PAGE = r"""
   const retention = {
     sameRenderer: returnedReview === retained.review,
     sameList: returnedRows === retained.rows,
-    planReturned: action(returnedReview, 'pane-plan')?.getAttribute('aria-checked') === 'true',
+    planReturned: action(document.querySelector('.nami-shell__header'), 'pane-plan')?.getAttribute('aria-checked') === 'true',
     taskRetained: card.getAttribute('aria-current') === 'page',
     rowRetained: returnedRow instanceof HTMLElement
       && returnedRow.querySelector('.nami-file-row__name-text')?.textContent === retained.rowText,
@@ -1362,7 +1367,7 @@ _PAGE = r"""
   window.__executionReviewBlockedStage = 'blocked-execution-release';
   await until(async () => (await control()).blocked?.review_ready === true, 'blocked execution release');
   window.__executionReviewBlockedStage = 'blocked-verify-pane';
-  const blockedVerifyPane = await until(() => usable(blockedPlan.value, 'pane-verify'), 'blocked Verify pane');
+  const blockedVerifyPane = await until(() => usableOption('pane-verify'), 'blocked Verify pane');
   blockedVerifyPane.click();
   window.__executionReviewBlockedStage = 'blocked-initial-readiness';
   const blockedInventory = await until(() => {
