@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import re
 import sys
+import tempfile
 from collections import Counter
-from collections.abc import Callable
-from pathlib import Path
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar
+from dataclasses import fields, is_dataclass
+from datetime import datetime
+from enum import Enum
+from pathlib import Path, PurePath
 from types import SimpleNamespace
 from typing import TextIO
 
@@ -75,6 +82,200 @@ _CHANGED_SINCE_PLAN_REFUSALS = frozenset(
         "type_changed",
     }
 )
+# Machine output (--json): the result object's schema name and version, and how
+# many destructive operations a sync review lists before counting the rest.
+RESULT_SCHEMA = "namisync.result"
+RESULT_SCHEMA_VERSION = 1
+REVIEW_DESTRUCTIVE_LIST_BOUND = 1_000
+_COMMANDS = frozenset(
+    {"sync", "history", "inventory", "baseline", "verify", "rebaseline",
+     "check", "backup", "restore"}
+)
+
+
+class _CapturedLines:
+    """One human stream under --json, kept as lines for the result's messages."""
+
+    encoding = None
+
+    def __init__(self, messages: list[dict[str, str]], stream: str) -> None:
+        self._messages = messages
+        self._stream = stream
+        self._pending = ""
+
+    def write(self, text: str) -> None:
+        *lines, self._pending = (self._pending + text).split("\n")
+        for line in lines:
+            self._messages.append({"stream": self._stream, "text": line})
+
+    def flush(self) -> None:
+        pass
+
+    def finish(self) -> None:
+        if self._pending:
+            self.write("\n")
+
+
+class _JsonReport:
+    """One --json invocation: its result fields, captured lines and event stream.
+
+    Human text is printed exactly (``_safe`` leaves it as it is) into the
+    captured streams, since the result is ASCII-escaped JSON.
+    """
+
+    def __init__(self, events: TextIO, command: str | None) -> None:
+        self.command = command
+        self.reason: str | None = None
+        self.reason_detail: str | None = None
+        self.fields: dict[str, object] = {}
+        self.messages: list[dict[str, str]] = []
+        self.stdout = _CapturedLines(self.messages, "stdout")
+        self.stderr = _CapturedLines(self.messages, "stderr")
+        self.events = events
+
+    def result_line(self, exit_code: int) -> str:
+        self.stdout.finish()
+        self.stderr.finish()
+        head = {
+            "schema": RESULT_SCHEMA,
+            "version": RESULT_SCHEMA_VERSION,
+            "command": self.command,
+            "exit_code": exit_code,
+            "reason": self.reason,
+            "reason_detail": self.reason_detail,
+        }
+        try:
+            return _json_text({**head, **self.fields, "messages": self.messages})
+        except ValueError:
+            # Text that is not Unicode scalar values is refused, as at every
+            # NamiSync JSON boundary; the outcome stays, its data does not.
+            return _json_text({**head, "text_refused": True, "messages": []})
+
+    def event(self, event: SessionEventView) -> None:
+        try:
+            line = _json_text({
+                "type": "event",
+                "session_id": event.session_id,
+                "seq": event.sequence,
+                "at": event.at,
+                "schema_version": event.schema_version,
+                "body_type": event.body_type,
+                "body": _plain(event.body),
+            })
+        except (TypeError, ValueError) as error:
+            # ValueError: text that is not Unicode scalars; TypeError: a body
+            # value with no JSON form.
+            line = _json_text({
+                "type": "event-omitted",
+                "session_id": event.session_id,
+                "seq": event.sequence,
+                "reason": "text-refused" if isinstance(error, ValueError) else "unrepresentable",
+            })
+        self.events.write(line + "\n")
+        self.events.flush()
+
+
+_JSON: ContextVar[_JsonReport | None] = ContextVar("namisync_cli_json", default=None)
+
+
+def _json_text(value: object) -> str:
+    """One line of ASCII JSON; ``ValueError`` for text that is not Unicode scalars."""
+
+    # Strict UTF-8 refuses surrogate code units, paired or not, as the
+    # persistence and interface encoders do; ASCII escaping then writes no
+    # raw control or bidirectional character to either stream.
+    json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+
+
+def _plain(value: object) -> object:
+    """A view as JSON values: fields by name, enums by value, paths and times as text."""
+
+    if value is None or type(value) in (bool, int, str, float):
+        return value
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, PurePath):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if is_dataclass(value) and not isinstance(value, type):
+        return {
+            field.name: _plain(getattr(value, field.name))
+            for field in fields(value)
+            if not field.name.startswith("_")
+        }
+    if isinstance(value, SimpleNamespace):
+        return _plain(vars(value))
+    if isinstance(value, Mapping):
+        if any(type(key) is not str for key in value):
+            raise TypeError("JSON object keys must be text")
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    raise TypeError(f"no JSON form for {type(value).__name__}")
+
+
+def _record(key: str, value: object) -> None:
+    """Add a field to the --json result; nothing without --json."""
+
+    report = _JSON.get()
+    if report is not None:
+        report.fields[key] = _plain(value)
+
+
+def _reason(code: str, detail: str | None = None) -> None:
+    """Say why the command ended as it did in the --json result."""
+
+    report = _JSON.get()
+    if report is not None:
+        report.reason = code
+        report.reason_detail = detail
+
+
+def _unexpected_end(report: _JsonReport, error: BaseException) -> int:
+    """End a --json command that raised: say what is known, and claim nothing more.
+
+    An interrupt here came outside the session wait, which turns the first
+    one into a cooperative cancellation, so no cancellation settled and exit
+    ``5`` would claim one that did not happen; like any other unfinished
+    command it exits ``4``.
+    """
+
+    command = report.command or "the command"
+    if isinstance(error, KeyboardInterrupt):
+        report.reason, report.reason_detail = "interrupted", None
+        print(
+            f"Interrupted before {command} finished. No cancellation was seen to "
+            "settle, so none is reported.",
+            file=report.stderr,
+        )
+    else:
+        report.reason, report.reason_detail = "unexpected-error", type(error).__name__
+        print(
+            f"{command} stopped on an unexpected error: {type(error).__name__}: {error}",
+            file=report.stderr,
+        )
+    print(
+        "Not known here: whether a session it started ran or changed files, and "
+        "what it recorded. Run namisync history to see the recorded runs before "
+        "running the command again.",
+        file=report.stderr,
+    )
+    return EXIT_FAILED
+
+
+def _json_spelled(arguments: list[str]) -> bool:
+    """Whether ``--json`` is spelled out before any ``--``, read without parsing."""
+
+    for argument in arguments:
+        if type(argument) is not str:
+            continue
+        if argument == "--":
+            return False
+        if argument == "--json":
+            return True
+    return False
 
 
 class _OutputStream:
@@ -112,11 +313,24 @@ def _encodable(text: str, encoding: str | None) -> str:
 
 
 class _ArgumentParser(argparse.ArgumentParser):
+    # Under --json, usage and help become the result's messages, uncolored.
+    @property
+    def color(self) -> bool:
+        return self._color and _JSON.get() is None
+
+    @color.setter
+    def color(self, value: bool) -> None:
+        self._color = value
+
     def error(self, message: str) -> None:
         super().error(_safe(message))
 
     def _print_message(self, message: str, file: TextIO | None = None) -> None:
-        super()._print_message(message, _OutputStream(file or sys.stderr))
+        report = _JSON.get()
+        if report is None:
+            super()._print_message(message, _OutputStream(file or sys.stderr))
+        elif message:
+            (report.stdout if file is sys.stdout else report.stderr).write(message)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -156,6 +370,12 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument("--database", help="override the local ledger path")
     sync.add_argument(
         "--history-database", help="override the independent history path"
+    )
+    sync.add_argument(
+        "--operations-file",
+        metavar="PATH",
+        help="with --json --plan-only, also write every plan operation as one "
+        "JSON line to this file, outside both roots",
     )
 
     history = subcommands.add_parser("history", help="browse retained sync history")
@@ -229,6 +449,13 @@ def build_parser() -> argparse.ArgumentParser:
         "backup", metavar="BACKUP", help="a backup file written by namisync backup"
     )
     _add_database_arguments(restore)
+    for command in subcommands.choices.values():
+        command.add_argument(
+            "--json",
+            action="store_true",
+            help="print one JSON result object on standard output and events "
+            "as JSON lines on standard error",
+        )
     return parser
 
 
@@ -284,10 +511,50 @@ def main(
 ) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     input_stream = sys.stdin if stdin is None else stdin
-    output = _OutputStream(sys.stdout if stdout is None else stdout)
-    errors = _OutputStream(sys.stderr if stderr is None else stderr)
+    raw_output = sys.stdout if stdout is None else stdout
+    raw_errors = sys.stderr if stderr is None else stderr
+    # Usage errors come before the parser knows a command's options, so they
+    # are machine output only when --json is spelled out in full.
+    report = None
+    if _json_spelled(arguments):
+        first = arguments[0] if arguments else None
+        report = _JsonReport(
+            raw_errors, first if type(first) is str and first in _COMMANDS else None
+        )
+    context = _JSON.set(report)
+    try:
+        try:
+            code = _main(arguments, input_stream, raw_output, raw_errors)
+        except (Exception, KeyboardInterrupt) as error:
+            report = _JSON.get()
+            if report is None:
+                raise
+            # Exactly one result object under --json, whatever ended the command.
+            code = _unexpected_end(report, error)
+        report = _JSON.get()
+    finally:
+        _JSON.reset(context)
+    if report is not None:
+        raw_output.write(report.result_line(code) + "\n")
+        raw_output.flush()
+    return code
+
+
+def _main(
+    arguments: list[str],
+    input_stream: TextIO,
+    raw_output: TextIO,
+    raw_errors: TextIO,
+) -> int:
+    report = _JSON.get()
+    if report is None:
+        output = _OutputStream(raw_output)
+        errors = _OutputStream(raw_errors)
+    else:
+        output, errors = report.stdout, report.stderr
     if not arguments_within_ingress_bound(arguments):
         print(INVALID_COMMAND_REQUEST, file=errors)
+        _reason("invalid-request")
         return EXIT_USAGE
     parser = build_parser()
     if not arguments:
@@ -296,7 +563,15 @@ def main(
     try:
         namespace = parser.parse_args(arguments)
     except SystemExit as error:
+        _reason("usage" if error.code else "help")
         return int(error.code)
+    if getattr(namespace, "json", False) and report is None:
+        # An abbreviated --json, which only the parser recognizes.
+        report = _JsonReport(raw_errors, None)
+        _JSON.set(report)
+        output, errors = report.stdout, report.stderr
+    if report is not None:
+        report.command = namespace.command
 
     if namespace.command == "sync":
         return _run_sync(namespace, input_stream, output, errors)
@@ -312,6 +587,7 @@ def main(
     if namespace.command in {"check", "backup", "restore"}:
         return _run_maintenance(namespace, output, errors)
     parser.print_usage(errors)
+    _reason("usage")
     return EXIT_USAGE
 
 
@@ -321,6 +597,29 @@ def _run_sync(
     stdout: TextIO,
     stderr: TextIO,
 ) -> int:
+    machine = _JSON.get() is not None
+    if machine and not namespace.plan_only and namespace.commit is None:
+        print(
+            "Input error: sync --json needs --plan-only or --commit TOKEN, "
+            "because it never reads standard input.",
+            file=stderr,
+        )
+        print(
+            "Review with --plan-only, then run the same command with --commit "
+            "and the token it printed.",
+            file=stderr,
+        )
+        _reason("usage", "json-needs-plan-only-or-commit")
+        return EXIT_USAGE
+    if namespace.operations_file is not None and not (machine and namespace.plan_only):
+        print("Input error: --operations-file needs --json and --plan-only.", file=stderr)
+        print(
+            "Add --json --plan-only to write the plan's operations, or leave out "
+            "--operations-file.",
+            file=stderr,
+        )
+        _reason("usage", "operations-file-needs-json-plan-only")
+        return EXIT_USAGE
     expected_token = None
     if namespace.commit is not None:
         try:
@@ -333,6 +632,7 @@ def _run_sync(
                 "printed, or run that command again.",
                 file=stderr,
             )
+            _reason("input", "commit-token-unreadable")
             return EXIT_USAGE
     default_ledger, default_history = default_database_paths()
     ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
@@ -351,8 +651,28 @@ def _run_sync(
             "the managed roots.",
             file=stderr,
         )
+        _reason("configuration")
         return EXIT_USAGE
     try:
+        operations_file = None
+        if namespace.operations_file is not None:
+            # Before the pair is opened or migrated, so a refused path changes nothing.
+            try:
+                operations_file = service.validate_plan_output_path(
+                    namespace.operations_file, namespace.source, namespace.target,
+                )
+            except (OSError, ValueError) as error:
+                print(
+                    f"Input error: the --operations-file path is refused: {_safe(error)}.",
+                    file=stderr,
+                )
+                print(
+                    "Name a file outside both sync roots that is not a NamiSync "
+                    "database, one of its files or settings.json. Nothing was written.",
+                    file=stderr,
+                )
+                _reason("input", "operations-file-refused")
+                return EXIT_USAGE
         refusal = _database_refusal(
             service, stdout, stderr,
             roots=(namespace.source, namespace.target), paired=True,
@@ -376,6 +696,7 @@ def _run_sync(
                 "Choose two existing, distinct, non-nested directories and retry.",
                 file=stderr,
             )
+            _reason("input", "sync-roots")
             return EXIT_USAGE
         except (OSError, ValueError) as error:
             print(f"Planning input error: {_safe(error)}", file=stderr)
@@ -383,12 +704,15 @@ def _run_sync(
                 "Use accessible roots and distinct local database paths outside both roots.",
                 file=stderr,
             )
+            _reason("input", "planning")
             return EXIT_USAGE
         except SessionAdmissionRefused as error:
             print(f"Planning refused: {_safe(error)}", file=stderr)
+            _reason("admission-refused", "planning")
             return EXIT_REFUSED
         except Exception as error:
             print(f"Planning could not start: {_safe(error)}", file=stderr)
+            _reason("could-not-start", "planning")
             return EXIT_FAILED
         finally:
             if plan_session is not None:
@@ -399,16 +723,40 @@ def _run_sync(
             or plan_record.result.filesystem != "completed"
         ):
             _render_terminal_error("Planning", plan_record, stderr)
+            _reason("planning-did-not-complete")
             return _exit_for_record(plan_record)
 
         review = service.get_plan_review(plan_session.request_id)
         _render_plan(review, stdout)
         readiness = review.readiness
+        if machine:
+            _record(
+                "review",
+                _review_summary(review, service.preview_selection(plan_session.request_id)),
+            )
+        if operations_file is not None:
+            try:
+                count = _write_operations_file(operations_file, review.operations)
+            except (OSError, ValueError) as error:
+                print(
+                    f"The operations file could not be written: {_safe(error)}",
+                    file=stderr,
+                )
+                print(
+                    f"{_safe(operations_file)} was left as it was and no commit "
+                    "token was issued. Check the folder and free space, then run "
+                    "the command again.",
+                    file=stderr,
+                )
+                _reason("operations-file-failed")
+                return EXIT_FAILED
+            _record("operations_file", {"path": operations_file, "operations": count})
         if readiness is PlanReadiness.REFUSED:
             print(
                 f"Plan is not executable. {_RESOLVE_THEN_PLAN_AGAIN}",
                 file=stderr,
             )
+            _reason("plan-refused")
             return EXIT_REFUSED
         # Under --commit the token is compared first, so a plan emptied since
         # review is refused as a changed plan rather than reported as done.
@@ -419,6 +767,7 @@ def _run_sync(
                     "sync command again after the source changes.",
                     file=stdout,
                 )
+                _reason("nothing-to-do")
                 return EXIT_SUCCESS
             if readiness is PlanReadiness.NOTHING_CAN_RUN:
                 print(
@@ -426,6 +775,7 @@ def _run_sync(
                     "or deferred. Resolve the listed exclusions, then plan again.",
                     file=stderr,
                 )
+                _reason("nothing-can-run")
                 return EXIT_REFUSED
 
         selection_preview = service.preview_selection(plan_session.request_id)
@@ -439,6 +789,7 @@ def _run_sync(
             )
         if namespace.plan_only:
             token = service.issue_commit_token(plan_session.request_id)
+            _record("token", token.encode())
             print(f"Commit token: {token.encode()}", file=stdout)
             print(
                 "To execute this exact plan, run the same sync command with "
@@ -480,9 +831,14 @@ def _run_sync(
                     "review and retry.",
                     file=stderr,
                 )
+                _reason("execution-not-admitted", admission.disposition)
                 return EXIT_REFUSED
             execution_session = admission
             if expected_token is not None:
+                _record("commit", {
+                    "outcome": "match",
+                    "executing": len(selection_preview.selected_operation_ids),
+                })
                 print(
                     "Commit token matches this plan and selection; executing "
                     f"{len(selection_preview.selected_operation_ids):,} reviewed "
@@ -502,9 +858,11 @@ def _run_sync(
             )
         except SessionAdmissionRefused as error:
             print(f"Execution refused: {_safe(error)}", file=stderr)
+            _reason("admission-refused", "execution")
             return EXIT_REFUSED
         except Exception as error:
             print(f"Execution could not start: {_safe(error)}", file=stderr)
+            _reason("could-not-start", "execution")
             return EXIT_FAILED
         finally:
             if execution_session is not None:
@@ -550,6 +908,7 @@ def _run_location_workflow(
                 "RUN alone, or ROOT or --location-id ID with any --path.",
                 file=stderr,
             )
+            _reason("input", "run-with-scope")
             return EXIT_USAGE
         if not run_token:
             print("Input error: --run needs a run token.", file=stderr)
@@ -557,6 +916,7 @@ def _run_location_workflow(
                 "Copy the run token from `namisync history` and retry.",
                 file=stderr,
             )
+            _reason("input", "run-empty")
             return EXIT_USAGE
         root_path = location_id = None
     else:
@@ -568,6 +928,7 @@ def _run_location_workflow(
                 "Provide exactly one ROOT or --location-id ID and retry.",
                 file=stderr,
             )
+            _reason("input", "location-selector")
             return EXIT_USAGE
 
     default_ledger, default_history = default_database_paths()
@@ -587,6 +948,7 @@ def _run_location_workflow(
             "the managed root.",
             file=stderr,
         )
+        _reason("configuration")
         return EXIT_USAGE
     session = None
     selected = _selected_databases(namespace, ledger, history)
@@ -614,16 +976,19 @@ def _run_location_workflow(
                     run_token, selected_mount=namespace.selected_mount
                 )
                 scope, session = started.scope, started.session
+                _record("run_scope", scope)
                 if scope.refusal is not None:
                     _render_run_scope_refusal(scope, stderr)
                     if selected is not None:
                         print(selected(stderr), file=stderr)
+                    _reason("run-scope-refused", scope.refusal.value)
                     return EXIT_REFUSED
                 if session is None:
                     print(
                         f"Nothing to verify: run {_safe(run_token)} copied no files.",
                         file=stdout,
                     )
+                    _reason("nothing-to-verify")
                     return EXIT_SUCCESS
                 print(
                     f"Verifying the {len(scope.copied_paths):,} file(s) run "
@@ -643,6 +1008,8 @@ def _run_location_workflow(
                 )
         except LocationResolutionError as error:
             _render_resolution_error(error, stderr)
+            _record("location", error.resolution)
+            _reason("location-unresolved", error.resolution.state)
             return EXIT_USAGE
         except KeyError as error:
             if run_token is not None:
@@ -654,6 +1021,7 @@ def _run_location_workflow(
                 "to register the location.",
                 file=stderr,
             )
+            _reason("unknown-location")
             return EXIT_USAGE
         except (OSError, ValueError) as error:
             if run_token is not None:
@@ -664,12 +1032,14 @@ def _run_location_workflow(
                 "values, and a listed --mount candidate.",
                 file=stderr,
             )
+            _reason("input", "location")
             return EXIT_USAGE
         except SessionAdmissionRefused as error:
             print(
                 f"{namespace.command.capitalize()} refused: {_safe(error)}",
                 file=stderr,
             )
+            _reason("admission-refused")
             return EXIT_REFUSED
         except Exception as error:
             print(
@@ -677,6 +1047,7 @@ def _run_location_workflow(
                 f"{_safe(error)}",
                 file=stderr,
             )
+            _reason("could-not-start")
             return EXIT_FAILED
 
         try:
@@ -700,6 +1071,7 @@ def _run_location_workflow(
                     f"{_safe(error)}",
                     file=stderr,
                 )
+                _reason("did-not-settle")
                 return EXIT_FAILED
         finally:
             _close_terminal(service, session.session_id, stderr)
@@ -755,7 +1127,9 @@ def _run_history(
             "its sibling settings.json.",
             file=stderr,
         )
+        _reason("configuration")
         return EXIT_USAGE
+    report = _JSON.get()
     try:
         if namespace.run:
             try:
@@ -765,8 +1139,11 @@ def _run_history(
                     f"No retained history run named {_safe(namespace.run)}.",
                     file=stderr,
                 )
+                _reason("unknown-run")
                 return EXIT_USAGE
             _render_history_run(run, stdout)
+            _record("run", run)
+            items: list[object] = []
             after_order = 0
             through_order = run.item_count
             while True:
@@ -777,13 +1154,18 @@ def _run_history(
                     limit=256,
                 )
                 for retained in page.items:
-                    _render_history_item(retained.item, stdout)
+                    if report is None:
+                        _render_history_item(retained.item, stdout)
+                    else:
+                        items.append(retained)
                 if not page.has_more:
                     break
                 after_order = page.next_after_order
+            _record("items", items)
             return EXIT_SUCCESS
 
         runs = service.list_history(namespace.limit, read_ledger=read_ledger)
+        _record("runs", runs)
         if not runs:
             print("No retained history runs.", file=stdout)
             return EXIT_SUCCESS
@@ -798,7 +1180,7 @@ def _run_history(
                 f"Ledger membership is unknown: no usable ledger at {_safe(ledger)}.",
                 file=stderr,
             )
-        for run in runs:
+        for run in runs if report is None else ():
             exceptions = (
                 ""
                 if not run.blocked_count and not run.deferred_count
@@ -837,9 +1219,13 @@ def _run_history(
         given = _given_databases(namespace, ledger, history, stderr)
         if given is not None:
             print(given, file=stderr)
+        # The refusal's type name is a diagnostic detail, not a stable code
+        # (COMMANDLINE "Machine Output"); its message is the direction above.
+        _reason("history-admission-refused", type(error).__name__)
         return EXIT_REFUSED
     except Exception as error:
         print(f"History could not be read: {_safe(error)}", file=stderr)
+        _reason("history-unreadable")
         return EXIT_FAILED
     finally:
         _close_service(service, stderr)
@@ -854,12 +1240,16 @@ def _wait_for_result(
     observed_items: list[object] | None = None,
 ) -> SessionRecordView:
     cancel_requested = False
+    # Read here: the observer calls back on its own thread.
+    report = _JSON.get()
 
     def receive(update: SessionEventView | SessionRecordView) -> None:
         if isinstance(update, SessionRecordView):
             return
         event = update
-        if event.body_type == "PhaseChanged":
+        if report is not None:
+            report.event(event)
+        elif event.body_type == "PhaseChanged":
             print(f"Phase: {_safe(event.body.get('phase'))}", file=stdout)
         elif event.body_type == "Progress":
             current = event.body.get("current_path")
@@ -870,7 +1260,7 @@ def _wait_for_result(
                     f"{_safe(current)}",
                     file=stdout,
                 )
-        elif event.body_type in {"ItemOutcome", "IntegrityOutcome"}:
+        if event.body_type in {"ItemOutcome", "IntegrityOutcome"}:
             if observed_items is not None:
                 observed_items.append(SimpleNamespace(**event.body))
     current = service.observe(session_id, receive)
@@ -974,6 +1364,14 @@ def _database_refusal(
         # --location-id names no root to check a new database's path
         # against, so it never permits creating one.
         contract, migrated, created = service.upgrade_database_contracts(create=bool(roots))
+        if migrated or created:
+            _record("databases", {
+                "migrated": [
+                    {"role": role, "version": version, "backup": backup}
+                    for role, version, backup in migrated
+                ],
+                "created": [{"role": role, "path": path} for role, path in created],
+            })
         if migrated:
             roles = " and ".join(f"{role} (v{version})" for role, version, _ in migrated)
             plural = "s" if len(migrated) > 1 else ""
@@ -1012,6 +1410,7 @@ def _database_refusal(
         return None
     if selected is not None:
         print(selected(stderr), file=stderr)
+    _reason("database-pair-refused", contract.reason)
     return EXIT_REFUSED
 
 
@@ -1036,6 +1435,7 @@ def _run_maintenance(
             file=stderr,
         )
         print("Check --database and --history-database. Nothing was changed.", file=stderr)
+        _reason("configuration")
         return EXIT_USAGE
     if command == "restore" and not _is_file(namespace.backup):
         print(
@@ -1047,6 +1447,7 @@ def _run_maintenance(
             "Nothing was changed.",
             file=stderr,
         )
+        _reason("input", "backup-not-a-file")
         return EXIT_USAGE
     selected = _selected_databases(namespace, ledger, history)
     try:
@@ -1058,6 +1459,7 @@ def _run_maintenance(
             "Use distinct local ledger, history, and settings paths.",
             file=stderr,
         )
+        _reason("configuration")
         return EXIT_USAGE
     try:
         try:
@@ -1070,6 +1472,7 @@ def _run_maintenance(
                 "Check --database and --history-database. Nothing was changed.",
                 file=stderr,
             )
+            _reason("input", "database-path-invalid")
             return EXIT_USAGE
         # The claim files live beside the databases, and maintenance creates no folder.
         missing = [
@@ -1080,6 +1483,7 @@ def _run_maintenance(
         if missing:
             if command == "check" and len(missing) == 2:
                 _render_no_databases(ledger, history, stdout)
+                _reason("no-databases")
                 return EXIT_SUCCESS
             for role, parent in missing:
                 print(
@@ -1092,6 +1496,7 @@ def _run_maintenance(
                 "Nothing was changed.",
                 file=stderr,
             )
+            _reason("input", "database-folder-missing")
             return EXIT_USAGE
         try:
             if command == "check":
@@ -1114,6 +1519,7 @@ def _run_maintenance(
                 f"{label} could not finish: {type(error).__name__}: {_safe(error)}",
                 file=stderr,
             )
+            _reason("could-not-finish")
             if command != "check":
                 print(
                     "The databases may have changed. Run namisync check, and keep "
@@ -1257,6 +1663,7 @@ def _maintenance_os_error(label: str, error: OSError, stderr: TextIO) -> int:
         "folders exist and are writable. Nothing was changed.",
         file=stderr,
     )
+    _reason("could-not-start")
     return EXIT_FAILED
 
 
@@ -1353,12 +1760,16 @@ def _render_check(
     *, selected: Callable[[TextIO], str] | None = None,
 ) -> int:
     contract = result.contract
+    _record("pair", contract)
+    _record("checks", result.checks)
     if not result.checks:
         # Refused before it started: the maintenance claims were not taken.
         _print_refusal(contract, stderr, "Nothing was changed.", selected)
+        _reason("maintenance-refused", contract.reason)
         return EXIT_REFUSED
     if str(contract.state) == "fresh":
         _render_no_databases(ledger, history, stdout)
+        _reason("no-databases")
         return EXIT_SUCCESS
     states = [str(check.state) for check in result.checks]
     explained = any(state not in ("ok", "foreign-key-violations") for state in states)
@@ -1382,6 +1793,8 @@ def _render_check(
         print(_safe(contract.guidance or contract.reset_direction), file=stdout)
     if not usable and selected is not None:
         print(selected(stdout), file=stdout)
+    if not usable:
+        _reason("needs-attention", contract.reason)
     return EXIT_SUCCESS if usable else EXIT_FAILED
 
 
@@ -1416,6 +1829,12 @@ def _render_backup(
     selected: Callable[[TextIO], str] | None = None,
 ) -> int:
     contract = result.contract
+    _record("pair", contract)
+    _record("backups", result.backups)
+    _record("removed", result.removed)
+    _record("removal_failures", [
+        {"path": path, "error": reason} for path, reason in result.removal_failures
+    ])
     for backup in result.backups:
         print(f"Backed up the {backup.role} to {_safe(backup.path)}", file=stdout)
     if result.removed:
@@ -1440,6 +1859,7 @@ def _render_backup(
             "given paths yet. Nothing was changed.",
             file=stderr,
         )
+        _reason("no-databases")
         return EXIT_REFUSED
     if result.backups:
         closing = "The backups listed above were kept."
@@ -1448,6 +1868,7 @@ def _render_backup(
     else:
         closing = "No backup was written."
     _print_refusal(contract, stderr, closing, selected)
+    _reason("maintenance-refused", contract.reason)
     return EXIT_FAILED if contract.reason == "backup-failed" else EXIT_REFUSED
 
 
@@ -1457,6 +1878,9 @@ def _render_restore(
 ) -> int:
     contract = result.contract
     restore = result.restore
+    _record("pair", contract)
+    _record("restore", restore)
+    _record("kept", result.kept)
     if restore is None:
         # Every refusal here is the maintenance workflow's own: its result,
         # not its guidance, says what changed.
@@ -1481,6 +1905,7 @@ def _render_restore(
             )
         if selected is not None:
             print(selected(stderr), file=stderr)
+        _reason("maintenance-refused", reason)
         return EXIT_FAILED if reason in ("restore-failed", "restore-unconfirmed") else EXIT_REFUSED
     role = restore.role
     print(f"Restored the {role} from {_safe(restore.source)}.", file=stdout)
@@ -1580,6 +2005,7 @@ def _render_inventory(
         print("Inventory ended without a typed result.", file=errors)
         return
     _render_result_summary("Inventory", result, output)
+    _record("location", details)
     if details is not None:
         _render_inventory_details(details, output)
     if result.error is not None:
@@ -1591,8 +2017,9 @@ def _render_inventory(
         print("Inventory completed without a retained location id.", file=errors)
         return
     rows = service.list_inventory(details.location_id, selected_paths)
+    _record("rows", rows)
     print(f"Rows: {len(rows)}", file=output)
-    for row in rows:
+    for row in rows if _JSON.get() is None else ():
         baseline = "baseline" if row.has_baseline else "no-baseline"
         print(
             f"  {row.presence:11} {_safe(row.path)} "
@@ -1601,6 +2028,7 @@ def _render_inventory(
             file=output,
         )
     mappings = service.mapping_ids_for_location(details.location_id)
+    _record("mappings", mappings)
     if not mappings:
         print(
             "Mappings: none; this is a role-free location and no "
@@ -1633,6 +2061,8 @@ def _render_integrity(
         print(f"{label} ended without a typed result.", file=errors)
         return
     _render_result_summary(label, result, output)
+    _record("location", details)
+    _record("items", items)
     if details is not None:
         _render_inventory_details(details, output)
     _render_phases(result, output)
@@ -1647,7 +2077,7 @@ def _render_integrity(
             ),
             file=output,
         )
-    for item in items:
+    for item in items if _JSON.get() is None else ():
         if item.item_type != "integrity":
             continue
         reason = "" if item.reason is None else f" ({_safe(item.reason)})"
@@ -1753,7 +2183,8 @@ def _render_plan(review, output: TextIO) -> None:
         f"deferred={exclusion_counts['deferred']}",
         file=output,
     )
-    for operation in review.operations:
+    # Under --json the result and the operations file carry these instead.
+    for operation in review.operations if _JSON.get() is None else ():
         origin_path = (
             operation.prior_target_path
             if operation.prior_target_path is not None
@@ -1808,7 +2239,14 @@ def _render_execution(
             "Review the itemized exclusions and re-plan after resolving them.",
             file=output,
         )
-    for item in items:
+    if _JSON.get() is not None:
+        _record("execution", {
+            "run": details.run_id,
+            "items": items,
+            "refusals": details.refusals,
+            "commitment_error": details.commitment_error,
+        })
+    for item in items if _JSON.get() is None else ():
         reason = "" if item.reason is None else f" ({_safe(item.reason)})"
         if item.item_type == "operation":
             print(
@@ -1854,6 +2292,119 @@ def _sync_wording(text: str) -> str:
     return text.replace(_DESKTOP_PLAN_AGAIN, _SYNC_PLAN_AGAIN)
 
 
+def _review_summary(review, preview) -> dict[str, object]:
+    """What an agent needs to decide on a plan, from the review and selection views.
+
+    Destructive facts are the selection's own; its counts name the
+    destructive kinds. Those operations are listed, in plan order, up to
+    ``REVIEW_DESTRUCTIVE_LIST_BOUND``; the rest are counted.
+    """
+
+    kinds: dict[str, list[int]] = {}
+    for operation in review.operations:
+        totals = kinds.setdefault(operation.kind, [0, 0])
+        totals[0] += 1
+        totals[1] += int(operation.content_bytes)
+    exclusions = Counter(
+        (operation.selection_outcome, operation.selection_reason)
+        for operation in review.operations
+        if operation.selection_outcome is not None
+    )
+    selected = frozenset(preview.selected_operation_ids)
+    destructive_kinds = preview.destructive_operation_counts
+    destructive = [
+        operation
+        for operation in review.operations
+        if operation.operation_id in selected and operation.kind in destructive_kinds
+    ]
+    bound = REVIEW_DESTRUCTIVE_LIST_BOUND
+    settings = review.semantic_settings
+    enough_space = review.free_bytes is not None and int(review.required_bytes) <= int(
+        review.free_bytes
+    )
+    return {
+        "source": review.source_path,
+        "target": review.target_path,
+        "source_volume": review.source_volume,
+        "target_volume": review.target_volume,
+        "deletion_policy": review.deletion_policy,
+        "trash_on_update": review.trash_on_update,
+        "filters": settings.filters,
+        "preservation": settings.preservation,
+        "propagate_source_casing": settings.propagate_source_casing,
+        "capacity": {
+            "required_bytes": review.required_bytes,
+            "free_bytes": review.free_bytes,
+            # Review counts old temporary files only when free space is short.
+            "reclaimable_temp_bytes": None if enough_space else review.reclaimable_temp_bytes,
+        },
+        "fingerprint": review.fingerprint,
+        "selection_digest": review.selection_digest_hex,
+        "readiness": review.readiness,
+        "operation_count": len(review.operations),
+        "operations_by_kind": {
+            kind: {"count": count, "bytes": str(size)}
+            for kind, (count, size) in sorted(kinds.items())
+        },
+        "selection": {
+            "runnable": review.selected_count,
+            "blocked": sum(n for (outcome, _), n in exclusions.items() if outcome == "blocked"),
+            "deferred": sum(n for (outcome, _), n in exclusions.items() if outcome == "deferred"),
+            "exclusions": [
+                {"outcome": outcome, "reason": reason, "count": count}
+                for (outcome, reason), count in sorted(exclusions.items())
+            ],
+        },
+        "destructive": {
+            "counts": dict(destructive_kinds),
+            "total": preview.destructive_operation_count,
+            "irreversible_update_count": preview.irreversible_update_count,
+            "irreversible_operation_count": preview.irreversible_operation_count,
+            "bound": bound,
+            "operations": destructive[:bound],
+            "omitted": max(0, len(destructive) - bound),
+        },
+        "warnings": review.warnings,
+        "refusals": review.refusals,
+    }
+
+
+def _write_operations_file(path: Path, operations) -> int:
+    """Write one ASCII JSON line per plan operation, published by one rename.
+
+    A failure leaves ``path`` as it was and removes the temporary file.
+    """
+
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=f"{path.name}.", suffix=".tmp", dir=path.parent,
+    )
+    count = 0
+    try:
+        with os.fdopen(descriptor, "w", encoding="ascii", newline="\n") as file:
+            for operation in operations:
+                file.write(_json_text(_plain(operation)) + "\n")
+                count += 1
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    return count
+
+
+def _token_fields(token) -> dict[str, object]:
+    return {
+        "plan_fingerprint": token.plan_fingerprint,
+        "selection_digest": token.selection_digest.hex(),
+        "ledger_instance_id": token.ledger_instance_id,
+        "selected_count": token.selected_count,
+    }
+
+
 def _render_commit_mismatch(mismatch: CommitTokenMismatch, errors: TextIO) -> None:
     """Name the first difference the workflow found; every value is validated."""
 
@@ -1884,6 +2435,13 @@ def _render_commit_mismatch(mismatch: CommitTokenMismatch, errors: TextIO) -> No
             "The plan matches, and this command selects the same number of "
             f"operations ({current.selected_count:,}), but a different set."
         )
+    _record("commit", {
+        "outcome": "mismatch",
+        "difference": mismatch.difference,
+        "reviewed": _token_fields(reviewed),
+        "current": _token_fields(current),
+    })
+    _reason("commit-mismatch", mismatch.difference.value)
     print(f"Commit refused: {text}", file=errors)
     print(
         "Nothing was executed. Run the same sync command with --plan-only to "
@@ -1894,6 +2452,7 @@ def _render_commit_mismatch(mismatch: CommitTokenMismatch, errors: TextIO) -> No
 
 def _run_verify_could_not_start(error: BaseException, errors: TextIO) -> int:
     print(f"Verify could not start: {_safe(error)}", file=errors)
+    _reason("could-not-start")
     return EXIT_FAILED
 
 
@@ -2133,6 +2692,7 @@ def _render_terminal_error(
 
 def _exit_for_record(record: SessionRecordView) -> int:
     result = record.result
+    _record("result", result)
     if result is None:
         return EXIT_FAILED
     category = classify_result(result)
@@ -2208,6 +2768,9 @@ def _close_service(service: NamiSyncService, stderr: TextIO) -> None:
 def _safe(value: object) -> str:
     if value is None:
         return "-"
+    if _JSON.get() is not None:
+        # The --json result escapes every character it carries exactly.
+        return str(value)
     return _LAYOUT_CONTROL.sub(
         lambda match: "[[" if match[0] == "[" else f"[U+{ord(match[0]):04X}]",
         str(value),

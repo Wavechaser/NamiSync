@@ -5,8 +5,8 @@ Status: reviewed `sync`, retained `history`, M1 location-centric
 commands `check`/`backup`/`restore` are implemented through the shared
 interface service. Optional execute-to-verify, final typed result
 classification, explicit location binding, isolated ledger/history overrides,
-`sync` commit tokens (M2-B12a) and run-scoped `verify --run` (M2-B12b) are
-active. Queue release and machine-readable output remain deferred.
+`sync` commit tokens (M2-B12a), run-scoped `verify --run` (M2-B12b) and
+`--json` machine output (M2-B12c) are active. Queue release remains deferred.
 
 ## Entry Points
 
@@ -54,7 +54,8 @@ change its filters, trash-on-update, preservation, or casing settings.
 `--verify-after-copy` keeps successfully published copy/update/move-update
 files under the same session and volume custody for immediate readback.
 `--plan-only` and `--commit TOKEN` are described under [Commit
-tokens](#commit-tokens). `history` accepts `--limit N` for `1..256`
+tokens](#commit-tokens), and `--json` and `--operations-file PATH` under
+[Machine Output](#machine-output). `history` accepts `--limit N` for `1..256`
 summaries, `--database PATH` and `--history-database PATH`. For every command, neither database path may be
 the other's, or the other's with `.claim`, `-wal`, `-shm` or `-journal` added
 (compared ignoring case): such a pair is a `Configuration error:` naming the
@@ -597,8 +598,9 @@ blocked/deferred paths, and tells the user to resolve them and re-plan.
 ## Output And Exit Status
 
 Human output goes to stdout/stderr with actionable reasons and no ambiguous
-green-success wording. A future machine format is versioned and writes progress
-separately from the final structured result.
+green-success wording. With `--json` the same exit codes come with one
+versioned result object on stdout and events on stderr ([Machine
+Output](#machine-output)).
 
 Implemented exit categories:
 
@@ -620,6 +622,10 @@ exits `2` ([Commit tokens](#commit-tokens)). `verify --run` exits `3` when
 the run's copies cannot be defined or exceed one verify, `0` when the run copied
 nothing, `2` when empty or combined with another scope, and `4` when History or
 the ledger cannot be read ([Run-scoped verify](#run-scoped-verify)).
+`sync --json --plan-only --operations-file` exits `2` for a refused path and `4`
+when the file cannot be written. Under `--json`, an unexpected error or a
+Ctrl+C outside the session wait exits `4`, never `5`, since no cooperative
+cancellation settled ([Machine Output](#machine-output)).
 
 `check`, `backup` and `restore` use only `0`, `2`, `3` and `4`, as listed under
 [Maintenance Commands](#maintenance-commands); they have no headline.
@@ -649,6 +655,152 @@ inspects final service shutdown; an incomplete shutdown prints the unfinished
 session ids and whether resource custody remains held while preserving the
 command's domain result.
 
+## Machine Output
+
+Every command accepts `--json`. With it:
+
+- **Standard output** carries exactly one JSON object on one line, written when
+  the command ends: the result. Nothing else is written there.
+- **Standard error** carries only JSON lines, one per session event the command
+  observes: `{"type": "event", "session_id", "seq", "at", "schema_version",
+  "body_type", "body"}`, the core event projection (`envelope_to_dict` in
+  `namisync/core/events.py`) with its `schema_version` unchanged. Human phase
+  and progress lines are not printed, and the human text a command prints on
+  either stream goes into the result's `messages`.
+- Exit codes and their precedence are those of [Output And Exit
+  Status](#output-and-exit-status); the result's `exit_code` always equals the
+  process exit code.
+
+Both streams are ASCII. JSON escapes every other character, so C0/C1,
+bidirectional and invisible layout controls travel as `\uXXXX` escapes and
+decode to the exact text; under `--json` no `[U+XXXX]` marker or `[[` doubling
+is applied, to data or to messages. Text must be Unicode scalar values, the
+rule of every NamiSync JSON boundary ([FEATURES](FEATURES.md) Defensive JSON
+Boundaries): a result holding a surrogate code unit, paired or lone, is not
+written. Its replacement keeps `schema`, `version`, `command`, `exit_code`,
+`reason` and `reason_detail`, adds `"text_refused": true` and carries no other
+data and no messages; an event line is replaced by `{"type": "event-omitted",
+"session_id", "seq", "reason": "text-refused"}`, or `"reason":
+"unrepresentable"` when its body holds a value with no JSON form. Scanning refuses such
+filenames and argument admission refuses such arguments, so in practice only
+diagnostic text from the system can hold one.
+
+### Result object
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | `"namisync.result"` |
+| `version` | `1`; a new version when a field changes meaning or goes away |
+| `command` | the subcommand, or `null` when a usage error came before one was known |
+| `exit_code` | the process exit code |
+| `reason` | `null` when the command reached its end and its exit is its last session's typed result or success; otherwise why it ended where it did (a usage, input or configuration error, a refusal, a no-op, a check that needs attention, an unexpected end). Where a session's typed result also supplied that exit, as for `planning-did-not-complete`, `result` holds it |
+| `reason_detail` | the typed code behind `reason` when there is one (the pair's refusal reason, the run-scope refusal, the commit difference, the location state, which input was refused), else `null`. For `history-admission-refused` and `unexpected-error` it is the type name of the error that refused History or ended the command: a diagnostic, not a code that stays stable within schema version 1 |
+| `messages` | the lines the command prints without `--json`, in order, each `{"stream": "stdout" or "stderr", "text"}`, except per-operation, per-item, per-row and per-run listings, which the data fields carry |
+
+`reason` is one of `invalid-request`, `usage`, `help`, `configuration`,
+`input`, `database-pair-refused`, `admission-refused`, `could-not-start`,
+`did-not-settle`, `planning-did-not-complete`, `plan-refused`,
+`nothing-to-do`, `nothing-can-run`, `commit-mismatch`,
+`execution-not-admitted`, `operations-file-failed`, `location-unresolved`,
+`unknown-location`, `run-scope-refused`, `nothing-to-verify`, `unknown-run`,
+`history-admission-refused`, `history-unreadable`, `no-databases`,
+`needs-attention`, `maintenance-refused`, `could-not-finish`,
+`unexpected-error` or `interrupted`.
+
+Whatever ends a command, `--json` writes exactly one result object, unless
+stdout or stderr itself can no longer be written (a closed pipe), when Python
+ends the process. An exception the command does not handle gives `unexpected-error`, with the
+exception's type as `reason_detail` and its text in `messages`; Ctrl+C
+outside the session wait gives `interrupted`. Both exit `4`: the command did
+not finish. Inside the wait the first Ctrl+C is a cooperative cancellation
+whose settled result supplies exit `5`; an interrupt that ends the command
+anywhere else settled no cancellation, so `5`, which says one did, is not
+used, nor `3`, which says nothing was changed. `messages` says that whether a
+session the command started ran or changed files, and what it recorded, is
+not known there, and to read `namisync history` before running the command
+again. No traceback is written. Without `--json` both stay a Python
+traceback.
+
+The other fields are the views the human output renders, field by field: enums
+by value, paths and times as text, and byte counts as the decimal strings the
+views carry. `result` is the session's `OperationResultView` (headline and
+every axis, phases, bytes, error and recording issues) whenever the exit code
+comes from a session, a failed planning session included. By command:
+
+- `sync`: `databases` (what was migrated or created, when the pair was
+  updated), `review`, `operations_file`, `token` (with `--plan-only`),
+  `commit` (`{"outcome": "match", "executing": N}`, or `{"outcome":
+  "mismatch", "difference", "reviewed", "current"}` with each token's fields),
+  `execution` (`run`, every item, `refusals`, `commitment_error`) and
+  `result`.
+- `inventory`, `baseline`, `verify`, `rebaseline`: `databases`, `location`
+  (the inventory details, or the resolution that was refused) and `result`;
+  `inventory` adds `rows` and `mappings`, the others every item as `items`,
+  and `verify --run` adds `run_scope`, the workflow's `RunScope` with its
+  copied paths.
+- `history`: `runs`, or with `RUN` the `run` and every one of its `items`.
+- `check`: `pair` and `checks`; `backup`: `pair`, `backups`, `removed` and
+  `removal_failures`; `restore`: `pair`, `restore` and `kept`.
+
+### Agent review
+
+`sync --json` never reads standard input: it needs `--plan-only` or `--commit
+TOKEN`, and without either exits `2` (`usage`,
+`json-needs-plan-only-or-commit`) before anything opens. An agent reviews with
+`--plan-only` and commits with `--commit` as in [Commit tokens](#commit-tokens).
+
+`review` leads with what a decision needs, from the review and selection
+views; the CLI derives no policy. It holds `source`, `target` and their
+volumes, `deletion_policy`, `trash_on_update`, `filters`, `preservation`,
+`propagate_source_casing`, `capacity` (required and free bytes, and
+reclaimable temporary bytes, `null` when free space alone covers the
+requirement, as the human line's `not-needed`), `fingerprint`,
+`selection_digest`, `readiness` (`ready`, `refused`, `nothing-to-do` or
+`nothing-can-run`), `operation_count`, `operations_by_kind` (count and content
+bytes per kind), `selection` (runnable, blocked and deferred counts, and each
+exclusion outcome and reason with its count), `destructive`, `warnings` and
+`refusals`.
+
+`destructive` is the selection's destructive breakdown: `counts` per kind
+(`update`, `move_update`, `trash`, `delete`), their `total`,
+`irreversible_update_count` (updates replacing target bytes with
+trash-on-update disabled) and `irreversible_operation_count`; then the selected
+destructive operations themselves in plan order, at most `bound` of them
+(1,000, the CLI's own number), with `omitted` counting the rest, which the
+operations file holds.
+
+`--operations-file PATH`, accepted only with `--json --plan-only` (otherwise
+exit `2`), writes every plan operation, blocked and deferred ones included, as
+one ASCII JSON line each in plan order: `operation_id` (the operation's
+deterministic id), `kind`, `source_path`, `target_path`, `prior_target_path`,
+`reason`, `blocked_reason`, `selection_outcome`, `selection_reason` and
+`content_bytes`, the shape of a `destructive` entry. Its line count equals
+`review.operation_count`; `operations_file` names the path and that count. The
+path is refused with exit `2` (`input`, `operations-file-refused`), before the
+pair is opened or migrated and with nothing written, when it is not a path to
+an ordinary file (a device name such as `nul`, a stream, an ambiguous
+component), is the selected pair's database, claim or SQLite sidecar file or
+its `settings.json`, lies at or under either root, names a folder, or is in a
+folder that does not exist. Which file or place the path names is decided by
+volume and file identity through `core/place_identity.py`, the owner database
+placement uses ([DATABASE](DATABASE.md#implemented-foundation)), so a `\\?\`, `\\?\UNC\`, admin-share
+(`\\localhost\C$`), 8.3, case, junction or hard-link spelling gets the same
+answer as the plain one. The message names what the path is.
+The file is written once a review exists, whatever its readiness, so a refused
+or fully blocked plan still has one and a failed planning session has none. It
+is written to a temporary file in the same folder that then replaces the path;
+a write that fails leaves the path as it was, issues no token and exits `4`
+(`operations-file-failed`).
+
+### Usage errors
+
+The parser reports a usage error or help before it knows a command's options,
+so that choice is made from the arguments alone: when `--json` is spelled out
+in full before any `--`, usage errors, help and the 65,536-byte argument
+refusal are a result object whose messages hold the parser's text, uncolored.
+An abbreviation the parser accepts, such as `--js`, gives machine output once
+parsing succeeds, but its usage errors and help stay human text.
+
 ## Concurrency And Control
 
 Mutating commands submit to dispatcher and obey cross-process physical-volume
@@ -670,7 +822,8 @@ can represent them. Unencodable characters use the same ASCII `[U+XXXX]`
 markers, including in parser diagnostics, so redirected output remains complete.
 The CLI preserves the stream's encoding and ownership; real write or flush
 failures retain their existing handling. Rendering does not alter filesystem
-paths or operation identity.
+paths or operation identity. Under `--json`, ASCII JSON escaping takes the
+markers' place and keeps the text exact ([Machine Output](#machine-output)).
 Runtime validation names missing/nonexistent/unusable paths
 and the corrective action. Mirror deletion is not exposed. Database defaults
 remain local and outside managed roots.
@@ -692,9 +845,10 @@ remain local and outside managed roots.
 Accepted as M2-B12 ([M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened),
 user decisions 2026-11-20 and 2026-12-14) and unrealized until each sub-row
 lands; this section moves to the command sections above as they do. Commit
-tokens (M2-B12a) have moved to [Commit tokens](#commit-tokens) and run-scoped
-verify (M2-B12b) to [Run-scoped verify](#run-scoped-verify). No flag plans
-and executes unreviewed.
+tokens (M2-B12a) have moved to [Commit tokens](#commit-tokens), run-scoped
+verify (M2-B12b) to [Run-scoped verify](#run-scoped-verify) and machine
+output (M2-B12c) to [Machine Output](#machine-output). No flag plans and
+executes unreviewed.
 
 - **Pruned runs (M2-B3c).** The pruned refusal of a run-scoped command ("Run
   X's file details were pruned on <date>; to verify the whole destination, run
@@ -702,13 +856,6 @@ and executes unreviewed.
   the other refusals do) arrives with pruning in M2-B3c, through the same
   run-scope resolver. The History page's run detail (M2-B6) reads that
   resolver and follows the same rule.
-- **Machine output and agent review (M2-B12c).** `--json` on every command:
-  stdout carries exactly one versioned result object, and events go to stderr
-  as JSON lines. A 100k-operation plan is tens of megabytes, so sync review
-  leads with a sufficient summary (counts and bytes per kind, the destructive
-  breakdown, refusals, filters and options), lists destructive operations in
-  full up to a bound, and writes the complete operation list as JSON lines to
-  a file that tools can query.
 - **Selection and per-run options (M2-B12d).** Partial runs by exact
   operation id, which is a deterministic hash of operation intent, so a
   fingerprint-matched replan reproduces it: `--select-op`, `--exclude-op`, or
@@ -730,8 +877,8 @@ the command again) and Pause/Resume (Ctrl+C cancels a foreground run).
 
 ## Latent Features
 
-Machine-readable output, durable plan files, service/client transport, replay,
-and queue control reuse versioned request/result/event schemas. They do not add
+Durable plan files, service/client transport, replay, and queue control reuse
+versioned request/result/event schemas. They do not add
 direct module calls or a no-review shortcut. A local-pipe client becomes a
 transport replacement behind the same command adapter in M2.
 

@@ -27,6 +27,30 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Machine output (2026-12-14)
+
+- Every command accepts `--json` (M2-B12c): standard output carries one
+  versioned `namisync.result` object whose `exit_code` is the process's, with
+  the reason, the typed result axes, the command's data and its human text as
+  messages; standard error carries the session's core events as JSON lines.
+  Both streams are ASCII-escaped, so hostile filenames stay exact and no raw
+  control reaches the terminal. Usage errors are results too when `--json` is
+  spelled out.
+- `sync --json` never reads standard input, so it needs `--plan-only` or
+  `--commit`. Its review leads with counts and bytes per kind, the selection's
+  destructive breakdown, exclusions and options, lists destructive operations
+  up to 1,000, and `--operations-file PATH` writes every operation as a JSON
+  line to a file. The path is refused with exit `2`, nothing written, when it
+  is a database main, claim or SQLite sidecar, `settings.json`, at or under
+  either root, a device name or stream, a folder, or in a missing folder,
+  decided by file identity through the M2-B15 owner, so no `\\?\`,
+  admin-share, 8.3 or case spelling of one of those files or places is
+  written.
+- Whatever ends a `--json` command, standard output carries one result: an
+  unhandled error is `unexpected-error` and a Ctrl+C outside the session wait
+  is `interrupted`, both exit `4`, never the cooperative-cancellation `5`,
+  with what is not known about the session said in its messages.
+
 #### Path identity owner (2026-12-14)
 
 - One core owner, `core/place_identity.py`, decides whether two paths name the

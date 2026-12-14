@@ -36,8 +36,12 @@ from namisync.core.integrity import (
 )
 from namisync.core.models import ScanResult, VolumeEvidence, VolumeId
 from namisync.core.review import MAX_PLAN_REVIEW_ROWS
-from namisync.core.pathing import normalize_relative_path
-from namisync.core.place_identity import file_set_member
+from namisync.core.pathing import (
+    PathValidationError,
+    lexical_absolute_path,
+    normalize_relative_path,
+)
+from namisync.core.place_identity import file_set_member, is_at_or_under, same_place
 from namisync.core.planning import (
     DeletionPolicy,
     FilterSet,
@@ -631,6 +635,47 @@ class LocalWorkflowRuntime:
         except (OSError, ValueError):
             return False
         return True
+
+    def validate_plan_output_path(
+        self, path: str | Path, source: str, target: str,
+    ) -> Path:
+        """Refuse, with ``ValueError``, a file written beside a plan where it must not be.
+
+        The placement rule the databases follow, applied to a file an
+        interface writes for a plan, and decided only by ``place_identity``,
+        so every spelling of one place (``\\\\?\\``, an admin share, 8.3,
+        case, a junction or hard link) gets one answer: not a database main
+        or any file of its set (claim and SQLite sidecars), not the settings
+        file (written through a random, exclusively created temporary, so it
+        has no fixed-name set), and not at or under either root as given.
+        A path NamiSync would not open (a device name, a stream, an
+        ambiguous component) is refused first, then a folder or a missing
+        parent folder. Opens no database and creates nothing; returns the
+        path's logical absolute spelling.
+        """
+
+        self._require_open()
+        try:
+            logical = Path(lexical_absolute_path(path))
+        except (PathValidationError, TypeError) as error:
+            raise ValueError(
+                f"{path} is not a path to an ordinary file: {error}"
+            ) from None
+        for role, main in (("ledger", self.ledger_path), ("history", self.history_path)):
+            suffix = file_set_member(logical, main, ("", *DATABASE_FILE_SUFFIXES))
+            if suffix is not None:
+                which = "database" if not suffix else f"database's {suffix} file"
+                raise ValueError(f"{logical} is the {role} {which}")
+        if same_place(logical, self.settings_path):
+            raise ValueError(f"{logical} is the settings file")
+        for role, root in (("source", source), ("target", target)):
+            if is_at_or_under(logical, root):
+                raise ValueError(f"{logical} is inside the {role} root {root}")
+        if not logical.parent.is_dir():
+            raise ValueError(f"the folder {logical.parent} does not exist")
+        if logical.is_dir():
+            raise ValueError(f"{logical} is a folder")
+        return logical
 
     def remembered_locations(self) -> RememberedLocations:
         with self._ledger_read() as repository:

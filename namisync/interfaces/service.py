@@ -509,6 +509,19 @@ class NamiSyncService:
             tuple((database.role, str(database.path)) for database in upgrade.created),
         )
 
+    def validate_plan_output_path(
+        self, path: str | Path, source: str, target: str,
+    ) -> Path:
+        """Refuse (``ValueError``) a plan output file on a database's files or inside a root.
+
+        Decided by place identity, however the path is spelled. Opens no
+        database; ask before migration or planning, so a refused path changes
+        nothing. Returns the path's logical absolute spelling.
+        """
+
+        self._require_open()
+        return self._runtime.validate_plan_output_path(path, source, target)
+
     def validate_database_paths(self) -> None:
         """Raise ``ValueError`` when either database path cannot name a local file.
 
