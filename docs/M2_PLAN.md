@@ -762,6 +762,13 @@ Checkpoints:
       [feature specification](#feature-specification)).
     - Inventory acknowledge and restore by row id are not plans, so the
       plan's instance check does not cover them.
+    - The same gap for location ids (found at M2-B12b's review, 2026-12-14;
+      inferred, not reproduced): `verify --location-id ID` and `verify --run`
+      read an id from the ledger, and no claim or instance check spans that
+      read and verify's admission, so a restore of another pair's backup in
+      between could bind the id to another location. Fix direction: hold a
+      shared ledger claim from the read through admission, or carry the
+      instance into the request and check it at admission as commit tokens do.
 - **M2-B3c History pruning and archive-and-reset** (proposed). History
   pruning and a guided archive-and-reset; B's first schema change. Depends
   on B3a and B6. Closes on: counted confirmations, pruned runs shown as what
@@ -923,6 +930,16 @@ Checkpoints:
   the workflows layer's; M2-B6's run detail reads the same resolver. Closes
   on: a healthy run hashing only its copies, and each refusal starting
   nothing.
+  - **Delivered** in `1bed0da7`. The run's location is
+    the ledger's record of it, bound by id; History's path text is display
+    only. Added refusals: a location the ledger never recorded, and more
+    copies than one verify selects (never truncated). A degraded audit is
+    refused even when History holds every copy (orchestrator ruling under
+    the user's decision). A healthy run that copied nothing exits 0.
+  - **Review** found two introduced defects, fixed before commit: the target
+    was bound by History's drive-letter path, so a drive now holding that
+    letter could be verified and reported clean; and a first fix's guidance
+    suggested `--path FOLDER`, which selects only the folder itself.
 - **M2-B12c Machine output and agent review** (accepted 2026-12-14). `--json`
   on every existing command (one versioned result object on stdout, event
   lines on stderr); the sync review leads with a summary, lists destructive
