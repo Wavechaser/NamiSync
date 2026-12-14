@@ -1339,6 +1339,89 @@ for (const cancel of [() => firstLiveRow().click(),
   assert.equal(liveReview.message, null, "retired lookup errors are silent");
   resetNavigation();
 }
+
+// An arrow that retires a pending click (a Shift keydown before Shift+Down, or
+// a click whose gesture the arrow cannot join) starts from the click's receipt:
+// it moves from the clicked row under the click's revision, with no conflict.
+{
+  const strictMutation = globalThis.inventoryViewportHarness.mutateInventoryHighlight;
+  for (const [name, modifiers, shiftFirst, arrow] of [
+    ["click", {}, true, {key:"ArrowDown", shiftKey:true}],
+    ["Shift-click", {shiftKey:true}, false, {key:"ArrowDown"}],
+    ["Ctrl-click", {ctrlKey:true}, false, {key:"ArrowDown"}],
+  ]) {
+    resetNavigation();
+    const rows = liveReview.window.rows;
+    const rowAt = (index) => rows.find((row) => row.visible_index === index);
+    let server = liveReview.summary;
+    const sent = [];
+    let releaseClick = null;
+    globalThis.inventoryViewportHarness.mutateInventoryHighlight = (_id, _view, revision, gesture, nodeId) => {
+      sent.push([revision, gesture, nodeId]);
+      if (revision !== server.highlight_revision) return Promise.resolve({...server, disposition:"conflict"});
+      const index = gesture.startsWith("move_down") ? server.highlight_focus_visible_index + 1
+        : rows.find((row) => row.node_id === nodeId).visible_index;
+      server = {...server, disposition:"applied", highlight_revision:revision + 1,
+        highlight_anchor_node_id:rowAt(index).node_id, highlight_focus_node_id:rowAt(index).node_id,
+        highlight_focus_visible_index:index, highlighted_count:1};
+      const reply = server;
+      return sent.length > 1 ? Promise.resolve(reply) : new Promise((resolve) => { releaseClick = () => resolve(reply); });
+    };
+    const clickedRow = treeRoot.children.find((value) => value.dataset.nodeId === rowAt(5).node_id);
+    clickedRow.dispatch("pointerdown", modifiers);
+    clickedRow.dispatch("click", modifiers);
+    await settle();
+    assert.equal(sent.length, 1, `${name}: the click's mutation is pending`);
+    if (shiftFirst) treeRoot.dispatch("keydown", {key:"Shift", shiftKey:true});
+    treeRoot.dispatch("keydown", arrow);
+    releaseClick();
+    await settle(); await liveReview.highlightQueue;
+    const gesture = arrow.shiftKey ? "move_down_extend" : "move_down";
+    assert.deepEqual(sent[1], [sent[0][0] + 1, gesture, null],
+      `${name}: the arrow moves under the retired click's revision`);
+    assert.equal(liveReview.summary.highlight_focus_visible_index, 6, `${name}: the arrow moves from the clicked row`);
+    assert.equal(liveReview.message, null, `${name}: no highlight_changed_retry`);
+  }
+  globalThis.inventoryViewportHarness.mutateInventoryHighlight = strictMutation;
+  resetNavigation();
+}
+
+// A click after a retired relative move needs no base row, so it follows the
+// move's receipt with no conflict.
+{
+  const strictMutation = globalThis.inventoryViewportHarness.mutateInventoryHighlight;
+  const rows = liveReview.window.rows;
+  const rowAt = (index) => rows.find((row) => row.visible_index === index);
+  let server = liveReview.summary;
+  const sent = [];
+  let releaseDown = null;
+  globalThis.inventoryViewportHarness.mutateInventoryHighlight = (_id, _view, revision, gesture, nodeId) => {
+    sent.push([revision, gesture, nodeId]);
+    if (revision !== server.highlight_revision) return Promise.resolve({...server, disposition:"conflict"});
+    const from = server.highlight_focus_visible_index;
+    const index = gesture.startsWith("move_down") ? (from === null ? 0 : from + 1)
+      : rows.find((row) => row.node_id === nodeId).visible_index;
+    server = {...server, disposition:"applied", highlight_revision:revision + 1,
+      highlight_anchor_node_id:rowAt(index).node_id, highlight_focus_node_id:rowAt(index).node_id,
+      highlight_focus_visible_index:index, highlighted_count:1};
+    const reply = server;
+    return sent.length > 1 ? Promise.resolve(reply) : new Promise((resolve) => { releaseDown = () => resolve(reply); });
+  };
+  treeRoot.dispatch("keydown", {key:"ArrowDown"});
+  await settle();
+  assert.deepEqual(sent.map((value) => value[1]), ["move_down"], "Down's relative move is pending");
+  const clickedRow = treeRoot.children.find((value) => value.dataset.nodeId === rowAt(10).node_id);
+  clickedRow.dispatch("pointerdown");
+  clickedRow.dispatch("click");
+  releaseDown();
+  await settle(); await liveReview.highlightQueue;
+  assert.deepEqual(sent[1], [sent[0][0] + 1, "replace", rowAt(10).node_id],
+    "a click after a retired relative move follows its receipt");
+  assert.equal(liveReview.summary.highlight_focus_visible_index, 10);
+  assert.equal(liveReview.message, null, "no highlight_changed_retry");
+  globalThis.inventoryViewportHarness.mutateInventoryHighlight = strictMutation;
+  resetNavigation();
+}
 app.panel.render(liveTask);
 const restoredTree = walk(app.panel.element).find((value) => value.getAttribute("role") === "tree");
 // Continue the existing witnesses using the recreated controller/root.

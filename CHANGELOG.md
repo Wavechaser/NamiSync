@@ -51,6 +51,11 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - A reorder of a keyed table, such as Recent pairs, no longer drops focus inside
   a row that moved: a kept row moves with moveBefore where the browser has it
   (M2-B5).
+- Shift+arrow after a click, or an arrow after a Shift- or Ctrl-click, pressed
+  before the click's highlight arrives no longer shows "Highlight changed while
+  navigation finished"; it moves on from the clicked row. A click, Home/End or
+  Escape follows the server's highlight from any such earlier gesture; an arrow
+  follows only one that accepted a click or table step to a named row (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 

@@ -3524,10 +3524,14 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
   const boundary = gesture === "first" || gesture === "last";
   const moving = gesture.startsWith("move_") || boundary;
   const extending = gesture === "extend" || gesture.endsWith("_extend");
+  const down = gesture.startsWith("move_down");
+  const step = (from, downward) => Math.max(0, Math.min(review.window.total - 1,
+    Number.isSafeInteger(from) ? from + (downward ? 1 : -1) : downward ? 0 : review.window.total - 1));
   const previous = review.highlightNavigation;
   if (moving && !boundary && previous?.extending === extending && previous.current()) {
-    previous.target = Math.max(0, Math.min(review.window.total - 1,
-      previous.target + (gesture.startsWith("move_down") ? 1 : -1)));
+    // Before its run starts, a relative run keeps its presses for the base it starts from.
+    if (previous.presses !== null) previous.presses.push(down);
+    else previous.target = step(previous.target, down);
     previous.version += 1;
     return review.highlightQueue;
   }
@@ -3545,9 +3549,6 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
     && review.summary.request_id === publication && review.summary.view_revision === viewRevision
     && review.action.token === action;
   const current = () => owned() && review.highlightRun.token === generation;
-  const captured = review.summary;
-  const focus = captured.highlight_focus_visible_index;
-  const down = gesture.startsWith("move_down");
   // A replacement or extension to a shown row is an absolute endpoint, as Home
   // and End are: arrows pressed while it is pending continue from it, instead
   // of retiring it and moving from the highlight it is replacing.
@@ -3555,15 +3556,28 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
     ? review.window.rows.find((row) => row.node_id === nodeId)?.visible_index : undefined;
   const absolute = boundary || endpointIndex !== undefined;
   const navigating = moving || absolute;
-  const intent = { current, extending, version: 0,
-    target: Math.max(0, Math.min(review.window.total - 1,
-      endpointIndex ?? (boundary ? gesture === "first" ? 0 : review.window.total - 1
-        : Number.isSafeInteger(focus) ? focus + (down ? 1 : -1) : down ? 0 : review.window.total - 1))) };
+  const relative = moving && !boundary;
+  const intent = { current, extending, version: 0, presses: relative ? [down] : null,
+    target: relative ? null : Math.max(0, Math.min(review.window.total - 1,
+      endpointIndex ?? (gesture === "first" ? 0 : review.window.total - 1))) };
   if (navigating) review.highlightNavigation = intent;
   const run = async () => {
     if (!(moving ? current() : owned()) || review.pending !== null || (!inventory && taskExecuteAttemptOpen(task))) return;
+    // A run starts from the newer of the adopted highlight and a retired
+    // receipt for this view when it sends a replacement or clear, which needs
+    // no base row, or when that receipt accepted a gesture that named its row
+    // (a click or a table step), a row the table already shows. A relative
+    // move's or a conflict's receipt holds a row the table never showed.
+    const receipt = review.highlightReceipt;
+    const unconditional = boundary || ["replace", "clear"].includes(gesture);
+    let summary = receipt?.request_id === publication && receipt.view_revision === viewRevision
+      && receipt.highlight_revision > review.summary.highlight_revision
+      && (unconditional || review.highlightNamedReceipt === receipt) ? receipt : review.summary;
+    if (relative) {
+      intent.target = intent.presses.reduce(step, summary.highlight_focus_visible_index);
+      intent.presses = null;
+    }
     const releaseForeground = tableReadOwner(task, inventory).beginForeground();
-    let summary = captured;
     let first = true;
     let inventoryMutation = false;
     let inventoryAdopted = false;
@@ -3589,11 +3603,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
           command = extending ? "extend" : "replace";
           endpoint = row.node_id;
         }
-        // Only unconditional replacement/clear may follow a retired mutation's receipt.
-        const receipt = review.highlightReceipt;
-        const revision = (!moving || boundary) && ["replace", "clear"].includes(command)
-          && receipt?.request_id === publication && receipt.view_revision === viewRevision
-          ? receipt.highlight_revision : summary.highlight_revision;
+        const revision = summary.highlight_revision;
         if (inventory) {
           inventoryMutation = true;
           inventoryAdopted = false;
@@ -3611,6 +3621,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false) {
         if (retainedOwner(review) === task && task.snapshot.sessionId === session
             && review.summary.request_id === publication && review.summary.view_revision === viewRevision) {
           review.highlightReceipt = summary;
+          review.highlightNamedReceipt = first && nodeId !== null && summary.disposition !== "conflict" ? summary : null;
         }
         first = false;
         if (!current()) return;

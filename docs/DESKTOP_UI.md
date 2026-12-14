@@ -859,7 +859,14 @@ descendant checkbox aggregation. Search/filter clears highlight; sort/scroll/
 disclosure does not. Gestures send endpoints/revisions, not browser-owned row arrays.
 A held arrow paints each step the server accepts while later presses wait. A plain
 arrow after a click, or Shift+arrow after a Shift-click, pressed while that click's
-highlight is pending continues from the clicked row.
+highlight is pending continues from the clicked row. Any other arrow pressed
+then, such as Shift+arrow after a plain click or an arrow after a Shift- or
+Ctrl-click, retires the click's paint but starts from its accepted highlight, so
+it too moves from the clicked row with no conflict. A click, Home/End or Escape
+follows the server's highlight from any retired gesture, accepted or refused,
+since it needs no base row; an arrow follows only one that accepted a click or
+table step to a named row, so after a retired relative move or a refused click,
+whose row the table never showed, the next arrow may still ask for a retry.
 
 Display labels/notices are bounded to 300 UTF-16 units; the highlighted node gets
 one complete detail read, never fan-out. Original-case paths/digests remain copyable.
