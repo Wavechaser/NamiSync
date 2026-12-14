@@ -175,6 +175,8 @@ $modeValues = @(
     )
     assert "--mode" not in shell["Arguments"]
     assert "--expose-ready-status" not in shell["Arguments"]
+    # The development shell's page shows the development badge.
+    assert "--development" in shell["Arguments"]
 
     assert value["dark_equal"] is True
     dark = value["implicit_dark"]

@@ -1194,7 +1194,9 @@ records `frame.mode mode=extended`, `frame.mode mode=stock reason=material` or
 `DesktopInstanceIdentity` also carries `development`, which product code sets
 true only for the identity `development_instance_identity()` returns (SH-G-10 gives the launcher's one
 choice between the two constructors; no argument, environment, bridge or page
-input sets it). It is the page's one host-published instance fact. On every
+input sets it). The source-tree shell that `tools/desktop/gui.ps1` starts is a
+test host child, which sets it from its own `--development` argument. It is the
+page's one host-published instance fact. On every
 `loaded` event, after the close status binds, the host writes
 `data-instance="development"` on the document root through the same pywebview
 DOM write that publishes close status. A production identity writes nothing, so

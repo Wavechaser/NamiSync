@@ -57,10 +57,13 @@ def _run_installed_host(argv: list[str]) -> int:
     from namisync.interfaces.web.paths import AppPaths
 
     arguments = _parse_installed_host_arguments(argv)
+    identity = DesktopInstanceIdentity(
+        arguments.mutex, arguments.title, arguments.development
+    )
     if not arguments.expose_ready_status:
         return host.run_desktop(
             AppPaths.from_root(arguments.data_dir),
-            DesktopInstanceIdentity(arguments.mutex, arguments.title),
+            identity,
             startup_error=_report_startup_error,
         )
     original = host._configure_window_appearance
@@ -73,7 +76,7 @@ def _run_installed_host(argv: list[str]) -> int:
     ):
         return host.run_desktop(
             AppPaths.from_root(arguments.data_dir),
-            DesktopInstanceIdentity(arguments.mutex, arguments.title),
+            identity,
             startup_error=_report_startup_error,
         )
 
@@ -84,6 +87,8 @@ def _parse_installed_host_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--mutex", required=True)
     parser.add_argument("--title", required=True)
     parser.add_argument("--expose-ready-status", action="store_true")
+    # gui.ps1's shell is the development instance, so its page shows the badge.
+    parser.add_argument("--development", action="store_true")
     return parser.parse_args(argv)
 
 

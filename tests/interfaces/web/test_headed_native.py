@@ -50,9 +50,11 @@ def test_installed_host_applies_ready_override_only_when_opted_in(
 
     original = host._configure_window_appearance
     override_active: list[bool] = []
+    development: list[bool] = []
 
-    def run_desktop(*_args: object, **_kwargs: object) -> int:
+    def run_desktop(_paths: object, identity: object, **_kwargs: object) -> int:
         override_active.append(host._configure_window_appearance is not original)
+        development.append(identity.development)
         return len(override_active)
 
     monkeypatch.setattr(host, "run_desktop", run_desktop)
@@ -71,6 +73,9 @@ def test_installed_host_applies_ready_override_only_when_opted_in(
     ) == 2
     assert override_active == [False, True]
     assert host._configure_window_appearance is original
+    # Only gui.ps1's opt-in marks the development instance (M2-B4 hand check).
+    assert host_child._run_installed_host([*base, "--development"]) == 3
+    assert development == [False, False, True]
 
 
 def test_installed_host_ready_opt_in_delegates_and_preserves_controller() -> None:

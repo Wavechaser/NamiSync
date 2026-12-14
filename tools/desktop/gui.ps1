@@ -72,7 +72,8 @@ function New-NamiGuiPlan {
                 $child,
                 "--data-dir", $data,
                 "--mutex", $mutex,
-                "--title", $title
+                "--title", $title,
+                "--development"
             )
         }
     }

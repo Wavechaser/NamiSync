@@ -40,7 +40,8 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   gone it reveals the highlight, else the top. Leaving a hidden review page no
   longer resets its position (M2-B4).
 - A development instance shows a non-interactive "Development" badge after the
-  page title; production shows nothing (M2-B4).
+  page title; production shows nothing (M2-B4). The development shell that
+  `gui.ps1` starts now shows it too (user hand check).
 - The title no longer jumps when the title strip's selector or status line
   appears; the strip centers its items (user review, M2-B4). A long status no
   longer wraps the strip at the minimum width; it wraps inside its own box.
