@@ -563,8 +563,10 @@ fresh checks—not first-match or cached authorization.
 
 Recent pairs and the batch are instances of the shared data table
 (`data_table.js`), not native tables. Recent pairs is a row-action instance
-that keeps each pair's row by mapping, so focus survives a render that neither
-moves the row nor disables its select; a pair whose endpoints are both
+that keeps each pair's row by mapping, so focus survives a render that does not
+disable its select, even one that moves the row (a kept row moves with
+moveBefore where the browser has it, else insertBefore, which drops focus
+inside it); a pair whose endpoints are both
 checking keeps its select focusable as aria-disabled, painted and refused like
 a disabled one, and a settled unavailable pair disables it. The batch is a flat
 instance rebuilt on every render. Each page owns its `role="table"` wrapper,

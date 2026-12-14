@@ -95,12 +95,27 @@ class TestElement {
   }
 
   insertBefore(child, reference) {
+    // Reinserting a connected node blurs focus inside it, as a browser does.
+    if (child.contains(this.ownerDocument.activeElement) && child.parentElement !== null) {
+      this.ownerDocument.activeElement = null;
+    }
     child.remove();
     const index = reference === null ? this.children.length : this.children.indexOf(reference);
     assert.ok(index >= 0);
     this.children.splice(index, 0, child);
     child.parentElement = this;
     if (this.clampScrollOnMutation) this.scrollTop = 0;
+  }
+
+  // Like Element.moveBefore: a connected child changes place without being
+  // removed, so its state and focus stay.
+  moveBefore(child, reference) {
+    assert.equal(child.parentElement, this);
+    const index = reference === null ? this.children.length : this.children.indexOf(reference);
+    assert.ok(index >= 0);
+    this.children = this.children.filter((value) => value !== child);
+    this.children.splice(reference === null ? this.children.length : this.children.indexOf(reference), 0, child);
+    child.moveCount = (child.moveCount ?? 0) + 1;
   }
 
   remove() {
@@ -3074,13 +3089,45 @@ assert.equal(documentListenerCount(), 0);
   actionTable.setRows([pair("m3"), pair("m0"), pair("m1", false)]);
   assertKeyedRows(["m3", "m0", "m1"]);
   assert.deepEqual([rowFor("m3"), rowFor("m0"), rowFor("m1")], [rowC, rowZero, rowA], "a reorder keeps every element");
-  assert.equal(rowC.detachCount, 1, "only the out-of-place row moves");
+  assert.equal(rowC.moveCount, 1, "only the out-of-place row moves");
   assert.equal(rowZero.detachCount, undefined);
   assert.equal(rowA.detachCount, undefined);
   assert.equal(actionOf(rowA).disabled, true, "the update hook disables a kept row");
   dispatchClick(rowA.children[1]);
   assert.equal(actions.length, 6, "a row disabled on update is not clicked");
   assertFillersFollowRows(actionRoot, 3, 0);
+
+  // A reorder also moves a kept row whose index did not change ([A,B,C] to
+  // [C,B,A] moves B); a move keeps the row's state and the focus inside it.
+  const reorderRoot = make();
+  const reorderTable = dataTable.createTree(reorderRoot, {
+    mode: "row-action", rowKey: (row) => row.id,
+    decorateRow: (element, row, kept) => {
+      if (!kept) { const button = make("button"); button.dataset.rowAction = ""; element.append(button); }
+      element.dataset.id = row.id;
+    },
+  }, FLAT_H);
+  reorderTable.setRows([pair("a"), pair("b"), pair("c")]);
+  const [rowKeptA, rowKeptB, rowKeptC] = reorderRoot.children;
+  flatDocument.activeElement = rowKeptB.children[0];
+  reorderTable.setRows([pair("c"), pair("b"), pair("a")]);
+  assert.deepEqual(reorderRoot.children, [rowKeptC, rowKeptB, rowKeptA]);
+  assert.equal(flatDocument.activeElement, rowKeptB.children[0], "a reorder keeps focus inside a moved row");
+  for (const row of [rowKeptA, rowKeptB, rowKeptC]) assert.equal(row.detachCount, undefined, "a kept row is moved, not detached");
+  assert.equal(rowKeptB.moveCount, 1, "a kept row moves through moveBefore");
+  reorderTable.dispose();
+  // Without moveBefore a kept row moves with insertBefore.
+  const plainRoot = make();
+  plainRoot.moveBefore = undefined;
+  const plainTable = dataTable.createTree(plainRoot, {
+    mode: "flat", rowKey: (row) => row.id, decorateRow: (element, row) => { element.dataset.id = row.id; },
+  }, FLAT_H);
+  plainTable.setRows([pair("a"), pair("b"), pair("c")]);
+  const [plainA, plainB, plainC] = plainRoot.children;
+  plainTable.setRows([pair("c"), pair("b"), pair("a")]);
+  assert.deepEqual(plainRoot.children, [plainC, plainB, plainA], "the fallback reorders kept rows");
+  assert.equal(plainB.detachCount, 1);
+  plainTable.dispose();
 
   assert.throws(() => actionTable.setRows([pair("m3"), pair("m3")]), /table row keys must be unique/);
   assertKeyedRows(["m3", "m0", "m1"]);

@@ -818,7 +818,8 @@ const MAX_FLAT_ROWS = 256;
 // for another. decorateRow(element, row, kept) fills a new row with its cells,
 // or updates a kept one. Without rowKey every render rebuilds every row; with
 // it a row is kept by its key and moved only when out of place, so a row that
-// only shifts keeps its element and focus. Inert fillers keep slots rows tall.
+// only shifts keeps its element and focus; a kept row that moves does so with
+// moveBefore where the browser has it, which keeps its focus too. Inert fillers keep slots rows tall.
 // In row-action mode a row paints hover, press, focus and disabled from its one
 // data-row-action button, which stays the accessible action; a click elsewhere
 // on the row clicks that button.
@@ -898,9 +899,14 @@ function createFlatTable(root, options, rowHeight, viewport, topInset, document)
     for (const element of painted) {
       if (!current.has(element)) element.remove();
     }
-    // Move a row only when it is out of place, as Setup's recent pairs do.
+    // Move a row only when it is out of place, as Setup's recent pairs do. A
+    // kept row that is still in the root moves with moveBefore when the browser
+    // has it, which keeps its focus and state; else insertBefore.
     for (const [index, element] of elements.entries()) {
-      if (root.children[index] !== element) root.insertBefore(element, root.children[index] ?? null);
+      if (root.children[index] === element) continue;
+      const reference = root.children[index] ?? null;
+      if (element.parentElement === root && typeof root.moveBefore === "function") root.moveBefore(element, reference);
+      else root.insertBefore(element, reference);
     }
     // Fillers follow the rows, so they never shift the rows' zebra.
     const fillerCount = Math.max(0, slots - rows.length);

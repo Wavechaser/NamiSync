@@ -48,6 +48,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   still disables it (M2-B5).
 - Review row stripes no longer swap when the visible window starts at an odd
   offset; they follow each row's position in the list (M2-B5).
+- A reorder of a keyed table, such as Recent pairs, no longer drops focus inside
+  a row that moved: a kept row moves with moveBefore where the browser has it
+  (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 
