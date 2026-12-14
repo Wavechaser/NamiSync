@@ -3586,6 +3586,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## WORKFLOW AND CLI
 
+### Execution temporary cleanup
+
+<a id="bug-0365"></a>
+
+- MINOR - OPEN (2026-12-14). Unreadable target cleanup omission. A deny ACL
+  put on an existing target folder after review makes Execute end
+  `filesystem=failed; disposition=ran` with a raw `PermissionError` on stderr
+  and no next step; nothing on disk changes, and the next run refuses at
+  review with `incomplete_target_scan` and guidance. Cause: execution calls
+  orphaned-temporary cleanup (`remove_orphaned_temps`, whose `os.scandir`
+  raises, `modules/executor/native.py`) without a typed refusal or guard
+  (`workflows/sync.py`), after preflight caught its own `OSError`. Found at
+  M2-A9e's review and traced at M2-B12's design; the outcome is truthful,
+  since a run was attempted and the filesystem did fail. A named non-goal of
+  M2-B12 (user decision, 2026-12-14).
+
 ### Disk scheduling
 
 <a id="bug-0325"></a>

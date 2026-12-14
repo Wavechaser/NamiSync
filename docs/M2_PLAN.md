@@ -744,6 +744,8 @@ Checkpoints:
   purge of acknowledged-missing rows, and forget. Depends on B4 and B6.
   Closes on: counted confirmations, and History showing forgotten locations
   as forgotten.
+  - **From M2-B12** (user decision, 2026-12-14): the CLI's purge and forget
+    ship with their workflows here.
 - **M2-B3b Maintenance in the desktop** (proposed). The A4 maintenance
   sessions in the GUI, including restore. Depends on B3a. Closes on: restore
   refusing while the desktop's reviewed or queued work exists and naming it
@@ -772,6 +774,10 @@ Checkpoints:
     The A3 stamp condition (to be narrowed to the 0.1.0 step at the first
     post-M2 schema step) belongs to the same design. Design input:
     History's delete triggers block pruning.
+  - **From M2-B12** (user decision, 2026-12-14): the CLI's pruning and
+    archive-and-reset ship with their workflows here, and `verify --run`
+    gains its pruned refusal (naming the date and the wider command) through
+    M2-B12b's run-scope resolver.
 - **M2-B9 Same-task retry and Edit setup** (proposed). In-place replacement with
   its routing, close-at-admission and reserved slot; Verification retries; task-
   owned admitted bindings. Replacing a paused run (the predecessor wait) may
@@ -861,37 +867,123 @@ Checkpoints:
 - **M2-B11 Task annotations** (proposed). Notes on History runs, first in run
   detail. Decides whether the table moves to History through A3's migration.
   Depends on B6.
-- **M2-B12 CLI parity** (proposed). JSON output, plan-only and commit tokens,
-  per-run options, operation selection, settings, ledger browsing, acknowledge
-  and restore, history filters, `verify --run`, `recent` and agent-usable review
-  output. Tokens and run-scoped refusals serve the thesis; the rest rides along.
-  Independent of other B rows. Closes on: token mismatch refusals naming the
-  difference, and run-scoped commands never silently widening.
+- **M2-B12 CLI parity** (accepted 2026-12-14; split into B12a to B12e by user
+  decision the same day). The [feature specification](#feature-specification)'s
+  CLI parity entry. Tokens (B12a) and run-scoped refusals (B12b) serve the
+  thesis; the rest rides along. Independent of other B rows. Worked one
+  sub-row at a time in the order B12a, B12b, then M2-B13a, then B12c to B12e.
+  Each sub-row closes on its witnesses failing on base, the interfaces
+  department with direct workflows/core consumers, `lint-imports` and an
+  adversarial outcome review; one black-box checkpoint review follows B12e.
+  Every sub-row preserves: review before commit, no invocation that plans and
+  executes unreviewed, fresh execution preflight, the exit precedence, output
+  escaping, the argument bound and the import law.
+  - **Decisions** (user, 2026-12-14). The token carries `Commitment`'s fields
+    (plan fingerprint, selection digest, ledger instance) and the reviewed
+    count, not a `Commitment` instance, which needs its commit time; it is
+    unsigned and never expires, since anything with shell access may commit.
+    A plan with nothing to run no longer prompts: one already in sync exits 0
+    with "Nothing to do", one fully blocked exits 3 with "Nothing can run".
+    `verify --run` after a degraded audit refuses and says how much History
+    holds. Under `--json`, stdout carries exactly one result object and
+    events go to stderr as JSON lines. The missing-file commands are
+    `namisync missing {list,acknowledge,restore}`, since `restore` is the
+    database restore. `--exclude` adds to the saved filters.
+  - **Moved out** (user decision, 2026-12-14): the CLI's purge and forget go
+    to M2-B3a, its pruning and archive-and-reset to M2-B3c, each shipped with
+    its workflow; `verify --run`'s pruned refusal goes to M2-B3c, which
+    creates the first pruned run.
+- **M2-B12a Commit tokens** (accepted 2026-12-14). `sync --plan-only` prints
+  the review and one token; `sync --commit TOKEN` plans again and executes
+  only when the ledger instance, plan fingerprint and selection digest match,
+  otherwise exits 3 naming the difference, with no session started and
+  nothing written. The comparison is the workflows layer's (`commit_plan`);
+  the token codec is core's; the CLI renders. Closes on: round trip; a changed
+  tree, a different selection count or set, and a replaced ledger each
+  refused with exit 3 and tree, ledger and History unchanged; `--plan-only`
+  with `--commit` a usage error; blocked and in-sync plans issuing no prompt
+  and no token; both real process entry points. Non-goals: JSON, selection
+  flags, expiry, signing, stored plans, a plan diff naming changed files.
+  - **From Unowned** (user direction, 2026-12-13): a fully blocked plan still
+    prompts `execute`, then exits 4 with "Nothing is selected"; a plan
+    already in sync does the same (`PlanReview.can_commit` reads only
+    refusals). Closed here by the empty-selection decision.
+- **M2-B12b Run-scoped verify** (accepted 2026-12-14). `verify --run RUN`
+  verifies exactly the files that run copied, or refuses with exit 3, starting
+  no session, naming the reason and the wider command: a degraded audit
+  (stating how much History holds), an unfinished run, a run against an
+  earlier ledger, an unknown run. The run-scope resolver and its reasons are
+  the workflows layer's; M2-B6's run detail reads the same resolver. Closes
+  on: a healthy run hashing only its copies, and each refusal starting
+  nothing.
+- **M2-B12c Machine output and agent review** (accepted 2026-12-14). `--json`
+  on every existing command (one versioned result object on stdout, event
+  lines on stderr); the sync review leads with a summary, lists destructive
+  operations up to a bound and writes every operation as JSON lines to a file.
+  The result schema and the bound are the CLI's, documented in COMMANDLINE.
+  Closes on: each command's JSON parsing and matching its exit code, no raw
+  control character on either stream, the operation file's line count
+  equalling the plan's, and the exit table unchanged.
+- **M2-B12d Selection and per-run options** (accepted 2026-12-14).
+  `--select-op`, `--exclude-op`, an id file, kind and path filters, and the
+  Setup plan options per run, never saved. Selection meaning is
+  `workflows/selection.py`'s; the option merge is `create_plan_request`'s.
+  Depends on B12a and B12c. Closes on: two spellings of one closed selection
+  giving one digest, a different selection refused naming counts, a
+  safety-excluded id refused, and `settings.json` unchanged by per-run flags.
+- **M2-B12e Ledger commands** (accepted 2026-12-14; rides along). `settings
+  show/set`, `recent`, inventory listing without a rescan, `missing
+  {list,acknowledge,restore}` and `history --kind/--since`, whose filtered
+  reader is built once for this row or M2-B6, whichever starts first. Closes
+  on: one witness per command and the two inherited items below.
   - **From Unowned** (user direction, 2026-12-13):
     - `inventory --path SUB\F.TXT` stores the typed case as the row's spelling
-      until the next full refresh.
+      until the next full refresh: the scanner builds a selected path's record
+      from the requested text (`modules/scanner.py` `_scan_selected`). A
+      scanner fix in its own commit.
     - An invalid `settings.json` prints guidance about roots and database
-      paths (`cli.py` ~326-331).
-    - A fully blocked plan still prompts `execute`, then exits 4 with "Nothing
-      is selected".
-    - **Execute after a target folder turns unreadable** (found at M2-A9e's
-      review, pre-existing; user decision 2026-12-03: recorded, no row). A deny
-      ACL put on an existing target folder after review makes Execute end
-      `filesystem=failed; disposition=ran` with a raw `PermissionError` on
-      stderr and no next step. Nothing on disk changes, and the next run refuses
-      at review with `incomplete_target_scan` and guidance. The raising site is
-      unknown (execution preflight and the observer catch `OSError`). User view:
-      the outcome may be correct as is, since a run was attempted and the
-      filesystem did fail; at most the raw exception text and missing next step
-      are worth revisiting.
-- **M2-B13 Presets and the user config file** (proposed; presets ride along, the
-  ownership decision does not). Presets live in a small db-owned config file of
+      paths: `SettingsFormatError` falls into the CLI's generic handler.
+  - **Named non-goal** (user decision, 2026-12-14): a raw `PermissionError`
+    after a target folder turns unreadable,
+    [BUG-0365](BUGS.md#bug-0365).
+- **M2-B13 Presets and the user config file** (accepted 2026-12-14; split into
+  B13a and B13b by user decision the same day; presets ride along, the
+  ownership decision does not). Presets live in a small db-owned file of
   their own beside `settings.json`, outside the ledger and History (user
   direction, 2026-11-23), so it has its own format, migration and backup and
-  never mixes with durable evidence. Whether recent locations move into it is
-  decided before presets go live. Depends on A3's version discipline and A7.
-  Closes on: the file versioned, migrated and backed up on its own; a corrupt
-  file losing only presets; and presets conferring no admission authority.
+  never mixes with durable evidence. Depends on A3's version discipline and
+  A7. Closes on: the file versioned, migrated and backed up on its own; a
+  corrupt file losing only presets; and presets conferring no admission
+  authority.
+  - **Decisions** (user, 2026-12-14). Recent locations stay a ledger query
+    (run-derived evidence); the file holds presets only and is
+    `presets.json`. A sync preset holds its source, target and the full Setup
+    options, shown openly when applied; an inventory preset holds its root.
+    Locations are stored as volume identity and volume-relative path, never
+    drive-letter text, and applying one admits it afresh as the folder picker
+    does. At most 32 presets, names of 1 to 64 characters unique ignoring
+    case. Backup means one `.bak` generation on every save plus a kept copy
+    before any migration rewrite, not inclusion in `namisync backup`. A
+    damaged file refuses saves and offers one explicit recovery that sets it
+    aside; nothing resets silently.
+- **M2-B13a Presets file and commands** (accepted 2026-12-14). `presets.json`
+  with its own version, step table, backups and damage recovery, owned by a
+  db store, reached through the workflow runtime, the service and bounded
+  bridge commands. Touches none of M2-B5's files. Closes on: known-answer
+  bytes; a kill at any point of a save leaving the old or new file and a
+  valid `.bak`; a newer version refused and left byte-identical; a corrupt
+  file leaving Setup, defaults, planning and recents unchanged; the step
+  table exercised by an injected step; an offline, re-lettered or replaced
+  volume never yielding a slot for the wrong volume; forged or expired slot
+  ids refused on save; two processes saving under the mutex. Non-goals: UI,
+  CLI, recents, ledger schema, import and export.
+- **M2-B13b Presets UI** (accepted 2026-12-14). A Presets card in Setup with
+  availability like Recent pairs, Save as preset, and rename and delete in
+  Settings. Depends on B13a and on M2-B5 landing, since both edit
+  `setup.js`, `app.js` and `data_table.js`. Closes on: a headed journey that
+  saves, restarts, applies and plans; an offline preset not selectable; a
+  corrupt file showing its recovery while Recent pairs and Create still work;
+  the user's visual review.
 - **M2-B14 High contrast pass** (proposed). High contrast is unreviewed. One
   pass after the window rows, which change it again. Depends on B1 and B4.
   Closes on: the user's review under a real Windows contrast theme.
@@ -1203,7 +1295,7 @@ Ride-alongs never block M2. In priority order:
 2. The rest, unordered (user decision, 2026-11-21): Native Fluent overlay
    scrollbars, costed by M2-B2's spike and not pursued unless the user
    accepts a row (the Custom title bar became M2-B1 and
-   M2-B4 by user direction, 2026-12-13); Recent locations, after B13's ownership decision; Verify-only
+   M2-B4 by user direction, 2026-12-13); Recent locations, which stay ledger-owned (M2-B13, 2026-12-14); Verify-only
    batches; Drag-and-drop Setup, after A2's drop spike; Easier exclusions;
    Progress chart; Completion notification, as a user-enabled setting after
    A2's spike; Specific I/O errors; Session cleanup;
