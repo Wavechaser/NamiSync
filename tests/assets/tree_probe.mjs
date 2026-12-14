@@ -2238,6 +2238,105 @@ dispatchKey(fractionalRoot, "ArrowDown");
 assert.deepEqual(fractionalHighlights.at(-1), ["move_down", null],
   "travel after a wheel continues from the server highlight");
 fractionalTree.dispose();
+{
+  // At a fractional scale the scroll extent can end less than a device pixel
+  // short of the last row. A marked active row still partly in view is not
+  // re-picked by a scroll that is not the user's, so the keys that follow act
+  // on it; only a row wholly out of view gives way to a fully visible one.
+  const lastDocument = new TestDocument();
+  lastDocument.defaultView.devicePixelRatio = 1.75;
+  const lastRoot = lastDocument.createElement("div");
+  lastRoot.clientHeight = 337;
+  const tail = {offset: 0, total: 40, rows: fixtureViews.maximum.rows.slice(0, 40)};
+  const maximumTop = tail.total * 24 - 337 - 0.43;
+  let lastTop = 0;
+  Object.defineProperty(lastRoot, "scrollTop", {
+    get: () => lastTop,
+    set: value => { lastTop = Math.max(0, Math.min(maximumTop, Math.round(value * 1.75) / 1.75)); },
+  });
+  const lastCalls = [];
+  const lastTree = createTree(lastRoot, {
+    decorateRow: (element, row) => {
+      const box = lastDocument.createElement("input");
+      box.type = "checkbox";
+      box.click = () => lastCalls.push(["checkbox", row.node_id]);
+      element.append(box);
+    },
+    highlight: (...args) => lastCalls.push(["highlight", ...args]),
+    activate: (...args) => lastCalls.push(["activate", ...args]),
+  }, 24);
+  lastRoot.focus();
+  const lastRow = tail.rows.at(-1);
+  lastTree.commitWindow(lastTree.beginWindowRequest(), tail, lastRow.node_id);
+  lastRoot.dispatch("scroll");
+  lastDocument.defaultView.flushAnimationFrame();
+  assert.equal(lastRoot.scrollTop, maximumTop, "the reveal stops at the clamped extent");
+  const lastItem = treeItems(lastRoot).find((item) => item.dataset.nodeId === lastRow.node_id);
+  assert.equal(lastRoot.getAttribute("aria-activedescendant"), lastItem.id,
+    "a last row a device pixel short of the extent stays active");
+  let spacePrevented = false;
+  lastRoot.dispatch("keydown", {key: " ", target: lastRoot, shiftKey: false, repeat: false,
+    get defaultPrevented() { return spacePrevented; },
+    altKey: false, ctrlKey: false, metaKey: false, preventDefault() { spacePrevented = true; }});
+  assert.equal(spacePrevented, true, "Space on the list is the table's, not a scroll");
+  dispatchKey(lastRoot, "Enter");
+  assert.deepEqual(lastCalls.slice(-2), [["checkbox", lastRow.node_id], ["activate", lastRow.node_id]],
+    "Space and Enter act on the last row");
+  // A scroll that is not the user's, such as a resize clamp.
+  const nonUserScroll = (top) => {
+    lastRoot.scrollTop = top;
+    lastRoot.dispatch("scroll");
+    lastDocument.defaultView.flushAnimationFrame();
+  };
+  nonUserScroll(maximumTop - 12);
+  assert.equal(lastRoot.getAttribute("aria-activedescendant"), lastItem.id,
+    "a non-user scroll that leaves the active row partly in view keeps it");
+  nonUserScroll(maximumTop - 3 * 24);
+  const lastFull = Math.floor((lastRoot.scrollTop + 337 + 0.5 / 1.75) / 24) - 1;
+  assert.equal(lastRoot.getAttribute("aria-activedescendant"),
+    treeItems(lastRoot).find((item) => item.dataset.nodeId === tail.rows[lastFull - tail.offset].node_id)?.id,
+    "a non-user scroll that leaves the active row wholly out of view marks the nearest fully visible row");
+  lastTree.dispose();
+}
+
+// A resize that pages a scroll window keeps the partly visible last row
+// active: the scroll-kind commit does not re-pick it by geometry (M2-B5 F1).
+{
+  const pDoc = new TestDocument();
+  pDoc.defaultView.devicePixelRatio = 1.75;
+  const pRoot = pDoc.createElement("div");
+  pRoot.clientHeight = 337;
+  const all = fixtureViews.maximum.rows;
+  const extentMax = () => 256 * 24 - pRoot.clientHeight - 0.43;
+  let pTop = 0;
+  Object.defineProperty(pRoot, "scrollTop", {
+    get: () => pTop,
+    set: value => { pTop = Math.max(0, Math.min(extentMax(), Math.round(value * 1.75) / 1.75)); },
+  });
+  const pRequests = [];
+  const pTree = createTree(pRoot, {
+    requestIndex: (index, generation, start) => pRequests.push({index, generation, start}),
+    highlight: () => {},
+  }, 24);
+  pRoot.focus();
+  const pLast = all.at(-1);
+  pTree.commitWindow(pTree.beginWindowRequest(), {offset: 200, total: 256, rows: all.slice(200)}, pLast.node_id);
+  pRoot.dispatch("scroll");
+  pDoc.defaultView.flushAnimationFrame();
+  const pItem = () => treeItems(pRoot).find((item) => item.dataset.nodeId === pLast.node_id)?.id;
+  assert.equal(pRoot.getAttribute("aria-activedescendant"), pItem(), "the revealed last row is active");
+  assert.equal(pRequests.length, 0, "the reveal pages nothing");
+  pRoot.clientHeight = 337 + 48;
+  pRoot.scrollTop = pTop;
+  pRoot.dispatch("scroll");
+  pDoc.defaultView.triggerResize(pRoot);
+  pDoc.defaultView.flushAnimationFrame();
+  assert.equal(pRequests.length, 1, "the resize pages a scroll window");
+  pTree.commitWindow(pRequests[0].generation, {offset: 0, total: 256, rows: all});
+  assert.equal(pRoot.getAttribute("aria-activedescendant"), pItem(),
+    "a scroll window committed after a resize keeps the partly visible last row active");
+  pTree.dispose();
+}
 
 // A manual scroll leaves the active row on its node, detached while outside
 // the rendered window. Up/Down after it continue from the server highlight,

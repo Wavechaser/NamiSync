@@ -380,7 +380,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       } else if (passiveReveal) {
         target = entries.find(entry => entry.row.node_id === activeNodeId) ?? null;
       } else if (requestKind === "scroll") {
-        target = adopting ? visibleEntry() : null;
+        target = adopting ? activeInView() ?? visibleEntry() : null;
       } else if (anchorMatches) {
         target = entries.find(entry => entry.row.node_id === activeNodeId) ?? null;
       }
@@ -499,7 +499,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       return;
     }
     if (activeNodeId === null && !withinFocus()) return;
-    const target = visibleEntry(preferredIndex);
+    const target = activeInView() ?? visibleEntry(preferredIndex);
     if (target !== null) {
       if (target.element !== activeElement) {
         setActive(target, false);
@@ -507,6 +507,16 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     } else {
       clearActive(true);
     }
+  }
+
+  // A marked active row stays active while any of it is in view, such as a
+  // last row that a fractional scroll extent leaves a device pixel short;
+  // only a row wholly out of view gives way to a fully visible one.
+  function activeInView() {
+    const entry = renderedByIndex.get(activeVisibleIndex);
+    if (entry === undefined || entry.row.node_id !== activeNodeId) return null;
+    const [first, last] = table.bounds();
+    return last >= first && activeVisibleIndex >= first && activeVisibleIndex <= last ? entry : null;
   }
 
   function visibleEntry(preferredIndex = null) {

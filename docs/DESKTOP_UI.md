@@ -673,9 +673,11 @@ in ARIA and Tab skips the rows. A fresh list marks no row active until focus or
 input; a server-held highlight still paints, and focus marks the first fully
 visible row. A manual scroll with no active row while the list holds focus, or a scroll
 that is not the user's (such as a resize) while no manual scroll or passive
-publication holds the active row, moves presentation focus to a fully visible
-row, or clears ARIA until the window covers the viewport; neither activates a
-domain node. Keyboard/external targets reveal the whole row below the header.
+publication holds the active row and that leaves the active row wholly out of
+view, moves presentation focus to a fully visible row, or clears ARIA until the
+window covers the viewport; an active row any of which is still in view stays
+active. Neither activates a domain node. Keyboard/external targets reveal the
+whole row below the header.
 After a manual scroll, Up and Down continue from the server highlight and
 Shift+arrow extends from its anchor to the row beyond the highlight; the keyboard
 reveal scrolls the highlight back into view, while focusing the list does not
@@ -685,8 +687,9 @@ and the context-menu key on an active row wholly out of view first reveal it,
 paging it in when it is outside the rendered window, then act on it once; the
 menu opens after the reveal's scroll, anchored to the row. When scroll paging
 removes the row of a focused row control, focus returns to the list.
-At fractional display scales, rounding a reveal to a device pixel leaves that
-row active and its controls reachable by Tab.
+At fractional display scales, rounding a reveal to a device pixel, or a scroll
+extent that ends short of the last row, leaves that row active and its controls
+reachable by Tab.
 If repaint disables a focused Plan row control, Plan's select-all checkbox or
 either review's focused sort button, focus returns to the list without
 scrolling. When a pending request re-enables that checkbox or row control,

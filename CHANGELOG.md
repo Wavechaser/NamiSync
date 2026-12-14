@@ -63,6 +63,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   that is not the user's, such as Follow's during a run, moves the list; it
   moves with its row and keeps focus. A mouse wheel over the list closes it and
   returns focus to the list, as does the menu's row leaving the page (M2-B5).
+- At fractional display scales, End on a long review list no longer makes the
+  row above the highlighted last row active, so Space, Enter and Shift+F10 act
+  on the last row; a scroll that is not the user's now moves the active row
+  only when it leaves view entirely (M2-B5).
 
 #### Title selector and page navigation (2026-12-14)
 
