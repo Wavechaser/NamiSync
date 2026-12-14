@@ -4,9 +4,9 @@ Status: reviewed `sync`, retained `history`, M1 location-centric
 `inventory`/`baseline`/`verify`/`rebaseline` and the M2 database maintenance
 commands `check`/`backup`/`restore` are implemented through the shared
 interface service. Optional execute-to-verify, final typed result
-classification, explicit location binding, and isolated ledger/history
-overrides are active. Queue release and machine-readable output remain
-deferred.
+classification, explicit location binding, isolated ledger/history overrides
+and `sync` commit tokens (M2-B12a) are active. Queue release and
+machine-readable output remain deferred.
 
 ## Entry Points
 
@@ -35,7 +35,9 @@ desktop implementation and retains no console window.
 
 - `namisync sync SOURCE TARGET`: run the plan session, render complete review,
   collect explicit commitment between sessions, then submit execution and render
-  item/summary results.
+  item/summary results. With `--plan-only` it stops after the review and prints
+  a commit token; with `--commit TOKEN` the commitment is that token
+  ([Commit tokens](#commit-tokens)).
 - `namisync history [RUN]`: list retained run summaries or render one summary
   and stream its typed item detail in bounded database pages.
 
@@ -51,8 +53,9 @@ explicit override replaces only that plan's deletion policy and does not
 change its filters, trash-on-update, preservation, or casing settings.
 `--verify-after-copy` keeps successfully published copy/update/move-update
 files under the same session and volume custody for immediate readback.
-`history` accepts `--limit N` for `1..256` summaries, `--database PATH` and
-`--history-database PATH`. For every command, neither database path may be
+`--plan-only` and `--commit TOKEN` are described under [Commit
+tokens](#commit-tokens). `history` accepts `--limit N` for `1..256`
+summaries, `--database PATH` and `--history-database PATH`. For every command, neither database path may be
 the other's, or the other's with `.claim`, `-wal`, `-shm` or `-journal` added
 (compared ignoring case): such a pair is a `Configuration error:` naming the
 overlap, exit `2`, before any file is opened. For `sync`, both
@@ -225,6 +228,72 @@ For noninteractive use, mandatory review cannot be waived by a casual `--yes`.
 The command surface may expose a separate queue-release flag that executes only
 already committed sets. A commitment binds plan fingerprint plus exact selection
 digest; no flag combination plans and executes in one unreviewed invocation.
+
+#### Commit tokens
+
+`sync --plan-only` prints the review, then `Commit token: <token>` and how to
+commit it, and exits `0` without prompting or reading standard input. Anything
+with shell access may commit; NamiSync is not a barrier against file operations
+other tools can perform anyway, but a plan must still be reviewed, by a person
+or an agent. `sync --commit TOKEN` plans again and prints the review as without
+it. It executes only when the token's ledger instance, plan fingerprint and
+selection digest, compared in that order by the workflow, all match the plan
+made now: it then prints `Commit token matches this plan and selection;
+executing N reviewed operation(s).` and continues as a typed `execute` does,
+with the same fresh execution preflight and recording. It forwards the
+destructive acknowledgement, since trash-on-update is in the fingerprint and
+the update count follows from the selection. Otherwise it exits `3`, starts no
+execution session, changes no ledger or History content (opening the pair
+beforehand migrates or completes it as every `sync` does), and names the first
+difference:
+
+- the ledger: `Commit refused: The ledger is not the one this plan was made
+  against (it was restored or reset, or another database was given), so it
+  cannot run.`, or, for a plan reviewed before any ledger existed, `Commit
+  refused: No ledger existed when this plan was reviewed, and one exists now,
+  so it cannot run.`;
+- the plan: `Commit refused: The plan changed since it was reviewed, or its
+  roots were typed differently (reviewed <fingerprint>, now <fingerprint>).`,
+  each the fingerprint's first 12 digits, since the root text is part of the
+  fingerprint;
+- the selection: `Commit refused: The plan matches, but this command selects N
+  operation(s) and you reviewed M.`, or with equal counts `Commit refused: The
+  plan matches, and this command selects the same number of operations (N),
+  but a different set.`
+
+Each is followed by `Nothing was executed. Run the same sync command with
+--plan-only to review the current plan, then commit its token.` A plan with
+refusals still exits `3` as not executable before any comparison; the token is
+compared before the nothing-to-do and nothing-can-run checks, so a plan
+emptied since review is refused as changed. A token is not single-use: once
+its run has changed the target or ledger the plan reads, it no longer matches,
+but a run that changed neither, such as an all-noop plan, matches again and
+reruns the same reviewed plan. Until selection flags
+arrive (M2-B12d) the selection is every operation the workflow selects by
+default, after its safety exclusions and dependency closure.
+
+The token is plain ASCII,
+`ns1.<plan fingerprint>.<selection digest>.<ledger instance or ->.<count>`:
+`Commitment`'s fields (`namisync/core/execution.py`) without its commit time,
+the fingerprint and digest as 64 lowercase hex digits, the ledger instance as
+32 or `-` when no ledger existed at review, and the reviewed selected count,
+which is shown and never compared. It is unsigned and never expires. A value
+NamiSync did not write, or a token of another version, is refused before
+anything opens with exit `2` and `Input error: the --commit value is not a
+commit token NamiSync printed.` or `... is a commit token from another NamiSync
+version.`, never repeating the value. `--plan-only` with `--commit` is a usage
+error, exit `2`. `--verify-after-copy` is outside the fingerprint, so it may
+differ between the two commands and takes effect on the `--commit` run;
+`--deletion-policy` changes the plan and must be repeated.
+
+A plan with nothing to run never prompts and issues no token, decided from the
+workflow's derived selection. With no operations it prints `Nothing to do: this
+plan has no operations. Run the same sync command again after the source
+changes.` and exits `0`; when every operation is blocked or deferred it prints
+`Nothing can run: every operation in this plan is blocked or deferred. Resolve
+the listed exclusions, then plan again.` and exits `3`. A plan whose operations
+are all `noop` still runs, since running it records the source and target
+correspondence in the ledger.
 
 ### M1 Location And Integrity Commands
 
@@ -431,7 +500,9 @@ When an effective `update` will overwrite target bytes while trash-on-update is
 disabled, review prints the exact count and an irreversible-risk warning. The
 typed `execute` response acknowledges that same reviewed risk and is forwarded
 as the service's destructive acknowledgement; no implicit or `--yes` bypass is
-available.
+available. A matching `--commit` token stands for that response, since the
+warning was part of the review it was issued for; `--plan-only` prints the
+same warning before its token.
 Successful safe-subset execution says `completed with exceptions`, itemizes the
 blocked/deferred paths, and tells the user to resolve them and re-plan.
 
@@ -454,6 +525,10 @@ Implemented exit categories:
 | `7` | degraded ledger or audit durability |
 | `8` | integrity mismatch |
 | `9` | verification incomplete (including modified, missing, unsupported, error, or newly baselined during verify) |
+
+For `sync`, a plan with nothing to do exits `0` and one where nothing can run
+exits `3`, as does a `--commit` token that does not match; an unreadable token
+exits `2` ([Commit tokens](#commit-tokens)).
 
 `check`, `backup` and `restore` use only `0`, `2`, `3` and `4`, as listed under
 [Maintenance Commands](#maintenance-commands); they have no headline.
@@ -525,24 +600,10 @@ remain local and outside managed roots.
 
 Accepted as M2-B12 ([M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened),
 user decisions 2026-11-20 and 2026-12-14) and unrealized until each sub-row
-lands; this section moves to the command sections above as they do. Anything
-with shell access may commit; NamiSync is not a barrier against file
-operations other tools can perform anyway. A plan must still be reviewed, by a
-person or an agent, and no flag plans and executes unreviewed.
+lands; this section moves to the command sections above as they do. Commit
+tokens (M2-B12a) have moved to [Commit tokens](#commit-tokens). No flag plans
+and executes unreviewed.
 
-- **Commit tokens (M2-B12a).** `sync --plan-only` prints the review and one
-  token; `sync --commit TOKEN` plans again and executes only on a match. The
-  interactive prompt remains for people. The token carries the fields of
-  `Commitment` (`namisync/core/execution.py`): the plan fingerprint, the
-  selection digest taken after dependency closure, and the ledger instance,
-  plus the reviewed count for display. It is unsigned and never expires.
-  `--commit` repeats the selection flags, which must reproduce the digest; no
-  selection flags means every operation, which is also a digest. A mismatch
-  exits `3` with nothing started or written and names the difference ("The
-  plan matches, but this command selects 1,310 operations and you reviewed
-  1,204"). A plan with nothing to run never prompts and issues no token: one
-  already in sync exits `0` with "Nothing to do", one fully blocked exits `3`
-  with "Nothing can run".
 - **Run-scoped commands (M2-B12b).** `verify --run RUN` verifies a past run's
   copies. A command scoped to a run refuses when History can no longer define
   that scope, and never silently widens it: it names the reason and the wider
@@ -564,7 +625,8 @@ person or an agent, and no flag plans and executes unreviewed.
   fingerprint-matched replan reproduces it: `--select-op`, `--exclude-op`, or
   a file of ids for long lists, with dependency closure applied as in the GUI
   and the result shown before commit; kind and path filters cover broader
-  selections. Per-run plan options match Setup (`--exclude`, which adds to the
+  selections. `--commit` repeats the selection flags, which must reproduce the
+  reviewed token's selection digest. Per-run plan options match Setup (`--exclude`, which adds to the
   saved filters, `--preserve-created`, `--preserve-acl`, `--propagate-casing`,
   `--trash-on-update`) and are never saved as settings.
 - **Ledger commands (M2-B12e).** `settings show|set`, `recent` locations,

@@ -27,6 +27,17 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Commit tokens (2026-12-14)
+
+- `namisync sync --plan-only` prints the review and one commit token without
+  prompting; `sync --commit TOKEN` plans again and executes only when the
+  ledger instance, plan fingerprint and selection digest match, else exits
+  `3` naming the difference, with nothing started or written (M2-B12a). The
+  workflow issues and compares the token; core owns its codec.
+- A plan with nothing to run no longer prompts and then fails with exit `4`:
+  one with no operations exits `0` with "Nothing to do", one fully blocked
+  exits `3` with "Nothing can run".
+
 #### Title selector and page navigation (2026-12-14)
 
 - Page and task moves now have one owner (M2-B4), so a reply for a page the

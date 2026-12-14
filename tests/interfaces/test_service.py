@@ -3219,6 +3219,7 @@ def test_service_execution_opt_in_reaches_runtime_without_changing_default() -> 
             user_deselected=frozenset(),
             expected_artifact=None,
             selection_decision=None,
+            expected_token=None,
         ):
             assert user_deselected == frozenset()
             assert expected_artifact is artifact

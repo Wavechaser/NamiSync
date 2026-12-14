@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Mapping, TypeAlias
 
 from namisync.core.execution import (
+    CommitToken,
     ExecutionSet,
     ExecutionSetCheckpoint,
 )
@@ -420,6 +421,43 @@ class PlanOperationView:
     content_bytes: str
 
 
+class PlanReadiness(StrEnum):
+    """What a reviewed plan allows next, from its refusals and selection."""
+
+    READY = "ready"
+    REFUSED = "refused"
+    NOTHING_TO_DO = "nothing-to-do"
+    NOTHING_CAN_RUN = "nothing-can-run"
+
+
+class CommitMismatch(StrEnum):
+    """The first commit-token field that differs, in comparison order."""
+
+    LEDGER_INSTANCE = "ledger-instance"
+    PLAN_FINGERPRINT = "plan-fingerprint"
+    SELECTION_DIGEST = "selection-digest"
+
+
+class CommitTokenMismatch(Exception):
+    """The reviewed token does not name the plan and selection made now.
+
+    Raised before any execution request exists. ``reviewed`` is the token
+    given; ``current`` is the same shape for this command's plan, so a
+    caller can name the difference without reading text.
+    """
+
+    def __init__(
+        self,
+        difference: CommitMismatch,
+        reviewed: CommitToken,
+        current: CommitToken,
+    ) -> None:
+        super().__init__(f"commit token does not match: {difference.value}")
+        self.difference = difference
+        self.reviewed = reviewed
+        self.current = current
+
+
 @dataclass(frozen=True, slots=True)
 class PlanReview:
     request_id: str
@@ -440,8 +478,25 @@ class PlanReview:
     operations: tuple[PlanOperationView, ...]
 
     @property
+    def selected_count(self) -> int:
+        return sum(
+            operation.selection_outcome is None for operation in self.operations
+        )
+
+    @property
+    def readiness(self) -> PlanReadiness:
+        # An all-noop plan is ready: running it records the correspondence.
+        if self.refusals:
+            return PlanReadiness.REFUSED
+        if not self.operations:
+            return PlanReadiness.NOTHING_TO_DO
+        if not self.selected_count:
+            return PlanReadiness.NOTHING_CAN_RUN
+        return PlanReadiness.READY
+
+    @property
     def can_commit(self) -> bool:
-        return not self.refusals
+        return self.readiness is PlanReadiness.READY
 
 
 @dataclass(frozen=True, slots=True)

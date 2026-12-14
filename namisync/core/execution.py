@@ -33,6 +33,7 @@ from .planning import (
     PlanOperation,
 )
 from .scalars import (
+    MAX_SAFE_INTEGER,
     bounded_utf8_text,
     checked_add_signed_64,
     require_safe_int,
@@ -139,6 +140,90 @@ class Commitment:
             or _FIXED_ID.fullmatch(self.ledger_instance_id) is None
         ):
             raise ValueError("commitment ledger instance must be 32 lowercase hex digits")
+
+
+COMMIT_TOKEN_VERSION = "ns1"
+_FINGERPRINT_HEX = re.compile(r"[0-9a-f]{64}\Z")
+_COMMIT_TOKEN = re.compile(
+    r"(?P<version>[a-z0-9]{1,8})\."
+    r"(?P<fingerprint>[0-9a-f]{64})\."
+    r"(?P<digest>[0-9a-f]{64})\."
+    r"(?P<ledger>[0-9a-f]{32}|-)\."
+    r"(?P<count>0|[1-9][0-9]{0,15})\Z"
+)
+_COMMIT_TOKEN_VERSION_PREFIX = re.compile(r"(?P<version>[a-z0-9]{1,8})\.")
+COMMIT_TOKEN_MAX_LENGTH = 256
+
+
+class CommitTokenError(ValueError):
+    """A commit token that cannot be read; its text never appears here."""
+
+
+@dataclass(frozen=True, slots=True)
+class CommitToken:
+    """Text form of a reviewed plan's ``Commitment`` fields, without its time.
+
+    It names the plan fingerprint, the selection digest and the ledger
+    instance the plan was made against (None for none), plus the reviewed
+    selected count, which is shown and never compared. It is unsigned and
+    never expires: it binds a commit to a review, not to a person.
+    """
+
+    plan_fingerprint: PlanFingerprint
+    selection_digest: bytes
+    ledger_instance_id: str | None
+    selected_count: int
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.plan_fingerprint) is not str
+            or _FINGERPRINT_HEX.fullmatch(self.plan_fingerprint) is None
+        ):
+            raise ValueError("commit token fingerprint must be 64 lowercase hex digits")
+        if type(self.selection_digest) is not bytes or len(self.selection_digest) != 32:
+            raise ValueError("commit token selection digest must contain 32 bytes")
+        if self.ledger_instance_id is not None and (
+            type(self.ledger_instance_id) is not str
+            or _FIXED_ID.fullmatch(self.ledger_instance_id) is None
+        ):
+            raise ValueError("commit token ledger instance must be 32 lowercase hex digits")
+        require_safe_int(self.selected_count, "commit token selected count")
+
+    def encode(self) -> str:
+        return ".".join(
+            (
+                COMMIT_TOKEN_VERSION,
+                self.plan_fingerprint,
+                self.selection_digest.hex(),
+                self.ledger_instance_id or "-",
+                str(self.selected_count),
+            )
+        )
+
+
+def parse_commit_token(text: object) -> CommitToken:
+    """Read one token written by ``CommitToken.encode``, refusing anything else."""
+
+    if type(text) is not str or len(text) > COMMIT_TOKEN_MAX_LENGTH:
+        raise CommitTokenError("not a commit token NamiSync printed")
+    match = _COMMIT_TOKEN.fullmatch(text)
+    if match is None:
+        prefix = _COMMIT_TOKEN_VERSION_PREFIX.match(text)
+        if prefix is not None and prefix["version"] != COMMIT_TOKEN_VERSION:
+            raise CommitTokenError("a commit token from another NamiSync version")
+        raise CommitTokenError("not a commit token NamiSync printed")
+    if match["version"] != COMMIT_TOKEN_VERSION:
+        raise CommitTokenError("a commit token from another NamiSync version")
+    count = int(match["count"])
+    if count > MAX_SAFE_INTEGER:
+        raise CommitTokenError("not a commit token NamiSync printed")
+    ledger = match["ledger"]
+    return CommitToken(
+        PlanFingerprint(match["fingerprint"]),
+        bytes.fromhex(match["digest"]),
+        None if ledger == "-" else ledger,
+        count,
+    )
 
 
 @dataclass(frozen=True, slots=True)

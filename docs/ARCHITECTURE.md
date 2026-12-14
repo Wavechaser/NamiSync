@@ -395,7 +395,7 @@ such as the session states, outcome vocabulary, or observation/judgment split.
 | Deeply read-only preflight subjects, observations, refusals, and verdicts | `namisync/core/preflight.py` |
 | Outcomes, recording status, provenance, content evidence, attestation, and hashing protocols | `namisync/core/evidence.py` |
 | Clock protocol for injected wall time | `namisync/core/clock.py` |
-| Commitments, mutable execution state/evidence, reduced execution authority, immutable execution-review and recording projections, scoped recording reasons/issues, failure decisions, copy/recorder/filesystem protocols | `namisync/core/execution.py` |
+| Commitments and the commit-token codec, mutable execution state/evidence, reduced execution authority, immutable execution-review and recording projections, scoped recording reasons/issues, failure decisions, copy/recorder/filesystem protocols | `namisync/core/execution.py` |
 | Integrity state, selections, outcomes, commands, and verifier/recorder protocols | `namisync/core/integrity.py` |
 | Ledger-bound host, volume, location, mapping, run, and inventory commands | `namisync/core/recording.py` |
 | Version constants for the seven shared persisted formats (event, evidence, recording, preimage, identity, numeric, path-key) | `namisync/core/formats.py` |
@@ -502,6 +502,7 @@ that depend on absence or stable identity.
 | `Plan` | Deterministic immutable intent, operations, dependencies, semantic settings, capacity requirement, and fingerprint. |
 | `ExecutionSet.selection` | Dependency-closed executable subset, distinct from the full reviewed plan. |
 | `Commitment` | Binding from human approval to plan fingerprint and selection digest, plus the ledger instance the plan was made against (none for a plan made before any ledger existed). |
+| `CommitToken` | Text form of a review's `Commitment` fields without the commit time, plus the reviewed count for display; the workflow issues it and compares a given one with the plan made now before any execution request exists. |
 | `ExecutionSet` | Plan, authoritative selection, commitment, operation status, sparse item recording reasons, ordered task recording issues, continuation evidence, and validated aggregate byte high-water. |
 | `ExecutionSetAuthority` | Canonical immutable execution references plus detached prior mutable-overlay baselines; it carries no duplicate plan fingerprint or operation-fact graph. |
 | `ExecutionSetCheckpoint` | Execution-specific detached overlay plus the public constructor's validated immutable structure, shared when reopening fresh invocation state; its read-only `plan` reads that structure's plan without reopening. |

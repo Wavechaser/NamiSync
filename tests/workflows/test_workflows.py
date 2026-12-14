@@ -18,7 +18,12 @@ import namisync.workflows.selection as selection_module
 import namisync.core.review as review_module
 from namisync.core.events import ItemOutcome
 from namisync.core.evidence import Outcome, RecordingStatus
-from namisync.core.execution import Commitment, ExecutionSet, validated_run_id
+from namisync.core.execution import (
+    Commitment,
+    CommitToken,
+    ExecutionSet,
+    validated_run_id,
+)
 from namisync.core.integrity import PostCopySelection
 from namisync.core.models import (
     CapabilityProfile,
@@ -72,9 +77,13 @@ from namisync.workflows.selection import (
 )
 from namisync.workflows.sync import run_execution, validate_sync_paths
 from namisync.workflows.models import (
+    CommitMismatch,
+    CommitTokenMismatch,
     ExecuteContinuation,
     PlanArtifact,
+    PlanReadiness,
     PlanRequest,
+    RefusalView,
     VerifyContinuation,
 )
 from namisync.workflows.runtime import LocalWorkflowRuntime
@@ -1106,6 +1115,206 @@ def test_commit_rejects_selection_authority_from_an_equal_plan(tmp_path: Path) -
             )
     finally:
         runtime.close()
+
+
+_PLANNED_LEDGER = "1" * 32
+
+
+def _saved_token_plan(
+    tmp_path: Path, operations: tuple[PlanOperation, ...]
+) -> tuple[LocalWorkflowRuntime, PlanArtifact]:
+    plan = _plan_with(operations)
+    request = PlanRequest(
+        "request",
+        plan.source_root.path,
+        plan.target_root.path,
+        ledger_instance_id=_PLANNED_LEDGER,
+    )
+    artifact = PlanArtifact(
+        request,
+        SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
+        SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()),
+        plan,
+        Verdict(True, (), SimpleNamespace(paths={}, free_space=1_000, reclaimable_temp_bytes=0)),
+    )
+    runtime = LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")
+    runtime.save_plan(artifact)
+    return runtime, artifact
+
+
+def _two_copies() -> tuple[PlanOperation, PlanOperation]:
+    return (
+        _operation(1, OperationKind.COPY, "a.txt", source="a.txt"),
+        _operation(2, OperationKind.COPY, "b.txt", source="b.txt"),
+    )
+
+
+def test_commit_with_the_issued_token_binds_its_fields(tmp_path: Path) -> None:
+    runtime, artifact = _saved_token_plan(tmp_path, _two_copies())
+    try:
+        token = runtime.issue_commit_token("request")
+        execution = runtime.commit_plan(
+            "request", run_id="6" * 32, committed_at=NOW, expected_token=token
+        )
+    finally:
+        runtime.close()
+
+    commitment = execution.execution_set.commitment
+    assert token == CommitToken(
+        artifact.plan.fingerprint,
+        selection_digest(execution.execution_set.selection),
+        _PLANNED_LEDGER,
+        2,
+    )
+    assert (
+        commitment.plan_fingerprint,
+        commitment.selection_digest,
+        commitment.ledger_instance_id,
+    ) == (token.plan_fingerprint, token.selection_digest, token.ledger_instance_id)
+
+
+@pytest.mark.parametrize(
+    ("change", "difference"),
+    (
+        ({"ledger_instance_id": "2" * 32}, CommitMismatch.LEDGER_INSTANCE),
+        ({"ledger_instance_id": None}, CommitMismatch.LEDGER_INSTANCE),
+        (
+            {"ledger_instance_id": "2" * 32, "plan_fingerprint": "f" * 64},
+            CommitMismatch.LEDGER_INSTANCE,
+        ),
+        ({"plan_fingerprint": "f" * 64}, CommitMismatch.PLAN_FINGERPRINT),
+        (
+            {"plan_fingerprint": "f" * 64, "selection_digest": bytes(32)},
+            CommitMismatch.PLAN_FINGERPRINT,
+        ),
+        (
+            {
+                "selection_digest": selection_digest((OpId(f"{1:032x}"),)),
+                "selected_count": 1,
+            },
+            CommitMismatch.SELECTION_DIGEST,
+        ),
+        (
+            {
+                "selection_digest": selection_digest(
+                    (OpId(f"{1:032x}"), OpId(f"{9:032x}"))
+                ),
+            },
+            CommitMismatch.SELECTION_DIGEST,
+        ),
+    ),
+    ids=(
+        "replaced-ledger",
+        "no-ledger-reviewed",
+        "ledger-compared-first",
+        "plan",
+        "plan-compared-before-selection",
+        "selection-count-differs",
+        "selection-same-count-other-set",
+    ),
+)
+def test_commit_refuses_a_token_for_another_ledger_plan_or_selection(
+    tmp_path: Path, change: dict[str, object], difference: CommitMismatch
+) -> None:
+    runtime, artifact = _saved_token_plan(tmp_path, _two_copies())
+    try:
+        issued = runtime.issue_commit_token("request")
+        reviewed = replace(issued, **change)
+        with pytest.raises(CommitTokenMismatch) as raised:
+            runtime.commit_plan(
+                "request", run_id="6" * 32, committed_at=NOW, expected_token=reviewed
+            )
+        # Nothing was consumed: the same plan still commits with its own token.
+        assert runtime.get_plan("request") is artifact
+        runtime.commit_plan("request", committed_at=NOW, expected_token=issued)
+    finally:
+        runtime.close()
+
+    assert raised.value.difference is difference
+    assert raised.value.reviewed is reviewed
+    assert raised.value.current == issued
+
+
+def test_a_token_names_the_change_even_when_nothing_is_selected_now(
+    tmp_path: Path,
+) -> None:
+    runtime, _artifact = _saved_token_plan(
+        tmp_path,
+        (
+            _operation(
+                1,
+                OperationKind.NOOP,
+                "junction",
+                source="junction",
+                reason=OperationReason.UNSUPPORTED,
+                blocked_reason=BlockedReason.UNSUPPORTED,
+            ),
+        ),
+    )
+    reviewed = CommitToken(
+        PlanFingerprint("f" * 64), bytes(32), _PLANNED_LEDGER, 1
+    )
+    try:
+        with pytest.raises(ValueError, match="Nothing is selected"):
+            runtime.issue_commit_token("request")
+        with pytest.raises(CommitTokenMismatch) as raised:
+            runtime.commit_plan("request", expected_token=reviewed)
+    finally:
+        runtime.close()
+
+    assert raised.value.difference is CommitMismatch.PLAN_FINGERPRINT
+    assert raised.value.current.selected_count == 0
+
+
+@pytest.mark.parametrize(
+    ("operations", "readiness"),
+    (
+        ((), PlanReadiness.NOTHING_TO_DO),
+        (
+            (
+                _operation(
+                    1,
+                    OperationKind.NOOP,
+                    "junction",
+                    source="junction",
+                    reason=OperationReason.UNSUPPORTED,
+                    blocked_reason=BlockedReason.UNSUPPORTED,
+                ),
+            ),
+            PlanReadiness.NOTHING_CAN_RUN,
+        ),
+        (
+            (
+                _operation(
+                    1,
+                    OperationKind.NOOP,
+                    "same.txt",
+                    source="same.txt",
+                    reason=OperationReason.METADATA_MATCH,
+                ),
+            ),
+            PlanReadiness.READY,
+        ),
+        (_two_copies(), PlanReadiness.READY),
+    ),
+    ids=("no-operations", "all-blocked", "all-noop", "copies"),
+)
+def test_review_readiness_comes_from_the_derived_selection(
+    tmp_path: Path,
+    operations: tuple[PlanOperation, ...],
+    readiness: PlanReadiness,
+) -> None:
+    runtime, _artifact = _saved_token_plan(tmp_path, operations)
+    try:
+        review = runtime.get_plan_review("request")
+    finally:
+        runtime.close()
+
+    assert review.readiness is readiness
+    assert review.can_commit is (readiness is PlanReadiness.READY)
+    refused = replace(review, refusals=(RefusalView("space", None, ""),))
+    assert refused.readiness is PlanReadiness.REFUSED
+    assert not refused.can_commit
 
 
 @pytest.mark.parametrize("drift_side", ("source", "target"))

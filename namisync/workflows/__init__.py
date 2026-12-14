@@ -1,5 +1,6 @@
 """Workflow coordination and local composition for NamiSync."""
 
+from namisync.core.execution import CommitToken, CommitTokenError, parse_commit_token
 from namisync.core.integrity import IntegrityMode
 from namisync.core.models import VolumeId
 from namisync.core.session import SessionAdmissionRefused
@@ -38,6 +39,8 @@ from namisync.workflows.inventory_projection import (
     sort_inventory_projection,
 )
 from namisync.workflows.models import (
+    CommitMismatch,
+    CommitTokenMismatch,
     InventoryPublication,
     ExecutionDetails,
     ExecutionRefusalView,
@@ -56,6 +59,7 @@ from namisync.workflows.models import (
     HistoryItemPageView,
     HistoryItemView,
     HistoryRunSummaryView,
+    PlanReadiness,
     PlanRequest,
     PlanReview,
 )
@@ -115,6 +119,10 @@ def integrity_request(
 __all__ = [
     "CopiedSubjectScope",
     "BASELINE_KIND",
+    "CommitMismatch",
+    "CommitToken",
+    "CommitTokenError",
+    "CommitTokenMismatch",
     "CompactUnsignedIntegers",
     "DatabasePairContract",
     "DatabaseAdmissionError",
@@ -154,6 +162,7 @@ __all__ = [
     "LocationBinding",
     "LocalWorkflowRuntime",
     "PLAN_KIND",
+    "PlanReadiness",
     "PlanRequest",
     "PlanReview",
     "PlanProjection",
@@ -180,6 +189,7 @@ __all__ = [
     "build_plan_projection",
     "build_inventory_projection",
     "integrity_request",
+    "parse_commit_token",
     "run_execution",
     "run_plan",
     "sort_plan_projection",

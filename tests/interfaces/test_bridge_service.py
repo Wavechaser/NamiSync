@@ -133,6 +133,7 @@ class _PlanRuntime:
         user_deselected: frozenset[str] = frozenset(),
         expected_artifact=None,
         selection_decision=None,
+        expected_token=None,
     ):
         assert expected_artifact is self.artifact
         assert selection_decision is not None

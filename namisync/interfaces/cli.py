@@ -16,16 +16,21 @@ from namisync.interfaces.command_ingress import (
     arguments_within_ingress_bound,
 )
 from namisync.interfaces.service import (
+    CommitMismatch,
+    CommitTokenError,
+    CommitTokenMismatch,
     DatabaseAdmissionError,
     ExecutionAdmissionView,
     LocationResolutionError,
     NamiSyncService,
+    PlanReadiness,
     SessionAdmissionRefused,
     SessionEventView,
     SessionRecordView,
     SyncPathInputError,
     classify_result,
     default_database_paths,
+    parse_commit_token,
 )
 
 
@@ -135,6 +140,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--verify-after-copy",
         action="store_true",
         help="verify every successfully published file before the run settles",
+    )
+    commitment = sync.add_mutually_exclusive_group()
+    commitment.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="print the review and a commit token, then exit without prompting",
+    )
+    commitment.add_argument(
+        "--commit",
+        metavar="TOKEN",
+        help="plan again and execute only if the plan matches this reviewed token",
     )
     sync.add_argument("--database", help="override the local ledger path")
     sync.add_argument(
@@ -297,6 +313,19 @@ def _run_sync(
     stdout: TextIO,
     stderr: TextIO,
 ) -> int:
+    expected_token = None
+    if namespace.commit is not None:
+        try:
+            expected_token = parse_commit_token(namespace.commit)
+        except CommitTokenError as error:
+            # The message is the codec's fixed text; the token is never echoed.
+            print(f"Input error: the --commit value is {error}.", file=stderr)
+            print(
+                "Copy the token that `namisync sync SOURCE TARGET --plan-only` "
+                "printed, or run that command again.",
+                file=stderr,
+            )
+            return EXIT_USAGE
     default_ledger, default_history = default_database_paths()
     ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
     history = (
@@ -366,12 +395,30 @@ def _run_sync(
 
         review = service.get_plan_review(plan_session.request_id)
         _render_plan(review, stdout)
-        if not review.can_commit:
+        readiness = review.readiness
+        if readiness is PlanReadiness.REFUSED:
             print(
                 f"Plan is not executable. {_RESOLVE_THEN_PLAN_AGAIN}",
                 file=stderr,
             )
             return EXIT_REFUSED
+        # Under --commit the token is compared first, so a plan emptied since
+        # review is refused as a changed plan rather than reported as done.
+        if expected_token is None:
+            if readiness is PlanReadiness.NOTHING_TO_DO:
+                print(
+                    "Nothing to do: this plan has no operations. Run the same "
+                    "sync command again after the source changes.",
+                    file=stdout,
+                )
+                return EXIT_SUCCESS
+            if readiness is PlanReadiness.NOTHING_CAN_RUN:
+                print(
+                    "Nothing can run: every operation in this plan is blocked "
+                    "or deferred. Resolve the listed exclusions, then plan again.",
+                    file=stderr,
+                )
+                return EXIT_REFUSED
 
         selection_preview = service.preview_selection(plan_session.request_id)
         irreversible_updates = selection_preview.irreversible_update_count
@@ -382,27 +429,42 @@ def _run_sync(
                 "without moving the old versions to NamiSync trash.",
                 file=stdout,
             )
-        prompt = (
-            "Type 'execute' to acknowledge this irreversible risk and commit "
-            "the exact plan, or press Enter to leave it uncommitted: "
-            if irreversible_updates
-            else "Type 'execute' to commit this exact plan, or press Enter "
-            "to leave it uncommitted: "
-        )
-        print(prompt, end="", file=stdout)
-        stdout.flush()
-        confirmation = stdin.readline().strip()
-        if confirmation != "execute":
-            print("Plan left uncommitted; no files or ledger configuration changed.", file=stdout)
+        if namespace.plan_only:
+            token = service.issue_commit_token(plan_session.request_id)
+            print(f"Commit token: {token.encode()}", file=stdout)
+            print(
+                "To execute this exact plan, run the same sync command with "
+                "--commit and this token in place of --plan-only.",
+                file=stdout,
+            )
             return EXIT_SUCCESS
+        if expected_token is None:
+            prompt = (
+                "Type 'execute' to acknowledge this irreversible risk and commit "
+                "the exact plan, or press Enter to leave it uncommitted: "
+                if irreversible_updates
+                else "Type 'execute' to commit this exact plan, or press Enter "
+                "to leave it uncommitted: "
+            )
+            print(prompt, end="", file=stdout)
+            stdout.flush()
+            confirmation = stdin.readline().strip()
+            if confirmation != "execute":
+                print("Plan left uncommitted; no files or ledger configuration changed.", file=stdout)
+                return EXIT_SUCCESS
 
         execution_session = None
         try:
-            admission = service.start_execution(
-                plan_session.request_id,
-                verify_after_execute=namespace.verify_after_copy,
-                destructive_acknowledged=True,
-            )
+            try:
+                admission = service.start_execution(
+                    plan_session.request_id,
+                    verify_after_execute=namespace.verify_after_copy,
+                    destructive_acknowledged=True,
+                    expected_token=expected_token,
+                )
+            except CommitTokenMismatch as mismatch:
+                _render_commit_mismatch(mismatch, stderr)
+                return EXIT_REFUSED
             if isinstance(admission, ExecutionAdmissionView):
                 print(
                     "Execution was not admitted: "
@@ -412,6 +474,13 @@ def _run_sync(
                 )
                 return EXIT_REFUSED
             execution_session = admission
+            if expected_token is not None:
+                print(
+                    "Commit token matches this plan and selection; executing "
+                    f"{len(selection_preview.selected_operation_ids):,} reviewed "
+                    "operation(s).",
+                    file=stdout,
+                )
             execution_items: list[object] = []
             execution_record = _wait_for_result(
                 service,
@@ -1716,6 +1785,44 @@ def _render_execution(
 
 def _sync_wording(text: str) -> str:
     return text.replace(_DESKTOP_PLAN_AGAIN, _SYNC_PLAN_AGAIN)
+
+
+def _render_commit_mismatch(mismatch: CommitTokenMismatch, errors: TextIO) -> None:
+    """Name the first difference the workflow found; every value is validated."""
+
+    reviewed = mismatch.reviewed
+    current = mismatch.current
+    if mismatch.difference is CommitMismatch.LEDGER_INSTANCE:
+        text = (
+            "No ledger existed when this plan was reviewed, and one exists now, "
+            "so it cannot run."
+            if reviewed.ledger_instance_id is None
+            else "The ledger is not the one this plan was made against (it was "
+            "restored or reset, or another database was given), so it cannot run."
+        )
+    elif mismatch.difference is CommitMismatch.PLAN_FINGERPRINT:
+        text = (
+            "The plan changed since it was reviewed, or its roots were typed "
+            f"differently (reviewed {reviewed.plan_fingerprint[:12]}, now "
+            f"{current.plan_fingerprint[:12]})."
+        )
+    elif reviewed.selected_count != current.selected_count:
+        text = (
+            "The plan matches, but this command selects "
+            f"{current.selected_count:,} operation(s) and you reviewed "
+            f"{reviewed.selected_count:,}."
+        )
+    else:
+        text = (
+            "The plan matches, and this command selects the same number of "
+            f"operations ({current.selected_count:,}), but a different set."
+        )
+    print(f"Commit refused: {text}", file=errors)
+    print(
+        "Nothing was executed. Run the same sync command with --plan-only to "
+        "review the current plan, then commit its token.",
+        file=errors,
+    )
 
 
 def _render_result_summary(label: str, result, output: TextIO) -> None:

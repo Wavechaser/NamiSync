@@ -25,6 +25,10 @@ from namisync.dispatcher import (
 )
 from namisync.workflows import (
     BASELINE_KIND,
+    CommitMismatch,
+    CommitToken,
+    CommitTokenError,
+    CommitTokenMismatch,
     DatabaseAdmissionError,
     DatabasePairContract,
     EXECUTION_KIND,
@@ -62,6 +66,8 @@ from namisync.workflows import (
     VolumeResolutionState,
     default_database_paths,
     integrity_request,
+    parse_commit_token,
+    PlanReadiness,
 )
 from namisync.workflows.database_maintenance import (
     DatabasePairBackup,
@@ -1375,13 +1381,23 @@ class NamiSyncService:
         expected_revision: int | None = None,
         destructive_acknowledged: bool = False,
         command_id: str | None = None,
+        expected_token: CommitToken | None = None,
     ) -> ExecutionSession | ExecutionAdmissionView:
+        """Commit and submit one reviewed plan.
+
+        With ``expected_token``, the workflow refuses with
+        ``CommitTokenMismatch`` before any session when the plan made now
+        is not the one the token was issued for.
+        """
+
         if type(verify_after_execute) is not bool:
             raise TypeError("verify_after_execute must be a bool")
         if expected_revision is not None and type(expected_revision) is not int:
             raise TypeError("expected_revision must be an int or None")
         if type(destructive_acknowledged) is not bool:
             raise TypeError("destructive_acknowledged must be a bool")
+        if expected_token is not None and type(expected_token) is not CommitToken:
+            raise TypeError("expected_token must be a CommitToken or None")
         with self._lifecycle.command_guard(command_id):
             return self._start_execution_once(
                 request_id,
@@ -1389,7 +1405,22 @@ class NamiSyncService:
                 expected_revision=expected_revision,
                 destructive_acknowledged=destructive_acknowledged,
                 command_id=command_id,
+                expected_token=expected_token,
             )
+
+    def issue_commit_token(self, request_id: str) -> CommitToken:
+        """Return the workflow's commit token for the current review."""
+
+        state, artifact = self._selection_state(request_id)
+        with self._lock:
+            user_deselected = state.user_deselected
+            decision = self._selection_decision_locked(state, artifact)
+        return self._runtime.issue_commit_token(
+            request_id,
+            user_deselected=user_deselected,
+            expected_artifact=artifact,
+            selection_decision=decision,
+        )
 
     def start_task_execution(
         self,
@@ -1626,13 +1657,14 @@ class NamiSyncService:
         expected_revision: int | None,
         destructive_acknowledged: bool,
         command_id: str | None,
+        expected_token: CommitToken | None,
     ) -> ExecutionSession | ExecutionAdmissionView:
         signature = (
             request_id,
             verify_after_execute,
             expected_revision,
             destructive_acknowledged,
-        )
+        ) + (() if expected_token is None else (expected_token.encode(),))
         replay = self._replay_start(
             command_id,
             "execution",
@@ -1675,7 +1707,8 @@ class NamiSyncService:
                     state.phase,
                 )
             decision = self._selection_decision_locked(state, artifact)
-            if not decision.selection:
+            # A token is compared first, so an emptied plan names its change.
+            if not decision.selection and expected_token is None:
                 raise ValueError("Nothing is selected to synchronize")
             if (
                 decision.requires_destructive_confirmation
@@ -1698,6 +1731,7 @@ class NamiSyncService:
                 user_deselected=user_deselected,
                 expected_artifact=artifact,
                 selection_decision=decision,
+                expected_token=expected_token,
             )
             session_id, _receipt = self._submit_session(
                 EXECUTION_KIND,
@@ -3422,6 +3456,9 @@ def _setup_location(value: LocationCandidateResult) -> TaskSetupLocationView:
 __all__ = [
     "BulkControlView",
     "CommandIdConflictError",
+    "CommitMismatch",
+    "CommitTokenError",
+    "CommitTokenMismatch",
     "ControlView",
     "DatabaseContractView",
     "DatabaseAdmissionError",
@@ -3434,6 +3471,7 @@ __all__ = [
     "LocationResolutionView",
     "LocationSession",
     "NamiSyncService",
+    "PlanReadiness",
     "PlanSession",
     "PreservationSettingsView",
     "ResultClassificationView",
@@ -3454,4 +3492,5 @@ __all__ = [
     "SyncPathInputError",
     "classify_result",
     "default_database_paths",
+    "parse_commit_token",
 ]

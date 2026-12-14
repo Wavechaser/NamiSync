@@ -18,6 +18,7 @@ from xxhash import xxh3_128
 
 from namisync.core.execution import (
     Commitment,
+    CommitToken,
     ExecutionSet,
     RecordingSpec,
     TaskRecordingIssue,
@@ -180,6 +181,8 @@ from .models import (
     HistoryItemPageView,
     HistoryItemView,
     HistoryRunSummaryView,
+    CommitMismatch,
+    CommitTokenMismatch,
     PlanArtifact,
     PlanOperationView,
     PlanRequest,
@@ -254,6 +257,36 @@ def execution_selection_digest_hex(decision: ExecutionSelection) -> str:
     """Return the canonical commitment digest for one effective selection."""
 
     return decision.selection_digest.hex()
+
+
+def _commit_token(artifact: PlanArtifact, decision: ExecutionSelection) -> CommitToken:
+    return CommitToken(
+        artifact.plan.fingerprint,
+        decision.selection_digest,
+        artifact.request.ledger_instance_id,
+        len(decision.selection),
+    )
+
+
+def require_commit_token_match(reviewed: CommitToken, current: CommitToken) -> None:
+    """Refuse a reviewed token that names another ledger, plan or selection.
+
+    The ledger is compared first, since a replaced ledger changes what any
+    plan means; then the plan; then the selection, which a later command's
+    selection flags must reproduce. The reviewed count is never compared.
+    """
+
+    if type(reviewed) is not CommitToken or type(current) is not CommitToken:
+        raise TypeError("commit token comparison requires two commit tokens")
+    if reviewed.ledger_instance_id != current.ledger_instance_id:
+        difference = CommitMismatch.LEDGER_INSTANCE
+    elif reviewed.plan_fingerprint != current.plan_fingerprint:
+        difference = CommitMismatch.PLAN_FINGERPRINT
+    elif reviewed.selection_digest != current.selection_digest:
+        difference = CommitMismatch.SELECTION_DIGEST
+    else:
+        return
+    raise CommitTokenMismatch(difference, reviewed, current)
 
 
 def build_plan_node_tree(request_id: str, plan_value: Plan) -> NodeTree:
@@ -1206,24 +1239,18 @@ class LocalWorkflowRuntime:
         user_deselected: frozenset[str] = frozenset(),
         expected_artifact: object | None = None,
         selection_decision: ExecutionSelection | None = None,
+        expected_token: CommitToken | None = None,
     ) -> ExecutionRequest:
-        artifact = self.get_plan(request_id)
-        if expected_artifact is not None and artifact is not expected_artifact:
-            raise ValueError("plan changed before selection commitment")
-        if not artifact.verdict.ok:
-            raise ValueError("a refused plan cannot be committed")
-        decision = (
-            derive_execution_selection(
-                artifact.plan,
-                user_deselected=user_deselected,
-            )
-            if selection_decision is None
-            else require_derived_execution_selection(
-                selection_decision,
-                plan=artifact.plan,
-                user_deselected=user_deselected,
-            )
+        artifact, decision = self._committable_selection(
+            request_id,
+            user_deselected=user_deselected,
+            expected_artifact=expected_artifact,
+            selection_decision=selection_decision,
         )
+        if expected_token is not None:
+            require_commit_token_match(
+                expected_token, _commit_token(artifact, decision)
+            )
         selection = decision.selection
         if not selection:
             raise ValueError("Nothing is selected to synchronize")
@@ -1248,6 +1275,53 @@ class LocalWorkflowRuntime:
                 verify_after_execute=verify_after_execute,
             )
         )
+
+    def issue_commit_token(
+        self,
+        request_id: str,
+        *,
+        user_deselected: frozenset[str] = frozenset(),
+        expected_artifact: object | None = None,
+        selection_decision: ExecutionSelection | None = None,
+    ) -> CommitToken:
+        """Return the token a later ``commit_plan`` must be given for this review."""
+
+        artifact, decision = self._committable_selection(
+            request_id,
+            user_deselected=user_deselected,
+            expected_artifact=expected_artifact,
+            selection_decision=selection_decision,
+        )
+        if not decision.selection:
+            raise ValueError("Nothing is selected to synchronize")
+        return _commit_token(artifact, decision)
+
+    def _committable_selection(
+        self,
+        request_id: str,
+        *,
+        user_deselected: frozenset[str],
+        expected_artifact: object | None,
+        selection_decision: ExecutionSelection | None,
+    ) -> tuple[PlanArtifact, ExecutionSelection]:
+        artifact = self.get_plan(request_id)
+        if expected_artifact is not None and artifact is not expected_artifact:
+            raise ValueError("plan changed before selection commitment")
+        if not artifact.verdict.ok:
+            raise ValueError("a refused plan cannot be committed")
+        decision = (
+            derive_execution_selection(
+                artifact.plan,
+                user_deselected=user_deselected,
+            )
+            if selection_decision is None
+            else require_derived_execution_selection(
+                selection_decision,
+                plan=artifact.plan,
+                user_deselected=user_deselected,
+            )
+        )
+        return artifact, decision
 
     def get_execution_details(self, run_id: str) -> ExecutionDetails:
         with self._lock:
