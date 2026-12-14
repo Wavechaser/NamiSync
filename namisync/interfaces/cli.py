@@ -24,6 +24,7 @@ from namisync.interfaces.service import (
     LocationResolutionError,
     NamiSyncService,
     PlanReadiness,
+    RunScopeRefusal,
     SessionAdmissionRefused,
     SessionEventView,
     SessionRecordView,
@@ -185,6 +186,13 @@ def build_parser() -> argparse.ArgumentParser:
         "verify", help="verify current files against retained evidence"
     )
     _add_location_arguments(verify)
+    verify.add_argument(
+        "--run",
+        metavar="RUN",
+        help="verify only the files this sync run (as `namisync history` lists "
+        "it) copied, in the location it wrote; given instead of ROOT, "
+        "--location-id and --path",
+    )
 
     rebaseline = subcommands.add_parser(
         "rebaseline",
@@ -525,15 +533,42 @@ def _run_location_workflow(
     stdout: TextIO,
     stderr: TextIO,
 ) -> int:
-    try:
-        root_path, location_id = _location_selection(namespace)
-    except ValueError as error:
-        print(f"Location input error: {_safe(error)}", file=stderr)
-        print(
-            "Provide exactly one ROOT or --location-id ID and retry.",
-            file=stderr,
-        )
-        return EXIT_USAGE
+    run_token = getattr(namespace, "run", None)
+    if run_token is not None:
+        if (
+            namespace.location is not None
+            or namespace.location_id is not None
+            or namespace.selected_paths
+        ):
+            print(
+                "Input error: --run cannot be combined with ROOT, --location-id "
+                "or --path.",
+                file=stderr,
+            )
+            print(
+                "The run names its target and the files it copied; give --run "
+                "RUN alone, or ROOT or --location-id ID with any --path.",
+                file=stderr,
+            )
+            return EXIT_USAGE
+        if not run_token:
+            print("Input error: --run needs a run token.", file=stderr)
+            print(
+                "Copy the run token from `namisync history` and retry.",
+                file=stderr,
+            )
+            return EXIT_USAGE
+        root_path = location_id = None
+    else:
+        try:
+            root_path, location_id = _location_selection(namespace)
+        except ValueError as error:
+            print(f"Location input error: {_safe(error)}", file=stderr)
+            print(
+                "Provide exactly one ROOT or --location-id ID and retry.",
+                file=stderr,
+            )
+            return EXIT_USAGE
 
     default_ledger, default_history = default_database_paths()
     ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
@@ -554,13 +589,15 @@ def _run_location_workflow(
         )
         return EXIT_USAGE
     session = None
+    selected = _selected_databases(namespace, ledger, history)
     try:
         refusal = _database_refusal(
             service, stdout, stderr,
             roots=() if root_path is None else (root_path,),
             selected_mount=namespace.selected_mount,
             selected_paths=selected_paths,
-            selected=_selected_databases(namespace, ledger, history),
+            selected=selected,
+            rootless_option="--location-id" if run_token is None else "--run",
         )
         if refusal is not None:
             return refusal
@@ -571,7 +608,30 @@ def _run_location_workflow(
                 "selected_paths": selected_paths,
                 "selected_mount": namespace.selected_mount,
             }
-            if namespace.command == "inventory":
+            if run_token is not None:
+                # The service decides scope and location; this only renders.
+                started = service.start_run_verify(
+                    run_token, selected_mount=namespace.selected_mount
+                )
+                scope, session = started.scope, started.session
+                if scope.refusal is not None:
+                    _render_run_scope_refusal(scope, stderr)
+                    if selected is not None:
+                        print(selected(stderr), file=stderr)
+                    return EXIT_REFUSED
+                if session is None:
+                    print(
+                        f"Nothing to verify: run {_safe(run_token)} copied no files.",
+                        file=stdout,
+                    )
+                    return EXIT_SUCCESS
+                print(
+                    f"Verifying the {len(scope.copied_paths):,} file(s) run "
+                    f"{_safe(run_token)} copied into location {scope.location_id} "
+                    f"(its target was {_safe(scope.target_root)} when it ran).",
+                    file=stdout,
+                )
+            elif namespace.command == "inventory":
                 session = service.start_inventory(**common)
             elif namespace.command == "baseline":
                 session = service.start_baseline(**common)
@@ -585,6 +645,9 @@ def _run_location_workflow(
             _render_resolution_error(error, stderr)
             return EXIT_USAGE
         except KeyError as error:
+            if run_token is not None:
+                # The run, not the user, named the location and paths.
+                return _run_verify_could_not_start(error, stderr)
             print(f"Unknown location: {_safe(error)}", file=stderr)
             print(
                 "Check --location-id and --database, or run inventory ROOT "
@@ -593,6 +656,8 @@ def _run_location_workflow(
             )
             return EXIT_USAGE
         except (OSError, ValueError) as error:
+            if run_token is not None:
+                return _run_verify_could_not_start(error, stderr)
             print(f"Location input error: {_safe(error)}", file=stderr)
             print(
                 "Use an accessible root, canonical root-relative --path "
@@ -886,6 +951,7 @@ def _database_refusal(
     selected_paths: tuple[str, ...] = (),
     paired: bool = False,
     selected: Callable[[TextIO], str] | None = None,
+    rootless_option: str = "--location-id",
 ) -> int | None:
     """Admit the pair for mutating work, migrating or completing it first.
 
@@ -893,7 +959,8 @@ def _database_refusal(
     gains a new one. Both wait for the command's own roots: when they are
     refused, or a database sits inside one, nothing is changed and the
     command's ordinary admission reports the input error. With no root
-    (``--location-id``) a missing database is refused, never created.
+    (``--location-id`` or ``--run``, named by ``rootless_option``) a missing
+    database is refused, never created.
     """
 
     contract = service.validate_database_contracts()
@@ -931,7 +998,7 @@ def _database_refusal(
         print(f"Database pair refused: {_safe(contract.reason)}.", file=stderr)
         print(
             f"The {'ledger' if contract.reason == 'ledger-missing' else 'history'} "
-            "database is missing. A --location-id command does "
+            f"database is missing. A {rootless_option} command does "
             "not create it, because no root is given to check its path against. "
             "Run the command with its ROOT, run a sync, or start NamiSync once to "
             "create it, then try again. "
@@ -1823,6 +1890,100 @@ def _render_commit_mismatch(mismatch: CommitTokenMismatch, errors: TextIO) -> No
         "review the current plan, then commit its token.",
         file=errors,
     )
+
+
+def _run_verify_could_not_start(error: BaseException, errors: TextIO) -> int:
+    print(f"Verify could not start: {_safe(error)}", file=errors)
+    return EXIT_FAILED
+
+
+def _render_run_scope_refusal(scope, errors: TextIO) -> None:
+    """Say why the workflow's ``RunScope`` has no files, and the wider command."""
+
+    run = _safe(scope.run_token)
+    reason = scope.refusal
+    if reason is RunScopeRefusal.UNKNOWN_RUN:
+        text = (
+            f"History has no run named {run}. Runs are listed by `namisync "
+            "history`, with the same database options."
+        )
+    elif reason is RunScopeRefusal.NOT_A_SYNC:
+        kind = _safe(scope.activity_kind)
+        article = "an" if kind[:1] in set("aeiou") else "a"
+        text = f"Run {run} is {article} {kind} run, not a sync, so it copied no files."
+    elif reason is RunScopeRefusal.EARLIER_LEDGER:
+        text = (
+            f"Run {run} was recorded against an earlier ledger (it was restored "
+            "or reset, or another database was given), so this ledger holds no "
+            "evidence of its copies."
+        )
+    elif reason is RunScopeRefusal.UNFINISHED:
+        text = (
+            f"Run {run} has not finished, or it stopped before History or the "
+            "ledger recorded its end, so History cannot say which files it copied."
+        )
+    elif reason is RunScopeRefusal.TARGET_UNRECORDED:
+        text = (
+            f"This ledger did not record which location run {run} wrote, so "
+            "its copies cannot be found safely."
+        )
+    elif reason is RunScopeRefusal.TOO_MANY_COPIES:
+        text = (
+            f"Run {run} copied {scope.history_copies:,} files, more than the "
+            f"{scope.copy_limit:,} one verify can check; none were left out to fit."
+        )
+    else:
+        so_far = "" if scope.history_finished else " so far"
+        held = (
+            f"History has {scope.history_copies:,} of this run's "
+            f"{scope.run_copies:,} copies{so_far}"
+            if scope.run_copies is not None
+            else f"History has {scope.history_copies:,} of this run's copies"
+            f"{so_far}, and the ledger did not record how many it made in all"
+        )
+        if not scope.history_finished:
+            text = (
+                f"History has not finished recording run {run}, though the "
+                f"ledger has: {held}. If the run ended moments ago, try again "
+                "shortly; if this persists, History's record of it is incomplete."
+            )
+        else:
+            rest = (
+                " Even so, a degraded audit cannot show that these are all of them."
+                if scope.history_holds_every_copy
+                else " Verifying only those would leave the rest unchecked."
+            )
+            text = (
+                f"History's record of run {run} is incomplete (its audit was "
+                f"degraded): {held}.{rest}"
+            )
+    print(f"Verify refused: {text}", file=errors)
+    if scope.location_id is None:
+        print(
+            "Nothing was verified. To verify a whole location, run `namisync "
+            "verify ROOT`.",
+            file=errors,
+        )
+        if scope.target_root is not None:
+            print(
+                f"History recorded this run's target as {_safe(scope.target_root)}; "
+                "check that the path still names that location before using it.",
+                file=errors,
+            )
+    elif reason is RunScopeRefusal.TOO_MANY_COPIES:
+        print(
+            "Nothing was verified, and no single verify can check this run. "
+            f"`namisync verify --location-id {scope.location_id} --path FILE` "
+            "checks only the exact files named, each with its own --path, "
+            f"up to {scope.copy_limit:,} per command.",
+            file=errors,
+        )
+    else:
+        print(
+            "Nothing was verified. To verify the whole destination, run "
+            f"`namisync verify --location-id {scope.location_id}`.",
+            file=errors,
+        )
 
 
 def _render_result_summary(label: str, result, output: TextIO) -> None:

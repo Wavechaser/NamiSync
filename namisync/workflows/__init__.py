@@ -62,6 +62,8 @@ from namisync.workflows.models import (
     PlanReadiness,
     PlanRequest,
     PlanReview,
+    RunScope,
+    RunScopeRefusal,
 )
 from namisync.workflows.plan_projection import (
     _sort_plan_projection_from_canonical,
@@ -174,6 +176,8 @@ __all__ = [
     "RememberedLocation",
     "RememberedLocations",
     "RememberedPair",
+    "RunScope",
+    "RunScopeRefusal",
     "SessionAdmissionRefused",
     "SyncDependencies",
     "SyncOptions",

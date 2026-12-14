@@ -318,6 +318,10 @@ are ordinary new sessions, while recovery observes only the original command.
 The operation may establish missing evidence and report baselined/incomplete;
 this is not a verification success. Missing and unsupported targets keep ordinary
 outcomes and scan warnings, including zero outcomes when no row exists.
+`verify --run` is the same ordinary verification over a past sync run's copied
+paths as History records them, in the location the ledger recorded the run
+writing, refused when they cannot be defined
+([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)).
 
 The former no-rescan exact-manual handoff and one-shot opportunity are retired.
 Linked automatic verification retains its distinct transient copy evidence,

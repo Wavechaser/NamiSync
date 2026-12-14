@@ -26,6 +26,8 @@ from namisync.core.execution import (
 from namisync.core.evidence import RecordingStatus
 from namisync.core.events import Envelope
 from namisync.core.integrity import (
+    INTEGRITY_CANDIDATE_ROW_LIMIT,
+    IntegrityCandidateLimitError,
     IntegrityOutcome,
     IntegrityMode,
     IntegritySelection,
@@ -77,6 +79,7 @@ from namisync.db.connections import validate_database_path
 from namisync.db.contracts import DatabaseConnectionOwner
 from namisync.db.history import (
     DEFAULT_HISTORY_WINDOW_POLICY,
+    MAX_HISTORY_PAGE_SIZE,
     HistoryClassificationQuery,
     HistoryContext,
     HistoryEventPage,
@@ -139,6 +142,8 @@ from .execution_review import (
     RetainedExecutionReview,
     admit_execution_evidence_subjects,
     build_retained_execution_review,
+    copied_path_scope,
+    is_successful_copy,
     read_execution_evidence as classify_execution_evidence,
     read_retained_integrity_items,
     read_retained_operation_items,
@@ -187,6 +192,8 @@ from .models import (
     PlanOperationView,
     PlanRequest,
     PlanReview,
+    RunScope,
+    RunScopeRefusal,
     WorkflowPreparation,
 )
 from .sync import (
@@ -1584,6 +1591,101 @@ class LocalWorkflowRuntime:
             summary = repository.get_summary(run_token)
             lineage = self._history_lineage() if read_ledger else None
             return _history_summary_view(summary, lineage)
+
+    def resolve_run_scope(self, run_token: str) -> RunScope:
+        """The files one sync run copied, as History records them, or why not.
+
+        Reads History and the ledger and writes neither. History defines the
+        files only for a finished sync run with a healthy audit that belongs
+        to the current ledger (the read rule History marks runs by); the
+        ledger defines where, by the location it recorded the run writing.
+        A run History holds only part of is never narrowed to that part: it
+        is refused with what History holds and, when the ledger recorded the
+        whole run, how many copies it made. A scope is never truncated.
+        """
+
+        if type(run_token) is not str:
+            raise TypeError("run token must be text")
+        with self._history_read() as repository:
+            if repository is None:
+                return RunScope(run_token, RunScopeRefusal.UNKNOWN_RUN)
+            try:
+                summary = repository.get_summary(run_token)
+            except KeyError:
+                return RunScope(run_token, RunScopeRefusal.UNKNOWN_RUN)
+        kind = summary.activity_kind
+        target = summary.target_context
+        if kind != "sync":
+            return RunScope(run_token, RunScopeRefusal.NOT_A_SYNC, kind, target)
+        healthy = summary.finalized and summary.audit is RecordingStatus.OK
+        # Unlike History listings, an unreadable ledger is an error here.
+        with self._ledger_read() as ledger:
+            current = _ledger_membership(summary, ledger.ledger_lineage()) == "current"
+            # The ledger's ids are looked up only for a run of this ledger.
+            recorded = ledger.read_run_record(run_token) if current else None
+        if not current:
+            return RunScope(run_token, RunScopeRefusal.EARLIER_LEDGER, kind, target)
+        location_id = None if recorded is None else recorded.target_location_id
+        if not summary.finalized and (recorded is None or not recorded.finished):
+            # Still running, or stopped before either database recorded its end.
+            return RunScope(
+                run_token, RunScopeRefusal.UNFINISHED, kind, target, location_id
+            )
+        copies: list[str] = []
+        read = after_order = 0
+        while after_order < summary.item_count:
+            with self._history_read() as repository:
+                if repository is None:
+                    raise RuntimeError("History closed while its run was read")
+                page = repository.get_item_page(
+                    run_token,
+                    after_order=after_order,
+                    through_order=summary.item_count,
+                    limit=MAX_HISTORY_PAGE_SIZE,
+                )
+            copies.extend(
+                snapshot.item.path
+                for snapshot in page.items
+                if is_successful_copy(snapshot.item)
+            )
+            read += len(page.items)
+            if not page.has_more:
+                break
+            if page.next_after_order <= after_order:
+                raise RuntimeError("history item page did not advance")
+            after_order = page.next_after_order
+        # A short read would narrow the scope without saying so.
+        if read != summary.item_count:
+            raise RuntimeError("history item watermark is incomplete")
+        if not healthy:
+            whole = recorded is not None and recorded.finished and recorded.recording_ok
+            return RunScope(
+                run_token,
+                RunScopeRefusal.DEGRADED_AUDIT,
+                kind,
+                target,
+                location_id,
+                history_copies=len(copies),
+                run_copies=recorded.copied_count if whole else None,
+                # The ledger may finish a run moments before History does.
+                history_finished=summary.finalized,
+            )
+        if location_id is None:
+            return RunScope(run_token, RunScopeRefusal.TARGET_UNRECORDED, kind, target)
+        try:
+            paths = copied_path_scope(copies)
+        except IntegrityCandidateLimitError:
+            # Refused whole with its count; a scope is never truncated.
+            return RunScope(
+                run_token,
+                RunScopeRefusal.TOO_MANY_COPIES,
+                kind,
+                target,
+                location_id,
+                history_copies=len({normalize_relative_path(path) for path in copies}),
+                copy_limit=INTEGRITY_CANDIDATE_ROW_LIMIT,
+            )
+        return RunScope(run_token, None, kind, target, location_id, paths)
 
     def _history_lineage(self) -> LedgerLineage | None:
         # Read once after History, as a second snapshot: a restore between the

@@ -853,7 +853,12 @@ own database, and the pair operation supplies anything that needs both.
   UTC, so a clock set back across a cut can misplace runs near it; this is
   disclosed, not defended. Cross-database lookups, which resolve a run's
   location, mapping or inventory ids in the ledger, apply only to `current`
-  runs. No reader performs one yet; later readers must keep to this.
+  runs. The run-scope resolver behind `verify --run` is the first: it reads a
+  run's ledger record, its target location id and recorded copy count
+  (`LedgerRepository.read_run_record`), only for a `current` run, and fails
+  rather than read a run as `unknown` when the ledger cannot be read
+  ([COMMANDLINE](COMMANDLINE.md#run-scoped-verify)). Later readers must keep
+  to this.
 - **A backup copied into place by hand is refused.** A live ledger whose
   lineage has a `backup-cut` naming its own `instance_id` can only be a backup
   file copied over the ledger, since restore always issues a new instance id.

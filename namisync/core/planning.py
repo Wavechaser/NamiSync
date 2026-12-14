@@ -79,6 +79,13 @@ class OperationKind(StrEnum):
     NOOP = "noop"
 
 
+# Kinds whose success publishes copied bytes at the operation's target path:
+# the files a run "copied", for run-scoped verification and its ledger count.
+COPY_LIKE_KINDS = frozenset(
+    {OperationKind.COPY, OperationKind.UPDATE, OperationKind.MOVE_UPDATE}
+)
+
+
 def planned_metadata_matches(
     actual: FileStat, expected: FileStat, kind: OperationKind
 ) -> bool:

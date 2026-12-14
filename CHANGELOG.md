@@ -27,6 +27,19 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Run-scoped verify (2026-12-14)
+
+- `namisync verify --run RUN` verifies exactly the files one sync run copied,
+  as `verify --location-id ID --path ...` would for the location the ledger
+  recorded the run writing, never wherever History's target path points now
+  (M2-B12b). When they cannot be defined it exits `3` with nothing started and
+  names the reason and the wider command: an unknown, unfinished or non-sync
+  run, a run against an earlier ledger or whose location it did not record,
+  more copies than one verify selects (never truncated), or a degraded audit,
+  for which it says how many copies History holds of the run's total. A run
+  that copied nothing exits `0`. The run-scope resolver is the workflow's, for
+  M2-B6's run detail too.
+
 #### Commit tokens (2026-12-14)
 
 - `namisync sync --plan-only` prints the review and one commit token without

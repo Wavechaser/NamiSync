@@ -750,6 +750,77 @@ class HistoryEventPageView:
     events: tuple[HistoryEventView, ...]
 
 
+class RunScopeRefusal(StrEnum):
+    """Why History cannot define the files one run copied.
+
+    A command scoped to a run refuses on any of these rather than widen or
+    narrow its scope; more reasons may follow (pruned runs, M2-B3c).
+    """
+
+    UNKNOWN_RUN = "unknown-run"
+    NOT_A_SYNC = "not-a-sync"
+    EARLIER_LEDGER = "earlier-ledger"
+    UNFINISHED = "unfinished"
+    DEGRADED_AUDIT = "degraded-audit"
+    TARGET_UNRECORDED = "target-unrecorded"
+    TOO_MANY_COPIES = "too-many-copies"
+
+
+@dataclass(frozen=True, slots=True)
+class RunScope:
+    """The files one sync run copied into its target, or why History cannot say.
+
+    ``location_id`` is the ledger location the run wrote, known only for a
+    run of the current ledger that recorded it; work on the run binds to it.
+    ``target_root`` is the target's path as History recorded it, for display
+    only, since that path may name another volume now. ``copied_paths`` are
+    the run's successful copy-like targets, one per path, when ``refusal`` is
+    None; none means the run copied nothing, never a whole location.
+
+    A degraded audit carries the copies History holds (``history_copies``),
+    how many the ledger recorded when it recorded the whole run
+    (``run_copies``), and whether History has finished the run at all
+    (``history_finished``). Too many copies carries their count
+    (``history_copies``) and the bound (``copy_limit``).
+    """
+
+    run_token: str
+    refusal: RunScopeRefusal | None
+    activity_kind: str | None = None
+    target_root: str | None = None
+    location_id: int | None = None
+    copied_paths: tuple[str, ...] = ()
+    history_copies: int | None = None
+    run_copies: int | None = None
+    history_finished: bool = True
+    copy_limit: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.refusal is not None and self.copied_paths:
+            raise ValueError("a refused run scope carries no paths")
+        if self.refusal is None and (
+            self.activity_kind != "sync"
+            or self.target_root is None
+            or type(self.location_id) is not int
+        ):
+            raise ValueError("a run scope needs a sync run and its ledger location")
+        degraded = self.refusal is RunScopeRefusal.DEGRADED_AUDIT
+        too_many = self.refusal is RunScopeRefusal.TOO_MANY_COPIES
+        if (
+            (degraded or too_many) != (self.history_copies is not None)
+            or too_many != (self.copy_limit is not None)
+            or (self.run_copies is not None and not degraded)
+            or (not self.history_finished and not degraded)
+        ):
+            raise ValueError("run scope counts do not match its refusal")
+
+    @property
+    def history_holds_every_copy(self) -> bool:
+        """Whether History holds as many copies as the ledger's whole count."""
+
+        return self.run_copies is not None and self.history_copies == self.run_copies
+
+
 @dataclass(frozen=True, slots=True)
 class PlanArtifact:
     request: PlanRequest

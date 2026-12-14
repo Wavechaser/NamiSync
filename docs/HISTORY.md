@@ -372,6 +372,17 @@ terminal CLI render also replays the fixed finalized item watermark, so a run
 that finishes before observation still has canonical itemized output; a
 degraded audit falls back to the items observed live.
 
+The workflow's run-scope resolver (`resolve_run_scope`, behind `verify --run`
+in [COMMANDLINE](COMMANDLINE.md#run-scoped-verify)) reads one summary and then
+item pages through its fixed item watermark, requiring every canonical item up
+to it. It takes a run's items as the whole run only when the run is finalized
+with `audit=ok`. A finalized degraded run, or an incomplete one whose end the
+ledger recorded, is a prefix: its rejected receipts and lost tail hold item
+bodies History does not have, though an incomplete one may only be moments
+from finalizing. An incomplete run the ledger has not finished is left
+unclassified, as above. History's target text is never where the run is
+verified; the ledger's record of the run names its location.
+
 ## Subscriber Repair
 
 A subscriber that receives `Gap` keeps the sequence of its last successfully

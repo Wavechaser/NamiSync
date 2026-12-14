@@ -68,6 +68,8 @@ from namisync.workflows import (
     integrity_request,
     parse_commit_token,
     PlanReadiness,
+    RunScope,
+    RunScopeRefusal,
 )
 from namisync.workflows.database_maintenance import (
     DatabasePairBackup,
@@ -247,6 +249,14 @@ class ExecutionSession:
 class LocationSession:
     request_id: str
     session_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class RunVerifyStart:
+    """A run-scoped verify: the workflow's scope and its session, if one started."""
+
+    scope: RunScope
+    session: LocationSession | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2328,6 +2338,32 @@ class NamiSyncService:
         self._require_open()
         return self._runtime.get_history_summary(run_token, read_ledger=read_ledger)
 
+    def start_run_verify(
+        self,
+        run_token: str,
+        *,
+        selected_mount: str | None = None,
+        command_id: str | None = None,
+    ) -> RunVerifyStart:
+        """Verify exactly the files one sync run copied, in the location it wrote.
+
+        The workflow's run scope decides the files and the ledger location;
+        verification binds that location by id, never by History's path text.
+        A refused scope, or a run that copied nothing, starts no session.
+        """
+
+        self._require_open()
+        scope = self._runtime.resolve_run_scope(run_token)
+        if scope.refusal is not None or not scope.copied_paths:
+            return RunVerifyStart(scope, None)
+        session = self.start_verify(
+            location_id=scope.location_id,
+            selected_paths=scope.copied_paths,
+            selected_mount=selected_mount,
+            command_id=command_id,
+        )
+        return RunVerifyStart(scope, session)
+
     def get_history_items(
         self,
         run_token: str,
@@ -3475,6 +3511,7 @@ __all__ = [
     "PlanSession",
     "PreservationSettingsView",
     "ResultClassificationView",
+    "RunScopeRefusal",
     "ScanWarningView",
     "SemanticSettingsPatchView",
     "SemanticSettingsView",

@@ -9,7 +9,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Callable, Iterable
 
-from namisync.core.evidence import Attestation, ContentEvidence, Provenance
+from namisync.core.evidence import (
+    Attestation,
+    ContentEvidence,
+    Outcome,
+    Provenance,
+    RecordingStatus,
+)
 from namisync.core.integrity import (
     INTEGRITY_CANDIDATE_ROW_LIMIT,
     IntegrityCandidateLimitError,
@@ -27,7 +33,7 @@ from namisync.core.models import (
     VolumeId,
 )
 from namisync.core.pathing import normalize_relative_path
-from namisync.core.planning import MappingPair, MappingSnapshot
+from namisync.core.planning import COPY_LIKE_KINDS, MappingPair, MappingSnapshot
 from namisync.core.review import (
     MAX_PLAN_REVIEW_ROWS,
     exceeds_population_wall,
@@ -119,6 +125,22 @@ class ExecutionEvidenceSnapshot:
     run: ExecutionEvidenceRunFact | None
     receipts: tuple[ExecutionEvidenceReceiptFact, ...]
     inventory: tuple[InventorySnapshot, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerRunRecord:
+    """What the ledger recorded of one sync run, in one snapshot.
+
+    ``target_location_id`` is the location the run wrote (None if the ledger
+    did not record it). ``copied_count`` counts its recorded successful
+    ``COPY_LIKE_KINDS`` operations; it is the run's whole count only when
+    the run is ``finished`` with ``recording_ok``.
+    """
+
+    target_location_id: int | None
+    finished: bool
+    recording_ok: bool
+    copied_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -681,6 +703,43 @@ class LedgerRepository:
                     for row in receipt_rows
                 ),
                 inventory,
+            )
+        finally:
+            self._connection.rollback()
+
+    def read_run_record(self, run_token: str) -> LedgerRunRecord | None:
+        """The ledger's record of one sync run, or None if it has none."""
+
+        if type(run_token) is not str or not run_token:
+            raise ValueError("run token is required")
+        kinds = tuple(sorted(kind.value for kind in COPY_LIKE_KINDS))
+        self._connection.execute("BEGIN")
+        try:
+            run_row = self._connection.execute(
+                """SELECT id, target_location_id,
+                          finish_payload_hash IS NOT NULL AS finished,
+                          recording_status
+                     FROM runs
+                    WHERE run_token = ? AND activity_kind = 'sync'""",
+                (run_token,),
+            ).fetchone()
+            if run_row is None:
+                return None
+            (copied_count,) = self._connection.execute(
+                f"""SELECT count(*) FROM operations
+                     WHERE run_id = ? AND outcome = ?
+                       AND kind IN ({",".join("?" for _ in kinds)})""",
+                (int(run_row["id"]), Outcome.SUCCEEDED.value, *kinds),
+            ).fetchone()
+            return LedgerRunRecord(
+                target_location_id=(
+                    None
+                    if run_row["target_location_id"] is None
+                    else int(run_row["target_location_id"])
+                ),
+                finished=bool(run_row["finished"]),
+                recording_ok=run_row["recording_status"] == RecordingStatus.OK.value,
+                copied_count=int(copied_count),
             )
         finally:
             self._connection.rollback()

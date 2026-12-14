@@ -411,6 +411,15 @@ and classification are owned by `namisync/workflows/models.py` and
 result. Complete-run target uniqueness is retained workflow authority and is
 never inferred from a bounded window or accepted from a browser.
 
+A past run's copied-file scope (`RunScope`, with its `RunScopeRefusal` reasons)
+is owned by `namisync/workflows/models.py` and resolved by
+`LocalWorkflowRuntime.resolve_run_scope`: its files from History's pages, its
+location and copy count from the ledger's run record (`read_run_record` in
+`namisync/db/repositories.py`), with the copy-like kinds both read owned by
+`COPY_LIKE_KINDS` in `namisync/core/planning.py`. The service's
+`start_run_verify` starts verify by that location id only for a scope with
+files; the CLI renders the scope's refusal or counts and decides neither.
+
 ### 3.2 Identity and path meaning
 
 - Persisted relative paths are root-relative strings with a Windows canonical

@@ -4,9 +4,9 @@ Status: reviewed `sync`, retained `history`, M1 location-centric
 `inventory`/`baseline`/`verify`/`rebaseline` and the M2 database maintenance
 commands `check`/`backup`/`restore` are implemented through the shared
 interface service. Optional execute-to-verify, final typed result
-classification, explicit location binding, isolated ledger/history overrides
-and `sync` commit tokens (M2-B12a) are active. Queue release and
-machine-readable output remain deferred.
+classification, explicit location binding, isolated ledger/history overrides,
+`sync` commit tokens (M2-B12a) and run-scoped `verify --run` (M2-B12b) are
+active. Queue release and machine-readable output remain deferred.
 
 ## Entry Points
 
@@ -298,7 +298,8 @@ correspondence in the ledger.
 ### M1 Location And Integrity Commands
 
 All four commands require exactly one location selector: positional `ROOT` or
-`--location-id ID`. A numeric positional value remains a path; only the named
+`--location-id ID`, except that `verify` may instead name a sync run with
+`--run RUN` ([Run-scoped verify](#run-scoped-verify)). A numeric positional value remains a path; only the named
 option denotes a retained location id. They accept repeatable
 `--path RELATIVE_PATH` values as an exact root-relative selected scope,
 `--mount MOUNT` to resolve one candidate from an ambiguous cloned-volume
@@ -332,6 +333,93 @@ admission. Offline/missing/unavailable refusals explain the corrective action
 and perform no missing reconciliation; ambiguity prints candidates for an
 explicit `--mount` retry. A selected location is never inferred from another
 argument or a mapping role.
+
+#### Run-scoped verify
+
+`verify --run RUN` verifies exactly the files one sync run copied: the targets
+of its successful `copy`, `update` and `move_update` operations, one per path,
+in the location the run wrote. `RUN` is a run as `namisync history` lists it
+and `history RUN` accepts it; an empty `RUN` is a usage error, exit `2`. The
+run defines both the location and the scope, so `--run` with `ROOT`,
+`--location-id` or `--path` is a usage error, exit `2`; `--mount` and the
+database options still apply.
+
+History names which files; the ledger names where. The location is the one
+the ledger recorded the run writing (`runs.target_location_id`), and it is
+bound by id exactly as `verify --location-id ID --path <each copied file>`
+would bind it, so an offline, ambiguous or missing location keeps that route's
+refusal and guidance, and a re-lettered volume still resolves to the run's
+location. History's target text is shown, never resolved: it may name another
+volume or folder now. Verify's own results and exit codes follow, so a copied
+file changed since is reported modified or mismatched, and one deleted since
+is reported missing. Before it, `Verifying the N file(s) run RUN copied into
+location ID (its target was <target> when it ran).` is printed. As with
+`--location-id`, the database pair migrates before the run is read, and a
+missing database is refused, not created.
+
+The scope and the decision to start come from the workflows and the service:
+the run-scope resolver (`LocalWorkflowRuntime.resolve_run_scope`, `RunScope`
+and `RunScopeRefusal` in `namisync/workflows/models.py`) reads History and the
+ledger and writes neither, and `NamiSyncService.start_run_verify` starts verify
+only for a scope with files; the CLI renders the result. The resolver defines
+the scope only for a finished sync run with a healthy audit that belongs to
+the current ledger, by the read rule `history` marks runs with
+([DATABASE](DATABASE.md#ledger-instance-and-ids)), and whose location that
+ledger recorded. Otherwise the command exits `3`, starts no session, writes
+nothing, and prints `Verify refused:` with the reason, then `Nothing was
+verified.` and the wider command: when the ledger recorded the run's location,
+"To verify the whole destination, run" with `namisync verify --location-id ID`
+in backticks, which binds that location whatever its drive letter is now;
+otherwise "To verify a whole location, run" with `namisync verify ROOT`, and,
+when History recorded a target, `History recorded this run's target as
+<target>; check that the path still names that location before using it.` The
+line naming custom database options follows. The reasons:
+
+- an unknown run: `History has no run named RUN.`, then where runs are listed
+  (`namisync history`, with the same database options);
+- a run that is not a sync: `Run RUN is a <kind> run, not a sync, so it copied
+  no files.`;
+- a run against an earlier ledger: `Run RUN was recorded against an earlier
+  ledger (it was restored or reset, or another database was given), so this
+  ledger holds no evidence of its copies.`;
+- an unfinished run, one History has not finalized while the ledger holds no
+  finished record of it either: `Run RUN has not finished, or it stopped before
+  History or the ledger recorded its end, so History cannot say which files it
+  copied.`;
+- a degraded audit, one finalized with `audit=degraded`: `History's record of
+  run RUN is incomplete (its audit was degraded): History has 1,204 of this
+  run's 1,310 copies. Verifying only those would leave the rest unchecked.` The
+  total is the ledger's count of the run's recorded copies, given only when the
+  ledger finished the run with `ledger=ok`; otherwise the sentence reads
+  `History has 1,204 of this run's copies, and the ledger did not record how
+  many it made in all`. When History holds as many as the ledger's total, the
+  last sentence reads `Even so, a degraded audit cannot show that these are all
+  of them.`: the run is still refused, as every degraded audit is;
+- a run the ledger finished while History has not: `History has not finished
+  recording run RUN, though the ledger has: History has 1,204 of this run's
+  1,310 copies so far. If the run ended moments ago, try again shortly; if this
+  persists, History's record of it is incomplete.` History finalizes a run
+  just after the ledger does, so a run read in that moment is refused like a
+  degraded audit until History catches up;
+- a run whose location the ledger did not record: `This ledger did not record
+  which location run RUN wrote, so its copies cannot be found safely.`;
+- more copies than one verify selects: `Run RUN copied 150,001 files, more
+  than the 150,000 one verify can check; none were left out to fit.`, counted
+  as distinct target paths. No wider command is offered, since a whole
+  destination that large exceeds the same bound and `--path` selects exact
+  paths, never a folder's contents: the line says that no single verify can
+  check the run and that `namisync verify --location-id ID --path FILE` checks
+  only the exact files named, up to the bound per command.
+
+In every refusal History's part is never verified on its own, and a scope is
+never truncated. A finished sync run with a healthy audit that copied nothing
+exits `0` with `Nothing to verify: run RUN copied no files.` and starts no
+session: its scope is exactly known and empty, an explicit no-op like sync's
+`Nothing to do`. A History or ledger read that fails, such as an unreadable
+ledger, exits `4` with `Verify could not start:` and the error; once verify has
+started, its own failures are reported as any verify's are. Pruned runs
+gain their refusal through the same resolver with M2-B3c
+([Accepted M2 Additions](#accepted-m2-additions)).
 
 ### Maintenance Commands
 
@@ -528,7 +616,10 @@ Implemented exit categories:
 
 For `sync`, a plan with nothing to do exits `0` and one where nothing can run
 exits `3`, as does a `--commit` token that does not match; an unreadable token
-exits `2` ([Commit tokens](#commit-tokens)).
+exits `2` ([Commit tokens](#commit-tokens)). `verify --run` exits `3` when
+the run's copies cannot be defined or exceed one verify, `0` when the run copied
+nothing, `2` when empty or combined with another scope, and `4` when History or
+the ledger cannot be read ([Run-scoped verify](#run-scoped-verify)).
 
 `check`, `backup` and `restore` use only `0`, `2`, `3` and `4`, as listed under
 [Maintenance Commands](#maintenance-commands); they have no headline.
@@ -601,18 +692,16 @@ remain local and outside managed roots.
 Accepted as M2-B12 ([M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened),
 user decisions 2026-11-20 and 2026-12-14) and unrealized until each sub-row
 lands; this section moves to the command sections above as they do. Commit
-tokens (M2-B12a) have moved to [Commit tokens](#commit-tokens). No flag plans
+tokens (M2-B12a) have moved to [Commit tokens](#commit-tokens) and run-scoped
+verify (M2-B12b) to [Run-scoped verify](#run-scoped-verify). No flag plans
 and executes unreviewed.
 
-- **Run-scoped commands (M2-B12b).** `verify --run RUN` verifies a past run's
-  copies. A command scoped to a run refuses when History can no longer define
-  that scope, and never silently widens it: it names the reason and the wider
-  command. After a degraded audit History holds only a prefix of the run, so
-  the command refuses and says how much History holds ("History has 1,204 of
-  this run's 1,310 copies"). The pruned refusal ("Run X's file details were
-  pruned on <date>; to verify the whole destination, run `namisync verify
-  <target>`") arrives with pruning in M2-B3c. The History page's run detail
-  follows the same rule.
+- **Pruned runs (M2-B3c).** The pruned refusal of a run-scoped command ("Run
+  X's file details were pruned on <date>; to verify the whole destination, run
+  `namisync verify --location-id <id>`", naming the location the run wrote as
+  the other refusals do) arrives with pruning in M2-B3c, through the same
+  run-scope resolver. The History page's run detail (M2-B6) reads that
+  resolver and follows the same rule.
 - **Machine output and agent review (M2-B12c).** `--json` on every command:
   stdout carries exactly one versioned result object, and events go to stderr
   as JSON lines. A 100k-operation plan is tens of megabytes, so sync review

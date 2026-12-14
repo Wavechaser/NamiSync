@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from namisync.core.evidence import ContentEvidence, Outcome, Provenance
@@ -14,7 +14,7 @@ from namisync.core.integrity import (
     IntegrityCandidateLimitExceeded, IntegrityOutcome,
 )
 from namisync.core.pathing import normalize_relative_path
-from namisync.core.planning import OperationKind, Plan, PlanOperation
+from namisync.core.planning import COPY_LIKE_KINDS, OperationKind, Plan, PlanOperation
 from namisync.core.session import Disposition, OperationResult, SessionState
 from namisync.db.repositories import (
     EXECUTION_EVIDENCE_SUBJECT_LIMIT,
@@ -40,11 +40,7 @@ from .models import (
 )
 
 
-_COPY_LIKE = {
-    OperationKind.COPY,
-    OperationKind.UPDATE,
-    OperationKind.MOVE_UPDATE,
-}
+_COPY_LIKE = COPY_LIKE_KINDS
 
 RETAINED_EXECUTION_READ_LIMIT = 256
 
@@ -149,14 +145,31 @@ def build_retained_execution_review(
 
 def successful_copied_paths(review: RetainedExecutionReview) -> tuple[str, ...]:
     """Derive ordinary current-state scope from successful copy-like outcomes."""
-    paths = {}
-    for operation in review.applicable_operations:
-        item = review.operation_items.get(str(operation.op_id))
-        if item is not None and item.outcome is Outcome.SUCCEEDED:
-            paths.setdefault(normalize_relative_path(operation.target_rel_path), operation.target_rel_path)
-            if len(paths) > INTEGRITY_CANDIDATE_ROW_LIMIT:
-                raise IntegrityCandidateLimitError(IntegrityCandidateLimitExceeded.rows())
-    return tuple(paths[key] for key in sorted(paths))
+    return copied_path_scope(
+        operation.target_rel_path
+        for operation in review.applicable_operations
+        if (item := review.operation_items.get(str(operation.op_id))) is not None
+        and item.outcome is Outcome.SUCCEEDED
+    )
+
+
+def is_successful_copy(item: object) -> bool:
+    """Whether a result item is a successful copy, update or move-update."""
+    return (
+        type(item) is ItemOutcome
+        and item.kind in _COPY_LIKE
+        and item.outcome is Outcome.SUCCEEDED
+    )
+
+
+def copied_path_scope(paths: Iterable[str]) -> tuple[str, ...]:
+    """One path per target key, in key order, within the integrity row bound."""
+    by_key: dict[str, str] = {}
+    for path in paths:
+        by_key.setdefault(normalize_relative_path(path), path)
+        if len(by_key) > INTEGRITY_CANDIDATE_ROW_LIMIT:
+            raise IntegrityCandidateLimitError(IntegrityCandidateLimitExceeded.rows())
+    return tuple(by_key[key] for key in sorted(by_key))
 
 
 @dataclass(frozen=True, slots=True, init=False)
