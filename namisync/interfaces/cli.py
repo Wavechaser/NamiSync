@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path, PurePath
 from types import SimpleNamespace
@@ -26,6 +26,7 @@ from namisync.interfaces.command_ingress import (
     ingress_bytes,
 )
 from namisync.interfaces.service import (
+    HISTORY_ACTIVITY_KINDS,
     SELECTION_KINDS,
     CommitMismatch,
     CommitTokenError,
@@ -34,11 +35,13 @@ from namisync.interfaces.service import (
     ExecutionAdmissionView,
     LocationResolutionError,
     NamiSyncService,
+    PathValidationError,
     PlanOptionOverrides,
     PlanReadiness,
     RunScopeRefusal,
     SelectionRequest,
     SelectionRequestError,
+    SemanticSettingsPatchView,
     SessionAdmissionRefused,
     SessionEventView,
     SessionRecordView,
@@ -95,10 +98,30 @@ _CHANGED_SINCE_PLAN_REFUSALS = frozenset(
 RESULT_SCHEMA = "namisync.result"
 RESULT_SCHEMA_VERSION = 1
 REVIEW_DESTRUCTIVE_LIST_BOUND = 1_000
+# Ledger listings (inventory --no-refresh, missing list) print one page of rows:
+# this many unless --limit says otherwise, and never more than the ledger's
+# page bound.
+LISTING_DEFAULT_LIMIT = 1_000
+LISTING_MAX_LIMIT = 10_000
 _COMMANDS = frozenset(
     {"sync", "history", "inventory", "baseline", "verify", "rebaseline",
-     "check", "backup", "restore"}
+     "check", "backup", "restore", "settings", "recent", "missing"}
 )
+# Commands whose action is a second word; --json results name both.
+_GROUPED_COMMANDS = frozenset({"settings", "missing"})
+# The Setup defaults the desktop saves, by their settings.json names.
+_SETTING_KEYS = (
+    "filters", "deletion_policy", "trash_on_update", "preserve_created",
+    "preserve_acl", "propagate_source_casing", "verify_after_execute",
+)
+# settings set's own options, refused as values (see _settings_patch).
+_SETTINGS_SET_OPTIONS = frozenset(
+    {"--database", "--history-database", "--json", "-h", "--help"}
+)
+_VISIBILITY_WORDS = {
+    "acknowledge": ("Acknowledged", "acknowledge"),
+    "restore": ("Restored", "restore"),
+}
 
 
 class _CapturedLines:
@@ -530,6 +553,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--limit", type=_positive_limit, default=20, help="maximum recent runs"
     )
     history.add_argument(
+        "--kind",
+        choices=HISTORY_ACTIVITY_KINDS,
+        metavar="KIND",
+        help=f"list only runs of this kind ({', '.join(HISTORY_ACTIVITY_KINDS)})",
+    )
+    history.add_argument(
+        "--since",
+        type=_since,
+        metavar="DATE",
+        help="list only runs started at or after this local date or time "
+        "(2026-12-01, 2026-12-01T09:30, or with an offset such as +01:00 or Z)",
+    )
+    history.add_argument(
+        "--after",
+        metavar="CURSOR",
+        help="continue a listing after the cursor its last page printed",
+    )
+    history.add_argument(
         "--database",
         help="ledger path read to mark which runs belong to it "
         "(default: the local ledger, unless --history-database is given)",
@@ -542,6 +583,24 @@ def build_parser() -> argparse.ArgumentParser:
         "inventory", help="refresh and print one explicit location"
     )
     _add_location_arguments(inventory)
+    inventory.add_argument(
+        "--no-refresh",
+        action="store_true",
+        help="with --location-id, print the ledger's rows for the location "
+        "without scanning it",
+    )
+    inventory.add_argument(
+        "--limit",
+        type=_page_limit,
+        default=None,
+        help=f"with --no-refresh, the most rows to print (1-{LISTING_MAX_LIMIT:,}; "
+        f"default {LISTING_DEFAULT_LIMIT:,})",
+    )
+    inventory.add_argument(
+        "--after",
+        metavar="ROW",
+        help="with --no-refresh, continue after the row its last page named",
+    )
 
     baseline = subcommands.add_parser(
         "baseline", help="create evidence for files that have no baseline"
@@ -595,13 +654,99 @@ def build_parser() -> argparse.ArgumentParser:
         "backup", metavar="BACKUP", help="a backup file written by namisync backup"
     )
     _add_database_arguments(restore)
-    for command in subcommands.choices.values():
-        command.add_argument(
-            "--json",
-            action="store_true",
-            help="print one JSON result object on standard output and events "
-            "as JSON lines on standard error",
+
+    settings = subcommands.add_parser(
+        "settings", help="show or change the saved Setup defaults"
+    )
+    settings_actions = settings.add_subparsers(
+        dest="action", required=True, metavar="ACTION"
+    )
+    settings_show = settings_actions.add_parser(
+        "show", help="print the saved Setup defaults"
+    )
+    _add_database_arguments(settings_show)
+    settings_set = settings_actions.add_parser(
+        "set",
+        help="save one Setup default",
+        description="Save one Setup default, as desktop Setup saves it. "
+        "filters takes zero or more patterns and replaces the saved list "
+        "(none clears it; put options before KEY, and -- before a pattern "
+        "that starts with -); "
+        "deletion_policy takes trash or additive; the others take true or false.",
+    )
+    settings_set.add_argument(
+        "key", metavar="KEY", help="one of " + ", ".join(_SETTING_KEYS)
+    )
+    settings_set.add_argument("values", nargs="*", metavar="VALUE")
+    _add_database_arguments(settings_set)
+
+    recent = subcommands.add_parser(
+        "recent", help="list the locations recent syncs used, from the ledger"
+    )
+    _add_database_arguments(recent)
+
+    missing = subcommands.add_parser(
+        "missing", help="list, acknowledge or restore missing files in the ledger"
+    )
+    missing_actions = missing.add_subparsers(
+        dest="action", required=True, metavar="ACTION"
+    )
+    missing_list = missing_actions.add_parser(
+        "list", help="print a location's missing rows from the ledger"
+    )
+    missing_list.add_argument(
+        "--location-id", type=_positive_id, required=True,
+        help="the location, as inventory and recent print it",
+    )
+    missing_list.add_argument(
+        "--acknowledged",
+        action="store_true",
+        help="list the acknowledged missing rows instead",
+    )
+    missing_list.add_argument(
+        "--limit",
+        type=_page_limit,
+        default=LISTING_DEFAULT_LIMIT,
+        help=f"the most rows to print (1-{LISTING_MAX_LIMIT:,}; default "
+        f"{LISTING_DEFAULT_LIMIT:,})",
+    )
+    missing_list.add_argument(
+        "--after", metavar="ROW", help="continue after the row its last page named",
+    )
+    _add_database_arguments(missing_list)
+    # A grouped command's options are its actions': they follow the action.
+    grouped = {settings: [settings_show, settings_set], missing: [missing_list]}
+    for action, meaning in (
+        ("acknowledge", "hide missing rows from the default view; their evidence is kept"),
+        ("restore", "show acknowledged missing rows again; no file is restored"),
+    ):
+        visibility = missing_actions.add_parser(action, help=meaning)
+        visibility.add_argument(
+            "--location-id", type=_positive_id, required=True,
+            help="the location, as inventory and recent print it",
         )
+        scope = visibility.add_mutually_exclusive_group(required=True)
+        scope.add_argument(
+            "--path",
+            dest="paths",
+            action="append",
+            metavar="RELATIVE_PATH",
+            help="the missing rows at this root-relative path or under it; repeatable",
+        )
+        scope.add_argument(
+            "--all", action="store_true", help="every missing row of the location",
+        )
+        _add_database_arguments(visibility)
+        grouped[missing].append(visibility)
+
+    for command in subcommands.choices.values():
+        for leaf in grouped.get(command, (command,)):
+            leaf.add_argument(
+                "--json",
+                action="store_true",
+                help="print one JSON result object on standard output and events "
+                "as JSON lines on standard error",
+            )
     return parser
 
 
@@ -721,7 +866,31 @@ def _main(
         _JSON.set(report)
         output, errors = report.stdout, report.stderr
     if report is not None:
-        report.command = namespace.command
+        report.command = (
+            f"{namespace.command} {namespace.action}"
+            if namespace.command in _GROUPED_COMMANDS
+            else namespace.command
+        )
+
+    if namespace.command == "settings":
+        return _run_settings(namespace, output, errors)
+    if namespace.command == "recent":
+        return _run_recent(namespace, output, errors)
+    if namespace.command == "missing":
+        return _run_missing(namespace, output, errors)
+    if namespace.command == "inventory" and namespace.no_refresh:
+        return _run_inventory_listing(namespace, output, errors)
+    if namespace.command == "inventory" and (
+        namespace.limit is not None or namespace.after is not None
+    ):
+        print("Input error: --limit and --after list the ledger's rows, so they need --no-refresh.", file=errors)
+        print(
+            "Add --no-refresh with --location-id ID to list without scanning, or "
+            "leave them out to refresh.",
+            file=errors,
+        )
+        _reason("usage", "listing-needs-no-refresh")
+        return EXIT_USAGE
 
     if namespace.command == "sync":
         # Id files are part of the request, so they share the argument bound.
@@ -1555,6 +1724,19 @@ def _run_location_workflow(
 def _run_history(
     namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO
 ) -> int:
+    filtered = namespace.kind is not None or namespace.since is not None
+    if namespace.run and (filtered or namespace.after is not None):
+        print(
+            "Input error: --kind, --since and --after filter the list of runs, "
+            "not one run.",
+            file=stderr,
+        )
+        print(
+            "Give RUN alone to show that run, or leave it out to list runs.",
+            file=stderr,
+        )
+        _reason("usage", "run-with-filters")
+        return EXIT_USAGE
     default_ledger, default_history = default_database_paths()
     history = (
         Path(namespace.history_database).resolve()
@@ -1615,10 +1797,28 @@ def _run_history(
             _record("items", items)
             return EXIT_SUCCESS
 
-        runs = service.list_history(namespace.limit, read_ledger=read_ledger)
+        # A cursor no page printed ends through the table (input, history-cursor).
+        page = service.list_history_page(
+            namespace.limit,
+            activity_kind=namespace.kind,
+            since=namespace.since,
+            after=namespace.after,
+            read_ledger=read_ledger,
+        )
+        runs = page.runs
         _record("runs", runs)
+        _record("next_cursor", page.next_cursor)
+        _record("filters", {
+            "kind": namespace.kind,
+            "since": None if namespace.since is None else namespace.since.isoformat(),
+        })
         if not runs:
-            print("No retained history runs.", file=stdout)
+            print(
+                "No retained history runs match these filters."
+                if filtered or namespace.after is not None
+                else "No retained history runs.",
+                file=stdout,
+            )
             return EXIT_SUCCESS
         if not read_ledger:
             print(
@@ -1662,6 +1862,12 @@ def _run_history(
                 f"{axes}  {context}{exceptions}{earlier}",
                 file=stdout,
             )
+        if page.next_cursor is not None:
+            print(
+                "More runs follow: run the same command with --after "
+                f"{page.next_cursor} to list them.",
+                file=stdout,
+            )
         return EXIT_SUCCESS
     except DatabaseAdmissionError as error:
         print(f"History admission refused: {_safe(error)}", file=stderr)
@@ -1680,6 +1886,675 @@ def _run_history(
         print(f"History could not be read: {_safe(error)}", file=stderr)
         _reason("history-unreadable")
         return EXIT_FAILED
+    finally:
+        _close_service(service, stderr)
+
+
+def _open_service(
+    namespace: argparse.Namespace, stderr: TextIO,
+) -> tuple[NamiSyncService, Path, Path] | int:
+    """The service for the selected pair, or a configuration exit; opens no database."""
+
+    default_ledger, default_history = default_database_paths()
+    ledger = Path(namespace.database).resolve() if namespace.database else default_ledger
+    history = (
+        Path(namespace.history_database).resolve()
+        if namespace.history_database
+        else default_history
+    )
+    try:
+        return NamiSyncService(ledger, history), ledger, history
+    except (OSError, ValueError) as error:
+        if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
+            return code
+        print(f"Configuration error: {_safe(error)}", file=stderr)
+        print(
+            "Use distinct local ledger and history paths; settings.json is the "
+            "file beside the ledger.",
+            file=stderr,
+        )
+        _reason("configuration")
+        return EXIT_USAGE
+
+
+def _settings_values(options) -> dict[str, object]:
+    """The Setup defaults by their settings.json names."""
+
+    return {
+        "filters": list(options.filters),
+        "deletion_policy": options.deletion_policy,
+        "trash_on_update": options.trash_on_update,
+        "preserve_created": options.preservation.preserve_created,
+        "preserve_acl": options.preservation.preserve_acl,
+        "propagate_source_casing": options.propagate_source_casing,
+        "verify_after_execute": options.verify_after_execute,
+    }
+
+
+def _setting_text(value: object) -> str:
+    if type(value) is bool:
+        return "true" if value else "false"
+    if type(value) is list:
+        return "none" if not value else f"{len(value)} pattern(s)"
+    return _safe(value)
+
+
+def _names_settings_option(value: str) -> bool:
+    """Whether a value spells one of ``settings set``'s options as the parser reads one.
+
+    The parser also takes an unambiguous prefix of a long option (``--data``
+    for ``--database``), so any prefix from three characters counts, with or
+    without ``=VALUE``.
+    """
+
+    name = value.split("=", 1)[0]
+    return name in _SETTINGS_SET_OPTIONS or (
+        len(name) >= 3 and name.startswith("--")
+        and any(option.startswith(name) for option in _SETTINGS_SET_OPTIONS)
+    )
+
+
+def _settings_patch(
+    key: str, values: list[str], stderr: TextIO,
+) -> tuple[str, SemanticSettingsPatchView] | int:
+    """``settings set`` as the patch desktop Setup saves, or an input exit."""
+
+    name = key.replace("-", "_")
+    if name not in _SETTING_KEYS:
+        print(f"Input error: {_safe(key)} is not a setting NamiSync saves.", file=stderr)
+        print(
+            "The settings are " + ", ".join(_SETTING_KEYS) + ". Nothing was saved.",
+            file=stderr,
+        )
+        _reason("input", "settings-key")
+        return EXIT_USAGE
+    options = sorted({value for value in values if _names_settings_option(value)})
+    if options:
+        # After --, an option is read as a value, so a pair named there is
+        # not the one saved to: refuse rather than save to another file.
+        print(
+            f"Input error: {', '.join(_safe(option) for option in options)} came "
+            f"after --, where it is read as a {name} value, not an option.",
+            file=stderr,
+        )
+        print(
+            "Put options before KEY, for example: namisync settings set "
+            "--database LEDGER filters -- -pattern. Nothing was saved.",
+            file=stderr,
+        )
+        _reason("input", "settings-option-as-value")
+        return EXIT_USAGE
+    if name == "filters":
+        value: object = tuple(values)
+    elif len(values) != 1:
+        print(
+            f"Input error: {name} takes one value, and {len(values)} were given.",
+            file=stderr,
+        )
+        print(
+            ("Give trash or additive." if name == "deletion_policy" else "Give true or false.")
+            + " Nothing was saved.",
+            file=stderr,
+        )
+        _reason("input", "settings-value")
+        return EXIT_USAGE
+    elif name == "deletion_policy":
+        value = values[0]
+        if value not in ("trash", "additive"):
+            print(
+                f"Input error: deletion_policy is trash or additive, not {_safe(value)}.",
+                file=stderr,
+            )
+            print(
+                "trash moves target-only files to NamiSync trash; additive keeps "
+                "them. Nothing was saved.",
+                file=stderr,
+            )
+            _reason("input", "settings-value")
+            return EXIT_USAGE
+    else:
+        if values[0] not in ("true", "false"):
+            print(
+                f"Input error: {name} is true or false, not {_safe(values[0])}.",
+                file=stderr,
+            )
+            print("Nothing was saved.", file=stderr)
+            _reason("input", "settings-value")
+            return EXIT_USAGE
+        value = values[0] == "true"
+    return name, SemanticSettingsPatchView(**{name: value})
+
+
+def _run_settings(
+    namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO,
+) -> int:
+    """Show or save the Setup defaults through the owner desktop Setup uses."""
+
+    patch = None
+    if namespace.action == "set":
+        patch = _settings_patch(namespace.key, namespace.values, stderr)
+        if type(patch) is int:
+            return patch
+    opened = _open_service(namespace, stderr)
+    if type(opened) is int:
+        return opened
+    service, _ledger, _history = opened
+    try:
+        if patch is None:
+            return _show_settings(service, stdout, stderr)
+        return _save_setting(service, patch, stdout, stderr)
+    finally:
+        _close_service(service, stderr)
+
+
+def _show_settings(service: NamiSyncService, stdout: TextIO, stderr: TextIO) -> int:
+    path = service.settings_path
+    try:
+        values = _settings_values(service.read_setup_options())
+    except Exception as error:
+        # A read only: whatever ended it, settings.json is as it was.
+        if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+            return code
+        print(
+            f"Settings could not be read: {type(error).__name__}: {_safe(error)}",
+            file=stderr,
+        )
+        print(
+            f"Check that {_safe(path)} can be read, then try again. Nothing was changed.",
+            file=stderr,
+        )
+        _reason("could-not-finish", "settings-read")
+        return EXIT_FAILED
+    _record("settings", values)
+    _record("settings_file", {"path": path, "exists": path.is_file()})
+    print(f"Settings file: {_safe(path)}", file=stdout)
+    if not path.is_file():
+        print("  No settings are saved yet; these are the defaults.", file=stdout)
+    for key, value in values.items():
+        print(f"{key}: {_setting_text(value)}", file=stdout)
+        if key == "filters":
+            for pattern in value:
+                print(f"  {_safe(pattern)}", file=stdout)
+    return EXIT_SUCCESS
+
+
+_SETTINGS_MAY_HAVE_CHANGED = (
+    "settings.json is replaced whole or not at all, so it holds the old or the "
+    "new value; namisync settings show prints which."
+)
+
+
+def _save_setting(
+    service: NamiSyncService,
+    patch: tuple[str, SemanticSettingsPatchView],
+    stdout: TextIO,
+    stderr: TextIO,
+) -> int:
+    name, value = patch
+    path = service.settings_path
+    try:
+        # Writes settings.json only when the value differs from the one read.
+        save = service.save_changed_setup_defaults(value)
+    except TimeoutError as error:
+        if (code := _typed_end(
+            error, stderr, nothing=None, unknown=_SETTINGS_MAY_HAVE_CHANGED,
+        )) is not None:
+            return code
+        # The owner's lock was not taken, so it read and wrote nothing.
+        print(
+            "Settings refused: another NamiSync process is saving the settings.",
+            file=stderr,
+        )
+        print("Nothing was saved. Try again in a moment.", file=stderr)
+        _reason("admission-refused", "settings-busy")
+        return EXIT_REFUSED
+    except OSError as error:
+        if (code := _typed_end(
+            error, stderr, nothing=None, unknown=_SETTINGS_MAY_HAVE_CHANGED,
+        )) is not None:
+            return code
+        print(f"Settings could not be saved: {_safe(error)}", file=stderr)
+        print(
+            f"Check that {_safe(path.parent)} can be read and written, then try "
+            f"again. {_SETTINGS_MAY_HAVE_CHANGED}",
+            file=stderr,
+        )
+        _reason("could-not-finish", "settings-save")
+        return EXIT_FAILED
+    except ValueError as error:
+        if (code := _typed_end(
+            error, stderr, nothing=None, unknown=_SETTINGS_MAY_HAVE_CHANGED,
+        )) is not None:
+            return code
+        # The patch is validated before settings.json is read.
+        print(f"Input error: {name} is refused: {_safe(error)}.", file=stderr)
+        print(
+            (
+                "Give at most 64 distinct nonempty patterns, each up to 1,024 "
+                "bytes and 16,384 in all. "
+                if name == "filters" else ""
+            )
+            + "Nothing was saved.",
+            file=stderr,
+        )
+        _reason("input", "settings-value")
+        return EXIT_USAGE
+    before = _settings_values(save.before)
+    after = _settings_values(save.after)
+    _record("settings", after)
+    _record("settings_file", {"path": path, "exists": path.is_file()})
+    _record("setting", {
+        "key": name, "value": after[name], "previous": before[name], "saved": save.saved,
+    })
+    if not save.saved:
+        print(
+            f"{name} is already {_setting_text(after[name])}, so {_safe(path)} was "
+            "left as it is.",
+            file=stdout,
+        )
+    else:
+        print(
+            f"Saved {name}: {_setting_text(after[name])} (was "
+            f"{_setting_text(before[name])}) in {_safe(path)}.",
+            file=stdout,
+        )
+    if name == "filters":
+        for pattern in after[name]:
+            print(f"  {_safe(pattern)}", file=stdout)
+    return EXIT_SUCCESS
+
+
+def _ledger_refused(
+    error: DatabaseAdmissionError,
+    namespace: argparse.Namespace,
+    ledger: Path,
+    history: Path,
+    stderr: TextIO,
+) -> int:
+    """A ledger a read-only command could not admit; nothing was read or changed."""
+
+    print(f"Ledger admission refused: {_safe(error)}", file=stderr)
+    selected = _selected_databases(namespace, ledger, history)
+    if selected is not None:
+        print(selected(stderr), file=stderr)
+    # A diagnostic type name, as for history-admission-refused.
+    _reason("ledger-admission-refused", type(error).__name__)
+    return EXIT_REFUSED
+
+
+def _ledger_read_failed(
+    error: Exception,
+    label: str,
+    location_id: int | None,
+    stderr: TextIO,
+    *,
+    nothing: str = "Nothing was changed.",
+) -> int:
+    """End a ledger read on an error the table does not map; the read changed nothing."""
+
+    if isinstance(error, KeyError) and location_id is not None:
+        return _unknown_location(location_id, stderr)
+    print(
+        f"{label} could not read the ledger: {type(error).__name__}: {_safe(error)}",
+        file=stderr,
+    )
+    print(
+        f"{nothing} Run namisync check to see whether the ledger needs attention.",
+        file=stderr,
+    )
+    _reason("ledger-unreadable", type(error).__name__)
+    return EXIT_FAILED
+
+
+def _no_ledger(ledger: Path, location_id: int, stderr: TextIO) -> int:
+    print(
+        f"Unknown location: {location_id}; no ledger exists at {_safe(ledger)}.",
+        file=stderr,
+    )
+    print(
+        "Check --database, or run inventory ROOT to create the ledger and "
+        "register the location. Nothing was created.",
+        file=stderr,
+    )
+    _reason("unknown-location")
+    return EXIT_USAGE
+
+
+def _unknown_location(location_id: int, stderr: TextIO) -> int:
+    print(f"Unknown location: {location_id}", file=stderr)
+    print(
+        "Check --location-id and --database: namisync recent and inventory ROOT "
+        "print location ids.",
+        file=stderr,
+    )
+    _reason("unknown-location")
+    return EXIT_USAGE
+
+
+def _location_display(location) -> str:
+    """Where a recorded location was last mounted, for display only."""
+
+    if location.mount_hint is None:
+        return location.volume_relative_path or "Volume root"
+    if location.volume_relative_path:
+        return location.mount_hint.rstrip("\\/") + "\\" + location.volume_relative_path
+    return location.mount_hint
+
+
+def _run_recent(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> int:
+    """The locations recent syncs used, as desktop Setup offers them; reads only the ledger."""
+
+    opened = _open_service(namespace, stderr)
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
+    try:
+        if not ledger.is_file():
+            _record("recent", {"sources": [], "targets": [], "pairs": []})
+            print(
+                f"No recent locations: no ledger exists at {_safe(ledger)} yet. A "
+                "sync or inventory command creates it.",
+                file=stdout,
+            )
+            return EXIT_SUCCESS
+        try:
+            recent = service.remembered_locations()
+        except DatabaseAdmissionError as error:
+            return _ledger_refused(error, namespace, ledger, history, stderr)
+        except Exception as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+                return code
+            return _ledger_read_failed(error, "Recent", None, stderr)
+        _record("recent", recent)
+        if not (recent.sources or recent.targets or recent.pairs):
+            print("No recent locations: this ledger has recorded no sync.", file=stdout)
+            return EXIT_SUCCESS
+        if recent.pairs:
+            print("Recent pairs:", file=stdout)
+        for pair in recent.pairs:
+            print(
+                f"  {_safe(_location_display(pair.source))} (location "
+                f"{pair.source.location_id}) -> {_safe(_location_display(pair.target))} "
+                f"(location {pair.target.location_id})  last used "
+                f"{pair.last_used_at.isoformat()}",
+                file=stdout,
+            )
+        for title, locations in (
+            ("Recent sources:", recent.sources), ("Recent targets:", recent.targets),
+        ):
+            if locations:
+                print(title, file=stdout)
+            for location in locations:
+                print(
+                    f"  location {location.location_id}: "
+                    f"{_safe(_location_display(location))}  last used "
+                    f"{location.last_used_at.isoformat()}",
+                    file=stdout,
+                )
+        print(
+            "Paths show where each volume was mounted when last used; a location "
+            "id finds its volume wherever it is mounted now.",
+            file=stdout,
+        )
+        return EXIT_SUCCESS
+    finally:
+        _close_service(service, stderr)
+
+
+def _run_inventory_listing(
+    namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO,
+) -> int:
+    if (
+        namespace.location is not None
+        or namespace.location_id is None
+        or namespace.selected_paths
+        or namespace.selected_mount is not None
+    ):
+        print(
+            "Input error: --no-refresh lists the rows the ledger holds for one "
+            "location, named by --location-id ID alone.",
+            file=stderr,
+        )
+        print(
+            "Give --location-id ID without ROOT, --path or --mount. namisync recent "
+            "and inventory ROOT print location ids.",
+            file=stderr,
+        )
+        _reason("usage", "no-refresh-needs-location-id")
+        return EXIT_USAGE
+    return _list_rows(
+        namespace, stdout, stderr,
+        limit=LISTING_DEFAULT_LIMIT if namespace.limit is None else namespace.limit,
+        missing=False, acknowledged=False,
+    )
+
+
+def _list_rows(
+    namespace: argparse.Namespace,
+    stdout: TextIO,
+    stderr: TextIO,
+    *,
+    limit: int,
+    missing: bool,
+    acknowledged: bool,
+) -> int:
+    """Print one page of a location's ledger rows; reads no root and writes nothing."""
+
+    location_id = namespace.location_id
+    opened = _open_service(namespace, stderr)
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
+    try:
+        if not ledger.is_file():
+            return _no_ledger(ledger, location_id, stderr)
+        try:
+            page = service.list_inventory_page(
+                location_id, limit=limit, after_row_id=namespace.after,
+                missing=missing, acknowledged=acknowledged,
+            )
+        except DatabaseAdmissionError as error:
+            return _ledger_refused(error, namespace, ledger, history, stderr)
+        except Exception as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+                return code
+            return _ledger_read_failed(
+                error, "Missing list" if missing else "Inventory listing",
+                location_id, stderr,
+            )
+        _record("location_id", page.location_id)
+        _record("recorded_root", page.recorded_root)
+        _record("rows", page.rows)
+        _record("next_after", page.next_after)
+        where = (
+            f"location {page.location_id}"
+            + ("" if page.recorded_root is None else f" ({_safe(page.recorded_root)} when last recorded)")
+        )
+        if not missing:
+            heading = f"Inventory of {where}, as the ledger holds it (not rescanned):"
+        elif acknowledged:
+            heading = f"Acknowledged missing rows of {where}:"
+        else:
+            heading = f"Missing rows of {where}, not acknowledged:"
+        print(heading, file=stdout)
+        for row in page.rows if _JSON.get() is None else ():
+            if missing:
+                since = row.acknowledged_at if acknowledged else row.missing_since
+                print(
+                    f"  {_safe(row.path)} [{_safe(row.entry_kind)}; "
+                    f"{'acknowledged' if acknowledged else 'missing since'} {_safe(since)}]",
+                    file=stdout,
+                )
+            else:
+                baseline = "baseline" if row.has_baseline else "no-baseline"
+                print(
+                    f"  {row.presence:11} {_safe(row.path)} "
+                    f"[{_safe(row.entry_kind)}; {baseline}; "
+                    f"{_safe(row.verification_state)}]",
+                    file=stdout,
+                )
+        print(f"Rows: {len(page.rows):,} shown.", file=stdout)
+        if page.next_after is not None:
+            print(
+                "More rows follow: run the same command with --after "
+                f"{page.next_after} to list them.",
+                file=stdout,
+            )
+        return EXIT_SUCCESS
+    finally:
+        _close_service(service, stderr)
+
+
+def _run_missing(namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> int:
+    if namespace.action == "list":
+        return _list_rows(
+            namespace, stdout, stderr, limit=namespace.limit, missing=True,
+            acknowledged=namespace.acknowledged,
+        )
+    return _change_missing_visibility(namespace, stdout, stderr)
+
+
+def _change_missing_visibility(
+    namespace: argparse.Namespace, stdout: TextIO, stderr: TextIO,
+) -> int:
+    """Acknowledge or restore missing rows: the desktop's visibility change, by path.
+
+    Like the inventory review's action on a file or folder, each path names
+    the missing rows at it and under it, and only their visibility changes:
+    evidence is kept and no file is touched. The ledger applies each row's
+    change only while the row is still missing. The scope is checked by a
+    read, then changed in pages, so a location of any size can be named.
+    """
+
+    action = namespace.action
+    done, verb = _VISIBILITY_WORDS[action]
+    # True after a 0.1.0 pair was migrated too, which changes no row's visibility.
+    nothing = f"Nothing was {done.lower()}."
+    location_id = namespace.location_id
+    paths = tuple(namespace.paths or ())
+    opened = _open_service(namespace, stderr)
+    if type(opened) is int:
+        return opened
+    service, ledger, history = opened
+    selected = _selected_databases(namespace, ledger, history)
+    try:
+        if not ledger.is_file():
+            # A --location-id command never creates the ledger.
+            return _no_ledger(ledger, location_id, stderr)
+        refusal = _database_refusal(
+            service, stdout, stderr, roots=(), selected=selected,
+        )
+        if refusal is not None:
+            return refusal
+        try:
+            scope = service.missing_row_scope(
+                location_id, paths, whole_location=namespace.all,
+            )
+        except PathValidationError as error:
+            print(
+                f"Input error: a --path is not a relative path: {_safe(error)}.",
+                file=stderr,
+            )
+            print(
+                "Give each path relative to the location's root, without a drive, "
+                f". or .. parts. {nothing}",
+                file=stderr,
+            )
+            _reason("input", "visibility-path")
+            return EXIT_USAGE
+        except DatabaseAdmissionError as error:
+            return _ledger_refused(error, namespace, ledger, history, stderr)
+        except Exception as error:
+            if (code := _typed_end(error, stderr, nothing=nothing)) is not None:
+                return code
+            return _ledger_read_failed(
+                error, verb.capitalize(), location_id, stderr, nothing=nothing,
+            )
+        if scope.unmatched_paths:
+            shown = scope.unmatched_paths[:10]
+            print(
+                f"Input error: location {location_id} has no row at or under "
+                f"{len(scope.unmatched_paths):,} of the paths given: "
+                + ", ".join(_safe(path) for path in shown)
+                + (
+                    f", and {len(scope.unmatched_paths) - len(shown):,} more"
+                    if len(scope.unmatched_paths) > len(shown) else ""
+                )
+                + ".",
+                file=stderr,
+            )
+            print(
+                f"namisync missing list --location-id {location_id} lists its missing "
+                f"rows. {nothing}",
+                file=stderr,
+            )
+            _record("unmatched_paths", scope.unmatched_paths)
+            _reason("input", "unknown-path")
+            return EXIT_USAGE
+        if not scope.has_missing:
+            print(
+                f"Nothing to {verb}: no missing row is at or under the "
+                f"{'location' if namespace.all else 'paths given'}.",
+                file=stdout,
+            )
+            _record("visibility", {
+                "action": action, "location_id": location_id, "rows": 0,
+                "applied": 0, "noop": 0, "stale": 0, "conflict": 0,
+            })
+            _reason("nothing-to-do")
+            return EXIT_SUCCESS
+        # Rows are changed page by page, so a failure can follow earlier changes.
+        unknown = (
+            "Some rows may have changed before it stopped. Run namisync missing "
+            f"list --location-id {location_id} (with --acknowledged for "
+            "acknowledged rows) to see them, then run this command again."
+        )
+        if selected is not None:
+            unknown = f"{unknown}\n{selected(stderr)}"
+        try:
+            counts = service.change_missing_visibility(
+                action, location_id, paths, whole_location=namespace.all,
+                changed_at=datetime.now(timezone.utc),
+            )
+        except Exception as error:
+            if (code := _typed_end(error, stderr, nothing=None, unknown=unknown)) is not None:
+                return code
+            print(
+                f"{verb.capitalize()} could not finish: {type(error).__name__}: {_safe(error)}",
+                file=stderr,
+            )
+            print(unknown, file=stderr)
+            _reason("could-not-finish", type(error).__name__)
+            return EXIT_FAILED
+        _record("visibility", {
+            "action": action,
+            "location_id": location_id,
+            "rows": counts.rows,
+            "applied": counts.applied,
+            "noop": counts.noop,
+            "stale": counts.stale,
+            "conflict": counts.conflict,
+        })
+        print(
+            f"{done} {counts.applied:,} of {counts.rows:,} missing "
+            f"row(s) in location {location_id}.",
+            file=stdout,
+        )
+        if counts.noop:
+            print(
+                f"  {counts.noop:,} already "
+                + ("acknowledged" if action == "acknowledge" else "shown (not acknowledged)")
+                + ".",
+                file=stdout,
+            )
+        stale = counts.stale + counts.conflict
+        if stale:
+            print(
+                f"  {stale:,} no longer missing, or changed by another command, so "
+                "left as they are.",
+                file=stdout,
+            )
+        return EXIT_SUCCESS
     finally:
         _close_service(service, stderr)
 
@@ -3287,6 +4162,28 @@ def _positive_limit(value: str) -> int:
             "history limit must be between 1 and 256"
         )
     return parsed
+
+
+def _page_limit(value: str) -> int:
+    parsed = int(value)
+    if not 1 <= parsed <= LISTING_MAX_LIMIT:
+        raise argparse.ArgumentTypeError(
+            f"the row limit must be between 1 and {LISTING_MAX_LIMIT:,}"
+        )
+    return parsed
+
+
+def _since(value: str) -> datetime:
+    """A date or time as aware UTC; one without an offset is local time."""
+
+    try:
+        parsed = datetime.fromisoformat(value)
+        return parsed.astimezone(timezone.utc)
+    except (ValueError, OverflowError, OSError) as error:
+        raise argparse.ArgumentTypeError(
+            "not a date or time such as 2026-12-01, 2026-12-01T09:30 or "
+            "2026-12-01T09:30+01:00"
+        ) from error
 
 
 def _operation_id(value: str) -> str:

@@ -648,7 +648,28 @@ inventory aliases do not disqualify current scan identities.
 
 Inventory reads distinguish current observation from retained attested baseline
 and derive unverified/verified/modified/mismatched state from the baseline,
-current stat, last verified time, and sticky invalidation. History readers
+current stat, last verified time, and sticky invalidation.
+`LedgerRepository.get_inventory_page(location_id, limit=, after_row_id=,
+missing=, acknowledged=)` reads one location's rows by `rel_path_key` without a
+scan: at most `INVENTORY_PAGE_ROW_LIMIT` (10,000) rows plus one lookahead row,
+in one read transaction with the location, continuing after the key a row of
+that location holds now (a row id from the previous page). A cursor row that
+was deleted, or another location's row, is refused (`InventoryCursorError`);
+one whose `rel_path_key` changed between pages continues after its new key,
+so rows can be skipped or repeated.
+`missing=True` reads missing rows, unacknowledged or with `acknowledged=True`
+acknowledged ones. Both forms are a range on `UNIQUE(location_id,
+rel_path_key)` or `inventory_location_presence_idx`, so no sort is materialized;
+acknowledgement is checked on each missing row the range holds (M2-B12e: the
+CLI's ledger listings). For a visibility change by path,
+`get_missing_row_page(location_id, path_key=, after_key=, limit=)` reads the
+missing rows at a key and under it (`k`, then `k\` up to `k]`, two ranges on
+`inventory_location_presence_idx`, so a sibling such as `k.txt` is outside
+both), or anywhere in the location, a page at a time after a key, and
+`has_rows_at_or_under` probes the same ranges for one row; neither reads the
+whole location. The filtered, resumable History summary
+reader is `HistoryRepository.list_summary_page`
+([HISTORY](HISTORY.md#bounded-readback)). History readers
 branch by activity kind rather than rendering every activity as source-to-target. History list and
 summary reads use a fixed query count and one primitive indexed fact row per
 run; workflow-supplied predicates preserve workflow ownership of selection and

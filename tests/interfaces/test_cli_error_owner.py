@@ -86,6 +86,8 @@ ALLOWED: dict[tuple[str, str], tuple[int, str]] = {
     ("_close_terminal", "TimeoutError"): (1, _CLEANUP),
     ("_close_service", "Exception"): (1, _CLEANUP),
     ("_positive_id", "ValueError"): (1, _ARGUMENTS),
+    # M2-B12e: history --since's parser type; datetime's own errors, no service call.
+    ("_since", "(ValueError, OverflowError, OSError)"): (1, _ARGUMENTS),
 }
 # (function, try body first line text) -> (count, reason); growing it is a reviewed decision.
 PHASE_ALLOWED: dict[tuple[str, str], tuple[int, str]] = {}
@@ -97,6 +99,9 @@ READS = frozenset({
     "get_execution_details", "get_inventory_details", "list_inventory",
     "mapping_ids_for_location", "list_history", "get_history_summary",
     "get_history_items", "get_session", "observe", "wait", "unsubscribe",
+    # M2-B12e's ledger and settings readers.
+    "read_setup_options", "remembered_locations", "list_inventory_page",
+    "missing_row_scope", "list_history_page",
     # _wait_for_result's one control call is cancel on the first Ctrl+C.
     "_wait_for_result", "_terminal_items", "_render_inventory",
 })
@@ -369,7 +374,7 @@ def test_broad_handlers_ask_the_table_and_named_ones_stay_in_their_sites() -> No
         + "; ".join(f"{f} except {t} (x{n})" for (f, t), n in (broad - allowed).items())
     )
     assert not allowed - broad, f"allowlist entries no longer found: {allowed - broad}"
-    assert sum(allowed.values()) == 22  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 23  # growing it is a reviewed decision
     assert phases == _counted(PHASE_ALLOWED), (
         "a try with a broad handler covers one service effect and nothing else: "
         + "; ".join(f"{f}: {t} (x{n})" for (f, t), n in phases.items())
@@ -378,7 +383,7 @@ def test_broad_handlers_ask_the_table_and_named_ones_stay_in_their_sites() -> No
 
 def test_the_table_counts() -> None:
     kinds = Counter(type(entry).__name__ for entry in TABLE.values())
-    assert kinds == {"Row": 22, "Site": 11, "Unreachable": 27}
+    assert kinds == {"Row": 25, "Site": 11, "Unreachable": 27}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

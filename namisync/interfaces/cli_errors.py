@@ -97,6 +97,7 @@ _IN_WORKER = Unreachable(
 )
 _COMMAND_INPUT = (
     "_run_sync", "_run_location_workflow", "_run_history", "_run_maintenance",
+    "_change_missing_visibility",
 )
 
 TABLE: dict[str, Entry] = {
@@ -167,10 +168,18 @@ TABLE: dict[str, Entry] = {
     "namisync.db.recorder.StaleRecordingError": _WRITERS,
     "namisync.db.recorder.VolumeRebindRequired": _WRITERS,
     "namisync.db.repositories.ExecutionEvidenceSubjectLimitError": _LIMIT,
+    "namisync.db.repositories.InventoryCursorError": Row(
+        _USAGE, "input", "listing-cursor", "Input error",
+        "Give the row the last page named after --after, with the same "
+        "--location-id, or leave --after out to start from the first row.",
+        # Raised only by the ledger's page reader, before it reads a row.
+        Effect.NOTHING,
+    ),
     "namisync.db.repositories.InventoryPopulationLimitError": _LIMIT,
     "namisync.db.schema.DatabaseAdmissionError": Site(
-        ("_run_history",),
-        "History's refusal, followed with exactly the database options given",
+        ("_run_history", "_run_recent", "_list_rows", "_change_missing_visibility"),
+        "History's refusal, followed with exactly the database options given; "
+        "the ledger readers' refusal, followed with the pair selected",
     ),
     "namisync.db.schema.DatabaseMigrationRequired": _PAIR,
     "namisync.db.schema.DatabaseNewerVersion": _PAIR,
@@ -244,6 +253,22 @@ TABLE: dict[str, Entry] = {
     "namisync.workflows.inventory_projection.InventoryProjectionPopulationLimitError": _LIMIT,
     "namisync.workflows.models.CommitTokenMismatch": Site(
         ("_run_sync",), "renders the reviewed and current token fields it carries",
+    ),
+    "namisync.workflows.models.HistoryCursorError": Row(
+        _USAGE, "input", "history-cursor", "Input error",
+        "Copy the cursor the last page printed after --after, with the same "
+        "--kind and --since, or leave --after out to start from the newest run.",
+        # Raised only by History's run-list reader, before it reads.
+        Effect.NOTHING,
+    ),
+    "namisync.workflows.models.PlanFiltersRefused": Row(
+        _USAGE, "input", "merged-filters", "Input error",
+        "Together they may hold at most 64 patterns, each up to 1,024 bytes and "
+        "16,384 in all, and a pattern already saved counts again when --exclude "
+        "gives it. Give fewer --exclude patterns, or change the saved filters with "
+        "namisync settings set filters (namisync settings show lists them).",
+        # Raised while the plan request is built, before a session is submitted.
+        Effect.NOTHING,
     ),
     "namisync.workflows.node_tree.NodeTreePopulationLimitError": _LIMIT,
     "namisync.workflows.selection.SelectionRequestError": Site(

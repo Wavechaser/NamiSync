@@ -33,6 +33,31 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   volume stores it, so `SUB\F.TXT` typed for `Sub\F.txt` no longer changes
   the row's spelling.
 
+#### Ledger commands (2026-12-15)
+
+- New commands (M2-B12e), each with `--json`: `settings show` and `settings
+  set KEY VALUE` for the Setup defaults, saved through the desktop's
+  validation and owner, writing nothing when the value is already in effect;
+  `recent` for the locations recent syncs used; `inventory --location-id ID
+  --no-refresh` and `missing list` to read a location's rows from the ledger
+  without rescanning, one page of up to 10,000 rows continued with `--after`;
+  `missing acknowledge` and `missing restore` to hide or show missing rows by
+  path or folder (`--all` for the location), visibility only, read and
+  changed by path-key range in pages so a location of any size works; and
+  `history --kind --since` with an `--after` cursor. Read-only commands leave
+  the ledger, History and `settings.json` unchanged.
+- `settings set` refuses one of its own options written after `--`, an
+  abbreviation such as `--data` included, and prints the refused text
+  escaped; `settings show` says a file it cannot read could not be read.
+- Saved filters that with `--exclude` exceed the filter limits end `sync`
+  with their own guidance (`input`, `merged-filters`) instead of the
+  roots-and-databases one; the listing and History cursors and this refusal
+  join the CLI error table.
+- `HistoryRepository.list_summary_page` is the filtered, resumable History
+  summary reader the History page's filters (M2-B6) will reuse; the ledger
+  gains a page reader and missing-row range readers. Neither adds a schema
+  change.
+
 #### CLI error owner (2026-12-15)
 
 - Typed errors from below the command line end every command through one

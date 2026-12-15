@@ -413,7 +413,7 @@ def test_text_that_is_not_unicode_is_refused_not_emitted(
     def unreadable(*_args, **_kwargs):
         raise RuntimeError("history at C:\\lone\udc80surrogate is unreadable")
 
-    monkeypatch.setattr(NamiSyncService, "list_history", unreadable)
+    monkeypatch.setattr(NamiSyncService, "list_history_page", unreadable)
 
     code, result, _events = _json("history", "--json", *_databases(tmp_path))
 
@@ -674,7 +674,7 @@ def test_history_admission_refusal_carries_its_type(
     def busy(*_args, **_kwargs):
         raise DatabaseBusyError("history is busy")
 
-    monkeypatch.setattr(NamiSyncService, "list_history", busy)
+    monkeypatch.setattr(NamiSyncService, "list_history_page", busy)
 
     code, result, _events = _json("history", "--json", *_databases(tmp_path))
 

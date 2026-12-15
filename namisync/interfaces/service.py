@@ -38,7 +38,9 @@ from namisync.workflows import (
     ExecutionEvidenceWindow,
     HistoryEventPageView,
     HistoryItemPageView,
+    HistoryRunPageView,
     HistoryRunSummaryView,
+    HISTORY_ACTIVITY_KINDS,
     INVENTORY_KIND,
     PLAN_KIND,
     PreservationPolicy,
@@ -54,6 +56,9 @@ from namisync.workflows import (
     LocationCandidateState,
     LocationBinding,
     LocalWorkflowRuntime,
+    MissingRowScope,
+    MissingVisibilityCounts,
+    PathValidationError,
     RememberedLocations,
     RetainedExecutionBinding,
     RetainedExecutionItemWindow,
@@ -102,11 +107,13 @@ from namisync.workflows.selection import (
     require_derived_execution_selection,
 )
 from namisync.workflows.views import (
+    InventoryRowPageView,
     InventoryRowView,
     OperationResultView,
     PreservationSettingsView,
     SemanticSettingsPatchView,
     SemanticSettingsView,
+    SetupDefaultsSaveView,
     SetupOptionsView,
     SessionEventView,
     SessionRecordView,
@@ -1225,6 +1232,12 @@ class NamiSyncService:
                 self._lifecycle.abort_task_shell(claim)
                 raise
 
+    @property
+    def settings_path(self) -> Path:
+        """The ``settings.json`` beside the selected ledger, which may not exist yet."""
+
+        return self._runtime.settings_path
+
     def read_semantic_settings(self) -> SemanticSettingsView:
         self._require_open()
         return self._runtime.read_semantic_settings()
@@ -1241,6 +1254,14 @@ class NamiSyncService:
     ) -> SetupOptionsView:
         self._require_open()
         return self._runtime.commit_setup_defaults(patch)
+
+    def save_changed_setup_defaults(
+        self, patch: SemanticSettingsPatchView,
+    ) -> SetupDefaultsSaveView:
+        """Commit Setup defaults only when they differ; equal values write nothing."""
+
+        self._require_open()
+        return self._runtime.save_changed_setup_defaults(patch)
 
     def get_plan_review(self, request_id: str):
         state, artifact = self._selection_state(request_id)
@@ -2338,6 +2359,59 @@ class NamiSyncService:
             for row in self._runtime.list_unacknowledged_missing(location_id)
         )
 
+    def list_inventory_page(
+        self,
+        location_id: int,
+        *,
+        limit: int,
+        after_row_id: str | None = None,
+        missing: bool = False,
+        acknowledged: bool = False,
+    ) -> InventoryRowPageView:
+        """One page of a location's ledger rows by path; reads no root and writes nothing."""
+
+        self._require_open()
+        return self._runtime.list_inventory_page(
+            location_id, limit=limit, after_row_id=after_row_id,
+            missing=missing, acknowledged=acknowledged,
+        )
+
+    def missing_row_scope(
+        self,
+        location_id: int,
+        paths: tuple[str, ...] = (),
+        *,
+        whole_location: bool = False,
+    ) -> MissingRowScope:
+        """Check the scope of a visibility change by path-key ranges; writes nothing."""
+
+        self._require_open()
+        return self._runtime.missing_row_scope(
+            location_id, paths, whole_location=whole_location,
+        )
+
+    def change_missing_visibility(
+        self,
+        action: str,
+        location_id: int,
+        paths: tuple[str, ...] = (),
+        *,
+        whole_location: bool = False,
+        changed_at: datetime,
+    ) -> MissingVisibilityCounts:
+        """Acknowledge or restore missing rows at or under ``paths``, in pages.
+
+        Unlike ``acknowledge_inventory``, it names rows by path, reads no
+        whole location and takes no caller command id: each call is a new
+        change under a fresh id. A failure can leave earlier rows changed.
+        """
+
+        self._require_open()
+        return self._runtime.change_missing_visibility(
+            action, location_id, paths, whole_location=whole_location,
+            command_id=uuid4().hex, changed_at=changed_at,
+        )
+
     def list_stale_inventory(
         self,
         location_id: int,
@@ -2391,6 +2465,23 @@ class NamiSyncService:
     ) -> tuple[HistoryRunSummaryView, ...]:
         self._require_open()
         return self._runtime.list_history(limit, read_ledger=read_ledger)
+
+    def list_history_page(
+        self,
+        limit: int = 50,
+        *,
+        activity_kind: str | None = None,
+        since: datetime | None = None,
+        after: str | None = None,
+        read_ledger: bool = True,
+    ) -> HistoryRunPageView:
+        """Run summaries newest first, by kind and start time, continued by cursor."""
+
+        self._require_open()
+        return self._runtime.list_history_page(
+            limit, activity_kind=activity_kind, since=since, after=after,
+            read_ledger=read_ledger,
+        )
 
     def get_history_summary(
         self, run_token: str, *, read_ledger: bool = True,
@@ -3563,10 +3654,12 @@ __all__ = [
     "InventoryDispositionView",
     "InventoryDetailsView",
     "InventoryRowView",
+    "HISTORY_ACTIVITY_KINDS",
     "LocationResolutionError",
     "LocationResolutionView",
     "LocationSession",
     "NamiSyncService",
+    "PathValidationError",
     "PlanReadiness",
     "PlanSession",
     "PreservationSettingsView",

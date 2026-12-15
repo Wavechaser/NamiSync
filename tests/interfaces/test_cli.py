@@ -513,6 +513,9 @@ def test_stage5_commands_are_explicit_parser_choices() -> None:
         "check",
         "backup",
         "restore",
+        "settings",
+        "recent",
+        "missing",
     }
 
 

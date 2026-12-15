@@ -6,10 +6,12 @@ import os
 import platform
 import sqlite3
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
@@ -95,9 +97,15 @@ from namisync.db.history import (
     HistoryRepository,
     HistoryRunSummary,
     HistoryStore,
+    HistorySummaryCursor,
 )
 from namisync.db.recorder import LedgerRecorder, SyncRunRecorder
-from namisync.db.repositories import InventorySnapshot, LedgerLineage, LedgerRepository
+from namisync.db.repositories import (
+    InventoryCursorError,
+    InventorySnapshot,
+    LedgerLineage,
+    LedgerRepository,
+)
 from namisync.db.settings import (
     SemanticSettings,
     SemanticSettingsPatch,
@@ -144,6 +152,7 @@ from .inventory import (
     settle_canceled_integrity,
     settle_failed_integrity,
     validate_location_candidate_pair,
+    _join_volume_root,
 )
 from .execution_review import (
     RetainedExecutionReview,
@@ -192,10 +201,15 @@ from .models import (
     HistoryEventPageView,
     HistoryItemPageView,
     HistoryItemView,
+    HistoryCursorError,
+    HistoryRunPageView,
     HistoryRunSummaryView,
     CommitMismatch,
     CommitTokenMismatch,
+    MissingRowScope,
+    MissingVisibilityCounts,
     PlanArtifact,
+    PlanFiltersRefused,
     PlanOperationView,
     PlanOptionOverrides,
     PlanRequest,
@@ -224,14 +238,17 @@ from .selection import (
     resolve_selection_request,
 )
 from .views import (
+    InventoryRowPageView,
     PreservationSettingsView,
     RecordingIssueView,
     ReviewFactLimitView,
     ResultClassificationFacts,
     SemanticSettingsPatchView,
     SemanticSettingsView,
+    SetupDefaultsSaveView,
     SetupOptionsView,
     classify_result_facts,
+    inventory_row_view,
     phase_result_view,
     result_item_view,
     operation_result_view,
@@ -269,6 +286,44 @@ _INTEGRITY_KINDS = {
     VERIFY_KIND: IntegrityMode.VERIFY,
     REBASELINE_KIND: IntegrityMode.REBASELINE,
 }
+# The activity kinds History records a run as, in the order a filter offers them.
+HISTORY_ACTIVITY_KINDS = ("sync", INVENTORY_KIND, BASELINE_KIND, VERIFY_KIND, REBASELINE_KIND)
+# The most missing rows one page of a visibility change reads before changing them.
+_MISSING_VISIBILITY_PAGE_ROWS = 1_000
+
+
+def _missing_scope_keys(
+    paths: tuple[str, ...], whole_location: bool,
+) -> tuple[str | None, ...]:
+    """The path keys a visibility change ranges over, or ``(None,)`` for the location.
+
+    A key at or under another given key is left out, so no row is in two
+    ranges; ``PathValidationError`` for a path that is not a safe relative path.
+    """
+
+    if type(paths) is not tuple or type(whole_location) is not bool:
+        raise TypeError("visibility scope must be a path tuple and a bool")
+    if (whole_location and paths) or not (whole_location or paths):
+        raise ValueError("name either paths or the whole location")
+    if whole_location:
+        return (None,)
+    keys = sorted({normalize_relative_path(path) for path in paths})
+    kept: list[str] = []
+    for key in keys:
+        # Sorted, so an ancestor key comes before the keys under it.
+        if not any(key.startswith(outer + "\\") for outer in kept):
+            kept.append(key)
+    return tuple(kept)
+
+
+def _visibility_row_command_id(command_id: str, row_id: str) -> str:
+    """One row's command id within a visibility change, as the service derives it."""
+
+    digest = sha256()
+    digest.update(command_id.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(row_id.encode("utf-8"))
+    return digest.hexdigest()
 
 
 def execution_selection_digest_hex(decision: ExecutionSelection) -> str:
@@ -295,9 +350,16 @@ def _override_plan_options(
         return saved if value is None else value
 
     preservation = options.preservation
+    try:
+        filters = FilterSet(options.filters.patterns + overrides.exclude)
+    except ValueError as error:
+        raise PlanFiltersRefused(
+            f"the saved filters hold {len(options.filters.patterns):,} pattern(s), and "
+            f"with this plan's exclude patterns they exceed the filter limits: {error}"
+        ) from error
     return replace(
         options,
-        filters=FilterSet(options.filters.patterns + overrides.exclude),
+        filters=filters,
         trash_on_update=pick(overrides.trash_on_update, options.trash_on_update),
         preservation=replace(
             preservation,
@@ -818,6 +880,32 @@ class LocalWorkflowRuntime:
         return self._setup_defaults_view(
             self._settings_store.commit(_semantic_settings_patch(patch))
         )
+
+    def save_changed_setup_defaults(
+        self, patch: SemanticSettingsPatchView,
+    ) -> SetupDefaultsSaveView:
+        """Commit Setup defaults only when they differ from the effective ones.
+
+        ``commit_setup_defaults``, which desktop Setup uses, writes
+        settings.json when it does not exist yet even if nothing differs.
+        Here values equal to the ones read leave settings.json as it is,
+        absent or byte-identical; the owner's commit decides again under its
+        lock when they differ.
+        """
+
+        self._require_open()
+        if type(patch) is not SemanticSettingsPatchView:
+            raise TypeError("Setup defaults require exact SemanticSettingsPatchView")
+        patch.__post_init__()
+        if patch.preservation is not None:
+            raise ValueError("Setup defaults require individual preservation switches")
+        semantic = _semantic_settings_patch(patch)
+        current = self._settings_store.read()
+        before = self._setup_defaults_view(current)
+        if _settings_patch_keeps(current, semantic):
+            return SetupDefaultsSaveView(before, before, False)
+        after = self._setup_defaults_view(self._settings_store.commit(semantic))
+        return SetupDefaultsSaveView(before, after, True)
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
         """Canonicalize a complete task-local Setup snapshot."""
@@ -1642,6 +1730,137 @@ class LocalWorkflowRuntime:
         with self._ledger_read() as repository:
             return repository.get_unacknowledged_missing(location_id)
 
+    def list_inventory_page(
+        self,
+        location_id: int,
+        *,
+        limit: int,
+        after_row_id: str | None = None,
+        missing: bool = False,
+        acknowledged: bool = False,
+    ) -> InventoryRowPageView:
+        """One page of a location's ledger rows by path, without scanning or writing.
+
+        ``KeyError`` for a location the ledger does not hold;
+        ``InventoryCursorError`` for a cursor that is not one of its rows.
+        """
+
+        self._require_open()
+        after = None
+        if after_row_id is not None:
+            if (
+                type(after_row_id) is not str
+                or not after_row_id.isascii()
+                or not after_row_id.isdecimal()
+                or len(after_row_id) > 15
+            ):
+                raise InventoryCursorError(f"{after_row_id!r} is not a row id")
+            after = int(after_row_id)
+        with self._ledger_read() as repository:
+            page = repository.get_inventory_page(
+                location_id, limit=limit, after_row_id=after,
+                missing=missing, acknowledged=acknowledged,
+            )
+        location = page.location
+        return InventoryRowPageView(
+            location.location_id,
+            None if location.mount_hint is None else _join_volume_root(
+                location.mount_hint, location.volume_relative_path,
+            ),
+            tuple(inventory_row_view(row) for row in page.rows),
+            page.rows[-1].row_id if page.has_more else None,
+        )
+
+    def missing_row_scope(
+        self,
+        location_id: int,
+        paths: tuple[str, ...] = (),
+        *,
+        whole_location: bool = False,
+    ) -> MissingRowScope:
+        """Check a visibility change's scope, as the desktop's review tree scopes it.
+
+        A path names its own row and every row under it, as a folder node in
+        the inventory review does; ``whole_location`` names the location's
+        root. Reads only path-key ranges, never the whole location, and
+        writes nothing. ``KeyError`` for an unknown location;
+        ``PathValidationError`` for a path that is not a safe relative path.
+        """
+
+        self._require_open()
+        keys = _missing_scope_keys(paths, whole_location)
+        with self._ledger_read() as repository:
+            repository.get_location(location_id)
+            unmatched = tuple(
+                path for path in paths
+                if not repository.has_rows_at_or_under(location_id, normalize_relative_path(path))
+            )
+            has_missing = any(
+                repository.get_missing_row_page(
+                    location_id, path_key=key, after_key=None, limit=1,
+                )[0]
+                for key in keys
+            )
+        return MissingRowScope(has_missing, unmatched)
+
+    def change_missing_visibility(
+        self,
+        action: str,
+        location_id: int,
+        paths: tuple[str, ...] = (),
+        *,
+        whole_location: bool = False,
+        command_id: str,
+        changed_at: datetime,
+    ) -> MissingVisibilityCounts:
+        """Acknowledge or restore the missing rows at or under ``paths`` (or all of them).
+
+        Reads one page of row ids at a time by path-key range and changes each
+        row through the ledger owner, which applies it only while the row is
+        still missing; a location of any size is changed in pages. A failure
+        can leave earlier rows changed. Each row's command id derives from
+        ``command_id``.
+        """
+
+        self._require_open()
+        visibility = InventoryVisibilityAction(action)
+        keys = _missing_scope_keys(paths, whole_location)
+        _require_utc(changed_at, "inventory visibility change")
+        if type(command_id) is not str or not command_id:
+            raise ValueError("command_id must be nonempty")
+        self._ensure_database_contracts()
+        counts: Counter[str] = Counter()
+        for key in keys:
+            after: str | None = None
+            while True:
+                with self._ledger_read() as repository:
+                    rows, has_more = repository.get_missing_row_page(
+                        location_id, path_key=key, after_key=after,
+                        limit=_MISSING_VISIBILITY_PAGE_ROWS,
+                    )
+                for row_id, _key in rows:
+                    disposition = change_inventory_visibility(
+                        _visibility_row_command_id(command_id, row_id),
+                        location_id,
+                        row_id,
+                        visibility,
+                        ledger_path=self.ledger_path,
+                        clock=self.clock,
+                        changed_at=changed_at,
+                        database=self._database(),
+                    )
+                    counts[disposition.value] += 1
+                if not has_more:
+                    break
+                after = rows[-1][1]
+        return MissingVisibilityCounts(
+            rows=sum(counts.values()),
+            applied=counts["applied"],
+            noop=counts["noop"],
+            stale=counts["stale"],
+            conflict=counts["conflict"],
+        )
+
     def acknowledge_inventory(
         self,
         command_id: str,
@@ -1711,6 +1930,44 @@ class LocalWorkflowRuntime:
             summaries = repository.list_summaries(limit)
             lineage = self._history_lineage() if read_ledger and summaries else None
             return tuple(_history_summary_view(item, lineage) for item in summaries)
+
+    def list_history_page(
+        self,
+        limit: int = 50,
+        *,
+        activity_kind: str | None = None,
+        since: datetime | None = None,
+        after: str | None = None,
+        read_ledger: bool = True,
+    ) -> HistoryRunPageView:
+        """One page of run summaries, newest first, filtered by kind and start time.
+
+        ``after`` is a page's ``next_cursor``, or ``HistoryCursorError``; ``since``
+        must be aware UTC. Like ``list_history``, writes nothing and reads the
+        ledger only to mark membership.
+        """
+
+        if activity_kind is not None and activity_kind not in HISTORY_ACTIVITY_KINDS:
+            raise ValueError(f"unknown history activity kind: {activity_kind}")
+        if since is not None:
+            _require_utc(since, "history lower time bound")
+        cursor = None
+        if after is not None:
+            try:
+                cursor = HistorySummaryCursor.parse(after)
+            except ValueError:
+                raise HistoryCursorError("not a History cursor (<run id>@<UTC time>)") from None
+        with self._history_read() as repository:
+            if repository is None:
+                return HistoryRunPageView((), None)
+            page = repository.list_summary_page(
+                limit, activity_kind=activity_kind, since=since, after=cursor,
+            )
+            lineage = self._history_lineage() if read_ledger and page.summaries else None
+            return HistoryRunPageView(
+                tuple(_history_summary_view(item, lineage) for item in page.summaries),
+                None if page.next_cursor is None else page.next_cursor.text(),
+            )
 
     def get_history_summary(
         self, run_token: str, *, read_ledger: bool = True,
@@ -2781,6 +3038,23 @@ def _semantic_settings_view(
     value: SemanticSettings,
 ) -> SemanticSettingsView:
     return _sync_options_view(value.to_sync_options())
+
+
+def _settings_patch_keeps(current: SemanticSettings, patch: SemanticSettingsPatch) -> bool:
+    """Whether every value ``patch`` sets equals ``current``'s, so committing changes nothing."""
+
+    for field in fields(patch):
+        value = getattr(patch, field.name)
+        if value is None:
+            continue
+        held = (
+            current.preservation
+            if field.name in ("preserve_created", "preserve_acl")
+            else current
+        )
+        if getattr(held, field.name) != value:
+            return False
+    return True
 
 
 def _sync_options_view(value: SyncOptions) -> SemanticSettingsView:

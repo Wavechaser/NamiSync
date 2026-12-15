@@ -96,6 +96,33 @@ class PlanOptionOverrides:
                 raise TypeError(f"{name} must be a bool or None")
 
 
+class PlanFiltersRefused(ValueError):
+    """The saved filters together with a plan's ``exclude`` patterns exceed the filter bounds.
+
+    Each part may be within the bounds alone; patterns are counted before
+    duplicates are merged. The message says how many patterns are saved.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class MissingRowScope:
+    """Whether a visibility change's scope holds a missing row, and the paths that name no row."""
+
+    has_missing: bool
+    unmatched_paths: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MissingVisibilityCounts:
+    """How each missing row a visibility change read was settled, by disposition."""
+
+    rows: int
+    applied: int
+    noop: int
+    stale: int
+    conflict: int
+
+
 @dataclass(frozen=True, slots=True)
 class ExecuteContinuation:
     """Execution-phase continuation retained by the workflow checkpoint."""
@@ -746,6 +773,18 @@ class HistoryRunSummaryView:
     # "current", "earlier" (recorded against an earlier ledger; its ids are
     # not looked up) or "unknown" (no usable ledger was read).
     ledger_membership: str
+
+
+class HistoryCursorError(ValueError):
+    """A run-list cursor of the wrong form."""
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryRunPageView:
+    """Run summaries newest first; ``next_cursor`` continues them, or None at the end."""
+
+    runs: tuple[HistoryRunSummaryView, ...]
+    next_cursor: str | None
 
 
 @dataclass(frozen=True, slots=True)

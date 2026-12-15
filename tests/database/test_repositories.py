@@ -1489,3 +1489,139 @@ def test_repository_round_trips_self_describing_xxh3_and_rejects_corrupt_rows(
                 repository.get_inventory(setup.source_location_id)
     finally:
         setup.recorder.close()
+
+
+def test_inventory_pages_walk_one_location_by_path_within_their_bound(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "ledger.db"
+    setup = setup_recorder(path, plan(()))
+    setup.recorder.close()
+    location = setup.source_location_id
+    _insert_minimal_inventory_rows(path, location, start=0, count=5)
+    _insert_minimal_inventory_rows(path, setup.target_location_id, start=0, count=2)
+    writer = connect_ledger_writer(path)
+    try:
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute(
+            """UPDATE inventory SET presence = 'missing', missing_since = ?
+                WHERE location_id = ? AND rel_path_key IN (?, ?, ?)""",
+            ("2026-01-02T03:04:05.123456Z", location,
+             "CANDIDATE-000001.BIN", "CANDIDATE-000002.BIN", "CANDIDATE-000004.BIN"),
+        )
+        writer.execute(
+            """UPDATE inventory SET acknowledged_at = ?
+                WHERE location_id = ? AND rel_path_key = ?""",
+            ("2026-01-02T03:04:05.123456Z", location, "CANDIDATE-000002.BIN"),
+        )
+        writer.commit()
+    finally:
+        writer.close()
+
+    def paths(page) -> list[str]:
+        return [row.rel_path for row in page.rows]
+
+    with LedgerRepository(path) as repository:
+        first = repository.get_inventory_page(location, limit=2)
+        assert first.location.location_id == location
+        assert paths(first) == ["candidate-000000.bin", "candidate-000001.bin"]
+        assert first.has_more
+        rest = repository.get_inventory_page(
+            location, limit=10, after_row_id=int(first.rows[-1].row_id),
+        )
+        assert paths(rest) == [f"candidate-00000{index}.bin" for index in (2, 3, 4)]
+        assert not rest.has_more
+
+        missing = repository.get_inventory_page(location, limit=10, missing=True)
+        assert paths(missing) == ["candidate-000001.bin", "candidate-000004.bin"]
+        acknowledged = repository.get_inventory_page(
+            location, limit=10, missing=True, acknowledged=True,
+        )
+        assert paths(acknowledged) == ["candidate-000002.bin"]
+
+        other = repository.get_inventory_page(setup.target_location_id, limit=10)
+        with pytest.raises(ValueError):
+            repository.get_inventory_page(
+                location, limit=1, after_row_id=int(other.rows[0].row_id),
+            )
+        with pytest.raises(KeyError):
+            repository.get_inventory_page(999, limit=1)
+        for limit in (0, repository_module.INVENTORY_PAGE_ROW_LIMIT + 1):
+            with pytest.raises(ValueError):
+                repository.get_inventory_page(location, limit=limit)
+        with pytest.raises(ValueError):
+            repository.get_inventory_page(location, limit=1, acknowledged=True)
+
+    for statement in (
+        f"SELECT * FROM inventory WHERE location_id = {location} "
+        "AND rel_path_key > 'A' ORDER BY rel_path_key LIMIT 3",
+        f"SELECT * FROM inventory WHERE location_id = {location} "
+        "AND presence = 'missing' AND acknowledged_at IS NULL "
+        "AND rel_path_key > 'A' ORDER BY rel_path_key LIMIT 3",
+    ):
+        plan_text = " ".join(_query_plan(path, statement))
+        assert "TEMP B-TREE" not in plan_text, plan_text
+        assert "USING INDEX" in plan_text, plan_text
+
+def test_missing_row_pages_range_over_one_path_key_and_skip_its_siblings(
+    tmp_path: Path,
+) -> None:
+    # M2-B12e review F1: a visibility change reads its scope by key range.
+    path = tmp_path / "ledger.db"
+    setup = setup_recorder(path, plan(()))
+    setup.recorder.close()
+    location = setup.source_location_id
+    keys = ("SUB", "SUB.TXT", "SUB-OLD\\D.TXT", "SUB\\B.TXT", "SUB\\C.TXT", "SUB\\X\\E.TXT", "SUC")
+    writer = connect_ledger_writer(path)
+    try:
+        writer.execute("BEGIN IMMEDIATE")
+        writer.executemany(
+            """INSERT INTO inventory(
+                   location_id, rel_path, rel_path_key, entry_kind, presence,
+                   scope_token, missing_since
+               ) VALUES (?, ?, ?, 'file', ?, 'candidate-scope', ?)""",
+            (
+                (
+                    location, key.lower(), key,
+                    "present" if key == "SUB\\C.TXT" else "missing",
+                    None if key == "SUB\\C.TXT" else "2026-01-02T03:04:05.123456Z",
+                )
+                for key in keys
+            ),
+        )
+        writer.commit()
+    finally:
+        writer.close()
+
+    def walk(repository, key, limit):
+        found, after = [], None
+        while True:
+            rows, more = repository.get_missing_row_page(
+                location, path_key=key, after_key=after, limit=limit,
+            )
+            found.extend(row_key for _row_id, row_key in rows)
+            if not more:
+                return found
+            after = rows[-1][1]
+
+    with LedgerRepository(path) as repository:
+        for limit in (1, 2, 10):
+            assert walk(repository, "SUB", limit) == ["SUB", "SUB\\B.TXT", "SUB\\X\\E.TXT"]
+            assert walk(repository, None, limit) == sorted(
+                key for key in keys if key != "SUB\\C.TXT"
+            )
+        assert walk(repository, "SUB\\X", 1) == ["SUB\\X\\E.TXT"]
+        assert walk(repository, "NOWHERE", 1) == []
+        assert repository.has_rows_at_or_under(location, "SUB\\C.TXT")
+        assert not repository.has_rows_at_or_under(location, "SUB\\C.TXT", missing=True)
+        assert repository.has_rows_at_or_under(location, "SUB\\X")
+        assert not repository.has_rows_at_or_under(location, "SU")
+        assert not repository.has_rows_at_or_under(setup.target_location_id, "SUB")
+
+    plan_text = " ".join(_query_plan(path, (
+        f"SELECT id, rel_path_key FROM inventory WHERE location_id = {location} "
+        "AND presence = 'missing' AND rel_path_key >= 'SUB\\' AND rel_path_key < 'SUB]' "
+        "AND rel_path_key > 'SUB\\B' ORDER BY rel_path_key LIMIT 3"
+    )))
+    assert "inventory_location_presence_idx" in plan_text, plan_text
+    assert "TEMP B-TREE" not in plan_text, plan_text

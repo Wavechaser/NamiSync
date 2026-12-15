@@ -6,8 +6,10 @@ commands `check`/`backup`/`restore` are implemented through the shared
 interface service. Optional execute-to-verify, final typed result
 classification, explicit location binding, isolated ledger/history overrides,
 `sync` commit tokens (M2-B12a), run-scoped `verify --run` (M2-B12b),
-`--json` machine output (M2-B12c) and `sync` operation selection with per-run
-plan options (M2-B12d) are active. Queue release remains deferred.
+`--json` machine output (M2-B12c), `sync` operation selection with per-run
+plan options (M2-B12d) and the ledger commands `settings`, `recent`,
+`missing`, `inventory --no-refresh` and filtered `history` (M2-B12e) are
+active. Queue release remains deferred.
 
 ## Entry Points
 
@@ -59,7 +61,8 @@ tokens](#commit-tokens), the selection options and the other per-run plan
 options under [Selection and per-run options](#selection-and-per-run-options),
 and `--json` and `--operations-file PATH` under [Machine
 Output](#machine-output). `history` accepts `--limit N` for `1..256`
-summaries, `--database PATH` and `--history-database PATH`. For every command, neither database path may be
+summaries, the filters under [Ledger Commands](#ledger-commands),
+`--database PATH` and `--history-database PATH`. For every command, neither database path may be
 the other's, or the other's with `.claim`, `-wal`, `-shm` or `-journal` added
 (compared ignoring case): such a pair is a `Configuration error:` naming the
 overlap, exit `2`, before any file is opened. For `sync`, both
@@ -396,7 +399,9 @@ identity, and both `--database PATH` and `--history-database PATH`.
 
 - `inventory [ROOT | --location-id ID]`: refresh and print role-free inventory,
   its derived `unverified`/`verified`/`modified`/`mismatched` state,
-  plus zero/one/many mapping guidance.
+  plus zero/one/many mapping guidance. With `--location-id ID --no-refresh`
+  it lists the ledger's rows instead, without scanning ([Ledger
+  Commands](#ledger-commands)).
 - `baseline [ROOT | --location-id ID]`: refresh inventory and create evidence
   only for eligible non-directory rows that do not already have an
   attestation.
@@ -657,6 +662,117 @@ path is still quoted.
   kept: the guidance names their new paths and says the database itself is
   still at its path. Nothing is deleted.
 
+### Ledger Commands
+
+```text
+namisync settings show
+namisync settings set KEY [VALUE ...]
+namisync recent
+namisync inventory --location-id ID --no-refresh [--limit N] [--after ROW]
+namisync missing list --location-id ID [--acknowledged] [--limit N] [--after ROW]
+namisync missing {acknowledge,restore} --location-id ID (--path RELATIVE_PATH ... | --all)
+namisync history [--kind KIND] [--since DATE] [--after CURSOR] [--limit N]
+```
+
+These bring the desktop's Setup defaults, recent locations, inventory review
+and filtered History to the command line (M2-B12e). Each accepts
+`--database PATH` and `--history-database PATH`, and for `settings` and
+`missing` the options follow the action word. The CLI parses, calls the
+service, renders and maps exits; the owners are the desktop's.
+
+- `settings show` prints the Setup defaults the desktop saves: `filters`,
+  `deletion_policy`, `trash_on_update`, `preserve_created`, `preserve_acl`,
+  `propagate_source_casing` and `verify_after_execute`, from the
+  `settings.json` beside the selected ledger, and says when none is saved yet
+  and these are the defaults. `settings set KEY VALUE` saves one of them
+  through the same validation and owner as desktop Setup
+  (`NamiSyncService.save_changed_setup_defaults`, then
+  [`SemanticSettingsStore`](DATABASE.md#implemented-foundation)'s locked,
+  atomic replace), printing the new and previous value. A value already in
+  effect (compared as saved: filters sorted, duplicates merged, `/` as `\`)
+  writes nothing, so an absent `settings.json` stays absent and a present one
+  keeps its bytes and time, and it says the file was left as it is; desktop
+  Setup's save, by contrast, writes the file the first time even when the
+  values are the defaults. A key may be spelled
+  with `-` for `_`. Booleans take `true` or `false` and `deletion_policy`
+  takes `trash` or `additive`. `filters` takes zero or more patterns that
+  replace the saved list, so none clears it; the filter limits apply (at most
+  64 patterns, each up to 1,024 bytes and 16,384 in all), and a repeated
+  pattern is saved once. Options go before `KEY`, and `--` before a pattern
+  that starts with `-`. An unknown key, a bad value, or one of `settings
+  set`'s options written after `--` (`--database`, `--history-database`,
+  `--json`, `-h`, `--help`, or any prefix of a long one from three characters,
+  such as `--data` or `--js`, with or without `=VALUE`), where it would be read
+  as a value and the pair it names would not be the one saved to, exits `2`
+  with the valid keys or values and `Nothing was saved.`; nothing is written,
+  and the refused text is printed escaped. `settings show` writes nothing, and
+  says a file it cannot read could not be read (`4`, `settings-read`);
+  `settings set` writes only `settings.json`, creating its folder when
+  missing, and opens no database. A save
+  that fails says the file holds the old or the new value, since it is
+  replaced whole or not at all.
+- `recent` lists the sources, targets and source/target pairs recent syncs
+  used, newest first and at most five of each, as desktop Setup offers them
+  ([DATABASE](DATABASE.md#inventory-and-missing-retention)). Each shows its location id
+  and where its volume was mounted when last used; a location id finds the
+  volume wherever it is mounted now. With no ledger yet it says so and exits
+  `0`, creating nothing.
+- `inventory --location-id ID --no-refresh` prints the rows the ledger holds
+  for one location, by path, without scanning it or needing its volume
+  mounted, and names where the location was when last recorded. `ROOT`,
+  `--path` or `--mount` with `--no-refresh`, or `--limit` or `--after`
+  without it, exits `2`.
+- `missing list --location-id ID` prints the location's missing rows that are
+  not acknowledged, with when each went missing; `--acknowledged` prints the
+  acknowledged ones instead.
+- `missing acknowledge` hides missing rows from the default view and `missing
+  restore` shows acknowledged ones again. Only visibility changes: evidence is
+  kept, and restore copies no file back. As in the desktop's inventory review,
+  each `--path` names the missing rows at that root-relative path or under
+  it, and `--all` names every missing row of the location; the ledger
+  applies each row's change only while the row is still missing
+  ([DATABASE](DATABASE.md#implemented-foundation)), so a row found again
+  meanwhile is left as it is. Like the desktop's action there is no
+  confirmation step, since nothing on disk changes. They print how many rows
+  changed, were already in that state, or were left because they are no
+  longer missing. A `--path` with no row at or under it exits `2`, naming up
+  to ten such paths, and changes nothing; a scope with no missing row exits
+  `0` (`nothing-to-do`). The scope is checked and then changed by path-key
+  range, a page of rows at a time, never by reading the whole location, so a
+  location above the 150,000-row limit can be changed by `--path` or `--all`;
+  each row is its own ledger change, so a large scope takes a while and
+  prints nothing until it ends. Paths at or under another given path count
+  once. As with every `--location-id` command, the pair migrates first and a
+  missing database is refused, not created. A failure part way exits `4` and
+  says to list the rows, since some may have changed.
+- `history --kind KIND` lists only runs of one activity kind (`sync`,
+  `inventory`, `baseline`, `verify` or `rebaseline`), and `--since DATE` only
+  runs that started at or after a date or time: `2026-12-01` or
+  `2026-12-01T09:30` is local time, and an offset such as `+01:00` or `Z` is
+  honored. When more runs match than `--limit` shows, the last line is
+  `More runs follow: run the same command with --after <cursor> to list
+  them.`; the cursor holds its place while new runs are recorded. A cursor
+  of the wrong form exits `2`, and so does `RUN` with any of these; a
+  well-formed cursor continues from the run and time it names.
+
+Listings print one page: `--limit` rows, 1,000 by default and at most 10,000,
+in path order (`rel_path_key`), each a bounded indexed ledger read. When more
+follow, the last line is `More rows follow: run the same command with --after
+<row> to list them.`; the row id is the cursor, and the next page starts after
+that row's path as the ledger holds it then. Rows added or removed elsewhere
+between pages do not move it, but a cursor row that was deleted meanwhile (or
+any row the location does not hold) exits `2` (`listing-cursor`, `row N is not
+a row of location L`), so start again without `--after`; and one whose path
+key changed meanwhile continues after its new path, so rows can be skipped or
+repeated.
+
+`settings show`, `recent`, the listings and `history` read only, and leave the
+ledger, History and `settings.json` unchanged. An id the ledger does not hold,
+or no ledger at all, exits `2` (`unknown-location`) without creating one. A
+ledger that cannot be admitted (a 0.1.0 ledger before migration, or one that
+is not a NamiSync ledger) exits `3` with its direction; a read that fails
+exits `4` and points to `namisync check`.
+
 ## Review Rendering
 
 Print roots/volume evidence, policy, filter/policy snapshot, operation counts and
@@ -726,7 +842,10 @@ Ctrl+C outside the session wait exits `4`, never `5`, since no cooperative
 cancellation settled ([Machine Output](#machine-output)).
 
 `check`, `backup` and `restore` use only `0`, `2`, `3` and `4`, as listed under
-[Maintenance Commands](#maintenance-commands); they have no headline.
+[Maintenance Commands](#maintenance-commands); they have no headline. So do
+the [ledger commands](#ledger-commands): `0` for a result or an explicit no-op,
+`2` for a usage, input or settings-file error, `3` for a ledger or settings
+lock that refused admission, and `4` for a read or change that failed.
 
 A typed error from below the command line ends every command the same way,
 with the exit, `reason` and guidance its one entry in
@@ -737,8 +856,11 @@ read or population past the 150,000-row limit (`3`, `admission-refused`,
 `reason_detail` `population-limit`, with how to narrow the command); an
 unusable `settings.json` beside the ledger (`2`, `configuration`, with how to
 correct or move it aside); History that fails its integrity check (`4`,
-`history-unreadable`); and a session NamiSync no longer holds (`4`,
-`did-not-settle`). Errors only one command can word (a refused root or path,
+`history-unreadable`); a session NamiSync no longer holds (`4`,
+`did-not-settle`); and three input errors (`2`, `input`): a listing's `--after`
+row the location does not hold (`listing-cursor`), a `history --after` cursor
+of the wrong form (`history-cursor`), and saved filters that with `--exclude`
+exceed the filter limits (`merged-filters`, saying how many are saved). Errors only one command can word (a refused root or path,
 the commit token, the selection, a location) stay with that command. A
 command says nothing was changed by its current step (`Nothing was planned.`,
 `Nothing was changed.` and the like) only when the step writes nothing before
@@ -819,7 +941,7 @@ diagnostic text from the system can hold one.
 | `command` | the subcommand, or `null` when a usage error came before one was known |
 | `exit_code` | the process exit code |
 | `reason` | `null` when the command reached its end and its exit is its last session's typed result or success; otherwise why it ended where it did (a usage, input or configuration error, a refusal, a no-op, a check that needs attention, an unexpected end). Where a session's typed result also supplied that exit, as for `planning-did-not-complete`, `result` holds it |
-| `reason_detail` | the typed code behind `reason` when there is one (the pair's refusal reason, the run-scope refusal, the commit difference, the location state, which input was refused, `population-limit` for the 150,000-row limit), else `null`. For `history-admission-refused` and `unexpected-error` it is the type name of the error that refused History or ended the command: a diagnostic, not a code that stays stable within schema version 1 |
+| `reason_detail` | the typed code behind `reason` when there is one (the pair's refusal reason, the run-scope refusal, the commit difference, the location state, which input was refused, `population-limit` for the 150,000-row limit), else `null`. For `history-admission-refused`, `ledger-admission-refused`, `ledger-unreadable` and `unexpected-error` it is the type name of the error that refused the database or ended the command: a diagnostic, not a code that stays stable within schema version 1 |
 | `messages` | the lines the command prints without `--json`, in order, each `{"stream": "stdout" or "stderr", "text"}`, except per-operation, per-item, per-row and per-run listings, which the data fields carry |
 
 `reason` is one of `invalid-request`, `usage`, `help`, `configuration`,
@@ -829,9 +951,19 @@ diagnostic text from the system can hold one.
 (`reason_detail` `unknown-operation` or `excluded-operation`), `commit-mismatch`,
 `execution-not-admitted`, `operations-file-failed`, `location-unresolved`,
 `unknown-location`, `run-scope-refused`, `nothing-to-verify`, `unknown-run`,
-`history-admission-refused`, `history-unreadable`, `no-databases`,
-`needs-attention`, `maintenance-refused`, `could-not-finish`,
-`unexpected-error` or `interrupted`.
+`history-admission-refused`, `history-unreadable`, `ledger-admission-refused`,
+`ledger-unreadable`, `no-databases`, `needs-attention`, `maintenance-refused`,
+`could-not-finish`, `unexpected-error` or `interrupted`. The [ledger
+commands](#ledger-commands) add these `reason_detail` values:
+`settings-busy` (`admission-refused`), `settings-read` and `settings-save`
+(`could-not-finish`), `listing-needs-no-refresh`,
+`no-refresh-needs-location-id` and `run-with-filters` (`usage`), and
+`settings-key`, `settings-value`, `settings-option-as-value`, `merged-filters`,
+`listing-cursor`, `history-cursor`, `unknown-path` and `visibility-path`
+(`input`). `merged-filters` also ends a `sync` whose saved filters with
+`--exclude` exceed the filter limits. A `missing acknowledge` or `restore` that
+stops part way ends `could-not-finish` with the error's type name as a
+diagnostic `reason_detail`.
 
 Whatever ends a command, `--json` writes exactly one result object, unless
 stdout or stderr itself can no longer be written (a closed pipe), when Python
@@ -870,7 +1002,24 @@ comes from a session, a failed planning session included. By command:
   `inventory` adds `rows` and `mappings`, the others every item as `items`,
   and `verify --run` adds `run_scope`, the workflow's `RunScope` with its
   copied paths.
-- `history`: `runs`, or with `RUN` the `run` and every one of its `items`.
+- `history`: `runs`, `next_cursor` (`null` when no more runs match) and
+  `filters` (`kind`, and `since` as UTC text, each `null` when not given), or
+  with `RUN` the `run` and every one of its `items`.
+- `settings show` and `settings set`: `settings` (every key's value) and
+  `settings_file` (`path`, `exists`); `settings set` adds `setting` (`key`,
+  `value`, `previous`, and `saved`, `false` when the value was already in
+  effect and nothing was written). Their `command` is both words, as is
+  `missing`'s.
+- `recent`: `recent` (`sources`, `targets` and `pairs`, each location with its
+  id, volume, volume-relative path, mount hint and last use).
+- `inventory --no-refresh` and `missing list`: `location_id`,
+  `recorded_root` (where the location was last recorded, or `null`), `rows`
+  (the inventory row views) and `next_after` (the row to continue after, or
+  `null`).
+- `missing acknowledge` and `missing restore`: `visibility` (`action`,
+  `location_id`, `rows`, and the `applied`, `noop`, `stale` and `conflict`
+  counts; counts only, since a location may hold more rows than one result
+  should carry), or `unmatched_paths` when a `--path` matched no row.
 - `check`: `pair` and `checks`; `backup`: `pair`, `backups`, `removed` and
   `removal_failures`; `restore`: `pair`, `restore` and `kept`.
 
@@ -979,14 +1128,14 @@ remain local and outside managed roots.
 ## Accepted M2 Additions
 
 Accepted as M2-B12 ([M2_PLAN](M2_PLAN.md#segment-b--see-and-act-on-what-happened),
-user decisions 2026-11-20 and 2026-12-14) and unrealized until each sub-row
-lands; this section moves to the command sections above as they do. Commit
-tokens (M2-B12a) have moved to [Commit tokens](#commit-tokens), run-scoped
-verify (M2-B12b) to [Run-scoped verify](#run-scoped-verify), machine
-output (M2-B12c) to [Machine Output](#machine-output) and selection with
-per-run options (M2-B12d) to [Selection and per-run
-options](#selection-and-per-run-options). No flag plans and executes
-unreviewed.
+user decisions 2026-11-20 and 2026-12-14). Every B12 sub-row has landed and
+moved to the command sections above: commit tokens (M2-B12a) to [Commit
+tokens](#commit-tokens), run-scoped verify (M2-B12b) to [Run-scoped
+verify](#run-scoped-verify), machine output (M2-B12c) to [Machine
+Output](#machine-output), selection with per-run options (M2-B12d) to
+[Selection and per-run options](#selection-and-per-run-options) and the ledger
+commands (M2-B12e) to [Ledger Commands](#ledger-commands). No flag plans and
+executes unreviewed. What remains below arrives with other rows.
 
 - **Pruned runs (M2-B3c).** The pruned refusal of a run-scoped command ("Run
   X's file details were pruned on <date>; to verify the whole destination, run
@@ -994,11 +1143,8 @@ unreviewed.
   the other refusals do) arrives with pruning in M2-B3c, through the same
   run-scope resolver. The History page's run detail (M2-B6) reads that
   resolver and follows the same rule.
-- **Ledger commands (M2-B12e).** `settings show|set`, `recent` locations,
-  inventory listing by location without rescanning, `missing
-  {list,acknowledge,restore}` for missing files, and history filters
-  (`--kind`, `--since`). The Data page's purge and forget arrive with M2-B3a,
-  pruning and archive-and-reset with M2-B3c.
+- **Data commands (M2-B3a, M2-B3c).** The Data page's purge and forget arrive
+  with M2-B3a, pruning and archive-and-reset with M2-B3c.
 
 Not ported: tree browsing, search and sort (query the JSON instead), batches
 (shell loops and exit codes), the folder picker, appearance, Plan Again (run

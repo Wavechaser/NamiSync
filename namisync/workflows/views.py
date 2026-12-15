@@ -252,6 +252,21 @@ class InventoryRowView:
 
 
 @dataclass(frozen=True, slots=True)
+class InventoryRowPageView:
+    """One page of a location's ledger rows by path, read without scanning.
+
+    ``recorded_root`` is the root as the ledger last recorded its mount, for
+    display only; ``next_after`` is the row id to continue after, or None at
+    the end.
+    """
+
+    location_id: int
+    recorded_root: str | None
+    rows: tuple[InventoryRowView, ...]
+    next_after: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class PreservationSettingsView:
     preserve_ads: bool
     preserve_created: bool
@@ -313,6 +328,15 @@ class SetupOptionsView:
             self.verify_after_execute,
             "verify_after_execute",
         )
+
+
+@dataclass(frozen=True, slots=True)
+class SetupDefaultsSaveView:
+    """The Setup defaults before and after a save, and whether settings.json was written."""
+
+    before: SetupOptionsView
+    after: SetupOptionsView
+    saved: bool
 
 
 @dataclass(frozen=True, slots=True)

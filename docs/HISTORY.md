@@ -305,6 +305,22 @@ lease. Durable custody and automatic interruption classification belong to M2.
   never selects or decodes event JSON and never calls a full-detail getter per
   run. Free-form item kinds and reasons cannot create additional summary
   objects, and phase/error text has the fixed UTF-8 byte ceilings above.
+- `list_summary_page(limit, activity_kind=, since=, after=)` is the same
+  summary read, filtered and resumable (M2-B12e; `list_summaries` is its first
+  unfiltered page). Runs come newest first in `history_runs_started_idx` order,
+  `COALESCE(started_at, created_at) DESC, id DESC`: `since` (aware UTC) is a
+  range on that index, while the cursor's row-value bound and `activity_kind`
+  are checked on each run the read passes in index order (the query plan is
+  an index scan, no sort), so a deeper page walks the newer runs first. The page's
+  `next_cursor`, a `HistorySummaryCursor` of that run's start time and id, is
+  present when more runs match; its `text()` and `parse()` carry it through a
+  command line or a wire as ASCII (`<id>@<time>`). `parse()` accepts any text
+  of that form, not only one a page returned, and a well-formed cursor no page
+  returned continues after the place it names. Because the cursor is a
+  position in that order, not an offset, runs recorded after the first page
+  never shift later pages. The CLI's `history --kind --since --after` reads
+  it, and the History page's filters (M2-B6) reuse it rather than adding a
+  reader.
 - `get_summary(run_token)` returns one terminal or incomplete snapshot with
   context, lifecycle, phase, watermarks, counts, axes, and phase summaries.
 - `get_item_page(run_token, after_order, through_order, limit)` keyset-pages

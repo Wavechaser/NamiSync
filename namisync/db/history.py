@@ -301,6 +301,60 @@ class HistoryRunSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class HistorySummaryCursor:
+    """A place in the run list, newest first: the runs after it are older.
+
+    A run's place is its start time, or its creation time before it started,
+    then its row id, the order ``history_runs_started_idx`` keeps. The time is
+    the stored text, compared as stored. Its text form, ``<row id>@<time>``,
+    is opaque to callers: pass back what a page returned.
+    """
+
+    occurred_at: str
+    run_id: int
+
+    def __post_init__(self) -> None:
+        require_safe_int(self.run_id, "history cursor run id")
+        if self.run_id < 1:
+            raise ValueError("history cursor run id must be positive")
+        if type(self.occurred_at) is not str:
+            raise TypeError("history cursor time must be text")
+        try:
+            decode_utc(self.occurred_at)
+        except ValueError as error:
+            raise ValueError("history cursor time is not a UTC timestamp") from error
+
+    def text(self) -> str:
+        return f"{self.run_id}@{self.occurred_at}"
+
+    @classmethod
+    def parse(cls, text: str) -> HistorySummaryCursor:
+        """A cursor of ``text()``'s form: a positive run id, ``@``, a UTC time.
+
+        ``ValueError`` for text of any other form. A well-formed cursor no
+        page returned is accepted too, and continues after the place it names.
+        """
+
+        if type(text) is not str or not text.isascii() or len(text) > 64:
+            raise ValueError("not a history cursor")
+        run_id, separator, occurred_at = text.partition("@")
+        if not separator or not run_id.isdigit() or run_id != str(int(run_id)):
+            raise ValueError("not a history cursor")
+        try:
+            return cls(occurred_at, int(run_id))
+        except (TypeError, ValueError) as error:
+            raise ValueError("not a history cursor") from error
+
+
+@dataclass(frozen=True, slots=True)
+class HistorySummaryPage:
+    """Run summaries newest first, and the cursor after the last when more follow."""
+
+    summaries: tuple[HistoryRunSummary, ...]
+    next_cursor: HistorySummaryCursor | None
+
+
+@dataclass(frozen=True, slots=True)
 class HistoryItemPage:
     run_token: str
     through_order: int
@@ -1718,17 +1772,58 @@ class HistoryRepository:
             raise
 
     def list_summaries(self, limit: int = 50) -> tuple[HistoryRunSummary, ...]:
+        return self.list_summary_page(limit).summaries
+
+    def list_summary_page(
+        self,
+        limit: int = 50,
+        *,
+        activity_kind: str | None = None,
+        since: datetime | None = None,
+        after: HistorySummaryCursor | None = None,
+    ) -> HistorySummaryPage:
+        """At most ``limit`` run summaries, newest first, filtered and resumable.
+
+        ``activity_kind`` keeps runs of that kind; ``since`` keeps runs that
+        started (or, before starting, were created) at or after that UTC
+        time; ``after`` continues past a page's ``next_cursor``. Runs are read
+        in ``history_runs_started_idx`` order: ``since`` bounds that read as an
+        index range, while ``after`` and the kind are checked on each run the
+        read passes, so a deeper page walks the newer runs before it.
+        """
+
         _validate_summary_limit(limit)
+        clauses: list[str] = []
+        parameters: list[object] = []
+        if activity_kind is not None:
+            if type(activity_kind) is not str or not activity_kind:
+                raise ValueError("history activity kind must be nonempty text")
+            clauses.append("activity_kind = ?")
+            parameters.append(activity_kind)
+        if since is not None:
+            if type(since) is not datetime:
+                raise TypeError("history lower time bound must be a datetime")
+            clauses.append("COALESCE(started_at, created_at) >= ?")
+            parameters.append(encode_utc(since))
+        if after is not None:
+            if type(after) is not HistorySummaryCursor:
+                raise TypeError("history cursor must be HistorySummaryCursor")
+            clauses.append("(COALESCE(started_at, created_at), id) < (?, ?)")
+            parameters.extend((after.occurred_at, after.run_id))
+        where = "" if not clauses else "WHERE " + " AND ".join(clauses)
         self._begin_read()
         try:
             rows = tuple(
                 self._connection.execute(
-                    """WITH selected AS (
+                    f"""WITH selected AS (
                            SELECT * FROM history_runs
+                            {where}
                             ORDER BY COALESCE(started_at, created_at) DESC, id DESC
                             LIMIT ?
                        )
                        SELECT selected.*,
+                              COALESCE(selected.started_at, selected.created_at)
+                                  AS cursor_occurred_at,
                               COALESCE((
                                   SELECT tail.event_seq
                                     FROM history_events AS tail
@@ -1762,10 +1857,18 @@ class HistoryRepository:
                         GROUP BY selected.id
                         ORDER BY COALESCE(selected.started_at, selected.created_at)
                                  DESC, selected.id DESC""",
-                    (limit,),
+                    (*parameters, limit + 1),
                 )
             )
-            return self._summaries(rows)
+            page = rows[:limit]
+            next_cursor = (
+                HistorySummaryCursor(
+                    str(page[-1]["cursor_occurred_at"]), int(page[-1]["id"]),
+                )
+                if len(rows) > limit
+                else None
+            )
+            return HistorySummaryPage(self._summaries(page), next_cursor)
         finally:
             self._end_read()
 

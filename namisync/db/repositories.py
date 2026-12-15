@@ -38,7 +38,11 @@ from namisync.core.review import (
     MAX_PLAN_REVIEW_ROWS,
     exceeds_population_wall,
 )
-from namisync.core.scalars import file_index_128_from_text, file_index_128_to_text
+from namisync.core.scalars import (
+    file_index_128_from_text,
+    file_index_128_to_text,
+    require_safe_int,
+)
 
 from .connections import (
     DEFAULT_BUSY_TIMEOUT_MS,
@@ -57,8 +61,14 @@ class InventoryPresence(StrEnum):
 
 
 INVENTORY_POPULATION_ROW_LIMIT = MAX_PLAN_REVIEW_ROWS
+# The most rows one inventory page reads, whatever its caller asks for.
+INVENTORY_PAGE_ROW_LIMIT = 10_000
 RECENT_SYNC_ACTIVITY_LIMIT = 5
 EXECUTION_EVIDENCE_SUBJECT_LIMIT = 256
+
+
+class InventoryCursorError(ValueError):
+    """An inventory page cursor that is not a row of the location read."""
 
 
 class InventoryPopulationLimitError(ValueError):
@@ -196,6 +206,15 @@ class InventorySnapshot:
         if self.last_verified_at is None:
             return InventoryVerificationState.UNVERIFIED
         return InventoryVerificationState.VERIFIED
+
+
+@dataclass(frozen=True, slots=True)
+class InventoryPage:
+    """One page of a location's rows in path-key order, read in one snapshot."""
+
+    location: LocationSnapshot
+    rows: tuple[InventorySnapshot, ...]
+    has_more: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -465,6 +484,20 @@ def _append_inventory_snapshots(
         ):
             raise InventoryPopulationLimitError()
         snapshots.append(_inventory_snapshot(row))
+
+
+def _key_scope_clauses(path_key: str) -> list[tuple[str, tuple[str, ...]]]:
+    """A path key, then every key under it, as two key ranges in key order.
+
+    A key under ``k`` starts ``k\\``, and ``]`` follows ``\\``, so the keys
+    from ``k\\`` up to ``k]`` are exactly those; siblings such as ``k.txt``
+    fall outside both ranges.
+    """
+
+    return [
+        ("rel_path_key = ?", (path_key,)),
+        ("rel_path_key >= ? AND rel_path_key < ?", (path_key + "\\", path_key + "]")),
+    ]
 
 
 def _bounded_integrity_path_keys(paths: Iterable[str]) -> tuple[str, ...]:
@@ -1110,6 +1143,139 @@ class LedgerRepository:
         snapshots: list[InventorySnapshot] = []
         _append_inventory_snapshots(snapshots, cursor)
         return tuple(snapshots)
+
+    def get_inventory_page(
+        self,
+        location_id: int,
+        *,
+        limit: int,
+        after_row_id: int | None = None,
+        missing: bool = False,
+        acknowledged: bool = False,
+    ) -> InventoryPage:
+        """Read at most ``limit`` rows of one location after a row, by path key.
+
+        The cursor is a row of the location: the page holds the rows whose
+        path key follows that row's key as it is now. Rows added, removed or
+        changed elsewhere in between do not move it; a cursor row deleted in
+        between is refused, and one whose key changed continues after its new
+        key, so rows can be skipped or repeated. ``missing`` reads only missing
+        rows, unacknowledged ones or, with ``acknowledged``, acknowledged ones.
+        The location's unique path-key index (or, for missing rows,
+        ``inventory_location_presence_idx``) orders and bounds the read.
+        ``KeyError`` for an unknown location; ``InventoryCursorError`` for a
+        cursor row the location does not hold.
+        """
+
+        require_safe_int(location_id, "inventory location id")
+        if type(limit) is not int or not 1 <= limit <= INVENTORY_PAGE_ROW_LIMIT:
+            raise ValueError(
+                f"inventory page limit must be between 1 and {INVENTORY_PAGE_ROW_LIMIT}"
+            )
+        if after_row_id is not None:
+            require_safe_int(after_row_id, "inventory page cursor")
+        if type(missing) is not bool or type(acknowledged) is not bool:
+            raise TypeError("inventory page filters must be bools")
+        if acknowledged and not missing:
+            raise ValueError("acknowledged rows are read only among missing rows")
+        clauses = ["location_id = ?"]
+        parameters: list[object] = [location_id]
+        if missing:
+            clauses.append("presence = 'missing'")
+            clauses.append(
+                "acknowledged_at IS NOT NULL" if acknowledged else "acknowledged_at IS NULL"
+            )
+        self._connection.execute("BEGIN")
+        try:
+            location = self.get_location(location_id)
+            if after_row_id is not None:
+                cursor_row = self._connection.execute(
+                    "SELECT rel_path_key FROM inventory WHERE id = ? AND location_id = ?",
+                    (after_row_id, location_id),
+                ).fetchone()
+                if cursor_row is None:
+                    raise InventoryCursorError(
+                        f"row {after_row_id} is not a row of location {location_id}"
+                    )
+                clauses.append("rel_path_key > ?")
+                parameters.append(str(cursor_row["rel_path_key"]))
+            rows = self._connection.execute(
+                f"""SELECT * FROM inventory
+                     WHERE {" AND ".join(clauses)}
+                     ORDER BY rel_path_key
+                     LIMIT ?""",
+                (*parameters, limit + 1),
+            ).fetchall()
+        finally:
+            self._connection.rollback()
+        return InventoryPage(
+            location,
+            tuple(_inventory_snapshot(row) for row in rows[:limit]),
+            len(rows) > limit,
+        )
+
+    def has_rows_at_or_under(
+        self, location_id: int, path_key: str, *, missing: bool = False,
+    ) -> bool:
+        """Whether the location holds a row at ``path_key`` or under it (``missing`` ones only).
+
+        Two probes of the path-key range, each stopping at its first row.
+        """
+
+        presence = " AND presence = 'missing'" if missing else ""
+        return any(
+            self._connection.execute(
+                f"SELECT 1 FROM inventory WHERE location_id = ?{presence} AND {clause} LIMIT 1",
+                (location_id, *bounds),
+            ).fetchone() is not None
+            for clause, bounds in _key_scope_clauses(path_key)
+        )
+
+    def get_missing_row_page(
+        self,
+        location_id: int,
+        *,
+        path_key: str | None,
+        after_key: str | None,
+        limit: int,
+    ) -> tuple[tuple[tuple[str, str], ...], bool]:
+        """Missing rows at or under ``path_key`` (or anywhere), by key after ``after_key``.
+
+        Returns at most ``limit`` (row id, path key) pairs, acknowledged or not,
+        and whether more follow. Each page is one range of
+        ``inventory_location_presence_idx``, so no read holds more than a page.
+        """
+
+        if type(limit) is not int or not 1 <= limit <= INVENTORY_PAGE_ROW_LIMIT:
+            raise ValueError(
+                f"missing row page limit must be between 1 and {INVENTORY_PAGE_ROW_LIMIT}"
+            )
+        scopes = [("1", ())] if path_key is None else _key_scope_clauses(path_key)
+        found: list[tuple[str, str]] = []
+        self._connection.execute("BEGIN")
+        try:
+            for clause, bounds in scopes:
+                after = "" if after_key is None else " AND rel_path_key > ?"
+                found.extend(
+                    (str(row["id"]), str(row["rel_path_key"]))
+                    for row in self._connection.execute(
+                        f"""SELECT id, rel_path_key FROM inventory
+                             WHERE location_id = ? AND presence = 'missing'
+                               AND {clause}{after}
+                             ORDER BY rel_path_key
+                             LIMIT ?""",
+                        (
+                            location_id, *bounds,
+                            *(() if after_key is None else (after_key,)),
+                            limit + 1 - len(found),
+                        ),
+                    )
+                )
+                if len(found) > limit:
+                    break
+        finally:
+            self._connection.rollback()
+        return tuple(found[:limit]), len(found) > limit
 
     def find_current_mapping(
         self,
