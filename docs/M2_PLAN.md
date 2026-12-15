@@ -949,7 +949,19 @@ Checkpoints:
       `createTree` options;
     - (B2) the web client drops relative moves and `highlightNamedReceipt`,
       with a static guard in `test_frontend_static.py`;
-    - (C) the Space nit.
+    - (C) the Space nit;
+    - (D) added by the user, 2026-12-15, after a consistency pass: a scroll
+      that is not the user's no longer moves the active row, so the
+      position-based re-pick and the placement flags that serve it retire,
+      reversing M2-B5's preserved `activeInView`; ordered after B1, with its
+      own build and review.
+  - **Consistency pass decisions** (user, 2026-12-15). With its node gone
+    after a view change, the next key starts from the first fully visible
+    row. Plan's reopen restores the active row, as Inventory's does. B1
+    removes the manual-navigation flag, the nearest-row fallback after a view
+    change and the keyboard-read origin term, keeping one table backstop: a
+    window of a new view that does not anchor the active node leaves no stale
+    position.
     Each commit carries its probes, DESKTOP_UI sentences, CHANGELOG line and
     BUGS entry.
   - **Population.** `data_table.js`, `table_controller.js`, `row_highlight.js`,
