@@ -1148,6 +1148,21 @@ Checkpoints:
   on base and passes after; reads still never see a torn file; the mutex,
   the file format and the save's truthful failure message unchanged.
   Non-goals: lock-free merging of concurrent edits, the desktop's save UI.
+  - **Delivered** in `6f83fb30` ([BUG-0377](BUGS.md#bug-0377)) after two
+    review rounds. Delete sharing alone did not suffice (`os.replace` refuses
+    any open target), so a save renames with POSIX semantics and falls back to
+    `os.replace`. That left the replaced file in `$Extend\$Deleted` while held
+    open, and the first review found stores built during a save binding to it
+    (false defaults reads, split mutex names, a false containment refusal at
+    desktop startup). Correcting that regression reached two direct consumers
+    outside the store: the runtime now takes the store's path, and the
+    desktop's containment check resolves the folder, not the file. Accepted
+    residuals (orchestrator, DEFENSE §2.5, no plausible trigger): core
+    `place_identity` resolves the file in three refusal checks, which during a
+    save can only miss a refusal; a `settings.json` that is itself a link
+    keeps the race; the fallback is unobserved on exFAT or ReFS; a reader
+    outside NamiSync that does not share delete still fails a save
+    truthfully. B13a's presets store reuses the read and replace helpers.
 - **M2-B13 Presets and the user config file** (accepted 2026-12-14; split into
   B13a and B13b by user decision the same day; presets ride along, the
   ownership decision does not). Presets live in a small db-owned file of
