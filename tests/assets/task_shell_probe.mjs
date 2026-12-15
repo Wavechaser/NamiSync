@@ -1311,9 +1311,13 @@ const offWindowHighlight = planSummary({
   highlight_focus_visible_index: retainedHighlightOffset + 256,
 });
 nextHighlightSummary = offWindowHighlight;
+// The table's Down names its row; the server's reply focuses a row past the window.
 globalThis.planReviewHarness.callbacks.onHighlight(
   firstReview,
-  "move_down",
+  "replace",
+  firstReview.window.rows[0].node_id,
+  true,
+  firstReview.window.rows[0].visible_index,
   null,
 );
 await until(() => planWindows.length === 4);
@@ -3728,14 +3732,16 @@ function placementWindow(summary, offset) {
   }));
   return window;
 }
-for (const [gesture, target, expectedOffset] of [
-  ["move_up", 95, 63],
-  ["move_down", 352, 320],
-  ["move_up_extend", 95, 63],
-  ["move_down_extend", 352, 320],
-  ["move_up", 1, 0],
-  ["move_down", 100, 96],
-  ["replace", 100, 96],
+// Keyboard travel names its row and origin; here the origin is the painted
+// highlight's focus, so Shift travel extends without first starting a range.
+for (const [gesture, target, expectedOffset, keyboard] of [
+  ["replace", 95, 63, true],
+  ["replace", 352, 320, true],
+  ["extend", 95, 63, true],
+  ["extend", 352, 320, true],
+  ["replace", 1, 0, true],
+  ["replace", 100, 96, true],
+  ["replace", 100, 96, false],
 ]) {
   placementReview.window = placementWindow(placementReview.summary, 96);
   const expected = planSummary({ ...placementReview.summary,
@@ -3743,18 +3749,19 @@ for (const [gesture, target, expectedOffset] of [
     highlight_focus_node_id: placementNode(target), highlight_focus_visible_index: target });
   nextHighlightSummary = expected;
   const windowsBefore = planWindows.length;
-  globalThis.planReviewHarness.callbacks.onHighlight(placementReview, gesture,
-    gesture === "replace" ? placementNode(target) : null);
+  const label = `${keyboard ? "keyboard" : "pointer"} ${gesture} ${target}`;
+  globalThis.planReviewHarness.callbacks.onHighlight(placementReview, gesture, placementNode(target),
+    ...(keyboard ? [true, target, placementReview.summary.highlight_focus_visible_index] : []));
   await until(() => planWindows.length === windowsBefore + 1);
-  assert.deepEqual(calls.at(-1), ["plan-window", placementTaskId, expected.view_revision, expectedOffset, 256], gesture);
-  assert.equal(readsFor(placementReview).foregroundReaders, 1, gesture);
+  assert.deepEqual(calls.at(-1), ["plan-window", placementTaskId, expected.view_revision, expectedOffset, 256], label);
+  assert.equal(readsFor(placementReview).foregroundReaders, 1, label);
   const response = placementWindow(expected, expectedOffset);
   planWindows.at(-1).resolve(response);
   await placementReview.highlightQueue;
-  assert.equal(placementReview.summary, expected, gesture);
-  assert.equal(placementReview.window, response, gesture);
-  assert.equal(placementReview.summary.highlight_focus_visible_index, target, gesture);
-  assert.equal(readsFor(placementReview).foregroundReaders, 0, gesture);
+  assert.equal(placementReview.summary, expected, label);
+  assert.equal(placementReview.window, response, label);
+  assert.equal(placementReview.summary.highlight_focus_visible_index, target, label);
+  assert.equal(readsFor(placementReview).foregroundReaders, 0, label);
 }
 
 // Delayed navigation keeps one admitted operation and only the latest endpoint.
@@ -3770,17 +3777,23 @@ function resetNavigation(index = 100) {
   placementReview.window = placementWindow(placementReview.summary, 96);
   placementReview.highlightReceipt = null;
 }
+// The table's Up or Down (M2-B15 B1): it names the row beside its origin, the
+// pending travel target, else its active row (`active`, by default the
+// painted highlight's focus), as a replacement, or with Shift an extension.
+function pressArrow(down = true, extend = false, active = placementReview.summary.highlight_focus_visible_index) {
+  const from = navigationCallbacks.onTravelTarget(placementReview) ?? active;
+  const index = from + (down ? 1 : -1);
+  navigationCallbacks.onHighlight(placementReview, extend ? "extend" : "replace", placementNode(index), true, index, from);
+}
 for (const extending of [false, true]) {
   resetNavigation();
   const base = planHighlights.length;
   const reads = planWindows.length;
   deferHighlight = true;
-  const down = extending ? "move_down_extend" : "move_down";
-  const up = extending ? "move_up_extend" : "move_up";
-  navigationCallbacks.onHighlight(placementReview, down, null);
+  pressArrow(true, extending);
   await until(() => planHighlights.length === base + 1);
-  for (let i = 0; i < 20; i += 1) navigationCallbacks.onHighlight(placementReview, down, null);
-  for (let i = 0; i < 5; i += 1) navigationCallbacks.onHighlight(placementReview, up, null);
+  for (let i = 0; i < 20; i += 1) pressArrow(true, extending);
+  for (let i = 0; i < 5; i += 1) pressArrow(false, extending);
   await turns();
   assert.equal(planHighlights.length, base + 1, "held repeats do not queue mutations");
   assert.equal(planWindows.length, reads, "a held mutation does not request stale rows");
@@ -3792,7 +3805,7 @@ for (const extending of [false, true]) {
   await until(() => planHighlights.length === base + 2);
   assert.equal(placementReview.summary, accepted);
   assert.deepEqual(calls.at(-1).slice(4), [extending ? "extend" : "replace", placementNode(116)],
-    "relative repeats and reversal resolve to one latest absolute endpoint");
+    "held repeats and a reversal resolve to one latest endpoint");
   const latest = navigationSummary(116);
   planHighlights[base + 1].resolve(latest);
   await until(() => planWindows.length === reads + 2);
@@ -3827,7 +3840,7 @@ resetNavigation();
 heldBase = planHighlights.length;
 readBase = planWindows.length;
 const displayedNavigation = placementReview.summary;
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
+pressArrow();
 await until(() => planHighlights.length === heldBase + 1);
 navigationCallbacks.onNavigationInterrupt(placementReview);
 latestNavigation = navigationSummary(101);
@@ -3850,9 +3863,9 @@ heldBase = planHighlights.length;
 readBase = planWindows.length;
 navigationCallbacks.onWindow(placementReview, 400, () => true);
 await until(() => planWindows.length === readBase + 1);
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
+pressArrow();
 await until(() => planHighlights.length === heldBase + 1);
-for (let index = 0; index < 400; index += 1) navigationCallbacks.onHighlight(placementReview, "move_down", null);
+for (let index = 0; index < 400; index += 1) pressArrow();
 planHighlights[heldBase].resolve(navigationSummary(101));
 await turns();
 assert.equal(planWindows.length, readBase + 1, "endpoint lookup waits behind the admitted scroll read");
@@ -3868,7 +3881,7 @@ assert.equal(placementReview.window, lookupDisplay);
 resetNavigation();
 heldBase = planHighlights.length;
 readBase = planWindows.length;
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
+pressArrow();
 await until(() => planHighlights.length === heldBase + 1);
 latestNavigation = navigationSummary(101);
 planHighlights[heldBase].resolve(latestNavigation);
@@ -3885,7 +3898,7 @@ resetNavigation();
 heldBase = planHighlights.length;
 const clickedHighlight = placementReview.summary.highlight_revision;
 const selectionBase = planSelections.length;
-navigationCallbacks.onHighlight(placementReview, "move_down_extend", null);
+pressArrow(true, true);
 await until(() => planHighlights.length === heldBase + 1);
 navigationCallbacks.onHighlightedSelect(placementReview, false);
 latestNavigation = navigationSummary(101);
@@ -3929,7 +3942,7 @@ assert.equal(placementReview.summary, latestNavigation);
 resetNavigation();
 heldBase = planHighlights.length;
 readBase = planWindows.length;
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
+pressArrow();
 await until(() => planHighlights.length === heldBase + 1);
 latestNavigation = navigationSummary(101);
 planHighlights[heldBase].resolve(latestNavigation);
@@ -3945,13 +3958,13 @@ assert.equal(planWindows.length, readBase + 1, "an old queued read never adopts 
 resetNavigation();
 heldBase = planHighlights.length;
 readBase = planWindows.length;
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
+pressArrow();
 await until(() => planHighlights.length === heldBase + 1);
 const steppedNavigation = navigationSummary(101);
 planHighlights[heldBase].resolve(steppedNavigation);
 await until(() => planWindows.length === readBase + 1);
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
+pressArrow();
+pressArrow();
 const steppedWindow = placementWindow(steppedNavigation, 96);
 planWindows[readBase].resolve(steppedWindow);
 await until(() => planHighlights.length === heldBase + 2);
@@ -4061,7 +4074,7 @@ assert.equal(planHighlights.length, heldBase + 2);
 
 // An arrow during a pending replacement continues from its endpoint instead of
 // retiring it and moving from the stale highlight revision.
-for (const [pointer, arrow] of [["replace", "move_down"], ["extend", "move_down_extend"]]) {
+for (const pointer of ["replace", "extend"]) {
   resetNavigation();
   heldBase = planHighlights.length;
   readBase = planWindows.length;
@@ -4070,7 +4083,7 @@ for (const [pointer, arrow] of [["replace", "move_down"], ["extend", "move_down_
   const replaced = navigationSummary(101);
   planHighlights[heldBase].resolve(replaced);
   await until(() => planWindows.length === readBase + 1);
-  navigationCallbacks.onHighlight(placementReview, arrow, null);
+  pressArrow(true, pointer === "extend");
   const replacedWindow = placementWindow(replaced, 96);
   planWindows[readBase].resolve(replacedWindow);
   await until(() => planHighlights.length === heldBase + 2);
@@ -4089,9 +4102,10 @@ for (const [pointer, arrow] of [["replace", "move_down"], ["extend", "move_down_
 
 // An arrow that retires a pending click (a Shift keydown before Shift+Down, or
 // a click whose gesture the arrow cannot join) starts from the click's receipt:
-// it moves from the clicked row under the click's revision, with no conflict.
-for (const [pointer, interruptFirst, arrow] of [
-  ["replace", true, "move_down_extend"], ["extend", false, "move_down"], ["toggle", false, "move_down"],
+// it travels from the clicked row, the active row, under the click's revision,
+// with no conflict. Its repeat, pressed before the run starts, joins it.
+for (const [pointer, interruptFirst, extend] of [
+  ["replace", true, true], ["extend", false, false], ["toggle", false, false],
 ]) {
   resetNavigation();
   heldBase = planHighlights.length;
@@ -4099,94 +4113,65 @@ for (const [pointer, interruptFirst, arrow] of [
   navigationCallbacks.onHighlight(placementReview, pointer, placementNode(101));
   await until(() => planHighlights.length === heldBase + 1);
   if (interruptFirst) navigationCallbacks.onNavigationInterrupt(placementReview);
-  navigationCallbacks.onHighlight(placementReview, arrow, null);
-  navigationCallbacks.onHighlight(placementReview, arrow, null);
+  pressArrow(true, extend, 101);
+  pressArrow(true, extend, 101);
   const clicked = navigationSummary(101);
   planHighlights[heldBase].resolve(clicked);
   await until(() => planHighlights.length === heldBase + 2);
-  assert.deepEqual(calls.at(-1).slice(3), [clicked.highlight_revision, arrow, null],
-    `${pointer}: the arrow moves under the retired click's revision`);
-  const stepped = navigationSummary(102, { highlight_revision: clicked.highlight_revision + 1 });
-  planHighlights[heldBase + 1].resolve(stepped);
+  assert.deepEqual(calls.at(-1).slice(3), [clicked.highlight_revision, extend ? "extend" : "replace", placementNode(103)],
+    `${pointer}: the arrow and its repeat travel from the clicked row under the retired click's revision`);
+  latestNavigation = navigationSummary(103, { highlight_revision: clicked.highlight_revision + 1 });
+  planHighlights[heldBase + 1].resolve(latestNavigation);
   await until(() => planWindows.length === readBase + 1);
-  planWindows.at(-1).resolve(placementWindow(stepped, 96));
-  await until(() => planHighlights.length === heldBase + 3);
-  assert.deepEqual(calls.at(-1).slice(3),
-    [stepped.highlight_revision, arrow.endsWith("_extend") ? "extend" : "replace", placementNode(103)],
-    `${pointer}: a repeat pressed before the run started continues from the clicked row`);
-  latestNavigation = navigationSummary(103, { highlight_revision: stepped.highlight_revision + 1 });
-  planHighlights[heldBase + 2].resolve(latestNavigation);
-  await until(() => planWindows.length === readBase + 2);
   planWindows.at(-1).resolve(placementWindow(latestNavigation, 96));
   await placementReview.highlightQueue;
   assert.equal(placementReview.summary, latestNavigation, `${pointer}: the arrow paints`);
   assert.equal(placementReview.message, null, `${pointer}: no highlight_changed_retry`);
 }
 
-// A retired relative move names no row the table showed, so its receipt never
-// becomes a base: the next arrow keeps the displayed revision, as before.
-resetNavigation();
-heldBase = planHighlights.length;
-readBase = planWindows.length;
-const displayedBeforeRetiredMove = placementReview.summary;
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
-await until(() => planHighlights.length === heldBase + 1);
-navigationCallbacks.onNavigationInterrupt(placementReview);
-planHighlights[heldBase].resolve(navigationSummary(101));
-await placementReview.highlightQueue;
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
-await until(() => planHighlights.length === heldBase + 2);
-assert.deepEqual(calls.at(-1).slice(3), [displayedBeforeRetiredMove.highlight_revision, "move_down", null],
-  "an arrow after a retired relative move is not based on its receipt");
-const retiredMoveConflict = { ...placementReview.highlightReceipt, disposition: "conflict" };
-planHighlights[heldBase + 1].resolve(retiredMoveConflict);
-await until(() => planWindows.length === readBase + 1);
-planWindows.at(-1).resolve(placementWindow(retiredMoveConflict, 96));
-await placementReview.highlightQueue;
-assert.match(wording(placementReview.message), /Highlight changed while navigation finished/);
-placementReview.message = null;
-
-// A click, Home or Escape after a retired relative move needs no base row, so
-// it follows the move's receipt with no conflict.
+// A click, Home or Escape after a retired keyboard step follows the step's
+// receipt with no conflict.
 for (const [name, gesture, node, focus] of [
-  ["click", "replace", placementNode(110), 110], ["Home", "first", null, 0], ["Escape", "clear", null, 101],
+  ["click", "replace", placementNode(110), 110], ["Home", "replace", null, 0], ["Escape", "clear", null, 101],
 ]) {
   resetNavigation();
   heldBase = planHighlights.length;
   readBase = planWindows.length;
-  navigationCallbacks.onHighlight(placementReview, "move_down", null);
+  pressArrow();
   await until(() => planHighlights.length === heldBase + 1);
   navigationCallbacks.onNavigationInterrupt(placementReview);
   const retired = navigationSummary(101);
   planHighlights[heldBase].resolve(retired);
   await placementReview.highlightQueue;
-  navigationCallbacks.onHighlight(placementReview, gesture, node);
-  if (gesture === "first") {
+  // Home is the table's travel to row 0, which is not rendered here.
+  navigationCallbacks.onHighlight(placementReview, gesture, node, ...(name === "Home" ? [true, 0, 100] : []));
+  if (name === "Home") {
     await until(() => planWindows.length === readBase + 1);
     planWindows.at(-1).resolve(placementWindow(placementReview.summary, 0));
     readBase += 1;
   }
   await until(() => planHighlights.length === heldBase + 2);
-  assert.equal(calls.at(-1)[3], retired.highlight_revision, `${name}: follows the retired move's receipt`);
+  assert.equal(calls.at(-1)[3], retired.highlight_revision, `${name}: follows the retired step's receipt`);
   const reply = navigationSummary(focus, { highlight_revision: retired.highlight_revision + 1 });
   planHighlights[heldBase + 1].resolve(reply);
   await until(() => planWindows.length === readBase + 1);
-  planWindows.at(-1).resolve(placementWindow(reply, gesture === "first" ? 0 : 96));
+  planWindows.at(-1).resolve(placementWindow(reply, name === "Home" ? 0 : 96));
   await placementReview.highlightQueue;
   assert.equal(placementReview.summary, reply, `${name}: paints`);
   assert.equal(placementReview.message, null, `${name}: no highlight_changed_retry`);
 }
 
 // Down, then a click before Down's reply, then Shift+Down before the click's:
-// the click follows Down's receipt and the arrow moves from the clicked row.
+// the click follows Down's receipt and the arrow extends from the clicked row.
 // A click answered with a conflict names no row the table showed, so the
-// arrow keeps the displayed revision and never moves from the unshown row.
+// arrow keeps the displayed revision: it starts its range at the clicked row,
+// the active row, and is refused instead of moving from an unshown row.
 for (const conflicted of [false, true]) {
   resetNavigation();
   heldBase = planHighlights.length;
   readBase = planWindows.length;
   const displayed = placementReview.summary;
-  navigationCallbacks.onHighlight(placementReview, "move_down", null);
+  pressArrow();
   await until(() => planHighlights.length === heldBase + 1);
   navigationCallbacks.onNavigationInterrupt(placementReview);
   navigationCallbacks.onHighlight(placementReview, "replace", placementNode(110));
@@ -4195,13 +4180,14 @@ for (const conflicted of [false, true]) {
   await until(() => planHighlights.length === heldBase + 2);
   assert.equal(calls.at(-1)[3], retired.highlight_revision, "the click follows Down's receipt");
   navigationCallbacks.onNavigationInterrupt(placementReview);
-  navigationCallbacks.onHighlight(placementReview, "move_down_extend", null);
+  pressArrow(true, true, 110);
   const clicked = conflicted ? { ...retired, disposition: "conflict" }
     : navigationSummary(110, { highlight_revision: retired.highlight_revision + 1 });
   planHighlights[heldBase + 1].resolve(clicked);
   await until(() => planHighlights.length === heldBase + 3);
-  const base = conflicted ? displayed : clicked;
-  assert.deepEqual(calls.at(-1).slice(3), [base.highlight_revision, "move_down_extend", null],
+  assert.deepEqual(calls.at(-1).slice(3), conflicted
+    ? [displayed.highlight_revision, "replace", placementNode(110)]
+    : [clicked.highlight_revision, "extend", placementNode(111)],
     `${conflicted ? "conflicted" : "accepted"} click: the arrow's base`);
   const reply = conflicted ? clicked : navigationSummary(111, { highlight_revision: clicked.highlight_revision + 1,
     highlight_anchor_node_id: placementNode(110), highlighted_count: 2 });
@@ -4224,9 +4210,9 @@ for (const conflicted of [false, true]) {
 resetNavigation();
 heldBase = planHighlights.length;
 readBase = planWindows.length;
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
+pressArrow();
 await until(() => planHighlights.length === heldBase + 1);
-navigationCallbacks.onHighlight(placementReview, "move_down", null);
+pressArrow();
 const acceptedDuringMutation = navigationSummary(101);
 planHighlights[heldBase].resolve(acceptedDuringMutation);
 await until(() => planWindows.length > readBase || planHighlights.length > heldBase + 1);
@@ -4252,14 +4238,14 @@ for (const pressDuring of ["mutation", "read"]) {
   heldBase = planHighlights.length;
   readBase = planWindows.length;
   const beforeConflict = placementReview.summary;
-  navigationCallbacks.onHighlight(placementReview, "move_down", null);
+  pressArrow();
   await until(() => planHighlights.length === heldBase + 1);
-  if (pressDuring === "mutation") navigationCallbacks.onHighlight(placementReview, "move_down", null);
+  if (pressDuring === "mutation") pressArrow();
   const refused = { ...navigationSummary(101), disposition: "conflict" };
   planHighlights[heldBase].resolve(refused);
   if (pressDuring === "read") {
     await until(() => planWindows.length === readBase + 1);
-    navigationCallbacks.onHighlight(placementReview, "move_down", null);
+    pressArrow();
     planWindows[readBase].resolve(placementWindow(refused, 96));
   }
   await until(() => planHighlights.length === heldBase + 2);
@@ -4276,6 +4262,70 @@ for (const pressDuring of ["mutation", "read"]) {
   await placementReview.highlightQueue;
   assert.equal(placementReview.summary, latestNavigation);
   assert.equal(placementReview.message, null);
+}
+
+// BUG-0395: a click, Down before the click's reply (joining the click's run),
+// then Shift+Down before that joined step's reply. Shift+Down extends from the
+// joined step's receipt, with no conflict, and the keypress is not lost.
+{
+  resetNavigation();
+  heldBase = planHighlights.length;
+  readBase = planWindows.length;
+  const r0 = placementReview.summary.highlight_revision;
+  navigationCallbacks.onHighlight(placementReview, "replace", placementNode(101));
+  await until(() => planHighlights.length === heldBase + 1);
+  pressArrow(true, false, 101);
+  const clicked = navigationSummary(101, {highlight_revision: r0 + 1});
+  planHighlights[heldBase].resolve(clicked);
+  await until(() => planWindows.length === readBase + 1);
+  planWindows[readBase].resolve(placementWindow(clicked, 96));
+  await until(() => planHighlights.length === heldBase + 2);
+  assert.deepEqual(calls.at(-1).slice(3), [r0 + 1, "replace", placementNode(102)], "BUG-0395: Down joins the click's run");
+  pressArrow(true, true, 101);
+  planHighlights[heldBase + 1].resolve(navigationSummary(102, {highlight_revision: r0 + 2}));
+  await until(() => planHighlights.length === heldBase + 3);
+  assert.deepEqual(calls.at(-1).slice(3), [r0 + 2, "extend", placementNode(103)],
+    "BUG-0395: Shift+Down extends from the joined step's receipt");
+  const range = navigationSummary(103, {highlight_revision: r0 + 3,
+    highlight_anchor_node_id: placementNode(102), highlighted_count: 2});
+  planHighlights[heldBase + 2].resolve(range);
+  await until(() => planWindows.length === readBase + 2);
+  planWindows.at(-1).resolve(placementWindow(range, 96));
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.summary, range, "BUG-0395: the range paints");
+  assert.equal(placementReview.message, null, "BUG-0395: no highlight_changed_retry");
+  assert.equal(planHighlights.length, heldBase + 3, "BUG-0395: one mutation per key");
+}
+
+// Escape, then Shift+Down before Escape's reply: the clear's receipt is the
+// base, and Shift starts its range at the active row, row 100, then extends to
+// row 101, with no conflict.
+{
+  resetNavigation();
+  heldBase = planHighlights.length;
+  readBase = planWindows.length;
+  const r0 = placementReview.summary.highlight_revision;
+  navigationCallbacks.onHighlight(placementReview, "clear", null);
+  await until(() => planHighlights.length === heldBase + 1);
+  pressArrow(true, true, 100);
+  planHighlights[heldBase].resolve(navigationSummary(100, {highlight_revision: r0 + 1, highlight_anchor_node_id: null,
+    highlight_focus_node_id: null, highlight_focus_visible_index: null, highlighted_count: 0}));
+  await until(() => planHighlights.length === heldBase + 2);
+  assert.deepEqual(calls.at(-1).slice(3), [r0 + 1, "replace", placementNode(100)],
+    "Escape, Shift+Down: the range starts at the active row under the clear's receipt");
+  planHighlights[heldBase + 1].resolve(navigationSummary(100, {highlight_revision: r0 + 2}));
+  await until(() => planHighlights.length === heldBase + 3);
+  assert.equal(planWindows.length, readBase, "Escape, Shift+Down: the range's start is not painted");
+  assert.deepEqual(calls.at(-1).slice(3), [r0 + 2, "extend", placementNode(101)],
+    "Escape, Shift+Down: then it extends to the row below");
+  const range = navigationSummary(101, {highlight_revision: r0 + 3,
+    highlight_anchor_node_id: placementNode(100), highlighted_count: 2});
+  planHighlights[heldBase + 2].resolve(range);
+  await until(() => planWindows.length === readBase + 1);
+  planWindows.at(-1).resolve(placementWindow(range, 96));
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.summary, range, "Escape, Shift+Down: the range paints");
+  assert.equal(placementReview.message, null, "Escape, Shift+Down: no highlight_changed_retry");
 }
 deferHighlight = false;
 

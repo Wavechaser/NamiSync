@@ -3597,9 +3597,8 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   const strictHighlight = globalThis.planScrollHarness.mutatePlanHighlight;
   globalThis.planScrollHarness.mutatePlanHighlight = (...args) => {
     inputHighlights.push(args);
-    const [, , revision, gesture, nodeId] = args;
-    // The server moves a relative Down from no highlight to row 0.
-    const focus = gesture.startsWith("move_") ? 0 : nodeIndex(nodeId);
+    const [, , revision, , nodeId] = args;
+    const focus = nodeIndex(nodeId);
     const reply = {...scrollSummary, disposition: "applied", highlight_revision: revision + 1,
       highlight_anchor_node_id: `node-${focus.toString(16).padStart(32, "0")}`,
       highlight_focus_node_id: `node-${focus.toString(16).padStart(32, "0")}`, highlight_focus_visible_index: focus};

@@ -49,6 +49,12 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   Refresh selected no longer act on a row a scroll passed to; a row scrolled
   out of view is revealed first. Focusing the list no longer scrolls it back
   to the active row (M2-B15).
+- Shift+arrow, Shift-click or Ctrl-click pressed right after an arrow that
+  followed a click, or right after Escape, no longer loses the input with
+  "Highlight changed while navigation finished"; it acts as it would after a
+  painted step. The
+  review lists' unused relative highlight moves are gone from the browser,
+  pinned by a static check; the bridge and Python keep them (M2-B15).
 
 #### Table keyboard and focus (2026-12-14 – 2026-12-15)
 

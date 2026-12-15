@@ -1532,9 +1532,7 @@ globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset, limi
 };
 globalThis.inventoryHarness.mutateInventoryHighlight = (taskId, view, highlight, gesture, nodeId, delayed) => {
   rowMutations.push({taskId, view, highlight, gesture, nodeId, delayed});
-  const index = gesture.startsWith("move_")
-    ? authoritativeHighlight.highlight_focus_visible_index + (gesture.startsWith("move_down") ? 1 : -1)
-    : completeRows.find(row => row.node_id === nodeId).visible_index;
+  const index = completeRows.find(row => row.node_id === nodeId).visible_index;
   authoritativeHighlight = {...authoritativeHighlight, highlight_revision:highlight+1,
     highlight_focus_node_id:endpoint(index), highlight_focus_visible_index:index,
     highlight_anchor_node_id:gesture === "replace" ? endpoint(index) : authoritativeHighlight.highlight_anchor_node_id};
@@ -1549,11 +1547,17 @@ globalThis.inventoryHarness.setInventoryHighlightedSelection = (taskId, requestI
   return Promise.resolve({...authoritativeHighlight, disposition:highlight === authoritativeHighlight.highlight_revision
     ? "current" : "conflict"});
 };
+// The table's Down (M2-B15 B1): it names the row after its origin, the pending
+// travel target, else its active row, here the painted highlight's focus.
+const pressDown = (review, nodeAt = index => completeRows.find(row => row.visible_index === index)?.node_id ?? null) => {
+  const from = globalThis.inventoryCallbacks.onTravelTarget(review) ?? review.summary.highlight_focus_visible_index;
+  return app.queueRowHighlight(review, "replace", nodeAt(from + 1), true, true, from + 1, from);
+};
 heldHighlight = defer();
-let highlightWork = app.queueRowHighlight(alignedReview, "move_down", null, true);
+let highlightWork = pressDown(alignedReview);
 await tick();
 assert.equal(rowMutations.length, 1);
-for (let i=0; i<20; i+=1) app.queueRowHighlight(alignedReview, "move_down", null, true);
+for (let i=0; i<20; i+=1) pressDown(alignedReview);
 const firstReceipt = heldHighlight.receipt;
 heldHighlight.resolve(firstReceipt); heldHighlight = null;
 await highlightWork;
@@ -1568,7 +1572,7 @@ assert.equal(alignedReview.detail?.row.node_id, endpoint(271),
   "accepted off-window keyboard highlight reads the focused item details");
 
 heldHighlight = defer();
-highlightWork = app.queueRowHighlight(alignedReview, "move_down", null, true);
+highlightWork = pressDown(alignedReview);
 await tick();
 globalThis.inventoryCallbacks.onInterrupt(alignedReview); // The renderer's Tab boundary.
 const interruptedReceipt = heldHighlight.receipt;
@@ -1583,7 +1587,7 @@ assert.equal(alignedReview.summary.highlight_revision, 3, "fresh scroll reconcil
 assert.equal(alignedReview.keyboardRevealWindow, null, "receipt reconciliation cannot reclaim keyboard focus");
 
 heldHighlight = defer();
-highlightWork = app.queueRowHighlight(alignedReview, "move_down", null, true);
+highlightWork = pressDown(alignedReview);
 await tick();
 const selectedAt = alignedReview.summary.highlight_revision;
 const rangeWork = app.changeInventorySelection(alignedReview, null, true, true);
@@ -1638,7 +1642,7 @@ const finalOverlaySnapshot = alignedWindow(239);
 const finalOverlayWork = app.refreshInventoryOverlay(alignedTask);
 await tick();
 heldHighlight = defer();
-highlightWork = app.queueRowHighlight(alignedReview, "move_down", null, true);
+highlightWork = pressDown(alignedReview);
 await tick();
 globalThis.inventoryCallbacks.onInterrupt(alignedReview);
 finalOverlayReceipt.resolve(finalOverlaySnapshot);
@@ -1735,7 +1739,7 @@ for (const outcome of ["receipt", "lost"]) {
   const interruptedReview = alignedTask.review.inventoryReview;
   heldHighlight = defer();
   const interruptedMutation = heldHighlight;
-  const interruptedWork = app.queueRowHighlight(interruptedReview, "move_down", null, true);
+  const interruptedWork = pressDown(interruptedReview);
   await tick();
   const mutationCount = rowMutations.length;
   globalThis.inventoryCallbacks.onInterrupt(interruptedReview);
@@ -2520,9 +2524,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     const conflict = highlight !== server.highlight_revision;
     mutations.push({highlight, gesture, nodeId, conflict});
     if (!conflict) {
-      const index = gesture.startsWith("move_")
-        ? server.highlight_focus_visible_index + (gesture.startsWith("move_down") ? 1 : -1)
-        : Number.parseInt(nodeId.slice(5), 16);
+      const index = Number.parseInt(nodeId.slice(5), 16);
       server = {...server, highlight_revision:server.highlight_revision + 1, highlight_anchor_node_id:holdNode(index),
         highlight_focus_node_id:holdNode(index), highlight_focus_visible_index:index};
     }
@@ -2538,7 +2540,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   const painted = [];
   for (let press = 0; press < presses; press += 1) {
     if (press === 0) app.queueRowHighlight(review, "replace", holdNode(101), true);
-    else app.queueRowHighlight(review, "move_down", null, true);
+    else pressDown(review, holdNode);
     await tick(false);
     // One or two replies per press: some reads finish while a newer press waits.
     for (let answered = 0; answered < 1 + press % 2; answered += 1) {
@@ -2569,12 +2571,12 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     lostCalls += 1;
     return lostCalls === 1 ? strictMutation(...args) : reply(() => Promise.reject(new Error("lost highlight reply")));
   };
-  app.queueRowHighlight(review, "move_down", null, true);
+  pressDown(review, holdNode);
   await tick(false);
   replies.shift()();
   await tick(false);
   assert.equal(replies.length, 1, "the accepted step reads its window");
-  app.queueRowHighlight(review, "move_down", null, true);
+  pressDown(review, holdNode);
   replies.shift()();
   await tick(false);
   assert.equal(review.summary.highlight_focus_visible_index, 101 + presses, "the accepted step is adopted");

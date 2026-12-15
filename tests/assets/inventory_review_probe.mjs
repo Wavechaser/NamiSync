@@ -1088,11 +1088,7 @@ globalThis.inventoryViewportHarness = {
     liveHighlights.push([gesture, nodeId]);
     const rows = [...fixture.views.maximum.window.rows, ...fixture.views.middle.window.rows,
       ...fixture.views.default.window.rows];
-    const focus = liveReview.summary.highlight_focus_visible_index;
-    const index = gesture.startsWith("move_")
-      ? focus === null ? gesture.startsWith("move_down") ? 0 : liveReview.window.total-1
-        : Math.max(0, Math.min(liveReview.window.total-1, focus+(gesture.startsWith("move_down") ? 1 : -1)))
-      : rows.find(row => row.node_id === nodeId).visible_index;
+    const index = rows.find(row => row.node_id === nodeId).visible_index;
     const row = rows.find(row => row.visible_index === index && (liveReview.window.total > 100
       ? fixture.views.maximum.window.rows.includes(row) || fixture.views.middle.window.rows.includes(row)
       : fixture.views.default.window.rows.includes(row)));
@@ -1368,8 +1364,7 @@ for (const cancel of [() => firstLiveRow().click(),
     globalThis.inventoryViewportHarness.mutateInventoryHighlight = (_id, _view, revision, gesture, nodeId) => {
       sent.push([revision, gesture, nodeId]);
       if (revision !== server.highlight_revision) return Promise.resolve({...server, disposition:"conflict"});
-      const index = gesture.startsWith("move_down") ? server.highlight_focus_visible_index + 1
-        : rows.find((row) => row.node_id === nodeId).visible_index;
+      const index = rows.find((row) => row.node_id === nodeId).visible_index;
       server = {...server, disposition:"applied", highlight_revision:revision + 1,
         highlight_anchor_node_id:rowAt(index).node_id, highlight_focus_node_id:rowAt(index).node_id,
         highlight_focus_visible_index:index, highlighted_count:1};
@@ -1426,9 +1421,7 @@ for (const cancel of [() => firstLiveRow().click(),
   globalThis.inventoryViewportHarness.mutateInventoryHighlight = (_id, _view, revision, gesture, nodeId) => {
     sent.push([revision, gesture, nodeId]);
     if (revision !== server.highlight_revision) return Promise.resolve({...server, disposition:"conflict"});
-    const from = server.highlight_focus_visible_index;
-    const index = gesture.startsWith("move_down") ? (from === null ? 0 : from + 1)
-      : rows.find((row) => row.node_id === nodeId).visible_index;
+    const index = rows.find((row) => row.node_id === nodeId).visible_index;
     server = {...server, disposition:"applied", highlight_revision:revision + 1,
       highlight_anchor_node_id:rowAt(index).node_id, highlight_focus_node_id:rowAt(index).node_id,
       highlight_focus_visible_index:index, highlighted_count:1};
@@ -1481,10 +1474,8 @@ for (const cancel of [() => firstLiveRow().click(),
       if (revision !== model.server.highlight_revision) reply = {...model.server, disposition:"conflict"};
       else {
         const server = model.server;
-        const move = gesture.startsWith("move_") ? (gesture.startsWith("move_down") ? 1 : -1) : 0;
-        const index = move === 0 ? indexOf(nodeId)
-          : server.highlight_focus_visible_index === null ? 0 : server.highlight_focus_visible_index + move;
-        const extending = gesture === "extend" || gesture.endsWith("_extend");
+        const index = indexOf(nodeId);
+        const extending = gesture === "extend";
         const anchor = extending && server.highlight_anchor_node_id !== null ? server.highlight_anchor_node_id
           : rowAt(index).node_id;
         model.server = {...server, disposition:"applied", highlight_revision:revision + 1,

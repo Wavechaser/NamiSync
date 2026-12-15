@@ -3570,10 +3570,10 @@ function pendingTravelTarget(review) {
 }
 
 // keyboard marks a replacement or extension from keyboard travel: its window
-// is a keyboard reveal, as a relative move's is. The table's travel also names
-// its row's visible index and the origin it travelled from: a press of the
-// same kind joins the pending run, and Shift travel whose origin is not the
-// highlight's focus first replaces the highlight with that origin.
+// is a keyboard reveal. The table's travel also names its row's visible index
+// and the origin it travelled from: a press of the same kind joins the pending
+// run, and Shift travel whose origin is not the highlight's focus first
+// replaces the highlight with that origin.
 function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard = false, index = undefined,
     from = undefined) {
   const currentOwner = inventory ? currentInventoryTask : currentReviewTask;
@@ -3583,23 +3583,11 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
   } : retainedReviewTask;
   const readWindow = inventory ? readInventoryNavigationWindow : readPlanNavigationWindow;
   review.highlightQueue ??= Promise.resolve();
-  const boundary = gesture === "first" || gesture === "last";
-  const moving = gesture.startsWith("move_") || boundary;
-  const extending = gesture === "extend" || gesture.endsWith("_extend");
-  const down = gesture.startsWith("move_down");
-  const step = (from, downward) => Math.max(0, Math.min(review.window.total - 1,
-    Number.isSafeInteger(from) ? from + (downward ? 1 : -1) : downward ? 0 : review.window.total - 1));
+  const extending = gesture === "extend";
   const previous = review.highlightNavigation;
-  if (moving && !boundary && previous?.extending === extending && previous.current()) {
-    // Before its run starts, a relative run keeps its presses for the base it starts from.
-    if (previous.presses !== null) previous.presses.push(down);
-    else previous.target = step(previous.target, down);
-    previous.version += 1;
-    return review.highlightQueue;
-  }
   const travel = keyboard && Number.isSafeInteger(index) && ["replace", "extend"].includes(gesture);
   const travelIndex = travel ? Math.max(0, Math.min(review.window.total - 1, index)) : undefined;
-  if (travel && previous?.presses === null && previous.extending === extending && previous.current()) {
+  if (travel && previous?.extending === extending && previous.current()) {
     // A held key's step joins the pending run of its kind, a click's included:
     // the run paints each step the server accepts, then continues to this one.
     previous.target = travelIndex;
@@ -3625,15 +3613,12 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
   // of retiring it and moving from the highlight it is replacing.
   const endpointIndex = travel ? travelIndex : ["replace", "extend"].includes(gesture) && nodeId !== null
     ? review.window.rows.find((row) => row.node_id === nodeId)?.visible_index : undefined;
-  const absolute = boundary || endpointIndex !== undefined;
-  const navigating = moving || absolute;
-  const relative = moving && !boundary;
-  const intent = { current, extending, version: 0, presses: relative ? [down] : null,
-    target: relative ? null : Math.max(0, Math.min(review.window.total - 1,
-      endpointIndex ?? (gesture === "first" ? 0 : review.window.total - 1))) };
+  const navigating = endpointIndex !== undefined;
+  const intent = { current, extending, version: 0,
+    target: navigating ? Math.max(0, Math.min(review.window.total - 1, endpointIndex)) : null };
   if (navigating) review.highlightNavigation = intent;
   const run = async () => {
-    if (!((moving || travel) ? current() : owned()) || review.pending !== null
+    if (!(travel ? current() : owned()) || review.pending !== null
         || (!inventory && taskExecuteAttemptOpen(task))) {
       // A run that never starts leaves no pending target for later keys.
       if (review.highlightNavigation === intent) review.highlightNavigation = null;
@@ -3641,36 +3626,31 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
     }
     // A run starts from the newer of the adopted highlight and a retired
     // receipt for this view when it sends a replacement or clear, which needs
-    // no base row, or when that receipt accepted a gesture that named its row
-    // (a click or a table step), a row the table already shows. A relative
-    // move's or a conflict's receipt holds a row the table never showed.
+    // no base row, or when that receipt is not a conflict: every gesture the
+    // table sends names its row or clears. A conflict's receipt holds a row
+    // the table never showed.
     const receipt = review.highlightReceipt;
-    const unconditional = boundary || ["replace", "clear"].includes(gesture);
+    const unconditional = ["replace", "clear"].includes(gesture);
     let summary = receipt?.request_id === publication && receipt.view_revision === viewRevision
       && receipt.highlight_revision > review.summary.highlight_revision
-      && (unconditional || review.highlightNamedReceipt === receipt) ? receipt : review.summary;
-    if (relative) {
-      intent.target = intent.presses.reduce(step, summary.highlight_focus_visible_index);
-      intent.presses = null;
-    }
+      && (unconditional || receipt.disposition !== "conflict") ? receipt : review.summary;
     // Shift travel from an origin the base highlight's focus is not on, such
     // as the active row after a retired run, starts its range there: the run
     // replaces the highlight with that row, then extends.
     let rangeStart = travel && extending && Number.isSafeInteger(from) && from >= 0 && from < review.window.total
       && summary.highlight_focus_visible_index !== from ? from : null;
     const releaseForeground = tableReadOwner(task, inventory).beginForeground();
-    let first = true;
     let inventoryMutation = false;
     let inventoryAdopted = false;
     const invalidation = task.review.inventoryInvalidation.token;
     try {
       do {
-        const version = moving && first && !boundary ? 0 : intent.version;
+        const version = intent.version;
         const target = rangeStart ?? intent.target;
         const latest = () => current() && (!navigating || intent.version === version);
         let command = gesture;
         let endpoint = nodeId;
-        if (navigating && (!first || absolute)) {
+        if (navigating) {
           // The table's named row needs no lookup, though the review's window may not hold it.
           let row = review.window.rows.find((value) => value.visible_index === target)
             ?? (travel && nodeId !== null && target === travelIndex ? {node_id: nodeId} : undefined);
@@ -3704,11 +3684,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
         if (retainedOwner(review) === task && task.snapshot.sessionId === session
             && review.summary.request_id === publication && review.summary.view_revision === viewRevision) {
           review.highlightReceipt = summary;
-          // Every step of the table's travel names its row, as a click does.
-          review.highlightNamedReceipt = (travel || (first && nodeId !== null)) && summary.disposition !== "conflict"
-            ? summary : null;
         }
-        first = false;
         if (!current()) return;
         // An accepted range start is not painted: the extension follows at once.
         if (rangeStart !== null && summary.disposition !== "conflict") {
@@ -3732,7 +3708,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
           return;
         }
         review.summary = summary;
-        review.keyboardRevealWindow = (moving || keyboard || intent.version > 0) && summary.disposition !== "conflict"
+        review.keyboardRevealWindow = (keyboard || intent.version > 0) && summary.disposition !== "conflict"
           ? window : null;
         if (inventory) {
           review.window = window;
@@ -3773,7 +3749,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
       releaseForeground();
     }
   };
-  if (moving || travel || gesture === "replace") {
+  if (travel || gesture === "replace") {
     if (review.highlightPump != null) review.highlightPump.next = run;
     else {
       const pump = { next: run };

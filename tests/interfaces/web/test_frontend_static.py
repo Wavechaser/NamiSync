@@ -505,6 +505,8 @@ RETIRED_ASSET_NAMES = (
     "executionWindowDirtyRevision", "demandRevision",
     # M2-A13c step 6: review loads, their recovery and search flush, now the review read owner's.
     "loadPlanReview", "loadInventoryReview", "recoverReviewView", "flushShownPlanSearch", "loadSelectedPlanReview",
+    # M2-B15 B2: a retired highlight receipt is a base unless it is a conflict.
+    "highlightNamedReceipt",
 )
 
 # M2-A13b step 11 ratchet: every client increment of a counter-named value
@@ -2222,6 +2224,51 @@ def test_the_active_node_owner_scan_flags_each_bypass(original: str, mutation: s
     source = (PROJECT_ROOT / ASSET_ROOT / "data_table.js").read_text(encoding="utf-8").replace("\r\n", "\n")
     assert source.count(original) == 1, original
     assert violation in _active_owner_violations(source.replace(original, mutation))
+
+
+# The web client sends no relative highlight move (M2-B15 B2): every keyboard
+# step is the table's named replace or extend. No asset names a move_up or
+# move_down gesture, and the highlight run keeps no relative press record.
+# bridge.js is exempt: its command builder still admits the protocol's
+# relative gestures, which row_highlight.py keeps for other callers.
+_RELATIVE_GESTURE = re.compile(r"""(["'`])move_(?:(?:up|down)(?![A-Za-z])|\$\{|\1)""")
+_RELATIVE_RUN_FIELD = re.compile(r"(?<![\w$])(?:presses|boundary)(?![\w$])")
+
+
+def _relative_highlight_violations(sources: dict[str, str]) -> list[str]:
+    code = {name: _js_code(source) for name, source in sources.items()}
+    violations = [f"{name} names a relative gesture: {match[0]}" for name, source in code.items()
+                  if name != "bridge.js" for match in _RELATIVE_GESTURE.finditer(source)]
+    start, end = _js_spans(code["app.js"]).get("queueRowHighlight", (0, 0))
+    if end == 0:
+        violations.append("queueRowHighlight is missing")
+    for name, body in (("queueRowHighlight", code["app.js"][start:end]), ("row_highlight.js", code["row_highlight.js"])):
+        violations += [f"{name} keeps a relative field: {match[0]}" for match in _RELATIVE_RUN_FIELD.finditer(body)]
+    return violations
+
+
+def test_the_web_client_sends_no_relative_highlight_move() -> None:
+    assert _relative_highlight_violations(_source_assets()) == []
+
+
+@pytest.mark.parametrize(("asset", "original", "mutation", "violation"), [
+    ("app.js", '  const extending = gesture === "extend";\n',
+     "  const extending = gesture === \"extend\";\n  const moving = gesture.startsWith('move_');\n",
+     "app.js names a relative gesture: 'move_'"),
+    ("row_highlight.js", '  return {move: event.key === "ArrowUp" ? -1 : 1, extend: event.shiftKey};',
+     '  return `move_${event.key === "ArrowUp" ? "up" : "down"}${event.shiftKey ? "_extend" : ""}`;',
+     "row_highlight.js names a relative gesture: `move_${"),
+    ("data_table.js", '    highlight(extend ? "extend" : "replace", rendered?.row.node_id ?? null, true, index, from);',
+     '    highlight(extend ? "move_down_extend" : "move_down", null);',
+     'data_table.js names a relative gesture: "move_down'),
+    ("app.js", "  const intent = { current, extending, version: 0,\n",
+     "  const intent = { current, extending, version: 0, presses: [],\n",
+     "queueRowHighlight keeps a relative field: presses"),
+])
+def test_the_relative_highlight_scan_flags_each_bypass(asset: str, original: str, mutation: str, violation: str) -> None:
+    sources = _source_assets()
+    assert sources[asset].count(original) == 1, original
+    assert violation in _relative_highlight_violations({**sources, asset: sources[asset].replace(original, mutation)})
 
 
 @pytest.mark.supplemental_node
