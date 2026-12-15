@@ -29,6 +29,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
 #### Table travel origin (2026-12-15 –)
 
+- When a Plan execution ends, and after Reload view or a recovered view, the
+  Plan list no longer jumps to the top and forgets its active row: it stays
+  where it was, and Down moves on from the active row instead of from the
+  first row; Plan Again still opens at the top (M2-B15).
 - After a highlight reply that timed out lands late, Down, End and Home in
   Inventory no longer do nothing: a plain arrow, Home, End or click refused
   because the highlight moved on is sent again from the current highlight and

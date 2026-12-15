@@ -1544,6 +1544,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review table keyboard
 
+<a id="bug-0397"></a>
+
+- MINOR - FIXED (2026-12-15). Plan reread active row loss. When a Plan
+  execution ended with Follow off, and after Reload view or a recovered view,
+  the Plan list scrolled to the top and lost its active row, so Down moved to
+  row 1 instead of the row below the active one. Cause: `readPlanReview`,
+  Plan's only review constructor, read its window unanchored at offset 0 and
+  built the new review without the active node or the left position, and the
+  panel builds a fresh table for a new review (`app.js`, `plan_review.js`).
+  Corrective change at `readPlanReview` and `readInventoryReview` (`<pending>`,
+  M2-B15 F): `carriedPresentation` carries the active node and position into a
+  reread of the same plan or inventory, not Plan again's, and Plan's window
+  reads go through one reader (`readPlanWindow`) that anchors the carried node
+  in any view. The scroll to the top and the loss on Reload view (checkpoint
+  review F2) are pre-existing; found by the M2-B15 checkpoint review (F1).
+
 <a id="bug-0396"></a>
 
 - MODERATE - FIXED (2026-12-15). Keyboard step row lookup conflation. After a

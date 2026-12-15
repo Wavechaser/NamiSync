@@ -2288,6 +2288,28 @@ app.switchTaskPane(restoreTask, "plan");
 heldRestore.resolve({...fixture.views.maximum.window});
 await finalRead; heldRestore = null;
 assertSameNode(restoreTask.review.inventoryReview, finalReadReview, "late final-window restoration cannot publish after leaving the pane");
+// M2-B15 F: an integrity run publishes the same location's inventory under a
+// new request; its reread keeps the viewport and the active row, through the
+// helper Plan's reread shares (app.js carriedPresentation).
+{
+  app.selectTask(restoreTask.id); app.switchTaskPane(restoreTask, "verify"); await tick();
+  seedViewport(); anchorIndex = 320; restoredTotal = 600; viewportReads.length = 0;
+  const location = restoreTask.review.inventoryReview.summary.location_id;
+  globalThis.inventoryHarness.openInventoryView = () => Promise.resolve({
+    ...fixture.views.maximum.summary, task_id:restoreTask.id, location_id:location,
+    request_id:"9".repeat(32), visible_row_count:restoredTotal,
+  });
+  await app.requestReviewRead(app.INVENTORY_SURFACE, restoreTask, "invalidated");
+  assert.equal(restoreTask.review.inventoryReview.summary.request_id, "9".repeat(32));
+  assert.deepEqual(viewportReads, [
+    {offset:280, limit:1, anchor:"viewport-item"},
+    {offset:320, limit:256, anchor:"keyboard-item"},
+  ], "a new integrity publication's reread anchors the carried viewport and active node");
+  assert.equal(restoreTask.review.inventoryReview.scrollTop, 320 * 24 + 7,
+    "a new integrity publication's reread keeps the viewport");
+  assert.equal(restoreTask.review.inventoryReview.activeNodeId, "keyboard-item",
+    "a new integrity publication's reread keeps the active row");
+}
 
 // A genuine refreshed publication retains the host's highlight and rereads its
 // evidence. The older detail completion cannot cross that publication boundary.
