@@ -358,5 +358,14 @@
     "inventory": "page:button:Refresh inventory, control.pause, control.cancel, control.check",
     "kind": "allowed",
     "reason": "Pages supply their own actions beside the shared controls, which keep one order."
+  },
+  {
+    "part": "active",
+    "field": "present",
+    "scenario": ["view-pending", "recovery"],
+    "plan": true,
+    "inventory": false,
+    "kind": "allowed",
+    "reason": "Inventory's table refuses input, focus's row mark included, while a view read or an integrity control is pending (interactionAllowed); Plan's has no such gate. Since M2-B15 D no window commit marks a row, so the focused list stays unmarked there."
   }
 ]

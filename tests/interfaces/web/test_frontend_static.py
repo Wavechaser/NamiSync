@@ -2096,6 +2096,134 @@ def test_review_pages_scroll_the_list_only_through_the_table() -> None:
             assert re.search(pattern, source) is None, (name, pattern)
 
 
+def _js_spans(code: str) -> dict[str, tuple[int, int]]:
+    """Each named function's body span in blanked code, matched by braces."""
+    spans = {}
+    for match in re.finditer(r"\bfunction\s+([A-Za-z_$][\w$]*)\s*\(", code):
+        depth, index = 0, match.end() - 1
+        while True:
+            depth += {"(": 1, ")": -1}.get(code[index], 0)
+            index += 1
+            if depth == 0:
+                break
+        start = code.index("{", index)
+        depth, index = 0, start
+        while True:
+            depth += {"{": 1, "}": -1}.get(code[index], 0)
+            index += 1
+            if depth == 0:
+                break
+        spans[match[1]] = (start, index)
+    return spans
+
+
+def _js_innermost(spans: dict[str, tuple[int, int]], index: int, outer: str) -> str:
+    inside = [(end - start, name) for name, (start, end) in spans.items() if start <= index < end]
+    return min(inside)[1] if inside else outer
+
+
+# The table's active row is a node (M2-B15 D): setActive and clearActive alone
+# write it, only the user's input in the table and a painted reply reach
+# setActive, and a commit or re-mark finds the node's row by identity.
+_ACTIVE_NODE_WRITERS = {"createTree", "setActive", "clearActive"}
+_ACTIVE_CALLERS = {
+    "setActive": {"onFocusIn", "commitWindow", "acceptRenderedIntent"},
+    "acceptRenderedIntent": {"onFocus", "paintRows", "navigateTo", "revealActiveForRowKey"},
+    "markRow": {"setActive", "attachActive"},
+}
+_NO_GEOMETRY = ("commitWindow", "attachActive", "refreshWindow")
+_GEOMETRY = r"\bbounds\s*\(|getBoundingClientRect|clientHeight"
+_ACTIVE_NODE_WRITE = r"(?<![.\w$])activeNodeId\s*(?:\*\*|<<|>>>|>>|&&|\|\||\?\?|[-+*/%&|^])?=(?!=)"
+
+
+def _js_call_arguments(code: str, callee: str) -> list[str]:
+    arguments = []
+    for match in re.finditer(rf"(?<!function )(?<![.\w$]){callee}\s*\(", code):
+        depth, index = 1, match.end()
+        while depth:
+            depth += {"(": 1, ")": -1}.get(code[index], 0)
+            index += 1
+        arguments.append(code[match.end():index - 1].strip())
+    return arguments
+
+
+def _active_owner_violations(source: str) -> list[str]:
+    code = _js_code(source)
+    start, end = _js_spans(code)["createTree"]
+    code = code[start:end]
+    spans = _js_spans(code)
+    violations = [f"activeNodeId written in {name}" for name in sorted(
+        {_js_innermost(spans, match.start(), "createTree")
+         for match in re.finditer(_ACTIVE_NODE_WRITE, code)} - _ACTIVE_NODE_WRITERS)]
+    for callee, allowed in _ACTIVE_CALLERS.items():
+        callers = {_js_innermost(spans, match.start(), "createTree")
+                   for match in re.finditer(rf"(?<!function )(?<![.\w$]){callee}\s*\(", code)}
+        violations += [f"{callee} called from {name}" for name in sorted(callers - allowed)]
+    # Each marked row is the active node's: the entry setActive takes the node
+    # from, or the entry attachActive finds by the node.
+    for name in _ACTIVE_CALLERS["markRow"]:
+        start, end = spans.get(name, (0, 0))
+        body = code[start:end]
+        for argument in _js_call_arguments(body, "markRow"):
+            by_node = re.fullmatch(r"[A-Za-z_$][\w$]*", argument) is not None and re.search(
+                rf"activeNodeId\s*=\s*{re.escape(argument)}\.row\.node_id\b"
+                rf"|\b{re.escape(argument)}\s*=[^;]*\.row\.node_id\s*===\s*activeNodeId\b", body) is not None
+            if not by_node:
+                violations.append(f"{name} marks a row apart from its node")
+    # A commit or re-mark reads no geometry, itself or through a helper that does.
+    helpers = {name for name, (start, end) in spans.items() if re.search(_GEOMETRY, code[start:end])}
+    for name in _NO_GEOMETRY:
+        start, end = spans.get(name, (0, 0))
+        reads = "|".join([_GEOMETRY, *(rf"(?<![.\w$]){helper}\s*\(" for helper in sorted(helpers - {name}))])
+        if end == 0:
+            violations.append(f"{name} is missing")
+        elif re.search(reads, code[start:end]) is not None:
+            violations.append(f"{name} reads geometry")
+    if re.search(r"\bviewportChanged\s*:\s*attachActive\b", code) is None:
+        violations.append("viewportChanged is not attachActive")
+    return violations
+
+
+def test_the_tables_active_node_changes_only_through_its_named_writers() -> None:
+    """A scroll, resize, Follow tick or window commit never chooses the active row (M2-B15 D)."""
+
+    source = (PROJECT_ROOT / ASSET_ROOT / "data_table.js").read_text(encoding="utf-8")
+    assert _active_owner_violations(source) == []
+
+
+@pytest.mark.parametrize(("original", "mutation", "violation"), [
+    ("    else detachActive();\n  }", "    else if (table.bounds()[0] >= 0) detachActive();\n  }",
+     "attachActive reads geometry"),
+    ("      attachActive();\n      // A row key", "      if (firstVisibleIndex() !== null) attachActive();\n      // A row key",
+     "commitWindow reads geometry"),
+    ("    activeElement = null;\n    root.removeAttribute", "    activeElement = null;\n    activeNodeId = null;\n    root.removeAttribute",
+     "activeNodeId written in detachActive"),
+    ("    if (entry !== undefined) markRow(entry);", "    if (entry !== undefined) setActive(entry, false);",
+     "setActive called from attachActive"),
+    ("viewportChanged: attachActive", "viewportChanged: () => {}", "viewportChanged is not attachActive"),
+    ("      attachActive();\n      // A row key", "      markRow(entries[0]);\n      // A row key",
+     "markRow called from commitWindow"),
+    ("    else detachActive();\n  }",
+     "    else if (renderedByIndex.has(activeVisibleIndex)) markRow(renderedByIndex.get(activeVisibleIndex));\n"
+     "    else detachActive();\n  }",
+     "attachActive marks a row apart from its node"),
+    ("    else detachActive();\n  }",
+     "    else {\n      const other = renderedByIndex.get(activeVisibleIndex);\n"
+     "      if (other !== undefined) markRow(other); else detachActive();\n    }\n  }",
+     "attachActive marks a row apart from its node"),
+    ("      attachActive();\n      // A row key",
+     "      activeNodeId ??= entries[0]?.row.node_id ?? null;\n      attachActive();\n      // A row key",
+     "activeNodeId written in commitWindow"),
+    ("    activeElement = null;\n    root.removeAttribute",
+     "    activeElement = null;\n    activeNodeId ||= null;\n    root.removeAttribute",
+     "activeNodeId written in detachActive"),
+])
+def test_the_active_node_owner_scan_flags_each_bypass(original: str, mutation: str, violation: str) -> None:
+    source = (PROJECT_ROOT / ASSET_ROOT / "data_table.js").read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert source.count(original) == 1, original
+    assert violation in _active_owner_violations(source.replace(original, mutation))
+
+
 @pytest.mark.supplemental_node
 def test_supplemental_node_tree_probe_uses_production_modules(
     tree_window_fixture: TreeWindowFixture,

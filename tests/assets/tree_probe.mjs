@@ -640,6 +640,10 @@ keyTree = createTree(keyTreeRoot, {
 const keyGeneration = keyTree.beginWindowRequest();
 keyTreeRoot.focus();
 keyTree.commitWindow(keyGeneration, fixtureViews.pointer_collapsed);
+// Focus came before any row, and a window marks none (M2-B15 D): Home marks
+// the first row.
+assert.equal(keyTreeRoot.getAttribute("aria-activedescendant"), null);
+dispatchKey(keyTreeRoot, "Home");
 dispatchKey(keyTreeRoot, "ArrowDown");
 dispatchKey(keyTreeRoot, "ArrowRight");
 assert.deepEqual(keyToggles, [[fixtureNodeIds.projection, true]]);
@@ -772,8 +776,8 @@ const viewportRoot = new TestDocument().createElement("div");
 viewportRoot.clientHeight = 2 * ROW_H;
 const viewportTree = createTree(viewportRoot);
 const viewportGeneration = viewportTree.beginWindowRequest();
-viewportRoot.focus();
 viewportTree.commitWindow(viewportGeneration, fixtureWindow(0, 4));
+viewportRoot.focus();
 assert.equal(viewportRoot.scrollTop, 0);
 dispatchKey(viewportRoot, "ArrowDown");
 assert.equal(viewportRoot.scrollTop, 0);
@@ -892,8 +896,10 @@ assert.equal(resizeTree.commitWindow(2, unreadableWindow), false);
 assert.equal(staleReads, 0);
 
 // Scroll paging is last-state-wins and owns its request generations. The
-// viewport can temporarily contain only a spacer, but it must not retain an
-// offscreen active descendant or snap back when refocused during that gap.
+// viewport can temporarily contain only a spacer, but it must not snap back
+// when refocused during that gap. The active row stays on its node through
+// every scroll (M2-B15 D): marked while a rendered row holds it, in view or
+// not, detached while none does, and marked again when one does.
 const scrollDocument = new TestDocument();
 const scrollRoot = scrollDocument.createElement("div");
 scrollRoot.clientHeight = 4 * ROW_H;
@@ -913,11 +919,13 @@ scrollTree = createTree(scrollRoot, {
   },
 });
 const scrollInitial = scrollTree.beginWindowRequest();
-scrollRoot.focus();
 assert.equal(
   scrollTree.commitWindow(scrollInitial, fixtureWindow(0, 4)),
   true,
 );
+scrollRoot.focus();
+const scrollActiveNode = fixtureWindow(0, 4).rows[0].node_id;
+assert.deepEqual(scrollActiveChanges, [scrollActiveNode]);
 scrollDocument.defaultView.flushAnimationFrame();
 assert.deepEqual(scrollRequests, []);
 
@@ -928,11 +936,12 @@ scrollRoot.dispatch("scroll");
 assert.equal(scrollDocument.defaultView.animationFrames.length, 1);
 scrollDocument.defaultView.flushAnimationFrame();
 assert.deepEqual(scrollRequests, [{index: 11, generation: 2}]);
-assert.equal(scrollRoot.getAttribute("aria-activedescendant"), null);
-assert.equal(scrollActiveChanges.at(-1), null, "viewport gaps retire the toolbar target");
+assert.equal(scrollRoot.getAttribute("aria-activedescendant"), treeItems(scrollRoot)[0].id,
+  "a scroll keeps the active row marked while it is rendered, out of view");
+assert.deepEqual(scrollActiveChanges, [scrollActiveNode], "a viewport gap keeps the active node");
 scrollRoot.focus();
-assert.equal(scrollRoot.scrollTop, 8 * ROW_H);
-assert.equal(scrollRoot.getAttribute("aria-activedescendant"), null);
+assert.equal(scrollRoot.scrollTop, 8 * ROW_H, "focus does not reveal the active row");
+assert.equal(scrollRoot.getAttribute("aria-activedescendant"), treeItems(scrollRoot)[0].id);
 
 scrollRoot.dispatch("scroll");
 scrollDocument.defaultView.flushAnimationFrame();
@@ -953,7 +962,7 @@ assert.deepEqual(scrollRequests, [
 assert.deepEqual(scrollCancellations, []);
 assert.equal(scrollTree.commitWindow(2, unreadableWindow), false);
 assert.equal(staleReads, 0);
-assert.equal(scrollActiveChanges.at(-1), null, "stale windows cannot publish another active identity");
+assert.deepEqual(scrollActiveChanges, [scrollActiveNode], "stale windows cannot publish another active identity");
 
 scrollRoot.scrollTop = 0;
 scrollRoot.dispatch("scroll");
@@ -985,10 +994,9 @@ assert.deepEqual(
   treeItems(scrollRoot).map((element) => element.dataset.nodeId),
   fixtureViews.maximum.rows.slice(4, 8).map((rowValue) => rowValue.node_id),
 );
-assert.equal(
-  scrollRoot.getAttribute("aria-activedescendant"),
-  treeItems(scrollRoot)[0].id,
-);
+assert.equal(scrollRoot.getAttribute("aria-activedescendant"), null,
+  "a scroll read marks no row in place of the active one");
+assert.deepEqual(scrollActiveChanges, [scrollActiveNode]);
 scrollDocument.defaultView.flushAnimationFrame();
 assert.deepEqual(scrollRequests.at(-1), trailingRequest);
 
@@ -1059,11 +1067,14 @@ assert.equal(
 );
 assert.equal(scrollRoot.scrollTop, 21 * ROW_H);
 // The reset window keeps the End row active off the window rather than a
-// nearby row; the scroll read that follows then takes its first visible row.
-assert.equal(scrollRoot.getAttribute("aria-activedescendant"), treeItems(scrollRoot)[0].id);
+// nearby row, and so does the scroll read that follows (M2-B15 D).
+assert.equal(scrollRoot.getAttribute("aria-activedescendant"), null);
+assert.equal(scrollActiveChanges.at(-1), fixtureViews.tail.rows.at(-1).node_id,
+  "a scroll read keeps the End row active off the window");
 
-// A wheel movement wholly inside the current window updates only the
-// presentation focus; it neither requests a page nor activates a node.
+// A scroll wholly inside the current window neither requests a page, nor
+// activates a node, nor moves the active row, which stays marked out of
+// view (M2-B15 D).
 const coveredDocument = new TestDocument();
 const coveredRoot = coveredDocument.createElement("div");
 coveredRoot.clientHeight = 4 * ROW_H;
@@ -1074,8 +1085,8 @@ const coveredTree = createTree(coveredRoot, {
   activate: (...value) => coveredActivations.push(value),
 });
 const coveredGeneration = coveredTree.beginWindowRequest();
-coveredRoot.focus();
 coveredTree.commitWindow(coveredGeneration, fixtureWindow(0, 8));
+coveredRoot.focus();
 coveredDocument.defaultView.flushAnimationFrame();
 coveredRoot.scrollTop = 4 * ROW_H;
 coveredRoot.dispatch("scroll");
@@ -1085,7 +1096,7 @@ assert.deepEqual(coveredActivations, []);
 assert.equal(coveredRoot.scrollTop, 4 * ROW_H);
 assert.equal(
   coveredRoot.getAttribute("aria-activedescendant"),
-  treeItems(coveredRoot)[4].id,
+  treeItems(coveredRoot)[0].id,
 );
 
 // Exact and fractional viewport boundaries select only an intersected spacer.
@@ -1233,16 +1244,19 @@ const intentTree = createTree(intentRoot, {
   activate: (nodeId) => intentActivations.push(nodeId),
 });
 const intentInitial = intentTree.beginWindowRequest();
-intentRoot.focus();
 intentTree.commitWindow(intentInitial, fixtureWindow(0, 4));
+intentRoot.focus();
 intentDocument.defaultView.flushAnimationFrame();
 intentRoot.scrollTop = ROW_H;
 intentRoot.dispatch("scroll");
 intentDocument.defaultView.flushAnimationFrame();
 const passiveIntentRequest = intentRequests.at(-1);
 assert.equal(passiveIntentRequest.index, 4);
+// The scroll left the active row, row 0, wholly out of view: Enter reveals
+// it and acts on it (M2-B15 D), not on a row the scroll passed to.
 dispatchKey(intentRoot, "Enter");
-assert.deepEqual(intentActivations, [fixtureNodeIds.projection]);
+assert.deepEqual(intentActivations, [fixtureWindow(0, 4).rows[0].node_id]);
+assert.equal(intentRoot.scrollTop, 0);
 assert.equal(
   intentTree.commitWindow(passiveIntentRequest.generation, unreadableWindow),
   false,
@@ -1260,8 +1274,8 @@ const programTree = createTree(programRoot, {
   },
 });
 const programInitial = programTree.beginWindowRequest();
-programRoot.focus();
 programTree.commitWindow(programInitial, fixtureWindow(0, 8));
+programRoot.focus();
 programDocument.defaultView.flushAnimationFrame();
 for (let index = 0; index < 4; index += 1) {
   dispatchKey(programRoot, "ArrowDown");
@@ -1299,8 +1313,8 @@ const narrowTree = createTree(narrowRoot, {
   },
 });
 const narrowInitial = narrowTree.beginWindowRequest();
-narrowRoot.focus();
 narrowTree.commitWindow(narrowInitial, fixtureWindow(0, 4));
+narrowRoot.focus();
 narrowDocument.defaultView.flushAnimationFrame();
 narrowRoot.scrollTop = 4 * ROW_H;
 narrowRoot.dispatch("scroll");
@@ -1310,16 +1324,19 @@ narrowRoot.dispatch("scroll");
 assert.equal(narrowDocument.defaultView.animationFrames.length, 1);
 assert.equal(narrowTree.commitWindow(2, fixtureWindow(7, 1)), true);
 assert.equal(narrowRoot.scrollTop, 4 * ROW_H);
-assert.equal(narrowRoot.getAttribute("aria-activedescendant"), treeItems(narrowRoot)[0].id,
-  "restoring DOM-clamped scroll precedes choosing the visible active row");
+// The scroll read chooses no row: the active row, row 0, stays off the window
+// (M2-B15 D).
+assert.equal(narrowRoot.getAttribute("aria-activedescendant"), null,
+  "a scroll read marks no row in place of the active one");
 narrowDocument.defaultView.flushAnimationFrame();
 assert.equal(narrowDocument.defaultView.animationFrames.length, 0);
 narrowRoot.dispatch("scroll");
 assert.equal(narrowDocument.defaultView.animationFrames.length, 0);
 assert.deepEqual(narrowRequests, [{index: 7, generation: 2}]);
 
-// Moving while an overlapping read is in flight accepts its rows immediately,
-// preserves the current viewport, and focuses a currently visible row.
+// Moving while an overlapping read is in flight accepts its rows immediately
+// and preserves the current viewport; the active row stays on its node, off
+// the window (M2-B15 D).
 const movingDocument = new TestDocument();
 const movingRoot = movingDocument.createElement("div");
 movingRoot.clientHeight = 4 * ROW_H;
@@ -1327,8 +1344,8 @@ const movingRequests = [];
 const movingTree = createTree(movingRoot, {
   requestIndex: (index, generation) => movingRequests.push({index, generation}),
 });
-movingRoot.focus();
 movingTree.commitWindow(movingTree.beginWindowRequest(), fixtureWindow(0, 4));
+movingRoot.focus();
 movingDocument.defaultView.flushAnimationFrame();
 movingRoot.scrollTop = 4 * ROW_H;
 movingRoot.dispatch("scroll");
@@ -1341,7 +1358,7 @@ for (const index of [5, 6, 7, 8]) {
 assert.equal(movingRequests.length, 1);
 assert.equal(movingTree.commitWindow(movingRequests[0].generation, fixtureWindow(4, 12)), true);
 assert.equal(movingRoot.scrollTop, 8 * ROW_H);
-assert.equal(movingRoot.getAttribute("aria-activedescendant"), treeItems(movingRoot)[4].id);
+assert.equal(movingRoot.getAttribute("aria-activedescendant"), null);
 movingDocument.defaultView.flushAnimationFrame();
 assert.equal(movingRequests.length, 1, "a covering response needs no follow-up read");
 movingRoot.scrollTop = 16 * ROW_H;
@@ -1413,12 +1430,14 @@ const unmeasuredRoot = new TestDocument().createElement("div");
 unmeasuredRoot.scrollTop = 17;
 const unmeasuredTree = createTree(unmeasuredRoot);
 const unmeasuredGeneration = unmeasuredTree.beginWindowRequest();
-unmeasuredRoot.focus();
 unmeasuredTree.commitWindow(unmeasuredGeneration, fixtureWindow(5, 1));
+// A click marks the row; an unmeasured viewport cannot reveal it.
+dispatchClick(treeItems(unmeasuredRoot)[0]);
+assert.equal(unmeasuredRoot.getAttribute("aria-activedescendant"), treeItems(unmeasuredRoot)[0].id);
 assert.equal(unmeasuredRoot.scrollTop, 17);
 unmeasuredRoot.clientHeight = ROW_H;
 unmeasuredRoot.focus();
-assert.equal(unmeasuredRoot.scrollTop, 5 * ROW_H);
+assert.equal(unmeasuredRoot.scrollTop, 17, "focus never scrolls the list to its active row (M2-B15 D)");
 
 // A compact invocation shares every spacer, reveal and viewport calculation.
 const compactDocument = new TestDocument();
@@ -1429,8 +1448,8 @@ const compactTree = createTree(compactRoot, {
   requestIndex: (index, generation) => compactRequests.push({index, generation}),
 }, 24);
 const compactGeneration = compactTree.beginWindowRequest();
-compactRoot.focus();
 compactTree.commitWindow(compactGeneration, fixtureWindow(0, 4));
+compactRoot.focus();
 compactDocument.defaultView.flushAnimationFrame();
 assert.equal(compactRoot.style.getPropertyValue("--row-h"), "24px");
 assert.equal(compactRoot.children.at(-1).style.blockSize, `${(fixtureWindow(0, 4).total - 4) * 24}px`);
@@ -1443,11 +1462,13 @@ compactRoot.scrollTop = 4 * 24;
 compactRoot.dispatch("scroll");
 compactDocument.defaultView.flushAnimationFrame();
 assert.deepEqual(compactRequests, [{index: 5, generation: 2}]);
-assert.equal(compactRoot.getAttribute("aria-activedescendant"), null);
+// The active row, row 2, stays marked out of view, then detached off the
+// window; no scroll moves it (M2-B15 D).
+assert.equal(compactRoot.getAttribute("aria-activedescendant"), treeItems(compactRoot)[2].id);
 assert.equal(compactTree.commitWindow(2, fixtureWindow(4, 4)), true);
 assert.equal(compactRoot.children[0].style.blockSize, `${4 * 24}px`);
 assert.equal(compactRoot.scrollTop, 4 * 24);
-assert.equal(compactRoot.getAttribute("aria-activedescendant"), treeItems(compactRoot)[0].id);
+assert.equal(compactRoot.getAttribute("aria-activedescendant"), null);
 const compactStale = compactTree.beginWindowRequest();
 const compactCurrent = compactTree.beginWindowRequest();
 assert.equal(compactTree.commitWindow(compactStale, unreadableWindow), false);
@@ -1465,8 +1486,8 @@ const outerRequests = [];
 const outerTree = createTree(outerRoot, {
   requestIndex: (index, generation) => outerRequests.push({index, generation}),
 }, 24, outerViewport, 24);
-outerRoot.focus();
 outerTree.commitWindow(outerTree.beginWindowRequest(), fixtureWindow(0, 4));
+outerRoot.focus();
 outerDocument.defaultView.flushAnimationFrame();
 dispatchKey(outerRoot, "ArrowDown");
 dispatchKey(outerRoot, "ArrowDown");
@@ -1480,10 +1501,11 @@ outerViewport.scrollTop = 4 * 24;
 outerViewport.dispatch("scroll");
 outerDocument.defaultView.flushAnimationFrame();
 assert.deepEqual(outerRequests, [{index: 5, generation: 2}]);
-assert.equal(outerRoot.getAttribute("aria-activedescendant"), null);
+// Home's row stays marked out of view, then detached off the window (M2-B15 D).
+assert.equal(outerRoot.getAttribute("aria-activedescendant"), treeItems(outerRoot)[0].id);
 assert.equal(outerTree.commitWindow(2, fixtureWindow(4, 4)), true);
 assert.equal(outerViewport.scrollTop, 4 * 24, "page adoption preserves outer scrolling");
-assert.equal(outerRoot.getAttribute("aria-activedescendant"), treeItems(outerRoot)[0].id);
+assert.equal(outerRoot.getAttribute("aria-activedescendant"), null);
 outerTree.dispose();
 outerViewport.scrollTop = 20 * 24;
 outerViewport.dispatch("scroll");
@@ -1496,8 +1518,8 @@ const passiveRoot = passiveDocument.createElement("div");
 passiveRoot.clientHeight = 2 * ROW_H;
 const passiveChanges = [];
 const passiveTree = createTree(passiveRoot, {activeChanged: nodeId => passiveChanges.push(nodeId)});
-passiveRoot.focus();
 passiveTree.commitWindow(passiveTree.beginWindowRequest(), fixtureWindow(0, 4));
+passiveRoot.focus();
 const retiredPassiveGeneration = passiveTree.beginWindowRequest();
 const acceptedOrdinaryGeneration = passiveTree.beginWindowRequest();
 assert.equal(passiveTree.commitPassiveWindow(retiredPassiveGeneration, unreadableWindow), false);
@@ -1555,8 +1577,8 @@ const followRequests = [];
 const followTree = createTree(followRoot, {
   requestIndex: index => followRequests.push(index),
 });
-followRoot.focus();
 followTree.commitWindow(followTree.beginWindowRequest(), fixtureWindow(0, 256));
+followRoot.focus();
 const followActive = followRoot.getAttribute("aria-activedescendant");
 followTree.commitPassiveWindow(followTree.beginWindowRequest(), fixtureWindow(0, 256));
 let followHeight = followRoot.clientHeight;
@@ -1664,8 +1686,8 @@ const blockedTree = createTree(blockedRoot, {
   activeChanged:nodeId => blockedChanges.push(nodeId),
   manualScroll:(...bounds) => blockedScrolls.push(bounds),
 });
-blockedRoot.focus();
 blockedTree.commitWindow(blockedTree.beginWindowRequest(), fixtureWindow(0, 4));
+blockedRoot.focus();
 const blockedActive = blockedRoot.getAttribute("aria-activedescendant");
 blockedTree.commitPassiveWindow(blockedTree.beginWindowRequest(), fixtureWindow(0, 4));
 blockedTree.setPassiveScrollOffset(2);
@@ -1696,8 +1718,8 @@ const retainedTree = createTree(retainedRoot, {
   highlight:(...args) => { retainedHighlights.push(args); retainedPending = args[3]; },
   pendingTravelTarget:() => retainedPending,
 });
-retainedRoot.focus();
 retainedTree.commitWindow(retainedTree.beginWindowRequest(), fixtureWindow(0, 4));
+retainedRoot.focus();
 retainedTree.commitPassiveWindow(retainedTree.beginWindowRequest(), fixtureWindow(200, 4));
 dispatchKey(retainedRoot, "ArrowDown");
 retainedRoot.dispatch("keydown", {key:"ArrowDown", shiftKey:true, preventDefault() {}});
@@ -1719,8 +1741,8 @@ const anchoredTree = createTree(anchoredRoot, {
   activeChanged:nodeId => anchoredChanges.push(nodeId),
   requestIndex:(index, generation) => anchoredRequests.push({index, generation}),
 });
-anchoredRoot.focus();
 anchoredTree.commitWindow(anchoredTree.beginWindowRequest(), fixtureWindow(0, 4));
+anchoredRoot.focus();
 const anchoredNode = anchoredChanges.at(-1);
 anchoredTree.commitWindow(anchoredTree.beginWindowRequest(), {...fixtureWindow(200, 4),
   anchor_node_id:anchoredNode, anchor_visible_index:17}, null, false);
@@ -1733,7 +1755,11 @@ dispatchKey(anchoredRoot, "ArrowDown");
 assert.equal(anchoredRequests.at(-1).index, 18, "explicit navigation uses the newly admitted index");
 anchoredTree.dispose();
 
-// Arbitrary recycling cannot leave a stale active index or descendant.
+// Arbitrary recycling cannot leave a stale active descendant. A reply whose
+// window lacks its focus node leaves the active row as it is, detached here
+// (M2-B15 D); a row key pages it in rather than acting on another row.
+const recycledNode = activeChanges.at(-1);
+assert.equal(recycledNode, fixtureViews.head.rows[0].node_id);
 const recycledGeneration = tree.beginWindowRequest();
 assert.equal(
   tree.commitWindow(
@@ -1743,29 +1769,34 @@ assert.equal(
   ),
   true,
 );
-const recycledActive = root.getAttribute("aria-activedescendant");
-assert.ok(treeItems(root).some((element) => element.id === recycledActive));
+assert.equal(root.getAttribute("aria-activedescendant"), null,
+  "a reply without its focus node marks no nearby row");
+assert.equal(activeChanges.at(-1), recycledNode);
 dispatchKey(root, "ArrowRight");
-assert.equal(root.getAttribute("aria-activedescendant"), recycledActive);
+assert.equal(root.getAttribute("aria-activedescendant"), null);
+assert.deepEqual(requested, [fixtureViews.maximum.total - 1, 0, 0], "a row key pages the active row in");
 
+// An empty window detaches the active row and keeps its node (M2-B15 D).
 const emptyGeneration = tree.beginWindowRequest();
 assert.equal(tree.commitWindow(emptyGeneration, fixtureViews.empty), true);
 assert.equal(root.getAttribute("aria-activedescendant"), null);
-assert.equal(activeChanges.at(-1), null);
+assert.equal(activeChanges.at(-1), recycledNode);
 assert.equal(treeItems(root).length, 0);
 root.focus();
 assert.equal(root.getAttribute("aria-activedescendant"), null);
 dispatchUnconsumedKey(root, "Home");
-assert.deepEqual(requested, [fixtureViews.maximum.total - 1, 0]);
+assert.deepEqual(requested, [fixtureViews.maximum.total - 1, 0, 0]);
 const repopulatedGeneration = tree.beginWindowRequest();
 assert.equal(
   tree.commitWindow(repopulatedGeneration, fixtureViews.head),
   true,
 );
+// The kept node's row returns, so it is marked again.
 assert.equal(
   root.getAttribute("aria-activedescendant"),
   treeItems(root)[0].id,
 );
+assert.equal(activeChanges.at(-1), recycledNode);
 
 const offWindowEmptyGeneration = tree.beginWindowRequest();
 assert.equal(tree.commitWindow(offWindowEmptyGeneration, {
@@ -1776,7 +1807,7 @@ assert.equal(tree.commitWindow(offWindowEmptyGeneration, {
 assert.equal(root.getAttribute("aria-activedescendant"), null);
 root.focus();
 dispatchKey(root, "Home");
-assert.deepEqual(requested, [fixtureViews.maximum.total - 1, 0, 0]);
+assert.deepEqual(requested, [fixtureViews.maximum.total - 1, 0, 0, 0]);
 assert.equal(
   tree.commitWindow(requestedGeneration, fixtureViews.head),
   true,
@@ -2301,9 +2332,9 @@ assert.deepEqual(fractionalHighlights.at(-1), ["replace", fractionalWindow.rows[
 fractionalTree.dispose();
 {
   // At a fractional scale the scroll extent can end less than a device pixel
-  // short of the last row. A marked active row still partly in view is not
-  // re-picked by a scroll that is not the user's, so the keys that follow act
-  // on it; only a row wholly out of view gives way to a fully visible one.
+  // short of the last row (BUG-0389). The active row is its node, which no
+  // scroll moves (M2-B15 D), so the keys that follow act on it, partly in
+  // view or wholly out of it.
   const lastDocument = new TestDocument();
   lastDocument.defaultView.devicePixelRatio = 1.75;
   const lastRoot = lastDocument.createElement("div");
@@ -2326,10 +2357,10 @@ fractionalTree.dispose();
     highlight: (...args) => lastCalls.push(["highlight", ...args]),
     activate: (...args) => lastCalls.push(["activate", ...args]),
   }, 24);
-  lastRoot.focus();
   const lastRow = tail.rows.at(-1);
   // End names the last row; the page commits the reply with its node.
   lastTree.commitWindow(lastTree.beginWindowRequest(), tail);
+  lastRoot.focus();
   const fromRow = treeItems(lastRoot).findIndex((item) => item.id === lastRoot.getAttribute("aria-activedescendant"));
   dispatchKey(lastRoot, "End");
   assert.deepEqual(lastCalls.at(-1), ["highlight", "replace", lastRow.node_id, true, tail.total - 1, fromRow],
@@ -2359,15 +2390,14 @@ fractionalTree.dispose();
   assert.equal(lastRoot.getAttribute("aria-activedescendant"), lastItem.id,
     "a non-user scroll that leaves the active row partly in view keeps it");
   nonUserScroll(maximumTop - 3 * 24);
-  const lastFull = Math.floor((lastRoot.scrollTop + 337 + 0.5 / 1.75) / 24) - 1;
-  assert.equal(lastRoot.getAttribute("aria-activedescendant"),
-    treeItems(lastRoot).find((item) => item.dataset.nodeId === tail.rows[lastFull - tail.offset].node_id)?.id,
-    "a non-user scroll that leaves the active row wholly out of view marks the nearest fully visible row");
+  assert.equal(lastRoot.getAttribute("aria-activedescendant"), lastItem.id,
+    "a non-user scroll that leaves the active row wholly out of view keeps it (M2-B15 D)");
   lastTree.dispose();
 }
 
 // A resize that pages a scroll window keeps the partly visible last row
-// active: the scroll-kind commit does not re-pick it by geometry (M2-B5 F1).
+// active: the scroll-kind commit re-marks the active node's own row and never
+// chooses one by geometry (M2-B5 F1, M2-B15 D).
 {
   const pDoc = new TestDocument();
   pDoc.defaultView.devicePixelRatio = 1.75;
@@ -2613,6 +2643,10 @@ for (const shown of [true, false]) {
     rows: fixtureViews.maximum.rows.slice(100, 164).map((row, index) => ({...row, visible_index: index,
       parent_visible_index: null, first_child_visible_index: null}))};
   guardTree.commitPassiveWindow(guardTree.beginWindowRequest(), sorted);
+  // A repaint of the same window re-marks by node, never by the active index.
+  assert.equal(guardTree.refreshWindow(sorted), true);
+  assert.equal(treeItems(guardRoot).some((item) => item.dataset.active), false,
+    "a repaint never marks another node's row at the active index");
   const activations = guardActivations.length;
   guardRoot.dispatch("keydown", {key: " ", preventDefault() {}});
   guardRoot.dispatch("keydown", {key: "Enter", preventDefault() {}});
@@ -2621,6 +2655,155 @@ for (const shown of [true, false]) {
     "a row key never acts on another node's row at the active row's index");
   assert.equal(treeItems(guardRoot).some((item) => item.dataset.active), false);
   guardTree.dispose();
+}
+
+// M2-B15 D: the active row is a node. Only the user's input in the table, a
+// painted keyboard reply and a view change's anchor change it; a scroll,
+// resize, Follow tick or window commit only re-marks that node's row or
+// unmarks it, and focus never scrolls the list.
+// Falsifiers 1 and 2: a clicked row that a resize or the page's scroll leaves
+// wholly out of view stays active, and Space reveals it and toggles it alone.
+for (const leave of ["resize", "page scroll"]) {
+  const dDocument = new TestDocument();
+  const dRoot = dDocument.createElement("div");
+  dRoot.clientHeight = 6 * ROW_H;
+  const dChanges = [], dBoxes = [];
+  const dTree = createTree(dRoot, {
+    requestIndex: () => {}, highlight: () => {}, activeChanged: (nodeId) => dChanges.push(nodeId),
+    decorateRow: (element, row) => {
+      const box = dDocument.createElement("input");
+      box.type = "checkbox";
+      box.click = () => dBoxes.push(row.node_id);
+      element.append(box);
+    },
+  });
+  const dWindow = fixtureWindow(0, 64);
+  dTree.commitWindow(dTree.beginWindowRequest(), dWindow);
+  treeItems(dRoot)[5].dispatch("click", {});
+  const dActive = treeItems(dRoot)[5].id;
+  assert.deepEqual(dChanges, [dWindow.rows[5].node_id]);
+  if (leave === "resize") {
+    dRoot.clientHeight = 3 * ROW_H;
+    dDocument.defaultView.triggerResize(dRoot);
+  } else {
+    dTree.setScrollTop(20 * ROW_H);
+    dRoot.dispatch("scroll");
+  }
+  dDocument.defaultView.flushAnimationFrame();
+  assert.equal(dRoot.getAttribute("aria-activedescendant"), dActive, `${leave}: the clicked row stays active out of view`);
+  assert.deepEqual(dChanges, [dWindow.rows[5].node_id], `${leave}: the active node does not change`);
+  dRoot.dispatch("keydown", {key: " ", target: dRoot, shiftKey: false, repeat: false, defaultPrevented: false,
+    altKey: false, ctrlKey: false, metaKey: false, preventDefault() { this.defaultPrevented = true; }});
+  assert.deepEqual(dBoxes, [dWindow.rows[5].node_id], `${leave}: Space toggles only the clicked row`);
+  assert.ok(dRoot.scrollTop <= 5 * ROW_H && dRoot.scrollTop + dRoot.clientHeight >= 6 * ROW_H,
+    `${leave}: Space first reveals the clicked row`);
+  dTree.dispose();
+}
+// Falsifier 4: a focused list with no active row gets none from a window, a
+// wheel, a Follow tick or a resize.
+{
+  const dDocument = new TestDocument();
+  const dRoot = dDocument.createElement("div");
+  dRoot.clientHeight = 4 * ROW_H;
+  const dChanges = [];
+  const dTree = createTree(dRoot, {requestIndex: () => {}, highlight: () => {},
+    activeChanged: (nodeId) => dChanges.push(nodeId)});
+  dRoot.focus();
+  dTree.commitWindow(dTree.beginWindowRequest(), fixtureWindow(0, 64));
+  dDocument.defaultView.flushAnimationFrame();
+  dRoot.dispatch("wheel");
+  dRoot.scrollTop = 2 * ROW_H;
+  dRoot.dispatch("scroll");
+  endGesture(dDocument);
+  dTree.setPassiveScrollOffset(10);
+  dRoot.dispatch("scroll");
+  dDocument.defaultView.flushAnimationFrame();
+  dRoot.clientHeight = 6 * ROW_H;
+  dDocument.defaultView.triggerResize(dRoot);
+  dDocument.defaultView.flushAnimationFrame();
+  assert.deepEqual([dRoot.getAttribute("aria-activedescendant"), dChanges], [null, []],
+    "a focused list with no active row gets none from a window, a wheel, Follow or a resize");
+  dTree.dispose();
+}
+// Falsifier 6: with its place unknown after an unanchored view change, the
+// node is marked again when a scroll read renders its row, wherever that is,
+// and not the row at its old index.
+{
+  const dDocument = new TestDocument();
+  const dRoot = dDocument.createElement("div");
+  dRoot.clientHeight = 10 * ROW_H;
+  const dChanges = [], dRequests = [];
+  const dTree = createTree(dRoot, {requestIndex: (index, generation) => dRequests.push(generation),
+    activeChanged: (nodeId) => dChanges.push(nodeId)});
+  const rows = fixtureViews.maximum.rows;
+  dTree.commitWindow(dTree.beginWindowRequest(), {...fixtureWindow(0, 64), view_revision: 1});
+  treeItems(dRoot)[3].dispatch("click", {});
+  const node = rows[3].node_id;
+  dTree.commitWindow(dTree.beginWindowRequest(), {...fixtureWindow(150, 64), view_revision: 2}, null, false);
+  assert.equal(dRoot.getAttribute("aria-activedescendant"), null);
+  // The new view swaps rows 3 and 7.
+  const swapped = rows.slice(0, 64).map((row, index) => index === 3 ? {...rows[7], visible_index: 3}
+    : index === 7 ? {...rows[3], visible_index: 7} : row);
+  dRoot.scrollTop = ROW_H;
+  dRoot.dispatch("scroll");
+  dDocument.defaultView.flushAnimationFrame();
+  assert.equal(dRequests.length, 1, "the scroll reads the window there");
+  dTree.commitWindow(dRequests[0], {offset: 0, total: fixtureViews.maximum.total, rows: swapped, view_revision: 2});
+  dDocument.defaultView.flushAnimationFrame();
+  assert.equal(dRoot.getAttribute("aria-activedescendant"), treeItems(dRoot)[7].id,
+    "the kept node is marked again at its new row, not at its old index");
+  assert.deepEqual(dChanges, [node]);
+  dTree.dispose();
+}
+// Falsifier 7: a restored active node, placed or not, survives focus; it is
+// marked when its row renders, which neither reveals nor changes it.
+for (const visibleIndex of [50, null]) {
+  const dDocument = new TestDocument();
+  const dRoot = dDocument.createElement("div");
+  dRoot.clientHeight = 10 * ROW_H;
+  const dChanges = [], dHighlights = [];
+  const rows = fixtureViews.maximum.rows;
+  const dTree = createTree(dRoot, {requestIndex: () => {}, highlight: (...args) => dHighlights.push(args),
+    activeChanged: (nodeId) => dChanges.push(nodeId), initialActive: {nodeId: rows[50].node_id, visibleIndex}});
+  dRoot.scrollTop = 2 * ROW_H;
+  dTree.commitWindow(dTree.beginWindowRequest(), fixtureWindow(0, 40));
+  dRoot.focus();
+  assert.deepEqual([dRoot.getAttribute("aria-activedescendant"), dChanges], [null, []],
+    `restored at ${visibleIndex}: focus keeps the restored node`);
+  dispatchKey(dRoot, "ArrowDown");
+  assert.deepEqual(dHighlights.at(-1), visibleIndex === null ? ["replace", rows[3].node_id, true, 3, 2]
+    : ["replace", null, true, 51, 50], `restored at ${visibleIndex}: Down starts from its place, or the first visible row`);
+  dTree.commitWindow(dTree.beginWindowRequest(), fixtureWindow(40, 40));
+  assert.equal(dRoot.getAttribute("aria-activedescendant"),
+    treeItems(dRoot).find((item) => item.dataset.nodeId === rows[50].node_id).id,
+    `restored at ${visibleIndex}: the node is marked when its row renders`);
+  assert.deepEqual([dRoot.scrollTop, dChanges], [2 * ROW_H, []], `restored at ${visibleIndex}: marking it neither scrolls nor changes it`);
+  dTree.dispose();
+}
+// Falsifier 9: an active row that a Follow tick carries out of view is
+// revealed by Enter, a reveal reported as the user's travel so the page turns
+// Follow off, and Enter then acts on it.
+{
+  const dDocument = new TestDocument();
+  const dRoot = dDocument.createElement("div");
+  dRoot.clientHeight = 4 * ROW_H;
+  const dOverrides = [], dActivations = [];
+  const dTree = createTree(dRoot, {requestIndex: () => {}, highlight: () => {},
+    activate: (nodeId) => dActivations.push(nodeId), manualScroll: (...bounds) => dOverrides.push(bounds)});
+  const dWindow = fixtureWindow(0, 64);
+  dTree.commitWindow(dTree.beginWindowRequest(), dWindow);
+  treeItems(dRoot)[2].dispatch("click", {});
+  const dActive = treeItems(dRoot)[2].id;
+  dTree.setPassiveScrollOffset(20);
+  dRoot.dispatch("scroll");
+  dDocument.defaultView.flushAnimationFrame();
+  assert.deepEqual([dRoot.getAttribute("aria-activedescendant"), dOverrides], [dActive, []],
+    "Follow carries the active row out of view without moving it");
+  dispatchKey(dRoot, "Enter");
+  dRoot.dispatch("scroll");
+  assert.deepEqual(dOverrides, [[2, 5]], "Enter's reveal is the user's travel");
+  assert.deepEqual(dActivations.at(-1), dWindow.rows[2].node_id, "Enter acts on the revealed row");
+  dTree.dispose();
 }
 // A revision bump that moves no row, such as a selection, keeps the detached
 // active row's index through the anchor both pages read for it, whether the
@@ -2957,7 +3140,7 @@ assert.equal(moveGestureEnds, 1, "a disposed table tells the page nothing");
 // Keyboard travel that scrolls is the user's scroll: its scroll event reports
 // manualScroll with the bounds it reached, as the page's Follow rule needs.
 // Travel that stays in view, a keyboard request's own window and a page's
-// keyboard reveal report the same way; a plain window commit does not.
+// keyboard reveal report the same way.
 const travelDocument = new TestDocument();
 const travelRoot = travelDocument.createElement("div");
 travelRoot.clientHeight = 4 * ROW_H;
@@ -2987,18 +3170,22 @@ travelTree.commitWindow(travelTree.beginWindowRequest(), fixtureWindow(40, 8), t
 travelRoot.dispatch("scroll");
 assert.equal(travelOverrides.length, 3, "a page's keyboard reveal is travel");
 assert.deepEqual(travelOverrides[2], [travelRow.visible_index, travelRow.visible_index + 3]);
+// Focus and a plain window commit leave the active row where it is (M2-B15
+// D): neither scrolls, so neither reports travel.
 travelRoot.scrollTop = 40 * ROW_H;
 travelRoot.dispatch("scroll");
 travelRoot.focus();
-assert.equal(travelRoot.scrollTop, (travelRow.visible_index + 1) * ROW_H - travelRoot.clientHeight);
+assert.equal(travelRoot.scrollTop, 40 * ROW_H, "focus does not reveal the active row");
 travelRoot.dispatch("scroll");
-assert.equal(travelOverrides.length, 3, "a reveal that follows focus is not travel");
+assert.equal(travelOverrides.length, 3, "focus is not travel");
 travelRoot.scrollTop = 0;
 travelRoot.dispatch("scroll");
 travelTree.commitWindow(travelTree.beginWindowRequest(), fixtureWindow(40, 8), null, true);
-assert.notEqual(travelRoot.scrollTop, 0, "the plain commit reveals the active row");
+assert.equal(travelRoot.scrollTop, 0, "the plain commit does not reveal the active row");
+assert.equal(travelRoot.getAttribute("aria-activedescendant"),
+  treeItems(travelRoot).find((item) => item.dataset.nodeId === travelRow.node_id).id);
 travelRoot.dispatch("scroll");
-assert.equal(travelOverrides.length, 3, "a plain window commit's reveal is not travel");
+assert.equal(travelOverrides.length, 3, "a plain window commit is not travel");
 travelTree.dispose();
 
 // A key marks a manual scroll only if the browser may scroll for it: after an
@@ -3310,8 +3497,8 @@ for (const nested of [false, true]) {
     target.dispatch("keydown", event);
     return event.defaultPrevented;
   };
-  spaceRoot.focus();
   spaceTree.commitWindow(spaceTree.beginWindowRequest(), fixtureWindow(0, 8));
+  spaceRoot.focus();
   const spaceRows = treeItems(spaceRoot);
   assert.equal(spaceKey(spaceRoot), true, "Space on the list is prevented while a row is active");
   assert.deepEqual(spaceChanges, [[spaceRows[0].dataset.nodeId, "shown"]],

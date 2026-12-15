@@ -1602,7 +1602,10 @@ entries to fit a batch; use explicit record offsets/limits.
   view; the geometric re-pick stays for a row wholly out of view and focus still
   marks the first fully visible row. Space's half was introduced by `05de5e9d`
   earlier in M2-B5; the Enter and Shift+F10 half is pre-existing. Found by the
-  M2-B5 checkpoint review.
+  M2-B5 checkpoint review. M2-B15 outcome D retires the re-pick: no scroll moves
+  the active row, so the last row keeps its node by identity and the
+  half-device-pixel tolerance now serves only focus's first fully visible row
+  and travel's origin.
 
 <a id="bug-0387"></a>
 

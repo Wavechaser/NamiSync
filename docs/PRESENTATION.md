@@ -300,8 +300,9 @@ from the viewport.
 Repeating the same start is unnecessary only when its loaded window already
 contains 256 rows or reaches the sequence end; a short nonterminal window may
 still need another read after resize. A settled scroll commit schedules no extra
-reconciliation frame. Passive replacement restores scroll before tree active-row
-reconciliation. Programmatic scroll suppression matches the assigned offset;
+reconciliation frame. Passive replacement restores scroll, and the tree
+re-marks the active row by its node, never by the viewport. Programmatic
+scroll suppression matches the assigned offset;
 a different browser-adjusted offset may update travel but cannot disable Follow
 without a manual-input signal.
 Keyboard and programmatic reveals rebase travel direction. Hidden viewports
@@ -415,8 +416,9 @@ Every Inventory callback owns its own promise and tree generation; retiring a
 queued intent resolves it with null, never a newer result. Same-direction scroll positions share an in-flight scroll
 generation instead of creating replacement callbacks. The tree passes the desired
 window offset separately from its navigation target index. A scroll commit must
-overlap the current viewport and chooses its active row from that viewport,
-not its original requested index. Changed demand is reconciled after settlement;
+overlap the current viewport; it re-marks the active row by its node and never
+chooses one from that viewport or its requested index. Changed demand is
+reconciled after settlement;
 a short response for unchanged demand does not initiate an automatic retry loop.
 Keyboard and external requests retain exact intent-generation checks. A failed
 or blocked read explicitly settles only its matching tree generation. An unchanged
@@ -647,13 +649,16 @@ bounded window lookup. Each domain supplies identity and adoption rules. One
 captured automatic jump can finish while targets advance. Its successor samples
 the latest target, so a burst cannot cancel each jump or build a queue per item.
 Pane, session, view, gap and user-intent changes retire the exact request. Plan and
-Inventory share one active-row rule. Passive publication/reveal uses the
-existing tree painter and controller. It retains the
-active node identity and keyboard position while that row is outside the loaded
-window, removing only `aria-activedescendant` until the row renders again. It
-never chooses a replacement. Refresh selected retains the node target. Focusing
-the tree while the active row is off-window does not reveal it, move the viewport
-or override Follow. Explicit Up/Down navigation starts from the retained row,
+Inventory share one active-row rule: the active row is a node that only the
+user's input in the table, a painted keyboard reply and a view change's anchor
+change. A scroll, resize, Follow or window commit, passive or not, only
+re-marks that node's rendered row or unmarks it. A rendered active row stays
+marked, in view or not. While that row is outside the loaded window the table
+retains the active node identity and keyboard position, removing only
+`aria-activedescendant` until the row renders again. It never chooses a
+replacement, so Refresh selected keeps its node target through them.
+Focusing the tree never reveals the active row, moves the viewport or
+overrides Follow. Explicit Up/Down navigation starts from the retained row,
 also after a manual scroll; Home/End name the first/last row. Each names its target
 for the app's lookup to page in. Enter, ArrowRight/Left and
 the context-menu key reveal an off-window active row, paging it in, before
@@ -665,7 +670,8 @@ Inventory's window reads nominate the active node; Plan's window read of a view
 revision its review window does not have also reads the active node's anchor
 (`get_plan_anchor`) and hands the table the same anchor fields. A window of
 another view that does not anchor the active node leaves its place unknown:
-no row is marked and travel starts from the first fully visible row. The table
+no row is marked and travel starts from the first fully visible row, and the
+node stays active, marked again when a window renders its row. The table
 acts on the row at the active index only when that row holds the active node.
 A reopened review keeps its active row.
 Follow and Go never retarget highlighting, checkbox selection, detail or keyboard

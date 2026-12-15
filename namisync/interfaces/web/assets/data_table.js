@@ -169,11 +169,15 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
 
   let renderedByIndex = new Map();
   let painted = null;
+  // The active row is a node. Only the user's input in the table, a painted
+  // keyboard reply and a view change's anchor change it (setActive,
+  // clearActive and commitWindow's anchor); a scroll, resize, Follow or
+  // window commit only re-marks its rendered row or unmarks it (attachActive).
+  // activeVisibleIndex is its last known place, null while unknown, and
+  // activeElement its marked row, null while detached.
   let activeElement = null;
   let activeNodeId = callbacks.initialActive?.nodeId ?? null;
   let activeVisibleIndex = callbacks.initialActive?.visibleIndex ?? null;
-  let initializedActive = activeNodeId !== null;
-  let passiveReveal = initializedActive;
   // The view revision of the last committed window, when windows carry one.
   let committedRevision = null;
   // A row key (Enter, ArrowRight/Left, the context-menu key) waiting for the
@@ -185,14 +189,11 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   let disposed = false;
 
   const table = createTableController(viewport, rowHeight, topInset, {
-    requestIndex, requestCancelled, resized, viewportChanged: reconcileVisibleActive,
+    requestIndex, requestCancelled, resized, viewportChanged: attachActive,
     // A manual scroll leaves the active row on its node, detached while it is
     // outside the rendered window; the next Up or Down travels on from it, and
     // the reply's keyboard reveal brings the target into view.
-    manualScroll: (first, last) => {
-      if (callbacks.interactionAllowed?.() !== false) passiveReveal = activeNodeId !== null;
-      callbacks.manualScroll?.(first, last);
-    },
+    manualScroll: (first, last) => callbacks.manualScroll?.(first, last),
     travelScroll: (first, last) => callbacks.manualScroll?.(first, last),
     // The user's gesture that skipped a Follow tick has ended.
     gestureEnded: () => callbacks.gestureEnded?.(),
@@ -232,37 +233,24 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     return false;
   }
 
-  function withinFocus() {
-    return withinRoot(document.activeElement);
-  }
-
   // A list with no active node gets one only from focus or input: focus marks
-  // its first fully visible row, even after a passive publication.
+  // its first fully visible row. Focus never scrolls the list, and a list with
+  // an active node keeps it, wherever its row is.
   function onFocus() {
-    if (callbacks.interactionAllowed?.() === false) return;
-    if (activeElement !== null) {
-      if (!passiveReveal) revealActiveRow();
-      return;
-    }
-    if (!initializedActive) {
-      const first = visibleEntry();
-      if (first !== null) {
-        acceptRenderedIntent(first);
-      }
-    }
+    if (callbacks.interactionAllowed?.() === false || activeNodeId !== null) return;
+    const first = renderedByIndex.get(firstVisibleIndex());
+    if (first !== undefined) acceptRenderedIntent(first, false);
   }
 
   // The row holding focus is the active row: focus on a control in another
   // row, such as after a click on it, makes that row active without a
-  // highlight, an action or a scroll. It places the row passively, and the
-  // next Up or Down moves on from it.
+  // highlight, an action or a scroll, and the next Up or Down moves on from it.
   function onFocusIn(event) {
     if (event.target === root || callbacks.interactionAllowed?.() === false) return;
     let row = event.target;
     while (row != null && row.parentElement !== root) row = row.parentElement;
     const entry = [...renderedByIndex.values()].find((value) => value.element === row);
     if (entry === undefined || entry.element === activeElement) return;
-    passiveReveal = true;
     setActive(entry, false);
   }
 
@@ -334,91 +322,48 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     return entries;
   }
 
-  function commitWindow(generation, window, preferredNodeId = null, reveal = true, passive = false) {
+  // preferredNodeId is a painted keyboard reply's focus node.
+  function commitWindow(generation, window, preferredNodeId = null, reveal = true) {
     let rowAction = null;
     const accepted = table.commitWindow(generation, window, (admittedRequest, restoreScroll) => {
-      const total = window.total;
       const requestKind = admittedRequest?.kind ?? null;
       // Only the keyboard read that pages in the active row for a row key
       // carries that key; any other commit supersedes it.
       const pendingAction = requestKind === "keyboard" ? pendingRowKey : null;
       pendingRowKey = null;
-      if (passive) passiveReveal = true;
-      const requestedIndex = admittedRequest?.index ?? null;
       const entries = paintRows(window);
       restoreScroll();
 
-      // With no active node, only a list that holds focus takes a nearby row;
-      // otherwise focus marks one later.
-      const adopting = activeNodeId !== null || withinFocus();
+      // A view change's anchor on the active node gives its new place, or says
+      // it is gone. A window of another view revision that does not anchor it
+      // says nothing of where it now is: the old index may name another row
+      // there, so the node stays with no place until its row renders.
       const anchorMatches = activeNodeId !== null && window.anchor_node_id === activeNodeId;
-      const disappeared = anchorMatches && window.anchor_visible_index === null;
-      // A window of another view revision that does not anchor the active
-      // node says nothing of where that node now is: the old index may name
-      // another row there.
       const viewChanged = activeNodeId !== null && !anchorMatches && committedRevision !== null
         && window.view_revision != null && window.view_revision !== committedRevision;
       if (window.view_revision != null) committedRevision = window.view_revision;
-      if (disappeared) { passiveReveal = true; clearActive(true); }
-      else if (anchorMatches) {
-        activeVisibleIndex = window.anchor_visible_index;
-        if (requestKind === "external" && preferredNodeId === null) passiveReveal = true;
-      }
+      if (anchorMatches && window.anchor_visible_index === null) clearActive();
+      else if (anchorMatches) activeVisibleIndex = window.anchor_visible_index;
+      else if (viewChanged) activeVisibleIndex = null;
+      // Only a painted keyboard reply, or a plain table's own key travel, names
+      // a row to make active. A reply whose window lacks its focus node, and
+      // every other commit, leave the active node as it is.
       let target = null;
-      if (requestKind === "keyboard") {
-        // A highlight table pages in only the active row, so its keyboard
-        // read takes the active node's row; a plain table travels by index.
-        target = callbacks.highlight === undefined ? renderedByIndex.get(requestedIndex) ?? null
-          : entries.find(entry => entry.row.node_id === activeNodeId) ?? null;
-        // A row key acts only on its own row: another node at the paged-in
-        // index leaves the row detached and sends nothing.
-        if (pendingAction !== null && target?.row.node_id !== pendingAction.nodeId) {
-          target = null;
-          passiveReveal = true;
-        }
-      } else if (preferredNodeId !== null) {
+      if (preferredNodeId !== null) {
         target = entries.find(entry => entry.row.node_id === preferredNodeId) ?? null;
-      } else if (passiveReveal) {
-        target = entries.find(entry => entry.row.node_id === activeNodeId) ?? null;
-      } else if (requestKind === "scroll") {
-        target = adopting ? activeInView() ?? visibleEntry() : null;
-      } else if (anchorMatches) {
-        target = entries.find(entry => entry.row.node_id === activeNodeId) ?? null;
+      } else if (requestKind === "keyboard" && pendingAction === null && callbacks.highlight === undefined) {
+        target = renderedByIndex.get(admittedRequest.index) ?? null;
       }
-      if (
-        !passiveReveal && !anchorMatches && !viewChanged && target === null && requestKind !== "scroll" &&
-        requestedIndex !== null && adopting
-      ) {
-        target = renderedByIndex.get(requestedIndex) ?? null;
+      if (target !== null) {
+        setActive(target, reveal && requestKind !== "scroll", true);
+        return;
       }
-      if (
-        !passiveReveal && !anchorMatches && target === null && requestKind !== "scroll" && activeNodeId !== null
-      ) {
-        target = entries.find(
-          (entry) => entry.row.node_id === activeNodeId,
-        ) ?? null;
-      }
-      // With no active node, a focused list takes a nearby row; so does a
-      // preferred node the window does not hold. An active node the window
-      // does not hold is kept, never replaced by a nearby row.
-      if (
-        !passiveReveal && !anchorMatches && target === null && requestKind !== "scroll" && entries.length > 0
-        && adopting && (activeNodeId === null || preferredNodeId !== null)
-      ) {
-        target = nearestEntry(entries, activeVisibleIndex);
-      }
-      if (target === null) {
-        if (viewChanged && total > 0) {
-          detachActive();
-          activeVisibleIndex = null;
-        } else if ((passiveReveal || anchorMatches || activeNodeId !== null) && !disappeared && total > 0) {
-          detachActive();
-        }
-        else clearActive(adopting && (passiveReveal || requestKind === "scroll" || disappeared));
-      } else {
-        if (requestKind === "keyboard" || preferredNodeId !== null) passiveReveal = false;
-        setActive(target, reveal && requestKind !== "scroll", requestKind === "keyboard" || preferredNodeId !== null);
-        if (pendingAction !== null) rowAction = pendingAction;
+      attachActive();
+      // A row key acts only on its own row: another node at the paged-in
+      // index leaves the row detached and sends nothing.
+      if (pendingAction !== null && activeElement !== null && activeNodeId === pendingAction.nodeId) {
+        if (reveal) revealActiveRow(true);
+        rowAction = pendingAction;
       }
     }, reveal);
     if (rowAction !== null) {
@@ -436,38 +381,56 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     return accepted;
   }
 
-  // travel marks a reveal that answers keyboard travel: the scroll it causes
-  // reaches the page's manualScroll as the user's, so Follow turns off when
-  // the travel takes its row out of view.
+  // The one writer of a new active node besides clearActive: the user's input
+  // in the table (focus, a click, a control's focus, a plain table's key
+  // travel) and a painted keyboard reply call it. travel marks a reveal that
+  // answers keyboard travel: the scroll it causes reaches the page's
+  // manualScroll as the user's, so Follow turns off when the travel takes its
+  // row out of view.
   function setActive(entry, reveal = true, travel = false) {
     const changed = activeNodeId !== entry.row.node_id;
-    if (activeElement !== null) {
-      delete activeElement.dataset.active;
-      setRowTabbable(activeElement, false);
-    }
-    activeElement = entry.element;
-    activeElement.dataset.active = "true";
-    setRowTabbable(activeElement, true);
     activeNodeId = entry.row.node_id;
-    activeVisibleIndex = entry.row.visible_index;
-    initializedActive = true;
-    root.setAttribute("aria-activedescendant", activeElement.id);
+    markRow(entry);
     if (reveal) {
       revealActiveRow(travel);
     }
     if (changed) activeChanged(activeNodeId);
   }
 
+  // Marks the active node's rendered row and takes its place from it.
+  function markRow(entry) {
+    if (activeElement !== entry.element) {
+      if (activeElement !== null) {
+        delete activeElement.dataset.active;
+        setRowTabbable(activeElement, false);
+      }
+      activeElement = entry.element;
+      activeElement.dataset.active = "true";
+      setRowTabbable(activeElement, true);
+    }
+    activeVisibleIndex = entry.row.visible_index;
+    root.setAttribute("aria-activedescendant", activeElement.id);
+  }
+
+  // Re-marks the rendered row that holds the active node, found by identity,
+  // or unmarks the list while no rendered row holds it. It never chooses
+  // another row and never forgets the node.
+  function attachActive() {
+    const entry = activeNodeId === null ? undefined
+      : [...renderedByIndex.values()].find(value => value.row.node_id === activeNodeId);
+    if (entry !== undefined) markRow(entry);
+    else detachActive();
+  }
+
   function revealActiveRow(travel = false) {
     if (activeVisibleIndex !== null) table.revealRow(activeVisibleIndex, travel);
   }
 
-  function clearActive(suppressFocusInitialization = false) {
+  function clearActive() {
     const changed = activeNodeId !== null;
     detachActive();
     activeNodeId = null;
     activeVisibleIndex = null;
-    initializedActive = suppressFocusInitialization;
     if (changed) activeChanged(null);
   }
 
@@ -504,7 +467,12 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   function travelOrigin() {
     const pending = pendingTravelTarget() ?? null;
     if (Number.isSafeInteger(pending) && pending >= 0 && pending < table.total) return pending;
-    if (activeVisibleIndex !== null) return activeVisibleIndex;
+    return activeVisibleIndex ?? firstVisibleIndex();
+  }
+
+  // The first fully visible row's index, or null: where focus marks a list
+  // with no active node, and where travel starts with no active row.
+  function firstVisibleIndex() {
     const [first, last] = table.bounds(true);
     return last >= first ? first : null;
   }
@@ -529,66 +497,9 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     highlight(extend ? "extend" : "replace", rendered?.row.node_id ?? null, true, index, from);
   }
 
-  function reconcileVisibleActive(preferredIndex = null) {
-    if (passiveReveal || callbacks.interactionAllowed?.() === false) {
-      const retained = [...renderedByIndex.values()].find(entry => entry.row.node_id === activeNodeId);
-      if (retained !== undefined) setActive(retained, false);
-      else detachActive();
-      return;
-    }
-    if (activeNodeId === null && !withinFocus()) return;
-    const target = activeInView() ?? visibleEntry(preferredIndex);
-    if (target !== null) {
-      if (target.element !== activeElement) {
-        setActive(target, false);
-      }
-    } else {
-      clearActive(true);
-    }
-  }
-
-  // A marked active row stays active while any of it is in view, such as a
-  // last row that a fractional scroll extent leaves a device pixel short;
-  // only a row wholly out of view gives way to a fully visible one.
-  function activeInView() {
-    const entry = renderedByIndex.get(activeVisibleIndex);
-    if (entry === undefined || entry.row.node_id !== activeNodeId) return null;
-    const [first, last] = table.bounds();
-    return last >= first && activeVisibleIndex >= first && activeVisibleIndex <= last ? entry : null;
-  }
-
-  function visibleEntry(preferredIndex = null) {
-    const [firstFullIndex, lastFullIndex] = table.bounds(true);
-    if (lastFullIndex < firstFullIndex) return null;
-    const nearestIndex = preferredIndex ?? activeVisibleIndex ?? firstFullIndex;
-    let active = null;
-    let nearest = null;
-    for (const entry of renderedByIndex.values()) {
-      const index = entry.row.visible_index;
-      if (index < firstFullIndex || index > lastFullIndex) {
-        continue;
-      }
-      if (index === preferredIndex) {
-        return entry;
-      }
-      if (entry.row.node_id === activeNodeId) {
-        active = entry;
-      }
-      if (
-        nearest === null ||
-        Math.abs(index - nearestIndex) <
-          Math.abs(nearest.row.visible_index - nearestIndex)
-      ) {
-        nearest = entry;
-      }
-    }
-    return active ?? nearest;
-  }
-
   function acceptRenderedIntent(entry, reveal = true, travel = false) {
     pendingRowKey = null;
     pendingRowAction = null;
-    passiveReveal = false;
     table.invalidateInternalRequest();
     setActive(entry, reveal, travel);
   }
@@ -807,8 +718,10 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     }
   }
 
+  // A window the page publishes in the same view, such as Follow or a move
+  // reveal: it neither scrolls to nor changes the active row.
   function commitPassiveWindow(generation, window) {
-    return commitWindow(generation, window, null, false, true);
+    return commitWindow(generation, window, null, false);
   }
   // Repaints the shown window with newer cell data, such as execution progress:
   // the same offset, total and rows. Pending reads, scroll and the active row
@@ -823,8 +736,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     const scrollTop = viewport.scrollTop;
     paintRows(window);
     if (viewport.scrollTop !== scrollTop) table.setScrollTop(scrollTop, false);
-    const active = renderedByIndex.get(activeVisibleIndex);
-    if (activeElement !== null && active !== undefined && active.element !== activeElement) setActive(active, false);
+    attachActive();
     return true;
   }
   // Replaces the opted-in empty text, whether or not it is shown.
@@ -835,7 +747,6 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   // explicit: the page's navigation, such as Go to current or a move reveal,
   // not a Follow tick, so it writes even during the user's gesture.
   function setPassiveScrollOffset(offset, explicit = false) {
-    passiveReveal = true;
     table.setFollowScrollTop(offset * rowHeight, explicit);
   }
   // Shows a table created again for a record at its left viewport (scrollTop),
@@ -1072,15 +983,4 @@ function createRow(document, treeId, row, onDisclosureClick) {
   renderFilesystemText(label, row.display);
   element.append(disclosure, label);
   return element;
-}
-
-function nearestEntry(entries, visibleIndex) {
-  if (visibleIndex === null) {
-    return entries[0];
-  }
-  return entries.reduce((nearest, entry) =>
-    Math.abs(entry.row.visible_index - visibleIndex) <
-      Math.abs(nearest.row.visible_index - visibleIndex)
-      ? entry
-      : nearest);
 }

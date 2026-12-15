@@ -883,6 +883,7 @@ while (frames.length) frames.shift()();
 assert.equal(pages.length, 1);
 assert.equal(pages[0][0], review);
 assert.equal(pages[0][1], 268, "downward placement retains 32 rows behind");
+assert.equal(review.activeNodeId, notice.node_id, "a scroll past the window keeps the clicked row's node (M2-B15 D)");
 const oldCount = rowElements().length;
 pane.dispose();
 pendingPage(fixture.tail);
@@ -892,7 +893,7 @@ assert.equal(observers.at(-1).disconnected, true);
 task.review.inventoryReview = { ...fixture.views.empty, pending: null, message: null, detail: null, queuedSearchQuery: null };
 pane.render(task);
 assert.equal(rowElements().length, 0);
-assert.equal(review.activeNodeId, null, "empty windows have no current action target");
+assert.equal(task.review.inventoryReview.activeNodeId ?? null, null, "empty windows have no current action target");
 assert.match(text(pane.element), /No items match/);
 const reloadControl = action("inventory-reload");
 assert.equal(reloadControl.parentElement.parentElement.classList.contains("nami-plan-review__action-buttons"), true,
@@ -1276,6 +1277,11 @@ const resetNavigation = () => {
   Object.assign(liveReview, fixture.views.maximum, {scrollTop:0, message:null, highlightReceipt:null});
   app.panel.render(liveTask);
   while (frames.length) frames.shift()();
+  // No commit or scroll moves the active row (M2-B15 D), so a control's focus
+  // marks the last fully visible row, row 10, for the keys that follow.
+  const row = treeRoot.children.find((value) => value.dataset.nodeId === liveReview.window.rows[10].node_id);
+  treeRoot.dispatch("focusin", {target:walk(row).find((value) => value.tagName === "INPUT")});
+  assert.equal(treeRoot.getAttribute("aria-activedescendant"), row.id);
 };
 resetNavigation();
 // Outside input retires the held absolute endpoint. Reentry follows the active
