@@ -903,6 +903,18 @@ Checkpoints:
     to M2-B3a, its pruning and archive-and-reset to M2-B3c, each shipped with
     its workflow; `verify --run`'s pruned refusal goes to M2-B3c, which
     creates the first pruned run.
+  - **Closed** (2026-12-15) after the black-box checkpoint review, which
+    drove the real commands with hostile input and concurrent processes and
+    found no false success, out-of-root or replayed mutation, and no token
+    executing a plan other than the one reviewed. Its two regressions were
+    fixed in `f6b75676` (an out-of-range `--location-id` reported as an
+    unreadable ledger; an interrupted `missing` change pointed at History).
+    By user decision the same day, the per-row no-op receipts were fixed in
+    `d4d67df6` ([BUG-0376](BUGS.md#bug-0376)), concurrent settings saves
+    became M2-B17, and the pre-existing findings were recorded as
+    [BUG-0370](BUGS.md#bug-0370) to [BUG-0375](BUGS.md#bug-0375). Residual:
+    a no-op `missing` pass still opens the ledger once per row (about 4 to
+    6 ms a row).
 - **M2-B12a Commit tokens** (accepted 2026-12-14). `sync --plan-only` prints
   the review and one token; `sync --commit TOKEN` plans again and executes
   only when the ledger instance, plan fingerprint and selection digest match,
@@ -1544,7 +1556,7 @@ safety are settled here, and the rest are deferred to the owning segment.
   - **Bindings.** On relaunch, Edit setup re-resolves the stored bindings into its existing offline, ambiguous and changed states. Stored bindings are evidence for a new admission, never authority ([BUGS](BUGS.md#bug-0167)). A removable drive that comes back under a different letter is matched by volume identity, never by the letter; one that cannot be matched shows as offline or changed (user decision, 2026-11-20).
   - **Lazy restore.** Launch restores only the light parts: rail tabs, state, paths, settings and pointers. A task's heavy data loads when its tab opens. Before loading it, the store records that the task is opening, and clears that after success. A task whose record is still set at the next launch comes back without its heavy data and says NamiSync closed while opening it, with Open anyway and Close; other tasks restore normally. A process killed for memory cannot clear the record, so one bad task cannot cause a launch loop.
   - **Lineage.** Each task records the task it replaced, under Same-task retry. History holds the link, so Task-Grouped History survives losing the recovery store; the store only refers to it. Every attempt is linked, including attempts that never ran.
-- **Command-result retention independent of task lifetime.** Allow routine repeated inventory Refresh, acknowledge and restore without eventually requiring task closure to reclaim command capacity. Since M2-A9 the desktop shares 48 retained inventory command entries (Refresh, integrity, visibility) across tasks, while task starts and executions hold at most two per task; task-owned entries survive until Close, so a long-lived inventory task can exhaust inventory capacity for other tasks too. Design bounded retirement of settled results while preserving unresolved original-outcome recovery and preventing retired commands from executing again. Coordinate adapter replay and application receipt ownership; increasing the cap alone does not resolve the lifetime issue. The M1 limit and clean refusal remain unchanged until this design is accepted.
+- **Command-result retention independent of task lifetime.** Allow routine repeated inventory Refresh, acknowledge and restore without eventually requiring task closure to reclaim command capacity. Since M2-A9 the desktop shares 48 retained inventory command entries (Refresh, integrity, visibility) across tasks, while task starts and executions hold at most two per task; task-owned entries survive until Close, so a long-lived inventory task can exhaust inventory capacity for other tasks too. Design bounded retirement of settled results while preserving unresolved original-outcome recovery and preventing retired commands from executing again. Coordinate adapter replay and application receipt ownership; increasing the cap alone does not resolve the lifetime issue. The M1 limit and clean refusal remain unchanged until this design is accepted. Since BUG-0376 (M2-B12 checkpoint), the service's visibility receipt is the only barrier against a replayed visibility id applying a no-op or stale row, since the ledger stores no receipt for them; retiring it needs a tombstone or another guard that keeps a retired id from reaching the ledger again.
 - **Durable queue.** Retain queued work across application restarts. M1's queue has no hold: a pending session starts as soon as its volumes are free. From M2, every queue, durable or not, respects holds. User decisions (2026-11-18):
   - Everything in the queue is visible and acted on without distinction: a task created this session and a durable task inherited from an earlier run both look like pending sessions to Pause all, Stop all and the rail.
   - Held is persisted like any other state and comes back held after a restart. A held pending execution must never return wanting to start.
