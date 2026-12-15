@@ -2275,6 +2275,70 @@ def test_the_relative_highlight_scan_flags_each_bypass(asset: str, original: str
     assert violation in _relative_highlight_violations({**sources, asset: sources[asset].replace(original, mutation)})
 
 
+# A highlight run's row lookup reads only which item sits at a row (M2-B15 E):
+# the shared reader compares no highlight revision, writes no review and reads
+# through the page's table read owner, and queueRowHighlight looks rows up only
+# through it. Inside the run a highlight revision is read only to choose the
+# base, send it, check that a refusal's is newer, and check the paint read's.
+_RUN_HIGHLIGHT_REVISION_SITES = (
+    "receipt.highlight_revision > review.summary.highlight_revision",
+    "const revision = summary.highlight_revision;",
+    "summary.highlight_revision > revision",
+    "window.highlight_revision !== summary.highlight_revision",
+)
+
+
+def _travel_lookup_violations(source: str) -> list[str]:
+    code = _js_code(source)
+    spans = _js_spans(code)
+    violations = []
+    start, end = spans.get("readTravelRow", (0, 0))
+    reader = code[start:end]
+    if end == 0:
+        violations.append("readTravelRow is missing")
+    if "highlight_revision" in reader:
+        violations.append("readTravelRow compares a highlight revision")
+    if re.search(r"\.\s*(?:summary|window)\s*=(?!=)", reader) is not None:
+        violations.append("readTravelRow writes the review")
+    if re.search(r"(?<![.\w$])tableReadOwner\s*\(", reader) is None:
+        violations.append("readTravelRow bypasses the table read owner")
+    start, end = spans.get("queueRowHighlight", (0, 0))
+    run = re.sub(r"\s+", " ", code[start:end])
+    calls = [len(re.findall(rf"(?<![.\w$]){name}\s*\(", run)) for name in ("readTravelRow", "readWindow")]
+    if calls != [1, 1]:
+        violations.append("queueRowHighlight looks up a row apart from readTravelRow")
+    for site in _RUN_HIGHLIGHT_REVISION_SITES:
+        run = run.replace(site, "", 1)
+    if "highlight_revision" in run:
+        violations.append("queueRowHighlight reads a highlight revision outside its base, send, resend and paint")
+    return violations
+
+
+def test_a_highlight_runs_row_lookup_reads_only_row_identity() -> None:
+    assert _travel_lookup_violations(_source_assets()["app.js"]) == []
+
+
+@pytest.mark.parametrize(("original", "mutation", "violation"), [
+    ("  if (window === null || !current()) return null;\n  return {row:",
+     "  if (window === null || !current() || window.highlight_revision !== 0) return null;\n  return {row:",
+     "readTravelRow compares a highlight revision"),
+    ("await readTravelRow(task, inventory, latest, viewRevision, target)",
+     "await readWindow(review, latest, task.id, viewRevision, Math.max(0, target - 32), 256)",
+     "queueRowHighlight looks up a row apart from readTravelRow"),
+    ("            row = lookedUp = lookup.row;\n",
+     "            if (lookup.highlight_revision !== summary.highlight_revision) return;\n"
+     "            row = lookedUp = lookup.row;\n",
+     "queueRowHighlight reads a highlight revision outside its base, send, resend and paint"),
+    ("  const window = await tableReadOwner(task, inventory).request(current, () => inventory\n",
+     "  const window = await Promise.resolve(current).then(() => inventory\n",
+     "readTravelRow bypasses the table read owner"),
+])
+def test_the_travel_lookup_scan_flags_each_bypass(original: str, mutation: str, violation: str) -> None:
+    source = _source_assets()["app.js"]
+    assert source.count(original) == 1, original
+    assert violation in _travel_lookup_violations(source.replace(original, mutation))
+
+
 @pytest.mark.supplemental_node
 def test_supplemental_node_tree_probe_uses_production_modules(
     tree_window_fixture: TreeWindowFixture,

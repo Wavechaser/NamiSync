@@ -161,6 +161,7 @@ const CAUSES = Object.freeze({
   review_unavailable: { text: "Current review unavailable. Select Reload view to try again." },
   more_rows_unavailable: { text: "More rows unavailable. Scroll to retry." },
   inventory_changed: { text: "Inventory changed. Select Reload view to continue." },
+  plan_changed: { text: "Plan view changed. Select Reload view to continue." },
   inventory_refused_scan: { text: "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory." },
   // A failed first read of a task's Inventory review; the rail words it for a
   // task that is not selected when selecting it reads again (U10).

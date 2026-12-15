@@ -4232,20 +4232,23 @@ await placementReview.highlightQueue;
 assert.equal(placementReview.summary, latestNavigation);
 
 // A conflict never paints while a newer press continues past it, whether the
-// press arrived during the mutation (no read) or during the read.
+// press arrived during the mutation (no read) or during the read. A plain
+// arrow's conflict is resent without a read (M2-B15 E), so the conflict read
+// in flight is Shift+Down's, which is never resent.
 for (const pressDuring of ["mutation", "read"]) {
+  const extend = pressDuring === "read";
   resetNavigation();
   heldBase = planHighlights.length;
   readBase = planWindows.length;
   const beforeConflict = placementReview.summary;
-  pressArrow();
+  pressArrow(true, extend);
   await until(() => planHighlights.length === heldBase + 1);
   if (pressDuring === "mutation") pressArrow();
   const refused = { ...navigationSummary(101), disposition: "conflict" };
   planHighlights[heldBase].resolve(refused);
   if (pressDuring === "read") {
     await until(() => planWindows.length === readBase + 1);
-    pressArrow();
+    pressArrow(true, extend);
     planWindows[readBase].resolve(placementWindow(refused, 96));
   }
   await until(() => planHighlights.length === heldBase + 2);
@@ -4253,7 +4256,7 @@ for (const pressDuring of ["mutation", "read"]) {
     `${pressDuring}: a superseded conflict starts no window read`);
   assert.equal(placementReview.summary, beforeConflict, `${pressDuring}: a superseded conflict does not paint`);
   assert.equal(placementReview.message, null, `${pressDuring}: a superseded conflict shows no message`);
-  assert.deepEqual(calls.at(-1).slice(3), [refused.highlight_revision, "replace", placementNode(102)],
+  assert.deepEqual(calls.at(-1).slice(3), [refused.highlight_revision, extend ? "extend" : "replace", placementNode(102)],
     `${pressDuring}: the newer target continues from the server's current highlight`);
   latestNavigation = navigationSummary(102);
   planHighlights[heldBase + 1].resolve(latestNavigation);
@@ -4262,6 +4265,90 @@ for (const pressDuring of ["mutation", "read"]) {
   await placementReview.highlightQueue;
   assert.equal(placementReview.summary, latestNavigation);
   assert.equal(placementReview.message, null);
+}
+
+// M2-B15 E (checkpoint review F4), Plan's twin: with the active row detached
+// and the server's highlight ahead of the painted one, Down's lookup reads
+// only which item sits at row 101, its refusal is resent from the refusal's
+// newer highlight, and the step paints with no message. Shift+Down is never
+// resent. A view that moved on, a lookup without the row and a paint read of
+// a newer highlight each offer Reload view instead of ending silently.
+{
+  const resetDetached = (offset = 700) => {
+    resetNavigation();
+    placementReview.window = placementWindow(placementReview.summary, offset);
+    placementReview.message = null;
+    placementReview.reload = null;
+    heldBase = planHighlights.length;
+    readBase = planWindows.length;
+  };
+  const reloadCode = () => placementReview.reload?.message?.code ?? null;
+  {
+    resetDetached();
+    const r0 = placementReview.summary.highlight_revision;
+    navigationCallbacks.onHighlight(placementReview, "replace", null, true, 101, 100);
+    await until(() => planWindows.length === readBase + 1);
+    assert.deepEqual(calls.at(-1), ["plan-window", placementTaskId, placementReview.summary.view_revision, 69, 256],
+      "Plan F4: the lookup reads the row");
+    // The lookup's reply carries the server's newer highlight, a lost step that landed late.
+    planWindows.at(-1).resolve(placementWindow(navigationSummary(101), 69));
+    await until(() => planHighlights.length === heldBase + 1);
+    assert.deepEqual(calls.at(-1).slice(3), [r0, "replace", placementNode(101)], "Plan F4: Down sends from the painted highlight");
+    planHighlights.at(-1).resolve({ ...navigationSummary(101), disposition: "conflict" });
+    await until(() => planHighlights.length === heldBase + 2, "Plan F4: the refusal is resent");
+    assert.deepEqual(calls.at(-1).slice(3), [r0 + 1, "replace", placementNode(101)],
+      "Plan F4: the resend takes the refusal's newer highlight as its base");
+    const accepted = navigationSummary(101, { highlight_revision: r0 + 2 });
+    planHighlights.at(-1).resolve(accepted);
+    await until(() => planWindows.length === readBase + 2);
+    planWindows.at(-1).resolve(placementWindow(accepted, 69));
+    await placementReview.highlightQueue;
+    assert.deepEqual([placementReview.summary, placementReview.message, placementReview.reload], [accepted, null, null],
+      "Plan F4: the resent Down paints with no message");
+  }
+  {
+    resetDetached(96);
+    pressArrow(true, true);
+    await until(() => planHighlights.length === heldBase + 1);
+    const refused = { ...navigationSummary(101), disposition: "conflict" };
+    planHighlights.at(-1).resolve(refused);
+    await until(() => planWindows.length === readBase + 1);
+    planWindows.at(-1).resolve(placementWindow(refused, 96));
+    await placementReview.highlightQueue;
+    assert.equal(planHighlights.length, heldBase + 1, "Plan Shift+Down: a modified gesture is not resent");
+    assert.match(wording(placementReview.message), /Highlight changed while navigation finished/,
+      "Plan Shift+Down: refused with the message");
+  }
+  for (const where of ["lookup", "conflict", "row missing", "paint"]) {
+    resetDetached(where === "lookup" || where === "row missing" ? 700 : 96);
+    const shown = placementReview.summary;
+    if (where === "lookup" || where === "row missing") {
+      navigationCallbacks.onHighlight(placementReview, "replace", null, true, 101, 100);
+      await until(() => planWindows.length === readBase + 1);
+      const window = placementWindow(shown, 69);
+      planWindows.at(-1).resolve(where === "lookup" ? { ...window, view_revision: shown.view_revision + 1 }
+        : { ...window, rows: [] });
+    } else {
+      pressArrow();
+      await until(() => planHighlights.length === heldBase + 1);
+      const reply = where === "conflict"
+        ? { ...navigationSummary(101), view_revision: shown.view_revision + 1, disposition: "conflict" }
+        : navigationSummary(101);
+      planHighlights.at(-1).resolve(reply);
+      if (where === "paint") {
+        await until(() => planWindows.length === readBase + 1);
+        planWindows.at(-1).resolve(placementWindow({ ...reply, highlight_revision: reply.highlight_revision + 1 }, 96));
+      }
+    }
+    await until(() => placementReview.reload !== null, `Plan ${where}: the run offers Reload view`);
+    await placementReview.highlightQueue;
+    assert.deepEqual([placementReview.summary, placementReview.message, reloadCode()],
+      [shown, null, where === "paint" ? "highlight_unavailable" : "plan_changed"],
+      `Plan ${where}: nothing paints; Reload view with its cause`);
+    assert.equal(planHighlights.length, heldBase + (where === "conflict" || where === "paint" ? 1 : 0),
+      `Plan ${where}: no resend`);
+  }
+  placementReview.reload = null;
 }
 
 // BUG-0395: a click, Down before the click's reply (joining the click's run),

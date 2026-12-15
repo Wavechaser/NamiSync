@@ -572,6 +572,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | 2026-12-14 | B5 | The row a list marks current and the row its next key acts from are decided apart, so they can differ | shared table | B5 checkpoint review F1, F2; the item 4 review finding | not met: the one rule held (no settled origin mismatch found), but its named travel broke held-arrow painting and the repair's second review found two more instances (a Shift key after a held arrow refused as a conflict; Space after a held arrow leaving the highlight behind); parked on `claude/m2-b5-active` as M2-B15 (user, 2026-12-14); F1's narrow fix landed (`590d5af1`); akin to the carried line. Reorganized under M2-B15 (user, 2026-12-15): one travel origin in the table, the active row moved only by a painted reply. Outcome B1's first review found the retained active index stale after a passive commit of another view; its fix's second review found the index dropped on any view revision bump, including selection-only bumps; parked on `claude/wip-20261215-1409-b15b1` (2026-12-15). The user chose (2026-12-15): the page tells the table when a commit may have moved rows, and the table forgets the position only then; one build and one final review; if that review finds another case, B1 keeps the old position after a view change instead, filed as an open bug, without asking again. That review found Plan's sort, search, filter and collapse moving rows unsignalled, so Space could toggle an unmarked row's selection. The user then directed (2026-12-15) that Plan inherit Inventory's behaviour: after a view change the active row follows its node's new position and stays active, or, when the node is gone, the next key starts from the first row; the page-signal design is withdrawn. Met for keyboard travel and view changes (2026-12-15, `60338fb7`): the final review found no further instance; a window of a new view that does not place the active row leaves no position, and row keys act only on the row holding the active node. Met for every scroll (2026-12-15, `00a11ce0`, outcome D): the active row is a node that only the user's input, a painted reply or a view change's anchor changes; a static check names its writers and keeps geometry out of the commit and re-mark paths |
 | 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | met for the committed CLI by M2-B17 (`128f88a1`): a new error class or a broad handler that skips the table fails its drift guard; B12e's instances join on resumption |
 | 2026-12-15 | B15 | A mark that the user scrolled ends at the first scroll event, not with the user's gesture | shared table | BUG-0380, BUG-0390, BUG-0392 | not met: outcome A's second review (2026-12-15) found an explicit write ending a gesture the user still holds, and a kept Follow update outliving Follow's off or a view change; parked on `claude/wip-20261215-1247-b15a`; akin to the carried line. The user approved (2026-12-15) a narrowed fix with one further review round: an explicit write keeps the gesture, and the controller keeps no Follow update (the page re-follows at gesture end). Met (2026-12-15, `32da37da`): the final round found no triggerable instance; accepted limit, a focus change that scrolls during a wheel, touch or released press counts as the user's, so in-list focus moves use `preventScroll` |
+| 2026-12-15 | B15 checkpoint review | Further instances of the B5 line and the receipt line: a run's end, Reload view or recovery rebuilds Plan's list without its active row; a keyboard step whose lookup meets a server highlight ahead of the painted one stops with no message | review pages and highlight runs | checkpoint review F1, F2, F4 | not met: proposals E and F approved by the user (2026-12-15), one build and one final review each. E met (2026-12-15, `a5ccb2f2`): a keyboard step's lookup reads only row identity, safe steps are resent on a strictly newer refusal, no exit is silent; the final review found no further instance |
 | 2026-12-15 | B15 | A retired highlight receipt counts as a run's base only in named cases, so input after an accepted but unpainted gesture is refused as a conflict | review highlight runs | BUG-0386 (M2-B5), BUG-0395 (B2 build, pre-existing; joined click step and Escape) | met (2026-12-15, `d48ba096`, outcome B2): any newer receipt for the same publication and view that is not a conflict is the base; the B2 review found no further instance and confirmed conflict receipts carry the current state |
 
 Checkpoints:
@@ -1335,7 +1336,9 @@ Checkpoints:
   - **From M2-B5** (user deferral, 2026-12-14; seen under emulated forced
     colors only). The active or highlighted row's text and checkbox are hidden
     behind Chromium's forced-colors backplate, likely the same cause as the
-    first item above.
+    first item above. Seen again by the M2-B15 checkpoint review on its base
+    and head alike (`build/m2-b15/checkpoint/runs/b2/fc-plan.png`,
+    `runs/r4/fc-plan.png`).
 - **M2-B15 Table travel origin** (accepted 2026-12-15; active; parked from
   M2-B5 by user direction, 2026-12-14). Owns the ledger's B5 line: the row a
   list marks active and the row its next key starts from are decided apart.
@@ -1398,6 +1401,22 @@ Checkpoints:
     Inventory's Refresh-selected target no longer follows a scroll or resize.
     A list rebuilt while it holds focus marks no row until the next key,
     click or focus (user, after D's review, 2026-12-15).
+  - **Checkpoint review decisions** (user, 2026-12-15). The whole-checkpoint
+    review found two defects matching earlier ledger lines; each gets one
+    build and one final review. (E) A gesture refused because the server's
+    highlight is ahead of the painted one is resent against the server's
+    current state when it is safe to repeat (plain arrows, Home/End,
+    PageUp/PageDown, a plain click), as often as needed; a modified gesture
+    (Shift or Ctrl) is never resent and is refused with the message, as
+    before M2-B15 (user, 2026-12-15, replacing "resend once"). Shift+Home
+    and Shift+End move as Home and End do and are resent like them. The
+    lookup checks only which item sits at a row, and no exit is silent; a
+    view changed under a Plan key gets its own "Plan view changed" message
+    with Reload view, as Inventory's does (user, 2026-12-15). (F) A reread of the
+    same plan (a run's end, Reload view, recovery) keeps the active row and
+    the scroll position, as reopening does, through one helper shared by
+    both pages and one anchored window reader per page; Plan again opens
+    fresh. Four pre-existing items are recorded under Unowned.
     Each commit carries its probes, DESKTOP_UI sentences, CHANGELOG line and
     BUGS entry.
   - **Population.** `data_table.js`, `table_controller.js`, `row_highlight.js`,
@@ -1589,6 +1608,17 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   selection's revision is stale. Nothing is selected and the highlight moves
   one row on. Pre-existing and asserted as intended; a fix changes the
   selection actions (`changePlanSelection`, `changeInventorySelection`).
+  Moderate (M2-B15 checkpoint review F3, user 2026-12-15): following the
+  message's "select again" toggles the unhighlighted active folder row, which
+  deselected 201 items in the reproducer; reword the message with the fix.
+- **Space during a run on an unloaded active row** (M2-B15 checkpoint review
+  F5, user 2026-12-15: recorded). With row checkboxes disabled, Space pages
+  the row in, scrolls and turns Follow off, then toggles nothing, per the
+  detached-row exception; the page could skip the page-in while nothing can
+  toggle.
+- **Plan paging after a late highlight reply** (M2-B15 design consult,
+  unverified). Plan page reads may page in nothing, with no message, after a
+  timed-out highlight lands late; Inventory shows its changed message.
 - **Inventory restore index unchecked** (M2-B15 D review, 2026-12-15).
   `inventory_review.js`'s `initialActive` takes the window's
   `anchor_visible_index` without checking that `anchor_node_id` is the
