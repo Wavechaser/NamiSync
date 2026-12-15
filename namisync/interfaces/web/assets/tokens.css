@@ -70,6 +70,7 @@
   --setup-recent-columns: minmax(0, 1fr) 8rem;
   --setup-batch-columns: minmax(0, 1fr) 8rem 6rem 3rem;
   --setup-presets-columns: minmax(6rem, 0.6fr) minmax(0, 1fr) 8rem;
+  --settings-presets-columns: 6rem minmax(6rem, 0.6fr) minmax(0, 1fr) 15rem;
 
   /* Instant reduction and the progress cycle are NamiSync behavior tokens. */
   --motion-duration-instant: 0ms;

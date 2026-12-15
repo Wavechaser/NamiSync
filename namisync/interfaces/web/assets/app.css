@@ -1582,6 +1582,86 @@ body {
   grid-template-columns: 3.5em minmax(0, 1fr);
 }
 
+/* The Settings Presets card: every preset with its type, renamed or deleted
+   inline; header, state and table follow the Setup card's. */
+.nami-presets-settings__header {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+}
+
+.nami-presets-settings__header > h2 {
+  margin: 0;
+}
+
+.nami-presets-settings__table {
+  --nami-table-columns: var(--settings-presets-columns);
+  border: 0;
+  font-size: var(--font-size-caption);
+  inline-size: 100%;
+  line-height: var(--line-height-caption);
+  min-block-size: 19.25rem;
+  min-inline-size: 40rem;
+}
+
+.nami-presets-settings__table .nami-presets__header-row {
+  display: grid;
+  grid-template-columns: var(--nami-table-columns);
+}
+
+.nami-presets-settings__table .nami-presets__head {
+  background: var(--color-neutral-surface-selected);
+  color: var(--color-neutral-foreground-secondary);
+  z-index: 1;
+}
+
+.nami-presets-settings__table :is(.nami-presets__heading, .nami-data-table__cell) {
+  background: var(--color-semantic-transparent);
+  border: 0;
+  display: flex;
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+}
+
+.nami-presets-settings__table .nami-presets__heading {
+  align-items: center;
+  block-size: 1.75rem;
+  font-weight: var(--font-weight-semibold);
+  padding-block: 0;
+}
+
+.nami-presets-settings__table .nami-data-table__cell {
+  align-items: stretch;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.nami-presets-settings__table .nami-data-table__cell.nami-presets-settings__actions {
+  align-items: center;
+  flex-direction: row;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.nami-presets-settings__question {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.nami-presets-settings__name {
+  min-inline-size: 0;
+}
+
+.nami-presets-settings [hidden] {
+  display: none;
+}
+
 .nami-setup__batch-actions {
   align-items: center;
   display: flex;

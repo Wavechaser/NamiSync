@@ -55,7 +55,10 @@ def test_preset_ingress_bounds_match_python_owners() -> None:
     assert re.findall(r"const PRESET_PATH_UNITS = (\d+);", source) == [str(MAX_PATH_UTF16_UNITS)]
 
 
-PRESETS_SCENARIOS = ("store-coalescing", "listing-states", "rows-and-availability", "apply", "save")
+PRESETS_SCENARIOS = (
+    "store-coalescing", "listing-states", "rows-and-availability", "apply", "save",
+    "settings-listing", "settings-rename", "settings-delete", "settings-states", "settings-shared-store",
+)
 
 
 def _presets_probe(scenario: str) -> str:

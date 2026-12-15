@@ -34,6 +34,8 @@ const modules = await assetModules(process.argv[2], {
     export const applyPreset = call("apply");
     export const saveSyncPreset = call("saveSync");
     export const saveInventoryPreset = call("saveInventory");
+    export const renamePreset = call("rename");
+    export const deletePreset = call("delete");
     export const recoverPresets = call("recover");`,
 });
 const { BridgeCommandError, BridgeTransportError } = await modules.load("bridge.js");
@@ -116,6 +118,37 @@ const rowName = (row) => byClass(row, "nami-presets__name-value").textContent;
 const labels = (row) => allByClass(row, "nami-setup__availability").map((item) => item.children[1].textContent);
 const folders = (row) => allByClass(row, "nami-presets__path").map((item) => item.textContent);
 
+// The Settings section, on a fresh module's shared store.
+async function settings() {
+  calls.length = 0;
+  caseNumber += 1;
+  const module = await import(`${modules.url("presets.js")}?case=${caseNumber}`);
+  const section = globalThis.document.createElement("section");
+  const view = module.installPresetsSettings(section);
+  const part = (name) => byClass(section, `nami-presets__${name}`);
+  const rows = () => allByClass(section, "nami-presets-settings__row");
+  const row = (name) => rows().find((item) => rowName(item) === name) ?? null;
+  const control = (name, kind) => byClass(row(name), `nami-presets-settings__${kind}`);
+  return {
+    module, section, view, part, rows, row, control,
+    status: () => part("status").textContent,
+    state: () => part("state").textContent,
+    names: () => rows().map(rowName),
+  };
+}
+// A read of the list. Settings' own reads list presets alone; Setup's reads,
+// with probe, check a non-empty list's availability after it.
+async function settle(presets, { probe = false } = {}) {
+  await answer("read", ready(presets));
+  if (probe && presets.length > 0) {
+    await answer("probe", ready(presets.map((item) => item.kind === "sync"
+      ? syncState(item.name, "resolved", "resolved") : rootState(item.name, "resolved"))));
+  }
+  assert.ok(!names().includes("probe"), `a read without probe sent one: ${JSON.stringify(names())}`);
+}
+const active = () => globalThis.document.activeElement;
+const changed = (disposition, name = null) => ({ disposition, reason: null, name, set_aside: null });
+
 const cases = {
   // Refreshes asked for while one runs coalesce into one more run, and the
   // older run's answer never replaces the newer one's.
@@ -145,6 +178,31 @@ const cases = {
     assert.deepEqual(store.locationsOf(store.presets[0]).map((item) => item.availability), ["online", "offline"]);
     assert.deepEqual(calls, []);
     assert.ok(notified > 0);
+
+    // A listing-only refresh (Settings') probes nothing: a preset whose kind
+    // and folders were listed before, under any name, keeps that availability;
+    // any other reads Could not check and leaves the store unchecked until a
+    // probing read; a probe it superseded is still owed.
+    const shownStates = (index) => store.locationsOf(store.presets[index]).map((item) => item.availability);
+    assert.equal(store.unchecked, false);
+    store.refresh({ probe: false });
+    assert.deepEqual(shownStates(0), ["online", "offline"], "a listing-only refresh marks nothing checking");
+    await answer("read", ready([sync("Renamed"), sync("Other", "elsewhere")]));
+    assert.deepEqual(names(), [], "a listing-only refresh probes nothing");
+    assert.deepEqual(shownStates(0), ["online", "offline"], "a renamed preset keeps its folders' availability");
+    assert.deepEqual(shownStates(1), ["unknown", "unknown"]);
+    assert.equal(store.unchecked, true, "a preset not seen before leaves the store unchecked");
+    store.refresh({ probe: false });
+    await answer("read", ready([sync("Renamed", "moved")]));
+    assert.deepEqual(shownStates(0), ["unknown", "unknown"], "a changed preset's availability is not kept");
+    store.refresh();
+    store.refresh({ probe: false });
+    await answer("read", ready([sync("New")]));
+    await answer("read", ready([sync("New")]));
+    assert.equal(store.unchecked, false, "a probing read clears it");
+    await answer("probe", ready([syncState("New", "resolved", "resolved")]));
+    assert.deepEqual(shownStates(0), ["online", "online"], "a superseded probe is still owed");
+    assert.deepEqual(calls, []);
     store.refresh();
     take("read").reject(new BridgeTransportError("lost"));
     await flush();
@@ -449,6 +507,310 @@ const cases = {
     root.part("name-save").click();
     const inventoryRequest = take("saveInventory");
     assert.deepEqual(inventoryRequest.args.slice(0, 2), ["Root", slot("5")]);
+  },
+
+  async "settings-listing"() {
+    const view = await settings();
+    assert.deepEqual(calls, [], "installing reads nothing until Settings opens");
+    view.view.open();
+    await settle([sync("Mark\u202Ed", "dir\u202E", ""), inventory("Archive", "")]);
+    assert.deepEqual(view.names(), ["Mark⟦U+202E⟧d", "Archive"], "both types, names marked");
+    assert.deepEqual(view.rows().map((item) => byClass(item, "nami-presets-settings__type").textContent), ["Sync", "Integrity"]);
+    assert.deepEqual(folders(view.rows()[0]), ["Source: dir⟦U+202E⟧", "Target: (volume root)"]);
+    assert.deepEqual(folders(view.rows()[1]), ["Root: (volume root)"]);
+    assert.deepEqual(allByClass(view.section, "nami-presets__heading").map((item) => item.textContent),
+      ["Type", "Name", "Folders", "Actions"]);
+    assert.equal(allByClass(view.section, "nami-setup__availability").length, 0, "Settings shows no availability");
+    const marked = view.rows()[0];
+    assert.equal(byClass(marked, "nami-presets-settings__rename").ariaLabel, "Rename 'Mark⟦U+202E⟧d'");
+    assert.equal(byClass(marked, "nami-presets-settings__delete").ariaLabel, "Delete 'Mark⟦U+202E⟧d'");
+    assert.equal(byClass(marked, "nami-presets-settings__name").ariaLabel, "New name for 'Mark⟦U+202E⟧d'");
+    assert.equal(byClass(marked, "nami-presets__name-value").title, "Mark⟦U+202E⟧d");
+    byClass(marked, "nami-presets-settings__delete").click();
+    assert.equal(byClass(marked, "nami-presets-settings__question").textContent, "Delete 'Mark⟦U+202E⟧d'?");
+  },
+
+  async "settings-rename"() {
+    const view = await settings();
+    view.view.open();
+    await settle([sync("Home"), sync("Away")]);
+    const input = view.control("Home", "name");
+    assert.equal(input.hidden, true);
+    view.control("Home", "rename").click();
+    assert.equal(input.hidden, false);
+    assert.equal(input.value, "Home");
+    assert.equal(active(), input);
+    assert.equal(view.control("Home", "rename").hidden, true);
+    assert.equal(view.control("Home", "save").hidden, false);
+    view.row("Home").dispatch("keydown", { key: "Escape" });
+    assert.equal(input.hidden, true, "Escape cancels");
+    assert.equal(active(), view.control("Home", "rename"));
+    view.control("Home", "rename").click();
+    input.value = "  Home ";
+    input.dispatch("keydown", { key: "Enter" });
+    assert.equal(input.hidden, true, "the same name closes the edit");
+    assert.equal(active(), view.control("Home", "rename"));
+    assert.deepEqual(calls, [], "the same name is not sent");
+    view.control("Home", "rename").click();
+    input.value = "home";
+    view.control("Home", "save").click();
+    assert.deepEqual(names(), ["rename"], "a name that differs only in case is a change");
+    take("rename").resolve(refused("name-invalid"));
+    await flush();
+    await settle([sync("Home"), sync("Away")]);
+    view.row("Home").dispatch("keydown", { key: "Escape" });
+    assert.deepEqual(calls, []);
+
+    const attempt = async (typed, outcome) => {
+      if (input.hidden) view.control("Home", "rename").click();
+      input.value = typed;
+      input.dispatch("keydown", { key: "Enter" });
+      const request = take("rename");
+      if (outcome instanceof Error) request.reject(outcome);
+      else request.resolve(outcome);
+      await flush();
+      return request;
+    };
+    view.control("Home", "rename").click();
+    input.value = "  Trip  ";
+    input.dispatch("keydown", { key: "Enter" });
+    const first = take("rename");
+    assert.deepEqual(first.args.slice(0, 2), ["Home", "Trip"], "the trimmed new name");
+    assert.equal(view.status(), "Renaming 'Home'…");
+    input.dispatch("keydown", { key: "Enter" });
+    view.control("Home", "save").click();
+    view.control("Away", "delete").click();
+    assert.deepEqual(names(), [], "a running rename is not sent twice, and starts nothing else");
+    assert.equal(input.hidden, false, "the running rename keeps its row");
+    assert.equal(view.control("Away", "confirm").hidden, true, "no delete starts while it runs");
+    first.resolve(refused("name-taken"));
+    await flush();
+    assert.equal(view.status(), "A preset named 'Trip' exists. Choose another name.", "no pointer back to Settings");
+    assert.equal(input.hidden, false, "a refused name stays editable");
+    await settle([sync("Home"), sync("Away")]);
+    const wording = {
+      "name-invalid": "Use 1 to 64 characters, without control characters.",
+      damaged: "Saved presets could not be read. Set the damaged file aside first.",
+      "newer-version": "Saved by a newer NamiSync; left untouched.",
+    };
+    for (const [reason, text] of Object.entries(wording)) {
+      await attempt("Trip", refused(reason));
+      assert.equal(view.status(), text, reason);
+      await settle([sync("Home"), sync("Away")]);
+    }
+    await attempt("Trip", refused("not-found"));
+    assert.equal(view.status(), "'Home' no longer exists. The list shows what is saved.");
+    assert.equal(input.hidden, true);
+    await settle([sync("Home"), sync("Away")]);
+
+    // An uncertain rename is reconciled by reading the list again.
+    view.control("Home", "rename").click();
+    await attempt("Trip", new BridgeTransportError("lost"));
+    assert.equal(view.status(), "Could not confirm; the list shows what is saved.");
+    assert.equal(input.hidden, true, "an uncertain rename closes its edit");
+    assert.equal(active(), view.control("Home", "rename"), "and focus goes to the row's Rename while it is listed");
+    assert.deepEqual(names(), ["read"]);
+    await settle([sync("Trip"), sync("Away")]);
+    assert.equal(active(), view.part("refresh"), "the renamed-away row's focus goes to Refresh");
+
+    view.control("Away", "rename").click();
+    const awayInput = view.control("Away", "name");
+    awayInput.value = "Holiday";
+    view.control("Away", "save").click();
+    take("rename").resolve(changed("renamed", "Holiday"));
+    await flush();
+    assert.equal(view.status(), "Renamed 'Away' to 'Holiday'.");
+    await settle([sync("Trip"), sync("Holiday")]);
+    assert.equal(active(), view.control("Holiday", "rename"), "focus returns to the renamed row's Rename");
+    view.control("Trip", "rename").click();
+    view.part("refresh").click();
+    await settle([sync("Holiday")]);
+    view.part("refresh").click();
+    await settle([sync("Trip"), sync("Holiday")]);
+    assert.equal(view.control("Trip", "name").hidden, true, "an edit ends when its preset leaves the list");
+
+    // A renamed row is owed focus only until the re-read has painted: focus
+    // taken elsewhere meanwhile is not pulled back by a later Refresh.
+    view.control("Trip", "rename").click();
+    view.control("Trip", "name").value = "Road";
+    view.control("Trip", "save").click();
+    take("rename").resolve(changed("renamed", "Road"));
+    await flush();
+    const outside = globalThis.document.createElement("button");
+    outside.focus();
+    await settle([sync("Road"), sync("Holiday")]);
+    assert.equal(active(), outside, "focus elsewhere stays elsewhere");
+    view.part("refresh").focus();
+    view.part("refresh").click();
+    await settle([sync("Road"), sync("Holiday")]);
+    assert.equal(active(), view.part("refresh"), "a later Refresh keeps its focus");
+
+    // A renamed row the re-read does not list (changed elsewhere meanwhile) is
+    // not owed focus when a preset of that name appears later.
+    view.control("Holiday", "rename").click();
+    view.control("Holiday", "name").value = "Lake";
+    view.control("Holiday", "save").click();
+    take("rename").resolve(changed("renamed", "Lake"));
+    await flush();
+    await settle([sync("Road"), sync("Holiday")]);
+    view.part("refresh").focus();
+    view.part("refresh").click();
+    await settle([sync("Road"), sync("Lake")]);
+    assert.equal(active(), view.part("refresh"), "a name listed only later takes no focus");
+  },
+
+  async "settings-delete"() {
+    const view = await settings();
+    view.view.open();
+    await settle([sync("A"), sync("B"), sync("C")]);
+    view.control("B", "delete").click();
+    assert.equal(view.control("B", "question").hidden, false);
+    assert.equal(view.control("B", "question").textContent, "Delete 'B'?");
+    assert.equal(view.control("B", "confirm").hidden, false);
+    assert.equal(active(), view.control("B", "cancel"), "the two-step starts on Cancel");
+    view.control("B", "cancel").click();
+    assert.equal(view.control("B", "confirm").hidden, true, "Cancel deletes nothing");
+    assert.equal(active(), view.control("B", "delete"));
+    assert.deepEqual(calls, []);
+
+    view.control("B", "delete").click();
+    view.control("B", "confirm").focus();
+    view.control("B", "confirm").click();
+    const request = take("delete");
+    assert.deepEqual(request.args.slice(0, 1), ["B"]);
+    view.control("B", "confirm").click();
+    view.control("A", "rename").click();
+    assert.deepEqual(names(), [], "a running delete is not sent twice, and starts nothing else");
+    assert.equal(view.control("A", "name").hidden, true, "no rename starts while it runs");
+    request.resolve(changed("deleted"));
+    await flush();
+    assert.equal(view.status(), "Deleted 'B'.");
+    assert.equal(active(), view.control("C", "rename"), "focus moves to the next row");
+    await settle([sync("A"), sync("C")]);
+    assert.deepEqual(view.names(), ["A", "C"]);
+
+    view.control("C", "delete").click();
+    view.control("C", "confirm").focus();
+    view.control("C", "confirm").click();
+    take("delete").resolve(changed("deleted"));
+    await flush();
+    assert.equal(active(), view.part("refresh"), "after the last row, focus moves to Refresh");
+    await settle([sync("A")]);
+
+    view.control("A", "delete").click();
+    view.control("A", "confirm").click();
+    take("delete").reject(new BridgeTransportError("lost"));
+    await flush();
+    assert.equal(view.status(), "Could not confirm; the list shows what is saved.");
+    assert.deepEqual(names(), ["read"], "an uncertain delete is reconciled by reading again");
+    await settle([sync("A")]);
+    view.control("A", "delete").click();
+    view.control("A", "confirm").click();
+    take("delete").resolve(refused("not-found"));
+    await flush();
+    assert.equal(view.status(), "'A' no longer exists. The list shows what is saved.");
+
+    // The next row is owed focus only at the delete's end: focus taken
+    // elsewhere meanwhile is not pulled back by a later Refresh.
+    await settle([sync("A"), sync("B")]);
+    view.control("A", "delete").click();
+    view.control("A", "confirm").click();
+    const away = globalThis.document.createElement("button");
+    away.focus();
+    take("delete").resolve(changed("deleted"));
+    await flush();
+    assert.equal(active(), away, "focus elsewhere stays elsewhere");
+    await settle([sync("B")]);
+    view.part("refresh").focus();
+    view.part("refresh").click();
+    await settle([sync("B")]);
+    assert.equal(active(), view.part("refresh"), "a later Refresh keeps its focus");
+  },
+
+  async "settings-states"() {
+    let view = await settings();
+    view.view.open();
+    await settle([]);
+    assert.equal(view.state(), "No presets yet.");
+    assert.equal(view.part("viewport").hidden, true);
+
+    view = await settings();
+    view.view.open();
+    await answer("read", { state: "damaged", presets: [] });
+    assert.equal(view.state(), "Saved presets could not be read. Set the damaged file aside to start a new list; "
+      + "it is kept, not deleted. Setup still works without presets.");
+    assert.equal(view.part("recover").hidden, false);
+    view.part("recover").focus();
+    view.part("recover").click();
+    const recovery = take("recover");
+    view.part("recover").click();
+    assert.deepEqual(names(), [], "a running recovery is not sent twice");
+    recovery.resolve({ disposition: "set-aside", reason: null, name: null,
+      set_aside: "presets.json.damaged-20261215T000000Z" });
+    await flush();
+    assert.equal(view.status(), "Kept as presets.json.damaged-20261215T000000Z. The list starts empty.");
+    await settle([]);
+    assert.equal(view.part("recover").hidden, true);
+    assert.equal(active(), view.part("refresh"), "the hidden recovery button hands focus to Refresh");
+
+    view = await settings();
+    view.view.open();
+    await answer("read", { state: "newer-version", presets: [] });
+    assert.equal(view.state(), "Saved by a newer NamiSync; left untouched.");
+    assert.equal(view.part("recover").hidden, true, "a newer file offers no recovery");
+    assert.equal(view.rows().length, 0);
+
+    view = await settings();
+    view.view.open();
+    take("read").reject(new BridgeTransportError("lost"));
+    await flush();
+    assert.equal(view.state(), "Presets are unavailable. Use Refresh to try again.");
+    view.part("refresh").click();
+    await settle([sync("Back")]);
+    assert.deepEqual(view.names(), ["Back"]);
+  },
+
+  // Setup's card and the Settings section share one store: a change in either
+  // repaints the other.
+  async "settings-shared-store"() {
+    const view = await settings();
+    const card = view.module.createPresetsCard({ onApplyPreset() {}, onApplied() {} });
+    const setup = { visible: true, editable: true, kind: "sync", model: { revision: 0 },
+      source: choice("source", "1"), target: choice("target", "2"), options: OPTIONS };
+    card.render(setup);
+    await settle([sync("Home")], { probe: true });
+    const cardNames = () => allByClass(card.element, "nami-presets__row").map(rowName);
+    assert.deepEqual(view.names(), ["Home"], "Settings shows what Setup's read found");
+    view.control("Home", "rename").click();
+    view.control("Home", "name").value = "Trip";
+    view.control("Home", "save").click();
+    take("rename").resolve(changed("renamed", "Trip"));
+    await flush();
+    await settle([sync("Trip")]);
+    assert.deepEqual(cardNames(), ["Trip"], "a rename in Settings repaints Setup's card");
+    const cardRow = () => allByClass(card.element, "nami-presets__row")[0];
+    assert.deepEqual(labels(cardRow()), ["Online", "Online"], "the renamed row keeps its availability");
+    assert.equal(byClass(cardRow(), "nami-presets__select").disabled, false, "and stays selectable");
+    card.render(setup);
+    assert.deepEqual(calls, [], "a known listing is not probed again on Setup's next render");
+
+    // A preset Settings lists that was not seen before is probed when Setup's
+    // card next renders, with the same model.
+    view.part("refresh").click();
+    await settle([sync("Trip"), sync("Other", "elsewhere")]);
+    assert.deepEqual(labels(allByClass(card.element, "nami-presets__row")[1]), ["Could not check", "Could not check"]);
+    card.render(setup);
+    await settle([sync("Trip"), sync("Other", "elsewhere")], { probe: true });
+    assert.deepEqual(labels(allByClass(card.element, "nami-presets__row")[1]), ["Online", "Online"]);
+    card.render(setup);
+    assert.deepEqual(calls, [], "once probed, a render reads nothing");
+    byClass(card.element, "nami-presets__save-as").click();
+    byClass(card.element, "nami-presets__name").value = "New";
+    byClass(card.element, "nami-presets__name-save").click();
+    take("saveSync").resolve(changed("saved", "New"));
+    await flush();
+    await settle([sync("Trip"), sync("Other", "elsewhere"), sync("New")], { probe: true });
+    assert.deepEqual(view.names(), ["Trip", "Other", "New"], "a save in Setup repaints Settings");
   },
 };
 

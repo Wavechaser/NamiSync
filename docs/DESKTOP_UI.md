@@ -997,13 +997,28 @@ A task whose terminal state event arrives before its session record reads
 finishing, with controls withdrawn and the bar idle. The result appears
 once the record arrives.
 
-Settings has Setup defaults, Appearance and About cards. Explicit Save defaults
-patches only changed supported options; excludes Add/Remove preserve exact pattern
-spelling and ADS stays unavailable. Reads preserve unsaved edits while refreshing
-untouched values; reads/saves serialize and disable editing. Footer advisory left,
-Save right with reserved row height. Delayed save stays pending; unconfirmed save
-offers Read current defaults before another explicit write, never replay or claimed
-settlement. Existing drafts/frozen Plan-again choices remain unchanged.
+Settings has Setup defaults, Presets, Appearance and About cards. Explicit Save
+defaults patches only changed supported options; excludes Add/Remove preserve exact
+pattern spelling and ADS stays unavailable. Reads preserve unsaved edits while
+refreshing untouched values; reads/saves serialize and disable editing. Footer
+advisory left, Save right with reserved row height. Delayed save stays pending;
+unconfirmed save offers Read current defaults before another explicit write, never
+replay or claimed settlement. Existing drafts/frozen Plan-again choices remain
+unchanged. Read current defaults retries that card alone.
+
+Presets lists every saved preset as Type (Sync or Integrity), Name, Folders and
+Actions, with marked names and paths and no availability: opening Settings and
+its Refresh read the list without probing locations. Rename edits the name
+inline (Enter or Save sends the trimmed name, Escape or Cancel restores; the
+identical name closes without sending). Delete asks inline with focus on Cancel
+and deletes only on its confirm. One action runs at a time and is never resent;
+every attempt reads the list again, which reconciles an unconfirmed outcome.
+Focus moves to a renamed row's Rename or the row after a deleted one, once, on
+the paint that settles that change and only if focus is still in the card; a
+focused control that vanishes hands focus to Refresh. A damaged file offers Set
+damaged file aside (kept, not deleted), a newer file is left untouched, an empty
+list reads "No presets yet." and an unread list offers Refresh. A taken name
+asks for another.
 
 Theme uses the appearance contract above. About shows version/nickname, License and
 Open source acknowledgements, no resting underline; shared neutral hover/press with

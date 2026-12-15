@@ -384,7 +384,7 @@ _INITIAL_SCRIPT = _COMMON_JS + r"""
     && advisoryBounds.right <= saveBounds.left
     && advisoryBounds.top >= saveBounds.top && advisoryBounds.bottom <= saveBounds.bottom;
   const settingsSurface = document.querySelector(".nami-work-panel").getAttribute("aria-label") === "Settings" &&
-    document.querySelectorAll("#settings-view > .nami-card").length === 3 &&
+    document.querySelectorAll("#settings-view > .nami-card").length === 4 &&
     document.querySelector("#settings-view").textContent.includes('0.1.0 "Gertrud"') &&
     rows().length === 128 && settingsButton.getAttribute("aria-current") === "page";
   clickSelect("Task 128");
