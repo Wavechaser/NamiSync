@@ -35,6 +35,9 @@ SETUP_FORM_SCENARIOS = (
     "batch-controls",
     "edit-and-freeze",
     "callback-sequence",
+    "presets-card-placement",
+    "presets-card-availability",
+    "presets-card-damaged",
 )
 SETUP_APP_SCENARIOS = (
     "navigation-retains-draft",

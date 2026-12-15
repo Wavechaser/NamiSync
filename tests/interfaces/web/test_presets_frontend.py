@@ -1,8 +1,10 @@
-"""Preset bridge wrappers and their exact reply validators (M2-B13b)."""
+"""Preset bridge wrappers, their exact reply validators and the presets card (M2-B13b)."""
 
 import json
 import re
 from pathlib import Path
+
+import pytest
 
 from _command_catalog import COMMAND_POLICY
 from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
@@ -51,3 +53,27 @@ def test_preset_ingress_bounds_match_python_owners() -> None:
     assert re.findall(r"const PRESET_NAME_INGRESS_UNITS = (\d+);", source) == [
         str(commands._PRESET_NAME_INGRESS_UNITS)]
     assert re.findall(r"const PRESET_PATH_UNITS = (\d+);", source) == [str(MAX_PATH_UTF16_UNITS)]
+
+
+PRESETS_SCENARIOS = ("store-coalescing", "listing-states", "rows-and-availability", "apply", "save")
+
+
+def _presets_probe(scenario: str) -> str:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the presets card witness"
+    completed = run_node_probe([
+        str(node), str(PROJECT_ROOT / "tests/assets/presets_probe.mjs"),
+        str(PROJECT_ROOT / ASSET_ROOT), scenario,
+    ], timeout=20)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stderr == ""
+    return completed.stdout
+
+
+def test_presets_scenarios_match_probe_cases() -> None:
+    assert json.loads(_presets_probe("--list")) == list(PRESETS_SCENARIOS)
+
+
+@pytest.mark.parametrize("scenario", PRESETS_SCENARIOS)
+def test_presets_store_and_card(scenario: str) -> None:
+    assert _presets_probe(scenario) == "ok\n"

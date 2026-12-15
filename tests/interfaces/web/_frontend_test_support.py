@@ -54,6 +54,7 @@ INITIAL_ASSETS = {
     "navigation.js",
     "panels.js",
     "plan.js",
+    "presets.js",
     "plan_review.js",
     "rail.js",
     "task_status.js",

@@ -24,8 +24,21 @@ FakeElement.prototype.replaceChildren = function replaceChildren(...values) {
 };
 const modules = await assetModules(process.argv[2], {
   "icons.js": 'export function createIcon(document, name, size) { const icon = document.createElement("svg"); icon.dataset.icon = name; icon.dataset.size = size; return icon; }',
-  "render.js": 'export function renderText(element, text) { element.textContent = text; } export function renderFilesystemText(element, text) { element.textContent = text; } export function updateText(element, text) { element.textContent = text; }',
+  "render.js": 'export function renderText(element, text) { element.textContent = text; } export function renderFilesystemText(element, text) { element.textContent = text; } export function updateText(element, text) { element.textContent = text; } export const visibleFilesystemText = (text) => text;',
+  // The presets card's bridge: each call is recorded and answered by the scenario.
+  "bridge.js": `
+    export class BridgeTransportError extends Error {}
+    export class BridgeCommandError extends Error {}
+    const answer = (name, args) => { globalThis.setupPresets.calls.push(name); return globalThis.setupPresets[name](...args); };
+    export const readPresets = (...args) => answer("read", args);
+    export const probePresets = (...args) => answer("probe", args);
+    export const applyPreset = (...args) => answer("apply", args);
+    export const saveSyncPreset = (...args) => answer("save", args);
+    export const saveInventoryPreset = (...args) => answer("save", args);
+    export const recoverPresets = (...args) => answer("recover", args);`,
 });
+globalThis.setupPresets = { calls: [] };
+const flush = async () => { for (let count = 0; count < 20; count += 1) await Promise.resolve(); };
 const { createSetupPanel: createRawSetupPanel } = await modules.load("setup.js");
 const { cause, wording } = await modules.load("causes.js");
 // Each fixture model also carries the facts app.js derives beside the form
@@ -48,9 +61,10 @@ function allByClass(root, className, values = []) {
   return values;
 }
 
-function createHarness() {
+function createHarness(extraCallbacks = {}) {
   const events = [];
   const panel = createSetupPanel({
+    ...extraCallbacks,
     onEdit: (...value) => events.push(["edit", ...value]),
     onValidate: (...value) => events.push(["validate", ...value]),
     onPick: (...value) => events.push(["pick", ...value]),
@@ -566,6 +580,110 @@ function callbackContract(harness) {
   ]);
 }
 
+// Presets (M2-B13b): the card mounts only for a host that applies presets, and
+// its states never reach Setup's own controls.
+const syncPreset = (name) => ({ name, kind: "sync", source: "src", target: "", root: null });
+const probed = (name, source_state, target_state) => ({ name, source_state, target_state, root_state: null });
+const presetRows = (panel) => allByClass(panel.element, "nami-presets__row");
+const presetSelect = (row) => byClass(row, "nami-presets__select");
+
+function withPresets(read, probe) {
+  Object.assign(globalThis.setupPresets, { read: () => Promise.resolve(read), probe });
+  const applied = [];
+  const harness = createHarness({ onApplyPreset: (application) => applied.push(application) });
+  return { ...harness, applied };
+}
+
+async function presetsPlacement(harness) {
+  assert.equal(byClass(harness.panel.element, "nami-presets"), null, "no card without onApplyPreset");
+  assert.deepEqual(globalThis.setupPresets.calls, [], "no card, no preset reads");
+  const names = ["Home", "Away"];
+  const { panel, model, applied } = withPresets({ state: "ready", presets: names.map(syncPreset) },
+    () => Promise.resolve({ state: "ready", presets: names.map((name) => probed(name, "resolved", "resolved")) }));
+  await flush();
+  const card = byClass(panel.element, "nami-presets");
+  const [setupCard, middle, recentCard, ...rest] = panel.element.children;
+  assert.ok(setupCard.contains(byClass(panel.element, "nami-setup__mode")) && middle === card
+    && recentCard === byClass(panel.element, "nami-setup__recent-pairs") && rest.length === 0,
+  "the card sits between Setup and Recent pairs");
+  assert.deepEqual(globalThis.setupPresets.calls, ["read", "probe"]);
+  assert.equal(card.hidden, false);
+  const moreOptions = byClass(panel.element, "nami-setup__more-summary");
+  const advancedOptions = byClass(panel.element, "nami-setup__advanced-options");
+  assert.equal(advancedOptions.hidden, true);
+  const application = { disposition: "applied", reason: null, preset: syncPreset("Away"),
+    source: { purpose: "source", state: "resolved" }, target: { purpose: "target", state: "resolved" },
+    root: null, options: model.options };
+  globalThis.setupPresets.apply = () => Promise.resolve(application);
+  presetSelect(presetRows(panel)[1]).dispatch("click");
+  await flush();
+  assert.deepEqual(applied, [application]);
+  assert.equal(moreOptions.getAttribute("aria-expanded"), "true", "an applied preset shows every option");
+  assert.equal(advancedOptions.hidden, false);
+  model.editable = false;
+  panel.render(model);
+  assert.equal(card.hidden, true, "a frozen Setup shows no presets");
+}
+
+async function presetsAvailability() {
+  const names = ["Both", "Offline"];
+  let probe;
+  const { panel, model } = withPresets({ state: "ready", presets: names.map(syncPreset) },
+    () => new Promise((resolve) => { probe = resolve; }));
+  await flush();
+  const [both, offline] = presetRows(panel);
+  assert.equal(presetSelect(both).disabled, false, "a checking row stays focusable");
+  assert.equal(presetSelect(both).ariaDisabled, "true", "a checking row reads unavailable");
+  presetSelect(both).focus();
+  probe({ state: "ready", presets: [probed("Both", "resolved", "resolved"), probed("Offline", "resolved", "offline")] });
+  await flush();
+  assert.equal(globalThis.document.activeElement, presetSelect(both), "settling keeps the focused row");
+  assert.equal(presetSelect(both).disabled, false);
+  assert.equal(presetSelect(both).ariaDisabled, "false");
+  assert.equal(presetSelect(offline).disabled, true, "an Offline row does not select");
+  assert.equal(offline.getAttribute("aria-disabled"), "true");
+  assert.equal(offline.title, "Target: Its volume is not connected.");
+  globalThis.setupPresets.apply = () => assert.fail("a disabled row applies nothing");
+  offline.dispatch("click", { target: byClass(offline, "nami-presets__folders") });
+  presetSelect(offline).click();
+  // A refresh puts the focused row back to checking without dropping focus.
+  globalThis.setupPresets.probe = () => new Promise(() => {});
+  byClass(panel.element, "nami-presets__refresh").dispatch("click");
+  await flush();
+  assert.equal(globalThis.document.activeElement, presetSelect(both));
+  assert.equal(presetSelect(both).disabled, false);
+  assert.equal(presetSelect(both).ariaDisabled, "true");
+  // While a close (or a Create attempt or batch) is pending, Setup's controls
+  // take no input, and neither does the card.
+  model.closePending = true;
+  panel.render(model);
+  assert.equal(byClass(panel.element, "nami-presets__save-as").disabled, true, "a pending close leaves the card inert");
+  assert.equal(byClass(panel.element, "nami-presets__refresh").disabled, true);
+  assert.equal(presetSelect(both).disabled, true);
+  model.closePending = false;
+  model.source.location = null;
+  panel.render(model);
+}
+
+async function presetsDamaged() {
+  const { panel, model, startPlan, events } = withPresets({ state: "damaged", presets: [] },
+    () => assert.fail("a damaged file is not probed"));
+  model.source.location = null;
+  model.source.candidate = { kind: "literal_path", path: "C:\\typed", selected_mount: null };
+  panel.render(model);
+  await flush();
+  const card = byClass(panel.element, "nami-presets");
+  assert.match(byClass(card, "nami-presets__state").textContent, /^Saved presets could not be read\. Recent pairs and Create still work\./);
+  assert.equal(byClass(card, "nami-presets__recover").hidden, false);
+  assert.equal(startPlan.disabled, false, "Create stays enabled under a damaged presets file");
+  const pair = byClass(panel.element, "nami-setup__recent-pair");
+  assert.equal(byClass(pair, "nami-setup__pair-select").disabled, false, "Recent pairs stay selectable");
+  pair.dispatch("click", { target: byClass(pair, "nami-setup__availability-cell") });
+  assert.deepEqual(events.at(-1), ["recent-pair", model.setup.recents.pairs[0]]);
+  startPlan.click();
+  assert.deepEqual(events.at(-1), ["start-plan"]);
+}
+
 const cases = {
   "feedback-and-mount": feedbackAndMount,
   "recent-pairs": (harness) => { recentPairs(harness); recentAvailability(harness); recentPairKeys(harness); },
@@ -590,6 +708,9 @@ const cases = {
     recentAvailability(harness); admissionControls(harness); batchControls(harness); editAndFreeze(harness);
     callbackContract(harness);
   },
+  "presets-card-placement": presetsPlacement,
+  "presets-card-availability": presetsAvailability,
+  "presets-card-damaged": presetsDamaged,
 };
 const scenario = process.argv[3];
 if (scenario === "--list") {
@@ -597,5 +718,5 @@ if (scenario === "--list") {
   process.exit(0);
 }
 assert.ok(Object.hasOwn(cases, scenario), `unknown Setup form scenario: ${scenario}`);
-cases[scenario](createHarness());
+await cases[scenario](createHarness());
 console.log("ok");

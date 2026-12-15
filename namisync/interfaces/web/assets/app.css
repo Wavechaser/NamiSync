@@ -1430,6 +1430,158 @@ body {
   }
 }
 
+/* Presets (M2-B13b): a Setup card whose table is laid out as Recent pairs',
+   with a Name column before Folders and an inline name row for saving. */
+.nami-presets__header {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: space-between;
+}
+
+.nami-presets__header > h2 {
+  font-size: var(--font-size-body-large);
+  margin: 0;
+}
+
+.nami-presets__header-actions,
+.nami-presets__name-row {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2);
+}
+
+.nami-presets__save-as,
+.nami-presets__refresh {
+  background: var(--color-semantic-transparent);
+  border-color: var(--color-semantic-transparent);
+}
+
+.nami-presets__save-as:not(:disabled):hover,
+.nami-presets__refresh:not(:disabled):hover {
+  background: var(--color-selection-highlight);
+}
+
+.nami-presets__save-as:not(:disabled):active,
+.nami-presets__refresh:not(:disabled):active {
+  background: var(--color-selection-highlight-pressed);
+}
+
+.nami-presets__refresh {
+  block-size: 2rem;
+  flex: 0 0 auto;
+  inline-size: 2rem;
+  padding: 0;
+}
+
+.nami-presets__name-label {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.nami-presets__name {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.nami-presets__state,
+.nami-presets__status {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nami-presets__recover {
+  inline-size: fit-content;
+}
+
+.nami-presets__viewport {
+  background: var(--color-neutral-surface);
+  border-radius: var(--radius-medium);
+}
+
+.nami-presets__table {
+  --nami-table-columns: var(--setup-presets-columns);
+  border: 0;
+  block-size: 19.25rem;
+  font-size: var(--font-size-caption);
+  inline-size: 100%;
+  line-height: var(--line-height-caption);
+  min-inline-size: 32rem;
+}
+
+.nami-presets__table .nami-presets__header-row {
+  display: grid;
+  grid-template-columns: var(--nami-table-columns);
+}
+
+.nami-presets__table .nami-presets__head {
+  background: var(--color-neutral-surface-selected);
+  color: var(--color-neutral-foreground-secondary);
+  z-index: 1;
+}
+
+.nami-presets__table :is(.nami-presets__heading, .nami-data-table__cell) {
+  background: var(--color-semantic-transparent);
+  border: 0;
+  display: flex;
+  min-inline-size: 0;
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+}
+
+.nami-presets__table .nami-presets__heading {
+  align-items: center;
+  block-size: 1.75rem;
+  font-weight: var(--font-weight-semibold);
+  padding-block: 0;
+}
+
+.nami-presets__table .nami-presets__heading:first-child {
+  padding-inline-start: var(--space-4);
+}
+
+.nami-presets__table .nami-data-table__cell {
+  align-items: stretch;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.nami-presets__table .nami-data-table__cell.nami-presets__name-cell {
+  padding: 0;
+}
+
+.nami-presets__select {
+  background: var(--color-semantic-transparent);
+  border: 0;
+  border-radius: 0;
+  display: block;
+  font: inherit;
+  inline-size: 100%;
+  min-block-size: 3.5rem;
+  padding: var(--space-2) var(--space-3);
+  padding-inline-start: var(--space-4);
+  text-align: start;
+}
+
+.nami-presets__name-value,
+.nami-presets__path-value {
+  display: block;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.nami-presets__path {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: 3.5em minmax(0, 1fr);
+}
+
 .nami-setup__batch-actions {
   align-items: center;
   display: flex;

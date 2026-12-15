@@ -346,7 +346,8 @@ def test_modules_use_only_local_explicit_js_imports(
         "read_token.js": [],
         "readiness.js": [],
         "render.js": [],
-        "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js"],
+        "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js", "./presets.js"],
+        "presets.js": ["./bridge.js", "./icons.js", "./render.js", "./data_table.js", "./read_token.js"],
         "settings.js": ["./bridge.js", "./render.js"],
         "theme.js": ["./bridge.js", "./render.js"],
         "data_table.js": ["./icons.js", "./render.js", "./row_highlight.js", "./table_columns.js", "./table_controller.js"],
@@ -897,6 +898,7 @@ _TOKEN_WITNESSES = {
     "inventory-overlay-demand": ("inventory_app_probe.mjs", "the coalesced reader performs only the latest pending overlay read"),
     "execution-window-demand": ("task_shell_probe.mjs", "a window read captured before the gap must reread"),
     "table-read": ("task_shell_probe.mjs", "a refresh overtaken by a viewport cancellation rereads"),
+    "presets-read": ("presets_probe.mjs", "a superseded read is dropped"),
 }
 
 
@@ -915,6 +917,8 @@ def test_each_read_token_kind_has_a_probe_that_fails_when_it_never_renews(kind: 
     probe, message = _TOKEN_WITNESSES[kind]
     if probe == "task_shell_probe.mjs":
         arguments = [str(assets / name) for name in ("app.js", "rail.js", "panels.js")]
+    elif probe == "presets_probe.mjs":
+        arguments = [str(assets), "store-coalescing"]
     else:
         fixture = tmp_path / "inventory.json"
         fixture.write_text(json.dumps(inventory_probe_fixture()), encoding="utf-8")

@@ -2,6 +2,7 @@ import { createIcon } from "./icons.js";
 import { renderFilesystemText, renderText } from "./render.js";
 import { wording } from "./causes.js";
 import { createTree } from "./data_table.js";
+import { createPresetsCard } from "./presets.js";
 
 const MAX_BATCH_PAIRS = 48;
 const CALLBACKS = ["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair", "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount", "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch", "onPlanAgain"];
@@ -361,6 +362,12 @@ export function createSetupPanel(callbacks) {
     moreSummary.ariaExpanded = String(moreExpanded);
     advancedOptions.hidden = !moreExpanded;
   });
+  // An applied preset replaced every option, so all of them are shown.
+  function expandOptions() {
+    moreExpanded = true;
+    moreSummary.ariaExpanded = "true";
+    advancedOptions.hidden = false;
+  }
   actions.classList.add("nami-setup__actions");
   actions.append(actionStatus, startPlan, startInventory, addPair, planAgain);
   planAgainChoices.classList.add("nami-setup__plan-again-mounts");
@@ -437,7 +444,13 @@ export function createSetupPanel(callbacks) {
   }, 56);
   setupCard.append(heading, modeGroup, source.field, target.field, options, actions, batch, planAgainChoices);
   recentCard.append(recentHeader, recentViewport);
-  root.append(setupCard, recentCard);
+  // Presets (M2-B13b) only for a host that applies them; optional, so the
+  // required callbacks above stay unchanged for every other consumer.
+  const { onApplyPreset } = callbacks;
+  const presets = typeof onApplyPreset === "function"
+    ? createPresetsCard({ onApplyPreset, onApplied: expandOptions })
+    : null;
+  root.append(setupCard, ...(presets === null ? [] : [presets.element]), recentCard);
   startPlan.addEventListener("click", () => handlers.onStartPlan());
   startInventory.addEventListener("click", () => handlers.onStartInventory());
   addPair.addEventListener("click", () => handlers.onAddPair());
@@ -717,6 +730,13 @@ export function createSetupPanel(callbacks) {
     recentCard.hidden = selectedMode === "inventory";
     renderRecentPairs(recents.pairs ?? [], view.recentPairAvailability, controlsEditable && selectedMode === "sync-plan");
     refreshRecents.disabled = !controlsEditable;
+    presets?.render({
+      visible: editable, editable: controlsEditable, model,
+      kind: selectedMode === "inventory" ? "inventory" : "sync",
+      source: model.source.location,
+      target: selectedMode === "inventory" ? null : model.target.location,
+      options: model.options,
+    });
     const hasOptions = model.options !== null;
     options.hidden = !hasOptions || selectedMode === "inventory";
     moreSummary.ariaExpanded = String(moreExpanded);
