@@ -1,0 +1,380 @@
+............FFF...F................F..........F.......                   [100%]
+================================== FAILURES ===================================
+_ test_caption_buttons_band_and_page_regions_route_to_the_right_owner[mica_maximized_again] _
+
+frame_gate_result = {'counts': {'before_load': 1, 'frame_ready': 1, 'load_url': 1, 'pywebview_ready': 1}, 'cycles': [{'driver': 'syscomman...eader': {'bottom': 48.000003814697266, 'left': 0, 'right': 1267.4285888671875, 'top': 0}, ...}, 'dpi_scale': 1.75, ...}
+label = 'mica_maximized_again'
+
+    @pytest.mark.headed
+    @pytest.mark.parametrize("label", _EXTENDED_LABELS)
+    def test_caption_buttons_band_and_page_regions_route_to_the_right_owner(
+        frame_gate_result: dict[str, object],
+        label: str,
+    ) -> None:
+        sample = _samples(frame_gate_result)[label]
+>       _require_foreground(sample)
+
+tests\interfaces\web\test_frame_headed.py:169: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+sample = {'dom': {'app_region': 'drag', 'badge': {'app_region': 'drag', 'display': 'block', 'instance': 'development', 'label':...14697266, 'left': 0, 'right': 2195.4287109375, 'top': 0}, ...}, 'dpi': 168, 'extended': True, 'foreground': False, ...}
+
+    def _require_foreground(sample: dict[str, object]) -> None:
+        # Screen reads and point routing are meaningless once another window took
+        # the foreground; that is an environment failure, not a frame verdict.
+>       assert sample["foreground"] is True, (
+            f"{sample['label']}: the gate window lost the foreground; keep the desktop "
+            "idle while headed tests run"
+        )
+E       AssertionError: mica_maximized_again: the gate window lost the foreground; keep the desktop idle while headed tests run
+E       assert False is True
+
+tests\interfaces\web\test_frame_headed.py:156: AssertionError
+_ test_caption_buttons_band_and_page_regions_route_to_the_right_owner[mica_restored_final] _
+
+frame_gate_result = {'counts': {'before_load': 1, 'frame_ready': 1, 'load_url': 1, 'pywebview_ready': 1}, 'cycles': [{'driver': 'syscomman...eader': {'bottom': 48.000003814697266, 'left': 0, 'right': 1267.4285888671875, 'top': 0}, ...}, 'dpi_scale': 1.75, ...}
+label = 'mica_restored_final'
+
+    @pytest.mark.headed
+    @pytest.mark.parametrize("label", _EXTENDED_LABELS)
+    def test_caption_buttons_band_and_page_regions_route_to_the_right_owner(
+        frame_gate_result: dict[str, object],
+        label: str,
+    ) -> None:
+        sample = _samples(frame_gate_result)[label]
+>       _require_foreground(sample)
+
+tests\interfaces\web\test_frame_headed.py:169: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+sample = {'dom': {'app_region': 'drag', 'badge': {'app_region': 'drag', 'display': 'block', 'instance': 'development', 'label':...97266, 'left': 0, 'right': 1267.4285888671875, 'top': 0}, ...}, 'dpi': 168, 'extended': True, 'foreground': False, ...}
+
+    def _require_foreground(sample: dict[str, object]) -> None:
+        # Screen reads and point routing are meaningless once another window took
+        # the foreground; that is an environment failure, not a frame verdict.
+>       assert sample["foreground"] is True, (
+            f"{sample['label']}: the gate window lost the foreground; keep the desktop "
+            "idle while headed tests run"
+        )
+E       AssertionError: mica_restored_final: the gate window lost the foreground; keep the desktop idle while headed tests run
+E       assert False is True
+
+tests\interfaces\web\test_frame_headed.py:156: AssertionError
+_ test_caption_buttons_band_and_page_regions_route_to_the_right_owner[minimum_selector] _
+
+frame_gate_result = {'counts': {'before_load': 1, 'frame_ready': 1, 'load_url': 1, 'pywebview_ready': 1}, 'cycles': [{'driver': 'syscomman...eader': {'bottom': 48.000003814697266, 'left': 0, 'right': 1267.4285888671875, 'top': 0}, ...}, 'dpi_scale': 1.75, ...}
+label = 'minimum_selector'
+
+    @pytest.mark.headed
+    @pytest.mark.parametrize("label", _EXTENDED_LABELS)
+    def test_caption_buttons_band_and_page_regions_route_to_the_right_owner(
+        frame_gate_result: dict[str, object],
+        label: str,
+    ) -> None:
+        sample = _samples(frame_gate_result)[label]
+>       _require_foreground(sample)
+
+tests\interfaces\web\test_frame_headed.py:169: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+sample = {'dom': {'app_region': 'drag', 'badge': {'app_region': 'drag', 'display': 'block', 'instance': 'development', 'label':...97266, 'left': 0, 'right': 1011.4285888671875, 'top': 0}, ...}, 'dpi': 168, 'extended': True, 'foreground': False, ...}
+
+    def _require_foreground(sample: dict[str, object]) -> None:
+        # Screen reads and point routing are meaningless once another window took
+        # the foreground; that is an environment failure, not a frame verdict.
+>       assert sample["foreground"] is True, (
+            f"{sample['label']}: the gate window lost the foreground; keep the desktop "
+            "idle while headed tests run"
+        )
+E       AssertionError: minimum_selector: the gate window lost the foreground; keep the desktop idle while headed tests run
+E       assert False is True
+
+tests\interfaces\web\test_frame_headed.py:156: AssertionError
+_ test_an_opaque_landing_returns_the_stock_caption_with_drawn_buttons[stock_minimum_selector] _
+
+frame_gate_result = {'counts': {'before_load': 1, 'frame_ready': 1, 'load_url': 1, 'pywebview_ready': 1}, 'cycles': [{'driver': 'syscomman...eader': {'bottom': 48.000003814697266, 'left': 0, 'right': 1267.4285888671875, 'top': 0}, ...}, 'dpi_scale': 1.75, ...}
+label = 'stock_minimum_selector'
+
+    @pytest.mark.headed
+    @pytest.mark.parametrize("label", ("stock_restored", "stock_maximized", "stock_minimum_selector"))
+    def test_an_opaque_landing_returns_the_stock_caption_with_drawn_buttons(
+        frame_gate_result: dict[str, object],
+        label: str,
+    ) -> None:
+        sample = {item["label"]: item for item in frame_gate_result["stock_samples"]}[label]
+>       _require_foreground(sample)
+
+tests\interfaces\web\test_frame_headed.py:260: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+sample = {'button_codes': [[2, 8], [9, 9], [20, 20]], 'caption_code': 2, 'dom': {'app_region': 'drag', 'badge': {'app_region': ...eader': {'bottom': 48.000003814697266, 'left': 0, 'right': 1011.4285888671875, 'top': 0}, ...}, 'extended': False, ...}
+
+    def _require_foreground(sample: dict[str, object]) -> None:
+        # Screen reads and point routing are meaningless once another window took
+        # the foreground; that is an environment failure, not a frame verdict.
+>       assert sample["foreground"] is True, (
+            f"{sample['label']}: the gate window lost the foreground; keep the desktop "
+            "idle while headed tests run"
+        )
+E       AssertionError: stock_minimum_selector: the gate window lost the foreground; keep the desktop idle while headed tests run
+E       assert False is True
+
+tests\interfaces\web\test_frame_headed.py:156: AssertionError
+_____________ test_sh_g_2_headed_data_root_is_physically_isolated _____________
+
+headed_installed_wheel = HeadedInstalledWheel(wheel=WindowsPath('C:/Users/Spectrum/AppData/Local/Temp/pytest-of-Spectrum/pytest-5404/wheel0/nam...indowsPath('C:/Users/Spectrum/AppData/Local/Temp/pytest-of-Spectrum/pytest-5404/headed-installed-wheel0/venv/Scripts'))
+tmp_path = WindowsPath('C:/Users/Spectrum/AppData/Local/Temp/pytest-of-Spectrum/pytest-5404/test_sh_g_2_headed_data_root_i0')
+
+    def test_sh_g_2_headed_data_root_is_physically_isolated(
+        headed_installed_wheel: HeadedInstalledWheel,
+        tmp_path: Path,
+    ) -> None:
+        deadline = scenario_deadline()
+        data_root = require_absolute_local_test_root(tmp_path / "isolated")
+        # The installed wheel is not frozen, so a leak would land in the development
+        # root; watch both. A running GUI changes them legitimately, so refuse first.
+        running = _running_desktops()
+        if running:
+            pytest.fail(
+                f"{', '.join(running)} exists: close the NamiSync release, development "
+                "GUI or component gallery before running this headed test, which "
+                "compares the real per-user data roots before and after."
+            )
+        local_app_data = Path(os.environ["LOCALAPPDATA"])
+        real_roots = (
+            local_app_data / "NamiSync",
+            local_app_data / "NamiSync-Development",
+        )
+        first = [directory_snapshot(root, deadline=deadline) for root in real_roots]
+        time.sleep(min(2.0, deadline.remaining()))
+        before_real = [directory_snapshot(root, deadline=deadline) for root in real_roots]
+        for root, earlier, later in zip(real_roots, first, before_real, strict=True):
+            if earlier != later:
+>               pytest.fail(
+                    f"{root} is still changing before the test starts (a NamiSync "
+                    "process or a just-closed WebView2 host is still writing); wait a "
+                    f"few seconds and rerun. {_snapshot_diff(earlier, later)}"
+                )
+E               Failed: C:\Users\Spectrum\AppData\Local\NamiSync-Development is still changing before the test starts (a NamiSync process or a just-closed WebView2 host is still writing); wait a few seconds and rerun. only before: gallery\dark\data size=0 mtime_ns=1793964218270035300; gallery\dark\output size=0 mtime_ns=1793210168327261200; gallery\dark\output\20260820T061259202Z-32518f0384cf45e8838358c926c91378 size=0 mtime_ns=1787206428927960600; gallery\dark\output\20260820T185025596Z-ad7385e59e954ca0aff8b37202e75ee8 size=0 mtime_ns=1787251982611482800; gallery\dark\output\20260820T185430243Z-adf72609ff2b4412a8611a80fd082f90 size=0 mtime_ns=1787252114637718200; gallery\dark\output\20260820T190327391Z-cc2f80c86d644d7daff5eaf8d805e760 size=0 mtime_ns=1787252644526982900; gallery\dark\output\20260910T111406083Z-48df26ab656b4981a9edd88206840635 size=0 mtime_ns=1789038846590736200; gallery\dark\output\20260910T111500049Z-0f49b862fdb2422aa2dbf86827755e8f size=0 mtime_ns=1789038900498700100; gallery\dark\output\20260911T194554127Z-ab4c22a8cd3d424db7fc464e11b24d60 size=0 mtime_ns=1789156020314207200; gallery\dark\output\20260913T150020412Z-a0d22fd0e87542539e7d0e83b7ca02b1 size=0 mtime_ns=1789311705720857300; ... 30 more. only after: gallery\dark\data size=4096 mtime_ns=1793964218270035300; gallery\dark\output size=12288 mtime_ns=1793210168327261200; gallery\dark\output\20260820T061259202Z-32518f0384cf45e8838358c926c91378 size=4096 mtime_ns=1787206428927960600; gallery\dark\output\20260820T185025596Z-ad7385e59e954ca0aff8b37202e75ee8 size=4096 mtime_ns=1787251982611482800; gallery\dark\output\20260820T185430243Z-adf72609ff2b4412a8611a80fd082f90 size=4096 mtime_ns=1787252114637718200; gallery\dark\output\20260820T190327391Z-cc2f80c86d644d7daff5eaf8d805e760 size=4096 mtime_ns=1787252644526982900; gallery\dark\output\20260910T111406083Z-48df26ab656b4981a9edd88206840635 size=4096 mtime_ns=1789038846590736200; gallery\dark\output\20260910T111500049Z-0f49b862fdb2422aa2dbf86827755e8f size=4096 mtime_ns=1789038900498700100; gallery\dark\output\20260911T194554127Z-ab4c22a8cd3d424db7fc464e11b24d60 size=4096 mtime_ns=1789156020314207200; gallery\dark\output\20260913T150020412Z-a0d22fd0e87542539e7d0e83b7ca02b1 size=4096 mtime_ns=1789311705720857300; ... 30 more.
+
+tests\interfaces\web\test_slice1_headed.py:236: Failed
+___ test_m1_4_installed_task_shell_navigation_closure_and_recovery[default] ___
+
+headed_installed_wheel = HeadedInstalledWheel(wheel=WindowsPath('C:/Users/Spectrum/AppData/Local/Temp/pytest-of-Spectrum/pytest-5404/wheel0/nam...indowsPath('C:/Users/Spectrum/AppData/Local/Temp/pytest-of-Spectrum/pytest-5404/headed-installed-wheel0/venv/Scripts'))
+tmp_path = WindowsPath('C:/Users/Spectrum/AppData/Local/Temp/pytest-of-Spectrum/pytest-5404/test_m1_4_installed_task_shell0')
+large_window = False
+
+    @pytest.mark.headed
+    @pytest.mark.parametrize("large_window", [False, True], ids=["default", "larger"])
+    @pytest.mark.background_headed
+    def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
+        headed_installed_wheel: HeadedInstalledWheel,
+        tmp_path: Path,
+        large_window: bool,
+    ) -> None:
+        result = _run_task_shell_scenario(headed_installed_wheel, tmp_path, large_window=large_window)
+        report = result["report"]
+    
+        assert report["setup_defaults"] == {
+            "defaultsDraftRetained": True,
+            "newTaskDefaults": True,
+            "newTaskOverrideRetained": True,
+            "defaultsFooterStable": True,
+            "defaultsFooterAligned": True,
+            "adsUnavailable": True,
+        }
+    
+        assert report["initial"] == {
+            "newest": ["Task 128", "Task 127", "Task 126"],
+            "setupVisible": True,
+            "refusedCount": 128,
+            "retainedAfterFailure": True,
+            "refusedCloseBeforeEffect": True,
+            "singleCloseAfterRetry": True,
+            "failureDetail": "Close was refused. Retry close.",
+            "navigationStayed": True,
+            "olderSelectionCleared": True,
+            "idleGeometry": {
+                "fullWidth": True,
+                "closeInset": True,
+                "siblingDismiss": True,
+                "dismissTransparent": True,
+                "createAligned": True,
+                "createLargeIcon": True,
+            },
+            "pointerFocusHidden": True,
+            "keyboardFocusVisible": True,
+            "independentRail": True,
+            "settingsSurface": True,
+            "settingsDraftRetained": True,
+            "olderAppearance": {
+                "current": "page",
+                "persistentFill": True,
+                "markerWidth": "3px",
+                "markerHeight": "32px",
+                "markerAccent": True,
+                "closeLabel": "Close Task 127",
+                "closeEnabled": True,
+            },
+            "newerAppearance": {
+                "current": "page",
+                "persistentFill": True,
+                "markerWidth": "3px",
+                "markerHeight": "32px",
+                "markerAccent": True,
+                "closeLabel": "Close Task 128",
+                "closeEnabled": True,
+            },
+        }
+        busy = report["busy"]
+        assert busy["blankPlanningShell"] is True
+        assert busy["retainedPending"] is True
+        assert busy["pending"]["busy_state"] == "canceling"
+        assert busy["pending"]["busy_present"] is True
+        assert busy["recovered"]["busy_drain_failures"] == 1
+        assert busy["recovered"]["busy_reobservations"] >= 1
+        assert busy["recovered"]["busy_present"] is True
+        assert busy["settled"]["busy_present"] is False
+        assert busy["settled"]["busy_state"] == "retired"
+        assert busy["settled"]["observer_release_calls"] >= 1
+    
+        first = report["terminal_first"]
+        assert first["count"] == 127
+        assert first["status"] == "Inventory scan completed"
+        assert first["before"]["terminal_present"] is True
+        assert first["before"]["session_released"] is False
+        assert first["before"]["release_waiting"] is True
+    
+        second = report["terminal_second"]
+        assert second["count_before_close"] == 127
+        assert second["status_before_close"] == "Inventory scan completed"
+        assert second["retained"]["release_calls"] == first["before"]["release_calls"]
+        assert second["retained"]["terminal_present"] is True
+        assert second["retained"]["session_released"] is False
+        assert second["released"]["terminal_present"] is True
+        assert second["released"]["session_released"] is True
+        assert second["released"]["observer_release_calls"] >= 1
+        assert second["closed"]["terminal_present"] is False
+        assert second["closed"]["task_count"] == 126
+    
+        plan_review = report["plan_review"]
+        details = plan_review["detailsLayout"]
+        assert details["focusRestored"] is True
+        assert details["foldedWidths"] == pytest.approx([details["foldedWidths"][0]] * 3, abs=1)
+        assert details["expandedWidths"] == pytest.approx([details["expandedWidths"][0]] * 3, abs=1)
+        assert details["foldedWidths"][0] > details["expandedWidths"][0] > 0
+        header, summary, table, pane = details["rectangles"]
+        assert pane[1] == pytest.approx(header[1], abs=1)
+        assert pane[3] == pytest.approx(table[3], abs=1)
+        assert pane[0] > max(header[2], summary[2], table[2])
+        assert 0 < pane[2] - pane[0] <= 20 * details["rem"] + 1
+        move_pill = plan_review["movePill"]
+        geometry = move_pill["geometry"]
+        tolerance = 1 / geometry["devicePixelRatio"]
+        assert geometry["row"]["top"] >= geometry["viewport"]["top"] - tolerance
+        assert geometry["row"]["bottom"] <= geometry["viewport"]["bottom"] + tolerance
+        assert abs(geometry["row"]["height"] - geometry["expectedRowHeight"]) <= tolerance
+        assert geometry["firstIndex"] <= geometry["targetIndex"] <= geometry["lastIndex"]
+        assert (move_pill["background"], move_pill["foreground"]) in {
+            ("rgb(187, 136, 238)", "rgb(51, 17, 85)"),
+            ("rgb(51, 17, 85)", "rgb(187, 136, 238)"),
+        }
+        assert {key: value for key, value in move_pill.items()
+                if key not in {"background", "foreground", "geometry"}} == {
+            "badgeText": "1 item moved to", "destinationText": "move-parent",
+            "destinationInBadge": True, "initiallyCollapsed": True,
+            "selectionAbsent": True, "accessibleLabel": "1 item moved to move-parent",
+            "collapsed": True, "revealedParent": "move-parent", "rootReveal": True, "filteredFarScroll": True,
+        }
+        sizing = plan_review["initial"]["passiveSizing"]
+        fitted, widened, restored, overflow = (
+            sizing[key] for key in ("fitted", "widened", "restored", "overflow")
+        )
+        width_delta = widened["usableWidth"] - fitted["usableWidth"]
+        assert width_delta > 32
+        assert widened["widths"][1] - fitted["widths"][1] == pytest.approx(width_delta, abs=1)
+        for index in (0, 2, 3, 4, 5, 6):
+            assert widened["widths"][index] == pytest.approx(fitted["widths"][index], abs=0.5)
+        assert restored["widths"] == pytest.approx(fitted["widths"], abs=0.5)
+        for observed in sizing.values():
+            assert len(observed["widths"]) == 7
+            assert observed["headerLefts"] == pytest.approx(observed["rowLefts"], abs=0.5)
+        assert overflow["scrollWidth"] > overflow["clientWidth"]
+        assert overflow["scrollLeft"] > 0
+        assert {key: value for key, value in plan_review["initial"].items()
+                if key != "passiveSizing"} == {
+            "planningIssuesVisible": True,
+            "refusalNotice": True,
+            "redundantStatusCountsAbsent": True,
+            "requiredBytesVisible": True,
+            "rowRiskVisible": False,
+            "persistentAcknowledgmentAbsent": True,
+            "executeReady": False,
+                "rowHeight": "24px",
+                "spacerAligned": True,
+                "columnsAligned": True,
+                "columnOrder": "selection,name,primary,secondary,size,secondary,notes",
+                "sortTargetFillsCell": True,
+                "headerScrollClear": True,
+                "pointerResizeWorked": True,
+                "keyboardResizeWorked": True,
+                "chevronsVisible": True,
+                "planGeometry": {
+                    "documentFitsViewport": True,
+                    "workBodyFitsViewport": True,
+                    "tableAbsorbsHeight": True,
+                    "statusActionsVisible": True,
+                    "actionsShareTitleRow": True,
+                    "feedbackBelowFacts": True,
+                    "tableHasNoFooter": True,
+                    "semanticSettingsVisible": True,
+                    "semanticSettingsAligned": True,
+                    "searchButtonInset": True,
+                },
+        }
+>       assert plan_review["confirmationInput"] == {
+            "nativeModal": True,
+            "nativeExecuteFocused": True,
+            "nativeExecutePointInViewport": True,
+            "nativeExecuteHitTested": True,
+            "cancelInitiallyFocused": True,
+            "appInert": True,
+            "popupInert": True,
+            "escapeCanceled": True,
+            "escapeReturnedFocus": True,
+            "reopenExecuteFocused": True,
+            "reopenExecutePointInViewport": True,
+            "reopenExecuteHitTested": True,
+            "reopenCancelInitiallyFocused": True,
+            "selectedBeforeBackgroundInput": "Task 133",
+            "railScrollBeforeBackgroundInput": 120,
+            "firstTabFocusedConfirm": True,
+            "secondTabFocusedCancel": True,
+            "backgroundPointerBlocked": True,
+            "backgroundWheelBlocked": True,
+            "focusContained": True,
+            "modalStayedOpen": True,
+            "closingPointerBlocked": True,
+            "liveEnterFocusedConfirm": True,
+            "liveEnterConfirmed": True,
+            "liveExecuteFocused": True,
+            "liveExecutePointInViewport": True,
+            "liveExecuteHitTested": True,
+        }
+E       AssertionError: assert {'appInert': ...d': True, ...} == {'nativeModal...d': True, ...}
+E         
+E         Omitting 25 identical items, use -vv to show
+E         Differing items:
+E         {'secondTabFocusedCancel': False} != {'secondTabFocusedCancel': True}
+E         {'focusContained': False} != {'focusContained': True}
+E         Use -v to get more diff
+
+tests\interfaces\web\test_task_shell_headed.py:452: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/interfaces/web/test_frame_headed.py::test_caption_buttons_band_and_page_regions_route_to_the_right_owner[mica_maximized_again]
+FAILED tests/interfaces/web/test_frame_headed.py::test_caption_buttons_band_and_page_regions_route_to_the_right_owner[mica_restored_final]
+FAILED tests/interfaces/web/test_frame_headed.py::test_caption_buttons_band_and_page_regions_route_to_the_right_owner[minimum_selector]
+FAILED tests/interfaces/web/test_frame_headed.py::test_an_opaque_landing_returns_the_stock_caption_with_drawn_buttons[stock_minimum_selector]
+FAILED tests/interfaces/web/test_slice1_headed.py::test_sh_g_2_headed_data_root_is_physically_isolated
+FAILED tests/interfaces/web/test_task_shell_headed.py::test_m1_4_installed_task_shell_navigation_closure_and_recovery[default]
+6 failed, 48 passed, 8523 deselected in 279.10s (0:04:39)

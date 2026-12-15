@@ -335,7 +335,9 @@ reopens where it was left, and a development instance shows a badge after the
 title. Review lists mark no row until focused, the focused row is the active
 row, Space toggles its checkbox, row menus and focus hold through execution
 ticks, refreshes and reorders, and row stripes no longer swap as the list
-scrolls.
+scrolls. Every key now starts from the active row, which stays on its item
+through scrolls, view changes and rereads, and Autoscroll yields for as long as
+the user scrolls.
 
 ### M2 Segment A
 

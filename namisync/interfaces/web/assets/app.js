@@ -761,7 +761,10 @@ const PLAN_SURFACE = Object.freeze({
   loading: task => task.review.reviewLoading,
   session: task => task.snapshot.executionSessionId,
   target: planFollowTarget,
-  anchor: getPlanOperationAnchor, window: getPlanWindow,
+  anchor: getPlanOperationAnchor, window: readPlanWindow,
+  // A reread keeps the user's place in the same plan (carriedPresentation);
+  // Plan again publishes another.
+  publication: summary => summary.request_id,
   // Only Plan's Follow read settles the dirty mark, against the demand read before it.
   demand(task) {
     const token = task.review.executionWindowDemand.token;
@@ -836,6 +839,9 @@ const INVENTORY_SURFACE = Object.freeze({
   loading: task => task.review.inventoryLoading,
   session: task => task.snapshot.sessionId, target: inventoryFollowTarget,
   anchor: getInventoryItemAnchor, window: readInventoryWindow,
+  // An integrity run publishes new evidence for the same location's rows under
+  // a new request: its reread keeps the user's place, as a Plan run's does.
+  publication: summary => summary.location_id,
   adopt(review, window) {
     const summary = inventoryWindowSummary(review, window, review.summary.view_revision);
     if (summary === null) return false;
@@ -2460,6 +2466,15 @@ function invalidateInventoryReview(task) {
   return task.review.inventoryInvalidation.renew();
 }
 
+// What a review's reread carries from the review it replaces, for both pages:
+// reviews are stored per task, so a reread of the same publication (a run's
+// end, Reload view, recovery) keeps the active node and the viewport position, as reopening
+// does; another publication (Plan again) opens fresh, with null.
+function carriedPresentation(surface, previous, summary) {
+  if (previous == null || surface.publication(previous.summary) !== surface.publication(summary)) return null;
+  return {activeNodeId: previous.activeNodeId ?? null, scrollTop: previous.scrollTop ?? 0};
+}
+
 // Inventory's review load body (requestReviewRead starts it): it reads the
 // review and reports its result; the owner settles the load.
 async function readInventoryReview(task, run) {
@@ -2468,8 +2483,6 @@ async function readInventoryReview(task, run) {
   const sessionId = task.snapshot.sessionId;
   const lease = leaseOf(task.review.inventoryLoad, nav.view, task.review.pane);
   const previousReview = task.review.inventoryReview;
-  const viewport = previousReview?.viewport;
-  const previousTop = previousReview?.scrollTop ?? 0;
   const retainedFollow = task.review.inventoryReview?.follow?.sessionId === sessionId ? task.review.inventoryReview.follow : null;
   if (task.review.inventoryReview !== null) {
     interruptPlanHighlight(task.review.inventoryReview);
@@ -2495,10 +2508,12 @@ async function readInventoryReview(task, run) {
   try {
     const summary = await openInventoryView(task.id);
     if (!stillCurrent()) return "retired";
+    const carried = carriedPresentation(INVENTORY_SURFACE, previousReview, summary);
+    const viewport = carried === null ? undefined : previousReview.viewport;
     const rowHeight = viewport?.rowHeight;
     const maximumTop = viewport === undefined ? 0
       : Math.max(0, summary.visible_row_count * rowHeight - viewport.height);
-    let scrollTop = Math.min(previousTop, maximumTop);
+    let scrollTop = Math.min(carried?.scrollTop ?? 0, maximumTop);
     if (viewport?.nodeId != null) {
       const anchor = await getInventoryWindow(task.id, summary.view_revision,
         Math.floor(scrollTop / rowHeight), 1, viewport.nodeId);
@@ -2520,9 +2535,10 @@ async function readInventoryReview(task, run) {
       task.review.inventoryReloadAvailable = true;
       return "changed";
     }
+    // The carried node stays active where the window anchors it, with its Refresh target.
     const retainedTarget = task.review.inventoryReview?.activeRefreshTarget;
-    const retainActive = retainedTarget?.node_id === window.anchor_node_id
-      && Number.isSafeInteger(window.anchor_visible_index);
+    const retainActive = carried?.activeNodeId != null && retainedTarget?.node_id === carried.activeNodeId
+      && window.anchor_node_id === carried.activeNodeId && Number.isSafeInteger(window.anchor_visible_index);
     task.review.inventoryReview = {
       summary, window, pending: closeHoldsReview(task) ? "close" : null, message: null, reload: null,
       queuedSearchQuery: previousReview?.queuedSearchQuery ?? null,
@@ -2530,7 +2546,7 @@ async function readInventoryReview(task, run) {
       passiveRevealWindow: previousReview === null ? null : window,
       highlightQueue: Promise.resolve(),
       follow: retainedFollow,
-      activeNodeId: retainActive ? retainedTarget.node_id : null,
+      activeNodeId: retainActive ? carried.activeNodeId : null,
       activeRefreshTarget: retainActive ? {...retainedTarget,
         viewRevision:summary.view_revision, publication:summary.request_id} : null,
     };
@@ -2822,6 +2838,18 @@ function readInventoryWindow(taskId, revision, offset, limit) {
     tasks.get(taskId)?.review.inventoryReview?.activeNodeId ?? null);
 }
 
+// Plan's one window read, as readInventoryWindow is Inventory's: a read of a
+// view revision the installed review's window does not have anchors that
+// review's active node (anchorPlanActive). A review being built passes the
+// node it carries (carriedPresentation), anchored in any view: its new table
+// has no place for the node yet.
+function readPlanWindow(taskId, revision, offset, limit, carriedNodeId = undefined) {
+  const review = tasks.get(taskId)?.review.review ?? null;
+  const nodeId = carriedNodeId !== undefined ? carriedNodeId
+    : review?.window?.view_revision === revision ? null : review?.activeNodeId ?? null;
+  return anchorPlanActive(taskId, revision, nodeId, getPlanWindow(taskId, revision, offset, limit));
+}
+
 // One window read for every review table. A kind names what differs between
 // surfaces; the frame owns the guards, the lease, the foreground hold and the
 // highlight receipt, so a read starts, adopts and fails under one set. Only
@@ -2829,8 +2857,7 @@ function readInventoryWindow(taskId, revision, offset, limit) {
 // flight, so only its latest overlap matters.
 const PLAN_WINDOW = Object.freeze({
   owner: (review) => taskPageShown() ? currentReviewTask(review) : null,
-  fetch: (task, revision, offset, review) => anchorPlanActive(task, review, revision,
-    getPlanWindow(task.id, revision, offset, 256)),
+  fetch: (task, revision, offset) => readPlanWindow(task.id, revision, offset, 256),
   adopt(review, window) {
     adoptExecutionWindow(review, window);
     review.message = null;
@@ -2898,7 +2925,7 @@ async function readReviewWindow(kind, review, offset, overlapsViewport, settled)
     && task.snapshot.sessionId === sessionId && review.summary.request_id === publication
     && review.summary.view_revision === revision;
   const releaseForeground = reads.beginForeground();
-  const job = reads.request(current, () => kind.fetch(task, revision, offset, review));
+  const job = reads.request(current, () => kind.fetch(task, revision, offset));
   const intent = {offset, overlapsViewport, settled, cancel() {
     job.cancel();
     intent.settled?.("retired");
@@ -3155,8 +3182,7 @@ async function refreshExecutionWindow(task) {
         task.review.executionWindowDemand.token);
       try {
         task.review.cadence.automaticReadAt = performance.now();
-        const window = await anchorPlanActive(task, review, viewRevision,
-          getPlanWindow(task.id, viewRevision, offset, 256));
+        const window = await readPlanWindow(task.id, viewRevision, offset, 256);
         if (tasks.get(task.id) === task && task.review.review === review
             && task.snapshot.executionSessionId === sessionId && task.snapshot.planRequestId === requestId
             && window.disposition === "current") {
@@ -3238,7 +3264,8 @@ async function readPlanReview(task, run) {
         || task.snapshot.executionSessionId !== sessionId || task.snapshot.planRequestId !== planRequestId) return "retired";
     observeOriginalExecution(task, summary.request_id, summary.execution);
     sessionId = task.snapshot.executionSessionId;
-    const window = await getPlanWindow(task.id, summary.view_revision, 0, 256);
+    const carried = carriedPresentation(PLAN_SURFACE, reviewOwner, summary);
+    const window = await readPlanWindow(task.id, summary.view_revision, 0, 256, carried?.activeNodeId ?? null);
     if (tasks.get(task.id) === task && task.review.reviewLoad.token === request
         && task.snapshot.executionSessionId === sessionId && task.snapshot.planRequestId === summary.request_id
         && window.disposition === "current") {
@@ -3314,6 +3341,10 @@ async function readPlanReview(task, run) {
       highlightRun: slot("highlight-run"),
       executionDetail: null,
       planDetail: null,
+      // A reread of the same plan reopens where the user was (plan_review.js
+      // initialActive, restoreViewport); a new plan's scrollTop is unset, so it opens fresh.
+      activeNodeId: carried?.activeNodeId ?? null,
+      scrollTop: carried?.scrollTop,
       follow: {
         enabled: retainedFollow === null ? started && eligibleFollow : retainedFollow.enabled,
         eligible: eligibleFollow,
@@ -3371,22 +3402,21 @@ async function readPlanWindowAtAnchor(task, review, summary, anchorNodeId, fallb
       offset = 0;
     }
   }
-  return anchorPlanActive(task, review, summary.view_revision,
-    getPlanWindow(task.id, summary.view_revision, offset, 256));
+  return readPlanWindow(task.id, summary.view_revision, offset, 256);
 }
 
 // A Plan window read of a view revision the review's window does not have
 // (a view change, a selection, a move reveal, or a page or refresh read after
-// one) tells the table where its active node is in that view, as Inventory's
-// anchored window reads do: the table follows the node to its index, or
-// forgets it when the view no longer shows it (data_table.js anchorMatches).
-// The anchor read runs beside the window read; without its answer the window
-// goes on unanchored. The viewport stays where the read placed it. A read of
-// the window's own view returns the window read itself.
-function anchorPlanActive(task, review, revision, windowRead) {
-  const nodeId = review.window?.view_revision === revision ? null : review.activeNodeId ?? null;
+// one), or a reread's window (readPlanReview), tells the table where the
+// active node is in that view, as Inventory's anchored window reads do: the
+// table follows the node to its index, or forgets it when the view no longer
+// shows it (data_table.js anchorMatches). The anchor read runs beside the
+// window read; without its answer the window goes on unanchored. The viewport
+// stays where the read placed it. With no node to anchor it returns the window
+// read itself.
+function anchorPlanActive(taskId, revision, nodeId, windowRead) {
   if (nodeId === null) return windowRead;
-  const anchorRead = getPlanAnchor(task.id, revision, nodeId).catch(() => null);
+  const anchorRead = getPlanAnchor(taskId, revision, nodeId).catch(() => null);
   return windowRead.then(async (window) => {
     const anchor = await anchorRead;
     if (anchor?.disposition !== "current" || window.disposition !== "current"
@@ -3422,8 +3452,8 @@ async function revealPlanMoveDestination(review, nodeId) {
       }
     });
     if (!stillCurrent()) return;
-    const window = await anchorPlanActive(task, review, result.summary.view_revision,
-      getPlanWindow(task.id, result.summary.view_revision, navigationWindowOffset(result.index ?? 0), 256));
+    const window = await readPlanWindow(task.id, result.summary.view_revision,
+      navigationWindowOffset(result.index ?? 0), 256);
     if (!stillCurrent()) return;
     if (window.disposition !== "current"
         || window.view_revision !== result.summary.view_revision
@@ -3531,7 +3561,7 @@ async function retryReviewOutcome(review) {
 async function readPlanNavigationWindow(review, current, ...args) {
   const task = retainedReviewTask(review);
   if (task === null || !current()) return null;
-  return tableReadOwner(task).request(current, () => getPlanWindow(...args)).promise;
+  return tableReadOwner(task).request(current, () => readPlanWindow(...args)).promise;
 }
 
 async function readInventoryNavigationWindow(review, current, taskId, revision, offset, limit) {

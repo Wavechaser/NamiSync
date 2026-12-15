@@ -666,14 +666,18 @@ acting on it. Clear identity only when authoritative current-view evidence estab
 including filter/search/collapse/deletion, not because a bounded window omits it.
 Collapsing an active row's parent therefore clears that row and its Refresh
 selected target; expanding the parent does not restore the former active identity.
-Inventory's window reads nominate the active node; Plan's window read of a view
-revision its review window does not have also reads the active node's anchor
-(`get_plan_anchor`) and hands the table the same anchor fields. A window of
+Inventory's window reads nominate the active node; Plan's one window reader
+(`readPlanWindow`; only the keyboard row lookup, which reads row identity,
+reads directly), reading a view revision its review window does not have,
+also reads the active node's anchor (`get_plan_anchor`) and hands the table the
+same anchor fields. A reread of the same plan anchors the node it carries in
+any view. A window of
 another view that does not anchor the active node leaves its place unknown:
 no row is marked and travel starts from the first fully visible row, and the
 node stays active, marked again when a window renders its row. The table
 acts on the row at the active index only when that row holds the active node.
-A reopened review keeps its active row.
+A reopened review keeps its active row, and so does a reread of the same plan
+or inventory (a run's end, Reload view, recovery), with its scroll position.
 Follow and Go never retarget highlighting, checkbox selection, detail or keyboard
 focus.
 

@@ -2339,6 +2339,86 @@ def test_the_travel_lookup_scan_flags_each_bypass(original: str, mutation: str, 
     assert violation in _travel_lookup_violations(source.replace(original, mutation))
 
 
+# A reread keeps the user's place (M2-B15 F): each page installs a new review in
+# one constructor, which takes what it carries from carriedPresentation, and
+# reads its windows through one anchored reader. getPlanWindow is called only
+# by readPlanWindow and the travel lookup (row identity only); getInventoryWindow
+# only by readInventoryWindow and Inventory's one-row reads (the reread's
+# viewport anchor and the focused detail row). Same scan as REVIEW_READ_SITES,
+# so a reference that is not a call counts; a spelling built at run time is
+# invisible.
+REVIEW_INSTALL_SITES = {
+    "getPlanWindow": (r"\bgetPlanWindow\b", {"app.js"},
+                      {("app.js", "import"): 1, ("app.js", "readPlanWindow"): 1, ("app.js", "readTravelRow"): 1}),
+    "getInventoryWindow": (r"\bgetInventoryWindow\b", {"app.js"},
+                           {("app.js", "import"): 1, ("app.js", "readInventoryReview"): 1,
+                            ("app.js", "readInventoryWindow"): 1, ("app.js", "INVENTORY_DETAIL"): 1}),
+    "review install": (rf"(?:\.\s*|\[\s*{_JS_QUOTE})(?:review|inventoryReview){_JS_QUOTE}?\s*\]?\s*"
+                       r"(?:\|\||&&|\?\?)?=(?!=)", None,
+                       {("app.js", "readPlanReview"): 1, ("app.js", "readInventoryReview"): 1}),
+    "carriedPresentation": (r"\bcarriedPresentation\b", None,
+                            {("app.js", "carriedPresentation"): 1, ("app.js", "readPlanReview"): 1,
+                             ("app.js", "readInventoryReview"): 1}),
+}
+
+
+def _review_reader_violations(source: str) -> list[str]:
+    violations = _review_read_owner_violations({"app.js": source}, REVIEW_INSTALL_SITES)
+    code = _js_code(source)
+    spans = _js_spans(code)
+    for name in ("readPlanReview", "readInventoryReview"):
+        start, end = spans.get(name, (0, 0))
+        body = code[start:end]
+        install = re.search(r"\.\s*(?:review|inventoryReview)\s*=\s*\{", body)
+        literal = "" if install is None else _js_expression_after(body, install.end() - 1)
+        # The new review states the active node and position it carries.
+        for key in ("activeNodeId", "scrollTop"):
+            if re.search(rf"\b{key}\b", literal) is None:
+                violations.append(f"{name}'s new review omits {key}")
+        if re.search(r"(?<![.\w$])carried\b", literal) is None:
+            violations.append(f"{name}'s new review reads nothing carried")
+    start, end = spans.get("readPlanReview", (0, 0))
+    reads = _js_call_arguments(code[start:end], "readPlanWindow")
+    if len(reads) != 1 or re.search(r"(?<![.\w$])carried\b", reads[0]) is None:
+        violations.append("readPlanReview does not anchor the carried node")
+    return violations
+
+
+def test_a_reread_carries_the_users_place_through_one_helper_and_anchored_readers() -> None:
+    assert _review_reader_violations(_source_assets()["app.js"]) == []
+
+
+@pytest.mark.parametrize(("original", "mutation", "violation"), [
+    ("        const window = await readPlanWindow(task.id, viewRevision, offset, 256);",
+     "        const window = await getPlanWindow(task.id, viewRevision, offset, 256);", "getPlanWindow"),
+    ("window: readPlanWindow,", "window: getPlanWindow,", "getPlanWindow"),
+    ("() => readPlanWindow(...args)).promise;", "() => (0, getPlanWindow)(...args)).promise;", "getPlanWindow"),
+    ("  return readPlanWindow(task.id, summary.view_revision, offset, 256);",
+     "  const read = getPlanWindow;\n  return read(task.id, summary.view_revision, offset, 256);", "getPlanWindow"),
+    ("  fetch: (task, revision, offset) => readInventoryWindow(task.id, revision, offset, 256),",
+     "  fetch: (task, revision, offset) => getInventoryWindow(task.id, revision, offset, 256),", "getInventoryWindow"),
+    ("    retireInventoryDetail(review);\n    const invalidation = invalidateInventoryReview(task);",
+     "    retireInventoryDetail(review);\n    task.review.inventoryReview = {...review};\n"
+     "    const invalidation = invalidateInventoryReview(task);", "review install"),
+    ("    retireInventoryDetail(review);\n    const invalidation = invalidateInventoryReview(task);",
+     "    retireInventoryDetail(review);\n    task.review['review'] ??= review;\n"
+     "    const invalidation = invalidateInventoryReview(task);", "review install"),
+    ("    const carried = carriedPresentation(INVENTORY_SURFACE, previousReview, summary);",
+     "    const carried = {activeNodeId: previousReview?.activeNodeId, scrollTop: previousReview?.scrollTop ?? 0};",
+     "carriedPresentation"),
+    ("      scrollTop: carried?.scrollTop,\n", "", "readPlanReview's new review omits scrollTop"),
+    ("      activeNodeId: carried?.activeNodeId ?? null,\n      scrollTop: carried?.scrollTop,\n",
+     "      activeNodeId: reviewOwner?.activeNodeId ?? null,\n      scrollTop: reviewOwner?.scrollTop,\n",
+     "readPlanReview's new review reads nothing carried"),
+    ("readPlanWindow(task.id, summary.view_revision, 0, 256, carried?.activeNodeId ?? null)",
+     "readPlanWindow(task.id, summary.view_revision, 0, 256)", "readPlanReview does not anchor the carried node"),
+])
+def test_the_review_reader_scan_flags_each_bypass(original: str, mutation: str, violation: str) -> None:
+    source = _source_assets()["app.js"].replace("\r\n", "\n")
+    assert source.count(original) == 1, original
+    assert any(found.startswith(violation) for found in _review_reader_violations(source.replace(original, mutation)))
+
+
 @pytest.mark.supplemental_node
 def test_supplemental_node_tree_probe_uses_production_modules(
     tree_window_fixture: TreeWindowFixture,

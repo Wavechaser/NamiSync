@@ -3451,7 +3451,8 @@ const scrollOverrides = {
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",
   "rail.js": "export const createTaskRail = () => ({ element: document.createElement('nav'), render(...args) { globalThis.causeHolderCheck(args); } });",
 };
-scrollAppSource += "\nexport { adoptTask, selectTask, panel, startCurrentPlan, changePlanSelection, changePlanView };";
+scrollAppSource += "\nexport { adoptTask, selectTask, panel, startCurrentPlan, changePlanSelection, changePlanView,"
+  + " acceptTaskRelease, requestReviewRead, PLAN_SURFACE };";
 const scrollModules = await assetModules(assetRoot, { ...scrollOverrides, "app.js": scrollAppSource });
 const scrollApp = await scrollModules.load("app.js");
 // Hold the real start path at setup admission, then at the original start
@@ -3906,6 +3907,177 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   await settleScroll();
   assert.equal(inputHighlights.length, highlightBefore + 1, "one highlight mutation carries the travel");
   assert.equal(scrollReview.highlightNavigation?.version, 4, "Down presses from a row checkbox coalesce");
+}
+{
+  // M2-B15 F (checkpoint review F1, F2): a reread of the same plan, at a run's
+  // end, on Reload view or on recovery, builds a new review that keeps the
+  // active row and the scroll position, as reopening does (app.js
+  // carriedPresentation, readPlanWindow); Plan again opens fresh. Its own task
+  // keeps it apart from the travel held above.
+  const keys = findByClass(scrollPane, "nami-plan-review__rows");
+  const nodeAt = (index) => `node-${index.toString(16).padStart(32, "0")}`;
+  const nodeIndex = (nodeId) => Number.parseInt(nodeId.slice(5), 16);
+  const activeNode = () => keys.children.find((child) => child.id !== ""
+    && child.id === keys.getAttribute("aria-activedescendant"))?.dataset.nodeId ?? null;
+  const rereadId = `task-${"a".repeat(32)}`;
+  const executionId = "c".repeat(32);
+  const strict = {...globalThis.planScrollHarness};
+  let publication = "b".repeat(32);
+  let view = {revision: 0, total: 1000, node: (index) => index, index: (node) => node};
+  // The server's highlight: its revision and focus row.
+  let served = {revision: 3, focus: null};
+  let paintStale = false;
+  const execution = {...scrollSummary.execution, execution_revision: 1, session_id: executionId};
+  const focusNode = () => served.focus === null ? null : nodeAt(view.node(served.focus));
+  const rereadSummary = () => ({...scrollSummary, task_id: rereadId, request_id: publication,
+    view_revision: view.revision, visible_row_count: view.total, selection_state: "committed", execution,
+    highlight_revision: served.revision, highlight_anchor_node_id: focusNode(),
+    highlight_focus_node_id: focusNode(), highlight_focus_visible_index: served.focus});
+  const rereadWindow = (offset) => {
+    const rows = [];
+    for (let index = offset; index < Math.min(view.total, offset + 256); index += 1) {
+      rows.push({...scrollWindow(0).rows[0], node_id: nodeAt(view.node(index)), visible_index: index,
+        highlighted: index === served.focus});
+    }
+    return {...scrollWindow(0), view_revision: view.revision, execution, offset, total: view.total, rows,
+      highlight_revision: paintStale ? served.revision - 1 : served.revision};
+  };
+  const anchored = [];
+  globalThis.planScrollHarness.openPlanView = () => Promise.resolve(rereadSummary());
+  scrollReply = {get promise() { return Promise.resolve(rereadWindow(scrollReads.at(-1)[2])); }};
+  // As the server does, a hidden node resolves to its nearest visible ancestor.
+  planAnchorReply = (_task, revision, nodeId) => {
+    anchored.push(nodeId);
+    const index = view.index(nodeIndex(nodeId));
+    const ancestor = index === null ? view.ancestor ?? null : null;
+    return Promise.resolve({disposition: "current", view_revision: revision,
+      node_id: index !== null ? nodeId : ancestor === null ? null : nodeAt(ancestor),
+      index: index !== null ? index : ancestor === null ? null : view.index(ancestor)});
+  };
+  const sent = [];
+  globalThis.planScrollHarness.mutatePlanHighlight = (...args) => {
+    const [, , revision, gesture, nodeId] = args;
+    sent.push([gesture, nodeId]);
+    served = {revision: revision + 1, focus: view.index(nodeIndex(nodeId))};
+    return Promise.resolve({...rereadSummary(), disposition: "applied"});
+  };
+  const rereadTask = scrollApp.adoptTask({task_id: rereadId, session_id: executionId, session_state: "active",
+    session_released: false, task_kind: "sync-plan", request_id: executionId, plan_request_id: publication,
+    session_kind: "sync-execution"});
+  const settleAll = async () => {
+    for (let index = 0; index < 6; index += 1) {
+      await settleScroll(); await rereadTask.review.review?.highlightQueue.catch(() => {});
+      document.defaultView.flushAnimationFrame();
+    }
+  };
+  const wheel = async (row) => {
+    const event = {target: scrollViewport};
+    document.dispatch("wheel", event);
+    scrollViewport.dispatch("wheel", event);
+    scrollViewport.scrollTop = row * ROW_HEIGHT;
+    scrollViewport.dispatch("scroll");
+    await settleAll();
+  };
+  const down = async () => {
+    keys.dispatch("keydown", {key: "ArrowDown"});
+    await settleAll();
+    return sent.at(-1);
+  };
+  // Each reread builds a new review; it keeps the active node and position.
+  const reread = async (label, read) => {
+    const before = rereadTask.review.review;
+    await read();
+    await settleAll();
+    assert.notEqual(rereadTask.review.review, before, `${label}: the reread builds a new review`);
+    return rereadTask.review.review;
+  };
+  scrollApp.selectTask(rereadId);
+  await settleAll();
+  assert.ok(rereadTask.review.review, "the running execution's review is read");
+  // Row 6 active, Follow off, the list scrolled two rows down.
+  rereadTask.review.review.follow.enabled = false;
+  findByDataset(keys, "nodeId", nodeAt(6)).dispatch("click");
+  await settleAll();
+  assert.equal(activeNode(), nodeAt(6));
+  await wheel(2);
+  assert.equal(activeNode(), nodeAt(6));
+
+  // F1: the run ends (the drain's terminal release); the reread keeps row 6.
+  rereadTask.snapshot.sessionState = "completed";
+  await reread("run end", async () => { scrollApp.acceptTaskRelease(rereadTask, executionId); });
+  assert.equal(activeNode(), nodeAt(6), "F1: the run's end keeps the active row");
+  assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT, "F1: the run's end keeps the scroll position");
+  assert.ok(anchored.includes(nodeAt(6)), "F1: the reread anchors the carried node in its own view");
+  assert.deepEqual(await down(), ["replace", nodeAt(7)], "F1: Down after the run's end names row 7");
+  assert.equal(activeNode(), nodeAt(7));
+
+  // F2: a step whose paint read is stale offers Reload view; Reload view keeps row 7.
+  paintStale = true;
+  assert.deepEqual(await down(), ["replace", nodeAt(8)]);
+  paintStale = false;
+  assert.equal(rereadTask.review.review.reload?.message?.code, "highlight_unavailable");
+  assert.equal(activeNode(), nodeAt(7), "the refused step paints nothing");
+  await reread("Reload view", async () => { findAction(scrollPane, "plan-reload").dispatch("click"); });
+  assert.equal(activeNode(), nodeAt(7), "F2: Reload view keeps the active row");
+  assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT, "F2: Reload view keeps the scroll position");
+  assert.deepEqual(await down(), ["replace", nodeAt(8)], "F2: Down after Reload view names the active row plus one");
+  assert.equal(activeNode(), nodeAt(8));
+
+  // Recovery: a return to a view left unconfirmed rereads it, keeping row 8.
+  rereadTask.review.planViewUnconfirmed = {};
+  await reread("recovery", () => scrollApp.requestReviewRead(scrollApp.PLAN_SURFACE, rereadTask, "return"));
+  assert.equal(rereadTask.review.planViewUnconfirmed, null);
+  assert.equal(activeNode(), nodeAt(8), "recovery keeps the active row");
+  assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT, "recovery keeps the scroll position");
+  assert.deepEqual(await down(), ["replace", nodeAt(9)], "Down after recovery names the active row plus one");
+
+  // Detached: the active row 410 lies outside the reread's first window and
+  // the viewport; its anchor keeps it, and Down pages in row 411.
+  await wheel(400);
+  findByDataset(keys, "nodeId", nodeAt(410)).dispatch("click");
+  await settleAll();
+  assert.equal(activeNode(), nodeAt(410));
+  await wheel(2);
+  assert.equal(keys.getAttribute("aria-activedescendant"), null, "the active row is detached");
+  const detached = await reread("detached", () => scrollApp.requestReviewRead(scrollApp.PLAN_SURFACE, rereadTask, "invalidated"));
+  assert.equal(detached.activeNodeId, nodeAt(410), "a detached active row's node is kept");
+  assert.equal(detached.window.anchor_visible_index, 410, "the reread's window anchors the carried node");
+  assert.equal(keys.getAttribute("aria-activedescendant"), null);
+  assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT);
+  assert.deepEqual(await down(), ["replace", nodeAt(411)], "Down after a detached reread pages in the active row plus one");
+  assert.equal(activeNode(), nodeAt(411));
+
+  // Hidden: a reread whose view leaves out the active node marks no row, and
+  // Down starts from the first fully visible row.
+  await wheel(405);
+  const top = scrollViewport.scrollTop;
+  view = {revision: 1, total: 999, node: (index) => index < 411 ? index : index + 1,
+    index: (node) => node === 411 ? null : node < 411 ? node : node - 1, ancestor: 2};
+  served = {revision: served.revision, focus: null};
+  await reread("hidden", () => scrollApp.requestReviewRead(scrollApp.PLAN_SURFACE, rereadTask, "invalidated"));
+  assert.equal(activeNode(), null, "hidden: no row is active");
+  assert.equal(walk(keys).some((node) => node.dataset?.active === "true"), false);
+  assert.equal(scrollViewport.scrollTop, top, "hidden: the scroll position is kept");
+  const first = Math.ceil(scrollViewport.scrollTop / ROW_HEIGHT);
+  assert.deepEqual(await down(), ["replace", nodeAt(view.node(first + 1))],
+    "hidden: Down starts from the first fully visible row");
+
+  // Plan again: another publication opens fresh, with no carried row or position.
+  publication = "d".repeat(32);
+  rereadTask.snapshot.planRequestId = publication;
+  view = {revision: 0, total: 1000, node: (index) => index, index: (node) => node};
+  served = {revision: 0, focus: null};
+  const anchoredBefore = anchored.length;
+  const fresh = await reread("Plan again", () => scrollApp.requestReviewRead(scrollApp.PLAN_SURFACE, rereadTask, "invalidated"));
+  assert.deepEqual([fresh.activeNodeId ?? null, fresh.scrollTop], [null, undefined], "Plan again carries nothing");
+  assert.equal(anchored.length, anchoredBefore, "Plan again anchors no node");
+  assert.equal(activeNode(), null, "Plan again marks no row");
+  assert.equal(scrollViewport.scrollTop, 0, "Plan again opens at the top");
+  assert.deepEqual(await down(), ["replace", nodeAt(1)], "Plan again: Down starts from the first row");
+
+  Object.assign(globalThis.planScrollHarness, strict);
+  planAnchorReply = () => Promise.reject(new Error("unused bridge command"));
+  scrollReply = null;
 }
 if (process.argv[5] === "--sort-fixture") {
   const receipts = JSON.parse(await readFile(process.argv[6], "utf8"));

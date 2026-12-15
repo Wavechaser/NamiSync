@@ -1158,7 +1158,13 @@ row there (the position, not necessarily the same row); otherwise it reveals
 the highlight, else shows the top. A position outside the retained window
 reads the window there through the table's ordinary window request. A reopened
 Plan keeps its active row, as Inventory does, even when that row lies outside
-that window, so keys continue from it. A new review opens as before.
+that window, so keys continue from it. A reread of the same plan, or of the
+same location's inventory across its Verify and Refresh selected runs (a run's
+end, Reload view, recovery) builds a new review that keeps the active
+row and the position, as reopening does: `carriedPresentation` (`app.js`)
+carries both from the review it replaces, and the reread's window anchors the
+active node, so a node the new view hides marks no row and keys start from the
+first fully visible row. A new review, Plan again's included, opens as before.
 
 ### Live execution controls
 
