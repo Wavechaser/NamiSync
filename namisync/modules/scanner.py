@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import stat as stat_module
 from contextlib import AbstractContextManager
+from ctypes import wintypes
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path, PureWindowsPath
@@ -249,6 +251,64 @@ class NativeScannerBackend:
 
     def scandir(self, path: str) -> AbstractContextManager[Iterator[DirectoryEntry]]:
         return os.scandir(to_extended_length_path(path))  # type: ignore[return-value]
+
+    def stored_name(self, path: str) -> str:
+        """The final component's name as its directory stores it, case included."""
+
+        return _find_stored_name(to_extended_length_path(path))
+
+
+class _Win32FindData(ctypes.Structure):
+    _fields_ = [
+        ("dwFileAttributes", wintypes.DWORD),
+        ("ftCreationTime", wintypes.FILETIME),
+        ("ftLastAccessTime", wintypes.FILETIME),
+        ("ftLastWriteTime", wintypes.FILETIME),
+        ("nFileSizeHigh", wintypes.DWORD),
+        ("nFileSizeLow", wintypes.DWORD),
+        ("dwReserved0", wintypes.DWORD),
+        ("dwReserved1", wintypes.DWORD),
+        ("cFileName", wintypes.WCHAR * 260),
+        ("cAlternateFileName", wintypes.WCHAR * 14),
+    ]
+
+
+_FIND_EX_INFO_BASIC = 1
+_FIND_EX_SEARCH_NAME_MATCH = 0
+_INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+_FIND_BINDINGS: tuple[object, object] | None = None
+
+
+def _find_stored_name(path: str) -> str:
+    """Ask the directory for one entry's stored name; it reads no content."""
+
+    global _FIND_BINDINGS
+    if os.name != "nt":
+        raise OSError("stored names need Windows")
+    if _FIND_BINDINGS is None:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        find_first = kernel32.FindFirstFileExW
+        find_first.argtypes = [
+            wintypes.LPCWSTR, ctypes.c_int, wintypes.LPVOID,
+            ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
+        ]
+        find_first.restype = wintypes.HANDLE
+        find_close = kernel32.FindClose
+        find_close.argtypes = [wintypes.HANDLE]
+        find_close.restype = wintypes.BOOL
+        _FIND_BINDINGS = (find_first, find_close)
+    find_first, find_close = _FIND_BINDINGS
+    data = _Win32FindData()
+    handle = find_first(
+        path, _FIND_EX_INFO_BASIC, ctypes.byref(data),
+        _FIND_EX_SEARCH_NAME_MATCH, None, 0,
+    )
+    if handle is None or handle == _INVALID_HANDLE_VALUE:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return data.cFileName
+    finally:
+        find_close(handle)
 
 
 def _attributes(stat: os.stat_result) -> int:
@@ -1088,6 +1148,7 @@ class WalkingScanner:
                 )
                 complete = False
                 continue
+            rel_path = self._stored_spelling(authority.logical_root, rel_path)
             is_directory = (
                 stat_module.S_ISDIR(stat.st_mode)
                 and not is_reparse_stat(stat)
@@ -1152,6 +1213,30 @@ class WalkingScanner:
                 )
                 warnings.append(ScanWarning(ScanWarningCode.UNKNOWN_TYPE, rel_path))
         return complete
+
+    def _stored_spelling(self, root: str, rel_path: str) -> str:
+        """``rel_path`` as the volume stores its names, as a full walk records them.
+
+        A selected path is typed, so its case may differ from the names on
+        disk. Each component's stored name replaces the typed one; the result
+        is used only when it names the same path, so a short (8.3) name or a
+        name that changed meanwhile keeps the typed spelling.
+        """
+
+        stored_name = getattr(self._backend, "stored_name", None)
+        if not callable(stored_name):
+            return rel_path
+        try:
+            parts = validate_relative_path(rel_path).split("\\")
+            spelled = "\\".join(
+                stored_name(join_under_root(root, "\\".join(parts[: index + 1])))
+                for index in range(len(parts))
+            )
+            if normalize_relative_path(spelled) == normalize_relative_path(rel_path):
+                return validate_relative_path(spelled)
+        except (OSError, PathValidationError, TypeError):
+            pass
+        return rel_path
 
     def _admit_scoped_ancestors(
         self,

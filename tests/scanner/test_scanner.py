@@ -278,6 +278,45 @@ def test_offline_root_is_not_a_complete_empty_snapshot(tmp_path: Path) -> None:
     assert result.warnings[0].code is ScanWarningCode.ROOT_UNAVAILABLE
 
 
+def test_selected_scan_records_the_stored_spelling_not_the_typed_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Sub").mkdir()
+    (tmp_path / "Sub" / "F.txt").write_text("f", encoding="utf-8")
+    scanner = WalkingScanner()
+    monkeypatch.setattr(scanner._backend, "scandir", lambda path: (_ for _ in ()).throw(AssertionError("full walk")))
+
+    result = scanner.scan(
+        Root(str(tmp_path), "source"),
+        IgnoreSet(),
+        _ctx(),
+        ScanScope.selected(("SUB\\f.TXT", "sub")),
+    )
+
+    assert result.complete
+    assert [(record.rel_path, record.rel_path_key) for record in result.files] == [
+        ("Sub\\F.txt", "SUB\\F.TXT")
+    ]
+    assert [record.rel_path for record in result.directories] == ["Sub"]
+
+
+def test_selected_scan_keeps_the_typed_spelling_when_stored_names_disagree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "one.txt").write_text("1", encoding="utf-8")
+    scanner = WalkingScanner()
+    # A short (8.3) name, or a rename between lstat and the lookup, names
+    # another path: the typed spelling stands rather than a different row.
+    monkeypatch.setattr(scanner._backend, "stored_name", lambda path: "other.txt")
+
+    result = scanner.scan(
+        Root(str(tmp_path), "source"), IgnoreSet(), _ctx(),
+        ScanScope.selected(("ONE.txt",)),
+    )
+
+    assert [record.rel_path for record in result.files] == ["ONE.txt"]
+
+
 def test_selected_refresh_is_complete_for_scope_without_a_full_walk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

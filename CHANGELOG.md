@@ -27,6 +27,12 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Selected inventory path spelling (2026-12-15)
+
+- A selected inventory (`inventory --path`) now records each path as the
+  volume stores it, so `SUB\F.TXT` typed for `Sub\F.txt` no longer changes
+  the row's spelling.
+
 #### CLI error owner (2026-12-15)
 
 - Typed errors from below the command line end every command through one
