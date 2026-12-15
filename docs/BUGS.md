@@ -113,6 +113,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0397"></a>
+
+- MINOR - OPEN (2026-12-15). Gallery icon registry intermittent failure. One
+  isolated headed run of the component gallery failed all four tests at its
+  `icon_registry` measurement step (reason `icon_invariant`, an `Error`), a
+  step that runs before any presets specimen; the same tree then passed four
+  of four, and the previous gallery passed `test_sh_g_14`. Cause unknown
+  (inferred: the icon decode check); not reproduced on demand. Found during
+  M2-B13b's gallery outcome; log retained only in that session's scratch.
+
 <a id="bug-0002"></a>
 
 - MINOR - FIXED (2026-10-04). Observation contract drift. The optional
