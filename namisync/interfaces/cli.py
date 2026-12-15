@@ -18,6 +18,7 @@ from pathlib import Path, PurePath
 from types import SimpleNamespace
 from typing import TextIO
 
+from namisync.interfaces.cli_errors import Effect, Row, entry_for
 from namisync.interfaces.command_ingress import (
     INVALID_COMMAND_REQUEST,
     MAX_COMMAND_ENVELOPE_BYTES,
@@ -270,6 +271,71 @@ def _unexpected_end(report: _JsonReport, error: BaseException) -> int:
         file=report.stderr,
     )
     return EXIT_FAILED
+
+
+def _error_stream(raw_errors: TextIO) -> TextIO:
+    """The stream the command's own human error lines go to, as ``_main`` chose it."""
+
+    report = _JSON.get()
+    return _OutputStream(raw_errors) if report is None else report.stderr
+
+
+_EFFECT_UNKNOWN = (
+    "Not known here: whether this command changed anything before it stopped; "
+    "namisync history lists the runs it recorded."
+)
+
+
+_SETTLED = (
+    "Its session had already finished, as shown above; namisync history lists "
+    "what it recorded."
+)
+
+
+def _typed_end(
+    error: BaseException,
+    stderr: TextIO,
+    *,
+    nothing: str | None,
+    settled: SessionRecordView | None = None,
+    announce: str | None = None,
+    unknown: str = _EFFECT_UNKNOWN,
+) -> int | None:
+    """End the command on a typed error ``cli_errors`` maps to a row, else None.
+
+    ``nothing`` is the command's sentence for the phase it reached ("Nothing
+    was planned."), given only while the ``try`` covers no write. It is
+    printed only when the error's own effect is ``NOTHING`` too. Otherwise
+    the effect is unknown (``unknown``, or the settled session's result when
+    ``settled`` is given, which is recorded), and a refusal, whose exit ``3``
+    says nothing was changed, ends ``4`` ``could-not-finish`` with the row's
+    detail. ``announce`` is printed first.
+    """
+
+    row = entry_for(type(error))
+    if not isinstance(row, Row):
+        return None
+    detail = row.detail(error) if callable(row.detail) else row.detail
+    if announce is not None:
+        print(announce, file=stderr)
+    if settled is not None:
+        _record("result", settled.result)
+    unchanged = nothing is not None and settled is None and row.effect is Effect.NOTHING
+    lead, reason, code = row.lead, row.reason, row.exit
+    if not unchanged and code == EXIT_REFUSED:
+        lead, reason, code = "Could not finish", "could-not-finish", EXIT_FAILED
+    print(f"{lead}: {_safe(error)}", file=stderr)
+    print(row.guidance, file=stderr)
+    if unchanged:
+        print(nothing, file=stderr)
+    else:
+        print(_SETTLED if settled is not None else unknown, file=stderr)
+    _reason(reason, detail)
+    return code
+
+
+def _headline(record: SessionRecordView) -> str:
+    return "-" if record.result is None else f"{record.result.headline}"
 
 
 def _json_spelled(arguments: list[str]) -> bool:
@@ -606,11 +672,15 @@ def main(
         try:
             code = _main(arguments, input_stream, raw_output, raw_errors)
         except (Exception, KeyboardInterrupt) as error:
+            # A typed error the table maps ends with its row, in text mode too;
+            # where the command stopped is not known here.
+            code = _typed_end(error, _error_stream(raw_errors), nothing=None)
             report = _JSON.get()
-            if report is None:
-                raise
-            # Exactly one result object under --json, whatever ended the command.
-            code = _unexpected_end(report, error)
+            if code is None:
+                if report is None:
+                    raise
+                # Exactly one result object under --json, whatever ended the command.
+                code = _unexpected_end(report, error)
         report = _JSON.get()
     finally:
         _JSON.reset(context)
@@ -748,6 +818,8 @@ def _run_sync(
     try:
         service = NamiSyncService(ledger, history)
     except (OSError, ValueError) as error:
+        if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
+            return code
         print(f"Configuration error: {_safe(error)}", file=stderr)
         print(
             "Use distinct local ledger, history, and settings paths outside "
@@ -765,6 +837,8 @@ def _run_sync(
                     namespace.operations_file, namespace.source, namespace.target,
                 )
             except (OSError, ValueError) as error:
+                if (code := _typed_end(error, stderr, nothing="Nothing was written.")) is not None:
+                    return code
                 print(
                     f"Input error: the --operations-file path is refused: {_safe(error)}.",
                     file=stderr,
@@ -785,39 +859,53 @@ def _run_sync(
             return refusal
         plan_session = None
         try:
-            plan_session = service.start_plan(
-                namespace.source,
-                namespace.target,
-                deletion_policy=namespace.deletion_policy,
-                overrides=None if overrides == PlanOptionOverrides() else overrides,
-            )
-            plan_record = _wait_for_result(
-                service, plan_session.session_id, stdout, stderr
-            )
-        except SyncPathInputError as error:
-            print(f"Input error: {_safe(error)}", file=stderr)
-            print(
-                "Choose two existing, distinct, non-nested directories and retry.",
-                file=stderr,
-            )
-            _reason("input", "sync-roots")
-            return EXIT_USAGE
-        except (OSError, ValueError) as error:
-            print(f"Planning input error: {_safe(error)}", file=stderr)
-            print(
-                "Use accessible roots and distinct local database paths outside both roots.",
-                file=stderr,
-            )
-            _reason("input", "planning")
-            return EXIT_USAGE
-        except SessionAdmissionRefused as error:
-            print(f"Planning refused: {_safe(error)}", file=stderr)
-            _reason("admission-refused", "planning")
-            return EXIT_REFUSED
-        except Exception as error:
-            print(f"Planning could not start: {_safe(error)}", file=stderr)
-            _reason("could-not-start", "planning")
-            return EXIT_FAILED
+            # One service effect per try, so a failure while waiting is never
+            # reported as a plan that did not start.
+            try:
+                plan_session = service.start_plan(
+                    namespace.source,
+                    namespace.target,
+                    deletion_policy=namespace.deletion_policy,
+                    overrides=None if overrides == PlanOptionOverrides() else overrides,
+                )
+            except SyncPathInputError as error:
+                print(f"Input error: {_safe(error)}", file=stderr)
+                print(
+                    "Choose two existing, distinct, non-nested directories and retry.",
+                    file=stderr,
+                )
+                _reason("input", "sync-roots")
+                return EXIT_USAGE
+            except (OSError, ValueError) as error:
+                if (code := _typed_end(error, stderr, nothing="Nothing was planned.")) is not None:
+                    return code
+                print(f"Planning input error: {_safe(error)}", file=stderr)
+                print(
+                    "Use accessible roots and distinct local database paths outside both roots.",
+                    file=stderr,
+                )
+                _reason("input", "planning")
+                return EXIT_USAGE
+            except SessionAdmissionRefused as error:
+                print(f"Planning refused: {_safe(error)}", file=stderr)
+                _reason("admission-refused", "planning")
+                return EXIT_REFUSED
+            except Exception as error:
+                if (code := _typed_end(error, stderr, nothing="Nothing was planned.")) is not None:
+                    return code
+                print(f"Planning could not start: {_safe(error)}", file=stderr)
+                _reason("could-not-start", "planning")
+                return EXIT_FAILED
+            try:
+                plan_record = _wait_for_result(
+                    service, plan_session.session_id, stdout, stderr
+                )
+            except Exception as error:
+                if (code := _typed_end(error, stderr, nothing=None)) is not None:
+                    return code
+                print(f"Planning did not settle: {_safe(error)}", file=stderr)
+                _reason("did-not-settle", "planning")
+                return EXIT_FAILED
         finally:
             if plan_session is not None:
                 _close_terminal(service, plan_session.session_id, stderr)
@@ -949,6 +1037,16 @@ def _run_sync(
             except CommitTokenMismatch as mismatch:
                 _render_commit_mismatch(mismatch, stderr)
                 return EXIT_REFUSED
+            except SessionAdmissionRefused as error:
+                print(f"Execution refused: {_safe(error)}", file=stderr)
+                _reason("admission-refused", "execution")
+                return EXIT_REFUSED
+            except Exception as error:
+                if (code := _typed_end(error, stderr, nothing="Nothing was executed.")) is not None:
+                    return code
+                print(f"Execution could not start: {_safe(error)}", file=stderr)
+                _reason("could-not-start", "execution")
+                return EXIT_FAILED
             if isinstance(admission, ExecutionAdmissionView):
                 print(
                     "Execution was not admitted: "
@@ -971,24 +1069,48 @@ def _run_sync(
                     file=stdout,
                 )
             execution_items: list[object] = []
-            execution_record = _wait_for_result(
-                service,
-                execution_session.session_id,
-                stdout,
-                stderr,
-                observed_items=execution_items,
-            )
-            execution_details = service.get_execution_details(
-                execution_session.run_id
-            )
-        except SessionAdmissionRefused as error:
-            print(f"Execution refused: {_safe(error)}", file=stderr)
-            _reason("admission-refused", "execution")
-            return EXIT_REFUSED
-        except Exception as error:
-            print(f"Execution could not start: {_safe(error)}", file=stderr)
-            _reason("could-not-start", "execution")
-            return EXIT_FAILED
+            # Execution was admitted: nothing below is reported as never started.
+            try:
+                execution_record = _wait_for_result(
+                    service,
+                    execution_session.session_id,
+                    stdout,
+                    stderr,
+                    observed_items=execution_items,
+                )
+            except Exception as error:
+                if (code := _typed_end(error, stderr, nothing=None)) is not None:
+                    return code
+                print(f"Execution did not settle: {_safe(error)}", file=stderr)
+                print(_EFFECT_UNKNOWN, file=stderr)
+                _reason("did-not-settle", "execution")
+                return EXIT_FAILED
+            try:
+                execution_details = service.get_execution_details(
+                    execution_session.run_id
+                )
+            except Exception as error:
+                if (code := _typed_end(
+                    error, stderr, nothing=None, settled=execution_record,
+                    announce=(
+                        f"Execution finished (headline={_headline(execution_record)}), "
+                        "but its details could not be read."
+                    ),
+                )) is not None:
+                    return code
+                _record("result", execution_record.result)
+                print(
+                    f"Execution finished (headline={_headline(execution_record)}), "
+                    f"but its details could not be read: {_safe(error)}",
+                    file=stderr,
+                )
+                print(
+                    f"Run namisync history {_safe(execution_session.run_id)} to "
+                    "see what it recorded.",
+                    file=stderr,
+                )
+                _reason("could-not-finish", "execution")
+                return EXIT_FAILED
         finally:
             if execution_session is not None:
                 _close_terminal(service, execution_session.session_id, stderr)
@@ -1249,6 +1371,8 @@ def _run_location_workflow(
     try:
         service = NamiSyncService(ledger, history)
     except (OSError, ValueError) as error:
+        if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
+            return code
         print(f"Configuration error: {_safe(error)}", file=stderr)
         print(
             "Use distinct local ledger, history, and settings paths outside "
@@ -1319,6 +1443,8 @@ def _run_location_workflow(
             _reason("location-unresolved", error.resolution.state)
             return EXIT_USAGE
         except KeyError as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was started.")) is not None:
+                return code
             if run_token is not None:
                 # The run, not the user, named the location and paths.
                 return _run_verify_could_not_start(error, stderr)
@@ -1331,6 +1457,8 @@ def _run_location_workflow(
             _reason("unknown-location")
             return EXIT_USAGE
         except (OSError, ValueError) as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was started.")) is not None:
+                return code
             if run_token is not None:
                 return _run_verify_could_not_start(error, stderr)
             print(f"Location input error: {_safe(error)}", file=stderr)
@@ -1349,6 +1477,8 @@ def _run_location_workflow(
             _reason("admission-refused")
             return EXIT_REFUSED
         except Exception as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was started.")) is not None:
+                return code
             print(
                 f"{namespace.command.capitalize()} could not start: "
                 f"{_safe(error)}",
@@ -1357,6 +1487,7 @@ def _run_location_workflow(
             _reason("could-not-start")
             return EXIT_FAILED
 
+        record = None
         try:
             try:
                 observed_items: list[object] = []
@@ -1373,6 +1504,8 @@ def _run_location_workflow(
                 except KeyError:
                     pass
             except Exception as error:
+                if (code := _typed_end(error, stderr, nothing=None, settled=record)) is not None:
+                    return code
                 print(
                     f"{namespace.command.capitalize()} did not settle: "
                     f"{_safe(error)}",
@@ -1383,30 +1516,37 @@ def _run_location_workflow(
         finally:
             _close_terminal(service, session.session_id, stderr)
 
-        if namespace.command == "inventory":
-            _render_inventory(
-                service,
-                record,
-                details,
-                selected_paths,
-                stdout,
-                stderr,
-            )
-        else:
-            _render_integrity(
-                namespace.command,
-                record,
-                details,
-                _terminal_items(
+        try:
+            if namespace.command == "inventory":
+                _render_inventory(
                     service,
-                    session.request_id,
                     record,
-                    observed_items,
+                    details,
+                    selected_paths,
+                    stdout,
                     stderr,
-                ),
-                stdout,
-                stderr,
-            )
+                )
+            else:
+                _render_integrity(
+                    namespace.command,
+                    record,
+                    details,
+                    _terminal_items(
+                        service,
+                        session.request_id,
+                        record,
+                        observed_items,
+                        stderr,
+                    ),
+                    stdout,
+                    stderr,
+                )
+        except Exception as error:
+            # The session settled; a typed error reading what it recorded ends
+            # with its result, never as a refusal.
+            if (code := _typed_end(error, stderr, nothing=None, settled=record)) is not None:
+                return code
+            raise
         return _exit_for_record(record)
     finally:
         _close_service(service, stderr)
@@ -1428,6 +1568,8 @@ def _run_history(
     try:
         service = NamiSyncService(ledger, history)
     except (OSError, ValueError) as error:
+        if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
+            return code
         print(f"Configuration error: {_safe(error)}", file=stderr)
         print(
             "Use a history database path distinct from the ledger and "
@@ -1441,7 +1583,9 @@ def _run_history(
         if namespace.run:
             try:
                 run = service.get_history_summary(namespace.run, read_ledger=read_ledger)
-            except KeyError:
+            except KeyError as error:
+                if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+                    return code
                 print(
                     f"No retained history run named {_safe(namespace.run)}.",
                     file=stderr,
@@ -1531,6 +1675,8 @@ def _run_history(
         _reason("history-admission-refused", type(error).__name__)
         return EXIT_REFUSED
     except Exception as error:
+        if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+            return code
         print(f"History could not be read: {_safe(error)}", file=stderr)
         _reason("history-unreadable")
         return EXIT_FAILED
@@ -1761,6 +1907,8 @@ def _run_maintenance(
         # Opens no database and creates no file or folder.
         service = NamiSyncService(ledger, history)
     except (OSError, ValueError) as error:
+        if (code := _typed_end(error, stderr, nothing="Nothing was opened.")) is not None:
+            return code
         print(f"Configuration error: {_safe(error)}", file=stderr)
         print(
             "Use distinct local ledger, history, and settings paths.",
@@ -1774,6 +1922,8 @@ def _run_maintenance(
             # never taken for a missing folder.
             service.validate_database_paths()
         except ValueError as error:
+            if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+                return code
             print(f"Input error: a database path is not valid: {_safe(error)}", file=stderr)
             print(
                 "Check --database and --history-database. Nothing was changed.",
@@ -1805,12 +1955,24 @@ def _run_maintenance(
             )
             _reason("input", "database-folder-missing")
             return EXIT_USAGE
-        try:
-            if command == "check":
+        if command == "check":
+            # Writes nothing, so a typed error here may say nothing was changed.
+            try:
                 return _render_check(
                     service.check_databases(), ledger, history, stdout, stderr,
                     selected=selected,
                 )
+            except OSError as error:
+                if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+                    return code
+                return _maintenance_os_error(label, error, stderr)
+            except Exception as error:
+                if (code := _typed_end(error, stderr, nothing="Nothing was changed.")) is not None:
+                    return code
+                return _maintenance_failed(label, error, stderr, wrote=None)
+        # Backup and restore write, so a typed error cannot say what they changed.
+        changed = _maintenance_changed(selected, stderr)
+        try:
             if command == "backup":
                 return _render_backup(
                     service.backup_databases(), stdout, stderr, selected=selected,
@@ -1819,25 +1981,37 @@ def _run_maintenance(
                 service.restore_database(namespace.role, namespace.backup),
                 stdout, stderr, selected=selected,
             )
-        except OSError as error:
-            return _maintenance_os_error(label, error, stderr)
         except Exception as error:
-            print(
-                f"{label} could not finish: {type(error).__name__}: {_safe(error)}",
-                file=stderr,
-            )
-            _reason("could-not-finish")
-            if command != "check":
-                print(
-                    "The databases may have changed. Run namisync check, and keep "
-                    "every file beside them.",
-                    file=stderr,
-                )
-                if selected is not None:
-                    print(selected(stderr), file=stderr)
-            return EXIT_FAILED
+            # The workflows turn a claim-file OSError into a refusal, so an
+            # OSError here (a closed stdout while rendering) may follow a write.
+            if (code := _typed_end(error, stderr, nothing=None, unknown=changed)) is not None:
+                return code
+            return _maintenance_failed(label, error, stderr, wrote=changed)
     finally:
         _close_service(service, stderr)
+
+
+def _maintenance_changed(
+    selected: Callable[[TextIO], str] | None, stderr: TextIO,
+) -> str:
+    text = (
+        "The databases may have changed. Run namisync check, and keep every "
+        "file beside them."
+    )
+    return text if selected is None else f"{text}\n{selected(stderr)}"
+
+
+def _maintenance_failed(
+    label: str, error: Exception, stderr: TextIO, *, wrote: str | None,
+) -> int:
+    print(
+        f"{label} could not finish: {type(error).__name__}: {_safe(error)}",
+        file=stderr,
+    )
+    _reason("could-not-finish")
+    if wrote is not None:
+        print(wrote, file=stderr)
+    return EXIT_FAILED
 
 
 def _selected_databases(
@@ -1963,7 +2137,7 @@ def _is_file(value: str) -> bool:
 
 
 def _maintenance_os_error(label: str, error: OSError, stderr: TextIO) -> int:
-    # Met only while taking the claim files, before anything is written.
+    # Met by check only, while taking the claim files; check writes nothing.
     print(f"{label} could not start: {_safe(error)}", file=stderr)
     print(
         "NamiSync keeps a .claim file beside each database; check that both "

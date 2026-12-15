@@ -27,6 +27,31 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### CLI error owner (2026-12-15)
+
+- Typed errors from below the command line end every command through one
+  table, `namisync/interfaces/cli_errors.py` (M2-B16), in text mode and with
+  `--json` alike. A database pair refused at a command's start exits `3`
+  `database-pair-refused` with `namisync check` as the next step, not `4`
+  "could not start"; databases in use exit `3` `admission-refused`; the
+  150,000-row limit exits `3` `admission-refused` with `reason_detail`
+  `population-limit`; an invalid `settings.json` exits `2` `configuration`
+  with how to correct or move it aside, no longer blaming the roots. A command
+  says nothing was changed only when its step wrote nothing and the error
+  allows it; after a backup or restore wrote, or a session settled, it ends
+  `4` `could-not-finish` with the error's detail instead of a refusal, and a
+  closed stdout after a backup or restore wrote no longer says nothing was
+  changed.
+- A failure while waiting for a plan or execution is no longer reported as
+  never started: it ends `4` `did-not-settle`; an execution whose details
+  cannot be read ends `could-not-finish` with the run's headline and result.
+  A typed error after a command's session, such as the population limit when
+  listing an inventory, prints its message with the session's result instead
+  of a traceback, and a lost dispatcher session is no longer reported as an
+  unknown location.
+- A drift guard keeps the table equal to the public error classes and every
+  broad CLI handler asking it first.
+
 #### Test child-process data root (2026-12-15)
 
 - The suite points `LOCALAPPDATA` at an empty session folder that every test

@@ -505,7 +505,10 @@ never truncated. A finished sync run with a healthy audit that copied nothing
 exits `0` with `Nothing to verify: run RUN copied no files.` and starts no
 session: its scope is exactly known and empty, an explicit no-op like sync's
 `Nothing to do`. A History or ledger read that fails, such as an unreadable
-ledger, exits `4` with `Verify could not start:` and the error; once verify has
+ledger, exits `4` with `Verify could not start:` and the error, except that a
+database in use or refused, or a read past the population limit, ends as any
+command's typed error does ([Output And Exit Status](#output-and-exit-status));
+once verify has
 started, its own failures are reported as any verify's are. Pruned runs
 gain their refusal through the same resolver with M2-B3c
 ([Accepted M2 Additions](#accepted-m2-additions)).
@@ -715,7 +718,8 @@ leaving nothing selected, exits `3` ([Selection and per-run
 options](#selection-and-per-run-options)). `verify --run` exits `3` when
 the run's copies cannot be defined or exceed one verify, `0` when the run copied
 nothing, `2` when empty or combined with another scope, and `4` when History or
-the ledger cannot be read ([Run-scoped verify](#run-scoped-verify)).
+the ledger cannot be read ([Run-scoped verify](#run-scoped-verify)), apart from
+the typed errors below.
 `sync --json --plan-only --operations-file` exits `2` for a refused path and `4`
 when the file cannot be written. Under `--json`, an unexpected error or a
 Ctrl+C outside the session wait exits `4`, never `5`, since no cooperative
@@ -723,6 +727,33 @@ cancellation settled ([Machine Output](#machine-output)).
 
 `check`, `backup` and `restore` use only `0`, `2`, `3` and `4`, as listed under
 [Maintenance Commands](#maintenance-commands); they have no headline.
+
+A typed error from below the command line ends every command the same way,
+with the exit, `reason` and guidance its one entry in
+`namisync/interfaces/cli_errors.py` gives: a database pair that needs
+attention (`3`, `database-pair-refused`, with `namisync check` as the next
+step); databases in use or changed while read (`3`, `admission-refused`); a
+read or population past the 150,000-row limit (`3`, `admission-refused`,
+`reason_detail` `population-limit`, with how to narrow the command); an
+unusable `settings.json` beside the ledger (`2`, `configuration`, with how to
+correct or move it aside); History that fails its integrity check (`4`,
+`history-unreadable`); and a session NamiSync no longer holds (`4`,
+`did-not-settle`). Errors only one command can word (a refused root or path,
+the commit token, the selection, a location) stay with that command. A
+command says nothing was changed by its current step (`Nothing was planned.`,
+`Nothing was changed.` and the like) only when the step writes nothing before
+the error and the error's every raiser raises before its own write; a
+migration or new database the same command announced earlier stays done, as
+announced, and a refusal still exits `3`. Otherwise, as after a backup or
+restore has written or a session has settled, the command does not say it
+was refused: it ends `4` `could-not-finish`, with the row's `reason_detail`
+(such as `population-limit`) and the guidance, says whether anything changed
+is not known there (`backup` and `restore`: the databases may have changed),
+or, after a session settled, that its result shown stands, and records that
+`result`. A failure after a session was admitted is never reported as one that
+did not start: a lost plan or execution wait ends `4` `did-not-settle`, and an
+execution whose details cannot be read after it finished ends `4`
+`could-not-finish` with its headline and its `result`.
 
 One workflow-owned headline determines the numeric exit with this exact
 precedence:
@@ -788,7 +819,7 @@ diagnostic text from the system can hold one.
 | `command` | the subcommand, or `null` when a usage error came before one was known |
 | `exit_code` | the process exit code |
 | `reason` | `null` when the command reached its end and its exit is its last session's typed result or success; otherwise why it ended where it did (a usage, input or configuration error, a refusal, a no-op, a check that needs attention, an unexpected end). Where a session's typed result also supplied that exit, as for `planning-did-not-complete`, `result` holds it |
-| `reason_detail` | the typed code behind `reason` when there is one (the pair's refusal reason, the run-scope refusal, the commit difference, the location state, which input was refused), else `null`. For `history-admission-refused` and `unexpected-error` it is the type name of the error that refused History or ended the command: a diagnostic, not a code that stays stable within schema version 1 |
+| `reason_detail` | the typed code behind `reason` when there is one (the pair's refusal reason, the run-scope refusal, the commit difference, the location state, which input was refused, `population-limit` for the 150,000-row limit), else `null`. For `history-admission-refused` and `unexpected-error` it is the type name of the error that refused History or ended the command: a diagnostic, not a code that stays stable within schema version 1 |
 | `messages` | the lines the command prints without `--json`, in order, each `{"stream": "stdout" or "stderr", "text"}`, except per-operation, per-item, per-row and per-run listings, which the data fields carry |
 
 `reason` is one of `invalid-request`, `usage`, `help`, `configuration`,
@@ -814,7 +845,9 @@ used, nor `3`, which says nothing was changed. `messages` says that whether a
 session the command started ran or changed files, and what it recorded, is
 not known there, and to read `namisync history` before running the command
 again. No traceback is written. Without `--json` both stay a Python
-traceback.
+traceback, except a typed error with an entry ([Output And Exit
+Status](#output-and-exit-status)), which ends with its message, guidance and
+reason in both modes.
 
 The other fields are the views the human output renders, field by field: enums
 by value, paths and times as text, and byte counts as the decimal strings the

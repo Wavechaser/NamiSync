@@ -283,11 +283,13 @@ def test_failed_placement_check_never_leads_to_an_unannounced_completion(
 
     result = main(_arguments(["inventory", str(root)], ledger, history), stdout=stdout, stderr=stderr)
 
-    assert result == EXIT_FAILED
+    # M2-B16: a pair refused at the start is a refusal, not a start failure.
+    assert result == EXIT_REFUSED
     assert _lines(stdout, "Created") == []
     assert stderr.getvalue().startswith(
-        "Inventory could not start: database pair refused (history-missing)."
+        "Refused: database pair refused (history-missing)."
     )
+    assert "Nothing was started." in stderr.getvalue()
     assert "once to create a new one" in stderr.getvalue()
     assert not history.exists()
 

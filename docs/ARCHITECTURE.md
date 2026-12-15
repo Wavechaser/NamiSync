@@ -975,6 +975,7 @@ Interface lifecycle source ownership is:
 | Service composition and application-facing operations | `namisync/interfaces/service.py` |
 | Desktop response replay, queue, drain, generation, and delivery state | `namisync/interfaces/web/drain.py` |
 | Desktop task presentation snapshots and progress estimates | `namisync/interfaces/web/task_snapshot.py` |
+| Command-line ending of each public typed error (exit, reason, guidance, effect), keyed by qualified class name since interfaces import no core or db class | `namisync/interfaces/cli_errors.py` |
 
 The desktop bridge exposes one versioned, allowlisted command surface and
 bounds the complete serialized request to 65,536 UTF-8 bytes before

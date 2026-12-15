@@ -3617,6 +3617,40 @@ entries to fit a batch; use explicit record offsets/limits.
   since a run was attempted and the filesystem did fail. A named non-goal of
   M2-B12 (user decision, 2026-12-14).
 
+### CLI error ownership
+
+<a id="bug-0368"></a>
+
+- MINOR - FIXED (2026-12-15). CLI phase-span start conflation. An error
+  while `namisync sync` waited for its plan or execution to settle was
+  reported as one that never started: "Planning could not start" or
+  "Execution could not start" (`could-not-start`), or, for an `OSError` or
+  `ValueError` in the plan wait, "Planning input error" (`2`) blaming the
+  roots. The same held for an error reading an execution's details after it
+  copied every file. Shown by injection (a lost observation, unreadable
+  details); no natural trigger was observed. A `SessionAdmissionRefused` in
+  the wait would have exited `3`, but it is raised only at admission, so that
+  case was unreachable. Cause: one `try` in `_run_sync` covered the start, the
+  wait and the details read, so its handlers named the start for every later
+  phase. Each start now has its own handler; a later failure ends
+  `did-not-settle`, or `could-not-finish` with the run's headline and result
+  (M2-B16).
+
+<a id="bug-0369"></a>
+
+- MINOR - FIXED (2026-12-15). CLI typed error misclassification. A database
+  pair refused at a command's start exited `4` "could not start" instead of
+  `3` `database-pair-refused`; an invalid `settings.json` was "Planning input
+  error" with root guidance; a lost dispatcher session at a location start
+  (injected) was "Unknown location" (`2`); and the population limit when
+  listing a finished inventory was a traceback. In text mode, a closed stdout
+  after `backup` or `restore` wrote said "could not start ... Nothing was
+  changed." Cause: broad `ValueError`,
+  `KeyError` and `Exception` handlers, and `main()`, gave each typed error the
+  meaning of whatever they wrapped. Every broad handler and `main()` now ask one table
+  (`namisync/interfaces/cli_errors.py`) first, held equal to the public error
+  classes by a drift guard (M2-B16).
+
 ### CLI cancellation
 
 <a id="bug-0367"></a>
