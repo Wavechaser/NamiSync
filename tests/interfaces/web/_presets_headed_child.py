@@ -1,0 +1,497 @@
+"""Installed-wheel child for one launch of the three-launch Presets journey (M2-B13b).
+
+Each launch runs the production host on the shared data folder and drives the
+page through its own controls in order: launch A saves two presets, B lists,
+applies, plans and changes them in Settings, C recovers a damaged file. The
+page reads frozen Setup through the bridge, never the presets file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.metadata
+import json
+import sys
+import threading
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+from _headed_cdp import NativeCdp, decode_png, on_background_page_loaded
+from _headed_evidence import EvidencePaths, EvidencePublisher
+
+
+PHASES = ("a", "b", "c")
+SCREENSHOTS = {"b": ("listed", "applied", "settings-rename"), "c": ("damaged", "recovered")}
+SYNC_EMPTY = "No Sync presets yet. Set folders and options, then Save as preset."
+SYNC_DAMAGED = ("Saved presets could not be read. Recent pairs and Create still work. "
+                "Set the damaged file aside to start a new list; it is kept, not deleted.")
+APPLIED = "Applied 'Nightly'. Folders and all options were replaced."
+FILTER = "*.tmp"
+
+# Page helpers shared by every step. Each step returns an object, or
+# {error} with the page's own message for the failure evidence.
+_HELPERS = r"""
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const shown = (element) => element instanceof Element && element.checkVisibility();
+const text = (element) => shown(element) ? element.textContent : "";
+const paths = __PATHS__;
+const journey = (window.__presetsJourney ??= {});
+const setup = () => [...document.querySelectorAll(".nami-setup")].find(shown) ?? null;
+function form() {
+  const root = setup();
+  const input = (purpose) => root?.querySelector(`#setup-${purpose}-path`) ?? null;
+  const location = (purpose) => ({value: input(purpose)?.value ?? null, state: input(purpose)?.dataset.state ?? null});
+  const checked = (key) => root?.querySelector(`[data-option="${key}"]`)?.checked ?? null;
+  return {
+    visible: root !== null,
+    mode: root?.querySelector('.nami-setup__mode [aria-checked="true"]')?.dataset.value ?? null,
+    source: location("source"),
+    target: location("target"),
+    options: {
+      filters: [...(root?.querySelectorAll(".nami-setup__filter-list span") ?? [])].map((item) => item.textContent),
+      deletion_policy: checked("deletion_policy") ? "additive" : "trash",
+      trash_on_update: checked("trash_on_update"),
+      preservation: {preserve_ads: checked("preserve_ads"), preserve_created: checked("preserve_created"),
+        preserve_acl: checked("preserve_acl")},
+      propagate_source_casing: checked("propagate_source_casing"),
+      verify_after_execute: checked("verify_after_execute"),
+    },
+    more_open: root?.querySelector(".nami-setup__more-summary")?.getAttribute("aria-expanded") === "true"
+      && shown(root?.querySelector("#setup-advanced-options")),
+  };
+}
+function presetCard() {
+  const card = setup()?.querySelector(".nami-presets") ?? null;
+  return {
+    visible: shown(card),
+    state: text(card?.querySelector(".nami-presets__state")),
+    status: text(card?.querySelector(".nami-presets__status")),
+    recover: shown(card?.querySelector(".nami-presets__recover")),
+    save_enabled: card?.querySelector(".nami-presets__save-as")?.disabled === false,
+    rows: [...(card?.querySelectorAll(".nami-presets__row") ?? [])].filter(shown).map((row) => {
+      const select = row.querySelector(".nami-presets__select");
+      return {
+        name: row.querySelector(".nami-presets__name-value")?.textContent ?? null,
+        availability: [...row.querySelectorAll(".nami-setup__availability")].map((item) => item.dataset.availability),
+        labels: [...row.querySelectorAll(".nami-setup__availability")].map((item) => item.textContent),
+        title: row.title,
+        row_disabled: row.getAttribute("aria-disabled"),
+        select_disabled: select?.disabled ?? null,
+        select_aria_disabled: select?.getAttribute("aria-disabled") ?? null,
+      };
+    }),
+  };
+}
+function recentPairs() {
+  return [...(setup()?.querySelectorAll(".nami-setup__recent-pair") ?? [])].filter(shown).map((row) => ({
+    disabled: row.getAttribute("aria-disabled"),
+    availability: [...row.querySelectorAll(".nami-setup__availability")]
+      .map((item) => [item.dataset.endpoint ?? null, item.dataset.availability ?? null, item.textContent]),
+  }));
+}
+function settingsCard() {
+  const section = document.querySelector("#presets-settings");
+  return {
+    visible: shown(section),
+    state: text(section?.querySelector(".nami-presets__state")),
+    status: text(section?.querySelector(".nami-presets__status")),
+    rows: [...(section?.querySelectorAll(".nami-presets-settings__row") ?? [])].filter(shown).map((row) => {
+      const input = row.querySelector(".nami-presets-settings__name");
+      return {
+        type: row.querySelector(".nami-presets-settings__type")?.textContent ?? null,
+        name: row.querySelector(".nami-presets__name-value")?.textContent ?? null,
+        editing: shown(input) ? input.value : null,
+        actions: [...(row.querySelector(".nami-presets-settings__actions")?.children ?? [])]
+          .filter(shown).map((control) => control.textContent),
+      };
+    }),
+  };
+}
+const facts = () => ({form: form(), card: presetCard(), settings: settingsCard(),
+  review: shown(document.querySelector(".nami-plan-review"))});
+async function until(predicate, label, polls = 2400) {
+  for (let attempt = 0; attempt < polls; attempt += 1) {
+    const value = predicate();
+    if (value) return value;
+    await sleep(25);
+  }
+  throw new Error(`timed out waiting for ${label}: ${JSON.stringify(facts()).slice(0, 1500)}`);
+}
+const settled = (card) => card.visible && card.state !== "Reading presets…"
+  && card.rows.every((row) => row.availability.every((value) => value !== "checking"));
+async function setupReady() {
+  await until(() => form().visible && form().mode === "sync-plan" && settled(presetCard()), "an editable Sync Setup");
+}
+async function setPath(purpose, value) {
+  const input = setup().querySelector(`#setup-${purpose}-path`);
+  input.focus();
+  input.value = value;
+  input.dispatchEvent(new Event("input", {bubbles: true}));
+  input.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+  await until(() => input.dataset.state === "resolved", `${purpose} admission`);
+}
+function toggle(key) {
+  setup().querySelector(`[data-option="${key}"]`).click();
+}
+function openMore() {
+  if (!form().more_open) setup().querySelector(".nami-setup__more-summary").click();
+}
+async function addFilter(value) {
+  const input = setup().querySelector("#setup-filter");
+  input.value = value;
+  input.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+  await until(() => form().options.filters.includes(value), "the exclude filter");
+}
+async function savePreset(name) {
+  const card = setup().querySelector(".nami-presets");
+  card.querySelector(".nami-presets__save-as").click();
+  const input = await until(() => {
+    const value = card.querySelector(".nami-presets__name");
+    return shown(value) ? value : null;
+  }, "the preset name row");
+  input.value = name;
+  card.querySelector(".nami-presets__name-save").click();
+  await until(() => presetCard().status === `Saved '${name}'.`, `saved ${name}`);
+  await until(() => settled(presetCard()) && presetCard().rows.some((row) => row.name === name), `${name} listed`);
+}
+async function draftTask() {
+  const bridge = await import("./bridge.js");
+  const drafts = [];
+  for (const task of (await bridge.listTasks()).tasks) {
+    if ((await bridge.readSetup(task.task_id)).snapshot.setup_state === "default") drafts.push(task.task_id);
+  }
+  if (drafts.length !== 1) throw new Error(`expected one draft task, found ${drafts.length}`);
+  return drafts[0];
+}
+// Create plan from the shown Setup; returns the task id and its frozen Setup.
+async function createPlan() {
+  const bridge = await import("./bridge.js");
+  const taskId = await draftTask();
+  const create = await until(() => {
+    const value = [...setup().querySelectorAll(".nami-setup__actions .nami-button--primary")].find(shown);
+    return value instanceof HTMLButtonElement && !value.disabled ? value : null;
+  }, "Create plan");
+  create.click();
+  await until(() => shown(document.querySelector(".nami-plan-review")), "the Plan review");
+  let frozen = null;
+  for (let attempt = 0; attempt < 240 && frozen?.setup_state !== "frozen"; attempt += 1) {
+    if (attempt > 0) await sleep(25);
+    frozen = (await bridge.readSetup(taskId)).snapshot;
+  }
+  return {taskId, frozen};
+}
+async function newTask() {
+  const before = setup();
+  document.querySelector(".nami-task-rail__create").click();
+  await until(() => setup() !== null && setup() !== before && form().source.value === "", "a new task's Setup");
+  await setupReady();
+}
+const point = (element) => {
+  element.scrollIntoView({block: "center"});
+  const rect = element.getBoundingClientRect();
+  return {x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2};
+};
+const row = (name) => [...setup().querySelectorAll(".nami-presets__row")]
+  .find((item) => item.querySelector(".nami-presets__name-value")?.textContent === name);
+const settingsRow = (name) => [...document.querySelectorAll("#presets-settings .nami-presets-settings__row")]
+  .find((item) => item.querySelector(".nami-presets__name-value")?.textContent === name);
+"""
+
+_STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
+    "a": (
+        ("save", r"""
+  await setupReady();
+  const initial = {form: form(), card: presetCard()};
+  await setPath("source", paths.nightly_source);
+  await setPath("target", paths.nightly_target);
+  openMore();
+  for (const key of ["deletion_policy", "preserve_created", "propagate_source_casing"]) toggle(key);
+  await addFilter(__FILTER__);
+  const nightly = form();
+  await savePreset("Nightly");
+  await setPath("source", paths.gone_source);
+  await setPath("target", paths.gone_target);
+  const gone = form();
+  await savePreset("Gone");
+  return {initial, nightly, gone, card: presetCard()};
+""", None),
+    ),
+    "b": (
+        ("listed", r"""
+  await setupReady();
+  await until(() => presetCard().rows.length === 2, "both presets listed");
+  setup().querySelector(".nami-presets").scrollIntoView({block: "center"});
+  return {card: presetCard(), form: form()};
+""", "listed"),
+        ("gone_point", r"""
+  journey.beforeGone = {form: form(), status: presetCard().status};
+  return {click: point(row("Gone").querySelector(".nami-presets__select"))};
+""", None),
+        ("gone_clicked", r"""
+  await sleep(500);
+  return {before: journey.beforeGone, after: {form: form(), status: presetCard().status}, card: presetCard()};
+""", None),
+        ("apply_point", r"""
+  await setPath("source", paths.other_source);
+  toggle("verify_after_execute");
+  // Leaving the typed field admits it again; let that settle before counting.
+  document.activeElement?.blur();
+  await sleep(300);
+  await until(() => form().source.state === "resolved", "the changed source after blur");
+  journey.changed = form();
+  await until(() => settled(presetCard()) && row("Nightly")?.querySelector(".nami-presets__select")?.disabled === false,
+    "Nightly selectable after the change");
+  // Every bridge command from the click until Nightly is applied.
+  const api = window.pywebview.api;
+  const dispatch = api.dispatch;
+  journey.commands = [];
+  journey.restore = () => { api.dispatch = dispatch; };
+  api.dispatch = function(request) {
+    try {
+      if (typeof request === "string" && !request.startsWith("ack:")) journey.commands.push(JSON.parse(request).command);
+    } catch (_error) {}
+    return dispatch.apply(api, arguments);
+  };
+  return {click: point(row("Nightly").querySelector(".nami-presets__select"))};
+""", None),
+        ("apply", r"""
+  try {
+    await until(() => presetCard().status === __APPLIED__, "Nightly applied");
+  } finally {
+    journey.restore();
+  }
+  setup().querySelector(".nami-setup__options").scrollIntoView({block: "center"});
+  return {changed: journey.changed, applied: form(), card: presetCard(), commands: journey.commands};
+""", "applied"),
+        ("plan", r"""
+  const bridge = await import("./bridge.js");
+  const {taskId, frozen} = await createPlan();
+  const execute = await until(() => {
+    const value = [...document.querySelectorAll('.nami-plan-review [data-action="execute"]')].find(shown);
+    return value instanceof HTMLButtonElement && !value.disabled ? value : null;
+  }, "Execute");
+  // A copy-only plan starts without the destructive confirmation.
+  execute.click();
+  let task = null;
+  for (let attempt = 0; attempt < 480; attempt += 1) {
+    const dialog = document.querySelector("#execution-confirmation");
+    if (dialog?.open) throw new Error("a copy-only plan asked for destructive confirmation");
+    task = (await bridge.listTasks()).tasks.find((item) => item.task_id === taskId) ?? null;
+    if (task?.session_kind === "sync-execution" && task.session_state !== "active") break;
+    await sleep(250);
+  }
+  return {frozen, execution: task === null ? null : {kind: task.session_kind, state: task.session_state}};
+""", None),
+        ("settings_rename", r"""
+  document.querySelector(".nami-task-rail__settings").click();
+  await until(() => settingsCard().visible && settingsCard().rows.length === 2, "Settings presets");
+  const listed = settingsCard();
+  settingsRow("Nightly").querySelector(".nami-presets-settings__rename").click();
+  const input = await until(() => {
+    const value = settingsRow("Nightly")?.querySelector(".nami-presets-settings__name");
+    return shown(value) ? value : null;
+  }, "the rename row");
+  input.value = "Nightly 2";
+  document.querySelector("#presets-settings").scrollIntoView({block: "center"});
+  return {listed, renaming: settingsCard()};
+""", "settings-rename"),
+        ("settings_change", r"""
+  settingsRow("Nightly").querySelector(".nami-presets-settings__name")
+    .dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+  // The reply words the rename; the list shows it once the re-read lands.
+  await until(() => settingsCard().status === "Renamed 'Nightly' to 'Nightly 2'."
+    && settingsRow("Nightly 2") !== undefined, "the rename");
+  const renamed = settingsCard();
+  (await until(() => settingsRow("Gone"), "Gone in Settings")).querySelector(".nami-presets-settings__delete").click();
+  const confirming = await until(() => {
+    const value = settingsCard();
+    return value.rows.some((item) => item.name === "Gone" && item.actions[0] === "Delete 'Gone'?") ? value : null;
+  }, "the delete confirmation");
+  settingsRow("Gone").querySelector(".nami-presets-settings__confirm").click();
+  await until(() => settingsCard().status === "Deleted 'Gone'." && settingsCard().rows.length === 1, "the delete");
+  return {renamed, confirming, deleted: settingsCard()};
+""", None),
+        ("setup_after", r"""
+  await newTask();
+  await until(() => presetCard().rows.length === 1 && settled(presetCard())
+    && presetCard().rows[0].availability.every((value) => value !== "unknown"), "Setup's renamed preset");
+  return {card: presetCard()};
+""", None),
+    ),
+    "c": (
+        ("damaged", r"""
+  await setupReady();
+  await until(() => presetCard().state === __DAMAGED__, "the damaged notice");
+  await until(() => recentPairs().length === 1 && recentPairs()[0].availability.every((item) => item[1] === "online"),
+    "the recent pair Online");
+  setup().querySelector(".nami-presets").scrollIntoView({block: "center"});
+  return {card: presetCard(), recent: recentPairs(), form: form()};
+""", "damaged"),
+        ("recent_plan", r"""
+  setup().querySelector('.nami-setup__recent-pair[aria-disabled="false"] .nami-setup__pair-select').click();
+  await until(() => form().source.state === "resolved" && form().target.state === "resolved", "the recent pair's folders");
+  const selected = form();
+  const card = presetCard();
+  const {frozen} = await createPlan();
+  return {selected, card, frozen};
+""", None),
+        ("recover", r"""
+  await newTask();
+  await until(() => presetCard().state === __DAMAGED__, "the damaged notice on a new task");
+  setup().querySelector(".nami-presets__recover").click();
+  await until(() => presetCard().status.startsWith("Kept as ") && presetCard().state === __EMPTY__, "the recovery");
+  setup().querySelector(".nami-presets").scrollIntoView({block: "center"});
+  return {card: presetCard()};
+""", "recovered"),
+        ("save_after", r"""
+  await setPath("source", paths.nightly_source);
+  await setPath("target", paths.nightly_target);
+  await savePreset("After recovery");
+  return {card: presetCard()};
+""", None),
+    ),
+}
+
+
+def step_script(body: str, paths: dict[str, str]) -> str:
+    helpers = _HELPERS.replace("__PATHS__", json.dumps(paths))
+    body = (body.replace("__FILTER__", json.dumps(FILTER)).replace("__APPLIED__", json.dumps(APPLIED))
+            .replace("__DAMAGED__", json.dumps(SYNC_DAMAGED)).replace("__EMPTY__", json.dumps(SYNC_EMPTY)))
+    return ("(async () => {" + helpers + "\ntry {" + body
+            + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")
+
+
+class _Recorder:
+    def __init__(self, paths: EvidencePaths) -> None:
+        self.publisher = EvidencePublisher(paths)
+        self.lock = threading.Lock()
+        self.settled = False
+
+    def complete(self, report: dict[str, object]) -> None:
+        with self.lock:
+            if self.settled:
+                return
+            self.publisher.publish_ready({"report": report, "runtime": _runtime_identity()})
+            self.settled = True
+
+    def fail(self, stage: str, reason: str, detail: str = "") -> None:
+        with self.lock:
+            if self.settled:
+                return
+            self.publisher.publish_failure({"failure": {"stage": stage, "type": reason, "detail": detail[:2000]}})
+            self.settled = True
+
+    def finish(self, code: int, returned: bool) -> None:
+        self.publisher.publish_final({"exit_code": code, "host_returned": returned})
+
+
+def _drive(window: object, phase: str, paths: dict[str, str], recorder: _Recorder,
+           retained: list[object], screenshots: Path) -> None:
+    native = window.native
+
+    def fail(error: BaseException, _task: object | None, step: str, _method: str) -> None:
+        recorder.fail(step, type(error).__name__, str(error))
+
+    cdp = NativeCdp(native, native.browser.webview.CoreWebView2, retained, fail)
+    steps = _STEPS[phase]
+    report: dict[str, object] = {"screenshots": {}}
+
+    def run(index: int) -> None:
+        if index == len(steps):
+            recorder.complete(report)
+            return
+        name, body, capture = steps[index]
+
+        def received(value: object) -> None:
+            if type(value) is not dict or "error" in value:
+                detail = value.get("error") if type(value) is dict else repr(value)
+                recorder.fail(name, "PageStepFailed", str(detail))
+                return
+            if "click" in value:
+                click(value["click"], lambda: run(index + 1), name)
+                return
+            report[name] = value
+            if capture is None:
+                run(index + 1)
+                return
+            target = screenshots / f"{capture}.png"
+            cdp.capture(target, lambda: captured(target), name + "-capture")
+
+        def captured(target: Path) -> None:
+            report["screenshots"][capture] = list(decode_png(target))
+            run(index + 1)
+
+        cdp.evaluate(step_script(body, paths), received, name)
+
+    def click(point: object, then: object, step: str) -> None:
+        if type(point) is not dict or set(point) != {"x", "y"}:
+            raise RuntimeError(f"presets {step} target is unavailable")
+        down = {"type": "mousePressed", "button": "left", "buttons": 1, "clickCount": 1, **point}
+        up = {"type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": 1, **point}
+        cdp.call("Input.dispatchMouseEvent", down,
+                 lambda _v: cdp.call("Input.dispatchMouseEvent", up, lambda _u: then(), step + "-up"),
+                 step + "-down")
+
+    run(0)
+
+
+def _runtime_identity() -> dict[str, object]:
+    import namisync
+    return {"executable": str(Path(sys.executable).resolve()),
+            "namisync_file": str(Path(namisync.__file__).resolve()),
+            "versions": {name: importlib.metadata.version(name)
+                         for name in ("namisync", "pywebview", "pythonnet")}}
+
+
+def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
+    from namisync.interfaces.web import host
+    from namisync.interfaces.web.host import DesktopInstanceIdentity
+    from namisync.interfaces.web.paths import AppPaths
+
+    paths = json.loads(arguments.paths)
+    retained: list[object] = []
+    original = host._configure_window_appearance
+
+    def configure(window: object, *args: object, **kwargs: object) -> object:
+        controller = original(window, *args, **kwargs)
+        on_background_page_loaded(
+            window, retained,
+            lambda: _drive(window, arguments.phase, paths, recorder, retained, arguments.screenshot_dir),
+            lambda error: recorder.fail("startup", type(error).__name__))
+        return controller
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(host, "_configure_window_appearance", configure))
+        code = host.run_desktop(
+            AppPaths.from_root(arguments.data_dir),
+            DesktopInstanceIdentity(arguments.mutex, arguments.title),
+            startup_error=lambda _message: recorder.fail("startup", "DesktopStartupError"),
+        )
+    if not recorder.settled:
+        recorder.fail("child", "HostReturned")
+    recorder.finish(code, True)
+    return code
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--phase", required=True, choices=PHASES)
+    parser.add_argument("--data-dir", required=True, type=Path)
+    parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument("--screenshot-dir", required=True, type=Path)
+    parser.add_argument("--paths", required=True)
+    parser.add_argument("--mutex", required=True)
+    parser.add_argument("--title", required=True)
+    arguments = parser.parse_args()
+    recorder = _Recorder(EvidencePaths(arguments.evidence_dir.resolve()))
+    try:
+        return _run(arguments, recorder)
+    except BaseException as error:
+        recorder.fail("child", type(error).__name__, str(error))
+        recorder.finish(1, False)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
