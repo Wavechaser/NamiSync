@@ -915,9 +915,9 @@ Checkpoints:
     colors only). The active or highlighted row's text and checkbox are hidden
     behind Chromium's forced-colors backplate, likely the same cause as the
     first item above.
-- **M2-B15 Table travel origin** (proposed; parked from M2-B5 by user
-  direction, 2026-12-14). Owns the ledger's B5 line: the row a list marks
-  active and the row its next key starts from are decided apart. The
+- **M2-B15 Table travel origin** (accepted 2026-12-15; active; parked from
+  M2-B5 by user direction, 2026-12-14). Owns the ledger's B5 line: the row a
+  list marks active and the row its next key starts from are decided apart. The
   candidate rule is that the active row is where every travel starts. It is
   on branch `claude/m2-b5-active` (base `6b1525e6`): `37bd7d85` with fixup
   `fc1c8f03`, which adds a fourth placement state ("travel step", accepted by
@@ -928,6 +928,13 @@ Checkpoints:
   design needs the user before any build. Closes on: BUG-0391 fixed, those two
   reproducers passing, and the fourth state kept only if the user accepts it
   again, otherwise removed.
+  - **From Unowned** (user direction, 2026-12-15: "include the keyboard/arrow
+    follow bugs if you can"). Follow's manual-scroll mark
+    (`table_controller.js`):
+    PageDown during execution leaves Follow on ([BUG-0392](BUGS.md#bug-0392)),
+    and Space on a focused checkbox or a PageDown that does not scroll leaves
+    the mark set, so Follow's next scroll turns Follow off
+    ([BUG-0390](BUGS.md#bug-0390)).
 
 ### Segment C — Work Survives The App
 
@@ -1060,12 +1067,6 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   the rerun passed. The Setup headed journey once reported
   `table_gallery_style` false, plausibly a pointer resting over a table row,
   and passed twice on rerun.
-- **Follow's manual-scroll mark** (M2-B5 lane-1 and checkpoint reviews,
-  2026-12-14; pre-existing; the user deferred BUG-0392, BUG-0390 awaits the
-  user). Both in `table_controller.js`: PageDown during execution leaves
-  Follow on ([BUG-0392](BUGS.md#bug-0392)), and Space on a focused checkbox or
-  a PageDown that does not scroll leaves the mark set, so Follow's next scroll
-  turns Follow off ([BUG-0390](BUGS.md#bug-0390)).
 - **Space reveal with nothing to toggle** (M2-B5 checkpoint review, user
   deferral, 2026-12-14). Space on an active row with no enabled checkbox still
   reveals and highlights the row.
