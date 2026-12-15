@@ -1414,6 +1414,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Setup folder admission
 
+<a id="bug-0402"></a>
+
+- MINOR - OPEN (2026-12-15). Batch row lapsed folder choice. A batch row
+  sends the folder choice ids it captured; if one has expired or been evicted,
+  the row says "That pair could not be created. Review its folders and
+  settings…" rather than naming the folder to choose again, as Create does
+  since M2-B19. Nothing starts. Found at M2-B19's build.
+
 <a id="bug-0400"></a>
 
 - MINOR - OPEN (2026-12-15). Presets name row shared across tasks. Setup's
