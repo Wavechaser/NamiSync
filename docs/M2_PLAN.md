@@ -1348,6 +1348,14 @@ Checkpoints:
     the store, BRIDGE and their tests; the read and probe replies must still
     fit their transport walls at 32 presets with maximal filters. Recent
     pairs carry folders only and are unchanged.
+    Revised by the user, 2026-12-15, after the wall gate failed (full filters
+    measured 9,452,341 bytes against the 8 MiB direct wall): the listing
+    carries each sync preset's semantic option flags (deletion policy, trash
+    on update, created-date and permission preservation, source casing,
+    verify after execute) and no filters; filters reach Setup only through
+    `apply_preset`. Both presets lists show the flags beside the folders as
+    text placeholders now; icons like Setup's are a later UI change. The flags
+    come from the same projection `apply_preset` uses.
 - **M2-B19 Folder choice table under applies** (accepted 2026-12-15, by user
   decision at M2-B13's checkpoint review; before B13 closes). The desktop's
   folder-choice slot table (`interfaces/web/slots.py`, 32 entries, 30-minute
