@@ -1374,7 +1374,20 @@ Checkpoints:
     and limits, and save already admits the folders afresh, so it is one store
     method, one runtime method per kind and one bridge command beside save,
     delivered as its own commit if it stays that size; otherwise it is logged
-    and deferred.
+    and deferred. Deferred 2026-12-16 as M2-B20: the build estimate for part A's
+    successor was 550 to 750 lines across store, runtime, service, a new bridge
+    command, the card and tests, more than the small change the user allowed.
+- **M2-B20 Update a preset in place** (proposed 2026-12-16, deferred from
+  M2-B13b outcome 8 by the user's rule). In Setup's Presets edit mode, an
+  Update action overwrites a preset with the current Setup's folders and, for
+  Sync, its options, after a confirmation that names the preset and says every
+  option is replaced. Shape: a store `replace` under the existing mutex that
+  keeps the row's place and refuses a missing name; one runtime method per
+  kind that admits the current folders afresh as save does, never reusing
+  stale slots; one bridge command beside save with an exact reply; one runner
+  outcome and its texts; a probing re-read afterwards. Open: whether Update is
+  offered when Setup's type differs from the preset's, and its interplay with
+  an open rename or delete. Estimated 550 to 750 lines with tests.
 - **M2-B19 Folder choice table under applies** (accepted 2026-12-15, by user
   decision at M2-B13's checkpoint review; before B13 closes). The desktop's
   folder-choice slot table (`interfaces/web/slots.py`, 32 entries, 30-minute
