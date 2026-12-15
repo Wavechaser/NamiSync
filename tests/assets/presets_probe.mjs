@@ -148,6 +148,10 @@ async function settle(presets, { probe = false } = {}) {
 }
 const active = () => globalThis.document.activeElement;
 const changed = (disposition, name = null) => ({ disposition, reason: null, name, set_aside: null });
+const UNAVAILABLE = "Presets could not be read. Check that presets.json, beside settings.json, "
+  + "is a readable file not in use by another program, then use Refresh.";
+const NAME_TAKEN = "A preset with that name already exists (names ignore case). Choose another name";
+const NOT_CHANGED = "Presets could not be changed. The list shows what is saved.";
 
 const cases = {
   // Refreshes asked for while one runs coalesce into one more run, and the
@@ -256,6 +260,8 @@ const cases = {
     await flush();
     assert.equal(view.status(), "Kept as presets.json.damaged-20261215T000000Z. The list starts empty.");
     await answer("read", ready([]));
+    assert.equal(view.status(), "Kept as presets.json.damaged-20261215T000000Z. The list starts empty.",
+      "a message outlives the read its own action asked for");
     assert.equal(view.part("recover").hidden, true);
     assert.equal(view.part("save-as").disabled, false);
     assert.equal(globalThis.document.activeElement, view.part("save-as"),
@@ -263,14 +269,19 @@ const cases = {
 
     // A listing that turns damaged or newer hides the name row and disables
     // Save as preset: focus moves to Refresh rather than into nothing.
-    for (const state of ["damaged", "newer-version"]) {
+    for (const state of ["damaged", "newer-version", "unavailable"]) {
       for (const focus of ["name", "save-as"]) {
         view = await card();
         await answer("read", ready([]));
         view.part("save-as").click();
         view.part(focus).focus();
         view.part("refresh").click();
-        await answer("read", { state, presets: [] });
+        if (state === "unavailable") {
+          take("read").reject(new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
+          await flush();
+        } else {
+          await answer("read", { state, presets: [] });
+        }
         assert.equal(view.part("name-row").hidden, true, `${state}: the name row closes`);
         assert.equal(globalThis.document.activeElement, view.part("refresh"), `${state}: focus moves from ${focus} to Refresh`);
       }
@@ -290,11 +301,13 @@ const cases = {
     view = await card();
     take("read").reject(new BridgeTransportError("lost"));
     await flush();
-    assert.equal(view.state(), "Presets are unavailable. Use Refresh to try again.");
+    assert.equal(view.state(), UNAVAILABLE);
+    assert.equal(view.part("save-as").disabled, true, "an unreadable file is not saved to");
     view.part("refresh").click();
     await answer("read", ready([sync("Back")]));
     assert.deepEqual(view.rows().map(rowName), ["Back"]);
     assert.equal(view.state(), "");
+    assert.equal(view.part("save-as").disabled, false, "a readable file is saved to again");
   },
 
   async "rows-and-availability"() {
@@ -355,7 +368,12 @@ const cases = {
     assert.deepEqual(view.applied, [application]);
     assert.deepEqual(view.expanded, [application]);
     assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.");
-    assert.deepEqual(calls, [], "applying changes no presets, so nothing is read");
+    assert.deepEqual(names(), ["read"], "the list is read again after applying");
+    await answer("read", ready([sync("Home", "moved"), sync("Gone")]));
+    await answer("probe", ready([syncState("Home", "resolved", "resolved"), syncState("Gone", "resolved", "resolved")]));
+    assert.deepEqual(folders(view.rows()[0]), ["Source: moved", "Target: dst"], "rows show what is saved now");
+    assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.",
+      "and the message outlives the read it asked for");
 
     byClass(gone, "nami-presets__select").click();
     await answer("apply", applied(sync("Gone"), choice("source", "3"), choice("target", "4", "missing")));
@@ -379,7 +397,7 @@ const cases = {
     late.resolve(application);
     await flush();
     assert.equal(view.applied.length, 1, "an answer for a replaced Setup applies nothing");
-    assert.equal(view.status(), "'Home' was not applied: Setup changed meanwhile.");
+    assert.equal(view.status(), "", "nor says anything in the Setup that replaced it");
     const settle = async (presets, states) => {
       await answer("read", ready(presets));
       await answer("probe", ready(states));
@@ -408,6 +426,14 @@ const cases = {
     assert.equal(view.applied.length, 1, "another preset's answer applies nothing");
     assert.equal(view.status(), "'Home' was not applied: presets changed meanwhile.");
     await settle([sync("Home")], [syncState("Home", "resolved", "resolved")]);
+    for (const resaved of [{ ...sync("Home"), source: "elsewhere" }, { ...sync("Home"), target: "elsewhere" }]) {
+      byClass(view.rows()[0], "nami-presets__select").click();
+      await answer("apply", applied(resaved, choice("source", "3"), choice("target", "4")));
+      assert.equal(view.applied.length, 1, "the clicked name saved again with other folders applies nothing");
+      assert.equal(view.status(), "'Home' was not applied: presets changed meanwhile.");
+      assert.deepEqual(names(), ["read"], "and the list is read again");
+      await settle([sync("Home")], [syncState("Home", "resolved", "resolved")]);
+    }
 
     byClass(view.rows()[0], "nami-presets__select").click();
     await answer("apply", { disposition: "refused", reason: "newer-version", preset: null,
@@ -423,6 +449,12 @@ const cases = {
     await answer("apply", rootApplication);
     assert.deepEqual(root.applied, [rootApplication]);
     assert.equal(root.status(), "Applied 'Archive'. The root folder was replaced.", "Integrity names no options");
+    await answer("read", ready([inventory("Archive")]));
+    await answer("probe", ready([rootState("Archive", "resolved")]));
+    byClass(root.rows()[0], "nami-presets__select").click();
+    await answer("apply", { ...rootApplication, preset: inventory("Archive", "moved") });
+    assert.equal(root.applied.length, 1, "a root saved again elsewhere applies nothing");
+    assert.equal(root.status(), "'Archive' was not applied: presets changed meanwhile.");
 
     // A host that cannot take it (false) changed nothing, and the card says so.
     const refusing = await card({}, { refuse: true });
@@ -460,8 +492,8 @@ const cases = {
     first.resolve(refused("name-taken"));
     await flush();
     await answer("read", ready([]));
-    assert.equal(view.status(),
-      "A preset named 'Mark⟦U+202E⟧d' exists. Choose another name, or rename or delete it in Settings.");
+    assert.equal(view.status(), `${NAME_TAKEN}, or rename or delete it in Settings.`,
+      "names match ignoring case, so the typed spelling is not claimed to exist");
 
     const submit = async (name, outcome) => {
       if (view.part("name-row").hidden) saveAs.click();
@@ -476,7 +508,7 @@ const cases = {
     };
     const request = await submit("  Home  ", refused("name-taken"));
     assert.deepEqual(request.args.slice(0, 4), ["Home", slot("1"), slot("2"), OPTIONS], "a trimmed name and the Setup choices");
-    assert.equal(view.status(), "A preset named 'Home' exists. Choose another name, or rename or delete it in Settings.");
+    assert.equal(view.status(), `${NAME_TAKEN}, or rename or delete it in Settings.`);
     assert.equal(view.part("name-row").hidden, false, "a refused name stays editable");
     const wording = {
       limit: "At most 32 presets. Delete one in Settings.",
@@ -491,6 +523,10 @@ const cases = {
     }
     await submit("Home", new BridgeCommandError("slot_unavailable", "expired"));
     assert.equal(view.status(), "Folder choice expired; reselect folders.");
+    // Any other command error (presets.json held open, say) changed nothing;
+    // submit takes the read that follows it.
+    await submit("Home", new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
+    assert.equal(view.status(), NOT_CHANGED);
     // An uncertain save is reconciled by reading the list again (submit takes that read).
     await submit("Home", new BridgeTransportError("lost"));
     assert.equal(view.status(), "Could not confirm; the list shows what is saved.");
@@ -595,7 +631,7 @@ const cases = {
     assert.equal(view.control("Away", "confirm").hidden, true, "no delete starts while it runs");
     first.resolve(refused("name-taken"));
     await flush();
-    assert.equal(view.status(), "A preset named 'Trip' exists. Choose another name.", "no pointer back to Settings");
+    assert.equal(view.status(), `${NAME_TAKEN}.`, "no pointer back to Settings");
     assert.equal(input.hidden, false, "a refused name stays editable");
     await settle([sync("Home"), sync("Away")]);
     const wording = {
@@ -608,6 +644,10 @@ const cases = {
       assert.equal(view.status(), text, reason);
       await settle([sync("Home"), sync("Away")]);
     }
+    await attempt("Trip", new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
+    assert.equal(view.status(), NOT_CHANGED);
+    assert.deepEqual(names(), ["read"], "a refused rename is followed by a read");
+    await settle([sync("Home"), sync("Away")]);
     await attempt("Trip", refused("not-found"));
     assert.equal(view.status(), "'Home' no longer exists. The list shows what is saved.");
     assert.equal(input.hidden, true);
@@ -719,6 +759,13 @@ const cases = {
     take("delete").resolve(refused("not-found"));
     await flush();
     assert.equal(view.status(), "'A' no longer exists. The list shows what is saved.");
+    await settle([sync("A")]);
+    view.control("A", "delete").click();
+    view.control("A", "confirm").click();
+    take("delete").reject(new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
+    await flush();
+    assert.equal(view.status(), NOT_CHANGED);
+    assert.deepEqual(names(), ["read"], "a refused delete is followed by a read");
 
     // The next row is owed focus only at the delete's end: focus taken
     // elsewhere meanwhile is not pulled back by a later Refresh.
@@ -772,12 +819,163 @@ const cases = {
 
     view = await settings();
     view.view.open();
-    take("read").reject(new BridgeTransportError("lost"));
+    await settle([sync("Back")]);
+    assert.equal(view.control("Back", "rename").disabled, false);
+    view.part("refresh").click();
+    take("read").reject(new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
     await flush();
-    assert.equal(view.state(), "Presets are unavailable. Use Refresh to try again.");
+    assert.equal(view.state(), UNAVAILABLE);
+    assert.equal(view.rows().length, 0, "an unreadable file offers no rename or delete");
     view.part("refresh").click();
     await settle([sync("Back")]);
     assert.deepEqual(view.names(), ["Back"]);
+  },
+
+  // One card serves every task: its message belongs to the Setup (model and
+  // kind) and the listing it was said for, and nothing else shows it.
+  async "status-context"() {
+    const view = await card();
+    const taskA = view.context;
+    const taskB = { ...view.context, model: { revision: 0 } };
+    const both = [sync("P"), sync("Other", "elsewhere")];
+    const probed = ready([syncState("P", "resolved", "resolved"), syncState("Other", "resolved", "resolved")]);
+    const settleBoth = async () => {
+      await answer("read", ready(both));
+      await answer("probe", probed);
+    };
+    const applyRow = async (index) => {
+      const preset = both[index];
+      byClass(view.rows()[index], "nami-presets__select").click();
+      await answer("apply", applied(preset, choice("source", "3"), choice("target", "4")));
+      await settleBoth();
+    };
+    await settleBoth();
+    await applyRow(0);
+    assert.equal(view.status(), "Applied 'P'. Folders and all options were replaced.");
+    // New task: an empty Setup on a new model.
+    view.view.render(taskB);
+    assert.equal(view.status(), "", "a new task does not show the last task's apply");
+    await settleBoth();
+    await applyRow(1);
+    assert.equal(view.status(), "Applied 'Other'. Folders and all options were replaced.");
+    view.view.render(taskA);
+    assert.equal(view.status(), "", "task A does not show what was applied in task B");
+    await settleBoth();
+    view.view.render(taskB);
+    assert.equal(view.status(), "", "nor does task B show it again on return");
+    await settleBoth();
+
+    // Another kind: the message was said for Sync.
+    await applyRow(0);
+    view.view.render({ ...taskB, kind: "inventory", target: null });
+    assert.equal(view.status(), "", "another kind does not show a Sync apply");
+    view.view.render(taskB);
+    assert.equal(view.status(), "", "nor does Sync again");
+
+    const save = async (name) => {
+      view.part("save-as").click();
+      view.part("name").value = name;
+      view.part("name-save").click();
+      take("saveSync").resolve(changed("saved", name));
+      await flush();
+    };
+    // Beside a later listing state: a newer file, an unreadable one.
+    await save("One");
+    await answer("read", ready([...both, sync("One")]));
+    await answer("probe", ready([syncState("One", "resolved", "resolved")]));
+    assert.equal(view.status(), "Saved 'One'.");
+    view.part("refresh").click();
+    await answer("read", { state: "newer-version", presets: [] });
+    assert.equal(view.status(), "", "a newer file's state is not shown beside an earlier save");
+    view.part("refresh").click();
+    await answer("read", ready(both));
+    await answer("probe", probed);
+    await save("One");
+    await settleBoth();
+    assert.equal(view.status(), "Saved 'One'.");
+    view.part("refresh").click();
+    take("read").reject(new BridgeTransportError("lost"));
+    await flush();
+    assert.equal(view.status(), "", "nor an unreadable file's");
+
+    // An action whose own read fails is said beside that failure; a later
+    // readable list drops it.
+    view.part("refresh").click();
+    await settleBoth();
+    await save("One");
+    take("read").reject(new BridgeTransportError("lost"));
+    await flush();
+    assert.equal(view.status(), "Saved 'One'.");
+    view.part("refresh").click();
+    assert.equal(view.state(), "Reading presets…");
+    assert.equal(view.status(), "", "a Refresh of an unread list drops it at once, before any read lands");
+    await settleBoth();
+    assert.equal(view.status(), "");
+
+    // A later list in the same state: a Refresh that lists something else.
+    view.part("refresh").click();
+    await settleBoth();
+    await save("One");
+    await settleBoth();
+    view.part("refresh").click();
+    await answer("read", ready([sync("P")]));
+    await answer("probe", ready([syncState("P", "resolved", "resolved")]));
+    assert.equal(view.status(), "", "a later list drops the message");
+
+    // A save started in one task and answered in another says nothing there.
+    view.part("save-as").click();
+    view.part("name").value = "Late";
+    view.part("name-save").click();
+    const late = take("saveSync");
+    view.view.render(taskA);
+    late.resolve(changed("saved", "Late"));
+    await flush();
+    assert.equal(view.status(), "", "a save answered after a task switch says nothing in the other task");
+  },
+
+  // The Settings section and Setup's card on one store: a recovery or delete
+  // in Settings drops the card's message, also while Setup is hidden.
+  async "status-context-settings"() {
+    const view = await settings();
+    const presetCard = view.module.createPresetsCard({ onApplyPreset() {}, onApplied() {} });
+    const setup = { visible: true, editable: true, kind: "sync", model: { revision: 0 },
+      source: choice("source", "1"), target: choice("target", "2"), options: OPTIONS };
+    const cardStatus = () => byClass(presetCard.element, "nami-presets__status").textContent;
+    const cardState = () => byClass(presetCard.element, "nami-presets__state").textContent;
+    const save = async (name, presets) => {
+      byClass(presetCard.element, "nami-presets__save-as").click();
+      byClass(presetCard.element, "nami-presets__name").value = name;
+      byClass(presetCard.element, "nami-presets__name-save").click();
+      take("saveSync").resolve(changed("saved", name));
+      await flush();
+      await settle(presets, { probe: true });
+    };
+    presetCard.render(setup);
+    await settle([], { probe: true });
+    await save("One", [sync("One")]);
+    assert.equal(cardStatus(), "Saved 'One'.");
+    // Setup is left for Settings, where the file is found damaged and set aside.
+    presetCard.render({ ...setup, visible: false });
+    view.view.open();
+    await answer("read", { state: "damaged", presets: [] });
+    view.part("recover").click();
+    take("recover").resolve({ disposition: "set-aside", reason: null, name: null,
+      set_aside: "presets.json.damaged-20261215T000000Z" });
+    await flush();
+    await settle([]);
+    presetCard.render(setup);
+    assert.equal(cardState(), "No Sync presets yet. Set folders and options, then Save as preset.");
+    assert.equal(cardStatus(), "", "the empty list after a recovery is not shown beside the earlier save");
+
+    // A delete in Settings, with the list staying readable.
+    await save("Two", [sync("Two")]);
+    assert.equal(cardStatus(), "Saved 'Two'.");
+    view.control("Two", "delete").click();
+    view.control("Two", "confirm").click();
+    take("delete").resolve(changed("deleted"));
+    await flush();
+    await settle([]);
+    assert.equal(cardStatus(), "", "a preset deleted in Settings drops the card's message about it");
   },
 
   // Setup's card and the Settings section share one store: a change in either

@@ -574,23 +574,33 @@ Applying is all or nothing: a Sync preset replaces both folders and every option
 an Integrity preset the root, and More options opens to show them. The folders
 arrive as freshly checked choices, so Create starts with them without admitting
 them again or asking for a mount (the start still re-checks them). Nothing
-changes unless the answer is the clicked preset's, every folder resolves, and
-Setup is unchanged since the click (same form, no edit, same type) and can still
-take it (not frozen, starting, closing or running a batch); otherwise the status
+changes unless the answer is the clicked preset's (its name and the folders its
+row showed), every folder resolves, and Setup is unchanged since the click (same
+form, no edit, same type) and can still take it (not frozen, starting, closing
+or running a batch); otherwise the status
 names why ("was not applied: it no longer exists", "presets changed meanwhile",
 "its source folder is offline", "Setup changed meanwhile", or that NamiSync could
-not confirm it), and refusals other than a changed Setup read the list again.
+not confirm it). A successful apply and refusals other than a changed Setup read
+the list again.
 
 Save as preset opens an inline Preset name row (Enter or Save, Escape or Cancel)
 that saves the checked folders and current options; unchecked folders, a taken
 name, 32 presets, an invalid name or options, an unavailable or overlapping
 folder, a damaged or newer file and an expired folder choice each refuse with
-the next step. An unconfirmed save is reconciled by the re-read list, never
-resent. States: per-type empty guidance, a damaged file (Setup still works; Set
-damaged file aside keeps it), a newer file left untouched, an unread list with
-Refresh, and Reading presets…. A control a paint hides or disables hands focus
-to Save as preset after naming or recovery, otherwise to Refresh. One action
-runs at a time, and the card is hidden while Setup is frozen.
+the next step. Names match ignoring case, so a taken name is reported without
+repeating the typed spelling. A save the desktop refused outright says presets
+could not be changed; it and an unconfirmed save are reconciled by the re-read
+list, never resent. States: per-type empty guidance, a damaged file (Setup
+still works; Set damaged file aside keeps it), a newer file left untouched, an
+unread list (presets.json beside settings.json could not be read: check it is a
+readable file not in use, then Refresh), and Reading presets…. Save as preset is
+disabled for a damaged, newer or unread file. A control a paint hides or
+disables hands focus to Save as preset after naming or recovery, otherwise to
+Refresh. One action runs at a time, and the card is hidden while Setup is
+frozen. The card serves every task, so its status line belongs to the Setup it
+was said for (form and type) and the listing beside it: another task, form or
+type, or any later listing state or list than the read the action itself asked
+for, clears it.
 
 #### Recent pairs and batches
 
@@ -1071,8 +1081,10 @@ Focus moves to a renamed row's Rename or the row after a deleted one, once, on
 the paint that settles that change and only if focus is still in the card; a
 focused control that vanishes hands focus to Refresh. A damaged file offers Set
 damaged file aside (kept, not deleted), a newer file is left untouched, an empty
-list reads "No presets yet. Save one from Setup." and an unread list offers
-Refresh. A taken name asks for another.
+list reads "No presets yet. Save one from Setup." and an unread list, with no
+rows to rename or delete, asks to check presets.json as Setup's card does, then
+Refresh. A taken name (ignoring case) asks for another, and a rename or delete
+the desktop refused outright says presets could not be changed.
 
 Theme uses the appearance contract above. About shows version/nickname, License and
 Open source acknowledgements, no resting underline; shared neutral hover/press with

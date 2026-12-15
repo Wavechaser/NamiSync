@@ -70,12 +70,15 @@ export function createPresetsStore() {
   let pending = false;
   let probeWanted = false;
   let unchecked = false;
+  // A read asked for has not landed yet.
+  let rereading = false;
 
   const notify = () => listeners.forEach((listener) => listener());
 
   function refresh({ probe = true } = {}) {
     reads.renew();
     pending = true;
+    rereading = true;
     probeWanted ||= probe;
     // A probing read asked for settles the debt now: renders while it runs ask
     // for nothing more, and a superseded run hands its probe on (probeWanted).
@@ -98,6 +101,7 @@ export function createPresetsStore() {
       if (!current()) return;
       const before = new Map(presets.filter((preset) => states.has(preset.name))
         .map((preset) => [foldersKey(preset), preset.name]));
+      rereading = false;
       listing = read.state;
       presets = read.presets;
       if (probing) {
@@ -129,6 +133,7 @@ export function createPresetsStore() {
       }
     } catch (_error) {
       if (current()) {
+        rereading = false;
         listing = "unavailable";
         presets = [];
         states = new Map();
@@ -175,6 +180,7 @@ export function createPresetsStore() {
     get presets() { return presets; },
     // A listing-only read left some preset's availability unread.
     get unchecked() { return unchecked; },
+    get rereading() { return rereading; },
     locationsOf,
     refresh,
     apply: (name, onDelayed) => bridge.applyPreset(name, onDelayed),
@@ -207,10 +213,16 @@ export function presetsStore() {
   return sharedStore;
 }
 
-function saveRefusal(reason, name, kind) {
+// Names match ignoring case, so a taken name may be spelled otherwise.
+const NAME_TAKEN = "A preset with that name already exists (names ignore case). Choose another name";
+const UNAVAILABLE = "Presets could not be read. Check that presets.json, beside settings.json, "
+  + "is a readable file not in use by another program, then use Refresh.";
+// A change the desktop refused outright: the list is read again after it.
+const NOT_CHANGED = "Presets could not be changed. The list shows what is saved.";
+
+function saveRefusal(reason, kind) {
   switch (reason) {
-    case "name-taken":
-      return `A preset named ${quoted(name)} exists. Choose another name, or rename or delete it in Settings.`;
+    case "name-taken": return `${NAME_TAKEN}, or rename or delete it in Settings.`;
     case "limit": return "At most 32 presets. Delete one in Settings.";
     case "name-invalid": return "Use 1 to 64 characters, without control characters.";
     case "location-unavailable":
@@ -257,7 +269,7 @@ function button(text, classes) {
 // After a set-aside: what was kept, and that the new list is empty.
 const keptText = (result, kind) => result.disposition === "set-aside"
   ? `Kept as ${render.visibleFilesystemText(result.set_aside)}. The list starts empty.`
-  : saveRefusal(result.reason, "", kind);
+  : saveRefusal(result.reason, kind);
 
 function applyRefusal(reason, name) {
   if (reason === "not-found") return `${quoted(name)} was not applied: it no longer exists.`;
@@ -301,6 +313,8 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
   let naming = false;
   let busy = false;
   let message = "";
+  // What the message was said for: see forgetStale.
+  let said = null;
 
   card.classList.add("nami-card", "nami-setup__card", "nami-presets");
   header.classList.add("nami-presets__header");
@@ -411,7 +425,25 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     row.title = reasons.join(" ");
   }
 
+  // One card serves every task, so the message belongs to the Setup it was
+  // said for (its model and kind) and to the listing it was said beside: an
+  // action that read the list again is said beside the read it asked for,
+  // once that lands. Another model or kind, or any later listing state or
+  // list, drops it, so it never shows beside a task or list it was not about.
+  function forgetStale() {
+    if (said === null) return;
+    if (said.awaiting && !store.rereading) {
+      said = { ...said, awaiting: false, listing: store.listing, presets: store.presets };
+    }
+    if (context?.model !== said.model || context?.kind !== said.kind
+        || (!said.awaiting && (store.listing !== said.listing || store.presets !== said.presets))) {
+      message = "";
+      said = null;
+    }
+  }
+
   function paint() {
+    forgetStale();
     if (context === null || !context.visible) {
       card.hidden = true;
       return;
@@ -441,13 +473,13 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
           ? "Saved presets could not be read. Recent pairs and Create still work. Set the damaged file aside to start a new list; it is kept, not deleted."
           : "Saved presets could not be read. Create still works. Set the damaged file aside to start a new list; it is kept, not deleted.")
         : listing === "newer-version" ? "Saved by a newer NamiSync; left untouched."
-          : listing === "unavailable" ? "Presets are unavailable. Use Refresh to try again."
+          : listing === "unavailable" ? UNAVAILABLE
             : listing === "reading" ? "Reading presets…" : "";
     render.renderText(stateLine, stateText);
     stateLine.hidden = stateText.length === 0;
     recover.hidden = listing !== "damaged";
     recover.disabled = !enabled;
-    const savable = enabled && listing !== "damaged" && listing !== "newer-version";
+    const savable = enabled && listing !== "damaged" && listing !== "newer-version" && listing !== "unavailable";
     saveAs.disabled = !savable;
     saveAs.ariaExpanded = String(naming);
     refreshButton.disabled = !editable();
@@ -470,8 +502,11 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     target?.focus();
   }
 
-  function say(text) {
+  // origin: the Setup an action started in (its model and kind).
+  function say(text, origin = context) {
     message = text;
+    said = { model: origin?.model, kind: origin?.kind, awaiting: store.rereading,
+      listing: store.listing, presets: store.presets };
     paint();
   }
 
@@ -488,16 +523,17 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     if (!locations.every((item) => item.availability === "online")) return;
     const token = { model: context.model, revision: context.model?.revision, kind: context.kind };
     busy = true;
-    say(`Applying ${quoted(preset.name)}…`);
+    say(`Applying ${quoted(preset.name)}…`, token);
     let text;
     try {
       const application = await store.apply(preset.name, () => {
-        if (busy) say(`Applying ${quoted(preset.name)} is taking longer…`);
+        if (busy) say(`Applying ${quoted(preset.name)} is taking longer…`, token);
       });
       if (application.disposition === "refused") {
         text = applyRefusal(application.reason, preset.name);
         store.refresh();
-      } else if (application.preset.name !== preset.name) {
+      } else if (application.preset.name !== preset.name || foldersKey(application.preset) !== foldersKey(preset)) {
+        // Another preset, or this one saved again with other folders.
         text = `${quoted(preset.name)} was not applied: presets changed meanwhile.`;
         store.refresh();
       } else {
@@ -516,6 +552,8 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
           text = application.preset.kind === "sync"
             ? `Applied ${quoted(preset.name)}. Folders and all options were replaced.`
             : `Applied ${quoted(preset.name)}. The root folder was replaced.`;
+          // The rows show what is saved now, not what was listed at the click.
+          store.refresh();
         }
       }
     } catch (_error) {
@@ -524,7 +562,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     } finally {
       busy = false;
     }
-    say(text);
+    say(text, token);
   }
 
   function openNaming() {
@@ -568,49 +606,51 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
       }
       sending = (onDelayed) => store.saveInventory(name, rootId, onDelayed);
     }
+    const origin = { model: context.model, kind };
     busy = true;
-    say(`Saving ${quoted(name)}…`);
+    say(`Saving ${quoted(name)}…`, origin);
     let text;
     try {
       const result = await sending(() => {
-        if (busy) say(`Saving ${quoted(name)} is taking longer. Waiting for confirmation…`);
+        if (busy) say(`Saving ${quoted(name)} is taking longer. Waiting for confirmation…`, origin);
       });
       if (result.disposition === "saved") {
         naming = false;
         text = `Saved ${quoted(result.name)}.`;
       } else {
-        text = saveRefusal(result.reason, name, kind);
+        text = saveRefusal(result.reason, kind);
       }
     } catch (error) {
       text = error instanceof bridge.BridgeCommandError
-        ? (error.code === "slot_unavailable" ? "Folder choice expired; reselect folders." : error.message)
+        ? (error.code === "slot_unavailable" ? "Folder choice expired; reselect folders." : NOT_CHANGED)
         : error instanceof bridge.BridgeTransportError
           ? "Could not confirm; the list shows what is saved."
           // The wrapper refuses before sending: a name past its bound, or options.
-          : saveRefusal(name.length > 256 || !name.isWellFormed() ? "name-invalid" : "options-invalid", name, kind);
+          : saveRefusal(name.length > 256 || !name.isWellFormed() ? "name-invalid" : "options-invalid", kind);
     } finally {
       busy = false;
     }
-    say(text);
+    say(text, origin);
     if (!naming) saveAs.focus();
   }
 
   async function recoverFile() {
     if (!editable() || busy || store.listing !== "damaged") return;
+    const origin = { model: context.model, kind: context.kind };
     busy = true;
-    say("Setting the damaged file aside…");
+    say("Setting the damaged file aside…", origin);
     let text;
     try {
       const result = await store.recover(() => {
-        if (busy) say("Setting the damaged file aside is taking longer…");
+        if (busy) say("Setting the damaged file aside is taking longer…", origin);
       });
-      text = keptText(result, context.kind);
+      text = keptText(result, origin.kind);
     } catch (_error) {
       text = "Could not confirm; the list shows what is saved.";
     } finally {
       busy = false;
     }
-    say(text);
+    say(text, origin);
   }
 
   saveAs.addEventListener("click", openNaming);
@@ -806,7 +846,7 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
       : listing === "damaged"
         ? "Saved presets could not be read. Set the damaged file aside to start a new list; it is kept, not deleted. Setup still works without presets."
         : listing === "newer-version" ? "Saved by a newer NamiSync; left untouched."
-          : listing === "unavailable" ? "Presets are unavailable. Use Refresh to try again."
+          : listing === "unavailable" ? UNAVAILABLE
             : listing === "reading" ? "Reading presets…" : "";
     render.renderText(stateLine, stateText);
     stateLine.hidden = stateText.length === 0;
@@ -863,10 +903,10 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
     controlOf(preset.name, mode === "rename" ? "rename" : "remove")?.focus();
   }
 
-  function changeFailed(error, newName, kind) {
-    return error instanceof bridge.BridgeCommandError ? error.message
+  function changeFailed(error, kind) {
+    return error instanceof bridge.BridgeCommandError ? NOT_CHANGED
       : error instanceof bridge.BridgeTransportError ? "Could not confirm; the list shows what is saved."
-        : saveRefusal("name-invalid", newName, kind);
+        : saveRefusal("name-invalid", kind);
   }
 
   async function renamePreset(preset) {
@@ -893,15 +933,14 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
         text = `${quoted(preset.name)} no longer exists. The list shows what is saved.`;
       } else {
         // In Settings, the name-taken refusal points nowhere else.
-        text = result.reason === "name-taken" ? `A preset named ${quoted(newName)} exists. Choose another name.`
-          : saveRefusal(result.reason, newName, preset.kind);
+        text = result.reason === "name-taken" ? `${NAME_TAKEN}.` : saveRefusal(result.reason, preset.kind);
       }
     } catch (error) {
       if (error instanceof bridge.BridgeTransportError) {
         editing = null;
         aim(preset.name);
       }
-      text = changeFailed(error, newName, preset.kind);
+      text = changeFailed(error, preset.kind);
     } finally {
       busy = false;
     }
@@ -923,11 +962,11 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
       aim(next);
       text = result.disposition === "deleted" ? `Deleted ${quoted(preset.name)}.`
         : result.reason === "not-found" ? `${quoted(preset.name)} no longer exists. The list shows what is saved.`
-          : saveRefusal(result.reason, preset.name, preset.kind);
+          : saveRefusal(result.reason, preset.kind);
     } catch (error) {
       editing = null;
       aim(next);
-      text = changeFailed(error, preset.name, preset.kind);
+      text = changeFailed(error, preset.kind);
     } finally {
       busy = false;
     }

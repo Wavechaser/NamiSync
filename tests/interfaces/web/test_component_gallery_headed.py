@@ -355,15 +355,16 @@ def _presets_sample() -> dict[str, object]:
             ]),
             card("Setup: marked name, volume root",
                  rows=[["Report⟦U+202E⟧txt.exe", "Root: (volume root)", "Online", ""]]),
-            card("Setup: Save as preset refused", status="A preset named 'Daily backup' exists. Choose "
-                 "another name, or rename or delete it in Settings.", naming=True,
+            card("Setup: Save as preset refused", status="A preset with that name already exists (names "
+                 "ignore case). Choose another name, or rename or delete it in Settings.", naming=True,
                  rows=[[*daily, "Online | Online", ""]]),
             card("Setup: damaged", "Saved presets could not be read. Recent pairs and Create still work. "
                  "Set the damaged file aside to start a new list; it is kept, not deleted.", recover=True),
             card("Setup: after recovery", sync_empty,
                  "Kept as presets.json.damaged-20261215T093000Z. The list starts empty."),
             card("Setup: newer version", newer),
-            card("Setup: unavailable", "Presets are unavailable. Use Refresh to try again."),
+            card("Setup: unavailable", "Presets could not be read. Check that presets.json, beside "
+                 "settings.json, is a readable file not in use by another program, then use Refresh."),
         ],
         "settings": [
             card("Settings: listed", rows=[
