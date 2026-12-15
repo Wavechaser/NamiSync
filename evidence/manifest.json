@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 59,
+  "next_id": 60,
   "records": [
     {
       "id": "EV-0001",
@@ -2053,6 +2053,49 @@
           "path": "reproducers/shift_block.mjs",
           "bytes": 1427,
           "sha256": "b7c7f807108c5d3903a6c7781f7787db0b6bd7b6ccb34d6e771743e9e4acdf36"
+        }
+      ]
+    },
+    {
+      "id": "EV-0059",
+      "title": "M2-B15 table travel origin",
+      "date": "2026-12-15",
+      "origin": "build/m2-b15 at 15c38c21 and d1eff4b4",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 3910,
+          "sha256": "8fc17a30c01b925b978ef55592f1643bd96d7904d46c7ae2516c724aa3d8c2fe"
+        },
+        {
+          "path": "gates/background-headed.txt",
+          "bytes": 130,
+          "sha256": "8b6f0fb3dc04b96b9bab6dcf992fffdab8151b6c7fffab3da01980490b2f9324"
+        },
+        {
+          "path": "gates/headed-rerun.txt",
+          "bytes": 126,
+          "sha256": "3c34b21ccfbafa2451c7315a2e89ddc30a07452a50a102d69ed3c912efa7f5dd"
+        },
+        {
+          "path": "gates/interfaces-headed.txt",
+          "bytes": 23190,
+          "sha256": "5d1f9a3f5954a6f825b6db15a2905ba0938b5066f2d0ff3b284d15a3644b9cb3"
+        },
+        {
+          "path": "gates/interfaces-ordinary.txt",
+          "bytes": 3372,
+          "sha256": "9a093ddc2661dac06c878b00c0aefab3de2bba0d7803706915828ca14ac7b3ac"
+        },
+        {
+          "path": "screens/forced-colors-plan-base.png",
+          "bytes": 240610,
+          "sha256": "7a1f2a917737a42fca5394a11af5807fff3a391d9fc8f04b51e0b5feef6b7c41"
+        },
+        {
+          "path": "screens/forced-colors-plan-candidate.png",
+          "bytes": 255953,
+          "sha256": "eb7a6e4df391ff45fe5b7f6c1fcefc3346b0cc79b4c5b4a4970fa2fcc9f357bd"
         }
       ]
     }

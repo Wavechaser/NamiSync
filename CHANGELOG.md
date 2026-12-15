@@ -27,7 +27,7 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
-#### Table travel origin (2026-12-15 –)
+#### Table travel origin (2026-12-15)
 
 - When a Plan execution ends, and after Reload view or a recovered view, the
   Plan list no longer jumps to the top and forgets its active row: it stays
@@ -42,7 +42,6 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Space on a review list row with no checkbox to toggle (disabled or absent)
   now does nothing, instead of scrolling to the row and highlighting it
   (M2-B15).
-
 - Autoscroll now turns off when a PageDown or wheel scroll leaves the followed
   row after its first step kept it in view, and no longer snaps back mid-scroll
   (if still on, it catches up once the scroll ends); Space on a checkbox or a
@@ -66,9 +65,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - Shift+arrow, Shift-click or Ctrl-click pressed right after an arrow that
   followed a click, or right after Escape, no longer loses the input with
   "Highlight changed while navigation finished"; it acts as it would after a
-  painted step. The
-  review lists' unused relative highlight moves are gone from the browser,
-  pinned by a static check; the bridge and Python keep them (M2-B15).
+  painted step. The review lists' unused relative highlight moves are gone
+  from the browser, pinned by a static check; the bridge and Python keep them
+  (M2-B15).
 
 #### Table keyboard and focus (2026-12-14 – 2026-12-15)
 

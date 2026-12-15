@@ -918,139 +918,61 @@ Checkpoints:
   - **From M2-B5** (user deferral, 2026-12-14; seen under emulated forced
     colors only). The active or highlighted row's text and checkbox are hidden
     behind Chromium's forced-colors backplate, likely the same cause as the
-    first item above. Seen again by the M2-B15 checkpoint review on its base
-    and head alike (`build/m2-b15/checkpoint/runs/b2/fc-plan.png`,
-    `runs/r4/fc-plan.png`).
-- **M2-B15 Table travel origin** (accepted 2026-12-15; active; parked from
-  M2-B5 by user direction, 2026-12-14). Owns the ledger's B5 line: the row a
-  list marks active and the row its next key starts from are decided apart.
-  The parked design (`claude/m2-b5-active`, base `6b1525e6`: `37bd7d85` with
-  fixup `fc1c8f03`) moved the active row at keydown, ahead of the server
-  highlight. Its second review found a Shift key pressed during a held arrow
-  refused as a conflict, and Space after a held arrow leaving the highlight up
-  to three rows behind (reproducers in [EV-0058](../evidence/EV-0058/README.md)).
-  Closes on: BUG-0390, BUG-0391 and BUG-0392 fixed; both reproducers' sequences
-  passing; the Space nit fixed; a further instance of either mechanism needing
-  its owner (`createTree`'s one travel origin; the controller's one gesture
-  record).
-  - **Decisions** (user, 2026-12-15, on a design consult checked against
-    source). The table computes every keyboard target, Up, Down, Home and End
-    alike, as an absolute row from one origin: a pending travel target, else
-    the active row. It sends a named `replace` or `extend`, and the active row
-    moves only when the server's reply paints. There is no fourth placement
-    state, and the web client sends no relative move. After a manual scroll,
-    arrows start from the active row, not the server highlight. With no active
-    row, an arrow lands relative to the first fully visible row. Space during
-    a held arrow acts on the last painted row. Shift+arrow, when the active
-    row differs from the highlight's focus, starts its range at the active
-    row. Follow's "the user scrolled" mark lasts as long as the user's
-    gesture, not until the first scroll event. Follow writes nothing while the
-    mark is live, and the pages' direct scroll writes go through the table.
-    Space with nothing to toggle does nothing (from Unowned).
-  - **Outcomes and commits**, in one lane, in this order:
-    - (A) the Follow gesture record in `table_controller.js`, with the routed
-      page scroll writes;
-    - (B1) the table names every keyboard target: `createTree`'s
-      `travelOrigin`, `row_highlight.js`, `queueRowHighlight`, and the pages'
-      `createTree` options;
-    - (B2) the web client drops relative moves and `highlightNamedReceipt`,
-      with a static guard in `test_frontend_static.py`;
-    - (C) the Space nit;
-    - (D) added by the user, 2026-12-15, after a consistency pass: a scroll
-      that is not the user's no longer moves the active row, so the
-      position-based re-pick and the placement flags that serve it retire,
-      reversing M2-B5's preserved `activeInView`; ordered after B1, with its
-      own build and review.
-  - **Consistency pass decisions** (user, 2026-12-15). With its node gone
-    after a view change, the next key starts from the first fully visible
-    row. Plan's reopen restores the active row, as Inventory's does. B1
-    removes the manual-navigation flag, the nearest-row fallback after a view
-    change and the keyboard-read origin term, keeping one table backstop: a
-    window of a new view that does not anchor the active node leaves no stale
-    position.
-  - **Outcome D decisions** (user, 2026-12-15). The active row is a node that
-    changes only through the user's input in the table (the focus mark, a
-    click, a control's focus), a painted keyboard reply, or a view change's
-    anchor; a scroll, resize, Follow or window commit only re-marks that
-    node's rendered row or unmarks it. Focus never scrolls the list. With no
-    row placed, only focus or a key marks one, and no scroll does, the user's
-    included; focus marks the first fully visible row. A position left
-    unknown keeps the node, which is marked again when its row renders. A
-    keyboard reply whose window lacks its focus node leaves the active row as
-    it is. `passiveReveal`, `initializedActive`, `activeInView`,
-    `nearestEntry` and the position re-pick retire, replacing the Preserved
-    items "passive and anchored placement" and "`activeInView` (BUG-0389)";
-    Inventory's Refresh-selected target no longer follows a scroll or resize.
-    A list rebuilt while it holds focus marks no row until the next key,
-    click or focus (user, after D's review, 2026-12-15).
-  - **Checkpoint review decisions** (user, 2026-12-15). The whole-checkpoint
-    review found two defects matching earlier ledger lines; each gets one
-    build and one final review. (E) A gesture refused because the server's
-    highlight is ahead of the painted one is resent against the server's
-    current state when it is safe to repeat (plain arrows, Home/End,
-    PageUp/PageDown, a plain click), as often as needed; a modified gesture
-    (Shift or Ctrl) is never resent and is refused with the message, as
-    before M2-B15 (user, 2026-12-15, replacing "resend once"). Shift+Home
-    and Shift+End move as Home and End do and are resent like them. The
-    lookup checks only which item sits at a row, and no exit is silent; a
-    view changed under a Plan key gets its own "Plan view changed" message
-    with Reload view, as Inventory's does (user, 2026-12-15). (F) A reread of the
-    same plan (a run's end, Reload view, recovery) keeps the active row and
-    the scroll position, as reopening does, through one helper shared by
-    both pages and one anchored window reader per page; Plan again opens
-    fresh. Four pre-existing items are recorded under Unowned.
-    Each commit carries its probes, DESKTOP_UI sentences, CHANGELOG line and
-    BUGS entry.
-  - **Population.** `data_table.js`, `table_controller.js`, `row_highlight.js`,
-    `app.js`, `plan_review.js`, `inventory_review.js`; probes `tree_probe`,
-    `task_shell_probe`, `plan_review_probe`, `inventory_review_probe`,
-    `inventory_app_probe`, `test_frontend_static.py`; DESKTOP_UI's review
-    viewport, Follow and highlighting paragraphs; CHANGELOG; BUGS. Nothing
-    beyond the shared table, the highlight runs and the two review pages; no
-    bridge, DTO or Python change (`row_highlight.py` keeps its relative
-    commands, unused by the web client).
-  - **Preserved.** Every M2-B5 decision above; the server-held highlight is
-    authoritative; retired replies paint nothing and move no active row;
-    `initialActive` and reopen restore; passive and anchored placement;
-    `activeInView` (BUG-0389); held arrows paint every step; the retired-click
-    receipt base; Follow turning off on travel out of view and on wheel,
-    touch, scrollbar and unhandled keys; roving Tab stops;
-    `interactionAllowed` blocking.
-  - **Assumptions to break.** Visible indices are stable within a view
-    revision, and the table's total equals the review's. A named `replace` is
-    idempotent, and a conflict receipt carries the current revision and focus.
-    The highlight queue keeps one mutation in flight. The retained active
-    index is current whenever a row is held, including across a view change
-    while it is detached. Highlighted selection refuses a stale highlight
-    revision. Bridge latency makes a reply-paced active row acceptable where
-    passive placement moves it at keydown today. A key's first scroll event
-    arrives within a few frames; a smooth scroll emits events until it ends;
-    a pointer release on a native scrollbar is observable.
-  - **Gate.** A probe assertion per outcome that fails on its base. The
-    sequences of BUG-0391 and both EV-0058 reproducers. Falsifiers:
-    - a run that ends without painting, then an arrow, targets the marked row
-      plus one;
-    - no retired reply moves `aria-activedescendant`;
-    - End and Space at DPR 1.75 toggle the last row;
-    - Follow stays on through a gesture whose first scroll keeps the followed
-      row in view.
-    Then `test_frontend_static`, interfaces ordinary, interfaces headed,
-    private-desktop journeys and `lint-imports`, outcome reviews, and a
-    black-box checkpoint review in real WebView2. Its matrix: highlight ×
-    active-row state × how placed × pending work × key × reply × target ×
-    DPR × page × Follow.
-  - **Found while expanding** (pre-existing; in B1's population).
-    `queueRowHighlight`'s run returns before its cleanup while
-    `review.pending` is set, leaving `review.highlightNavigation` for later
-    arrows to join (`app.js` ~3567).
-  - **Non-goals.** Paging travel through the table for the two review tables
-    (the app's lookup read pages in, as End does today); PageUp and PageDown
-    travel; removing `row_highlight.py`'s relative commands; restyling; when
-    Follow resumes.
-  - **Stops** (besides [AGENTS](../AGENTS.md#stops)): a fix needs the active
-    row to move before the reply, or a placement state beyond the three; a
-    change reaches selection actions, the bridge or Python; a further
-    instance of either mechanism found at a second review.
+    first item above. Seen again, under emulation only, by the M2-B15
+    checkpoint review on its base and head alike
+    ([EV-0059](../evidence/EV-0059/README.md)).
+- **M2-B15 Table travel origin** (complete, 2026-12-15; accepted 2026-12-15;
+  parked from M2-B5 by user direction, 2026-12-14). Closed the ledger's B5
+  line and its Follow-mark line: the row a list marks active and the row its
+  next key acts from are now one item. Delivered in `32da37da` (A: Follow's
+  "the user scrolled" mark lasts the user's whole gesture, and the pages'
+  scroll writes go through the table), `60338fb7` (B1: the active row is every
+  key's origin and follows its item through a view change), `00a11ce0` (D: no
+  scroll, resize, Follow or window load moves the active row), `d48ba096` (B2:
+  the web client sends no relative highlight move), `bca67095` (C: Space does
+  nothing on a row with nothing to toggle), `dfd7fdc9` (headed fixtures for the
+  new rules), `a5ccb2f2` (E: a safe highlight step refused by a late reply is
+  resent) and `15c38c21` (F: a reread of the same plan or inventory keeps the
+  active row and position); BUG-0390 to BUG-0397; evidence
+  [EV-0059](../evidence/EV-0059/README.md). The rules live in
+  [DESKTOP_UI](DESKTOP_UI.md) (review viewport, Follow, highlighting, keyboard)
+  and [PRESENTATION](PRESENTATION.md) (the active row). Gate: a probe assertion
+  per outcome failing on its base, static checks naming the active row's
+  writers, the review installs and Plan's window reader, adversarial outcome
+  reviews, a black-box checkpoint review in real WebView2, and the gates in
+  EV-0059.
+  - **Decisions** (user, 2026-12-15). The table names every keyboard target as
+    a row from one origin (a pending travel target, else the active row, else
+    the first fully visible row) and sends a named `replace` or `extend`; the
+    active row moves only when the reply paints. Shift+arrow starts its range
+    at the active row. The active row is an item that changes only through the
+    user's input in the table (focus, a click, a control's focus), a painted
+    keyboard reply, or a view change's anchor; after a view change it follows
+    its item, or, with the item gone, the next key starts from the first fully
+    visible row. Focus never scrolls the list; with no row placed, only focus
+    or a key marks one. Plan's reopen and a reread of the same publication
+    (Plan's plan, Inventory's location) keep the active row and the scroll
+    position; Plan again opens fresh. A highlight step refused because the
+    server's highlight moved on is resent while it is safe to repeat (plain
+    arrows, Home/End and Shift+Home/End, a plain click, Show details); Shift
+    and Ctrl gestures are refused with the message, as before; a view changed
+    under a Plan key says "Plan view changed" with Reload view. Follow writes
+    nothing during the user's gesture, and the page re-follows when it ends.
+  - **Recorded behaviour.** A focus change that scrolls during a wheel, touch
+    or released press counts as the user's, so in-list focus moves use
+    `preventScroll`. A list rebuilt while it holds focus marks no row until
+    the next key, click or focus (user, 2026-12-15). Inventory's Refresh
+    selected target no longer follows a scroll or resize. `row_highlight.py`
+    keeps its relative commands, unused by the web client. No probe pins that
+    Plan's window reader adds its anchor read only on a view change.
+  - **Non-goals.** Paging travel through the table; PageUp and PageDown
+    travel; removing the server's relative commands; restyling; when Follow
+    resumes; selection actions, the bridge and Python.
+  - **Deferred** (user, 2026-12-15): Space refused during a held arrow, raised
+    to moderate with the checkpoint review's wrong deselection; Space during a
+    run on an unloaded active row; Plan paging after a late highlight reply
+    (unverified); Inventory's restore index unchecked (all Unowned); the
+    forced-colors highlight text (M2-B14).
 
 ### Segment C — Work Survives The App
 
