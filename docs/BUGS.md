@@ -1555,7 +1555,7 @@ entries to fit a batch; use explicit record offsets/limits.
   conflict. Cause: a retired receipt based an extend only when recorded as
   named, and a later step of a click's run was not, though the table named its
   row (`highlightNamedReceipt`, `queueRowHighlight`, `app.js`). Corrective
-  change at `queueRowHighlight` (`<pending>`, M2-B15 B2): a newer receipt for
+  change at `queueRowHighlight` (`d48ba096`, M2-B15 B2): a newer receipt for
   the view is a base unless it is a conflict, so an Escape's receipt bases a
   following Shift+arrow too. Pre-existing, inferred since BUG-0386's fix; found
   building M2-B15 B2 and reproduced against a scripted bridge, not in WebView2.
