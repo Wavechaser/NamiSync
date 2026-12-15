@@ -46,6 +46,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   changed by path-key range in pages so a location of any size works; and
   `history --kind --since` with an `--after` cursor. Read-only commands leave
   the ledger, History and `settings.json` unchanged.
+- A `--location-id` above the ledger's id bound is a usage error, no longer
+  an unreadable ledger, and an interrupted `missing acknowledge` or `restore`
+  says to list the rows rather than read History (M2-B12 checkpoint review).
 - `settings set` refuses one of its own options written after `--`, an
   abbreviation such as `--data` included, and prints the refused text
   escaped; `settings show` says a file it cannot read could not be read.

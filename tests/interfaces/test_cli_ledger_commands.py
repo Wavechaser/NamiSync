@@ -24,6 +24,7 @@ from namisync.interfaces.cli import (
     EXIT_USAGE,
     main,
 )
+from namisync.interfaces.service import NamiSyncService
 
 
 _REPOSITORY = Path(__file__).parents[2]
@@ -686,6 +687,58 @@ def test_missing_all_changes_a_location_above_the_population_limit_in_pages(
     assert code == EXIT_SUCCESS, restored
     assert restored["visibility"]["applied"] == 4
     assert not any(_acknowledged(tmp_path, location_id).values())
+
+
+@pytest.mark.parametrize("command", [
+    ("inventory", "--no-refresh"), ("missing", "list"),
+    ("missing", "acknowledge", "--all"), ("missing", "restore", "--all"),
+], ids=["inventory", "list", "acknowledge", "restore"])
+def test_a_location_id_beyond_the_ledger_bound_is_an_input_error(
+    tmp_path: Path, command: tuple[str, ...],
+) -> None:
+    # Checkpoint review F1: it was "ledger-unreadable" with a check that finds
+    # nothing wrong.
+    _source, _target, databases = _synced(tmp_path)
+    before = _state(tmp_path)
+
+    code, result = _json(
+        *command[:2], "--location-id", str(1 << 53), *command[2:], *databases,
+    )
+
+    assert code == EXIT_USAGE, result
+    assert result["reason"] == "usage"
+    assert "larger than any the ledger records" in _texts(result)
+    assert "namisync check" not in _texts(result)
+    assert _state(tmp_path) == before
+
+
+@pytest.mark.parametrize("machine", [False, True], ids=["text", "json"])
+def test_an_interrupted_missing_change_points_to_the_rows_not_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: bool,
+) -> None:
+    # Checkpoint review F6: no session runs, so History does not say what changed.
+    _target, location_id, databases = _target_with_missing(tmp_path)
+
+    def interrupted(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(NamiSyncService, "change_missing_visibility", interrupted)
+
+    code, output, errors = _cli(
+        "missing", "restore", "--location-id", str(location_id), "--all", *databases,
+        *(("--json",) if machine else ()),
+    )
+
+    if machine:
+        result = _result(code, output, errors)
+        assert result["reason"] == "interrupted"
+        text = _texts(result)
+    else:
+        text = output + errors
+    assert code == EXIT_FAILED, text
+    assert "Interrupted before missing restore finished." in text
+    assert f"namisync missing list --location-id {location_id}" in text
+    assert "namisync history" not in text
 
 
 # history filters

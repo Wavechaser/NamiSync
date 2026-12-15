@@ -2516,6 +2516,12 @@ def _change_missing_visibility(
                 action, location_id, paths, whole_location=namespace.all,
                 changed_at=datetime.now(timezone.utc),
             )
+        except KeyboardInterrupt:
+            # No session runs here, so History is not where the answer is.
+            print(f"Interrupted before missing {verb} finished.", file=stderr)
+            print(unknown, file=stderr)
+            _reason("interrupted")
+            return EXIT_FAILED
         except Exception as error:
             if (code := _typed_end(error, stderr, nothing=None, unknown=unknown)) is not None:
                 return code
@@ -4204,7 +4210,13 @@ def _positive_id(value: str) -> int:
         ) from error
     if parsed < 1:
         raise argparse.ArgumentTypeError("location id must be positive")
+    if parsed > _MAX_LOCATION_ID:
+        raise argparse.ArgumentTypeError("location id is larger than any the ledger records")
     return parsed
+
+
+# The ledger's id bound, the SafeInt maximum (2**53 - 1) core's scalars own.
+_MAX_LOCATION_ID = (1 << 53) - 1
 
 
 if __name__ == "__main__":

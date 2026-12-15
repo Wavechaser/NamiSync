@@ -88,6 +88,10 @@ ALLOWED: dict[tuple[str, str], tuple[int, str]] = {
     ("_positive_id", "ValueError"): (1, _ARGUMENTS),
     # M2-B12e: history --since's parser type; datetime's own errors, no service call.
     ("_since", "(ValueError, OverflowError, OSError)"): (1, _ARGUMENTS),
+    # M2-B12 checkpoint review: an interrupt is no typed error; it says rows may have changed.
+    ("_change_missing_visibility", "KeyboardInterrupt"): (
+        1, "an interrupt while rows change; says some may have changed",
+    ),
 }
 # (function, try body first line text) -> (count, reason); growing it is a reviewed decision.
 PHASE_ALLOWED: dict[tuple[str, str], tuple[int, str]] = {}
@@ -374,7 +378,7 @@ def test_broad_handlers_ask_the_table_and_named_ones_stay_in_their_sites() -> No
         + "; ".join(f"{f} except {t} (x{n})" for (f, t), n in (broad - allowed).items())
     )
     assert not allowed - broad, f"allowlist entries no longer found: {allowed - broad}"
-    assert sum(allowed.values()) == 23  # growing it is a reviewed decision
+    assert sum(allowed.values()) == 24  # growing it is a reviewed decision
     assert phases == _counted(PHASE_ALLOWED), (
         "a try with a broad handler covers one service effect and nothing else: "
         + "; ".join(f"{f}: {t} (x{n})" for (f, t), n in phases.items())

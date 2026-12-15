@@ -743,8 +743,10 @@ service, renders and maps exits; the owners are the desktop's.
   each row is its own ledger change, so a large scope takes a while and
   prints nothing until it ends. Paths at or under another given path count
   once. As with every `--location-id` command, the pair migrates first and a
-  missing database is refused, not created. A failure part way exits `4` and
-  says to list the rows, since some may have changed.
+  missing database is refused, not created. A failure or interrupt part way
+  exits `4` and says to list the rows, since some may have changed; History
+  does not record visibility changes. A `--location-id` above the ledger's
+  id bound (2^53 - 1) is a usage error (`2`) for every command.
 - `history --kind KIND` lists only runs of one activity kind (`sync`,
   `inventory`, `baseline`, `verify` or `rebaseline`), and `--since DATE` only
   runs that started at or after a date or time: `2026-12-01` or
@@ -963,7 +965,7 @@ commands](#ledger-commands) add these `reason_detail` values:
 (`input`). `merged-filters` also ends a `sync` whose saved filters with
 `--exclude` exceed the filter limits. A `missing acknowledge` or `restore` that
 stops part way ends `could-not-finish` with the error's type name as a
-diagnostic `reason_detail`.
+diagnostic `reason_detail`, or `interrupted` after an interrupt.
 
 Whatever ends a command, `--json` writes exactly one result object, unless
 stdout or stderr itself can no longer be written (a closed pipe), when Python
