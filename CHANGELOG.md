@@ -29,6 +29,10 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
 #### Table travel origin (2026-12-15 –)
 
+- Space on a review list row with no checkbox to toggle (disabled or absent)
+  now does nothing, instead of scrolling to the row and highlighting it
+  (M2-B15).
+
 - Autoscroll now turns off when a PageDown or wheel scroll leaves the followed
   row after its first step kept it in view, and no longer snaps back mid-scroll
   (if still on, it catches up once the scroll ends); Space on a checkbox or a

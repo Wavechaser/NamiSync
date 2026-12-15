@@ -637,7 +637,9 @@ its own Enter and Space; an input keeps Space, which the table consumes only
 while interaction is blocked. Plain Space on the list itself acts as a click on
 the active row's first enabled, shown checkbox, after the same reveal as the row
 keys, so on a highlighted row it selects the highlighted set; it is consumed
-whenever a row is active, and Shift+Space keeps the browser's scroll. Every other key on a control reaches the table
+whenever a row is active, and a rendered active row with no such checkbox gets
+no reveal, highlight or read from it, while a detached row pages in and acts
+only if its checkbox is then toggleable. Shift+Space keeps the browser's scroll. Every other key on a control reaches the table
 as if pressed on it, so arrows, Home, End, Escape and the Menu key work there
 and Enter on a row checkbox activates the active row. On Plan, Enter on a row
 with a move pill opens the pill's destination, a keyboard path only; a click

@@ -3532,6 +3532,77 @@ for (const nested of [false, true]) {
   spaceTree.dispose();
 }
 
+// M2-B15 C: plain Space on an active row with no enabled, shown checkbox does
+// nothing: it is consumed, and neither reveals the row, highlights, nor reads.
+// A detached row cannot be inspected, so it pages in (the only read) and then
+// toggles only if its checkbox is toggleable. A toggleable row still toggles.
+for (const variant of ["disabled", "no checkbox", "toggleable"]) {
+  const cDocument = new TestDocument();
+  const cRoot = cDocument.createElement("div");
+  cRoot.clientHeight = 6 * ROW_H;
+  const cClicks = [], cHighlights = [], cRequests = [], cOverrides = [];
+  const cWindow = (offset) => ({offset, total: 300, rows: Array.from({length: 64}, (_, index) =>
+    localRow(offset + index, `c-${offset + index}`, `Row ${offset + index}`, {}))});
+  const cTree = createTree(cRoot, {
+    requestIndex: (index, generation, start) => cRequests.push({index, generation, start}),
+    highlight: (...args) => cHighlights.push(args),
+    manualScroll: (...bounds) => cOverrides.push(bounds),
+    decorateRow: (element, row) => {
+      if (variant === "no checkbox") return;
+      const box = cDocument.createElement("input");
+      box.type = "checkbox";
+      box.disabled = variant === "disabled";
+      box.click = () => cClicks.push(row.node_id);
+      element.append(box);
+    },
+  });
+  const space = () => {
+    const event = {key: " ", target: cRoot, shiftKey: false, repeat: false, defaultPrevented: false,
+      altKey: false, ctrlKey: false, metaKey: false, preventDefault() { this.defaultPrevented = true; }};
+    cRoot.dispatch("keydown", event);
+    return event.defaultPrevented;
+  };
+  const cFrame = () => { cRoot.dispatch("scroll"); cDocument.defaultView.flushAnimationFrame(); };
+  cTree.commitWindow(cTree.beginWindowRequest(), cWindow(0));
+  treeItems(cRoot)[5].dispatch("click", {});
+  cDocument.defaultView.flushAnimationFrame();
+  cHighlights.length = 0;
+  const toggles = variant === "toggleable";
+  // Rendered and in view.
+  assert.equal(space(), true, `${variant}: Space is consumed with a row active`);
+  assert.deepEqual([cClicks.length, cHighlights.length, cRequests.length, cRoot.scrollTop],
+    [toggles ? 1 : 0, 0, 0, 0], `${variant}: in view`);
+  cClicks.length = 0;
+  // Rendered, wholly out of view.
+  cRoot.dispatch("wheel");
+  cRoot.scrollTop = 20 * ROW_H;
+  cFrame();
+  const overrides = cOverrides.length;
+  assert.equal(space(), true, `${variant}: Space is consumed out of view`);
+  assert.deepEqual([cClicks.length, cHighlights.length, cRequests.length, cOverrides.length],
+    [toggles ? 1 : 0, 0, 0, overrides], `${variant}: out of view`);
+  assert.ok(toggles ? cRoot.scrollTop < 20 * ROW_H : cRoot.scrollTop === 20 * ROW_H,
+    `${variant}: only a toggle reveals the row`);
+  cClicks.length = 0;
+  // Detached: outside the rendered window.
+  cRoot.dispatch("wheel");
+  cRoot.scrollTop = 200 * ROW_H;
+  cFrame();
+  const scrolled = cRequests.at(-1);
+  cTree.commitWindow(scrolled.generation, cWindow(scrolled.start));
+  assert.equal(cRoot.getAttribute("aria-activedescendant"), null, `${variant}: the row is detached`);
+  const before = cRequests.length;
+  assert.equal(space(), true, `${variant}: Space is consumed on a detached row`);
+  assert.equal(cRequests.length, before + 1, `${variant}: a detached row is paged in once`);
+  assert.equal(cRequests.at(-1).index, 5);
+  const pageIn = cRequests.at(-1);
+  cTree.commitWindow(pageIn.generation, cWindow(pageIn.start));
+  await Promise.resolve();
+  cFrame();
+  assert.deepEqual([cClicks, cHighlights.length], [toggles ? ["c-5"] : [], 0], `${variant}: detached`);
+  cTree.dispose();
+}
+
 // The page can change its empty text after creation, shown or not.
 const changingRoot = new TestDocument().createElement("div");
 const changingTree = createTree(changingRoot, {emptyText: "No items match this view."});

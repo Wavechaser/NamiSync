@@ -583,6 +583,13 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       if (!contextKey) event.preventDefault();
       // A held Space toggles once, as a native checkbox does.
       if (spaceKey && event.repeat) return;
+      // A rendered row with nothing to toggle gets no reveal, highlight or read:
+      // Space is consumed and does nothing. A detached row cannot be inspected,
+      // so it pages in and acts only if its checkbox is then toggleable.
+      if (spaceKey) {
+        const entry = activeEntry();
+        if (entry !== undefined && rowCheckbox(entry.element) === null) return;
+      }
       const reveal = revealActiveForRowKey(event);
       if (reveal !== "wait") actOnActiveRow(event, reveal === "revealed");
       return;
