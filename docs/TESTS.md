@@ -696,6 +696,16 @@ Stat, listing and read-only opens stay legal. Paths compare by normalized
 component (case, separators, `\\?\` and `\\.\` prefixes, working directory), so
 `NamiSync-Development` never matches.
 
+The hook guards the pytest process only. Child processes derive their default
+data root from `LOCALAPPDATA`, so `pytest_configure` points it at an empty
+temporary folder for the session, which every child inherits, removed at
+unconfigure; a frozen child would otherwise reach the live root, and a
+source-tree child reached the development root (2026-12-15). Tests needing their
+own root still set `LOCALAPPDATA`, and a test that watches the real per-user
+roots reads them from the known folder (`known_live_root().parent`). Probes run
+outside pytest are not covered: give them their own `LOCALAPPDATA` and explicit
+database paths.
+
 Every refusal is also recorded with its thread. An autouse fixture fails the
 owning test when a refusal was recorded and not acknowledged, so product code
 that catches `BaseException` cannot hide it; it also fails the next test at setup

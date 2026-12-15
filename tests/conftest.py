@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import venv
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,10 +38,27 @@ from _wheel_identity import (
 PROJECT_ROOT = Path(__file__).parents[1]
 
 
-def pytest_configure(config: pytest.Config) -> None:
-    """M2-A1: refuse any test operation that could change the live data root."""
+_SESSION_LOCAL_APP_DATA: Path | None = None
 
+
+def pytest_configure(config: pytest.Config) -> None:
+    """M2-A1: refuse any test operation that could change the live data root.
+
+    The audit hook guards this process only. Child processes derive their
+    default data root from ``LOCALAPPDATA``, so the session points it at an
+    empty temporary folder that every child inherits; a test that needs its
+    own root still sets ``LOCALAPPDATA`` itself.
+    """
+
+    global _SESSION_LOCAL_APP_DATA
     install_live_data_guard()
+    _SESSION_LOCAL_APP_DATA = Path(tempfile.mkdtemp(prefix="namisync-localappdata-"))
+    os.environ["LOCALAPPDATA"] = str(_SESSION_LOCAL_APP_DATA)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    if _SESSION_LOCAL_APP_DATA is not None:
+        shutil.rmtree(_SESSION_LOCAL_APP_DATA, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)

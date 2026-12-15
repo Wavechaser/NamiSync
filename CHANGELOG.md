@@ -27,6 +27,15 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Test child-process data root (2026-12-15)
+
+- The suite points `LOCALAPPDATA` at an empty session folder that every test
+  child process inherits, so no child derives the live or development data
+  root; the M2-A1 audit hook guards only the pytest process. A real-process
+  test had written the development profile's `settings.json`. The headed
+  leak test reads the real roots from the known folder and also watches the
+  session's.
+
 #### Selection and per-run options (2026-12-14)
 
 - `namisync sync` selects operations for one run (M2-B12d): `--select-op` and

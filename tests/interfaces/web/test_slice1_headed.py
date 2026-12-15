@@ -13,6 +13,7 @@ import pytest
 
 from tests.conftest import HeadedInstalledWheel
 from _desktop_mutexes import watched_desktop_mutexes
+from _live_data_guard import known_live_root
 from _headed_evidence import EvidencePaths, EvidenceReader
 from _headed_native import (
     HeadedProcess,
@@ -223,10 +224,16 @@ def test_sh_g_2_headed_data_root_is_physically_isolated(
             "GUI or component gallery before running this headed test, which "
             "compares the real per-user data roots before and after."
         )
-    local_app_data = Path(os.environ["LOCALAPPDATA"])
-    real_roots = (
-        local_app_data / "NamiSync",
-        local_app_data / "NamiSync-Development",
+    # The session points LOCALAPPDATA at a temporary folder (conftest) that the
+    # child inherits, so watch the roots there and the real per-user roots,
+    # which come from the Windows known folder.
+    real_roots = tuple(
+        local_app_data / name
+        for local_app_data in (
+            known_live_root().parent,
+            Path(os.environ["LOCALAPPDATA"]),
+        )
+        for name in ("NamiSync", "NamiSync-Development")
     )
     first = [directory_snapshot(root, deadline=deadline) for root in real_roots]
     time.sleep(min(2.0, deadline.remaining()))

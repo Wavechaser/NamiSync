@@ -14,6 +14,8 @@ import ast
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from urllib.parse import quote
@@ -58,6 +60,31 @@ def test_live_root_is_the_known_folder_not_the_environment(
     assert guard.known_live_root() == LIVE_ROOT
     assert LIVE_ROOT.name == "NamiSync"
     assert not LIVE_ROOT.is_relative_to(tmp_path)
+
+
+def test_child_processes_inherit_a_session_local_app_data() -> None:
+    # The audit hook guards this process only; a child derives its default
+    # data root from LOCALAPPDATA, so the session's must not be the user's.
+    real_local_app_data = LIVE_ROOT.parent
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from namisync.workflows.runtime import default_database_paths;"
+            "print(default_database_paths()[0])",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    ledger = Path(child.stdout.strip())
+
+    assert Path(os.environ["LOCALAPPDATA"]) != real_local_app_data
+    assert ledger.is_absolute()
+    for real_root in (LIVE_ROOT, real_local_app_data / "NamiSync-Development"):
+        assert not ledger.is_relative_to(real_root)
+    assert ledger.is_relative_to(os.environ["LOCALAPPDATA"])
 
 
 @pytest.mark.parametrize("mode", ["w", "a", "x", "wb", "w+", "r+"])
