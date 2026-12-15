@@ -1273,7 +1273,9 @@ Checkpoints:
     `test_setup_frontend.py` and new `test_presets_frontend.py`;
     `test_frontend_static.py` import map only; new `test_presets_headed.py`
     with its child; the Setup headed card count. Docs: DESKTOP_UI, BRIDGE,
-    CHANGELOG. No Python product file; none of `data_table.js`,
+    CHANGELOG, and FEATURES' Setup Presets and Settings Surface entries
+    (orchestrator, at outcome 4's review: the product-scope document lists
+    shipped Setup features). No Python product file; none of `data_table.js`,
     `table_controller.js`, `row_highlight.js`, `plan_review.js`,
     `inventory_review.js`.
   - **Outcomes**, in order, each its own commit: (1) bridge wrappers and
