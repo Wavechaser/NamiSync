@@ -569,6 +569,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
 | 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B15's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
+| 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | open: proposal to the user |
 
 Checkpoints:
 
@@ -1047,6 +1048,11 @@ Checkpoints:
     to the session scratchpad. Whether a user-saved file existed before is
     unknown. Saved on `claude/wip-20261215-b12e` (`5b67cd6c`, base
     `3e37b570`); the built work and its gates are in the commit body.
+    Resumed by user decision the same day, which also put the test guard
+    `26800b47` in place (the development profile is disposable; the live one
+    is protected). Its review found introduced defects, two of them new
+    instances of a mechanism already in this row's inherited items, so it is
+    paused under SCOPE's recurrence rule (Segment B ledger, 2026-12-15).
 - **M2-B13 Presets and the user config file** (accepted 2026-12-14; split into
   B13a and B13b by user decision the same day; presets ride along, the
   ownership decision does not). Presets live in a small db-owned file of
