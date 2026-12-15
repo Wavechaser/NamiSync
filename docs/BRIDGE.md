@@ -1194,8 +1194,14 @@ no authority: a start still reprobes its slots. The read omits
 options, so 32 presets with the longest paths stay within the direct response
 limit; the probe and change results stay far below the small completion limit.
 None of these commands is replayed; an uncertain change is reconciled by
-`read_presets`. The packaged wrapper carries their policy rows; wrapper
-functions arrive with their first browser consumer (M2-B13b).
+`read_presets`. The packaged wrapper builds each payload itself
+(`readPresets`, `probePresets`, `applyPreset`, `saveSyncPreset`,
+`saveInventoryPreset`, `renamePreset`, `deletePreset`, `recoverPresets`) and
+admits only an exact reply: presets listed only under `ready`, at most 32, each
+name once and each kind with exactly its own locations; applied choices with a slot
+only when `resolved` and never a continuation; a change naming the preset it
+was asked for and a refusal its reason. A change whose outcome is uncertain
+rejects without replay or observation; its caller reads the presets again.
 
 ## Current cosmetic channel
 

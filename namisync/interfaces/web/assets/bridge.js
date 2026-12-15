@@ -178,6 +178,16 @@ const LOCATION_STATES = Object.freeze([
 const PLAN_AGAIN_STATES = Object.freeze([
   "resolved", "offline", "ambiguous", "missing", "unavailable", "changed",
 ]);
+const PRESETS_STATES = Object.freeze(["ready", "damaged", "newer-version"]);
+const PRESET_REFUSALS = Object.freeze([
+  "damaged", "newer-version", "limit", "name-invalid", "name-taken", "not-found",
+  "not-damaged", "location-unavailable", "locations-overlap", "options-invalid",
+  "placement",
+]);
+const PRESETS_LIMIT = 32;
+const PRESET_NAME_CHARACTERS = 64;
+const PRESET_NAME_INGRESS_UNITS = 256;
+const PRESET_PATH_UNITS = 32767;
 const COSMETIC_DISPOSITIONS = Object.freeze(["applied", "noop", "conflict"]);
 const APPEARANCE_SECTION = "appearance";
 const APPEARANCE_VALUE_VERSION = 1;
@@ -1332,6 +1342,178 @@ function validateRecentPairProbe(value) {
       && isLocationId(pair.target_id) && pair.source_id !== pair.target_id
       && states.has(pair.source_state) && states.has(pair.target_state))
     && new Set(value.pairs.map((pair) => pair.mapping_id)).size === value.pairs.length;
+}
+
+// Presets (M2-B13a). No preset command is replayed: a change whose outcome is
+// uncertain rejects, and its caller reconciles by reading the presets again.
+export async function readPresets() {
+  const read = () => dispatchAttempt("read_presets", Object.freeze({}), validatePresetsRead,
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.read_presets.response_policy]);
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof BridgeTransportError)) throw error;
+  }
+  return read();
+}
+
+export function probePresets() {
+  return dispatchAttempt(
+    "probe_presets", Object.freeze({}), validatePresetProbe,
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.probe_presets.response_policy], true,
+  );
+}
+
+export function applyPreset(name, onDelayed = null) {
+  if (!isPresetIngressName(name)) throw new TypeError("applyPreset requires a preset name");
+  return dispatchAttempt(
+    "apply_preset", Object.freeze({ name }), validatePresetApplication,
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.apply_preset.response_policy], false, onDelayed,
+  );
+}
+
+export function saveSyncPreset(name, sourceId, targetId, options, onDelayed = null) {
+  if (
+    !isPresetIngressName(name) ||
+    typeof sourceId !== "string" || !SLOT_PATTERN.test(sourceId) ||
+    typeof targetId !== "string" || !SLOT_PATTERN.test(targetId) ||
+    !isSetupOptions(options)
+  ) {
+    throw new TypeError("saveSyncPreset requires a name, choices, and complete options");
+  }
+  return changePresets("save_preset", Object.freeze({
+    name, kind: "sync", source_id: sourceId, target_id: targetId, options: freezeJson(options),
+  }), "saved", name, onDelayed);
+}
+
+export function saveInventoryPreset(name, rootId, onDelayed = null) {
+  if (!isPresetIngressName(name) || typeof rootId !== "string" || !SLOT_PATTERN.test(rootId)) {
+    throw new TypeError("saveInventoryPreset requires a name and inventory choice");
+  }
+  return changePresets("save_preset", Object.freeze({ name, kind: "inventory", root_id: rootId }),
+    "saved", name, onDelayed);
+}
+
+export function renamePreset(name, newName, onDelayed = null) {
+  if (!isPresetIngressName(name) || !isPresetIngressName(newName)) {
+    throw new TypeError("renamePreset requires two preset names");
+  }
+  return changePresets("rename_preset", Object.freeze({ name, new_name: newName }),
+    "renamed", newName, onDelayed);
+}
+
+export function deletePreset(name, onDelayed = null) {
+  if (!isPresetIngressName(name)) throw new TypeError("deletePreset requires a preset name");
+  return changePresets("delete_preset", Object.freeze({ name }), "deleted", null, onDelayed);
+}
+
+export function recoverPresets(onDelayed = null) {
+  return changePresets("recover_presets", Object.freeze({}), "set-aside", null, onDelayed);
+}
+
+function changePresets(command, payload, done, name, onDelayed) {
+  return dispatchAttempt(
+    command, payload, (value) => validatePresetChange(value, done, name),
+    TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT[command].response_policy], true, onDelayed,
+  );
+}
+
+function validatePresetsRead(value) {
+  return isExactObject(value, ["state", "presets"])
+    && validatePresetListing(value, validatePresetSummary);
+}
+
+function validatePresetProbe(value) {
+  return isExactObject(value, ["state", "presets"])
+    && validatePresetListing(value, validatePresetAvailability);
+}
+
+// Only a ready file lists presets, at most 32, each name once.
+function validatePresetListing(value, validateItem) {
+  return isOneOf(value.state, PRESETS_STATES) && Array.isArray(value.presets)
+    && value.presets.length <= PRESETS_LIMIT
+    && (value.state === "ready" || value.presets.length === 0)
+    && value.presets.every(validateItem)
+    && new Set(value.presets.map((item) => item.name)).size === value.presets.length;
+}
+
+function validatePresetSummary(value) {
+  if (!isExactObject(value, ["name", "kind", "source", "target", "root"])
+      || !isPresetName(value.name)) return false;
+  if (value.kind === "sync") {
+    return isPresetPath(value.source) && isPresetPath(value.target) && value.root === null;
+  }
+  return value.kind === "inventory" && value.source === null && value.target === null
+    && isPresetPath(value.root);
+}
+
+function validatePresetAvailability(value) {
+  if (!isExactObject(value, ["name", "source_state", "target_state", "root_state"])
+      || !isPresetName(value.name)) return false;
+  if (value.root_state === null) {
+    return isOneOf(value.source_state, LOCATION_STATES)
+      && isOneOf(value.target_state, LOCATION_STATES);
+  }
+  return value.source_state === null && value.target_state === null
+    && isOneOf(value.root_state, LOCATION_STATES);
+}
+
+// A fresh admission per location: a slot only when resolved, never a continuation.
+function validatePresetApplication(value) {
+  if (!isExactObject(value, ["disposition", "reason", "preset", "source", "target", "root", "options"])) {
+    return false;
+  }
+  if (value.disposition === "refused") {
+    return isOneOf(value.reason, PRESET_REFUSALS) && value.preset === null
+      && value.source === null && value.target === null && value.root === null
+      && value.options === null;
+  }
+  if (value.disposition !== "applied" || value.reason !== null
+      || !validatePresetSummary(value.preset)) return false;
+  const choice = (item, purpose) => validateLocationChoice(item)
+    && item.purpose === purpose && item.continuation_id === null;
+  if (value.preset.kind === "sync") {
+    return choice(value.source, "source") && choice(value.target, "target")
+      && value.root === null && isSetupOptions(value.options);
+  }
+  return value.source === null && value.target === null && choice(value.root, "inventory")
+    && value.options === null;
+}
+
+// A change names the preset only as saved or renamed, and a recovery's
+// set-aside file only when it set one aside; a refusal carries its reason.
+function validatePresetChange(value, done, name) {
+  if (!isExactObject(value, ["disposition", "reason", "name", "set_aside"])) return false;
+  if (value.disposition === "refused") {
+    return isOneOf(value.reason, PRESET_REFUSALS) && value.name === null
+      && value.set_aside === null;
+  }
+  return value.disposition === done && value.reason === null && value.name === name
+    && (done === "set-aside" ? isPresetSetAside(value.set_aside) : value.set_aside === null);
+}
+
+function isPresetIngressName(value) {
+  return typeof value === "string" && value.length <= PRESET_NAME_INGRESS_UNITS
+    && isValidUnicode(value);
+}
+
+function isPresetName(value) {
+  if (typeof value !== "string" || !isValidUnicode(value) || /\p{Cc}/u.test(value)) return false;
+  const characters = [...value].length;
+  return characters >= 1 && characters <= PRESET_NAME_CHARACTERS;
+}
+
+// A saved volume-relative path: "" for a volume root, never a drive.
+function isPresetPath(value) {
+  return typeof value === "string" && value.length <= PRESET_PATH_UNITS
+    && isValidUnicode(value) && !/[\u0000-\u001f\/:]/.test(value)
+    && (value === "" || value.split("\\").every(
+      (part) => part !== "" && part !== "." && part !== ".."));
+}
+
+function isPresetSetAside(value) {
+  return isBoundedPath(value) && !/[\\/:]/.test(value)
+    && /\.damaged-[0-9]{8}T[0-9]{6}Z(?:-[0-9]{1,3})?$/.test(value);
 }
 
 async function dispatchAttempt(

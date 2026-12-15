@@ -1,0 +1,53 @@
+"""Preset bridge wrappers and their exact reply validators (M2-B13b)."""
+
+import json
+import re
+from pathlib import Path
+
+from _command_catalog import COMMAND_POLICY
+from _frontend_test_support import ASSET_ROOT, _node_executable, run_node_probe
+
+from namisync.core.scalars import MAX_PATH_UTF16_UNITS
+from namisync.db.presets import MAX_PRESET_NAME_CHARACTERS, MAX_PRESETS, PresetsState
+from namisync.interfaces.web import commands
+from namisync.workflows.presets import PRESET_REFUSAL_REASONS
+
+PROJECT_ROOT = Path(__file__).parents[3]
+PRESET_COMMANDS = (
+    "read_presets", "probe_presets", "apply_preset", "save_preset",
+    "rename_preset", "delete_preset", "recover_presets",
+)
+
+
+def test_preset_wrappers_build_payloads_and_validate_replies_exactly() -> None:
+    node = _node_executable()
+    assert node is not None, "Node.js is required for the preset bridge witness"
+    work = {command: COMMAND_POLICY[command].work for command in PRESET_COMMANDS}
+    completed = run_node_probe([
+        str(node), str(PROJECT_ROOT / "tests/assets/preset_bridge_probe.mjs"),
+        str(PROJECT_ROOT / ASSET_ROOT / "bridge.js"), json.dumps(work),
+    ], timeout=20)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert completed.stdout == "ok\n"
+    assert completed.stderr == ""
+
+
+def test_preset_reply_vocabularies_and_bounds_match_python_owners() -> None:
+    source = (PROJECT_ROOT / ASSET_ROOT / "bridge.js").read_text(encoding="utf-8")
+
+    def frozen(name: str) -> set[str]:
+        match = re.search(rf"const {name} = Object\.freeze\((\[[\s\S]*?\])\);", source)
+        assert match is not None, name
+        return set(json.loads(re.sub(r",\s*]", "]", match.group(1))))
+
+    assert frozen("PRESETS_STATES") == {state.value for state in PresetsState}
+    assert frozen("PRESET_REFUSALS") == PRESET_REFUSAL_REASONS
+    assert f"const PRESETS_LIMIT = {MAX_PRESETS};" in source
+    assert f"const PRESET_NAME_CHARACTERS = {MAX_PRESET_NAME_CHARACTERS};" in source
+
+
+def test_preset_ingress_bounds_match_python_owners() -> None:
+    source = (PROJECT_ROOT / ASSET_ROOT / "bridge.js").read_text(encoding="utf-8")
+    assert re.findall(r"const PRESET_NAME_INGRESS_UNITS = (\d+);", source) == [
+        str(commands._PRESET_NAME_INGRESS_UNITS)]
+    assert re.findall(r"const PRESET_PATH_UNITS = (\d+);", source) == [str(MAX_PATH_UTF16_UNITS)]
