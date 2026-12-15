@@ -1637,7 +1637,7 @@ entries to fit a batch; use explicit record offsets/limits.
   Follow snapped back (a real WebView2 scroll log read 8881, 9138, 8904). Cause:
   the controller cleared the mark at the first scroll event rather than when the
   user's gesture ended (`table_controller.js`). Corrective change at the
-  controller (`<pending>`): one gesture record replaces the mark; while it is
+  controller (`32da37da`): one gesture record replaces the mark; while it is
   live every scroll the table did not write is the user's and a Follow tick
   writes nothing, so a wheel or key whose later frames leave the row turns
   Follow off; at its end the page writes Follow's current target if Follow is
@@ -1653,7 +1653,7 @@ entries to fit a batch; use explicit record offsets/limits.
   counted as manual and turned Follow off. Cause: `onKeyDown` stored every
   scrolling key, and the stored key was cleared only by the next scroll or a
   focusin; a checkbox's Space is not prevented and scrolls nothing
-  (`table_controller.js`). Corrective change at the controller (`<pending>`):
+  (`table_controller.js`). Corrective change at the controller (`32da37da`):
   BUG-0392's gesture record ends once three frames and 100 ms pass after its
   last scroll with nothing held, so a key that scrolls nothing expires, and
   Plan's and Inventory's direct scrollTop writes go through the table as its
