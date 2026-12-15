@@ -1554,7 +1554,7 @@ entries to fit a batch; use explicit record offsets/limits.
   window's highlight matches neither the painted one nor the last receipt, and
   the run returned silently (`readInventoryNavigationWindow`,
   `queueRowHighlight`, `app.js`). Corrective change at `queueRowHighlight`
-  (`<pending>`, M2-B15 E): both pages look rows up by identity only
+  (`a5ccb2f2`, M2-B15 E): both pages look rows up by identity only
   (`readTravelRow`); a plain replace refused because the highlight moved on is
   resent from the refusal's newer highlight, Shift and Ctrl gestures keep the
   refusal, and a run that cannot finish offers Reload view. Regression from
