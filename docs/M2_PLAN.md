@@ -1104,6 +1104,23 @@ Checkpoints:
     resolves rows by path-key range on the missing-rows index, not a
     whole-location read; `settings set` refuses abbreviated options after
     `--` and escapes that refusal; it writes nothing when nothing changes.
+  - **Delivered** in `fc7d2b05` (scanner stored spelling) and `86394c39`
+    (commands), rebuilt on M2-B16 from the saved branch after two review
+    rounds; the second found no new instance of either mechanism. Its errors
+    joined the CLI table as three rows; one-command entries are now 11 of 36.
+    `missing acknowledge|restore` read and change by path-key range in pages
+    of 1,000 rows, so no population limit applies. The orchestrator accepted
+    two shapes: the `history --since` converter is an allowlisted handler (it
+    makes no service call), and `missing --json` reports counts, not one
+    entry per row.
+  - **Accepted residuals.** A large `missing --all` changes each row in its
+    own transaction, about 7 to 9 ms a row (some 20 minutes for 150,000 rows),
+    with no progress output; the desktop's per-row path costs the same. The
+    History cursor parse accepts any well-formed cursor. A missing row
+    re-keyed between pages is counted twice, and no writer re-keys one.
+    `settings set` names a read failure a save failure (both true). An
+    interrupt in text mode prints a traceback, as every command outside a
+    session wait does.
 - **M2-B13 Presets and the user config file** (accepted 2026-12-14; split into
   B13a and B13b by user decision the same day; presets ride along, the
   ownership decision does not). Presets live in a small db-owned file of
