@@ -21,6 +21,10 @@ export const ERROR_MESSAGES = Object.freeze({
   response_too_large: "The desktop response is too large.",
   slot_unavailable:
     "That folder selection is no longer available. Choose both folders again.",
+  source_choice_unavailable:
+    "That source folder selection is no longer available. Choose it again.",
+  target_choice_unavailable:
+    "That target folder selection is no longer available. Choose it again.",
   picker_unavailable: "The folder picker could not open. Try again.",
   command_conflict:
     "This action no longer matches its first attempt. Start the action again.",
@@ -251,6 +255,8 @@ const CAUSES = Object.freeze({
   plan_again_wait: { text: "Wait for the current action, then try Plan again." },
   creating_plan: { text: "Creating plan…" },
   task_start_refused: { text: "That task could not be started. Review the setup and try again." },
+  // An inventory start's one folder choice expired or was evicted.
+  folder_choice_unavailable: { text: "That folder selection is no longer available. Choose it again." },
   folder_pending: { text: "Folder choice is still pending. Wait, or edit this folder to choose again." },
   folder_unconfirmed_review: { text: "Folder choice could not be confirmed. Review or choose this folder again." },
   folder_unconfirmed: { text: "Folder choice could not be confirmed. Choose it again." },

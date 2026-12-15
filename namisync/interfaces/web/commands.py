@@ -193,6 +193,14 @@ class PlanningRefusedError(RuntimeError):
     """The service refused the selected roots before plan admission."""
 
 
+class FolderChoiceUnavailableError(SlotUnavailableError):
+    """A plan start found exactly one folder choice, ``purpose``, unavailable."""
+
+    def __init__(self, purpose: str) -> None:
+        super().__init__("folder slot is unavailable", (purpose,))
+        self.purpose = purpose
+
+
 class CommandAccess(StrEnum):
     READ_ONLY = "read-only"
     MUTATING = "mutating"
@@ -1090,9 +1098,14 @@ def production_command_specs(
                         payload.source_id,
                         payload.target_id,
                     )
-                except SlotUnavailableError:
+                except SlotUnavailableError as error:
                     result = registry.replay_start(payload.command_id, wire_intent)
                     if result is None:
+                        # Name the one lapsed choice so Setup can ask for it.
+                        if error.purposes in {("source",), ("target",)}:
+                            raise FolderChoiceUnavailableError(
+                                error.purposes[0]
+                            ) from error
                         raise
                 else:
                     result = registry.start_setup_plan(

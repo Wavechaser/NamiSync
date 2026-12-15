@@ -2432,11 +2432,11 @@ def test_br_g_32_synthetic_escape_projection_admits_combined_size_before_evictio
             assert value == candidate
             return result
 
-    tokens = iter(f"{index:032x}" for index in range(64))
+    tokens = iter(f"{index:032x}" for index in range(256))
     slots = FolderSlotTable(token=tokens.__next__)
     retained = {
         slots.store(LocationCandidate.literal(f"path-{index}"), purpose="source")[0]
-        for index in range(32)
+        for index in range(128)  # a full slot table
     }
     commands = production_command_specs(
         picker=lambda: (candidate.path,),
@@ -2880,7 +2880,7 @@ def test_br_g_32_start_plan_replays_before_volatile_slots_are_resolved(
             return self.retained
 
     clock = Clock()
-    slot_tokens = iter(f"{value:032x}" for value in range(1, 100))
+    slot_tokens = iter(f"{value:032x}" for value in range(1, 200))
     slots = FolderSlotTable(clock=clock, token=lambda: next(slot_tokens))
     source_id, _ = slots.store(
         LocationCandidate.literal(r"C:\source"), purpose="source"
@@ -2909,7 +2909,7 @@ def test_br_g_32_start_plan_replays_before_volatile_slots_are_resolved(
     if retirement == "expiry":
         clock.now = 1_801.0
     else:
-        for value in range(32):
+        for value in range(128):  # the slot table's capacity
             purpose = "source" if value % 2 == 0 else "target"
             slots.store(
                 LocationCandidate.literal(f"C:\\replacement-{value}"),

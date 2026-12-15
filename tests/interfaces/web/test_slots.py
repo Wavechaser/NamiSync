@@ -20,6 +20,10 @@ from namisync.workflows import (
 )
 
 
+# Sized for realistic use under applied presets (M2-B19).
+CAPACITY = 128
+
+
 def _token(value: int) -> str:
     return f"{value:032x}"
 
@@ -121,12 +125,12 @@ def test_br_g_32_slot_expiry_is_fixed_at_the_exact_thirty_minute_edge() -> None:
         table.resolve_pair(source_id, target_id)
 
 
-def test_br_g_32_thirty_third_slot_evicts_lru_with_slot_id_tiebreak() -> None:
+def test_br_g_32_slot_past_capacity_evicts_lru_with_slot_id_tiebreak() -> None:
     clock = _Clock()
     table = FolderSlotTable(clock=clock, token=_tokens())
     source_ids = [
         table.store(LocationCandidate.literal(f"source-{index}"), purpose="source")[0]
-        for index in range(31)
+        for index in range(CAPACITY - 1)
     ]
     target_id, _ = table.store(LocationCandidate.literal("target"), purpose="target")
 
@@ -149,7 +153,7 @@ def test_br_g_32_thirty_third_slot_evicts_lru_with_slot_id_tiebreak() -> None:
     tied = FolderSlotTable(clock=_Clock(), token=_tokens())
     tied_sources = [
         tied.store(LocationCandidate.literal(f"tied-{index}"), purpose="source")[0]
-        for index in range(31)
+        for index in range(CAPACITY - 1)
     ]
     tied_target, _ = tied.store(LocationCandidate.literal("target"), purpose="target")
     tied.store(LocationCandidate.literal("replacement"), purpose="source")
@@ -166,7 +170,7 @@ def test_br_g_32_expired_slots_are_swept_before_capacity_eviction() -> None:
     table = FolderSlotTable(clock=clock, token=_tokens())
     old_ids = [
         table.store(LocationCandidate.literal(f"old-{index}"), purpose="source")[0]
-        for index in range(32)
+        for index in range(CAPACITY)
     ]
 
     clock.now = 1_800.0
@@ -181,7 +185,7 @@ def test_br_g_32_failed_pair_resolution_touches_neither_slot() -> None:
     table = FolderSlotTable(clock=clock, token=_tokens())
     source_ids = [
         table.store(LocationCandidate.literal(f"source-{index}"), purpose="source")[0]
-        for index in range(31)
+        for index in range(CAPACITY - 1)
     ]
     target_id, _ = table.store(LocationCandidate.literal("target"), purpose="target")
 
@@ -203,7 +207,7 @@ def test_br_g_32_successful_pair_resolution_touches_both_slots() -> None:
     table = FolderSlotTable(clock=clock, token=_tokens())
     source_id, _ = table.store(LocationCandidate.literal("source"), purpose="source")
     target_id, _ = table.store(LocationCandidate.literal("target"), purpose="target")
-    for index in range(30):
+    for index in range(CAPACITY - 2):
         table.store(LocationCandidate.literal(f"filler-{index}"), purpose="source")
 
     clock.now = 1.0
@@ -236,13 +240,13 @@ def test_br_g_32_slot_capacity_is_bounded_under_concurrent_insertion() -> None:
                     LocationCandidate.literal(f"path-{index}"),
                     purpose="source",
                 )[0],
-                range(128),
+                range(4 * CAPACITY),
             )
         )
 
-    assert len(results) == 128
-    assert len(set(results)) == 128
-    assert len(table._entries) == 32
+    assert len(results) == 4 * CAPACITY
+    assert len(set(results)) == 4 * CAPACITY
+    assert len(table._entries) == CAPACITY
 
 
 def test_br_g_32_ambiguity_continuation_shares_capacity_and_is_not_startable() -> None:
@@ -288,7 +292,7 @@ def test_br_g_32_ambiguity_continuation_shares_capacity_and_is_not_startable() -
 
 def test_br_g_32_continuation_response_admission_precedes_eviction() -> None:
     table = FolderSlotTable(token=_tokens())
-    retained = [table.store(LocationCandidate.literal(f"path-{index}"), purpose="source")[0] for index in range(32)]
+    retained = [table.store(LocationCandidate.literal(f"path-{index}"), purpose="source")[0] for index in range(CAPACITY)]
     candidate, result = _ambiguous()
 
     with pytest.raises(RuntimeError, match="too large"):
@@ -373,4 +377,124 @@ def test_br_g_32_concurrent_resolution_and_churn_is_atomic_and_bounded() -> None
     assert failures == []
     assert observations
     assert set(observations) <= {"complete", "unavailable"}
-    assert len(table._entries) == 32
+    assert len(table._entries) == CAPACITY
+
+def test_slot_capacity_is_sized_for_applied_presets() -> None:
+    table = FolderSlotTable(token=_tokens())
+    ids = [
+        table.store(LocationCandidate.literal(f"path-{index}"), purpose="source")[0]
+        for index in range(CAPACITY + 1)
+    ]
+
+    assert len(table._entries) == CAPACITY == 128
+    assert ids[0] not in table._entries
+    assert set(ids[1:]) == set(table._entries)
+
+
+def test_storing_a_live_choice_again_returns_its_slot_and_renews_it() -> None:
+    clock = _Clock()
+    table = FolderSlotTable(clock=clock, token=_tokens())
+    chosen, display = table.store(LocationCandidate.literal("C:\\a"), purpose="source")
+
+    clock.now = 1_000.0
+    assert table.store(LocationCandidate.literal("C:\\a"), purpose="source") == (chosen, display)
+    assert len(table._entries) == 1
+    entry = table._entries[chosen]
+    # Renewed as an insertion: a full lifetime and current recency.
+    assert (entry.expires_at, entry.last_used) == (2_800.0, 1_000.0)
+    clock.now = 2_799.999
+    assert table.resolve(chosen, purpose="source") == LocationCandidate.literal("C:\\a")
+    clock.now = 2_800.0
+    with pytest.raises(SlotUnavailableError):
+        table.resolve(chosen, purpose="source")
+
+
+def test_a_reused_slot_is_the_most_recent_for_eviction() -> None:
+    clock = _Clock()
+    table = FolderSlotTable(clock=clock, token=_tokens())
+    first, _ = table.store(LocationCandidate.literal("first"), purpose="source")
+    for index in range(CAPACITY - 1):
+        table.store(LocationCandidate.literal(f"filler-{index}"), purpose="target")
+
+    clock.now = 1.0
+    assert table.store(LocationCandidate.literal("first"), purpose="source")[0] == first
+    clock.now = 2.0
+    table.store(LocationCandidate.literal("new"), purpose="source")
+
+    assert table.resolve(first, purpose="source") == LocationCandidate.literal("first")
+    assert len(table._entries) == CAPACITY
+
+
+@pytest.mark.parametrize(("candidate", "purpose", "display"), [
+    (LocationCandidate.literal("C:\\a"), "target", None),
+    (LocationCandidate.literal("C:\\a"), "inventory", None),
+    (LocationCandidate.literal("C:\\A"), "source", None),
+    (LocationCandidate.literal("C:\\a", selected_mount="D:\\"), "source", None),
+    (LocationCandidate.remembered(7), "source", "C:\\a"),
+    (LocationCandidate.literal("C:\\a"), "source", "C:\\a\\"),
+])
+def test_only_the_same_purpose_candidate_and_display_reuse_a_slot(
+    candidate: LocationCandidate, purpose: str, display: str | None,
+) -> None:
+    table = FolderSlotTable(token=_tokens())
+    held, _ = table.store(LocationCandidate.literal("C:\\a"), purpose="source")
+
+    other, shown = table.store(candidate, purpose=purpose, display=display)
+
+    assert other != held
+    assert shown == (display if display is not None else candidate.path)
+    assert len(table._entries) == 2
+    assert table.resolve(held, purpose="source") == LocationCandidate.literal("C:\\a")
+
+
+def test_an_expired_choice_is_never_reused() -> None:
+    clock = _Clock()
+    table = FolderSlotTable(clock=clock, token=_tokens())
+    old, _ = table.store(LocationCandidate.literal("C:\\a"), purpose="source")
+
+    clock.now = 1_800.0
+    new, _ = table.store(LocationCandidate.literal("C:\\a"), purpose="source")
+
+    assert new != old
+    assert set(table._entries) == {new}
+
+
+def test_continuations_are_never_shared_with_choices_or_each_other() -> None:
+    table = FolderSlotTable(token=_tokens())
+    candidate, result = _ambiguous()
+    admit = lambda _slot_id, retained: retained  # noqa: E731
+    first = table.store_continuation(candidate, result, purpose="source", admit=admit)
+    second = table.store_continuation(candidate, result, purpose="source", admit=admit)
+    chosen, _ = table.store(candidate, purpose="source", display=candidate.path)
+
+    assert len({first, second, chosen}) == 3
+    assert table.resolve(chosen, purpose="source") == candidate
+    for continuation in (first, second):
+        with pytest.raises(SlotUnavailableError):
+            table.resolve(continuation, purpose="source")
+    # A later choice of the same folder reuses the startable slot only.
+    assert table.store(candidate, purpose="source", display=candidate.path)[0] == chosen
+
+
+def test_a_refused_pair_names_each_unavailable_member() -> None:
+    clock = _Clock()
+    table = FolderSlotTable(clock=clock, token=_tokens())
+    source, _ = table.store(LocationCandidate.literal("source"), purpose="source")
+    target, _ = table.store(LocationCandidate.literal("target"), purpose="target")
+    missing = "slot-" + _token(99)
+
+    for pair, purposes in (
+        ((missing, target), ("source",)),
+        ((source, missing), ("target",)),
+        ((target, source), ("source", "target")),
+        (("not-a-slot", target), ("source",)),
+        ((source, 5), ("target",)),
+    ):
+        with pytest.raises(SlotUnavailableError) as refused:
+            table.resolve_pair(*pair)
+        assert refused.value.purposes == purposes, pair
+
+    clock.now = 1_800.0
+    with pytest.raises(SlotUnavailableError) as expired:
+        table.resolve_pair(source, target)
+    assert expired.value.purposes == ("source", "target")

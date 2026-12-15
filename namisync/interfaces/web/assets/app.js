@@ -4344,6 +4344,7 @@ async function pickLocation(purpose) {
     row.candidate = null;
     acceptLocation(row, result);
     row.text = result.display ?? "";
+    form.actionMessage = null;
     renderTasks();
   } catch (_error) {
     restore();
@@ -4559,6 +4560,31 @@ function freshFormAttempt(task, form, attempt, revision) {
 
 const TASK_START_REFUSED = cause("task_start_refused");
 
+// The form rows whose folder choice a start refusal names as lapsed; only
+// Create plan and Create inventory send folder choices.
+function lapsedChoiceRows(code, kind) {
+  if (code === "source_choice_unavailable") return ["source"];
+  if (code === "target_choice_unavailable") return ["target"];
+  if (code === "slot_unavailable") return kind === "inventory" ? ["source"] : ["source", "target"];
+  return [];
+}
+
+function lapsedChoiceCause(rowNames, kind) {
+  return cause(kind === "inventory" ? "folder_choice_unavailable"
+    : rowNames.length === 2 ? "slot_unavailable" : `${rowNames[0]}_choice_unavailable`);
+}
+
+// A named folder (Create checks its text first) with neither a choice nor a
+// candidate to check again, as a lapsed picked or applied folder is, makes
+// Create say to choose it again.
+function refuseLapsedRows(form, rowNames, kind) {
+  const lapsed = rowNames.filter((rowName) => form[rowName].location === null && form[rowName].candidate === null);
+  if (lapsed.length === 0) return false;
+  form.actionMessage = lapsedChoiceCause(lapsed, kind);
+  renderTasks();
+  return true;
+}
+
 async function dispatchFormAttempt(task, form, attempt, submit) {
   const navigation = nav.view.token;
   const requestToken = capacityToken;
@@ -4581,7 +4607,13 @@ async function dispatchFormAttempt(task, form, attempt, submit) {
     }
     form.attempt = null;
     task.attempts.start.startRecovery = null;
-    form.actionMessage = error?.code === "task_capacity"
+    // An expired or evicted folder choice unchecks that folder (M2-B19).
+    const lapsed = lapsedChoiceRows(error?.code, attempt.kind);
+    for (const rowName of lapsed) clearLocationChoice(form[rowName]);
+    if (lapsed.length > 0) form.revision += 1;
+    form.actionMessage = lapsed.length > 0
+      ? lapsedChoiceCause(lapsed, attempt.kind)
+      : error?.code === "task_capacity"
       ? capacityRefusal(error, requestToken, TASK_START_REFUSED)
       : taskStartFailureMessage(error, "task_start_refused");
     renderTasks();
@@ -4655,6 +4687,7 @@ async function startCurrentPlan() {
   if (!form.source.text || !form.target.text || form.options === null
       || (form.source.pending && form.source.admissionPromise === null)
       || (form.target.pending && form.target.admissionPromise === null)) return;
+  if (refuseLapsedRows(form, ["source", "target"], "sync-plan")) return;
   const revision = form.revision;
   const optionsInput = cloneOptions(form.options);
   const attempt = beginFormAttempt(task, form, "sync-plan");
@@ -4695,6 +4728,7 @@ async function startCurrentInventory() {
     return;
   }
   if (!form.source.text || (form.source.pending && form.source.admissionPromise === null)) return;
+  if (refuseLapsedRows(form, ["source"], "inventory")) return;
   const revision = form.revision;
   const attempt = beginFormAttempt(task, form, "inventory");
   if (attempt === null) return;

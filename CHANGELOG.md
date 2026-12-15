@@ -29,6 +29,11 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
 #### Presets file and commands (2026-12-15)
 
+- Applying presets no longer pushes other tasks' checked folders out of the
+  desktop's folder-choice table (M2-B19): an equal live choice is reused and
+  the table holds 128. A Create whose folder choice expired or was evicted
+  unchecks that folder and says to choose it again, instead of "Review the
+  setup and try again".
 - Setup gains a Presets card between Setup and Recent pairs (M2-B13b). It
   lists the selected task type's presets with their folders and availability;
   only a preset whose folders are all online can be applied, and applying

@@ -1371,6 +1371,19 @@ Checkpoints:
   server-minted, bounded and never granting authority. Any `app.js` change is
   the smallest hook, as M2-B15 owns that file. Non-goals: persisting slots,
   per-task slot ownership, presets UI changes.
+  - **Delivered** (2026-12-16). An equal live startable slot (same purpose,
+    candidate and display, unexpired, never a continuation) is reused and
+    renewed by a store, which only follows a fresh resolved admission; the
+    table holds 128. A start whose single lapsed member is named answers
+    `source_choice_unavailable` or `target_choice_unavailable`; both lapsed,
+    an inventory root and `save_preset` keep `slot_unavailable`. Setup
+    unchecks the lapsed folder and says to choose it again; a picked or
+    preset-applied folder keeps that message at each Create, starting nothing,
+    until it is chosen again. Review accepted with one correction (a second
+    Create on such a folder abandoned silently), fixed and confirmed by the
+    reviewer's reproducers. Mutants: Python 20/20, JavaScript 23/23. Residual:
+    batch rows keep the generic refusal (BUG-0402); retained slot bytes have
+    no aggregate bound, with no plausible trigger.
 - **M2-B14 High contrast pass** (proposed). High contrast is unreviewed. One
   pass after the window rows, which change it again. Depends on B1 and B4.
   Closes on: the user's review under a real Windows contrast theme.

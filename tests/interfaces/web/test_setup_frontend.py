@@ -123,6 +123,16 @@ SETUP_APP_SCENARIOS = (
     "apply-preset-during-picker",
     "apply-preset-no-options",
     "apply-preset-no-half-apply",
+    "lapsed-choice-source_choice_unavailable",
+    "lapsed-choice-target_choice_unavailable",
+    "lapsed-choice-slot_unavailable",
+    "lapsed-choice-typed-rechecks",
+    "lapsed-choice-inventory",
+    "lapsed-second-create-preset",
+    "lapsed-second-create-picker",
+    "lapsed-second-create-preset-both",
+    "lapsed-second-create-inventory",
+    "lapsed-choice-other-refusal",
 )
 
 

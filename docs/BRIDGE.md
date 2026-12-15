@@ -543,6 +543,8 @@ service shutdown retryable.
 | `request_too_large` | The desktop request is too large. |
 | `response_too_large` | The desktop response is too large. |
 | `slot_unavailable` | That folder selection is no longer available. Choose both folders again. |
+| `source_choice_unavailable` | That source folder selection is no longer available. Choose it again. |
+| `target_choice_unavailable` | That target folder selection is no longer available. Choose it again. |
 | `picker_unavailable` | The folder picker could not open. Try again. |
 | `command_conflict` | This action no longer matches its first attempt. Start the action again. |
 | `planning_refused` | NamiSync could not start a plan for those folders. Review both folders and try again. |
@@ -1071,15 +1073,27 @@ distinct. No effect queue or durable receipt is added.
 
 ### Slot lifetime
 
-Resolved typed, picker and remembered candidates create startable slots. An
-ambiguous picker may instead create a non-startable continuation. Both share
-one slot table. The table accepts typed `LocationCandidate` values only. A slot holds the candidate,
-purpose, inert display, fixed monotonic expiry 30 minutes after insertion, and
-LRU recency. Lookup is nonconsuming and refreshes recency without extending expiry.
-Sweep expired slots before insert/lookup; at most 32 unexpired entries exist.
-At capacity evict the least recent, breaking ties by slot id. Start resolves both
-live purpose-matching slots under one lock before updating either recency.
-Fabricated, expired, evicted and wrong-purpose ids share `slot_unavailable`.
+Resolved typed, picker, remembered and applied-preset candidates create
+startable slots. An ambiguous picker may instead create a non-startable
+continuation. Both share one slot table. The table accepts typed
+`LocationCandidate` values only. A slot holds the candidate, purpose, inert
+display, fixed monotonic expiry 30 minutes after insertion, and LRU recency.
+Lookup is nonconsuming and refreshes recency without extending expiry.
+Sweep expired slots before insert/lookup; at most 128 unexpired entries exist,
+sized so applied presets, which store two choices each, do not routinely evict
+another task's choices. At capacity evict the least recent, breaking ties by
+slot id. Storing a resolved choice equal to a live startable slot (same
+purpose, candidate and display) returns that slot instead of minting another
+and renews it as an insertion: its expiry restarts and it becomes most recent.
+That store follows a fresh resolved admission, the evidence a new slot would
+carry; the shared id is opaque and grants nothing a second equal slot would
+not. Continuations are never shared. Start resolves both live
+purpose-matching slots under one lock before updating either recency.
+Fabricated, expired, evicted and wrong-purpose ids share `slot_unavailable`,
+except that `start_plan`, when exactly one of its two choices is unavailable
+and no equal start replays, names it as `source_choice_unavailable` or
+`target_choice_unavailable`; Setup then unchecks that folder and asks for it
+again. `start_inventory`'s one choice keeps `slot_unavailable`.
 The browser cannot promote display to path authority. Workflow admission
 reprobes candidates at a real start; the slot does not preserve mount authority.
 
@@ -1129,7 +1143,7 @@ for Start. Replacement identity or changed mounts require fresh resolution;
 display text and the initial picker gesture cannot substitute for clone choice.
 The immutable continuation projection and prospective response together must
 fit the existing 8 MiB direct-response bound before insertion or eviction. The same
-32-slot population and fixed expiry apply; long paths never need to return as
+128-slot population and fixed expiry apply; long paths never need to return as
 an oversized follow-up request.
 
 `SetupSnapshot` has exactly `setup_state` (default or frozen), `task_kind`,
@@ -1188,7 +1202,8 @@ expired, evicted and wrong-purpose ids fail as `slot_unavailable` and nothing is
 admitted or written. The runtime then admits the slot candidates afresh and
 keeps each one's volume identity and relative path. `apply_preset` finds each
 saved volume by identity and admits the folder afresh as the picker does; each
-resulting `LocationChoice` has a new slot only when that fresh admission is
+resulting `LocationChoice` has a slot (a live equal one is reused, as for any
+store) only when that fresh admission is
 `resolved` on the saved volume, never a continuation, so an offline or doubly
 mounted volume, another volume at the old letter, or a volume swapped in
 meanwhile offers no slot. Volume identity is the serial and file system, as for

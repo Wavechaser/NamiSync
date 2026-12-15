@@ -50,6 +50,7 @@ from namisync.interfaces.web.commands import (
     CommandSpec,
     CommandResponsePolicy,
     FieldRequirement,
+    FolderChoiceUnavailableError,
     PickerUnavailableError,
     PlanningRefusedError,
 )
@@ -127,6 +128,12 @@ ERRORS = {
     "response_too_large": "The desktop response is too large.",
     "slot_unavailable": (
         "That folder selection is no longer available. Choose both folders again."
+    ),
+    "source_choice_unavailable": (
+        "That source folder selection is no longer available. Choose it again."
+    ),
+    "target_choice_unavailable": (
+        "That target folder selection is no longer available. Choose it again."
     ),
     "picker_unavailable": "The folder picker could not open. Try again.",
     "command_conflict": (
@@ -1680,6 +1687,8 @@ def test_br_g_32_picker_failure_uses_its_fixed_public_error() -> None:
     ("error", "code"),
     [
         (SlotUnavailableError("private slot"), "slot_unavailable"),
+        (FolderChoiceUnavailableError("source"), "source_choice_unavailable"),
+        (FolderChoiceUnavailableError("target"), "target_choice_unavailable"),
         (CommandConflictError("private receipt"), "command_conflict"),
         (PlanningRefusedError("C:\\private\\root"), "planning_refused"),
         (TaskUnavailableError("private task"), "task_unavailable"),

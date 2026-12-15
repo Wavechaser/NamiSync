@@ -1943,6 +1943,146 @@ cases.set("apply-preset-no-half-apply", async () => {
   assert.equal(form.source.text, "");
 });
 
+// M2-B19: a Create refused because a folder choice expired or was evicted
+// unchecks exactly that folder and says to choose it again; the other folder
+// stays checked and nothing else is started.
+const lapsed = (code) => Object.assign(new Error("lapsed-choice-sentinel"), { code });
+for (const [code, unchecked] of [
+  ["source_choice_unavailable", ["source"]],
+  ["target_choice_unavailable", ["target"]],
+  ["slot_unavailable", ["source", "target"]],
+]) {
+  cases.set(`lapsed-choice-${code}`, async () => {
+    const harness = await loadScenario();
+    assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true);
+    harness.startPlan = (...values) => {
+      harness.calls.push(["start-plan", ...values]);
+      return Promise.reject(lapsed(code));
+    };
+    const revision = harness.model.revision;
+    harness.callbacks.onStartPlan();
+    await until(() => harness.model.attempt === null && harness.model.actionMessage !== null, "the refusal lands");
+    const form = harness.model;
+    assert.equal(form.revision, revision + 1, "unchecking is one edit of the form");
+    for (const rowName of ["source", "target"]) {
+      assert.equal(form[rowName].location === null, unchecked.includes(rowName),
+        `${code}: ${rowName} is ${unchecked.includes(rowName) ? "unchecked" : "still checked"}`);
+    }
+    assert.equal(wording(form.actionMessage), ERROR_MESSAGES[code]);
+    assert.equal(form.source.text, "S:\\preset-5", "the folder text stays to choose again");
+    assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
+  });
+}
+
+cases.set("lapsed-choice-typed-rechecks", async () => {
+  // A typed folder keeps its text, so Create checks only that folder again.
+  const harness = await loadScenario();
+  harness.callbacks.onEdit("source", "C:\\typed-source");
+  harness.callbacks.onEdit("target", "D:\\typed-target");
+  let refusals = 1;
+  harness.startPlan = (...values) => {
+    harness.calls.push(["start-plan", ...values]);
+    return refusals-- > 0 ? Promise.reject(lapsed("target_choice_unavailable"))
+      : Promise.resolve({ task_id: values[0], request_id: "4".repeat(32), session_id: "5".repeat(32) });
+  };
+  harness.callbacks.onStartPlan();
+  await until(() => harness.model.attempt === null && harness.model.actionMessage !== null, "the refusal lands");
+  assert.equal(harness.model.target.location, null);
+  assert.equal(harness.model.source.location.choice_id, CHOICE("1"));
+  const admitted = harness.calls.filter((call) => call[0] === "admit").length;
+  harness.callbacks.onStartPlan();
+  await until(() => harness.calls.filter((call) => call[0] === "start-plan").length === 2, "the second Create");
+  const again = harness.calls.filter((call) => call[0] === "admit").slice(admitted);
+  assert.deepEqual(again.map((call) => call[1]), ["target"], "only the lapsed folder is checked again");
+});
+
+cases.set("lapsed-choice-inventory", async () => {
+  const harness = await loadScenario();
+  harness.callbacks.onMode("inventory");
+  assert.equal(harness.callbacks.onApplyPreset(inventoryApplication()), true);
+  harness.startInventory = (...values) => {
+    harness.calls.push(["start-inventory", ...values]);
+    return Promise.reject(lapsed("slot_unavailable"));
+  };
+  harness.callbacks.onStartInventory();
+  await until(() => harness.model.attempt === null && harness.model.actionMessage !== null, "the refusal lands");
+  assert.equal(harness.model.source.location, null, "the root is unchecked");
+  assert.equal(harness.model.source.text, "R:\\preset-root");
+  assert.equal(wording(harness.model.actionMessage),
+    "That folder selection is no longer available. Choose it again.");
+});
+
+// A lapsed picked or applied folder has no path to check again: a second
+// Create keeps saying to choose it again, sends and admits nothing, until the
+// folder is chosen again by Browse or a preset, after which Create starts.
+for (const [origin, kind, code] of [
+  ["preset", "sync-plan", "source_choice_unavailable"],
+  ["picker", "sync-plan", "target_choice_unavailable"],
+  ["preset-both", "sync-plan", "slot_unavailable"],
+  ["inventory", "inventory", "slot_unavailable"],
+]) {
+  cases.set(`lapsed-second-create-${origin}`, async () => {
+    const harness = await loadScenario();
+    const callbacks = harness.callbacks;
+    const inventory = kind === "inventory";
+    if (inventory) {
+      callbacks.onMode("inventory");
+      assert.equal(callbacks.onApplyPreset(inventoryApplication()), true);
+    } else if (origin === "picker") {
+      callbacks.onEdit("source", "C:\\typed-source");
+      await callbacks.onPick("target");
+    } else {
+      assert.equal(callbacks.onApplyPreset(syncApplication()), true);
+    }
+    const startName = inventory ? "start-inventory" : "start-plan";
+    const starts = () => harness.calls.filter((call) => call[0] === startName).length;
+    let refusals = 1;
+    harness[inventory ? "startInventory" : "startPlan"] = (...values) => {
+      harness.calls.push([startName, ...values]);
+      return refusals-- > 0 ? Promise.reject(lapsed(code))
+        : Promise.resolve({ task_id: values[0], request_id: "4".repeat(32), session_id: "5".repeat(32) });
+    };
+    const create = inventory ? callbacks.onStartInventory : callbacks.onStartPlan;
+    create();
+    await until(() => harness.model.attempt === null && harness.model.actionMessage !== null, "the refusal lands");
+    const said = wording(harness.model.actionMessage);
+    assert.equal(said, inventory ? "That folder selection is no longer available. Choose it again." : ERROR_MESSAGES[code]);
+    const admitted = harness.calls.filter((call) => call[0] === "admit").length;
+    for (const attempt of [1, 2]) {
+      const renders = harness.createStates.length;
+      create();
+      await turns(20);
+      assert.ok(harness.createStates.length > renders, `Create ${attempt} shows its guidance`);
+      assert.equal(harness.model.attempt, null, `Create ${attempt} starts no attempt`);
+      assert.equal(wording(harness.model.actionMessage), said, `Create ${attempt} keeps saying to choose it again`);
+    }
+    assert.equal(starts(), 1, "nothing is sent");
+    assert.equal(harness.calls.filter((call) => call[0] === "admit").length, admitted, "nothing is admitted");
+
+    // Choosing the folder again clears the guidance; Create then starts.
+    if (origin === "picker") await callbacks.onPick("target");
+    else if (inventory) await callbacks.onPick("source");
+    else assert.equal(callbacks.onApplyPreset(syncApplication()), true);
+    assert.equal(harness.model.actionMessage, null, "choosing again clears the guidance");
+    create();
+    await until(() => starts() === 2, "Create starts after the folder is chosen again");
+  });
+}
+
+// Any other start refusal keeps the folders checked and its own guidance.
+cases.set("lapsed-choice-other-refusal", async () => {
+  const harness = await loadScenario();
+  assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true);
+  harness.startPlan = () => Promise.reject(lapsed("planning_refused"));
+  const revision = harness.model.revision;
+  harness.callbacks.onStartPlan();
+  await until(() => harness.model.attempt === null && harness.model.actionMessage !== null, "the refusal lands");
+  assert.equal(harness.model.revision, revision, "the form is not edited");
+  assert.equal(harness.model.source.location.choice_id, CHOICE("5"));
+  assert.equal(harness.model.target.location.choice_id, CHOICE("6"));
+  assert.equal(wording(harness.model.actionMessage), "That task could not be started. Review the setup and try again.");
+});
+
 const scenario = process.argv[3];
 if (scenario === "--list") {
   console.log(JSON.stringify([...cases.keys()]));

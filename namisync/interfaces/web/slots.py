@@ -18,14 +18,25 @@ from namisync.workflows import (
 )
 
 
-_CAPACITY = 32
+_CAPACITY = 128
 _TTL_SECONDS = 1_800.0
 _TOKEN = re.compile(r"[0-9a-f]{32}")
 _SLOT_ID = re.compile(r"slot-[0-9a-f]{32}")
 
 
 class SlotUnavailableError(LookupError):
-    """An opaque folder slot is absent, expired, or purpose-mismatched."""
+    """An opaque folder slot is absent, expired, or purpose-mismatched.
+
+    ``purposes`` names the pair members that were unavailable, when known.
+    """
+
+    def __init__(
+        self,
+        message: str = "folder slot is unavailable",
+        purposes: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.purposes = purposes
 
 
 @dataclass(slots=True)
@@ -64,7 +75,13 @@ class FolderSlotTable:
         purpose: str,
         display: str | None = None,
     ) -> tuple[str, str]:
-        """Insert one native selection and return only opaque presentation data."""
+        """Insert one native selection and return only opaque presentation data.
+
+        A live startable slot holding the same purpose, candidate and display
+        is the same choice: storing it again returns that slot, with its
+        lifetime and recency renewed as an insertion's would be, instead of
+        minting another. Continuations are never shared.
+        """
 
         if type(purpose) is not str or purpose not in {
             "source",
@@ -86,6 +103,16 @@ class FolderSlotTable:
         with self._lock:
             now = self._clock()
             self._sweep(now)
+            for slot_id, entry in self._entries.items():
+                if (
+                    entry.binding is None
+                    and entry.purpose == purpose
+                    and entry.candidate == candidate
+                    and entry.display == display
+                ):
+                    entry.expires_at = now + _TTL_SECONDS
+                    entry.last_used = now
+                    return slot_id, display
             slot_id = self._mint_id()
             if len(self._entries) == _CAPACITY:
                 evicted = min(
@@ -236,32 +263,36 @@ class FolderSlotTable:
         source_id: str,
         target_id: str,
     ) -> tuple[LocationCandidate, LocationCandidate]:
-        """Atomically resolve one live purpose-correct pair without consuming it."""
+        """Atomically resolve one live purpose-correct pair without consuming it.
+
+        A refusal names in ``purposes`` each member that was unavailable.
+        """
 
         with self._lock:
             now = self._clock()
             self._sweep(now)
-            if (
-                type(source_id) is not str
-                or _SLOT_ID.fullmatch(source_id) is None
-                or type(target_id) is not str
-                or _SLOT_ID.fullmatch(target_id) is None
-            ):
-                raise SlotUnavailableError("folder slot is unavailable")
-            source = self._entries.get(source_id)
-            target = self._entries.get(target_id)
-            if (
-                source is None
-                or target is None
-                or source.purpose != "source"
-                or target.purpose != "target"
-                or source.binding is not None
-                or target.binding is not None
-            ):
-                raise SlotUnavailableError("folder slot is unavailable")
+            source = self._startable(source_id, "source")
+            target = self._startable(target_id, "target")
+            if source is None or target is None:
+                raise SlotUnavailableError(
+                    "folder slot is unavailable",
+                    tuple(
+                        purpose
+                        for purpose, entry in (("source", source), ("target", target))
+                        if entry is None
+                    ),
+                )
             source.last_used = now
             target.last_used = now
             return source.candidate, target.candidate
+
+    def _startable(self, slot_id: object, purpose: str) -> _FolderSlot | None:
+        if type(slot_id) is not str or _SLOT_ID.fullmatch(slot_id) is None:
+            return None
+        entry = self._entries.get(slot_id)
+        if entry is None or entry.purpose != purpose or entry.binding is not None:
+            return None
+        return entry
 
     def _sweep(self, now: float) -> None:
         expired = tuple(

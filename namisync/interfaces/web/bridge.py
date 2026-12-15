@@ -98,6 +98,12 @@ _ERROR_MESSAGES = {
     "slot_unavailable": (
         "That folder selection is no longer available. Choose both folders again."
     ),
+    "source_choice_unavailable": (
+        "That source folder selection is no longer available. Choose it again."
+    ),
+    "target_choice_unavailable": (
+        "That target folder selection is no longer available. Choose it again."
+    ),
     "picker_unavailable": "The folder picker could not open. Try again.",
     "command_conflict": (
         "This action no longer matches its first attempt. Start the action again."
@@ -1018,6 +1024,7 @@ class BridgeDispatcher:
             CommandAdmissionError,
             CommandConflictError,
             CommandPayloadError,
+            FolderChoiceUnavailableError,
             PickerUnavailableError,
             PlanningRefusedError,
         )
@@ -1032,6 +1039,14 @@ class BridgeDispatcher:
         except CommandPayloadError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "invalid_payload")
+        except FolderChoiceUnavailableError as error:
+            code = (
+                "source_choice_unavailable"
+                if error.purpose == "source"
+                else "target_choice_unavailable"
+            )
+            retire_exception_graph(error)
+            return self._failure(request_id, name, code)
         except SlotUnavailableError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "slot_unavailable")

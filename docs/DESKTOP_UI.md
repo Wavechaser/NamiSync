@@ -550,7 +550,12 @@ task-card fills on interaction and retain keyboard/forced-color feedback.
 
 Before start, editing immediately drops accepted slot authority. Validate on Enter,
 blur, completed paste, picker/recent choice or start, not each keystroke. Refusal
-stays editable/action-guiding. A selected file remains visible as not-directory,
+stays editable/action-guiding. A Create refused because a folder choice expired
+or was evicted unchecks that folder, keeps its text and says to choose it again
+(both folders when both lapsed). A typed or recent folder is checked again by the
+next Create; a picked or preset-applied folder has no path to check, so Create
+keeps saying to choose it again, starting nothing, until Browse or a preset
+chooses it. A selected file remains visible as not-directory,
 never silently converted to parent. Native/workflow code owns parsing/admission.
 
 Create remains available during an ordinary check: one guarded attempt shows

@@ -12,9 +12,10 @@ from namisync.interfaces.service import NamiSyncService
 from namisync.interfaces.web.bridge import MAX_BRIDGE_RESPONSE_JSON_BYTES
 from namisync.interfaces.web.commands import (
     CommandPayloadError,
+    FolderChoiceUnavailableError,
     production_command_specs,
 )
-from namisync.interfaces.web.drain import TaskRegistry
+from namisync.interfaces.web.drain import TaskRegistry, TaskStartView
 from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
 from namisync.interfaces.web.slots import FolderSlotTable, SlotUnavailableError
 from namisync.workflows.inventory import (
@@ -299,6 +300,177 @@ def test_an_offline_or_ambiguous_preset_location_makes_no_slot() -> None:
     assert result["root"]["state"] == "ambiguous"
     assert result["root"]["choice_id"] is None
     assert result["root"]["continuation_id"] is None
+
+
+class _StartingRegistry(_Registry):
+    """Applies resolved sync presets and starts plans, as the service would."""
+
+    def __init__(self, folders: dict[str, tuple[str, str]]) -> None:
+        super().__init__()
+        self.folders = folders
+        self.started: list[tuple[str, str | None, str | None]] = []
+
+    def apply_preset(self, name):
+        def admitted(path: str) -> PresetLocationAdmission:
+            candidate = LocationCandidate.literal(path)
+            return PresetLocationAdmission(LocationCandidateState.RESOLVED, LocationCandidateResult(
+                candidate, LocationCandidateState.RESOLVED,
+                binding=LocationBinding(VolumeId("saved", "NTFS"), path[3:], "C:\\", ("C:\\",), False),
+                root_path=path,
+            ))
+
+        source, target = self.folders[name]
+        return PresetApplicationView(
+            "applied",
+            preset=PresetView(name, "sync", source=source[3:], target=target[3:],
+                              flags=preset_flags(OPTIONS)),
+            source=admitted(source), target=admitted(target), options=OPTIONS,
+        )
+
+    def replay_start(self, command_id, wire_intent):
+        return None
+
+    def start_setup_plan(self, task_id, source, target, options, *, command_id, wire_intent):
+        self.started.append((task_id, source.path, target.path))
+        return TaskStartView(task_id, "8" * 32, "9" * 32)
+
+    def start_setup_inventory(self, task_id, root, *, command_id, wire_intent):
+        self.started.append((task_id, root.path, None))
+        return TaskStartView(task_id, "8" * 32, "9" * 32)
+
+
+@pytest.mark.parametrize("presets", [1, 18])
+def test_eighteen_applies_in_one_task_leave_another_tasks_create_working(presets: int) -> None:
+    # M2-B19: task A chose its folders; then task B applied presets 18 times,
+    # one preset over and over or 18 different ones. A's Create still starts.
+    folders = {
+        f"P{index}": (f"C:\\presets\\source-{index}", f"C:\\presets\\target-{index}")
+        for index in range(presets)
+    }
+    registry = _StartingRegistry(folders)
+    slots = FolderSlotTable()
+    specs = _specs(registry, slots)
+    source_id, _ = slots.store(LocationCandidate.literal("C:\\a\\source"), purpose="source")
+    target_id, _ = slots.store(LocationCandidate.literal("C:\\a\\target"), purpose="target")
+
+    for apply in range(18):
+        applied = _invoke(specs, "apply_preset", {"name": f"P{apply % presets}"})
+        assert applied["source"]["state"] == applied["target"]["state"] == "resolved"
+
+    task_id = "task-" + "a" * 32
+    started = _invoke(specs, "start_plan", {
+        "task_id": task_id, "command_id": "b" * 32,
+        "source_id": source_id, "target_id": target_id, "options": OPTIONS_PAYLOAD,
+    })
+    assert started.task_id == task_id
+    assert registry.started == [(task_id, "C:\\a\\source", "C:\\a\\target")]
+    # Applying one preset again holds its live choices; it mints no more.
+    assert len(slots._entries) == 2 + 2 * presets
+
+
+TASK = "task-" + "a" * 32
+
+
+def _start_plan(specs, source_id: str, target_id: str) -> object:
+    return _invoke(specs, "start_plan", {
+        "task_id": TASK, "command_id": "b" * 32,
+        "source_id": source_id, "target_id": target_id, "options": OPTIONS_PAYLOAD,
+    })
+
+
+@pytest.mark.parametrize("lapse", ["expired", "evicted"])
+@pytest.mark.parametrize("member", ["source", "target"])
+def test_a_create_names_its_one_lapsed_folder_choice(lapse: str, member: str) -> None:
+    clock = _Clock()
+    slots = FolderSlotTable(clock=clock)
+    registry = _StartingRegistry({})
+    specs = _specs(registry, slots)
+    other = "target" if member == "source" else "source"
+    ids = {member: slots.store(LocationCandidate.literal("C:\\lapsing"), purpose=member)[0]}
+    clock.now += 1.0
+    ids[other] = slots.store(LocationCandidate.literal("C:\\kept"), purpose=other)[0]
+    if lapse == "expired":
+        clock.now += 1_799.5  # the first choice's lifetime ends, not the second's
+    else:
+        for index in range(127):  # the rest of the table, then one more
+            slots.store(LocationCandidate.literal(f"C:\\other-{index}"), purpose="inventory")
+
+    with pytest.raises(FolderChoiceUnavailableError) as refused:
+        _start_plan(specs, ids["source"], ids["target"])
+
+    assert refused.value.purpose == member
+    assert registry.started == []
+    # The kept choice is still live and startable once the lapsed one is chosen again.
+    clock.now += 0.25
+    assert slots.resolve(ids[other], purpose=other) == LocationCandidate.literal("C:\\kept")
+    ids[member] = slots.store(LocationCandidate.literal("C:\\lapsing"), purpose=member)[0]
+    assert _start_plan(specs, ids["source"], ids["target"]).task_id == TASK
+
+
+@pytest.mark.parametrize("raced", [False, True])
+def test_a_replayed_create_survives_one_lapsed_choice(raced: bool) -> None:
+    # Equal replay still precedes the volatile choices (BRIDGE.md), including
+    # the original start landing between the first replay check and the slots.
+    retained = TaskStartView(TASK, "8" * 32, "9" * 32)
+
+    class Replaying(_StartingRegistry):
+        replays = 0
+
+        def replay_start(self, command_id, wire_intent):
+            self.replays += 1
+            return None if raced and self.replays == 1 else retained
+
+    clock = _Clock()
+    slots = FolderSlotTable(clock=clock)
+    registry = Replaying({})
+    source_id, _ = slots.store(LocationCandidate.literal("C:\\s"), purpose="source")
+    clock.now += 1.0
+    target_id, _ = slots.store(LocationCandidate.literal("C:\\t"), purpose="target")
+    clock.now += 1_799.5  # the source choice has lapsed
+
+    assert _start_plan(_specs(registry, slots), source_id, target_id) == retained
+    assert (registry.replays, registry.started) == (2 if raced else 1, [])
+
+
+def test_a_create_with_both_choices_lapsed_or_an_inventory_root_stays_unnamed() -> None:
+    clock = _Clock()
+    slots = FolderSlotTable(clock=clock)
+    registry = _StartingRegistry({})
+    specs = _specs(registry, slots)
+    source_id, _ = slots.store(LocationCandidate.literal("C:\\s"), purpose="source")
+    target_id, _ = slots.store(LocationCandidate.literal("C:\\t"), purpose="target")
+    root_id, _ = slots.store(LocationCandidate.literal("C:\\r"), purpose="inventory")
+    clock.now += 1_800.0
+
+    with pytest.raises(SlotUnavailableError) as both:
+        _start_plan(specs, source_id, target_id)
+    assert type(both.value) is SlotUnavailableError
+    with pytest.raises(SlotUnavailableError) as root:
+        _invoke(specs, "start_inventory", {
+            "task_id": TASK, "command_id": "c" * 32, "root_id": root_id,
+        })
+    assert type(root.value) is SlotUnavailableError
+    assert registry.started == []
+
+
+def test_a_save_with_one_lapsed_choice_keeps_the_plain_refusal() -> None:
+    # The presets card treats slot_unavailable as an expired choice; a save is
+    # not a Create and keeps that one code.
+    clock = _Clock()
+    slots = FolderSlotTable(clock=clock)
+    registry = _Registry()
+    source_id, _ = slots.store(LocationCandidate.literal("C:\\s"), purpose="source")
+    clock.now += 1.0
+    target_id, _ = slots.store(LocationCandidate.literal("C:\\t"), purpose="target")
+    clock.now += 1_799.5
+
+    with pytest.raises(SlotUnavailableError) as refused:
+        _invoke(_specs(registry, slots), "save_preset", {
+            "name": "P", "kind": "sync", "source_id": source_id,
+            "target_id": target_id, "options": OPTIONS_PAYLOAD,
+        })
+    assert type(refused.value) is SlotUnavailableError
+    assert registry.calls == []
 
 
 SLOT = "slot-" + "a" * 32
