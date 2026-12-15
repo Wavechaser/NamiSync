@@ -374,6 +374,14 @@ read_semantic_settings() -> SemanticSettingsView
 commit_semantic_settings(patch: SemanticSettingsPatchView) -> SemanticSettingsView
 read_setup_options() -> SetupOptionsView
 commit_setup_defaults(patch: SemanticSettingsPatchView) -> SetupOptionsView
+read_presets() -> PresetsView
+probe_presets() -> PresetProbeView
+save_sync_preset(name, source, target, options) -> PresetChangeView
+save_inventory_preset(name, root) -> PresetChangeView
+rename_preset(name, new_name) -> PresetChangeView
+delete_preset(name) -> PresetChangeView
+recover_presets() -> PresetChangeView
+apply_preset(name) -> PresetApplicationView
 list_history(limit=50, *, read_ledger=True) -> tuple[HistoryRunSummaryView, ...]
 get_history_summary(run_token, *, read_ledger=True) -> HistoryRunSummaryView
 get_history_items(run_token, *, after_order=0, through_order=None, limit=256)
@@ -390,6 +398,13 @@ read_task_integrity_items(task_id, operation_ids)
 read_task_execution_evidence(task_id, operation_ids)
     -> ExecutionEvidenceWindow
 ```
+
+The preset methods (M2-B13a) forward primitive workflow views: the runtime owns
+the presets store and fresh admission of each saved location. A change or apply
+returns its refusal as a refused view; the two reads raise only when
+`presets.json` is misplaced on settings or a database file. Saves take `LocationCandidate`
+values the adapter resolved from its own folder slots; no CLI command reaches
+presets. Their bridge commands are in [BRIDGE](BRIDGE.md#preset-values).
 
 `read_execution_evidence` is a read-only forwarding surface. The runtime owns
 the reusable ledger reader and the workflow owns all five-state attribution.

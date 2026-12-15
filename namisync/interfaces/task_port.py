@@ -25,6 +25,12 @@ from namisync.workflows import (
     RetainedInventoryIntegrity,
 )
 from namisync.workflows.inventory import LocationCandidate
+from namisync.workflows.presets import (
+    PresetApplicationView,
+    PresetChangeView,
+    PresetProbeView,
+    PresetsView,
+)
 from namisync.workflows.views import (
     SemanticSettingsPatchView,
     SessionEventView,
@@ -396,6 +402,30 @@ class TaskLifecyclePort(Protocol):
     def commit_setup_defaults(self, patch: SemanticSettingsPatchView) -> SetupOptionsView: ...
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView: ...
+
+    def read_presets(self) -> PresetsView: ...
+
+    def probe_presets(self) -> PresetProbeView: ...
+
+    def save_sync_preset(
+        self,
+        name: str,
+        source: LocationCandidate,
+        target: LocationCandidate,
+        options: SetupOptionsView,
+    ) -> PresetChangeView: ...
+
+    def save_inventory_preset(
+        self, name: str, root: LocationCandidate,
+    ) -> PresetChangeView: ...
+
+    def rename_preset(self, name: str, new_name: str) -> PresetChangeView: ...
+
+    def delete_preset(self, name: str) -> PresetChangeView: ...
+
+    def recover_presets(self) -> PresetChangeView: ...
+
+    def apply_preset(self, name: str) -> PresetApplicationView: ...
 
     def start_task_setup_plan(
         self,

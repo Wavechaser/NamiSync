@@ -106,6 +106,16 @@ from namisync.db.repositories import (
     LedgerLineage,
     LedgerRepository,
 )
+from namisync.db.presets import (
+    InventoryPreset,
+    PresetLocation,
+    PresetStore,
+    PresetsRefused,
+    PresetsState,
+    SyncPreset,
+    preset_name_key,
+    require_preset_name,
+)
 from namisync.db.settings import (
     SemanticSettings,
     SemanticSettingsPatch,
@@ -141,7 +151,9 @@ from .inventory import (
     NativeMountedVolumeResolver,
     Scanner,
     RememberedLocations,
+    PresetLocationAdmission,
     admit_location_candidate as admit_candidate,
+    admit_preset_location,
     bind_integrity_request,
     bind_inventory_request,
     change_inventory_visibility,
@@ -253,6 +265,14 @@ from .views import (
     result_item_view,
     operation_result_view,
     session_event_view,
+)
+from .presets import (
+    PresetApplicationView,
+    PresetAvailabilityView,
+    PresetChangeView,
+    PresetProbeView,
+    PresetsView,
+    preset_view,
 )
 
 
@@ -459,6 +479,10 @@ class LocalWorkflowRuntime:
             raise ValueError(
                 "semantic settings must use a path distinct from both databases"
             )
+        # Beside settings.json; its placement is checked at each use, so a
+        # misplaced presets file refuses presets only.
+        self._preset_store = PresetStore(self.settings_path.parent / "presets.json")
+        self.presets_path = self._preset_store.path
         self.clock = clock or SystemClock()
         self.history_window_policy = DEFAULT_HISTORY_WINDOW_POLICY
         detected_host = platform.node().strip() or "unknown-host"
@@ -943,6 +967,218 @@ class LocalWorkflowRuntime:
             )
         updated = self._settings_store.commit(_semantic_settings_patch(patch))
         return _semantic_settings_view(updated)
+
+    # Presets (M2-B13a) confer no admission authority: a save admits the
+    # chosen locations afresh and keeps only each one's volume identity and
+    # relative path, and applying a preset finds and admits them afresh again.
+    # presets.json beside settings.json must be neither settings nor a file of
+    # either database, decided by place identity at each use; presets alone
+    # are refused when it is.
+
+    def read_presets(self) -> PresetsView:
+        """Read the presets file; a damaged or newer one lists no presets."""
+
+        self._require_open()
+        self._require_presets_placement()
+        snapshot = self._preset_store.read()
+        return PresetsView(
+            snapshot.state.value,
+            tuple(preset_view(preset) for preset in snapshot.presets),
+        )
+
+    def probe_presets(self) -> PresetProbeView:
+        """Each preset location's state now, by volume identity; nothing is admitted."""
+
+        self._require_open()
+        self._require_presets_placement()
+        snapshot = self._preset_store.read()
+        states: dict[tuple[VolumeId, str], str] = {}
+
+        def state(location: PresetLocation) -> str:
+            key = (location.volume_id, location.relative_path)
+            if key not in states:
+                states[key] = self._admit_preset_location(location, admit=False).state.value
+            return states[key]
+
+        return PresetProbeView(
+            snapshot.state.value,
+            tuple(
+                PresetAvailabilityView(preset.name, root=state(preset.root))
+                if type(preset) is InventoryPreset
+                else PresetAvailabilityView(
+                    preset.name, source=state(preset.source), target=state(preset.target),
+                )
+                for preset in snapshot.presets
+            ),
+        )
+
+    def save_sync_preset(
+        self,
+        name: str,
+        source: LocationCandidate,
+        target: LocationCandidate,
+        options: SetupOptionsView,
+    ) -> PresetChangeView:
+        """Admit both folders afresh and save them with complete Setup options."""
+
+        self._require_open()
+        if self._presets_misplaced():
+            return PresetChangeView("refused", "placement")
+        try:
+            require_preset_name(name)
+            try:
+                settings = self._preset_options(options)
+            except (TypeError, ValueError):
+                return PresetChangeView("refused", "options-invalid")
+            admitted = (
+                self.admit_location_candidate(source),
+                self.admit_location_candidate(target),
+            )
+            if any(
+                result.state is not LocationCandidateState.RESOLVED
+                for result in admitted
+            ):
+                return PresetChangeView("refused", "location-unavailable")
+            try:
+                validate_location_candidate_pair(*admitted)
+            except ValueError:
+                return PresetChangeView("refused", "locations-overlap")
+            preset = self._preset_store.add(
+                SyncPreset(
+                    name,
+                    _preset_location(admitted[0]),
+                    _preset_location(admitted[1]),
+                    settings,
+                )
+            )
+        except PresetsRefused as error:
+            return PresetChangeView("refused", error.reason)
+        return PresetChangeView("saved", preset=preset_view(preset))
+
+    def save_inventory_preset(
+        self, name: str, root: LocationCandidate,
+    ) -> PresetChangeView:
+        """Admit the root afresh and save it as an inventory preset."""
+
+        self._require_open()
+        if self._presets_misplaced():
+            return PresetChangeView("refused", "placement")
+        try:
+            require_preset_name(name)
+            admitted = self.admit_location_candidate(root)
+            if admitted.state is not LocationCandidateState.RESOLVED:
+                return PresetChangeView("refused", "location-unavailable")
+            preset = self._preset_store.add(
+                InventoryPreset(name, _preset_location(admitted))
+            )
+        except PresetsRefused as error:
+            return PresetChangeView("refused", error.reason)
+        return PresetChangeView("saved", preset=preset_view(preset))
+
+    def rename_preset(self, name: str, new_name: str) -> PresetChangeView:
+        self._require_open()
+        if self._presets_misplaced():
+            return PresetChangeView("refused", "placement")
+        try:
+            preset = self._preset_store.rename(name, new_name)
+        except PresetsRefused as error:
+            return PresetChangeView("refused", error.reason)
+        return PresetChangeView("renamed", preset=preset_view(preset))
+
+    def delete_preset(self, name: str) -> PresetChangeView:
+        self._require_open()
+        if self._presets_misplaced():
+            return PresetChangeView("refused", "placement")
+        try:
+            self._preset_store.delete(name)
+        except PresetsRefused as error:
+            return PresetChangeView("refused", error.reason)
+        return PresetChangeView("deleted")
+
+    def recover_presets(self) -> PresetChangeView:
+        """Set a damaged presets file aside, the one explicit recovery."""
+
+        self._require_open()
+        if self._presets_misplaced():
+            return PresetChangeView("refused", "placement")
+        try:
+            aside = self._preset_store.set_aside()
+        except PresetsRefused as error:
+            return PresetChangeView("refused", error.reason)
+        return PresetChangeView("set-aside", set_aside=aside.name)
+
+    def apply_preset(self, name: str) -> PresetApplicationView:
+        """Find and admit a preset's locations afresh; its options as saved."""
+
+        self._require_open()
+        if self._presets_misplaced():
+            return PresetApplicationView("refused", "placement")
+        snapshot = self._preset_store.read()
+        if snapshot.state is not PresetsState.READY:
+            return PresetApplicationView("refused", snapshot.state.value)
+        key = preset_name_key(name) if type(name) is str else None
+        preset = next(
+            (item for item in snapshot.presets if preset_name_key(item.name) == key),
+            None,
+        )
+        if preset is None:
+            return PresetApplicationView("refused", "not-found")
+        if type(preset) is InventoryPreset:
+            return PresetApplicationView(
+                "applied",
+                preset=preset_view(preset),
+                root=self._admit_preset_location(preset.root),
+            )
+        return PresetApplicationView(
+            "applied",
+            preset=preset_view(preset),
+            source=self._admit_preset_location(preset.source),
+            target=self._admit_preset_location(preset.target),
+            options=self._setup_defaults_view(preset.options),
+        )
+
+    def _admit_preset_location(
+        self, location: PresetLocation, *, admit: bool = True,
+    ) -> PresetLocationAdmission:
+        return admit_preset_location(
+            location.volume_id,
+            location.relative_path,
+            ledger_path=self.ledger_path,
+            backend=self._scanner_backend,
+            resolver=self._mounted_volume_resolver,
+            database=self._database,
+            admit=admit,
+        )
+
+    def _preset_options(self, value: SetupOptionsView) -> SemanticSettings:
+        canonical = self.prepare_setup_options(value)
+        return SemanticSettings(
+            filters=FilterSet(canonical.filters),
+            deletion_policy=DeletionPolicy(canonical.deletion_policy),
+            trash_on_update=canonical.trash_on_update,
+            preservation=PreservationPolicy(
+                preserve_ads=False,
+                preserve_created=canonical.preservation.preserve_created,
+                preserve_acl=canonical.preservation.preserve_acl,
+            ),
+            propagate_source_casing=canonical.propagate_source_casing,
+            verify_after_execute=canonical.verify_after_execute,
+        )
+
+    def _presets_misplaced(self) -> bool:
+        """Whether presets.json is settings.json or any file of either database."""
+
+        return same_place(self.presets_path, self.settings_path) or any(
+            file_set_member(self.presets_path, main, ("", *DATABASE_FILE_SUFFIXES))
+            is not None
+            for main in (self.ledger_path, self.history_path)
+        )
+
+    def _require_presets_placement(self) -> None:
+        if self._presets_misplaced():
+            raise ValueError(
+                "presets.json must be distinct from settings.json and both databases"
+            )
 
     def prepare_plan(self, request: object) -> WorkflowPreparation:
         self._require_open()
@@ -2500,6 +2736,10 @@ class LocalWorkflowRuntime:
             raise ValueError(
                 "semantic settings must be outside managed roots"
             ) from error
+        try:
+            validate_database_path(self.presets_path, managed_roots=managed_roots)
+        except ValueError as error:
+            raise ValueError("presets must be outside managed roots") from error
 
     def _ensure_history_store(self, managed_roots: tuple[str, ...]) -> HistoryStore:
         self._validate_database_roots(managed_roots)
@@ -3131,6 +3371,17 @@ def _semantic_settings_patch(
         verify_after_execute=value.verify_after_execute,
         preserve_created=value.preserve_created,
         preserve_acl=value.preserve_acl,
+    )
+
+
+def _preset_location(result: LocationCandidateResult) -> PresetLocation:
+    """Keep only a fresh admission's volume identity and relative path."""
+
+    binding = result.binding
+    assert binding is not None
+    return PresetLocation(
+        VolumeId(binding.volume_id.serial, binding.volume_id.fs_type),
+        binding.volume_relative_path,
     )
 
 

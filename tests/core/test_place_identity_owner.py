@@ -45,6 +45,8 @@ GUARDED: dict[str, frozenset[str] | None] = {
     "namisync/workflows/runtime.py": None,
     "namisync/interfaces/cli.py": None,
     "namisync/interfaces/service.py": None,
+    # The presets store (M2-B13a), whose mutex name is the folder's identity.
+    "namisync/db/presets.py": None,
     # Surviving spelling sites, migrated later by recorded decision (M2_PLAN
     # M2-B15): guarded per function so a new comparison beside them is seen.
     "namisync/workflows/inventory.py": frozenset({"validate_location_candidate_pair"}),

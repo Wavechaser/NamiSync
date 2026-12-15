@@ -1084,17 +1084,20 @@ def _root_issue_state(error: RootAuthorityError) -> LocationCandidateState:
     return LocationCandidateState.UNAVAILABLE
 
 
+_RESOLUTION_CANDIDATE_STATES: Mapping[VolumeResolutionState, LocationCandidateState] = {
+    VolumeResolutionState.RESOLVED: LocationCandidateState.RESOLVED,
+    VolumeResolutionState.OFFLINE: LocationCandidateState.OFFLINE,
+    VolumeResolutionState.AMBIGUOUS: LocationCandidateState.AMBIGUOUS,
+    VolumeResolutionState.ROOT_MISSING: LocationCandidateState.MISSING,
+    VolumeResolutionState.ROOT_UNAVAILABLE: LocationCandidateState.UNAVAILABLE,
+}
+
+
 def _candidate_resolution_result(
     candidate: LocationCandidate,
     resolution: VolumeResolution,
 ) -> LocationCandidateResult:
-    state = {
-        VolumeResolutionState.RESOLVED: LocationCandidateState.RESOLVED,
-        VolumeResolutionState.OFFLINE: LocationCandidateState.OFFLINE,
-        VolumeResolutionState.AMBIGUOUS: LocationCandidateState.AMBIGUOUS,
-        VolumeResolutionState.ROOT_MISSING: LocationCandidateState.MISSING,
-        VolumeResolutionState.ROOT_UNAVAILABLE: LocationCandidateState.UNAVAILABLE,
-    }[resolution.state]
+    state = _RESOLUTION_CANDIDATE_STATES[resolution.state]
     return LocationCandidateResult(
         candidate,
         state,
@@ -1270,6 +1273,102 @@ def admit_location_candidate(
         root_path=root_path,
         candidates=binding.expected_mounts,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class PresetLocationAdmission:
+    """One saved preset location, freshly resolved by its volume identity.
+
+    ``result`` is the fresh literal admission of the location's current root,
+    the folder picker's own path, kept only when it ran; a resolved state with
+    a result is the only one that may become a folder slot, and then the
+    admitted binding names the saved volume and relative path.
+    """
+
+    state: LocationCandidateState
+    result: LocationCandidateResult | None = None
+    candidates: tuple[str, ...] = ()
+    detail: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.state) is not LocationCandidateState:
+            raise TypeError("preset location state is invalid")
+        # A kept admission is the one this state reports, so an adapter can
+        # never take a resolved admission from a changed or refused location.
+        if self.result is not None and (
+            type(self.result) is not LocationCandidateResult
+            or self.result.state is not self.state
+        ):
+            raise ValueError("preset location admission does not match its state")
+
+
+def admit_preset_location(
+    volume_id: VolumeId,
+    relative_path: str,
+    *,
+    ledger_path: Path,
+    backend: VolumeBindingBackend,
+    resolver: MountedVolumeResolver,
+    database: Callable[[], DatabaseConnectionOwner] | None = None,
+    admit: bool = True,
+) -> PresetLocationAdmission:
+    """Find a saved volume where it is mounted now, then admit that root afresh.
+
+    The volume is found by identity alone (a preset keeps no drive letter), so
+    a re-lettered volume resolves at its new mount and an offline or replaced
+    one does not resolve. Without ``admit`` only that resolution runs, as a
+    remembered location's availability probe does. Otherwise the current root
+    is admitted as a literal path, as a picked folder is, and its fresh binding
+    must still name the saved volume and relative path: a volume swapped in
+    between is ``changed`` and yields no result to make a slot from.
+    """
+
+    try:
+        binding = _binding_from_identity(
+            volume_id, relative_path, None, None, None, resolver,
+        )
+    except VolumeResolutionRequired as error:
+        resolution = error.resolution
+        return PresetLocationAdmission(
+            _RESOLUTION_CANDIDATE_STATES[resolution.state],
+            candidates=resolution.candidates,
+            detail=resolution.detail,
+        )
+    if not admit:
+        return PresetLocationAdmission(
+            LocationCandidateState.RESOLVED, candidates=binding.expected_mounts,
+        )
+    # Exactly the picker's candidate, with no mount choice: the identity check
+    # below pins the volume, and a slot made from it must face a later clone
+    # as ambiguous, as a picked folder's would.
+    result = admit_location_candidate(
+        LocationCandidate.literal(
+            _join_volume_root(binding.selected_mount, binding.volume_relative_path),
+        ),
+        ledger_path=ledger_path,
+        backend=backend,
+        resolver=resolver,
+        database=database,
+    )
+    if result.state is not LocationCandidateState.RESOLVED:
+        return PresetLocationAdmission(
+            result.state, result, result.candidates, result.detail,
+        )
+    fresh = result.binding
+    assert fresh is not None
+    if fresh.volume_id != binding.volume_id or _path_key(
+        fresh.volume_relative_path
+    ) != _path_key(binding.volume_relative_path):
+        return PresetLocationAdmission(
+            LocationCandidateState.CHANGED,
+            candidates=result.candidates,
+            detail="the volume at the preset's location changed",
+        )
+    return PresetLocationAdmission(
+        LocationCandidateState.RESOLVED, result, result.candidates,
+    )
+
+
 def remembered_locations(
     snapshot: RecentSyncActivitySnapshot,
 ) -> RememberedLocations:

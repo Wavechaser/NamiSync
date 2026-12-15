@@ -320,8 +320,10 @@ admitted native and command worker.
 
 Only `create_task`, `start_plan`, `start_inventory`, `refresh_inventory`,
 `acknowledge_inventory`, `restore_inventory`, `plan_again`, `start_execution`,
-`control_all_tasks`, `release_terminal_session`, `close_task` and
-`probe_recent_pairs` select the `CommandSpec` small asynchronous work class.
+`control_all_tasks`, `release_terminal_session`, `close_task`,
+`probe_recent_pairs`, and the preset commands `probe_presets`, `save_preset`,
+`rename_preset`, `delete_preset` and `recover_presets` select the
+`CommandSpec` small asynchronous work class.
 `control_all_tasks` is there because bulk control can block behind a wedged
 audit writer ([DISPATCHER](DISPATCHER.md)); it must not hold a responsive thread. Native dispatch
 validates the request and admitted context before starting one command worker.
@@ -598,6 +600,13 @@ BOOTSTRAP rows, commands require OPEN.
 | `probe_recent_pairs` | `{}` | `{pairs:[{mapping_id:LocationId,source_id:LocationId,target_id:LocationId,source_state:LocationState,target_state:LocationState}]}` | async-small; 5 s; no automatic retry |
 | `prepare_setup` | `{options:SetupOptions}` | canonical `SetupOptions` | 5 s; one identical-payload retry |
 | `admit_location` | `{purpose:"source"\|"target"\|"inventory",candidate:LocationCandidate}` or `{purpose:"source"\|"target"\|"inventory",continuation_id:SlotId,mount_index:SafeInt}` | `LocationChoice` | current-state recovery; 5 s feedback; no mutation replay |
+| `read_presets` | `{}` | `{state:PresetsState,presets:[PresetSummary]}` | 5 s; one identical-payload retry |
+| `probe_presets` | `{}` | `{state:PresetsState,presets:[{name:PresetName,source_state:null\|LocationState,target_state:null\|LocationState,root_state:null\|LocationState}]}` | async-small; 5 s; no automatic retry |
+| `apply_preset` | `{name:PresetName}` | `{disposition:"applied"\|"refused",reason:null\|PresetRefusal,preset:null\|PresetSummary,source:null\|LocationChoice,target:null\|LocationChoice,root:null\|LocationChoice,options:null\|SetupOptions}` | current-state recovery; 5 s feedback; no mutation replay |
+| `save_preset` | `{name:PresetName,kind:"sync",source_id:SlotId,target_id:SlotId,options:SetupOptions}` or `{name:PresetName,kind:"inventory",root_id:SlotId}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
+| `rename_preset` | `{name:PresetName,new_name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
+| `delete_preset` | `{name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
+| `recover_presets` | `{}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
 | `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -1152,6 +1161,41 @@ Success creates a separate task with frozen options and default selection.
 Async responses remain identity-only; task enumeration never embeds Setup.
 Per-task direct readback keeps valid long inputs out of small completion and
 aggregate task-list limits.
+
+### Preset values
+
+Presets (M2-B13a, [DATABASE](DATABASE.md#presets-store)) are named by
+`PresetName`, a string of at most 256 UTF-16 units that encodes as UTF-8 at
+ingress; the store admits 1 to 64 characters and answers any other name with
+the `name-invalid` refusal. Names match ignoring case. `PresetsState` is
+`ready`, `damaged` or `newer-version`; only `ready` lists presets.
+`PresetSummary` is exactly `{name,kind:"sync"|"inventory",source,target,root}`,
+whose locations are saved volume-relative paths (`""` for a volume root, null
+when the kind has none), inert text that names no drive. `PresetChange` is
+exactly `{disposition:"saved"|"renamed"|"deleted"|"set-aside"|"refused",reason,
+name,set_aside}`; `set_aside` is the file name a recovery gave the damaged file.
+`PresetRefusal` is `damaged`, `newer-version`, `limit`, `name-invalid`,
+`name-taken`, `not-found`, `not-damaged`, `location-unavailable`,
+`locations-overlap`, `options-invalid` or `placement`.
+
+`save_preset` resolves its live folder slots before anything else; fabricated,
+expired, evicted and wrong-purpose ids fail as `slot_unavailable` and nothing is
+admitted or written. The runtime then admits the slot candidates afresh and
+keeps each one's volume identity and relative path. `apply_preset` finds each
+saved volume by identity and admits the folder afresh as the picker does; each
+resulting `LocationChoice` has a new slot only when that fresh admission is
+`resolved` on the saved volume, never a continuation, so an offline or doubly
+mounted volume, another volume at the old letter, or a volume swapped in
+meanwhile offers no slot. Volume identity is the serial and file system, as for
+Recent pairs, so a same-serial clone standing in for an offline original
+resolves. The slot's candidate is the picker's, with no mount choice, so a clone
+mounted before Start makes it ambiguous as a picked folder's would. A preset is
+no authority: a start still reprobes its slots. The read omits
+options, so 32 presets with the longest paths stay within the direct response
+limit; the probe and change results stay far below the small completion limit.
+None of these commands is replayed; an uncertain change is reconciled by
+`read_presets`. The packaged wrapper carries their policy rows; wrapper
+functions arrive with their first browser consumer (M2-B13b).
 
 ## Current cosmetic channel
 

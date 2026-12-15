@@ -954,6 +954,32 @@ class TaskRegistry:
     def admit_location_candidate(self, candidate: LocationCandidate):
         return self._lifecycle.admit_location_candidate(candidate)
 
+    # Presets (M2-B13a) are not task-bound: plain passes to the lifecycle.
+
+    def read_presets(self):
+        return self._lifecycle.read_presets()
+
+    def probe_presets(self):
+        return self._lifecycle.probe_presets()
+
+    def save_sync_preset(self, name, source, target, options):
+        return self._lifecycle.save_sync_preset(name, source, target, options)
+
+    def save_inventory_preset(self, name, root):
+        return self._lifecycle.save_inventory_preset(name, root)
+
+    def rename_preset(self, name, new_name):
+        return self._lifecycle.rename_preset(name, new_name)
+
+    def delete_preset(self, name):
+        return self._lifecycle.delete_preset(name)
+
+    def recover_presets(self):
+        return self._lifecycle.recover_presets()
+
+    def apply_preset(self, name):
+        return self._lifecycle.apply_preset(name)
+
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView:
         if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
             raise TaskUnavailableError("task is unavailable")

@@ -90,7 +90,15 @@ from namisync.workflows.inventory import (
     LocationCandidate,
     LocationCandidateResult,
     LocationCandidateState,
+    PresetLocationAdmission,
     RememberedLocations,
+)
+from namisync.workflows.presets import (
+    PresetApplicationView,
+    PresetChangeView,
+    PresetProbeView,
+    PresetsView,
+    PresetView,
 )
 
 
@@ -252,6 +260,28 @@ class TaskAuthority(Protocol):
     def remembered_locations(self) -> RememberedLocations: ...
 
     def admit_location_candidate(self, candidate: LocationCandidate) -> LocationCandidateResult: ...
+
+    def read_presets(self) -> PresetsView: ...
+
+    def probe_presets(self) -> PresetProbeView: ...
+
+    def save_sync_preset(
+        self,
+        name: str,
+        source: LocationCandidate,
+        target: LocationCandidate,
+        options: SetupOptionsView,
+    ) -> PresetChangeView: ...
+
+    def save_inventory_preset(self, name: str, root: LocationCandidate) -> PresetChangeView: ...
+
+    def rename_preset(self, name: str, new_name: str) -> PresetChangeView: ...
+
+    def delete_preset(self, name: str) -> PresetChangeView: ...
+
+    def recover_presets(self) -> PresetChangeView: ...
+
+    def apply_preset(self, name: str) -> PresetApplicationView: ...
 
     def read_task_setup(self, task_id: str) -> TaskSetupSnapshotView: ...
 
@@ -708,6 +738,27 @@ class _ReplaceCosmeticSectionPayload:
     theme: ThemeMode
 
 
+@dataclass(frozen=True, slots=True)
+class _PresetNamePayload:
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class _RenamePresetPayload:
+    name: str
+    new_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class _SavePresetPayload:
+    name: str
+    kind: str
+    source_id: str | None = None
+    target_id: str | None = None
+    root_id: str | None = None
+    options: SetupOptionsView | None = None
+
+
 def production_command_specs(
     *,
     picker: FolderPicker,
@@ -930,6 +981,96 @@ def production_command_specs(
         if type(payload) is not SemanticSettingsPatchView:
             raise TypeError("commit_setup_defaults received an unvalidated payload")
         return _setup_options_to_wire(registry.commit_setup_defaults(payload))
+
+    def read_presets(payload: object) -> object:
+        if payload is not None:
+            raise TypeError("read_presets received an unvalidated payload")
+        return _presets_to_wire(registry.read_presets())
+
+    def probe_presets(payload: object) -> object:
+        if payload is not None:
+            raise TypeError("probe_presets received an unvalidated payload")
+        return _preset_probe_to_wire(registry.probe_presets())
+
+    def save_preset(payload: object) -> object:
+        if type(payload) is not _SavePresetPayload:
+            raise TypeError("save_preset received an unvalidated payload")
+        # A forged, expired or wrong-purpose slot raises SlotUnavailableError
+        # here, before anything is admitted or written.
+        if payload.kind == "sync":
+            assert payload.source_id is not None and payload.target_id is not None
+            assert payload.options is not None
+            source, target = slots.resolve_pair(payload.source_id, payload.target_id)
+            result = registry.save_sync_preset(payload.name, source, target, payload.options)
+        else:
+            assert payload.root_id is not None
+            root = slots.resolve(payload.root_id, purpose="inventory")
+            result = registry.save_inventory_preset(payload.name, root)
+        return _preset_change_to_wire(result)
+
+    def rename_preset(payload: object) -> object:
+        if type(payload) is not _RenamePresetPayload:
+            raise TypeError("rename_preset received an unvalidated payload")
+        return _preset_change_to_wire(
+            registry.rename_preset(payload.name, payload.new_name)
+        )
+
+    def delete_preset(payload: object) -> object:
+        if type(payload) is not _PresetNamePayload:
+            raise TypeError("delete_preset received an unvalidated payload")
+        return _preset_change_to_wire(registry.delete_preset(payload.name))
+
+    def recover_presets(payload: object) -> object:
+        if payload is not None:
+            raise TypeError("recover_presets received an unvalidated payload")
+        return _preset_change_to_wire(registry.recover_presets())
+
+    def apply_preset(payload: object) -> object:
+        if type(payload) is not _PresetNamePayload:
+            raise TypeError("apply_preset received an unvalidated payload")
+        result = registry.apply_preset(payload.name)
+        if type(result) is not PresetApplicationView:
+            raise RuntimeError("presets service returned invalid data")
+        result.__post_init__()
+
+        def choice(purpose: str, admission: PresetLocationAdmission | None):
+            if admission is None:
+                return None
+            if type(admission) is not PresetLocationAdmission:
+                raise RuntimeError("presets service returned invalid data")
+            admission.__post_init__()
+            fresh = admission.result
+            if fresh is not None:
+                # The fresh admission, whose state the view guarantees is the
+                # admission's own: only a resolved one, which names the saved
+                # volume, becomes a folder slot, and never a continuation.
+                return _admit_location_choice(
+                    purpose, fresh.candidate, registry, slots, admitted=fresh,
+                )
+            return {
+                "purpose": purpose,
+                "state": admission.state.value,
+                "choice_id": None,
+                "continuation_id": None,
+                "display": None,
+                "location_id": None,
+                "candidates": list(admission.candidates),
+                "detail": admission.detail,
+            }
+
+        return {
+            "disposition": result.disposition,
+            "reason": result.reason,
+            "preset": (
+                None if result.preset is None else _preset_summary_to_wire(result.preset)
+            ),
+            "source": choice("source", result.source),
+            "target": choice("target", result.target),
+            "root": choice("inventory", result.root),
+            "options": (
+                None if result.options is None else _setup_options_to_wire(result.options)
+            ),
+        }
 
     def start_plan(payload: object) -> object:
         if not isinstance(payload, _StartPlanPayload):
@@ -1530,6 +1671,74 @@ def production_command_specs(
                 response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
                 retry=CommandRetry.NONE,
             ),
+            "read_presets": CommandSpec(
+                validate_payload=_validate_no_preset_payload("read_presets"),
+                handler=read_presets,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                retry=CommandRetry.SAME_PAYLOAD_ONCE,
+            ),
+            "probe_presets": CommandSpec(
+                validate_payload=_validate_no_preset_payload("probe_presets"),
+                handler=probe_presets,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.LOCAL_5_SECONDS,
+                retry=CommandRetry.NONE,
+                work=CommandWork.ASYNC_SMALL,
+            ),
+            "apply_preset": CommandSpec(
+                validate_payload=_validate_preset_name_payload("apply_preset"),
+                handler=apply_preset,
+                access=CommandAccess.READ_ONLY,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+            ),
+            "save_preset": CommandSpec(
+                validate_payload=_validate_save_preset,
+                handler=save_preset,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+                work=CommandWork.ASYNC_SMALL,
+            ),
+            "rename_preset": CommandSpec(
+                validate_payload=_validate_rename_preset,
+                handler=rename_preset,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+                work=CommandWork.ASYNC_SMALL,
+            ),
+            "delete_preset": CommandSpec(
+                validate_payload=_validate_preset_name_payload("delete_preset"),
+                handler=delete_preset,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+                work=CommandWork.ASYNC_SMALL,
+            ),
+            "recover_presets": CommandSpec(
+                validate_payload=_validate_no_preset_payload("recover_presets"),
+                handler=recover_presets,
+                access=CommandAccess.MUTATING,
+                command_id=FieldRequirement.FORBIDDEN,
+                revision=FieldRequirement.FORBIDDEN,
+                response_policy=CommandResponsePolicy.FEEDBACK_ONLY,
+                retry=CommandRetry.NONE,
+                work=CommandWork.ASYNC_SMALL,
+            ),
             "create_task": CommandSpec(
                 validate_payload=_validate_create_task,
                 handler=create_task,
@@ -1985,6 +2194,139 @@ def _validate_start_inventory(value: object) -> _StartInventoryPayload:
     ):
         raise CommandPayloadError("start_inventory payload is invalid")
     return _StartInventoryPayload(task_id, command_id, root_id)
+
+
+# Names past this many UTF-16 units are refused at ingress; the store admits 1
+# to 64 characters and answers anything else inside this bound with
+# ``name-invalid``.
+_PRESET_NAME_INGRESS_UNITS = 256
+
+
+def _validate_no_preset_payload(command: str) -> Callable[[object], None]:
+    def validate(value: object) -> None:
+        if type(value) is not dict or value:
+            raise CommandPayloadError(f"{command} payload is invalid")
+
+    return validate
+
+
+def _admit_preset_name(value: object, command: str) -> str:
+    # Code points never outnumber UTF-16 units, so the first test bounds the
+    # encoding work; the bound itself is in UTF-16 units, as browser text is.
+    if type(value) is not str or len(value) > _PRESET_NAME_INGRESS_UNITS:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise CommandPayloadError(f"{command} payload is invalid") from error
+    if len(value.encode("utf-16-le")) // 2 > _PRESET_NAME_INGRESS_UNITS:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return value
+
+
+def _validate_preset_name_payload(command: str) -> Callable[[object], _PresetNamePayload]:
+    def validate(value: object) -> _PresetNamePayload:
+        if type(value) is not dict or set(value) != {"name"}:
+            raise CommandPayloadError(f"{command} payload is invalid")
+        return _PresetNamePayload(_admit_preset_name(value["name"], command))
+
+    return validate
+
+
+def _validate_rename_preset(value: object) -> _RenamePresetPayload:
+    command = "rename_preset"
+    if type(value) is not dict or set(value) != {"name", "new_name"}:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    return _RenamePresetPayload(
+        _admit_preset_name(value["name"], command),
+        _admit_preset_name(value["new_name"], command),
+    )
+
+
+def _validate_save_preset(value: object) -> _SavePresetPayload:
+    command = "save_preset"
+    if type(value) is not dict:
+        raise CommandPayloadError(f"{command} payload is invalid")
+    kind = value.get("kind")
+    if kind == "sync" and set(value) == {"name", "kind", "source_id", "target_id", "options"}:
+        source_id = value["source_id"]
+        target_id = value["target_id"]
+        if (
+            type(source_id) is not str
+            or _SLOT_ID.fullmatch(source_id) is None
+            or type(target_id) is not str
+            or _SLOT_ID.fullmatch(target_id) is None
+        ):
+            raise CommandPayloadError(f"{command} payload is invalid")
+        return _SavePresetPayload(
+            _admit_preset_name(value["name"], command),
+            "sync",
+            source_id=source_id,
+            target_id=target_id,
+            options=_validate_setup_options(value["options"], command),
+        )
+    if kind == "inventory" and set(value) == {"name", "kind", "root_id"}:
+        root_id = value["root_id"]
+        if type(root_id) is not str or _SLOT_ID.fullmatch(root_id) is None:
+            raise CommandPayloadError(f"{command} payload is invalid")
+        return _SavePresetPayload(
+            _admit_preset_name(value["name"], command), "inventory", root_id=root_id,
+        )
+    raise CommandPayloadError(f"{command} payload is invalid")
+
+
+def _preset_summary_to_wire(value: PresetView) -> dict[str, object]:
+    if type(value) is not PresetView:
+        raise RuntimeError("presets service returned invalid data")
+    value.__post_init__()
+    return {
+        "name": value.name,
+        "kind": value.kind,
+        "source": value.source,
+        "target": value.target,
+        "root": value.root,
+    }
+
+
+def _presets_to_wire(value: PresetsView) -> dict[str, object]:
+    if type(value) is not PresetsView:
+        raise RuntimeError("presets service returned invalid data")
+    value.__post_init__()
+    return {
+        "state": value.state,
+        "presets": [_preset_summary_to_wire(item) for item in value.presets],
+    }
+
+
+def _preset_probe_to_wire(value: PresetProbeView) -> dict[str, object]:
+    if type(value) is not PresetProbeView:
+        raise RuntimeError("presets service returned invalid data")
+    return {
+        "state": value.state,
+        "presets": [
+            {
+                "name": item.name,
+                "source_state": item.source,
+                "target_state": item.target,
+                "root_state": item.root,
+            }
+            for item in value.presets
+        ],
+    }
+
+
+def _preset_change_to_wire(value: PresetChangeView) -> dict[str, object]:
+    """A change's outcome and the preset's name only, so it fits a small completion."""
+
+    if type(value) is not PresetChangeView:
+        raise RuntimeError("presets service returned invalid data")
+    value.__post_init__()
+    return {
+        "disposition": value.disposition,
+        "reason": value.reason,
+        "name": None if value.preset is None else value.preset.name,
+        "set_aside": value.set_aside,
+    }
 
 
 def _validate_plan_again(value: object) -> _PlanAgainPayload:

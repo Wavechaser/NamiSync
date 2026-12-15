@@ -88,6 +88,12 @@ from namisync.workflows.database_maintenance import (
 )
 from namisync.workflows.database_pair import require_distinct_database_paths
 from namisync.workflows.disk_scheduling import read_disk_scheduling_keys
+from namisync.workflows.presets import (
+    PresetApplicationView,
+    PresetChangeView,
+    PresetProbeView,
+    PresetsView,
+)
 from namisync.workflows.node_tree import (
     NodeTree,
     NodeTreeKind,
@@ -1265,6 +1271,49 @@ class NamiSyncService:
 
         self._require_open()
         return self._runtime.save_changed_setup_defaults(patch)
+
+    # Presets (M2-B13a): the runtime owns admission and the store; these pass
+    # primitive views through.
+
+    def read_presets(self) -> PresetsView:
+        self._require_open()
+        return self._runtime.read_presets()
+
+    def probe_presets(self) -> PresetProbeView:
+        self._require_open()
+        return self._runtime.probe_presets()
+
+    def save_sync_preset(
+        self,
+        name: str,
+        source: LocationCandidate,
+        target: LocationCandidate,
+        options: SetupOptionsView,
+    ) -> PresetChangeView:
+        self._require_open()
+        return self._runtime.save_sync_preset(name, source, target, options)
+
+    def save_inventory_preset(
+        self, name: str, root: LocationCandidate,
+    ) -> PresetChangeView:
+        self._require_open()
+        return self._runtime.save_inventory_preset(name, root)
+
+    def rename_preset(self, name: str, new_name: str) -> PresetChangeView:
+        self._require_open()
+        return self._runtime.rename_preset(name, new_name)
+
+    def delete_preset(self, name: str) -> PresetChangeView:
+        self._require_open()
+        return self._runtime.delete_preset(name)
+
+    def recover_presets(self) -> PresetChangeView:
+        self._require_open()
+        return self._runtime.recover_presets()
+
+    def apply_preset(self, name: str) -> PresetApplicationView:
+        self._require_open()
+        return self._runtime.apply_preset(name)
 
     def get_plan_review(self, request_id: str):
         state, artifact = self._selection_state(request_id)

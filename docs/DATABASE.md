@@ -562,6 +562,66 @@ lies inside a managed root. Primitive view validation rejects non-boolean scalar
 non-tuple/non-string filters, hidden deletion values, and wrong preservation
 objects before the store can replace an existing or missing file.
 
+### Presets Store
+
+`presets.py` owns `PresetStore` and `presets.json` beside `settings.json`
+(M2-B13a): saved Setup choices the user names, at most 32, each name 1 to 64
+characters without control characters or edge spaces and unique ignoring case.
+A sync preset holds its source, target and the full Setup options (filters,
+deletion policy, trash on update, creation-time and ACL preservation, source
+casing, verification after execution); an inventory preset holds its root.
+Recents stay a ledger query; presets are not in the ledger, `namisync backup`
+or any import or export.
+
+A location is the volume's serial and file system with a volume-relative path
+(`""` for the volume root), never drive-letter text. A preset confers no
+admission authority: saving admits the chosen folders afresh and keeps only
+that pair of facts, and applying one finds the volume where it is mounted now,
+admits the folder afresh as the folder picker does, and returns no admitted
+location unless that fresh binding still names the saved volume and path. That
+identity is the volume serial and file system, as for Recent pairs: an offline
+volume, another volume at the old letter, or a volume mounted twice yields no
+folder slot, but a same-serial clone standing in for an offline original
+resolves as that volume. The admission carries no mount choice, so a clone
+mounted later makes the slot ambiguous at Start exactly as a picked folder's. A
+preset keeps no mount hint, so a volume mounted only at a folder is not found.
+
+Version 1 is canonical UTF-8 JSON (`ensure_ascii=False`, sorted keys, compact
+separators, one final newline):
+`{"presets":[...],"schema_version":1}`, the presets in saved order; a sync entry
+is `{"kind":"sync","name","options":{"deletion_policy","filters",
+"preserve_acl","preserve_created","propagate_source_casing","trash_on_update",
+"verify_after_execute"},"source","target"}` and an inventory entry
+`{"kind":"inventory","name","root"}`, each location
+`{"fs_type","relative_path","volume_serial"}`. A relative path holds no control
+character, which no Windows name has. `PRESETS_MIGRATION_STEPS` maps each
+older supported version to the step that returns the next version's document,
+and covers every version from `PRESETS_OLDEST_VERSION`; a read migrates in
+memory and never rewrites. The first save that rewrites an older version keeps
+its bytes as `presets.json.v<N>.bak` (never replaced), before anything else.
+
+Changes follow the settings pattern: a named mutex from the folder's place
+identity (`core/place_identity.py`), a reread under it, and atomic replacement
+through the settings helpers, so reads share the file with a save. Every save
+first writes the old document to `presets.json.bak` (one generation; the first
+save of a new file writes the new one there), then replaces `presets.json`, so
+a kill at any point leaves the old or new file and a whole `.bak`; a killed
+save may leave a temporary file beside them. A read stops one byte past a
+schema-derived ceiling before decoding. A newer version is refused for saves,
+lists no presets and is left byte-identical. Any other unreadable document is
+damaged: it lists nothing, refuses every save and change, and offers one
+explicit recovery that renames it to `presets.json.damaged-<UTC stamp>` beside
+it; nothing resets silently and the `.bak` is kept. Neither state affects Setup,
+its defaults, planning or recents. Runtime refuses presets alone (`placement`)
+when `presets.json` is `settings.json` or any file of either database, decided
+by place identity, and refuses a managed root that holds it. A read that fails
+on deep nesting or an over-long integer is damaged too.
+
+Residuals: placement covers `presets.json` itself, not its siblings (`.bak`,
+`.v<N>.bak`, `.damaged-*` and temporary files); no supported path reaches them,
+since the desktop fixes the database names and no CLI command reaches presets.
+A link at `presets.json` is followed, as for `settings.json`.
+
 ## Main Ledger Shape
 
 The initial schema reserves the expensive identity/evidence bones:

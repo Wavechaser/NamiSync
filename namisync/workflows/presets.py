@@ -1,0 +1,150 @@
+"""Primitive views of saved presets for the service and adapters (M2-B13a).
+
+``db.presets`` owns the file; the runtime admits a preset's locations afresh
+and returns these values, so no adapter sees the store or a stored location.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from namisync.db.presets import (
+    REFUSAL_REASONS,
+    InventoryPreset,
+    Preset,
+    PresetsState,
+)
+from namisync.workflows.inventory import PresetLocationAdmission
+from namisync.workflows.views import SetupOptionsView
+
+
+# The store's reasons, and the runtime's own: a location that no longer
+# resolves or a pair that overlaps when saved, options Setup would refuse, and
+# a presets.json placed on settings or a database file.
+PRESET_REFUSAL_REASONS = REFUSAL_REASONS | {
+    "location-unavailable",
+    "locations-overlap",
+    "options-invalid",
+    "placement",
+}
+PRESET_FILE_STATES = frozenset(state.value for state in PresetsState)
+
+
+@dataclass(frozen=True, slots=True)
+class PresetView:
+    """One preset's name, kind and saved volume-relative paths ("" for a volume root)."""
+
+    name: str
+    kind: str
+    source: str | None = None
+    target: str | None = None
+    root: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.name) is not str or self.kind not in {"sync", "inventory"}:
+            raise ValueError("preset view is malformed")
+        locations = (self.source, self.target) if self.kind == "sync" else (self.root,)
+        absent = (self.root,) if self.kind == "sync" else (self.source, self.target)
+        if any(type(item) is not str for item in locations) or any(
+            item is not None for item in absent
+        ):
+            raise ValueError("preset view locations do not match its kind")
+
+
+@dataclass(frozen=True, slots=True)
+class PresetsView:
+    """The file's state and, when it is ready, its presets in saved order."""
+
+    state: str
+    presets: tuple[PresetView, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.state not in PRESET_FILE_STATES:
+            raise ValueError("presets state is unknown")
+        if self.state != PresetsState.READY.value and self.presets:
+            raise ValueError("only a ready presets file lists presets")
+
+
+@dataclass(frozen=True, slots=True)
+class PresetChangeView:
+    """A save, rename, delete or recovery: what it did, or why it was refused.
+
+    ``set_aside`` is the file name a recovery moved ``presets.json`` to.
+    """
+
+    disposition: str
+    reason: str | None = None
+    preset: PresetView | None = None
+    set_aside: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.disposition not in {"saved", "renamed", "deleted", "set-aside", "refused"}:
+            raise ValueError("preset change disposition is unknown")
+        if (self.disposition == "refused") != (self.reason is not None) or (
+            self.reason is not None and self.reason not in PRESET_REFUSAL_REASONS
+        ):
+            raise ValueError("preset change reason does not match its disposition")
+
+
+@dataclass(frozen=True, slots=True)
+class PresetAvailabilityView:
+    """Fresh location states of one preset, without admission or a slot."""
+
+    name: str
+    source: str | None = None
+    target: str | None = None
+    root: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PresetProbeView:
+    state: str
+    presets: tuple[PresetAvailabilityView, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PresetApplicationView:
+    """A preset's locations admitted afresh, and its options shown openly.
+
+    Each location is the fresh admission; the adapter makes a folder slot
+    only from a resolved one. Refused, it carries only the reason.
+    """
+
+    disposition: str
+    reason: str | None = None
+    preset: PresetView | None = None
+    source: PresetLocationAdmission | None = None
+    target: PresetLocationAdmission | None = None
+    root: PresetLocationAdmission | None = None
+    options: SetupOptionsView | None = None
+
+    def __post_init__(self) -> None:
+        if self.disposition not in {"applied", "refused"}:
+            raise ValueError("preset application disposition is unknown")
+        if (self.disposition == "refused") != (self.reason is not None) or (
+            self.reason is not None and self.reason not in PRESET_REFUSAL_REASONS
+        ):
+            raise ValueError("preset application reason does not match its disposition")
+
+
+def preset_view(preset: Preset) -> PresetView:
+    if type(preset) is InventoryPreset:
+        return PresetView(preset.name, "inventory", root=preset.root.relative_path)
+    return PresetView(
+        preset.name,
+        "sync",
+        source=preset.source.relative_path,
+        target=preset.target.relative_path,
+    )
+
+
+__all__ = [
+    "PRESET_REFUSAL_REASONS",
+    "PresetApplicationView",
+    "PresetAvailabilityView",
+    "PresetChangeView",
+    "PresetProbeView",
+    "PresetView",
+    "PresetsView",
+    "preset_view",
+]

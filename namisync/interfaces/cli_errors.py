@@ -162,6 +162,11 @@ TABLE: dict[str, Entry] = {
     "namisync.db.maintenance.DatabaseRestoreRefused": _MAINTENANCE,
     "namisync.db.migration.DatabaseBackupFailed": _MAINTENANCE,
     "namisync.db.migration.DatabaseMigrationFailed": _MAINTENANCE,
+    "namisync.db.presets.PresetsRefused": Unreachable(
+        "raised only by the presets store, which only the runtime's presets "
+        "methods call; each returns it as a refused view, and no CLI command "
+        "reaches presets (M2-B13a)"
+    ),
     "namisync.db.recorder.AmbiguousVolumeError": _WRITERS,
     "namisync.db.recorder.MappingRestoreRequired": _WRITERS,
     "namisync.db.recorder.MappingValidationError": _WRITERS,

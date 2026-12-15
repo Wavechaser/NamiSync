@@ -387,7 +387,7 @@ def test_broad_handlers_ask_the_table_and_named_ones_stay_in_their_sites() -> No
 
 def test_the_table_counts() -> None:
     kinds = Counter(type(entry).__name__ for entry in TABLE.values())
-    assert kinds == {"Row": 25, "Site": 11, "Unreachable": 27}
+    assert kinds == {"Row": 25, "Site": 11, "Unreachable": 28}
     # The design is wrong once rendered-by-one-command entries outnumber rows.
     assert kinds["Site"] < kinds["Row"]
 

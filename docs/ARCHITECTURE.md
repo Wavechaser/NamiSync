@@ -412,6 +412,13 @@ and classification are owned by `namisync/workflows/models.py` and
 result. Complete-run target uniqueness is retained workflow authority and is
 never inferred from a bounded window or accepted from a browser.
 
+Presets (M2-B13a): the `presets.json` format, its versions and the store are
+owned by `namisync/db/presets.py`; the preset views and refusal reasons by
+`namisync/workflows/presets.py`; and a saved location's fresh resolution and
+admission by `admit_preset_location` in `namisync/workflows/inventory.py`.
+Interfaces forward those views and make folder slots only from resolved fresh
+admissions.
+
 A past run's copied-file scope (`RunScope`, with its `RunScopeRefusal` reasons)
 is owned by `namisync/workflows/models.py` and resolved by
 `LocalWorkflowRuntime.resolve_run_scope`: its files from History's pages, its

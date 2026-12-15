@@ -27,6 +27,19 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Presets file and commands (2026-12-15)
+
+- `presets.json` beside `settings.json` keeps up to 32 named sync and
+  inventory setups (M2-B13a). Folders are stored by volume identity (serial
+  and file system) and relative path, never by drive letter, and applying a
+  preset finds and admits them afresh exactly as the folder picker does, so a
+  later same-serial clone makes the choice ambiguous. Every save keeps one
+  `.bak` generation and a copy of any older version it rewrites; a damaged
+  file, hostile JSON included, refuses saves until it is explicitly set
+  aside, and a newer version is left untouched. The desktop bridge gains
+  `read_presets`, `probe_presets`, `apply_preset`, `save_preset`,
+  `rename_preset`, `delete_preset` and `recover_presets`; no UI or CLI yet.
+
 #### Settings file replace under readers (2026-12-15)
 
 - Saving the Setup defaults no longer fails with "Access is denied" while
