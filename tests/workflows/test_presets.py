@@ -23,6 +23,7 @@ from namisync.workflows.inventory import (
     admit_location_candidate,
     admit_preset_location,
 )
+from namisync.workflows.presets import PresetFlagsView, PresetView, preset_flags
 from namisync.workflows.runtime import LocalWorkflowRuntime
 from namisync.workflows.views import SemanticSettingsPatchView
 
@@ -249,7 +250,14 @@ def _folders(tmp_path: Path) -> tuple[Path, Path]:
 def test_a_saved_sync_preset_round_trips_without_drive_letters(tmp_path: Path) -> None:
     source, target = _folders(tmp_path)
     with closing(LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")) as runtime:
-        options = runtime.read_setup_options()
+        defaults = runtime.read_setup_options()
+        options = replace(
+            defaults,
+            filters=("Cache/", "*.tmp"),
+            deletion_policy="additive",
+            trash_on_update=not defaults.trash_on_update,
+            verify_after_execute=True,
+        )
         saved = runtime.save_sync_preset(
             "Mirror",
             LocationCandidate.literal(str(source)),
@@ -259,14 +267,27 @@ def test_a_saved_sync_preset_round_trips_without_drive_letters(tmp_path: Path) -
         assert saved.disposition == "saved", saved
         stored = runtime.presets_path.read_text(encoding="utf-8")
         assert source.drive not in stored
-        assert runtime.read_presets().presets[0].source == str(source)[3:]
+        listed = runtime.read_presets().presets[0]
+        assert listed.source == str(source)[3:]
 
         applied = runtime.apply_preset("mirror")
         assert applied.disposition == "applied"
         assert applied.source.state is LocationCandidateState.RESOLVED
         assert applied.source.result.root_path == str(source)
         assert applied.target.result.root_path == str(target)
-        assert applied.options == options
+        assert applied.options == runtime.prepare_setup_options(options)
+        assert applied.options.filters == ("*.tmp", "Cache\\")
+        # The listing's flags are what the apply puts in Setup; filters only counted.
+        assert listed.flags == applied.preset.flags == preset_flags(applied.options)
+        assert listed.flags == PresetFlagsView(
+            "additive",
+            not defaults.trash_on_update,
+            defaults.preservation.preserve_created,
+            defaults.preservation.preserve_acl,
+            defaults.propagate_source_casing,
+            True,
+            2,
+        )
         probe = runtime.probe_presets()
         assert (probe.presets[0].source, probe.presets[0].target) == ("resolved", "resolved")
 
@@ -407,3 +428,22 @@ def test_the_presets_file_sits_beside_settings(tmp_path: Path) -> None:
     with closing(LocalWorkflowRuntime(tmp_path / "ledger.db", tmp_path / "history.db")) as runtime:
         assert runtime.presets_path == PresetStore(tmp_path / "presets.json").path
         assert runtime.presets_path.parent == runtime.settings_path.parent
+
+
+FLAGS = PresetFlagsView("trash", True, True, False, False, False, 0)
+
+
+@pytest.mark.parametrize("view", [
+    lambda: PresetView("P", "sync", source="a", target="b"),
+    lambda: PresetView("P", "inventory", root="a", flags=FLAGS),
+    lambda: PresetView("P", "sync", source="a", target="b", flags=object()),
+    lambda: replace(FLAGS, filter_count=65),
+    lambda: replace(FLAGS, filter_count=-1),
+    lambda: replace(FLAGS, filter_count=True),
+    lambda: replace(FLAGS, deletion_policy="mirror"),
+    lambda: replace(FLAGS, verify_after_execute=1),
+])
+def test_a_sync_preset_view_alone_carries_exact_flags(view) -> None:
+    with pytest.raises(ValueError):
+        view()
+    assert PresetView("P", "sync", source="a", target="", flags=replace(FLAGS, filter_count=64))

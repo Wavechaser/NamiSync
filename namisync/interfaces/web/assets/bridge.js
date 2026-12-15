@@ -1438,13 +1438,27 @@ function validatePresetListing(value, validateItem) {
 }
 
 function validatePresetSummary(value) {
-  if (!isExactObject(value, ["name", "kind", "source", "target", "root"])
+  if (!isExactObject(value, ["name", "kind", "source", "target", "root", "flags"])
       || !isPresetName(value.name)) return false;
   if (value.kind === "sync") {
-    return isPresetPath(value.source) && isPresetPath(value.target) && value.root === null;
+    return isPresetPath(value.source) && isPresetPath(value.target) && value.root === null
+      && isPresetFlags(value.flags);
   }
   return value.kind === "inventory" && value.source === null && value.target === null
-    && isPresetPath(value.root);
+    && isPresetPath(value.root) && value.flags === null;
+}
+
+// A sync preset's option switches (Setup's keys, preservation flattened) and
+// how many filters it has; never the filters' text.
+function isPresetFlags(value) {
+  return isExactObject(value, ["deletion_policy", "trash_on_update", "preserve_created", "preserve_acl", "propagate_source_casing", "verify_after_execute", "filter_count"])
+    && ["trash", "additive"].includes(value.deletion_policy)
+    && typeof value.trash_on_update === "boolean"
+    && typeof value.preserve_created === "boolean"
+    && typeof value.preserve_acl === "boolean"
+    && typeof value.propagate_source_casing === "boolean"
+    && typeof value.verify_after_execute === "boolean"
+    && Number.isInteger(value.filter_count) && value.filter_count >= 0 && value.filter_count <= 64;
 }
 
 function validatePresetAvailability(value) {

@@ -108,13 +108,23 @@ const options = {
   preservation: { preserve_ads: false, preserve_created: true, preserve_acl: false },
   propagate_source_casing: false, verify_after_execute: false,
 };
-const sync = { name: "Mirror", kind: "sync", source: "Photos\\2026", target: "", root: null };
-const inventory = { name: "Archive 🌊", kind: "inventory", source: null, target: null, root: "Archive" };
+// The listed flags of `options`: its keys, preservation flattened, filters only counted.
+const flags = {
+  deletion_policy: "trash", trash_on_update: true, preserve_created: true, preserve_acl: false,
+  propagate_source_casing: false, verify_after_execute: false, filter_count: 1,
+};
+const sync = { name: "Mirror", kind: "sync", source: "Photos\\2026", target: "", root: null, flags };
+const inventory = { name: "Archive 🌊", kind: "inventory", source: null, target: null, root: "Archive",
+  flags: null };
 const listing = (count) => Array.from({ length: count }, (_, index) => ({ ...sync, name: `Preset ${index}` }));
 
 // read_presets: the listing, read again once after a lost reply.
 let sent = await accepts(() => bridge.readPresets(), [{ state: "ready", presets: [sync, inventory] }]);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]), [["read_presets", {}]]);
+await accepts(() => bridge.readPresets(), [{ state: "ready", presets: [{ ...sync, flags: {
+  deletion_policy: "additive", trash_on_update: false, preserve_created: false, preserve_acl: true,
+  propagate_source_casing: true, verify_after_execute: true, filter_count: 0,
+} }, { ...sync, name: "Most filters", flags: { ...flags, filter_count: 64 } }] }]);
 for (const state of ["damaged", "newer-version"]) {
   await accepts(() => bridge.readPresets(), [{ state, presets: [] }]);
 }
@@ -148,6 +158,24 @@ const invalidReads = {
   "an inventory preset without a root": { state: "ready", presets: [{ ...inventory, root: null }] },
   "an unknown kind": { state: "ready", presets: [{ ...sync, kind: "mirror" }] },
   "a summary's unknown key": { state: "ready", presets: [{ ...sync, options }] },
+  "a summary without flags": { state: "ready", presets: [(({ flags: _, ...rest }) => rest)(sync)] },
+  "a sync preset without flags": { state: "ready", presets: [{ ...sync, flags: null }] },
+  "an inventory preset with flags": { state: "ready", presets: [{ ...inventory, flags }] },
+  "flags with filters": { state: "ready", presets: [{ ...sync, flags: { ...flags, filters: [] } }] },
+  "flags as Setup options": { state: "ready", presets: [{ ...sync, flags: options }] },
+  "flags with ADS": { state: "ready", presets: [{ ...sync, flags: { ...flags, preserve_ads: false } }] },
+  "flags missing a switch": { state: "ready", presets: [{ ...sync,
+    flags: (({ preserve_acl: _, ...rest }) => rest)(flags) }] },
+  "a mirror deletion policy": { state: "ready", presets: [{ ...sync,
+    flags: { ...flags, deletion_policy: "mirror" } }] },
+  "a switch that is not a boolean": { state: "ready", presets: [{ ...sync,
+    flags: { ...flags, verify_after_execute: 1 } }] },
+  "flags without a filter count": { state: "ready", presets: [{ ...sync,
+    flags: (({ filter_count: _, ...rest }) => rest)(flags) }] },
+  "65 filters": { state: "ready", presets: [{ ...sync, flags: { ...flags, filter_count: 65 } }] },
+  "a negative filter count": { state: "ready", presets: [{ ...sync, flags: { ...flags, filter_count: -1 } }] },
+  "a fractional filter count": { state: "ready", presets: [{ ...sync, flags: { ...flags, filter_count: 1.5 } }] },
+  "a filter count as text": { state: "ready", presets: [{ ...sync, flags: { ...flags, filter_count: "1" } }] },
   "a name listed twice": { state: "ready", presets: [sync, { ...inventory, name: sync.name }] },
   "an empty name": { state: "ready", presets: [{ ...sync, name: "" }] },
   "a 65-character name": { state: "ready", presets: [{ ...sync, name: "n".repeat(65) }] },
@@ -235,6 +263,7 @@ const invalidApplications = {
   "an inventory preset with a source": { ...appliedInventory, source: resolved("source", "1") },
   "a choice for another purpose": { ...appliedSync, source: resolved("target", "1") },
   "a mismatched summary": { ...appliedSync, preset: { ...sync, root: "" } },
+  "an applied summary without flags": { ...appliedSync, preset: { ...sync, flags: null } },
   "options with ADS": { ...appliedSync, options: { ...options,
     preservation: { ...options.preservation, preserve_ads: true } } },
   "an unknown disposition": { ...appliedSync, disposition: "ready" },

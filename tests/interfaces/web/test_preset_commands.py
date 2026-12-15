@@ -29,8 +29,10 @@ from namisync.workflows.presets import (
     PresetAvailabilityView,
     PresetChangeView,
     PresetProbeView,
+    PresetFlagsView,
     PresetsView,
     PresetView,
+    preset_flags,
 )
 from namisync.workflows.views import PreservationSettingsView, SetupOptionsView
 
@@ -93,18 +95,32 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
         target_id = _pick(registry, slots, target, "target")
         root_id = _pick(registry, slots, source, "inventory")
 
+        saved_options = {**OPTIONS_PAYLOAD, "filters": ["*.tmp", "cache/"]}
         assert _invoke(specs, "save_preset", {
             "name": "Mirror", "kind": "sync", "source_id": source_id,
-            "target_id": target_id, "options": OPTIONS_PAYLOAD,
+            "target_id": target_id, "options": saved_options,
         }) == {"disposition": "saved", "reason": None, "name": "Mirror", "set_aside": None}
         assert _invoke(specs, "save_preset", {
             "name": "mirror", "kind": "inventory", "root_id": root_id,
         })["reason"] == "name-taken"
+        root_id = _pick(registry, slots, tmp_path, "inventory")
+        assert _invoke(specs, "save_preset", {
+            "name": "Archive", "kind": "inventory", "root_id": root_id,
+        })["disposition"] == "saved"
+        listed = {
+            "deletion_policy": "trash", "trash_on_update": True,
+            "preserve_created": True, "preserve_acl": False,
+            "propagate_source_casing": False, "verify_after_execute": False,
+            "filter_count": 2,
+        }
         assert _invoke(specs, "read_presets", {}) == {
             "state": "ready",
             "presets": [{
                 "name": "Mirror", "kind": "sync", "source": str(source)[3:],
-                "target": str(target)[3:], "root": None,
+                "target": str(target)[3:], "root": None, "flags": listed,
+            }, {
+                "name": "Archive", "kind": "inventory", "source": None,
+                "target": None, "root": str(tmp_path)[3:], "flags": None,
             }],
         }
         assert _invoke(specs, "probe_presets", {}) == {
@@ -112,12 +128,26 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
             "presets": [{
                 "name": "Mirror", "source_state": "resolved",
                 "target_state": "resolved", "root_state": None,
+            }, {
+                "name": "Archive", "source_state": None,
+                "target_state": None, "root_state": "resolved",
             }],
         }
 
         applied = _invoke(specs, "apply_preset", {"name": "MIRROR"})
         assert applied["disposition"] == "applied"
-        assert applied["options"] == OPTIONS_PAYLOAD
+        options = applied["options"]
+        assert options == {**OPTIONS_PAYLOAD, "filters": ["*.tmp", "cache\\"]}
+        # The listing's flags are the applied options' own.
+        assert applied["preset"]["flags"] == listed == {
+            "deletion_policy": options["deletion_policy"],
+            "trash_on_update": options["trash_on_update"],
+            "preserve_created": options["preservation"]["preserve_created"],
+            "preserve_acl": options["preservation"]["preserve_acl"],
+            "propagate_source_casing": options["propagate_source_casing"],
+            "verify_after_execute": options["verify_after_execute"],
+            "filter_count": len(options["filters"]),
+        }
         assert applied["root"] is None
         for purpose, folder in (("source", source), ("target", target)):
             choice = applied[purpose]
@@ -211,7 +241,7 @@ def test_apply_makes_a_slot_only_from_a_resolved_fresh_admission(tmp_path: Path)
     )
     application = PresetApplicationView(
         "applied",
-        preset=PresetView("P", "sync", source="a", target="b"),
+        preset=PresetView("P", "sync", source="a", target="b", flags=preset_flags(OPTIONS)),
         source=PresetLocationAdmission(LocationCandidateState.RESOLVED, resolved),
         # The volume found differs from the saved one: no result to slot.
         target=PresetLocationAdmission(
@@ -318,8 +348,10 @@ def test_the_longest_preset_responses_fit_their_walls() -> None:
     # The longest relative path: no control characters, three UTF-8 bytes a unit.
     path = "\\".join(["\u4e00" * 254] * 129)[:32_767].rstrip("\\")
     name = "\U0001f600" * 64
+    # The longest flags: a filter count, never filter text, keeps them small.
+    flags = PresetFlagsView("additive", False, False, False, False, False, 64)
     presets = tuple(
-        PresetView(f"{index:02d}" + name[2:], "sync", source=path, target=path)
+        PresetView(f"{index:02d}" + name[2:], "sync", source=path, target=path, flags=flags)
         for index in range(32)
     )
     longest_read = _invoke(
@@ -327,7 +359,12 @@ def test_the_longest_preset_responses_fit_their_walls() -> None:
                FolderSlotTable()),
         "read_presets", {},
     )
-    assert len(json.dumps(longest_read, ensure_ascii=False).encode()) < MAX_BRIDGE_RESPONSE_JSON_BYTES
+    assert all(item["flags"]["filter_count"] == 64 for item in longest_read["presets"])
+    # Measured as the bridge does: the whole success response, canonical UTF-8 JSON.
+    response = {"schema_version": 1, "request_id": "0" * 32, "ok": True, "result": longest_read}
+    assert len(json.dumps(
+        response, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode()) <= MAX_BRIDGE_RESPONSE_JSON_BYTES
 
     probe = PresetProbeView("ready", tuple(
         PresetAvailabilityView(item.name, source="unsupported_volume", target="unsupported_volume")
@@ -337,7 +374,16 @@ def test_the_longest_preset_responses_fit_their_walls() -> None:
         _specs(type("R", (), {"probe_presets": lambda self: probe})(), FolderSlotTable()),
         "probe_presets", {},
     )
-    # Measured as a small asynchronous completion is: ASCII-escaped JSON.
+    # Measured as a small asynchronous completion is: the whole message,
+    # ASCII-escaped JSON, with the longest generation.
+    completion = {
+        "kind": "namisync.command-completion.v1", "phase": "completion",
+        "generation": 10**16 - 1, "request_id": "0" * 32, "completion_token": "0" * 32,
+        "response": {**response, "result": longest_probe},
+    }
+    assert len(json.dumps(
+        completion, ensure_ascii=True, sort_keys=True, separators=(",", ":"),
+    )) <= ASYNC_SMALL_BYTES
 
     change = PresetChangeView(
         "set-aside", set_aside="presets.json.damaged-20261215T000000Z-999",

@@ -1169,9 +1169,14 @@ Presets (M2-B13a, [DATABASE](DATABASE.md#presets-store)) are named by
 ingress; the store admits 1 to 64 characters and answers any other name with
 the `name-invalid` refusal. Names match ignoring case. `PresetsState` is
 `ready`, `damaged` or `newer-version`; only `ready` lists presets.
-`PresetSummary` is exactly `{name,kind:"sync"|"inventory",source,target,root}`,
+`PresetSummary` is exactly `{name,kind:"sync"|"inventory",source,target,root,flags}`,
 whose locations are saved volume-relative paths (`""` for a volume root, null
-when the kind has none), inert text that names no drive. `PresetChange` is
+when the kind has none), inert text that names no drive. `flags` is null for
+an inventory preset; a sync preset's is `PresetFlags`, exactly
+`{deletion_policy,trash_on_update,preserve_created,preserve_acl,propagate_source_casing,verify_after_execute,filter_count}`:
+the switches `apply_preset` would put in Setup under `SetupOptions`' names,
+preservation flattened and ADS omitted, and `filter_count`, an integer from 0
+to 64 that counts the filters `apply_preset` would put in Setup, without their text. `PresetChange` is
 exactly `{disposition:"saved"|"renamed"|"deleted"|"set-aside"|"refused",reason,
 name,set_aside}`; `set_aside` is the file name a recovery gave the damaged file.
 `PresetRefusal` is `damaged`, `newer-version`, `limit`, `name-invalid`,
@@ -1190,16 +1195,19 @@ meanwhile offers no slot. Volume identity is the serial and file system, as for
 Recent pairs, so a same-serial clone standing in for an offline original
 resolves. The slot's candidate is the picker's, with no mount choice, so a clone
 mounted before Start makes it ambiguous as a picked folder's would. A preset is
-no authority: a start still reprobes its slots. The read omits
-options, so 32 presets with the longest paths stay within the direct response
-limit; the probe and change results stay far below the small completion limit.
+no authority: a start still reprobes its slots. A summary's flags and an
+apply's `options` come from one projection of the saved options. The read
+carries no filter text, which reaches Setup only through `apply_preset`, so
+32 presets with the longest names, paths and flags stay within the direct
+response limit; the probe and change results stay far below the small
+completion limit.
 None of these commands is replayed; an uncertain change is reconciled by
 `read_presets`. The packaged wrapper builds each payload itself
 (`readPresets`, `probePresets`, `applyPreset`, `saveSyncPreset`,
 `saveInventoryPreset`, `renamePreset`, `deletePreset`, `recoverPresets`) and
 admits only an exact reply: presets listed only under `ready`, at most 32, each
-name once and each kind with exactly its own locations; applied choices with a slot
-only when `resolved` and never a continuation; a change naming the preset it
+name once and each kind with exactly its own locations and flags; applied choices
+with a slot only when `resolved` and never a continuation; a change naming the preset it
 was asked for and a refusal its reason. A change whose outcome is uncertain
 rejects without replay or observation; its caller reads the presets again.
 

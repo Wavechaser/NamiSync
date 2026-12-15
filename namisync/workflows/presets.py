@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from namisync.core.planning import FILTER_PATTERN_LIMIT
 from namisync.db.presets import (
     REFUSAL_REASONS,
     InventoryPreset,
@@ -15,7 +16,7 @@ from namisync.db.presets import (
     PresetsState,
 )
 from namisync.workflows.inventory import PresetLocationAdmission
-from namisync.workflows.views import SetupOptionsView
+from namisync.workflows.views import SetupOptionsView, setup_defaults_view
 
 
 # The store's reasons, and the runtime's own: a location that no longer
@@ -31,14 +32,52 @@ PRESET_FILE_STATES = frozenset(state.value for state in PresetsState)
 
 
 @dataclass(frozen=True, slots=True)
+class PresetFlagsView:
+    """A sync preset's option switches as applying it would set them.
+
+    Its filters are counted only; their text reaches Setup through an apply.
+    """
+
+    deletion_policy: str
+    trash_on_update: bool
+    preserve_created: bool
+    preserve_acl: bool
+    propagate_source_casing: bool
+    verify_after_execute: bool
+    filter_count: int
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.filter_count) is not int
+            or not 0 <= self.filter_count <= FILTER_PATTERN_LIMIT
+        ):
+            raise ValueError("preset filter count is out of range")
+        if type(self.deletion_policy) is not str or self.deletion_policy not in {"trash", "additive"} or any(
+            type(item) is not bool
+            for item in (
+                self.trash_on_update,
+                self.preserve_created,
+                self.preserve_acl,
+                self.propagate_source_casing,
+                self.verify_after_execute,
+            )
+        ):
+            raise ValueError("preset flags are malformed")
+
+
+@dataclass(frozen=True, slots=True)
 class PresetView:
-    """One preset's name, kind and saved volume-relative paths ("" for a volume root)."""
+    """One preset's name, kind and saved volume-relative paths ("" for a volume root).
+
+    A sync preset also carries its option flags; an inventory preset has none.
+    """
 
     name: str
     kind: str
     source: str | None = None
     target: str | None = None
     root: str | None = None
+    flags: PresetFlagsView | None = None
 
     def __post_init__(self) -> None:
         if type(self.name) is not str or self.kind not in {"sync", "inventory"}:
@@ -49,6 +88,13 @@ class PresetView:
             item is not None for item in absent
         ):
             raise ValueError("preset view locations do not match its kind")
+        if self.kind == "inventory":
+            if self.flags is not None:
+                raise ValueError("an inventory preset has no option flags")
+        elif type(self.flags) is not PresetFlagsView:
+            raise ValueError("a sync preset carries its option flags")
+        else:
+            self.flags.__post_init__()
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +173,20 @@ class PresetApplicationView:
             raise ValueError("preset application reason does not match its disposition")
 
 
+def preset_flags(options: SetupOptionsView) -> PresetFlagsView:
+    """The switches of Setup options; a listing's flags and an apply's agree."""
+
+    return PresetFlagsView(
+        options.deletion_policy,
+        options.trash_on_update,
+        options.preservation.preserve_created,
+        options.preservation.preserve_acl,
+        options.propagate_source_casing,
+        options.verify_after_execute,
+        len(options.filters),
+    )
+
+
 def preset_view(preset: Preset) -> PresetView:
     if type(preset) is InventoryPreset:
         return PresetView(preset.name, "inventory", root=preset.root.relative_path)
@@ -135,6 +195,8 @@ def preset_view(preset: Preset) -> PresetView:
         "sync",
         source=preset.source.relative_path,
         target=preset.target.relative_path,
+        # The projection apply_preset puts in Setup, so both read the same values.
+        flags=preset_flags(setup_defaults_view(preset.options)),
     )
 
 
@@ -143,8 +205,10 @@ __all__ = [
     "PresetApplicationView",
     "PresetAvailabilityView",
     "PresetChangeView",
+    "PresetFlagsView",
     "PresetProbeView",
     "PresetView",
     "PresetsView",
+    "preset_flags",
     "preset_view",
 ]

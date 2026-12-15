@@ -2279,12 +2279,22 @@ def _preset_summary_to_wire(value: PresetView) -> dict[str, object]:
     if type(value) is not PresetView:
         raise RuntimeError("presets service returned invalid data")
     value.__post_init__()
+    flags = value.flags
     return {
         "name": value.name,
         "kind": value.kind,
         "source": value.source,
         "target": value.target,
         "root": value.root,
+        "flags": None if flags is None else {
+            "deletion_policy": flags.deletion_policy,
+            "trash_on_update": flags.trash_on_update,
+            "preserve_created": flags.preserve_created,
+            "preserve_acl": flags.preserve_acl,
+            "propagate_source_casing": flags.propagate_source_casing,
+            "verify_after_execute": flags.verify_after_execute,
+            "filter_count": flags.filter_count,
+        },
     }
 
 

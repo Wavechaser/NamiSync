@@ -23,7 +23,7 @@ from namisync.core.integrity import (
     IntegrityOutcome,
     IntegrityResult,
 )
-from namisync.core.planning import OperationKind
+from namisync.core.planning import OperationKind, PreservationPolicy, SyncOptions
 from namisync.core.session import (
     OperationResult,
     PhaseResult,
@@ -33,6 +33,7 @@ from namisync.core.session import (
 )
 from namisync.core.scalars import bounded_utf8_text, scalar_64_to_text
 from namisync.db.repositories import InventorySnapshot
+from namisync.db.settings import SemanticSettings
 
 from .selection import SELECTION_EXCLUSION_REASONS
 
@@ -397,6 +398,49 @@ def _require_filter_tuple(value: object) -> None:
 def _require_deletion_policy(value: object) -> None:
     if not isinstance(value, str) or value not in {"trash", "additive"}:
         raise ValueError("deletion_policy must be trash or additive")
+
+
+def setup_options_view(
+    value: SyncOptions,
+    *,
+    verify_after_execute: bool,
+) -> SetupOptionsView:
+    if type(value) is not SyncOptions:
+        raise TypeError("Setup options require exact SyncOptions")
+    if type(verify_after_execute) is not bool:
+        raise TypeError("verify_after_execute must be a bool")
+    return SetupOptionsView(
+        filters=value.filters.patterns,
+        deletion_policy=value.deletion_policy.value,
+        trash_on_update=value.trash_on_update,
+        preservation=PreservationSettingsView(
+            preserve_ads=False,
+            preserve_created=value.preservation.preserve_created,
+            preserve_acl=value.preservation.preserve_acl,
+        ),
+        propagate_source_casing=value.propagate_source_casing,
+        verify_after_execute=verify_after_execute,
+    )
+
+
+def setup_defaults_view(settings: SemanticSettings) -> SetupOptionsView:
+    """Setup's options from saved settings: the defaults, or a sync preset's own."""
+
+    value = settings.to_sync_options()
+    projected = SyncOptions(
+        deletion_policy=value.deletion_policy,
+        preservation=PreservationPolicy(
+            preserve_ads=False,
+            preserve_created=value.preservation.preserve_created,
+            preserve_acl=value.preservation.preserve_acl,
+        ),
+        filters=value.filters,
+        trash_on_update=value.trash_on_update,
+        propagate_source_casing=value.propagate_source_casing,
+    )
+    return setup_options_view(
+        projected, verify_after_execute=settings.verify_after_execute
+    )
 
 
 def result_item_view(item: ResultItem) -> ResultItemView:

@@ -265,6 +265,8 @@ from .views import (
     result_item_view,
     operation_result_view,
     session_event_view,
+    setup_defaults_view,
+    setup_options_view,
 )
 from .presets import (
     PresetApplicationView,
@@ -874,24 +876,7 @@ class LocalWorkflowRuntime:
 
         self._require_open()
         settings = self._settings_store.read()
-        return self._setup_defaults_view(settings)
-
-    def _setup_defaults_view(self, settings: SemanticSettings) -> SetupOptionsView:
-        value = settings.to_sync_options()
-        projected = SyncOptions(
-            deletion_policy=value.deletion_policy,
-            preservation=PreservationPolicy(
-                preserve_ads=False,
-                preserve_created=value.preservation.preserve_created,
-                preserve_acl=value.preservation.preserve_acl,
-            ),
-            filters=value.filters,
-            trash_on_update=value.trash_on_update,
-            propagate_source_casing=value.propagate_source_casing,
-        )
-        return _setup_options_view(
-            projected, verify_after_execute=settings.verify_after_execute
-        )
+        return setup_defaults_view(settings)
 
     def commit_setup_defaults(
         self, patch: SemanticSettingsPatchView,
@@ -903,7 +888,7 @@ class LocalWorkflowRuntime:
         patch.__post_init__()
         if patch.preservation is not None:
             raise ValueError("Setup defaults require individual preservation switches")
-        return self._setup_defaults_view(
+        return setup_defaults_view(
             self._settings_store.commit(_semantic_settings_patch(patch))
         )
 
@@ -927,10 +912,10 @@ class LocalWorkflowRuntime:
             raise ValueError("Setup defaults require individual preservation switches")
         semantic = _semantic_settings_patch(patch)
         current = self._settings_store.read()
-        before = self._setup_defaults_view(current)
+        before = setup_defaults_view(current)
         if _settings_patch_keeps(current, semantic):
             return SetupDefaultsSaveView(before, before, False)
-        after = self._setup_defaults_view(self._settings_store.commit(semantic))
+        after = setup_defaults_view(self._settings_store.commit(semantic))
         return SetupDefaultsSaveView(before, after, True)
 
     def prepare_setup_options(self, value: SetupOptionsView) -> SetupOptionsView:
@@ -951,7 +936,7 @@ class LocalWorkflowRuntime:
             trash_on_update=value.trash_on_update,
             propagate_source_casing=value.propagate_source_casing,
         )
-        return _setup_options_view(
+        return setup_options_view(
             options,
             verify_after_execute=value.verify_after_execute,
         )
@@ -1134,7 +1119,7 @@ class LocalWorkflowRuntime:
             preset=preset_view(preset),
             source=self._admit_preset_location(preset.source),
             target=self._admit_preset_location(preset.target),
-            options=self._setup_defaults_view(preset.options),
+            options=setup_defaults_view(preset.options),
         )
 
     def _admit_preset_location(
@@ -3318,29 +3303,6 @@ def _sync_options_view(value: SyncOptions) -> SemanticSettingsView:
             preserve_acl=value.preservation.preserve_acl,
         ),
         propagate_source_casing=value.propagate_source_casing,
-    )
-
-
-def _setup_options_view(
-    value: SyncOptions,
-    *,
-    verify_after_execute: bool,
-) -> SetupOptionsView:
-    if type(value) is not SyncOptions:
-        raise TypeError("Setup options require exact SyncOptions")
-    if type(verify_after_execute) is not bool:
-        raise TypeError("verify_after_execute must be a bool")
-    return SetupOptionsView(
-        filters=value.filters.patterns,
-        deletion_policy=value.deletion_policy.value,
-        trash_on_update=value.trash_on_update,
-        preservation=PreservationSettingsView(
-            preserve_ads=False,
-            preserve_created=value.preservation.preserve_created,
-            preserve_acl=value.preservation.preserve_acl,
-        ),
-        propagate_source_casing=value.propagate_source_casing,
-        verify_after_execute=verify_after_execute,
     )
 
 

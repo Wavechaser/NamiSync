@@ -36,7 +36,8 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   nothing and says why. Save as preset names the current folders and options.
   Settings gains a Presets card to rename and delete presets of both types. A
   damaged presets file shows its recovery in both cards while Recent pairs and
-  Create keep working.
+  Create keep working. The presets listing carries each sync preset's option
+  flags and filter count, never filter text, so the lists can show them.
 - `presets.json` beside `settings.json` keeps up to 32 named sync and
   inventory setups (M2-B13a). Folders are stored by volume identity (serial
   and file system) and relative path, never by drive letter, and applying a
