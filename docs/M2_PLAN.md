@@ -1275,8 +1275,13 @@ Checkpoints:
     `inventory_review.js`.
   - **Outcomes**, in order, each its own commit: (1) bridge wrappers and
     validators; (2) `presets.js`, the Setup card and its CSS, inert in the
-    app; (3) the `app.js` hook, turning the feature on; (4) the Settings card;
-    (5) gallery states; (6) the headed journey.
+    app; (3) the Settings card; (4) the `app.js` hook, turning the feature on;
+    (5) gallery states; (6) the headed journey. The Settings card precedes the
+    hook (orchestrator, 2026-12-15, at outcome 2's review) so the card's
+    guidance to rename or delete in Settings is never false at a commit.
+    Outcome 2 also registers the card's read in `test_frontend_static.py`'s
+    read-token witnesses and its column template in `tokens.css`, which those
+    gates require; the card trims a name's edges before sending it.
   - **Preserved.** Presets confer no admission authority: apply installs
     only server-minted resolved slots and Start re-probes, and no mount
     choice is ever offered for a preset. Presets state stays outside
