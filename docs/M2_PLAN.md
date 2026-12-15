@@ -569,7 +569,9 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
 | 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B16's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
+| 2026-12-14 | B5 | The row a list marks current and the row its next key acts from are decided apart, so they can differ | shared table | B5 checkpoint review F1, F2; the item 4 review finding | not met: the one rule held (no settled origin mismatch found), but its named travel broke held-arrow painting and the repair's second review found two more instances (a Shift key after a held arrow refused as a conflict; Space after a held arrow leaving the highlight behind); parked on `claude/m2-b5-active` as M2-B15 (user, 2026-12-14); F1's narrow fix landed (`590d5af1`); akin to the carried line. Reorganized under M2-B15 (user, 2026-12-15): one travel origin in the table, the active row moved only by a painted reply. Outcome B1's first review found the retained active index stale after a passive commit of another view; its fix's second review found the index dropped on any view revision bump, including selection-only bumps; parked on `claude/wip-20261215-1409-b15b1` (2026-12-15). The user chose (2026-12-15): the page tells the table when a commit may have moved rows, and the table forgets the position only then; one build and one final review; if that review finds another case, B1 keeps the old position after a view change instead, filed as an open bug, without asking again. That review found Plan's sort, search, filter and collapse moving rows unsignalled, so Space could toggle an unmarked row's selection. The user then directed (2026-12-15) that Plan inherit Inventory's behaviour: after a view change the active row follows its node's new position and stays active, or, when the node is gone, the next key starts from the first row; the page-signal design is withdrawn. Met for keyboard travel and view changes (2026-12-15, `60338fb7`): the final review found no further instance; a window of a new view that does not place the active row leaves no position, and row keys act only on the row holding the active node. The non-user-scroll re-pick remains, for outcome D |
 | 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | met for the committed CLI by M2-B17 (`128f88a1`): a new error class or a broad handler that skips the table fails its drift guard; B12e's instances join on resumption |
+| 2026-12-15 | B15 | A mark that the user scrolled ends at the first scroll event, not with the user's gesture | shared table | BUG-0380, BUG-0390, BUG-0392 | not met: outcome A's second review (2026-12-15) found an explicit write ending a gesture the user still holds, and a kept Follow update outliving Follow's off or a view change; parked on `claude/wip-20261215-1247-b15a`; akin to the carried line. The user approved (2026-12-15) a narrowed fix with one further review round: an explicit write keeps the gesture, and the controller keeps no Follow update (the page re-follows at gesture end). Met (2026-12-15, `32da37da`): the final round found no triggerable instance; accepted limit, a focus change that scrolls during a wheel, touch or released press counts as the user's, so in-list focus moves use `preventScroll` |
 
 Checkpoints:
 
@@ -656,41 +658,47 @@ Checkpoints:
     ([BUG-0363](BUGS.md#bug-0363)); Tab past a path field's Clear button skips
     validation ([BUG-0364](BUGS.md#bug-0364)); headed sample flakes and the
     rail bulk flake (Unowned).
-- **M2-B5 Table keyboard and focus** (proposed). One batch on the shared
-  table component before History adds a table. Depends on A6b and A7. Closes
-  on: each item below fixed with a probe, or named a non-goal by the user.
-  - **From Unowned** (user direction, 2026-12-13; found at the M2-A6b,
-    A6 GUI, A11 and A7 reviews, 2026-11-29 to 2026-12-02):
-    - **Space toggles the active row's checkbox** (user decision, 2026-11-29, at
-      M2-A6b's 3b design). No key on the list toggles the active row's checkbox;
-      Tab reaches it after M2-A6b's roving `tabindex`. The APG answer is Space on
-      the list root, which changes documented keyboard behavior on both pages.
-    - A fresh review list marks its first row active before any input, so the
-      row looks selected, and highlighted in high contrast (both pages).
-    - An open row menu closes on every execution tick, because it checks the
-      current window object (`plan_review.js`). Older than M2-A6b.
-    - Found at the fixes' review: after a click on a non-active row's control,
-      focus stays on that untabbable control and Tab follows DOM order, which
-      may leave the list.
-      `setRowTabbable` (`data_table.js`) overwrites any tabindex a page sets
-      on a `data-row-control` element; no page uses that marker yet.
-    - Review row stripes swap when the window offset is odd, because they
-      follow DOM order. Older than M2-A6b.
-    - After a click or a reply anchored on the active row, Inventory's table
-      sends the next arrow as a `replace` (`passiveReveal`, `data_table.js`),
-      which rebuilds all rows when it lands alone. Presses are no longer lost.
-    - An arrow whose Shift state differs from a pending click (plain click then
-      Shift+arrow, Shift-click then arrow, an arrow after Ctrl-click) still
-      interrupts it and can be refused as a conflict. Older than M2-A6.
-    - An arrow whose reveal does not scroll leaves the keydown's manual-scroll
-      mark set, so a later programmatic scroll counts as manual. Older than
-      A11.
-    - An availability refresh sets every pair to Checking, which disables the
-      focused Recent pair's select and drops focus to the document (seen
-      headed; `setup.js` with `app.js`).
-    - Keyed placement moves a row only when it is out of place, as before A7,
-      but a reorder can move a row whose index did not change, which drops its
-      focus (`data_table.js`).
+- **M2-B5 Table keyboard and focus** (complete, 2026-12-15; accepted
+  2026-12-14). One batch on the shared table component before History adds a
+  table: the ten items moved from Unowned (2026-12-13) and two same-cause
+  extras. Delivered in `da882651` (a key marks a manual scroll only if the
+  browser scrolls for it), `37ad7fd7` and `8e233f5c` (a fresh list marks no
+  row until focus), `6ea67f06` (the focused row is the active row), `05de5e9d`
+  (Space), `dd713af2` (a row menu survives an execution tick), `6b20f753` (a
+  checking Recent pair keeps focus), `6d7d26ca` (stripes follow
+  `visible_index`), `51dc2f3a` (a reorder keeps focus), `9fc8ea15` (a run
+  starts from a retired click's receipt), `83acb133` (keyboard travel from a
+  placed row keeps its reveal), `71d2b896` (headed expectations for the
+  fresh-list rule), `e097560c` (a row menu stays open through a scroll that is
+  not the user's) and `590d5af1` (a partly visible active row stays active);
+  BUG-0380 to BUG-0389; evidence [EV-0058](../evidence/EV-0058/README.md).
+  The keyboard, focus, menu and stripe rules live in
+  [DESKTOP_UI](DESKTOP_UI.md); the fresh-list rule in [FEATURES](FEATURES.md).
+  Gate: a probe assertion per item failing on its base, adversarial outcome
+  reviews, a black-box checkpoint review in real WebView2, and the gates in
+  EV-0058.
+  - **Decisions** (user, 2026-12-14). A fresh list marks no row until focus or
+    input; a server-held highlight still paints, and focus marks the first
+    fully visible row. Plain Space on the list clicks the active row's first
+    enabled checkbox; Shift+Space keeps the browser's scroll. A keyboard run
+    may start from a retired click's receipt: a receipt is the base when the
+    run sends replace or clear, or when the table named it. Item 10 uses
+    `moveBefore` (WebView2 158) with an `insertBefore` fallback. Follow's
+    scroll leaves an open row menu open; only a user scroll closes it. After
+    the checkpoint review's recurrence pause, the user approved one rule (the
+    active row is where the next key starts), then, when its travel design
+    found more instances, landed the menu fix and F1's narrow fix and parked
+    the rule as M2-B15.
+  - **Recorded behaviour.** Any wheel outside an open menu closes it. The
+    table owns a `data-row-control` element's tabindex (documented, not
+    changed). A server no-op pull-back on an anchorless extend of a hidden row
+    is inferred, not observed.
+  - **Non-goals.** History's table; a bridge, DTO or Python change; restyling
+    the active or highlight paint; a least-moves reorder; Shift+Space range
+    selection; when Follow resumes; Inventory's full rebuild on a pointer
+    click.
+  - **Deferred** (user, 2026-12-14): the forced-colors backplate (M2-B14), the
+    Follow mark findings, the Space reveal and the travel origin (M2-B15). **Found, pre-existing:** BUG-0390 to BUG-0392.
 - **M2-B6 History page** (proposed). Run list, paged run detail and an
   activity-kind filter over the existing readers, entered from the rail
   bottom's one entrance shared with Data, which ships with this page, and
@@ -1237,7 +1245,126 @@ Checkpoints:
       emulated forced colors, unconfirmed under a real Windows theme). Owners
       are the tokens and the review CSS. High contrast is unreviewed.
     - A fresh review list's first row, active before any input, shows as
-      highlighted in high contrast (the focus item is in M2-B5).
+      highlighted in high contrast. M2-B5 removed the mark before focus
+      (`37ad7fd7`); recheck at expansion.
+  - **From M2-B5** (user deferral, 2026-12-14; seen under emulated forced
+    colors only). The active or highlighted row's text and checkbox are hidden
+    behind Chromium's forced-colors backplate, likely the same cause as the
+    first item above.
+- **M2-B15 Table travel origin** (accepted 2026-12-15; active; parked from
+  M2-B5 by user direction, 2026-12-14). Owns the ledger's B5 line: the row a
+  list marks active and the row its next key starts from are decided apart.
+  The parked design (`claude/m2-b5-active`, base `6b1525e6`: `37bd7d85` with
+  fixup `fc1c8f03`) moved the active row at keydown, ahead of the server
+  highlight. Its second review found a Shift key pressed during a held arrow
+  refused as a conflict, and Space after a held arrow leaving the highlight up
+  to three rows behind (reproducers in [EV-0058](../evidence/EV-0058/README.md)).
+  Closes on: BUG-0390, BUG-0391 and BUG-0392 fixed; both reproducers' sequences
+  passing; the Space nit fixed; a further instance of either mechanism needing
+  its owner (`createTree`'s one travel origin; the controller's one gesture
+  record).
+  - **Decisions** (user, 2026-12-15, on a design consult checked against
+    source). The table computes every keyboard target, Up, Down, Home and End
+    alike, as an absolute row from one origin: a pending travel target, else
+    the active row. It sends a named `replace` or `extend`, and the active row
+    moves only when the server's reply paints. There is no fourth placement
+    state, and the web client sends no relative move. After a manual scroll,
+    arrows start from the active row, not the server highlight. With no active
+    row, an arrow lands relative to the first fully visible row. Space during
+    a held arrow acts on the last painted row. Shift+arrow, when the active
+    row differs from the highlight's focus, starts its range at the active
+    row. Follow's "the user scrolled" mark lasts as long as the user's
+    gesture, not until the first scroll event. Follow writes nothing while the
+    mark is live, and the pages' direct scroll writes go through the table.
+    Space with nothing to toggle does nothing (from Unowned).
+  - **Outcomes and commits**, in one lane, in this order:
+    - (A) the Follow gesture record in `table_controller.js`, with the routed
+      page scroll writes;
+    - (B1) the table names every keyboard target: `createTree`'s
+      `travelOrigin`, `row_highlight.js`, `queueRowHighlight`, and the pages'
+      `createTree` options;
+    - (B2) the web client drops relative moves and `highlightNamedReceipt`,
+      with a static guard in `test_frontend_static.py`;
+    - (C) the Space nit;
+    - (D) added by the user, 2026-12-15, after a consistency pass: a scroll
+      that is not the user's no longer moves the active row, so the
+      position-based re-pick and the placement flags that serve it retire,
+      reversing M2-B5's preserved `activeInView`; ordered after B1, with its
+      own build and review.
+  - **Consistency pass decisions** (user, 2026-12-15). With its node gone
+    after a view change, the next key starts from the first fully visible
+    row. Plan's reopen restores the active row, as Inventory's does. B1
+    removes the manual-navigation flag, the nearest-row fallback after a view
+    change and the keyboard-read origin term, keeping one table backstop: a
+    window of a new view that does not anchor the active node leaves no stale
+    position.
+  - **Outcome D decisions** (user, 2026-12-15). The active row is a node that
+    changes only through the user's input in the table (the focus mark, a
+    click, a control's focus), a painted keyboard reply, or a view change's
+    anchor; a scroll, resize, Follow or window commit only re-marks that
+    node's rendered row or unmarks it. Focus never scrolls the list. With no
+    row placed, only focus or a key marks one, and no scroll does, the user's
+    included; focus marks the first fully visible row. A position left
+    unknown keeps the node, which is marked again when its row renders. A
+    keyboard reply whose window lacks its focus node leaves the active row as
+    it is. `passiveReveal`, `initializedActive`, `activeInView`,
+    `nearestEntry` and the position re-pick retire, replacing the Preserved
+    items "passive and anchored placement" and "`activeInView` (BUG-0389)";
+    Inventory's Refresh-selected target no longer follows a scroll or resize.
+    A list rebuilt while it holds focus marks no row until the next key,
+    click or focus (user, after D's review, 2026-12-15).
+    Each commit carries its probes, DESKTOP_UI sentences, CHANGELOG line and
+    BUGS entry.
+  - **Population.** `data_table.js`, `table_controller.js`, `row_highlight.js`,
+    `app.js`, `plan_review.js`, `inventory_review.js`; probes `tree_probe`,
+    `task_shell_probe`, `plan_review_probe`, `inventory_review_probe`,
+    `inventory_app_probe`, `test_frontend_static.py`; DESKTOP_UI's review
+    viewport, Follow and highlighting paragraphs; CHANGELOG; BUGS. Nothing
+    beyond the shared table, the highlight runs and the two review pages; no
+    bridge, DTO or Python change (`row_highlight.py` keeps its relative
+    commands, unused by the web client).
+  - **Preserved.** Every M2-B5 decision above; the server-held highlight is
+    authoritative; retired replies paint nothing and move no active row;
+    `initialActive` and reopen restore; passive and anchored placement;
+    `activeInView` (BUG-0389); held arrows paint every step; the retired-click
+    receipt base; Follow turning off on travel out of view and on wheel,
+    touch, scrollbar and unhandled keys; roving Tab stops;
+    `interactionAllowed` blocking.
+  - **Assumptions to break.** Visible indices are stable within a view
+    revision, and the table's total equals the review's. A named `replace` is
+    idempotent, and a conflict receipt carries the current revision and focus.
+    The highlight queue keeps one mutation in flight. The retained active
+    index is current whenever a row is held, including across a view change
+    while it is detached. Highlighted selection refuses a stale highlight
+    revision. Bridge latency makes a reply-paced active row acceptable where
+    passive placement moves it at keydown today. A key's first scroll event
+    arrives within a few frames; a smooth scroll emits events until it ends;
+    a pointer release on a native scrollbar is observable.
+  - **Gate.** A probe assertion per outcome that fails on its base. The
+    sequences of BUG-0391 and both EV-0058 reproducers. Falsifiers:
+    - a run that ends without painting, then an arrow, targets the marked row
+      plus one;
+    - no retired reply moves `aria-activedescendant`;
+    - End and Space at DPR 1.75 toggle the last row;
+    - Follow stays on through a gesture whose first scroll keeps the followed
+      row in view.
+    Then `test_frontend_static`, interfaces ordinary, interfaces headed,
+    private-desktop journeys and `lint-imports`, outcome reviews, and a
+    black-box checkpoint review in real WebView2. Its matrix: highlight ×
+    active-row state × how placed × pending work × key × reply × target ×
+    DPR × page × Follow.
+  - **Found while expanding** (pre-existing; in B1's population).
+    `queueRowHighlight`'s run returns before its cleanup while
+    `review.pending` is set, leaving `review.highlightNavigation` for later
+    arrows to join (`app.js` ~3567).
+  - **Non-goals.** Paging travel through the table for the two review tables
+    (the app's lookup read pages in, as End does today); PageUp and PageDown
+    travel; removing `row_highlight.py`'s relative commands; restyling; when
+    Follow resumes.
+  - **Stops** (besides [AGENTS](../AGENTS.md#stops)): a fix needs the active
+    row to move before the reply, or a placement state beyond the three; a
+    change reaches selection actions, the bridge or Python; a further
+    instance of either mechanism found at a second review.
 
 ### Segment C — Work Survives The App
 
@@ -1370,6 +1497,19 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   the rerun passed. The Setup headed journey once reported
   `table_gallery_style` false, plausibly a pointer resting over a table row,
   and passed twice on rerun.
+- **Space refused during a held arrow** (M2-B15 B1 review, user decision
+  2026-12-15: recorded, fix later). Space on a painted highlighted row while
+  an arrow step is still in flight is refused as "Highlight changed while
+  navigation finished…": the retired step was accepted, so the highlighted
+  selection's revision is stale. Nothing is selected and the highlight moves
+  one row on. Pre-existing and asserted as intended; a fix changes the
+  selection actions (`changePlanSelection`, `changeInventorySelection`).
+- **Inventory restore index unchecked** (M2-B15 D review, 2026-12-15).
+  `inventory_review.js`'s `initialActive` takes the window's
+  `anchor_visible_index` without checking that `anchor_node_id` is the
+  active node, so a restored node not rendered in that window can carry
+  another node's index until its row renders; Plan's `activeIndexIn` checks
+  it. Pre-existing; not shown reachable.
 - **Title selector position and styling** (M2-B4 hand checks, user,
   2026-12-14). The selector works as intended; the user would like its
   position and styling tweaked later.

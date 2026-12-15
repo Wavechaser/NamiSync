@@ -456,7 +456,10 @@ for (const [scenario, plan, inventory, expanded = false] of SCENARIOS) {
     createInventoryReviewPanel(INVENTORY_CALLBACKS, detailsState)];
   document.body.replaceChildren(...panels.map((panel) => panel.element));
   const planned = plan();
+  // A fresh list marks its active row once it holds focus.
+  select(panels[0].element, ".nami-plan-review__rows").focus();
   panels[0].render(planned, planView(planned));
+  select(panels[1].element, ".nami-inventory-review__rows").focus();
   panels[1].render(inventory());
   const [planParts, inventoryParts] = [extract(panels[0].element, "plan"), extract(panels[1].element, "inventory")];
   for (const { name } of PARTS) {

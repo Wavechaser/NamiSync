@@ -1541,15 +1541,15 @@ body {
   background: var(--color-neutral-surface-subtle);
 }
 
-.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled)) {
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):not([aria-disabled="true"])) {
   cursor: pointer;
 }
 
-.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled)):hover {
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):not([aria-disabled="true"])):hover {
   background: var(--color-neutral-surface-hover);
 }
 
-.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled)):active {
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):not([aria-disabled="true"])):active {
   background: var(--color-neutral-surface-pressed);
 }
 
@@ -1560,7 +1560,7 @@ body {
     inset 0 0 0 3px var(--color-focus-ring);
 }
 
-.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:disabled) {
+.nami-data-table--row-action .nami-data-table__row:has([data-row-action]:is(:disabled, [aria-disabled="true"])) {
   color: var(--color-neutral-foreground-disabled);
 }
 
@@ -1569,7 +1569,7 @@ body {
   border-color: var(--color-semantic-transparent);
 }
 
-.nami-data-table--row-action [data-row-action]:disabled {
+.nami-data-table--row-action [data-row-action]:is(:disabled, [aria-disabled="true"]) {
   background: var(--color-semantic-transparent);
   border-color: var(--color-semantic-transparent);
 }
@@ -1586,6 +1586,16 @@ body {
   .nami-data-table--row-action .nami-data-table__row:has([data-row-action]:not(:disabled):focus-visible) {
     outline: 2px solid var(--color-focus-ring);
     outline-offset: -2px;
+  }
+}
+
+/* A checking pair's aria-disabled select is not :disabled, so the shared
+   forced button hover and press would paint it HighlightText; keep it
+   GrayText like a disabled select (M2-B5 review). */
+@media (forced-colors: active) {
+  .nami-data-table--row-action [data-row-action][aria-disabled="true"]:is(:hover, :active) {
+    color: var(--color-neutral-foreground-disabled);
+    forced-color-adjust: auto;
   }
 }
 
@@ -1653,7 +1663,7 @@ body {
   padding: 0;
 }
 
-.nami-file-list__grid .nami-tree-row:nth-child(odd) {
+.nami-file-list__grid .nami-tree-row[data-stripe="true"] {
   background: var(--color-neutral-surface-subtle);
 }
 

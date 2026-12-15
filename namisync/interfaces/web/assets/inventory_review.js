@@ -395,6 +395,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       manualScroll: (first, last) => {
         if (current !== null) callbacks.onFollowOverride?.(current, first, last);
       },
+      gestureEnded: () => { if (current !== null) callbacks.onGestureEnd?.(current); },
       decorateRow,
       reuseRow: (rowElement, row, previous) => {
         if (!(reuseRows || reuseHighlight) || !sameRow(previous, row, reuseHighlight ? "highlighted" : null)) {
@@ -464,9 +465,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           collapseNodeId: nodeId, collapsed: !expanded,
         });
       },
-      highlight: typeof callbacks.onHighlight !== "function" ? undefined : (gesture, nodeId) => {
-        if (current !== null && !blocked()) callbacks.onHighlight(current, gesture, nodeId);
+      // Forwards gesture, node and, from keyboard travel, its keyboard mark,
+      // row index and origin.
+      highlight: typeof callbacks.onHighlight !== "function" ? undefined : (...gesture) => {
+        if (current !== null && !blocked()) callbacks.onHighlight(current, ...gesture);
       },
+      pendingTravelTarget: () => current === null ? null : callbacks.onTravelTarget?.(current) ?? null,
       activate: (nodeId) => {
         if (current === null || blocked()) return;
         callbacks.onDetail(current, nodeId);
@@ -892,14 +896,14 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       const keyboard = review.keyboardRevealWindow === review.window;
       // A table created again shows the review at its left viewport (data_table.js).
       const reopening = committedWindow === null && !keyboard;
-      list.scrollTop = scrollTop;
+      tree.setScrollTop(scrollTop);
       const generation = tree.beginWindowRequest();
       commitTreeWindow(tree, generation, review.window,
         keyboard ? review.summary.highlight_focus_node_id : null, keyboard,
         review.passiveRevealWindow === review.window);
       review.passiveRevealWindow = null;
       if (reopening) tree.restoreViewport(scrollTop, review.summary.highlight_focus_visible_index);
-      else if (!keyboard) list.scrollTop = scrollTop;
+      else if (!keyboard) tree.setScrollTop(scrollTop);
       if (focusedCheckbox !== undefined && review.pending !== "selection") {
         selectionControls.get(focusedCheckbox)?.focus?.({preventScroll: true});
       }
@@ -922,7 +926,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     renderedProgress = {key:progressKey, itemId:active?.item_id, ended};
     const follow = review.follow;
     if (Number.isSafeInteger(follow?.scrollOffset)) {
-      tree.setPassiveScrollOffset(follow.scrollOffset);
+      tree.setPassiveScrollOffset(follow.scrollOffset, follow.scrollExplicit === true);
       follow.scrollOffset = null;
     }
     saveViewport();

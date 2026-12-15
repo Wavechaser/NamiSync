@@ -123,6 +123,64 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   leak test reads the real roots from the known folder and also watches the
   session's.
 
+#### Table travel origin (2026-12-15 –)
+
+- Autoscroll now turns off when a PageDown or wheel scroll leaves the followed
+  row after its first step kept it in view, and no longer snaps back mid-scroll
+  (if still on, it catches up once the scroll ends); Space on a checkbox or a
+  PageDown that scrolls nothing no longer turns it off at the next page scroll
+  (M2-B15).
+- Up, Down, Home and End on a review list now move from the active row, or with
+  none from the first fully visible row, so the first Down on a fresh scrolled
+  list no longer jumps to the top; held arrows, and an arrow after a refused or
+  interrupted move, no longer start from a row the list never showed.
+  ArrowRight to a child and ArrowLeft to a parent now move with the
+  highlight's reply too. After a sort, search, filter, collapse or move reveal
+  in Plan, the active row stays on its item, as in Inventory, so Space, Enter
+  and the arrows no longer act from another row; a reopened Plan keeps its
+  active row rather than moving it to the highlight (M2-B15).
+
+#### Table keyboard and focus (2026-12-14 – 2026-12-15)
+
+- Autoscroll no longer turns off by itself when the page scrolls after an
+  arrow that stayed in view or a row click on the focused list; a key now
+  counts as the user's scroll only when the browser may scroll for it (M2-B5).
+- A fresh review list no longer marks its first row active, painted as
+  selected and highlighted in high contrast, before any input; focusing the
+  list marks its first fully visible row (M2-B5).
+- A click on another row's checkbox or move pill now makes that row the active
+  one, so Tab from the control stays within the list (M2-B5).
+- Space on a review list now toggles the active row's checkbox, as a click on
+  it does, so a highlighted row selects the highlighted set; Shift+Space still
+  scrolls the list (M2-B5).
+- A Plan row menu now stays open across an execution tick while its row, selection,
+  expansion and kind are unchanged, and a menu closed by a change that leaves
+  focus in it returns focus to the list (M2-B5).
+- Refreshing availability no longer drops focus from a Recent pair's Select button;
+  a pair being checked keeps it focusable but inert, and a pair found unavailable
+  still disables it (M2-B5).
+- Review row stripes no longer swap when the visible window starts at an odd
+  offset; they follow each row's position in the list (M2-B5).
+- A reorder of a keyed table, such as Recent pairs, no longer drops focus inside
+  a row that moved: a kept row moves with moveBefore where the browser has it
+  (M2-B5).
+- Shift+arrow after a click, or an arrow after a Shift- or Ctrl-click, pressed
+  before the click's highlight arrives no longer shows "Highlight changed while
+  navigation finished"; it moves on from the clicked row. A click, Home/End or
+  Escape follows the server's highlight from any such earlier gesture; an arrow
+  follows only one that accepted a click or table step to a named row (M2-B5).
+- An arrow after a click's highlight arrives, or after focusing a row control,
+  no longer rebuilds every Inventory row; the step repaints in place as other
+  arrows do (M2-B5).
+- A row or baseline menu on Plan and Inventory now stays open while a scroll
+  that is not the user's, such as Follow's during a run, moves the list; it
+  moves with its row and keeps focus. A mouse wheel over the list closes it and
+  returns focus to the list, as does the menu's row leaving the page (M2-B5).
+- At fractional display scales, End on a long review list no longer makes the
+  row above the highlighted last row active, so Space, Enter and Shift+F10 act
+  on the last row; a scroll that is not the user's now moves the active row
+  only when it leaves view entirely (M2-B5).
+
 #### Selection and per-run options (2026-12-14)
 
 - `namisync sync` selects operations for one run (M2-B12d): `--select-op` and

@@ -332,7 +332,10 @@ high contrast and other opaque modes. A spike costed native Fluent overlay
 scrollbars, which are not adopted. A task's function selector now sits in the
 title strip with its unavailable reasons reachable by keyboard, a task review
 reopens where it was left, and a development instance shows a badge after the
-title.
+title. Review lists mark no row until focused, the focused row is the active
+row, Space toggles its checkbox, row menus and focus hold through execution
+ticks, refreshes and reorders, and row stripes no longer swap as the list
+scrolls.
 
 ### M2 Segment A
 

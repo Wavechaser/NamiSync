@@ -1,3 +1,8 @@
+const GESTURE_QUIET_FRAMES = 3;
+const GESTURE_QUIET_MS = 100;
+// The events that release a held gesture input.
+const GESTURE_RELEASES = Object.freeze({pointer: ["pointerup", "pointercancel"], touch: ["touchend", "touchcancel"]});
+
 export function createTableController(viewport, rowHeight, topInset, callbacks) {
   const document = viewport.ownerDocument;
   const view = document.defaultView;
@@ -11,7 +16,9 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   let direction = 0;
   let expectedScroll = null;
   let pendingFollowTop = null;
-  let manualScroll = false;
+  // The user's scroll gesture (see beginGesture), or null.
+  let gesture = null;
+  let gestureFramePending = false;
   let framePending = false;
   let disposed = false;
 
@@ -145,7 +152,15 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     }
     return value;
   }
-  function setFollowScrollTop(value) {
+  // A Follow tick writes nothing during the user's gesture, so it cannot snap
+  // back; the gesture notes only that it skipped one (see endGesture). An
+  // explicit write, such as Go to current or a move reveal, writes at once and
+  // leaves the gesture as it is.
+  function setFollowScrollTop(value, explicit = false) {
+    if (!explicit && userGesture()) {
+      gesture.skippedFollow = true;
+      return;
+    }
     setScrollTop(boundedFollowTop(value, measuredHeight > 0 ? measuredHeight : height()));
     pendingFollowTop = value;
     schedule();
@@ -156,22 +171,109 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     if (top < viewport.scrollTop) setScrollTop(top, true, travel);
     else if (top + rowHeight > viewport.scrollTop + height()) setScrollTop(Math.max(0, top + rowHeight - height()), true, travel);
   }
-  function markManualScroll() { pendingFollowTop = null; manualScroll = true; cancelNavigation(); }
-  // A scroll that brings newly focused content into view is the focus's, not
-  // the user's; later input arms manual scroll again.
-  function onFocusIn() { manualScroll = false; }
-  function onKeyDown(event) {
-    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) {
-      pendingFollowTop = null;
-      manualScroll = true;
+  // The user's gesture is one record, from a wheel, touch, pointer press or
+  // scrolling key until at least GESTURE_QUIET_FRAMES animation frames and
+  // GESTURE_QUIET_MS pass with no scroll the table did not write and nothing
+  // held. While it is live, every such scroll is the user's. A key counts only
+  // if the browser may scroll for it: the record keeps the key's event and
+  // reads it once dispatch is over, so a key the table prevented adds nothing,
+  // whichever listener ran first, and a record with nothing else ends.
+  function beginGesture(kind, key = null) {
+    pendingFollowTop = null;
+    gesture ??= {input: false, keyUser: false, key: null, holds: new Set(), scrolled: false,
+      quiet: 0, since: null, skippedFollow: false};
+    if (key === null) {
+      cancelNavigation();
+      gesture.input = true;
+    } else {
+      gesture.keyUser ||= gesture.key !== null && !gesture.key.defaultPrevented;
+      gesture.key = key;
+    }
+    if (kind in GESTURE_RELEASES) hold(kind);
+    gesture.since = null;
+    if (gesture.holds.size === 0) requestGestureFrame();
+  }
+  function gestureIsUser() {
+    return gesture.input || gesture.keyUser || (gesture.key !== null && !gesture.key.defaultPrevented);
+  }
+  function userGesture() {
+    if (gesture !== null && !gestureIsUser()) endGesture();
+    return gesture !== null;
+  }
+  // A gesture that skipped a Follow tick tells the page when it ends, after the
+  // current task so it never re-enters a render; the page, which owns Follow,
+  // writes its current target if Follow is still on.
+  function endGesture() {
+    if (gesture === null) return;
+    for (const kind of [...gesture.holds]) release(kind, false);
+    const {skippedFollow} = gesture;
+    gesture = null;
+    if (skippedFollow) queueMicrotask(() => { if (!disposed) callbacks.gestureEnded?.(); });
+  }
+  // A press or touch is held until the document sees its release. A window
+  // blur releases every hold, as a release outside the window can go unseen.
+  const releaseListeners = {pointer: () => release("pointer"), touch: () => release("touch")};
+  function hold(kind) {
+    if (gesture.holds.has(kind)) return;
+    if (gesture.holds.size === 0) view.addEventListener("blur", releaseHolds);
+    gesture.holds.add(kind);
+    for (const name of GESTURE_RELEASES[kind]) {
+      document.addEventListener(name, releaseListeners[kind], {capture: true, passive: true});
     }
   }
+  function release(kind, resume = true) {
+    if (gesture?.holds.delete(kind) !== true) return;
+    for (const name of GESTURE_RELEASES[kind]) document.removeEventListener(name, releaseListeners[kind], {capture: true});
+    if (gesture.holds.size > 0) return;
+    view.removeEventListener("blur", releaseHolds);
+    gesture.since = null;
+    if (resume) requestGestureFrame();
+  }
+  function releaseHolds() { for (const kind of [...(gesture?.holds ?? [])]) release(kind); }
+  function requestGestureFrame() {
+    if (gestureFramePending) return;
+    gestureFramePending = true;
+    view.requestAnimationFrame((time) => {
+      gestureFramePending = false;
+      if (disposed || gesture === null || gesture.holds.size > 0 || !userGesture()) return;
+      if (gesture.scrolled || gesture.since === null) {
+        gesture.scrolled = false;
+        gesture.quiet = 0;
+        gesture.since = time;
+      } else gesture.quiet += 1;
+      // A frame without a timestamp counts frames only.
+      if (gesture.quiet >= GESTURE_QUIET_FRAMES && !(time - gesture.since < GESTURE_QUIET_MS)) endGesture();
+      else requestGestureFrame();
+    });
+  }
+  function onPointerDown() { beginGesture("pointer"); }
+  function onTouchStart() { beginGesture("touch"); }
+  function onWheel() { beginGesture("wheel"); }
+  // A scroll that brings newly focused content into view is the focus's: focus
+  // ends a key's part of the gesture, as the key may have moved it, and the
+  // whole gesture during a held press, whose own focus it is. A wheel, touch
+  // or released press goes on through a page's focus restore.
+  function onFocusIn() {
+    if (gesture?.holds.has("pointer")) endGesture();
+    if (gesture === null) return;
+    gesture.key = null;
+    gesture.keyUser = false;
+    userGesture();
+  }
+  function onKeyDown(event) {
+    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) {
+      beginGesture("key", event);
+    }
+  }
+  // A click inside the list's content, such as on a row of the focused list,
+  // follows a pointer that scrolled nothing: it ends the gesture. A click on
+  // the viewport itself, as on its scroll bar, keeps it.
+  function onClick(event) { if (event.target !== viewport) endGesture(); }
   function onScroll() {
     if (expectedScroll !== null && viewport.scrollTop === expectedScroll.scrollTop) {
       const {reconcile, travel} = expectedScroll;
       expectedScroll = null;
       observedTop = viewport.scrollTop;
-      manualScroll = false;
       if (travel) callbacks.travelScroll?.(...bounds());
       if (!reconcile) return;
     } else {
@@ -181,8 +283,10 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
       if (travel !== 0) direction = travel;
       observedTop = viewport.scrollTop;
       cancelNavigation();
-      if (manualScroll) callbacks.manualScroll?.(...bounds());
-      manualScroll = false;
+      if (userGesture()) {
+        gesture.scrolled = true;
+        callbacks.manualScroll?.(...bounds());
+      }
     }
     schedule();
   }
@@ -226,11 +330,12 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     requestWindow(first < offset ? first : last, "scroll", start);
   }
   viewport.addEventListener("scroll", onScroll, {passive: true});
-  viewport.addEventListener("pointerdown", markManualScroll);
-  viewport.addEventListener("wheel", markManualScroll, {passive: true});
-  viewport.addEventListener("touchstart", markManualScroll, {passive: true});
+  viewport.addEventListener("pointerdown", onPointerDown);
+  viewport.addEventListener("wheel", onWheel, {passive: true});
+  viewport.addEventListener("touchstart", onTouchStart, {passive: true});
   viewport.addEventListener("keydown", onKeyDown);
   viewport.addEventListener("focusin", onFocusIn);
+  viewport.addEventListener("click", onClick);
   const resizeObserver = new document.defaultView.ResizeObserver(() => {
     height();
     schedule();
@@ -241,14 +346,16 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     if (disposed) return;
     disposed = true;
     pendingFollowTop = null;
+    endGesture();
     invalidate();
     resizeObserver.disconnect();
     viewport.removeEventListener("scroll", onScroll);
-    viewport.removeEventListener("pointerdown", markManualScroll);
-    viewport.removeEventListener("wheel", markManualScroll);
-    viewport.removeEventListener("touchstart", markManualScroll);
+    viewport.removeEventListener("pointerdown", onPointerDown);
+    viewport.removeEventListener("wheel", onWheel);
+    viewport.removeEventListener("touchstart", onTouchStart);
     viewport.removeEventListener("keydown", onKeyDown);
     viewport.removeEventListener("focusin", onFocusIn);
+    viewport.removeEventListener("click", onClick);
   }
   return Object.freeze({beginWindowRequest, finishWindowRequest, acceptsWindow, setWindow,
     commitWindow, requestKeyboard, invalidateInternalRequest, cancelNavigation,

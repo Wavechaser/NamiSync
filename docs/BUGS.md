@@ -1393,6 +1393,27 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Setup folder admission
 
+<a id="bug-0385"></a>
+
+- MINOR - FIXED (2026-12-14). Keyed row reorder focus loss. A keyed flat table's
+  reorder, such as Recent pairs [A,B,C] to [C,B,A], moved a kept row whose index
+  did not change, and moving a connected row dropped focus inside it. Cause:
+  `insertBefore` of a connected element blurs it (`data_table.js`). Corrective
+  change at `createFlatTable` (`51dc2f3a`): a kept row still in the root moves
+  with `root.moveBefore` when the method exists, else `insertBefore`; no
+  least-moves algorithm.
+
+<a id="bug-0384"></a>
+
+- MINOR - FIXED (2026-12-14). Recent pair select focus loss. An availability
+  refresh set every Recent pair to checking and disabled the focused pair's
+  select, which dropped focus to the document. Cause: `decorateRecentPair`
+  disabled any non-online select (`setup.js`). Corrective change at `setup.js`
+  and `app.css` (`6b20f753`): while both endpoints are checking the select is
+  aria-disabled and focusable, painted and refused like disabled, and its click
+  ignores an aria-disabled select; a settled unavailable pair stays disabled,
+  and `chooseRecentPair` still refuses non-online pairs. Seen headed.
+
 <a id="bug-0364"></a>
 
 - MINOR - OPEN (2026-12-14). Path validation keyboard omission. Typing a path
@@ -1467,6 +1488,33 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Row context menus
 
+<a id="bug-0388"></a>
+
+- MINOR - FIXED (2026-12-14). Row menu scroll dismissal conflation. With Follow
+  on during execution, each tick's Follow scroll closed an open Plan row menu
+  through the menu's scroll dismiss and dropped focus to the page. Cause: the
+  menu treated every scroll as the user's (`row_menu.js`). Corrective change at
+  the shared menu owner (`e097560c`): a scroll is the user's only by its input,
+  so a wheel outside the menu closes it with focus returned to its owner, and a
+  scroll bar, touch or middle click close it as outside pointers; any other
+  scroll keeps the menu open and re-places it against its anchor, pinned at the
+  panel edge while the row is out of view. A menu whose anchor the page removed
+  or replaced closes on the next scroll or render. Inventory's row menu and the
+  baseline menu share `row_menu.js` and follow the same rule. Pre-existing;
+  found by the M2-B5 checkpoint review.
+
+<a id="bug-0383"></a>
+
+- MINOR - FIXED (2026-12-14). Row menu currency mismatch. An open Plan row menu
+  closed on every execution tick, and a menu closed by reconcile while it held
+  focus left focus on the page. Cause: the menu's currency required the same
+  window object, so each tick's `adoptExecutionWindow` replaced it
+  (`plan_review.js`), and `row_menu.js` did not return focus when reconcile
+  closed the menu. Corrective change at the page and menu owners (`dd713af2`):
+  the menu holds while the row is still in `review.window` with the same
+  selection, expansion and kind, and a menu closed by reconcile while focused
+  returns focus to the list. Older than M2-A6b.
+
 <a id="bug-0095"></a>
 
 - MINOR - FIXED (2026-10-06). Gesture cancellation gap. Owned row
@@ -1494,7 +1542,171 @@ entries to fit a batch; use explicit record offsets/limits.
   Item-card Acknowledge/Restore retain their displayed item. Direct page and
   installed keyboard witnesses distinguish retained detail A from refreshed B.
 
+### Review table keyboard
+
+<a id="bug-0394"></a>
+
+- MINOR - FIXED (2026-12-15). Plan active row stale after a view change. After
+  a sort, search, filter, collapse or move reveal in Plan, the active row kept
+  its old index while that index held another item: Down named the row below
+  the old index, and Space, Enter and the context-menu key acted on that other,
+  unmarked row, possibly off screen. Cause: Plan's reads of a new view did not
+  carry the active node's place in it, as Inventory's anchored reads do, and
+  the table kept the old index, or moved the active row to a nearby row, and
+  acted on whatever row sat at the active index (`createTree`,
+  `data_table.js`). Corrective change at `anchorPlanActive` (`app.js`) and
+  `createTree` (`60338fb7`, M2-B15 B1): Plan's panel reports its active node,
+  a read of a new view revision also reads that node's anchor and hands the
+  table Inventory's anchor fields, so the active row follows its node or, when
+  the view no longer shows it, clears and travel starts from the first fully
+  visible row. A window of another view that anchors no active node leaves
+  its place unknown, no nearby row replaces a kept active row, and row keys
+  act only on the row holding the active node.
+  Pre-existing since M2-B5; found by the M2-B15 B1 review.
+
+<a id="bug-0393"></a>
+
+- MINOR - FIXED (2026-12-15). Unstarted highlight run intent retention. A
+  highlight run that did not start, because a selection was pending or an
+  execution attempt was open, left its pending travel in place, so later arrows
+  joined that dead run and were ignored until other input retired it. Cause:
+  the run returned before its cleanup, leaving `review.highlightNavigation` set
+  (`queueRowHighlight`, `app.js`). Corrective change at `queueRowHighlight`
+  (`60338fb7`, M2-B15 B1): the early return clears the run's intent when it
+  is still the current one. Pre-existing; found while expanding M2-B15.
+
+<a id="bug-0391"></a>
+
+- MINOR - FIXED (2026-12-15). Fresh list arrow origin mismatch. On a fresh list
+  scrolled by a non-user scroll, with no server highlight, focus marks the first
+  fully visible row (for example row 41) but the first ArrowDown highlights row
+  0 and scrolls to the top. Cause: with no server highlight the arrow is sent as
+  a relative server move from no base, not from the row the table marked active.
+  Corrective change at `createTree` (`60338fb7`, M2-B15 B1): one travel origin
+  names every Up, Down, Home and End target as a row, from the pending travel
+  target, else the active row, else the first fully visible row, and the active
+  row moves only when the reply paints. Seen in real WebView2 by the M2-B5
+  checkpoint review (F2); pre-existing.
+
+<a id="bug-0389"></a>
+
+- MODERATE - FIXED (2026-12-14). Active row fractional extent drift. At a
+  fractional display scale (DPR 1.75) End highlighted the last row of a 783-row
+  Plan but left it 0.43 px short of fully visible, so the reveal's own scroll
+  re-picked the row above as active; Space toggled that row's selection
+  checkbox, changing what the plan executes, and Enter and Shift+F10 acted on
+  it. Cause: `createTree` re-picked the active row geometrically after a scroll
+  and demanded a fully visible row beyond the half-device-pixel tolerance
+  (`data_table.js`). Corrective change at `createTree` (`590d5af1`): reconcile
+  and the scroll-kind commit keep a marked active row while any of it is in
+  view; the geometric re-pick stays for a row wholly out of view and focus still
+  marks the first fully visible row. Space's half was introduced by `05de5e9d`
+  earlier in M2-B5; the Enter and Shift+F10 half is pre-existing. Found by the
+  M2-B5 checkpoint review.
+
+<a id="bug-0387"></a>
+
+- MODERATE - FIXED (2026-12-14). Placed row arrow amplification. After a click
+  or a reply anchored on the active row, the next arrow was sent as an absolute
+  replace, and Inventory committed its reply as a non-keyboard window that
+  rebuilt every row. Cause: a replace set no keyboard-reveal window, so the
+  highlight callback lost that the travel was the keyboard's (`navigateTo`,
+  `data_table.js`; `app.js`). Corrective change at `navigateTo` (`83acb133`):
+  its highlight callback passes a keyboard mark as a third argument, both pages
+  forward it and the app keeps the keyboard reveal window; the gesture stays
+  replace or extend.
+
+<a id="bug-0386"></a>
+
+- MODERATE - FIXED (2026-12-14). Retired click highlight base mismatch. An arrow
+  whose Shift state differed from a pending click (a plain click then
+  Shift+arrow, a Shift-click then arrow, an arrow after Ctrl-click) retired the
+  click and was refused as a conflict, showing "Highlight changed while
+  navigation finished", so the keypress was lost. Cause: the run sent the stale
+  adopted highlight revision instead of the retired click's receipt
+  (`queueRowHighlight`, `app.js`). Corrective change at the app (`9fc8ea15`): a
+  run picks its base when it starts, taking a newer receipt for the same
+  publication and view revision for replace or clear runs, or when the receipt
+  accepted a first gesture that named its row without conflict; a retired
+  relative move or refused gesture never bases an arrow. Interrupt semantics,
+  the bridge and DTOs are unchanged; Plan and Inventory were checked. Older than
+  M2-A6.
+
+<a id="bug-0382"></a>
+
+- MINOR - FIXED (2026-12-14). Control focus active row gap. After a click on a
+  non-active row's checkbox or move pill, focus stayed on that untabbable
+  control while the row stayed inactive, so the next arrow started from the
+  server's row and Tab followed DOM order out of the list. Cause: the row click
+  handler returns early for a row control (`inRowControl`), so nothing made the
+  focused row active (`data_table.js`). Corrective change at `createTree`
+  (`6ea67f06`): a root focusin makes the row containing the focused control
+  active through `setActive`, with no highlight, action or scroll; focusin
+  rather than click because Inventory's checkbox stops its click's propagation.
+  `setRowTabbable`'s ownership of a `data-row-control` tabindex is unchanged and
+  now documented.
+
+<a id="bug-0381"></a>
+
+- MINOR - FIXED (2026-12-14). Fresh list active row assumption. A fresh review
+  list marked its first row active before any input, so it looked selected, was
+  highlighted in forced colors, and Inventory recorded it as the review's active
+  node. Cause: `createTree` activated a row from every window commit and
+  reconcile, though no input or focus had chosen one (`data_table.js`).
+  Corrective change at `createTree` (`37ad7fd7`): with no active node a row
+  comes only from a window commit's fallbacks or from reconcile while focus is
+  inside the root, and focus later marks the first fully visible row; a
+  server-held highlight still paints and an existing active node, M2-B4's
+  initialActive and reopen restore keep the old path. Plan and Inventory pages
+  were checked.
+
 ### Review viewport loading
+
+<a id="bug-0392"></a>
+
+- MINOR - FIXED (2026-12-15). Follow manual scroll mark loss. PageDown during
+  execution did not turn Follow off: the smooth scroll's first frame consumed
+  the key's manual-scroll mark while the followed row was still in view, and
+  Follow snapped back (a real WebView2 scroll log read 8881, 9138, 8904). Cause:
+  the controller cleared the mark at the first scroll event rather than when the
+  user's gesture ended (`table_controller.js`). Corrective change at the
+  controller (`32da37da`): one gesture record replaces the mark; while it is
+  live every scroll the table did not write is the user's and a Follow tick
+  writes nothing, so a wheel or key whose later frames leave the row turns
+  Follow off; at its end the page writes Follow's current target if Follow is
+  still on, reading it first when it is not loaded. Go and move jumps write at
+  once and leave the gesture live. Found by the M2-B5 checkpoint review (F4);
+  pre-existing.
+
+<a id="bug-0390"></a>
+
+- MINOR - FIXED (2026-12-15). Manual scroll mark retention. Space on a focused
+  in-row checkbox, or a PageDown that did not scroll, left the controller's
+  manual-scroll mark set, so the next programmatic scroll (such as Follow's)
+  counted as manual and turned Follow off. Cause: `onKeyDown` stored every
+  scrolling key, and the stored key was cleared only by the next scroll or a
+  focusin; a checkbox's Space is not prevented and scrolls nothing
+  (`table_controller.js`). Corrective change at the controller (`32da37da`):
+  BUG-0392's gesture record ends once three frames and 100 ms pass after its
+  last scroll with nothing held, so a key that scrolls nothing expires, and
+  Plan's and Inventory's direct scrollTop writes go through the table as its
+  own. Found by the M2-B5 lane-1 review; pre-existing.
+
+<a id="bug-0380"></a>
+
+- MINOR - FIXED (2026-12-14). Manual scroll mark retention. A scrolling key
+  armed the table controller's manual-scroll mark on keydown even when the table
+  handled it, so an arrow whose reveal did not scroll left the mark set and a
+  later direct scrollTop write from Plan or Inventory (Follow) counted as manual
+  and turned Follow off. Cause: the controller decided at keydown, not at the
+  scroll, whether the key was the browser's (`table_controller.js`). Corrective
+  change at the controller (`da882651`): it keeps the key's event and decides at
+  the next scroll, once dispatch is over, whether the key was prevented,
+  whichever of the root's and the controller's listeners runs first; a click
+  inside the list's content also ends a pointer's mark. Wheel, touch, scrollbar,
+  unhandled keys and travel out of view still turn Follow off; Plan, Inventory
+  and a viewport that is the root were checked. Found by the M2-B5 review of
+  unowned items; older than A11.
 
 <a id="bug-0345"></a>
 

@@ -341,7 +341,9 @@ active. Desktop History remains unrealized.
   leading or trailing global index through the tree-owned generation, preserves
   scroll position across the replacement, and leaves the active row on its node
   after a manual scroll, detached while it is outside the rendered window.
-  A manual scroll with no active row, or a scroll that is not the user's while
+  A fresh list marks no row active until focus or input, and focus marks its
+  first fully visible row. A manual scroll with no active row while the list
+  holds focus, or a scroll that is not the user's while
   no manual scroll or passive publication holds the active row, keeps
   presentation focus on a fully visible row
   when one is available, otherwise clearing it until the covering commit;

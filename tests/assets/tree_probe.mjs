@@ -95,12 +95,27 @@ class TestElement {
   }
 
   insertBefore(child, reference) {
+    // Reinserting a connected node blurs focus inside it, as a browser does.
+    if (child.contains(this.ownerDocument.activeElement) && child.parentElement !== null) {
+      this.ownerDocument.activeElement = null;
+    }
     child.remove();
     const index = reference === null ? this.children.length : this.children.indexOf(reference);
     assert.ok(index >= 0);
     this.children.splice(index, 0, child);
     child.parentElement = this;
     if (this.clampScrollOnMutation) this.scrollTop = 0;
+  }
+
+  // Like Element.moveBefore: a connected child changes place without being
+  // removed, so its state and focus stay.
+  moveBefore(child, reference) {
+    assert.equal(child.parentElement, this);
+    const index = reference === null ? this.children.length : this.children.indexOf(reference);
+    assert.ok(index >= 0);
+    this.children = this.children.filter((value) => value !== child);
+    this.children.splice(reference === null ? this.children.length : this.children.indexOf(reference), 0, child);
+    child.moveCount = (child.moveCount ?? 0) + 1;
   }
 
   remove() {
@@ -191,6 +206,10 @@ class TestElement {
 class TestWindow {
   constructor() {
     this.animationFrames = [];
+    // Each flush is one frame, frameMs after the last on the frame clock.
+    this.frameTime = 0;
+    this.frameMs = 20;
+    this.listeners = new Map();
     this.resizeObservers = [];
     const observers = this.resizeObservers;
     this.ResizeObserver = class {
@@ -221,9 +240,22 @@ class TestWindow {
   flushAnimationFrame() {
     const callbacks = this.animationFrames;
     this.animationFrames = [];
+    this.frameTime += this.frameMs;
     for (const callback of callbacks) {
-      callback(0);
+      callback(this.frameTime);
     }
+  }
+
+  addEventListener(name, listener) {
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
+  }
+
+  removeEventListener(name, listener) {
+    this.listeners.set(name, (this.listeners.get(name) ?? []).filter((candidate) => candidate !== listener));
+  }
+
+  dispatch(name, event = {}) {
+    for (const listener of [...(this.listeners.get(name) ?? [])]) listener(event);
   }
 
   triggerResize(target) {
@@ -439,10 +471,33 @@ assert.equal(firstRows[0].ariaLevel, "1");
 assert.equal(firstRows[0].ariaPosInSet, "1");
 assert.equal(firstRows[0].ariaSetSize, "1");
 assert.equal(firstRows[0].ariaExpanded, "true");
-assert.equal(firstRows[0].dataset.active, "true");
-assert.equal(root.getAttribute("aria-activedescendant"), firstRows[0].id);
-assert.deepEqual(activeChanges, [fixtureViews.head.rows[0].node_id]);
+assert.equal(firstRows[0].dataset.active, undefined, "a fresh list marks no row before focus or input");
+assert.equal(root.getAttribute("aria-activedescendant"), null);
+assert.deepEqual(activeChanges, []);
 assert.equal(root.ariaActiveDescendant, undefined);
+{
+  // Focus marks the first fully visible row; a scroll that is not the user's
+  // marks none before it.
+  const freshDocument = new TestDocument();
+  const freshRoot = freshDocument.createElement("div");
+  freshRoot.clientHeight = 4 * ROW_H;
+  const freshChanges = [];
+  const freshTree = createTree(freshRoot, {activeChanged: (nodeId) => freshChanges.push(nodeId)});
+  freshTree.commitWindow(freshTree.beginWindowRequest(), fixtureWindow(0, 8));
+  freshRoot.scrollTop = ROW_H / 2;
+  freshRoot.dispatch("scroll");
+  freshDocument.defaultView.flushAnimationFrame();
+  assert.equal(freshRoot.getAttribute("aria-activedescendant"), null, "a scroll before focus marks no row");
+  assert.deepEqual(freshChanges, []);
+  freshRoot.focus();
+  const freshRows = treeItems(freshRoot);
+  assert.equal(freshRoot.getAttribute("aria-activedescendant"), freshRows[1].id,
+    "focus marks the first fully visible row");
+  assert.deepEqual([freshRows[0].dataset.active, freshRows[1].dataset.active], [undefined, "true"]);
+  assert.equal(freshRoot.scrollTop, ROW_H / 2, "focus on a fresh list does not scroll it");
+  assert.deepEqual(freshChanges, [freshRows[1].dataset.nodeId]);
+  freshTree.dispose();
+}
 for (const [index, element] of firstRows.entries()) {
   const sourceRow = fixtureViews.head.rows[index];
   assert.equal(element.ariaLevel, String(sourceRow.depth + 1));
@@ -583,6 +638,7 @@ keyTree = createTree(keyTreeRoot, {
   },
 });
 const keyGeneration = keyTree.beginWindowRequest();
+keyTreeRoot.focus();
 keyTree.commitWindow(keyGeneration, fixtureViews.pointer_collapsed);
 dispatchKey(keyTreeRoot, "ArrowDown");
 dispatchKey(keyTreeRoot, "ArrowRight");
@@ -602,6 +658,43 @@ assert.deepEqual(keyToggles, [
   [fixtureNodeIds.projection, true],
   [fixtureNodeIds.projection, false],
 ]);
+
+// M2-B15 B1: with a highlight callback, ArrowRight to an expanded row's first
+// child and ArrowLeft to a row's parent name that row from the active row and
+// leave the active row until the page commits the reply; ArrowRight on a
+// collapsed row and ArrowLeft on an expanded one expand or collapse locally.
+{
+  const travelRoot = new TestDocument().createElement("div");
+  const travelToggles = [], travelHighlights = [];
+  const travelTree = createTree(travelRoot, {
+    toggle: (nodeId, expanded) => travelToggles.push([nodeId, expanded]),
+    highlight: (...args) => travelHighlights.push(args),
+  });
+  travelRoot.focus();
+  const expanded = fixtureViews.pointer_expanded;
+  const parent = expanded.rows.find((row) => row.node_id === fixtureNodeIds.projection);
+  const child = expanded.rows.find((row) => row.visible_index === parent.first_child_visible_index);
+  const itemId = (nodeId) => treeItems(travelRoot).find((item) => item.dataset.nodeId === nodeId).id;
+  travelTree.commitWindow(travelTree.beginWindowRequest(), expanded, parent.node_id);
+  dispatchKey(travelRoot, "ArrowRight");
+  assert.deepEqual(travelHighlights, [["replace", child.node_id, true, child.visible_index, parent.visible_index]],
+    "ArrowRight names the first child from the active row");
+  assert.equal(travelRoot.getAttribute("aria-activedescendant"), itemId(parent.node_id),
+    "ArrowRight leaves the active row until the reply");
+  travelTree.commitWindow(travelTree.beginWindowRequest(), expanded, child.node_id);
+  dispatchKey(travelRoot, "ArrowLeft");
+  assert.deepEqual(travelHighlights.at(-1), ["replace", parent.node_id, true, parent.visible_index, child.visible_index],
+    "ArrowLeft names the parent from the active row");
+  assert.equal(travelRoot.getAttribute("aria-activedescendant"), itemId(child.node_id),
+    "ArrowLeft leaves the active row until the reply");
+  travelTree.commitWindow(travelTree.beginWindowRequest(), expanded, parent.node_id);
+  dispatchKey(travelRoot, "ArrowLeft");
+  travelTree.commitWindow(travelTree.beginWindowRequest(), fixtureViews.pointer_collapsed, parent.node_id);
+  dispatchKey(travelRoot, "ArrowRight");
+  assert.deepEqual([travelToggles, travelHighlights.length],
+    [[[parent.node_id, false], [parent.node_id, true]], 2], "expanding and collapsing stay local");
+  travelTree.dispose();
+}
 
 const thrown = new Error("toggle sentinel");
 const throwingRoot = new TestDocument().createElement("div");
@@ -679,6 +772,7 @@ const viewportRoot = new TestDocument().createElement("div");
 viewportRoot.clientHeight = 2 * ROW_H;
 const viewportTree = createTree(viewportRoot);
 const viewportGeneration = viewportTree.beginWindowRequest();
+viewportRoot.focus();
 viewportTree.commitWindow(viewportGeneration, fixtureWindow(0, 4));
 assert.equal(viewportRoot.scrollTop, 0);
 dispatchKey(viewportRoot, "ArrowDown");
@@ -819,6 +913,7 @@ scrollTree = createTree(scrollRoot, {
   },
 });
 const scrollInitial = scrollTree.beginWindowRequest();
+scrollRoot.focus();
 assert.equal(
   scrollTree.commitWindow(scrollInitial, fixtureWindow(0, 4)),
   true,
@@ -963,10 +1058,9 @@ assert.equal(
   true,
 );
 assert.equal(scrollRoot.scrollTop, 21 * ROW_H);
-assert.equal(
-  scrollRoot.getAttribute("aria-activedescendant"),
-  treeItems(scrollRoot)[2].id,
-);
+// The reset window keeps the End row active off the window rather than a
+// nearby row; the scroll read that follows then takes its first visible row.
+assert.equal(scrollRoot.getAttribute("aria-activedescendant"), treeItems(scrollRoot)[0].id);
 
 // A wheel movement wholly inside the current window updates only the
 // presentation focus; it neither requests a page nor activates a node.
@@ -980,6 +1074,7 @@ const coveredTree = createTree(coveredRoot, {
   activate: (...value) => coveredActivations.push(value),
 });
 const coveredGeneration = coveredTree.beginWindowRequest();
+coveredRoot.focus();
 coveredTree.commitWindow(coveredGeneration, fixtureWindow(0, 8));
 coveredDocument.defaultView.flushAnimationFrame();
 coveredRoot.scrollTop = 4 * ROW_H;
@@ -1118,6 +1213,12 @@ assert.equal(
   atomicTree.commitWindow(atomicGeneration, fixtureWindow(1, 2)),
   true,
 );
+// Stripes follow visible_index, not DOM order, so an odd window offset keeps them.
+assert.deepEqual(
+  treeItems(atomicRoot).map((element) => [element.id.split("-row-")[1], element.dataset.stripe ?? null]),
+  [["1", "true"], ["2", null]],
+  "a window at offset 1 marks index 1 and not index 2",
+);
 
 // Enter is newer than an in-flight passive page and invalidates that response.
 const intentDocument = new TestDocument();
@@ -1132,6 +1233,7 @@ const intentTree = createTree(intentRoot, {
   activate: (nodeId) => intentActivations.push(nodeId),
 });
 const intentInitial = intentTree.beginWindowRequest();
+intentRoot.focus();
 intentTree.commitWindow(intentInitial, fixtureWindow(0, 4));
 intentDocument.defaultView.flushAnimationFrame();
 intentRoot.scrollTop = ROW_H;
@@ -1158,6 +1260,7 @@ const programTree = createTree(programRoot, {
   },
 });
 const programInitial = programTree.beginWindowRequest();
+programRoot.focus();
 programTree.commitWindow(programInitial, fixtureWindow(0, 8));
 programDocument.defaultView.flushAnimationFrame();
 for (let index = 0; index < 4; index += 1) {
@@ -1196,6 +1299,7 @@ const narrowTree = createTree(narrowRoot, {
   },
 });
 const narrowInitial = narrowTree.beginWindowRequest();
+narrowRoot.focus();
 narrowTree.commitWindow(narrowInitial, fixtureWindow(0, 4));
 narrowDocument.defaultView.flushAnimationFrame();
 narrowRoot.scrollTop = 4 * ROW_H;
@@ -1223,6 +1327,7 @@ const movingRequests = [];
 const movingTree = createTree(movingRoot, {
   requestIndex: (index, generation) => movingRequests.push({index, generation}),
 });
+movingRoot.focus();
 movingTree.commitWindow(movingTree.beginWindowRequest(), fixtureWindow(0, 4));
 movingDocument.defaultView.flushAnimationFrame();
 movingRoot.scrollTop = 4 * ROW_H;
@@ -1308,6 +1413,7 @@ const unmeasuredRoot = new TestDocument().createElement("div");
 unmeasuredRoot.scrollTop = 17;
 const unmeasuredTree = createTree(unmeasuredRoot);
 const unmeasuredGeneration = unmeasuredTree.beginWindowRequest();
+unmeasuredRoot.focus();
 unmeasuredTree.commitWindow(unmeasuredGeneration, fixtureWindow(5, 1));
 assert.equal(unmeasuredRoot.scrollTop, 17);
 unmeasuredRoot.clientHeight = ROW_H;
@@ -1323,6 +1429,7 @@ const compactTree = createTree(compactRoot, {
   requestIndex: (index, generation) => compactRequests.push({index, generation}),
 }, 24);
 const compactGeneration = compactTree.beginWindowRequest();
+compactRoot.focus();
 compactTree.commitWindow(compactGeneration, fixtureWindow(0, 4));
 compactDocument.defaultView.flushAnimationFrame();
 assert.equal(compactRoot.style.getPropertyValue("--row-h"), "24px");
@@ -1358,6 +1465,7 @@ const outerRequests = [];
 const outerTree = createTree(outerRoot, {
   requestIndex: (index, generation) => outerRequests.push({index, generation}),
 }, 24, outerViewport, 24);
+outerRoot.focus();
 outerTree.commitWindow(outerTree.beginWindowRequest(), fixtureWindow(0, 4));
 outerDocument.defaultView.flushAnimationFrame();
 dispatchKey(outerRoot, "ArrowDown");
@@ -1388,13 +1496,15 @@ const passiveRoot = passiveDocument.createElement("div");
 passiveRoot.clientHeight = 2 * ROW_H;
 const passiveChanges = [];
 const passiveTree = createTree(passiveRoot, {activeChanged: nodeId => passiveChanges.push(nodeId)});
+passiveRoot.focus();
 passiveTree.commitWindow(passiveTree.beginWindowRequest(), fixtureWindow(0, 4));
 const retiredPassiveGeneration = passiveTree.beginWindowRequest();
 const acceptedOrdinaryGeneration = passiveTree.beginWindowRequest();
 assert.equal(passiveTree.commitPassiveWindow(retiredPassiveGeneration, unreadableWindow), false);
+const ordinaryChangeCount = passiveChanges.length;
 passiveTree.commitWindow(acceptedOrdinaryGeneration, fixtureWindow(200, 4));
-assert.notEqual(passiveRoot.getAttribute("aria-activedescendant"), null,
-  "a rejected passive publication cannot change ordinary active-row policy");
+assert.deepEqual([passiveRoot.getAttribute("aria-activedescendant"), passiveChanges.length], [null, ordinaryChangeCount],
+  "an ordinary window without the active node keeps it, never a nearby row");
 passiveTree.commitWindow(passiveTree.beginWindowRequest(), fixtureWindow(0, 4));
 const passiveActive = passiveRoot.getAttribute("aria-activedescendant");
 const passiveNode = treeItems(passiveRoot).find(row => row.id === passiveActive).dataset.nodeId;
@@ -1445,6 +1555,7 @@ const followRequests = [];
 const followTree = createTree(followRoot, {
   requestIndex: index => followRequests.push(index),
 });
+followRoot.focus();
 followTree.commitWindow(followTree.beginWindowRequest(), fixtureWindow(0, 256));
 const followActive = followRoot.getAttribute("aria-activedescendant");
 followTree.commitPassiveWindow(followTree.beginWindowRequest(), fixtureWindow(0, 256));
@@ -1485,6 +1596,7 @@ followRoot.scrollTop = 100 * ROW_H;
 followRoot.dispatch("scroll");
 followDocument.defaultView.flushAnimationFrame();
 assert.equal(followRoot.scrollTop, 100 * ROW_H, "manual scrolling retires the pending Follow correction");
+endGesture(followDocument);
 followRoot.clientHeight = 0;
 followDocument.defaultView.triggerResize(followRoot);
 followRoot.clientHeight = 8 * ROW_H;
@@ -1552,6 +1664,7 @@ const blockedTree = createTree(blockedRoot, {
   activeChanged:nodeId => blockedChanges.push(nodeId),
   manualScroll:(...bounds) => blockedScrolls.push(bounds),
 });
+blockedRoot.focus();
 blockedTree.commitWindow(blockedTree.beginWindowRequest(), fixtureWindow(0, 4));
 const blockedActive = blockedRoot.getAttribute("aria-activedescendant");
 blockedTree.commitPassiveWindow(blockedTree.beginWindowRequest(), fixtureWindow(0, 4));
@@ -1574,20 +1687,27 @@ blockedTree.dispose();
 const retainedDocument = new TestDocument();
 const retainedRoot = retainedDocument.createElement("div");
 retainedRoot.clientHeight = 2 * ROW_H;
+// Held arrows from a detached active row accumulate from the page's pending
+// travel target; the table pages nothing in and moves no row until the reply.
 const retainedRequests = [], retainedHighlights = [];
+let retainedPending = null;
 const retainedTree = createTree(retainedRoot, {
   requestIndex:(index, generation) => retainedRequests.push({index, generation}),
-  highlight:(...args) => retainedHighlights.push(args),
+  highlight:(...args) => { retainedHighlights.push(args); retainedPending = args[3]; },
+  pendingTravelTarget:() => retainedPending,
 });
+retainedRoot.focus();
 retainedTree.commitWindow(retainedTree.beginWindowRequest(), fixtureWindow(0, 4));
 retainedTree.commitPassiveWindow(retainedTree.beginWindowRequest(), fixtureWindow(200, 4));
 dispatchKey(retainedRoot, "ArrowDown");
 retainedRoot.dispatch("keydown", {key:"ArrowDown", shiftKey:true, preventDefault() {}});
-assert.deepEqual(retainedRequests.map(request => request.index), [1, 2], "held arrows accumulate from retained index");
-const retainedRequest = retainedRequests.at(-1);
-retainedTree.commitWindow(retainedRequest.generation, fixtureWindow(0, 4));
-assert.deepEqual(retainedHighlights, [["extend", fixtureWindow(0, 4).rows[2].node_id]]);
-assert.equal(retainedRoot.getAttribute("aria-activedescendant"), treeItems(retainedRoot)[2].id);
+assert.deepEqual(retainedRequests, [], "keyboard travel pages nothing in itself");
+assert.deepEqual(retainedHighlights, [["replace", null, true, 1, 0], ["extend", null, true, 2, 1]],
+  "held arrows accumulate from the retained row, then the pending target");
+assert.equal(retainedRoot.getAttribute("aria-activedescendant"), null, "the active row waits for the reply");
+retainedTree.commitWindow(retainedTree.beginWindowRequest(), fixtureWindow(0, 4), fixtureWindow(0, 4).rows[2].node_id);
+assert.equal(retainedRoot.getAttribute("aria-activedescendant"), treeItems(retainedRoot)[2].id,
+  "the reply's paint moves the active row");
 retainedTree.dispose();
 
 // A view change can move an ordinary active row off-window without any prior Follow.
@@ -1599,6 +1719,7 @@ const anchoredTree = createTree(anchoredRoot, {
   activeChanged:nodeId => anchoredChanges.push(nodeId),
   requestIndex:(index, generation) => anchoredRequests.push({index, generation}),
 });
+anchoredRoot.focus();
 anchoredTree.commitWindow(anchoredTree.beginWindowRequest(), fixtureWindow(0, 4));
 const anchoredNode = anchoredChanges.at(-1);
 anchoredTree.commitWindow(anchoredTree.beginWindowRequest(), {...fixtureWindow(200, 4),
@@ -2082,6 +2203,16 @@ rovingReuse = false;
 assert.equal(rovingTree.refreshWindow(fixtureWindow(0, 8)), true);
 assert.notEqual(treeItems(rovingRoot)[1], rovingElements[1]);
 assert.deepEqual(rovingStops(), onlyActive(1), "a replaced row takes the Tab state of its activity");
+// A click on another row's control leaves the row inactive; the focus it
+// takes makes that row the active one, so Tab stays within the list.
+const focusedControl = rovingControls(treeItems(rovingRoot)[3])[1];
+dispatchClick(focusedControl);
+assert.deepEqual(rovingStops(), onlyActive(1), "a control's click neither moves nor activates its row");
+rovingDocument.activeElement = focusedControl;
+focusedControl.dispatch("focusin");
+assert.deepEqual(rovingStops(), onlyActive(3), "the row holding focus is the active row");
+assert.equal(rovingRoot.getAttribute("aria-activedescendant"), treeItems(rovingRoot)[3].id);
+assert.equal(rovingRoot.scrollTop, 0, "focus on a control does not scroll");
 rovingReuse = true;
 rovingTree.commitPassiveWindow(rovingTree.beginWindowRequest(), fixtureWindow(20, 8));
 assert.deepEqual(rovingStops(), Array(8).fill([-1, -1, -1]), "a detached active row leaves no Tab stop in the window");
@@ -2096,6 +2227,42 @@ rovingRoot.scrollTop = 22 * ROW_H;
 rovingRoot.dispatch("scroll");
 assert.equal(rovingOverrides.length, 1, "a wheel scroll after focus is still the user's");
 rovingTree.dispose();
+{
+  // Focus that makes a control's row active sends no highlight or action,
+  // scrolls nothing and keeps a passive placement passive.
+  const focusDocument = new TestDocument();
+  const focusRoot = focusDocument.createElement("div");
+  focusRoot.clientHeight = 4 * ROW_H;
+  const focusCalls = [];
+  const focusTree = createTree(focusRoot, {
+    decorateRow: (element) => element.append(focusDocument.createElement("input")),
+    highlight: (...args) => focusCalls.push(["highlight", ...args]),
+    activate: (...args) => focusCalls.push(["activate", ...args]),
+  });
+  focusRoot.focus();
+  focusTree.commitWindow(focusTree.beginWindowRequest(), fixtureWindow(0, 8));
+  focusTree.commitPassiveWindow(focusTree.beginWindowRequest(), fixtureWindow(0, 8));
+  const focusInput = treeItems(focusRoot)[2].children.at(-1);
+  focusDocument.activeElement = focusInput;
+  focusInput.dispatch("focusin");
+  assert.equal(focusRoot.getAttribute("aria-activedescendant"), treeItems(focusRoot)[2].id);
+  assert.deepEqual([focusCalls, focusRoot.scrollTop], [[], 0], "focus on a control sends nothing and scrolls nothing");
+  dispatchKey(focusRoot, "ArrowDown");
+  assert.deepEqual(focusCalls, [["highlight", "replace", fixtureWindow(0, 8).rows[3].node_id, true, 3, 2]],
+    "a passive placement stays passive: the next arrow moves from the focused row");
+  // With nothing placed passively, focus that moves the active row still
+  // sends the next arrow from the focused row, not from the server highlight.
+  dispatchClick(treeItems(focusRoot)[1]);
+  assert.equal(focusRoot.getAttribute("aria-activedescendant"), treeItems(focusRoot)[1].id);
+  const laterInput = treeItems(focusRoot)[3].children.at(-1);
+  focusDocument.activeElement = laterInput;
+  laterInput.dispatch("focusin");
+  const callsBeforeArrow = focusCalls.length;
+  dispatchKey(focusRoot, "ArrowDown");
+  assert.deepEqual(focusCalls.slice(callsBeforeArrow), [["highlight", "replace", fixtureWindow(0, 8).rows[4].node_id, true, 4, 3]],
+    "the next arrow after focus moves the active row on from the focused row");
+  focusTree.dispose();
+}
 
 // Chromium rounds scroll offsets to device pixels. A keyboard reveal whose
 // bottom edge is less than half a device pixel clipped still owns the next Tab.
@@ -2129,14 +2296,119 @@ fractionalDocument.defaultView.flushAnimationFrame();
 assert.equal(fractionalRoot.getAttribute("aria-activedescendant"), treeItems(fractionalRoot)[14].id,
   "a wheel leaves the active row on its node");
 dispatchKey(fractionalRoot, "ArrowDown");
-assert.deepEqual(fractionalHighlights.at(-1), ["move_down", null],
-  "travel after a wheel continues from the server highlight");
+assert.deepEqual(fractionalHighlights.at(-1), ["replace", fractionalWindow.rows[15].node_id, true, 15, 14],
+  "travel after a wheel continues from the active row");
 fractionalTree.dispose();
+{
+  // At a fractional scale the scroll extent can end less than a device pixel
+  // short of the last row. A marked active row still partly in view is not
+  // re-picked by a scroll that is not the user's, so the keys that follow act
+  // on it; only a row wholly out of view gives way to a fully visible one.
+  const lastDocument = new TestDocument();
+  lastDocument.defaultView.devicePixelRatio = 1.75;
+  const lastRoot = lastDocument.createElement("div");
+  lastRoot.clientHeight = 337;
+  const tail = {offset: 0, total: 40, rows: fixtureViews.maximum.rows.slice(0, 40)};
+  const maximumTop = tail.total * 24 - 337 - 0.43;
+  let lastTop = 0;
+  Object.defineProperty(lastRoot, "scrollTop", {
+    get: () => lastTop,
+    set: value => { lastTop = Math.max(0, Math.min(maximumTop, Math.round(value * 1.75) / 1.75)); },
+  });
+  const lastCalls = [];
+  const lastTree = createTree(lastRoot, {
+    decorateRow: (element, row) => {
+      const box = lastDocument.createElement("input");
+      box.type = "checkbox";
+      box.click = () => lastCalls.push(["checkbox", row.node_id]);
+      element.append(box);
+    },
+    highlight: (...args) => lastCalls.push(["highlight", ...args]),
+    activate: (...args) => lastCalls.push(["activate", ...args]),
+  }, 24);
+  lastRoot.focus();
+  const lastRow = tail.rows.at(-1);
+  // End names the last row; the page commits the reply with its node.
+  lastTree.commitWindow(lastTree.beginWindowRequest(), tail);
+  const fromRow = treeItems(lastRoot).findIndex((item) => item.id === lastRoot.getAttribute("aria-activedescendant"));
+  dispatchKey(lastRoot, "End");
+  assert.deepEqual(lastCalls.at(-1), ["highlight", "replace", lastRow.node_id, true, tail.total - 1, fromRow],
+    "End names the last row");
+  lastTree.commitWindow(lastTree.beginWindowRequest(), tail, lastRow.node_id);
+  lastRoot.dispatch("scroll");
+  lastDocument.defaultView.flushAnimationFrame();
+  assert.equal(lastRoot.scrollTop, maximumTop, "the reveal stops at the clamped extent");
+  const lastItem = treeItems(lastRoot).find((item) => item.dataset.nodeId === lastRow.node_id);
+  assert.equal(lastRoot.getAttribute("aria-activedescendant"), lastItem.id,
+    "a last row a device pixel short of the extent stays active");
+  let spacePrevented = false;
+  lastRoot.dispatch("keydown", {key: " ", target: lastRoot, shiftKey: false, repeat: false,
+    get defaultPrevented() { return spacePrevented; },
+    altKey: false, ctrlKey: false, metaKey: false, preventDefault() { spacePrevented = true; }});
+  assert.equal(spacePrevented, true, "Space on the list is the table's, not a scroll");
+  dispatchKey(lastRoot, "Enter");
+  assert.deepEqual(lastCalls.slice(-2), [["checkbox", lastRow.node_id], ["activate", lastRow.node_id]],
+    "Space and Enter act on the last row");
+  // A scroll that is not the user's, such as a resize clamp.
+  const nonUserScroll = (top) => {
+    lastRoot.scrollTop = top;
+    lastRoot.dispatch("scroll");
+    lastDocument.defaultView.flushAnimationFrame();
+  };
+  nonUserScroll(maximumTop - 12);
+  assert.equal(lastRoot.getAttribute("aria-activedescendant"), lastItem.id,
+    "a non-user scroll that leaves the active row partly in view keeps it");
+  nonUserScroll(maximumTop - 3 * 24);
+  const lastFull = Math.floor((lastRoot.scrollTop + 337 + 0.5 / 1.75) / 24) - 1;
+  assert.equal(lastRoot.getAttribute("aria-activedescendant"),
+    treeItems(lastRoot).find((item) => item.dataset.nodeId === tail.rows[lastFull - tail.offset].node_id)?.id,
+    "a non-user scroll that leaves the active row wholly out of view marks the nearest fully visible row");
+  lastTree.dispose();
+}
+
+// A resize that pages a scroll window keeps the partly visible last row
+// active: the scroll-kind commit does not re-pick it by geometry (M2-B5 F1).
+{
+  const pDoc = new TestDocument();
+  pDoc.defaultView.devicePixelRatio = 1.75;
+  const pRoot = pDoc.createElement("div");
+  pRoot.clientHeight = 337;
+  const all = fixtureViews.maximum.rows;
+  const extentMax = () => 256 * 24 - pRoot.clientHeight - 0.43;
+  let pTop = 0;
+  Object.defineProperty(pRoot, "scrollTop", {
+    get: () => pTop,
+    set: value => { pTop = Math.max(0, Math.min(extentMax(), Math.round(value * 1.75) / 1.75)); },
+  });
+  const pRequests = [];
+  const pTree = createTree(pRoot, {
+    requestIndex: (index, generation, start) => pRequests.push({index, generation, start}),
+    highlight: () => {},
+  }, 24);
+  pRoot.focus();
+  const pLast = all.at(-1);
+  pTree.commitWindow(pTree.beginWindowRequest(), {offset: 200, total: 256, rows: all.slice(200)}, pLast.node_id);
+  pRoot.dispatch("scroll");
+  pDoc.defaultView.flushAnimationFrame();
+  const pItem = () => treeItems(pRoot).find((item) => item.dataset.nodeId === pLast.node_id)?.id;
+  assert.equal(pRoot.getAttribute("aria-activedescendant"), pItem(), "the revealed last row is active");
+  assert.equal(pRequests.length, 0, "the reveal pages nothing");
+  pRoot.clientHeight = 337 + 48;
+  pRoot.scrollTop = pTop;
+  pRoot.dispatch("scroll");
+  pDoc.defaultView.triggerResize(pRoot);
+  pDoc.defaultView.flushAnimationFrame();
+  assert.equal(pRequests.length, 1, "the resize pages a scroll window");
+  pTree.commitWindow(pRequests[0].generation, {offset: 0, total: 256, rows: all});
+  assert.equal(pRoot.getAttribute("aria-activedescendant"), pItem(),
+    "a scroll window committed after a resize keeps the partly visible last row active");
+  pTree.dispose();
+}
 
 // A manual scroll leaves the active row on its node, detached while outside
-// the rendered window. Up/Down after it continue from the server highlight,
-// so a partly clipped highlighted row is not skipped and Shift+arrow extends
-// from the anchor to the highlight plus one.
+// the rendered window. Up/Down after it continue from the active row, so a
+// partly clipped active row is not skipped and Shift+arrow extends from it to
+// the row beyond.
 const keptDocument = new TestDocument();
 const keptRoot = keptDocument.createElement("div");
 keptRoot.clientHeight = 10 * ROW_H;
@@ -2162,12 +2434,12 @@ keptWheel(3 * ROW_H + 7);
 assert.equal(keptRoot.getAttribute("aria-activedescendant"), keptActive,
   "a wheel that partly clips the active row leaves it active");
 dispatchKey(keptRoot, "ArrowDown");
-assert.deepEqual(keptHighlights.at(-1), ["move_down", null],
-  "Down from a partly clipped highlighted row is not skipped past its next row");
+assert.deepEqual(keptHighlights.at(-1), ["replace", keptWindow.rows[4].node_id, true, 4, 3],
+  "Down from a partly clipped active row is not skipped past its next row");
 keptRoot.dispatch("keydown", {key:"ArrowDown", shiftKey:true, altKey:false, ctrlKey:false, metaKey:false,
   defaultPrevented:false, preventDefault() {}});
-assert.deepEqual(keptHighlights.at(-1), ["move_down_extend", null],
-  "Shift+Down after a wheel extends from the anchor to the highlight plus one");
+assert.deepEqual(keptHighlights.at(-1), ["extend", keptWindow.rows[4].node_id, true, 4, 3],
+  "Shift+Down after a wheel extends from the active row to the row beyond");
 keptWheel(20 * ROW_H);
 assert.equal(keptRoot.getAttribute("aria-activedescendant"), keptActive,
   "a rendered active row scrolled out of view stays active");
@@ -2184,8 +2456,8 @@ assert.equal(keptRoot.getAttribute("aria-activedescendant"), null,
 assert.deepEqual(keptStops(), [], "a detached active row leaves no Tab stop");
 const keptRequestCount = keptRequests.length;
 dispatchKey(keptRoot, "ArrowDown");
-assert.deepEqual(keptHighlights.at(-1), ["move_down", null],
-  "Down with the active row detached continues from the server highlight");
+assert.deepEqual(keptHighlights.at(-1), ["replace", null, true, 4, 3],
+  "Down with the active row detached continues from it");
 assert.equal(keptRequests.length, keptRequestCount, "the app's highlight reveal reads the window, not the table");
 keptWheel(0);
 const keptReturn = keptRequests.at(-1);
@@ -2195,9 +2467,9 @@ assert.equal(keptRoot.getAttribute("aria-activedescendant"), keptActive,
 keptTree.dispose();
 
 // An app-published window after a manual scroll re-establishes the active
-// row's place and ends travel from the server highlight: an anchored view
-// change keeps the row and Down travels from it, and an unanchored one moves
-// the active row to the nearest row instead of detaching it.
+// row's place: an anchored view change keeps the row and Down travels from
+// it. An unanchored window of another view leaves the row's place unknown:
+// no nearby row is marked and Down starts from the first fully visible row.
 for (const anchored of [true, false]) {
   const publishedDocument = new TestDocument();
   const publishedRoot = publishedDocument.createElement("div");
@@ -2208,7 +2480,7 @@ for (const anchored of [true, false]) {
     requestIndex: (index, generation, start) => publishedRequests.push({index, generation, start}),
     highlight: (...args) => publishedHighlights.push(args),
   });
-  const publishedWindow = fixtureWindow(0, 64);
+  const publishedWindow = {...fixtureWindow(0, 64), view_revision: 1};
   publishedTree.commitWindow(publishedTree.beginWindowRequest(), publishedWindow, publishedWindow.rows[3].node_id);
   publishedDocument.defaultView.flushAnimationFrame();
   publishedRoot.dispatch("wheel");
@@ -2216,20 +2488,169 @@ for (const anchored of [true, false]) {
   publishedRoot.dispatch("scroll");
   publishedDocument.defaultView.flushAnimationFrame();
   if (anchored) {
-    publishedTree.commitWindow(publishedTree.beginWindowRequest(), {...fixtureWindow(0, 64),
+    publishedTree.commitWindow(publishedTree.beginWindowRequest(), {...fixtureWindow(0, 64), view_revision: 2,
       anchor_node_id: publishedWindow.rows[3].node_id, anchor_visible_index: 3}, null, false);
     dispatchKey(publishedRoot, "ArrowDown");
-    assert.deepEqual(publishedHighlights.at(-1), ["replace", publishedWindow.rows[4].node_id],
-      "after a manual scroll, an anchored view change returns Down to travel from the active row");
+    assert.deepEqual(publishedHighlights.at(-1), ["replace", publishedWindow.rows[4].node_id, true, 4, 3],
+      "after a manual scroll and an anchored view change, Down travels from the active row");
   } else {
     const paged = publishedRequests.at(-1);
-    publishedTree.commitWindow(paged.generation, fixtureWindow(paged.start, 64));
+    publishedTree.commitWindow(paged.generation, {...fixtureWindow(paged.start, 64), view_revision: 1});
     assert.equal(publishedRoot.getAttribute("aria-activedescendant"), null);
-    publishedTree.commitWindow(publishedTree.beginWindowRequest(), fixtureWindow(paged.start, 64), null, false);
-    assert.equal(publishedRoot.getAttribute("aria-activedescendant"), treeItems(publishedRoot)[0].id,
-      "after a manual scroll, an unanchored view change moves the active row to the nearest row");
+    publishedTree.commitWindow(publishedTree.beginWindowRequest(), {...fixtureWindow(paged.start, 64), view_revision: 2},
+      null, false);
+    assert.equal(publishedRoot.getAttribute("aria-activedescendant"), null,
+      "after a manual scroll, an unanchored view change marks no nearby row");
+    dispatchKey(publishedRoot, "ArrowDown");
+    assert.deepEqual(publishedHighlights.at(-1), ["replace", fixtureViews.maximum.rows[201].node_id, true, 201, 200],
+      "after an unanchored view change, Down starts from the first fully visible row, not the old index");
   }
   publishedTree.dispose();
+}
+
+// BUG-0391: on a fresh list scrolled by a scroll that is not the user's, focus
+// marks the first fully visible row and Down names the row below it; with no
+// active row at all, Down lands below the first fully visible row. Neither
+// pages anything in nor moves the active row before the reply.
+{
+  const freshDocument = new TestDocument();
+  const freshRoot = freshDocument.createElement("div");
+  freshRoot.clientHeight = 10 * ROW_H;
+  const freshRequests = [], freshHighlights = [];
+  const freshTree = createTree(freshRoot, {
+    requestIndex: (index, generation) => freshRequests.push({index, generation}),
+    highlight: (...args) => freshHighlights.push(args),
+  });
+  const freshWindow = fixtureWindow(0, 64);
+  freshTree.commitWindow(freshTree.beginWindowRequest(), freshWindow, null, false);
+  freshRoot.scrollTop = 41 * ROW_H;
+  freshRoot.dispatch("scroll");
+  freshDocument.defaultView.flushAnimationFrame();
+  assert.equal(freshRoot.getAttribute("aria-activedescendant"), null, "a fresh list marks no row before focus");
+  dispatchKey(freshRoot, "ArrowDown");
+  assert.deepEqual(freshHighlights.at(-1), ["replace", freshWindow.rows[42].node_id, true, 42, 41],
+    "with no active row, Down lands below the first fully visible row");
+  freshRoot.focus();
+  assert.equal(freshRoot.getAttribute("aria-activedescendant"), treeItems(freshRoot)[41].id,
+    "focus marks the first fully visible row");
+  const freshRequestCount = freshRequests.length;
+  dispatchKey(freshRoot, "ArrowDown");
+  assert.deepEqual(freshHighlights.at(-1), ["replace", freshWindow.rows[42].node_id, true, 42, 41],
+    "Down after focus names the row below the marked row");
+  assert.deepEqual([freshRequests.length, freshRoot.scrollTop], [freshRequestCount, 41 * ROW_H],
+    "travel pages nothing and scrolls nothing");
+  assert.equal(freshRoot.getAttribute("aria-activedescendant"), treeItems(freshRoot)[41].id,
+    "the active row waits for the reply");
+  freshTree.dispose();
+}
+
+// M2-B15 B1: a window of another view carries the active node's place in it,
+// as Plan's and Inventory's anchored reads do. The active row follows its
+// node to the new index and stays marked when the window holds it; when the
+// view no longer shows the node, no row is marked, Enter and Space act on no
+// row, and travel starts from the first fully visible row.
+for (const shown of [true, false]) {
+  const viewDocument = new TestDocument();
+  const viewRoot = viewDocument.createElement("div");
+  viewRoot.clientHeight = 10 * ROW_H;
+  const viewHighlights = [], viewActivations = [];
+  const viewTree = createTree(viewRoot, {
+    requestIndex: () => {},
+    highlight: (...args) => viewHighlights.push(args),
+    activate: (nodeId) => viewActivations.push(nodeId),
+  });
+  viewTree.commitWindow(viewTree.beginWindowRequest(), {...fixtureWindow(0, 64), view_revision: 1});
+  viewRoot.focus();
+  const clicked = fixtureViews.maximum.rows[3];
+  treeItems(viewRoot)[3].dispatch("click", {});
+  // The new view opens rows above: every row moves down by 200.
+  const shifted = (offset, count, anchor) => ({offset: offset + 200, total: fixtureViews.maximum.total + 200,
+    view_revision: 2, anchor_node_id: clicked.node_id, anchor_visible_index: anchor,
+    rows: fixtureViews.maximum.rows.slice(offset, offset + count).map((row) => ({...row,
+      visible_index: row.visible_index + 200, parent_visible_index: null, first_child_visible_index: null}))});
+  if (shown) {
+    viewTree.commitWindow(viewTree.beginWindowRequest(), shifted(0, 64, 203), null, false);
+    assert.equal(viewRoot.getAttribute("aria-activedescendant"),
+      treeItems(viewRoot).find((item) => item.dataset.nodeId === clicked.node_id).id,
+      "the active row follows its node to its index in the new view and stays marked");
+    dispatchKey(viewRoot, "Enter");
+    assert.deepEqual(viewActivations.slice(1), [clicked.node_id], "Enter acts on the node's row");
+    dispatchKey(viewRoot, "ArrowDown");
+    assert.deepEqual(viewHighlights.at(-1), ["replace", fixtureViews.maximum.rows[4].node_id, true, 204, 203],
+      "Down names the row below the node's new index");
+  } else {
+    viewTree.commitWindow(viewTree.beginWindowRequest(), shifted(100, 64, null), null, false);
+    viewTree.setPassiveScrollOffset(300);
+    viewDocument.defaultView.flushAnimationFrame();
+    assert.equal(viewRoot.getAttribute("aria-activedescendant"), null, "a node the view no longer shows is not active");
+    const highlightCount = viewHighlights.length;
+    viewRoot.dispatch("keydown", {key: " ", preventDefault() {}});
+    dispatchUnconsumedKey(viewRoot, "Enter");
+    assert.deepEqual([viewHighlights.length, viewActivations.length, treeItems(viewRoot).some((item) => item.dataset.active)],
+      [highlightCount, 1, false], "with the node gone, no row is marked and Space and Enter act on no row");
+    dispatchKey(viewRoot, "ArrowDown");
+    assert.deepEqual(viewHighlights.at(-1), ["replace", fixtureViews.maximum.rows[101].node_id, true, 301, 300],
+      "with the node gone, Down starts from the first fully visible row");
+  }
+  viewTree.dispose();
+}
+
+// A row key acts only on the active node's own row. Whatever leaves the
+// active index on a row that holds another node (here a reordered window that
+// carries no view revision, so no other rule catches it), Enter, Space and the
+// context-menu key act on no row there.
+{
+  const guardDocument = new TestDocument();
+  const guardRoot = guardDocument.createElement("div");
+  guardRoot.clientHeight = 10 * ROW_H;
+  const guardActivations = [];
+  const guardTree = createTree(guardRoot, {requestIndex: () => {}, highlight: () => {},
+    activate: (nodeId) => guardActivations.push(nodeId), context: (nodeId) => guardActivations.push(["context", nodeId])});
+  guardTree.commitWindow(guardTree.beginWindowRequest(), fixtureWindow(0, 64));
+  guardRoot.focus();
+  treeItems(guardRoot)[3].dispatch("click", {});
+  const sorted = {offset: 0, total: fixtureViews.maximum.total,
+    rows: fixtureViews.maximum.rows.slice(100, 164).map((row, index) => ({...row, visible_index: index,
+      parent_visible_index: null, first_child_visible_index: null}))};
+  guardTree.commitPassiveWindow(guardTree.beginWindowRequest(), sorted);
+  const activations = guardActivations.length;
+  guardRoot.dispatch("keydown", {key: " ", preventDefault() {}});
+  guardRoot.dispatch("keydown", {key: "Enter", preventDefault() {}});
+  guardRoot.dispatch("keydown", {key: "ContextMenu", preventDefault() {}});
+  assert.deepEqual(guardActivations.slice(activations), [],
+    "a row key never acts on another node's row at the active row's index");
+  assert.equal(treeItems(guardRoot).some((item) => item.dataset.active), false);
+  guardTree.dispose();
+}
+// A revision bump that moves no row, such as a selection, keeps the detached
+// active row's index through the anchor both pages read for it, whether the
+// page commits it passively (Inventory) or not (Plan): Down still names the
+// row below the active row. Unanchored, the bump leaves the place unknown and
+// Down starts from the first fully visible row.
+for (const [passive, anchored] of [[true, true], [false, true], [true, false], [false, false]]) {
+  const sameDocument = new TestDocument();
+  const sameRoot = sameDocument.createElement("div");
+  sameRoot.clientHeight = 10 * ROW_H;
+  const sameHighlights = [];
+  const sameTree = createTree(sameRoot, {requestIndex: () => {}, highlight: (...args) => sameHighlights.push(args)});
+  const at = (offset, revision) => ({offset, total: fixtureViews.maximum.total,
+    rows: fixtureViews.maximum.rows.slice(offset, offset + 64), view_revision: revision});
+  sameTree.commitWindow(sameTree.beginWindowRequest(), at(0, 1));
+  sameRoot.focus();
+  treeItems(sameRoot)[5].dispatch("click", {});
+  // Follow's window detaches the active row.
+  sameTree.commitPassiveWindow(sameTree.beginWindowRequest(), at(100, 1));
+  sameTree.setPassiveScrollOffset(120);
+  sameDocument.defaultView.flushAnimationFrame();
+  const bumped = {...at(100, 2), ...(anchored
+    ? {anchor_node_id: fixtureViews.maximum.rows[5].node_id, anchor_visible_index: 5} : {})};
+  if (passive) sameTree.commitPassiveWindow(sameTree.beginWindowRequest(), bumped);
+  else sameTree.commitWindow(sameTree.beginWindowRequest(), bumped, null, false);
+  dispatchKey(sameRoot, "ArrowDown");
+  assert.deepEqual(sameHighlights.at(-1), anchored ? ["replace", null, true, 6, 5]
+    : ["replace", fixtureViews.maximum.rows[121].node_id, true, 121, 120],
+    `a ${passive ? "passive" : "non-passive"} ${anchored ? "anchored" : "unanchored"} revision bump`);
+  sameTree.dispose();
 }
 
 // After a manual scroll a row key (Enter, ArrowRight/Left, the context-menu
@@ -2486,28 +2907,52 @@ refreshTree.dispose();
 assert.equal(refreshTree.refreshWindow(fixtureWindow(refreshRead.start, 32)), false);
 
 // Follow and move-scroll set the offset after the spacers grow. The scroll is
-// programmatic: no scroll read and no follow override, even right after a wheel.
+// programmatic: no scroll read and no follow override, and an explicit one
+// writes even right after a wheel. A Follow tick during the user's gesture
+// writes nothing and is not kept: the gesture's end tells the page, which
+// owns Follow. A page's own scroll is not the user's.
 const moveDocument = new TestDocument();
 const moveRoot = moveDocument.createElement("div");
 moveRoot.clientHeight = 4 * ROW_H;
 const moveRequests = [];
 const moveOverrides = [];
+let moveGestureEnds = 0;
 const moveTree = createTree(moveRoot, {
   requestIndex: (...value) => moveRequests.push(value),
   manualScroll: (...value) => moveOverrides.push(value),
+  gestureEnded: () => { moveGestureEnds += 1; },
 });
 moveTree.commitWindow(moveTree.beginWindowRequest(), {...fixtureWindow(0, 8), total: 8});
 moveDocument.defaultView.flushAnimationFrame();
 moveTree.commitWindow(moveTree.beginWindowRequest(), fixtureWindow(40, 8), null, false);
 assert.equal(moveRoot.children[0].style.blockSize, `${40 * ROW_H}px`, "the spacers reflect the new total first");
 moveRoot.dispatch("wheel");
-moveTree.setPassiveScrollOffset(42);
-assert.equal(moveRoot.scrollTop, 42 * ROW_H);
+moveTree.setPassiveScrollOffset(42, true);
+assert.equal(moveRoot.scrollTop, 42 * ROW_H, "an explicit jump writes even during the user's gesture");
 moveRoot.dispatch("scroll");
 moveDocument.defaultView.flushAnimationFrame();
 assert.equal(moveRoot.scrollTop, 42 * ROW_H);
 assert.deepEqual([moveRequests, moveOverrides], [[], []]);
+endGesture(moveDocument);
+await Promise.resolve();
+assert.equal(moveGestureEnds, 0, "a gesture that skipped no Follow tick tells the page nothing");
+moveRoot.dispatch("wheel");
+moveTree.setPassiveScrollOffset(41);
+assert.equal(moveRoot.scrollTop, 42 * ROW_H, "a Follow tick writes nothing during the user's gesture");
+moveTree.setScrollTop(43 * ROW_H);
+moveRoot.dispatch("scroll");
+assert.deepEqual(moveOverrides, [], "a page's scroll during the user's gesture is not the user's");
+endGesture(moveDocument);
+assert.equal(moveGestureEnds, 0, "the page hears of the gesture's end only after the current task");
+await Promise.resolve();
+assert.deepEqual([moveRoot.scrollTop, moveGestureEnds], [43 * ROW_H, 1],
+  "the gesture's end writes no skipped Follow tick and tells the page once");
+assert.deepEqual([moveRequests, moveOverrides], [[], []]);
+moveRoot.dispatch("wheel");
+moveTree.setPassiveScrollOffset(40);
 moveTree.dispose();
+await Promise.resolve();
+assert.equal(moveGestureEnds, 1, "a disposed table tells the page nothing");
 
 // Keyboard travel that scrolls is the user's scroll: its scroll event reports
 // manualScroll with the bounds it reached, as the page's Follow rule needs.
@@ -2555,6 +3000,350 @@ assert.notEqual(travelRoot.scrollTop, 0, "the plain commit reveals the active ro
 travelRoot.dispatch("scroll");
 assert.equal(travelOverrides.length, 3, "a plain window commit's reveal is not travel");
 travelTree.dispose();
+
+// A key marks a manual scroll only if the browser may scroll for it: after an
+// arrow the table handles in view, or a row click while the list holds focus,
+// a later direct scroll is the page's. A key the table leaves to the browser,
+// a wheel and a pointer on the scrollbar still mark it. The viewport is the
+// root itself or, as on Plan and Inventory, its ancestor.
+for (const nested of [false, true]) {
+  const markDocument = new TestDocument();
+  const markViewport = markDocument.createElement("div");
+  const markRoot = nested ? markDocument.createElement("div") : markViewport;
+  if (nested) markViewport.append(markRoot);
+  markViewport.clientHeight = 4 * ROW_H;
+  const markOverrides = [];
+  const markTree = createTree(markRoot, {manualScroll: (...bounds) => markOverrides.push(bounds)},
+    ROW_H, markViewport);
+  markTree.commitWindow(markTree.beginWindowRequest(), fixtureWindow(0, 8));
+  markRoot.focus();
+  const markKey = (key) => {
+    const event = {key, defaultPrevented: false, altKey: false, ctrlKey: false, metaKey: false,
+      shiftKey: false, preventDefault() { this.defaultPrevented = true; }};
+    markRoot.dispatch("keydown", event);
+    return event.defaultPrevented;
+  };
+  const markScroll = (top) => {
+    markViewport.scrollTop = top;
+    markViewport.dispatch("scroll");
+    markDocument.defaultView.flushAnimationFrame();
+  };
+  assert.equal(markKey("ArrowDown"), true);
+  markScroll(ROW_H);
+  assert.deepEqual(markOverrides, [], `an arrow the table handles in view marks no manual scroll (nested ${nested})`);
+  treeItems(markRoot)[2].dispatch("pointerdown");
+  dispatchClick(treeItems(markRoot)[2]);
+  assert.equal(markDocument.activeElement, markRoot);
+  markScroll(2 * ROW_H);
+  assert.deepEqual(markOverrides, [], `a row click on the focused list ends the pointer's mark (nested ${nested})`);
+  assert.equal(markKey("PageDown"), false);
+  markScroll(3 * ROW_H);
+  assert.equal(markOverrides.length, 1, `a key the browser scrolls for is the user's scroll (nested ${nested})`);
+  markViewport.dispatch("pointerdown");
+  dispatchClick(markViewport);
+  markScroll(4 * ROW_H);
+  assert.equal(markOverrides.length, 2, `a pointer on the scrollbar is the user's scroll (nested ${nested})`);
+  markViewport.dispatch("wheel");
+  markScroll(0);
+  assert.equal(markOverrides.length, 3, `a wheel is the user's scroll (nested ${nested})`);
+  markTree.dispose();
+}
+
+// The user's gesture is one record: from a wheel, touch, pointer press or a
+// scrolling key the table did not prevent until three frames pass with no
+// scroll the table did not write and no held pointer. While it is live every
+// such scroll is the user's and Follow writes nothing. The page's Follow rule
+// is modeled: a manual scroll that leaves the followed row turns Follow off.
+{
+  const followed = 10;
+  const gestureList = () => {
+    const document = new TestDocument();
+    const viewport = document.createElement("div");
+    const root = document.createElement("div");
+    viewport.append(root);
+    viewport.clientHeight = 4 * ROW_H;
+    const state = {follow: true, target: followed, overrides: []};
+    const tree = createTree(root, {
+      decorateRow: (element) => {
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        element.append(box);
+      },
+      manualScroll: (first, last) => {
+        state.overrides.push([first, last]);
+        if (state.target < first || state.target > last) state.follow = false;
+      },
+      // The page writes its current target when the gesture ends, if Follow is on.
+      gestureEnded: () => followTick(),
+    }, ROW_H, viewport);
+    tree.commitWindow(tree.beginWindowRequest(), fixtureWindow(0, 64));
+    root.focus();
+    const scroll = (top) => { viewport.scrollTop = top; viewport.dispatch("scroll"); };
+    const followTick = () => { if (state.follow) tree.setPassiveScrollOffset(state.target); };
+    const key = (name, target = root) => {
+      const event = {key: name, defaultPrevented: false, altKey: false, ctrlKey: false, metaKey: false,
+        shiftKey: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}};
+      target.dispatch("keydown", event);
+      return event.defaultPrevented;
+    };
+    followTick();
+    viewport.dispatch("scroll");
+    endGesture(document);
+    assert.equal(viewport.scrollTop, followed * ROW_H);
+    return {document, viewport, root, tree, state, scroll, followTick, key};
+  };
+  // BUG-0390: a key that scrolls nothing ends its gesture, so a later scroll
+  // the table did not write is not the user's and Follow stays on.
+  for (const [name, onCheckbox] of [[" ", true], ["PageDown", false]]) {
+    const list = gestureList();
+    const target = onCheckbox ? treeItems(list.root)[followed + 1].children.at(-1) : list.root;
+    assert.equal(list.key(name, target), false);
+    endGesture(list.document);
+    list.scroll(30 * ROW_H);
+    assert.deepEqual([list.state.overrides, list.state.follow], [[], true],
+      `a ${onCheckbox ? "checkbox's Space" : "PageDown"} that scrolls nothing leaves no gesture: Follow stays on`);
+    list.followTick();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H, "the next Follow tick writes");
+    list.tree.dispose();
+  }
+  // BUG-0392: a key's or a wheel's scroll whose first event keeps the followed
+  // row in view stays the user's through its later frames: Follow does not
+  // snap back meanwhile, and turns off once the scroll leaves the row.
+  for (const start of ["PageDown", "wheel"]) {
+    const list = gestureList();
+    if (start === "wheel") list.viewport.dispatch("wheel");
+    else assert.equal(list.key(start), false);
+    list.scroll(followed * ROW_H + ROW_H / 2);
+    list.document.defaultView.flushAnimationFrame();
+    assert.equal(list.state.follow, true, `${start}: a first scroll that keeps the followed row leaves Follow on`);
+    list.followTick();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H + ROW_H / 2,
+      `${start}: Follow writes nothing during the user's gesture`);
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, `${start}: the gesture's later scroll leaves the row and turns Follow off`);
+    endGesture(list.document);
+    await Promise.resolve();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H + 4 * ROW_H,
+      `${start}: Follow, turned off, does not snap back when the gesture ends`);
+    list.tree.dispose();
+  }
+  // A held pointer, as on the scroll bar, keeps the gesture through frames
+  // with no scroll; once released, three quiet frames end it.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("pointerdown");
+    list.scroll(followed * ROW_H + ROW_H / 2);
+    endGesture(list.document);
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, "a held pointer's later scroll is the user's");
+    list.document.dispatch("pointerup", {target: list.viewport});
+    endGesture(list.document);
+    list.scroll(0);
+    assert.equal(list.state.overrides.length, 2, "a released pointer's gesture ends");
+    list.tree.dispose();
+  }
+  // A held pointer stays held through later input, such as a wheel.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("pointerdown");
+    list.viewport.dispatch("wheel");
+    endGesture(list.document);
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, "a wheel during a held press keeps the press held");
+    list.tree.dispose();
+  }
+  // A window blur releases a press whose release the document never saw.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("pointerdown");
+    list.document.defaultView.dispatch("blur");
+    endGesture(list.document);
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.deepEqual([list.state.overrides, list.state.follow], [[], true], "a window blur releases a held press");
+    list.tree.dispose();
+  }
+  // A touch is held until touchend, not the pointercancel that starts its pan,
+  // so a pan that pauses and then leaves the row turns Follow off.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("pointerdown");
+    list.viewport.dispatch("touchstart");
+    list.document.dispatch("pointercancel", {target: list.viewport});
+    list.scroll(followed * ROW_H + ROW_H / 2);
+    endGesture(list.document);
+    list.followTick();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H + ROW_H / 2, "Follow writes nothing during a paused touch");
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, "a paused touch pan stays the user's until touchend");
+    list.document.dispatch("touchend", {target: list.viewport});
+    endGesture(list.document);
+    list.scroll(0);
+    assert.equal(list.state.overrides.length, 2, "touchend ends the touch's gesture");
+    list.tree.dispose();
+  }
+  // Focus ends only a key's part of the gesture: a page's focus restore during
+  // a wheel leaves the wheel's later scroll the user's.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("wheel");
+    list.scroll(followed * ROW_H + ROW_H / 2);
+    list.document.defaultView.flushAnimationFrame();
+    treeItems(list.root)[followed + 1].children.at(-1).dispatch("focusin");
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, "focus keeps a wheel's gesture");
+    list.tree.dispose();
+  }
+  // A smooth wheel scroll, one event a frame, stays one gesture however long
+  // it runs: its last frame, leaving the row, turns Follow off.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("wheel");
+    for (let frame = 1; frame <= 8; frame += 1) {
+      list.scroll(followed * ROW_H + (frame === 8 ? 4 * ROW_H : frame * 2));
+      list.document.defaultView.flushAnimationFrame();
+    }
+    assert.equal(list.state.follow, false, "a long smooth scroll stays the user's gesture");
+    list.tree.dispose();
+  }
+  // The quiet window is at least three frames and 100 ms: short frames do not
+  // shorten it, and long frames do not end it before three frames.
+  for (const [frameMs, frames, label] of [[8, 8, "8 ms frames"], [60, 3, "60 ms frames"]]) {
+    const list = gestureList();
+    list.document.defaultView.frameMs = frameMs;
+    list.viewport.dispatch("wheel");
+    for (let frame = 0; frame < frames; frame += 1) list.document.defaultView.flushAnimationFrame();
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, `the wheel's quiet window outlasts ${frames} ${label}`);
+    list.tree.dispose();
+  }
+  // A Follow tick during the gesture is skipped, not kept: when the gesture
+  // ends the page writes its target as it is then, only while Follow is on.
+  {
+    const list = gestureList();
+    assert.equal(list.key(" ", treeItems(list.root)[followed].children.at(-1)), false);
+    list.state.target = followed + 3;
+    list.followTick();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H, "a Follow tick writes nothing during the gesture");
+    list.state.target = followed + 5;
+    endGesture(list.document);
+    await Promise.resolve();
+    assert.equal(list.viewport.scrollTop, (followed + 5) * ROW_H,
+      "the gesture's end has the page write its current Follow target");
+    list.tree.dispose();
+  }
+  for (const [label, leave] of [
+    ["Follow turned off", (list) => { list.state.follow = false; }],
+    ["the table's travel out of view", (list) => {
+      list.tree.setScrollTop(30 * ROW_H, true, true);
+      list.viewport.dispatch("scroll");
+    }],
+  ]) {
+    const list = gestureList();
+    list.viewport.dispatch("wheel");
+    list.scroll(followed * ROW_H - ROW_H);
+    list.document.defaultView.flushAnimationFrame();
+    list.state.target = followed + 1;
+    list.followTick();
+    leave(list);
+    const top = list.viewport.scrollTop;
+    endGesture(list.document);
+    await Promise.resolve();
+    assert.deepEqual([list.state.follow, list.viewport.scrollTop], [false, top],
+      `after ${label} during the gesture, its end writes no Follow target`);
+    list.tree.dispose();
+  }
+  // An explicit write, such as Go to current, writes during a held scroll bar
+  // drag or a wheel's momentum and leaves the gesture live: the drag's or
+  // momentum's later scroll is still the user's and Follow does not snap back.
+  for (const start of ["pointerdown", "wheel"]) {
+    const list = gestureList();
+    list.viewport.dispatch(start);
+    list.scroll(8 * ROW_H);
+    list.document.defaultView.flushAnimationFrame();
+    list.state.target = 20;
+    list.tree.setPassiveScrollOffset(20, true);
+    assert.equal(list.viewport.scrollTop, 20 * ROW_H, `${start}: an explicit write lands during the gesture`);
+    list.viewport.dispatch("scroll");
+    list.document.defaultView.flushAnimationFrame();
+    assert.deepEqual([list.state.overrides, list.state.follow], [[[8, 11]], true],
+      `${start}: the explicit write's own scroll is not the user's`);
+    list.scroll(40 * ROW_H);
+    assert.equal(list.state.follow, false, `${start}: the gesture's later scroll stays the user's and turns Follow off`);
+    list.followTick();
+    if (start === "pointerdown") list.document.dispatch("pointerup", {target: list.viewport});
+    endGesture(list.document);
+    await Promise.resolve();
+    assert.equal(list.viewport.scrollTop, 40 * ROW_H, `${start}: Follow does not snap back`);
+    list.tree.dispose();
+  }
+}
+
+// Plain Space on the list clicks the active row's first enabled, shown
+// checkbox, after the row keys' reveal; it is prevented whenever a row is
+// active, marks no manual scroll, and waits while interaction is blocked.
+// Shift+Space and Space on a control keep the browser's behavior.
+{
+  const spaceDocument = new TestDocument();
+  const spaceRoot = spaceDocument.createElement("div");
+  spaceRoot.clientHeight = 4 * ROW_H;
+  const spaceChanges = [];
+  const spaceOverrides = [];
+  let spaceAllowed = true;
+  const spaceTree = createTree(spaceRoot, {
+    decorateRow: (element, row) => {
+      const boxes = ["hidden", "shown"].map((name) => {
+        const box = spaceDocument.createElement("input");
+        box.type = "checkbox";
+        box.hidden = name === "hidden";
+        // As HTMLElement.click() on a checkbox: it toggles and fires change.
+        box.click = () => { spaceChanges.push([row.node_id, name]); };
+        return box;
+      });
+      element.append(...boxes);
+    },
+    interactionAllowed: () => spaceAllowed,
+    manualScroll: (...bounds) => spaceOverrides.push(bounds),
+  });
+  const spaceKey = (target, shiftKey = false, repeat = false) => {
+    const event = {key: " ", target, shiftKey, repeat, defaultPrevented: false, altKey: false, ctrlKey: false,
+      metaKey: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}};
+    target.dispatch("keydown", event);
+    return event.defaultPrevented;
+  };
+  spaceRoot.focus();
+  spaceTree.commitWindow(spaceTree.beginWindowRequest(), fixtureWindow(0, 8));
+  const spaceRows = treeItems(spaceRoot);
+  assert.equal(spaceKey(spaceRoot), true, "Space on the list is prevented while a row is active");
+  assert.deepEqual(spaceChanges, [[spaceRows[0].dataset.nodeId, "shown"]],
+    "Space clicks the active row's first enabled, shown checkbox once");
+  spaceRoot.scrollTop = ROW_H;
+  spaceRoot.dispatch("scroll");
+  assert.deepEqual(spaceOverrides, [], "Space marks no manual scroll");
+  assert.equal(spaceKey(spaceRoot, true), false, "Shift+Space keeps the browser's behavior");
+  assert.equal(spaceKey(spaceRows[0].children.at(-1)), false, "an input keeps its own Space");
+  assert.equal(spaceChanges.length, 1);
+  spaceAllowed = false;
+  assert.equal(spaceKey(spaceRoot), true, "blocked Space is consumed");
+  assert.equal(spaceChanges.length, 1, "blocked Space clicks nothing");
+  spaceAllowed = true;
+  spaceRoot.dispatch("wheel");
+  spaceRoot.scrollTop = 4 * ROW_H;
+  spaceRoot.dispatch("scroll");
+  endGesture(spaceDocument);
+  assert.equal(spaceKey(spaceRoot), true);
+  assert.equal(spaceRoot.scrollTop, 0, "Space first reveals an active row out of view");
+  assert.deepEqual(spaceChanges.at(-1), [spaceRows[0].dataset.nodeId, "shown"]);
+  assert.equal(spaceChanges.length, 2);
+  // A held Space toggles once, as a native checkbox does: its repeats are
+  // consumed and click nothing.
+  assert.deepEqual([1, 2, 3].map(() => spaceKey(spaceRoot, false, true)), [true, true, true],
+    "a held Space's repeats are consumed");
+  assert.equal(spaceChanges.length, 2, "a held Space's repeats click nothing");
+  spaceRoot.scrollTop = ROW_H;
+  spaceRoot.dispatch("scroll");
+  assert.equal(spaceOverrides.length, 1, "a held Space marks no manual scroll");
+  spaceTree.dispose();
+}
 
 // The page can change its empty text after creation, shown or not.
 const changingRoot = new TestDocument().createElement("div");
@@ -2868,13 +3657,45 @@ assert.equal(documentListenerCount(), 0);
   actionTable.setRows([pair("m3"), pair("m0"), pair("m1", false)]);
   assertKeyedRows(["m3", "m0", "m1"]);
   assert.deepEqual([rowFor("m3"), rowFor("m0"), rowFor("m1")], [rowC, rowZero, rowA], "a reorder keeps every element");
-  assert.equal(rowC.detachCount, 1, "only the out-of-place row moves");
+  assert.equal(rowC.moveCount, 1, "only the out-of-place row moves");
   assert.equal(rowZero.detachCount, undefined);
   assert.equal(rowA.detachCount, undefined);
   assert.equal(actionOf(rowA).disabled, true, "the update hook disables a kept row");
   dispatchClick(rowA.children[1]);
   assert.equal(actions.length, 6, "a row disabled on update is not clicked");
   assertFillersFollowRows(actionRoot, 3, 0);
+
+  // A reorder also moves a kept row whose index did not change ([A,B,C] to
+  // [C,B,A] moves B); a move keeps the row's state and the focus inside it.
+  const reorderRoot = make();
+  const reorderTable = dataTable.createTree(reorderRoot, {
+    mode: "row-action", rowKey: (row) => row.id,
+    decorateRow: (element, row, kept) => {
+      if (!kept) { const button = make("button"); button.dataset.rowAction = ""; element.append(button); }
+      element.dataset.id = row.id;
+    },
+  }, FLAT_H);
+  reorderTable.setRows([pair("a"), pair("b"), pair("c")]);
+  const [rowKeptA, rowKeptB, rowKeptC] = reorderRoot.children;
+  flatDocument.activeElement = rowKeptB.children[0];
+  reorderTable.setRows([pair("c"), pair("b"), pair("a")]);
+  assert.deepEqual(reorderRoot.children, [rowKeptC, rowKeptB, rowKeptA]);
+  assert.equal(flatDocument.activeElement, rowKeptB.children[0], "a reorder keeps focus inside a moved row");
+  for (const row of [rowKeptA, rowKeptB, rowKeptC]) assert.equal(row.detachCount, undefined, "a kept row is moved, not detached");
+  assert.equal(rowKeptB.moveCount, 1, "a kept row moves through moveBefore");
+  reorderTable.dispose();
+  // Without moveBefore a kept row moves with insertBefore.
+  const plainRoot = make();
+  plainRoot.moveBefore = undefined;
+  const plainTable = dataTable.createTree(plainRoot, {
+    mode: "flat", rowKey: (row) => row.id, decorateRow: (element, row) => { element.dataset.id = row.id; },
+  }, FLAT_H);
+  plainTable.setRows([pair("a"), pair("b"), pair("c")]);
+  const [plainA, plainB, plainC] = plainRoot.children;
+  plainTable.setRows([pair("c"), pair("b"), pair("a")]);
+  assert.deepEqual(plainRoot.children, [plainC, plainB, plainA], "the fallback reorders kept rows");
+  assert.equal(plainB.detachCount, 1);
+  plainTable.dispose();
 
   assert.throws(() => actionTable.setRows([pair("m3"), pair("m3")]), /table row keys must be unique/);
   assertKeyedRows(["m3", "m0", "m1"]);
@@ -3061,19 +3882,24 @@ function assertTreeFixture(value) {
   );
 }
 
+// Ends the user's scroll gesture: enough frames and time pass with no scroll.
+function endGesture(document) {
+  for (let frame = 0; frame < 8; frame += 1) document.defaultView.flushAnimationFrame();
+}
+
 function dispatchKey(element, key) {
-  let prevented = false;
-  element.dispatch("keydown", {
+  const event = {
     key,
     defaultPrevented: false,
     altKey: false,
     ctrlKey: false,
     metaKey: false,
     preventDefault() {
-      prevented = true;
+      this.defaultPrevented = true;
     },
-  });
-  assert.equal(prevented, true);
+  };
+  element.dispatch("keydown", event);
+  assert.equal(event.defaultPrevented, true);
 }
 
 function dispatchUnconsumedKey(element, key) {

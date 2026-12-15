@@ -1045,6 +1045,7 @@ await tick(); await tick();
 assert.deepEqual(linkedAnchors, [linkedId(1), linkedId(20)], "linked Follow catches up once to the latest reliable outcome");
 assert.ok(linkedWindows.includes(36) && linkedWindows.includes(296));
 assert.equal(executionReview.follow.scrollOffset, 296);
+assert.equal(executionReview.follow.scrollExplicit, false, "an automatic Follow write is not explicit");
 assert.equal(executionTask.snapshot.executionPresentation.activeItem, null);
 globalThis.inventoryHarness.getPlanWindow = ordinaryPlanWindow;
 executionReview.follow.enabled = false;
@@ -1850,6 +1851,7 @@ assert.ok(followWindows.length > beforeContextGo,
 assert.ok(followWindows.slice(beforeContextGo).every(offset => offset === 296),
   "the explicit read and any pending background refresh use the context window");
 assert.equal(followReview.follow.scrollOffset, 296);
+assert.equal(followReview.follow.scrollExplicit, true, "Go's context read writes explicitly");
 assert.equal(followAnchors.length, 2, "cached target context needs no second anchor lookup");
 followReview.follow.scrollOffset = null;
 app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
@@ -1871,12 +1873,49 @@ heldFollowAnchor = null;
 await tick(); await tick();
 assert.ok(followWindows.slice(beforeCachedGo).every(offset => offset !== 36));
 assert.equal(followReview.follow.scrollOffset, 296, "the automatic reply cannot override the cached Go");
+assert.equal(followReview.follow.scrollExplicit, true, "a cached Go writes explicitly");
 
 followReview.follow.enabled = false;
 app.acceptTaskUpdate(followTask, followTask.snapshot.sessionId, null, followSnapshot(null, "integrity", "1:2"));
 assert.equal(followReview.follow.hasTarget, true, "a settled-file handoff retains a real navigation target");
 globalThis.inventoryCallbacks.onNavigateCurrent(followReview, false); await tick();
 assert.equal(followReview.follow.scrollOffset, 296, "Go remains usable in the gap between files");
+assert.equal(followReview.follow.scrollExplicit, true, "Go in the gap writes explicitly");
+// The end of a user's scroll gesture that skipped a Follow tick writes the
+// cached target again, only while Follow is on and the target is current.
+followReview.follow.scrollOffset = null;
+globalThis.inventoryCallbacks.onGestureEnd(followReview);
+assert.equal(followReview.follow.scrollOffset, null, "with Follow off a gesture's end writes nothing");
+followReview.follow.enabled = true;
+const cachedAnchorKey = followReview.follow.anchorKey;
+followReview.follow.anchorKey = `${cachedAnchorKey}:stale`;
+globalThis.inventoryCallbacks.onGestureEnd(followReview);
+assert.equal(followReview.follow.scrollOffset, null, "a gesture's end writes no target from another view or item at once");
+followReview.follow.anchorKey = cachedAnchorKey;
+const rendersBeforeResume = renders.length;
+globalThis.inventoryCallbacks.onGestureEnd(followReview);
+assert.deepEqual([followReview.follow.scrollOffset, followReview.follow.scrollExplicit], [296, false],
+  "with Follow on a gesture's end writes the current target as Follow");
+assert.ok(renders.length > rendersBeforeResume, "the resumed Follow offset is rendered");
+{
+  // A target outside the loaded window, as after the user's scroll replaced
+  // it, is read again as Follow reads it, whether or not updates continue.
+  const savedWindow = followReview.window;
+  for (const sessionState of ["active", "completed"]) {
+    followReview.follow.scrollOffset = null;
+    followReview.window = followWindow(followReview.summary.view_revision, 0);
+    followTask.snapshot.sessionState = sessionState;
+    const windowsBefore = followWindows.length;
+    globalThis.inventoryCallbacks.onGestureEnd(followReview);
+    for (let turn = 0; turn < 6; turn += 1) await tick();
+    assert.deepEqual([followReview.follow.scrollOffset, followWindows.slice(windowsBefore).includes(296)], [296, true],
+      `a ${sessionState} session's gesture end reads and writes a target outside the loaded window`);
+  }
+  followTask.snapshot.sessionState = "active";
+  followReview.window = savedWindow;
+  followReview.follow.scrollOffset = null;
+}
+followReview.follow.enabled = false;
 followReview.follow.anchorKey = null;
 followReview.follow.anchorIndex = null;
 heldFollowAnchor = defer();

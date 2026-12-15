@@ -2061,6 +2061,15 @@ assert.equal(planWindows.length, followWindowBase + 2,
   "disjoint viewport settlement cannot re-admit its older intent after newer Follow admission");
 assert.equal(liveReview.window.offset, 1280);
 assert.equal(readsFor(liveReview).foregroundReaders, 0);
+// The end of the user's scroll gesture has Plan's Follow write its cached target.
+liveReview.follow.scrollOffset = null;
+const resumedRenders = [];
+globalThis.planReviewHarness.onRender = (task) => { resumedRenders.push(task.review.review?.follow?.scrollOffset); };
+globalThis.planReviewHarness.callbacks.onGestureEnd(liveReview);
+delete globalThis.planReviewHarness.onRender;
+assert.deepEqual([liveReview.follow.scrollOffset, liveReview.follow.scrollExplicit], [1280, false],
+  "with Follow on a gesture's end writes Plan's current target as Follow");
+assert.ok(resumedRenders.includes(1280), "the resumed Follow offset reaches Plan's review render");
 liveReview.follow.anchorKey = null;
 liveReview.follow.anchorIndex = null;
 liveReview.follow.scrollOffset = null;
@@ -3959,6 +3968,97 @@ await placementReview.highlightQueue;
 assert.equal(placementReview.summary, latestNavigation);
 assert.equal(planHighlights.length, heldBase + 2);
 
+// M2-B15 B1: the table names each keyboard target as {index, from}. EV-0058's
+// round-2 Shift sequence, adapted: Down, Down, then Shift+Down inside one
+// pending reply. The held step joins the run, which paints each accepted step;
+// Shift+Down from the pending target extends at the joined step's receipt,
+// with no conflict, and the range is rows 102 and 103.
+{
+  resetNavigation();
+  heldBase = planHighlights.length;
+  readBase = planWindows.length;
+  const r0 = placementReview.summary.highlight_revision;
+  navigationCallbacks.onHighlight(placementReview, "replace", placementNode(101), true, 101, 100);
+  await until(() => planHighlights.length === heldBase + 1);
+  const s101 = navigationSummary(101, {highlight_revision: r0 + 1});
+  planHighlights[heldBase].resolve(s101);
+  await until(() => planWindows.length === readBase + 1);
+  navigationCallbacks.onHighlight(placementReview, "replace", placementNode(102), true, 102, 101);
+  planWindows[readBase].resolve(placementWindow(s101, 96));
+  await until(() => planHighlights.length === heldBase + 2);
+  assert.equal(placementReview.summary, s101, "Shift sequence: the held step paints the accepted step");
+  assert.deepEqual(calls.at(-1).slice(3), [r0 + 1, "replace", placementNode(102)],
+    "Shift sequence: the held step joins the run");
+  navigationCallbacks.onHighlight(placementReview, "extend", placementNode(103), true, 103, 102);
+  const s102 = navigationSummary(102, {highlight_revision: r0 + 2});
+  planHighlights[heldBase + 1].resolve(s102);
+  await until(() => planHighlights.length === heldBase + 3);
+  assert.deepEqual(calls.at(-1).slice(3), [r0 + 2, "extend", placementNode(103)],
+    "Shift sequence: Shift+Down extends from the joined step's receipt, not the painted revision");
+  // The server extends from its anchor, row 102, to row 103.
+  const s103 = navigationSummary(103, {highlight_revision: r0 + 3,
+    highlight_anchor_node_id: s102.highlight_anchor_node_id, highlighted_count: 2});
+  planHighlights[heldBase + 2].resolve(s103);
+  await until(() => planWindows.length === readBase + 2);
+  const rangeWindow = placementWindow(s103, 96);
+  planWindows.at(-1).resolve(rangeWindow);
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.message, null, "Shift sequence: no conflict");
+  assert.deepEqual([placementReview.summary.highlight_anchor_node_id, placementReview.summary.highlight_focus_node_id],
+    [placementNode(102), placementNode(103)], "Shift sequence: the range is rows 102 and 103");
+  assert.equal(placementReview.keyboardRevealWindow, rangeWindow, "Shift sequence: the range paints as a keyboard reveal");
+}
+
+// Shift travel whose origin is not the base highlight's focus, such as the
+// active row after a retired run, starts its range there: it replaces the
+// highlight with the origin, then extends, and paints only the range.
+{
+  resetNavigation();
+  heldBase = planHighlights.length;
+  readBase = planWindows.length;
+  const r0 = placementReview.summary.highlight_revision;
+  navigationCallbacks.onHighlight(placementReview, "extend", placementNode(111), true, 111, 110);
+  await until(() => planHighlights.length === heldBase + 1);
+  assert.deepEqual(calls.at(-1).slice(3), [r0, "replace", placementNode(110)],
+    "a range from another origin first replaces the highlight with the origin");
+  planHighlights[heldBase].resolve(navigationSummary(110, {highlight_revision: r0 + 1}));
+  await until(() => planHighlights.length === heldBase + 2);
+  assert.equal(planWindows.length, readBase, "the range's start is not painted");
+  assert.deepEqual(calls.at(-1).slice(3), [r0 + 1, "extend", placementNode(111)], "then it extends to the target");
+  const range = navigationSummary(111, {highlight_revision: r0 + 2,
+    highlight_anchor_node_id: placementNode(110), highlighted_count: 2});
+  planHighlights[heldBase + 1].resolve(range);
+  await until(() => planWindows.length === readBase + 1);
+  planWindows.at(-1).resolve(placementWindow(range, 96));
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.summary, range);
+  assert.equal(placementReview.message, null);
+}
+
+// A run that never starts, such as while a selection is pending, leaves no
+// pending target: the next keyboard step starts a run of its own.
+{
+  resetNavigation();
+  heldBase = planHighlights.length;
+  placementReview.pending = "selection";
+  navigationCallbacks.onHighlight(placementReview, "replace", placementNode(101), true, 101, 100);
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.highlightNavigation, null, "an early return clears its pending target");
+  assert.equal(navigationCallbacks.onTravelTarget?.(placementReview) ?? null, null,
+    "the table reads no pending target");
+  placementReview.pending = null;
+  navigationCallbacks.onHighlight(placementReview, "replace", placementNode(101), true, 101, 100);
+  await until(() => planHighlights.length === heldBase + 1);
+  assert.deepEqual(calls.at(-1).slice(4), ["replace", placementNode(101)], "the next step is not swallowed");
+  const accepted = navigationSummary(101);
+  readBase = planWindows.length;
+  planHighlights[heldBase].resolve(accepted);
+  await until(() => planWindows.length === readBase + 1);
+  planWindows.at(-1).resolve(placementWindow(accepted, 96));
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.summary, accepted);
+}
+
 // An arrow during a pending replacement continues from its endpoint instead of
 // retiring it and moving from the stale highlight revision.
 for (const [pointer, arrow] of [["replace", "move_down"], ["extend", "move_down_extend"]]) {
@@ -3985,6 +4085,138 @@ for (const [pointer, arrow] of [["replace", "move_down"], ["extend", "move_down_
   await placementReview.highlightQueue;
   assert.equal(placementReview.summary, latestNavigation);
   assert.equal(placementReview.message, null, `${pointer}: no conflict`);
+}
+
+// An arrow that retires a pending click (a Shift keydown before Shift+Down, or
+// a click whose gesture the arrow cannot join) starts from the click's receipt:
+// it moves from the clicked row under the click's revision, with no conflict.
+for (const [pointer, interruptFirst, arrow] of [
+  ["replace", true, "move_down_extend"], ["extend", false, "move_down"], ["toggle", false, "move_down"],
+]) {
+  resetNavigation();
+  heldBase = planHighlights.length;
+  readBase = planWindows.length;
+  navigationCallbacks.onHighlight(placementReview, pointer, placementNode(101));
+  await until(() => planHighlights.length === heldBase + 1);
+  if (interruptFirst) navigationCallbacks.onNavigationInterrupt(placementReview);
+  navigationCallbacks.onHighlight(placementReview, arrow, null);
+  navigationCallbacks.onHighlight(placementReview, arrow, null);
+  const clicked = navigationSummary(101);
+  planHighlights[heldBase].resolve(clicked);
+  await until(() => planHighlights.length === heldBase + 2);
+  assert.deepEqual(calls.at(-1).slice(3), [clicked.highlight_revision, arrow, null],
+    `${pointer}: the arrow moves under the retired click's revision`);
+  const stepped = navigationSummary(102, { highlight_revision: clicked.highlight_revision + 1 });
+  planHighlights[heldBase + 1].resolve(stepped);
+  await until(() => planWindows.length === readBase + 1);
+  planWindows.at(-1).resolve(placementWindow(stepped, 96));
+  await until(() => planHighlights.length === heldBase + 3);
+  assert.deepEqual(calls.at(-1).slice(3),
+    [stepped.highlight_revision, arrow.endsWith("_extend") ? "extend" : "replace", placementNode(103)],
+    `${pointer}: a repeat pressed before the run started continues from the clicked row`);
+  latestNavigation = navigationSummary(103, { highlight_revision: stepped.highlight_revision + 1 });
+  planHighlights[heldBase + 2].resolve(latestNavigation);
+  await until(() => planWindows.length === readBase + 2);
+  planWindows.at(-1).resolve(placementWindow(latestNavigation, 96));
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.summary, latestNavigation, `${pointer}: the arrow paints`);
+  assert.equal(placementReview.message, null, `${pointer}: no highlight_changed_retry`);
+}
+
+// A retired relative move names no row the table showed, so its receipt never
+// becomes a base: the next arrow keeps the displayed revision, as before.
+resetNavigation();
+heldBase = planHighlights.length;
+readBase = planWindows.length;
+const displayedBeforeRetiredMove = placementReview.summary;
+navigationCallbacks.onHighlight(placementReview, "move_down", null);
+await until(() => planHighlights.length === heldBase + 1);
+navigationCallbacks.onNavigationInterrupt(placementReview);
+planHighlights[heldBase].resolve(navigationSummary(101));
+await placementReview.highlightQueue;
+navigationCallbacks.onHighlight(placementReview, "move_down", null);
+await until(() => planHighlights.length === heldBase + 2);
+assert.deepEqual(calls.at(-1).slice(3), [displayedBeforeRetiredMove.highlight_revision, "move_down", null],
+  "an arrow after a retired relative move is not based on its receipt");
+const retiredMoveConflict = { ...placementReview.highlightReceipt, disposition: "conflict" };
+planHighlights[heldBase + 1].resolve(retiredMoveConflict);
+await until(() => planWindows.length === readBase + 1);
+planWindows.at(-1).resolve(placementWindow(retiredMoveConflict, 96));
+await placementReview.highlightQueue;
+assert.match(wording(placementReview.message), /Highlight changed while navigation finished/);
+placementReview.message = null;
+
+// A click, Home or Escape after a retired relative move needs no base row, so
+// it follows the move's receipt with no conflict.
+for (const [name, gesture, node, focus] of [
+  ["click", "replace", placementNode(110), 110], ["Home", "first", null, 0], ["Escape", "clear", null, 101],
+]) {
+  resetNavigation();
+  heldBase = planHighlights.length;
+  readBase = planWindows.length;
+  navigationCallbacks.onHighlight(placementReview, "move_down", null);
+  await until(() => planHighlights.length === heldBase + 1);
+  navigationCallbacks.onNavigationInterrupt(placementReview);
+  const retired = navigationSummary(101);
+  planHighlights[heldBase].resolve(retired);
+  await placementReview.highlightQueue;
+  navigationCallbacks.onHighlight(placementReview, gesture, node);
+  if (gesture === "first") {
+    await until(() => planWindows.length === readBase + 1);
+    planWindows.at(-1).resolve(placementWindow(placementReview.summary, 0));
+    readBase += 1;
+  }
+  await until(() => planHighlights.length === heldBase + 2);
+  assert.equal(calls.at(-1)[3], retired.highlight_revision, `${name}: follows the retired move's receipt`);
+  const reply = navigationSummary(focus, { highlight_revision: retired.highlight_revision + 1 });
+  planHighlights[heldBase + 1].resolve(reply);
+  await until(() => planWindows.length === readBase + 1);
+  planWindows.at(-1).resolve(placementWindow(reply, gesture === "first" ? 0 : 96));
+  await placementReview.highlightQueue;
+  assert.equal(placementReview.summary, reply, `${name}: paints`);
+  assert.equal(placementReview.message, null, `${name}: no highlight_changed_retry`);
+}
+
+// Down, then a click before Down's reply, then Shift+Down before the click's:
+// the click follows Down's receipt and the arrow moves from the clicked row.
+// A click answered with a conflict names no row the table showed, so the
+// arrow keeps the displayed revision and never moves from the unshown row.
+for (const conflicted of [false, true]) {
+  resetNavigation();
+  heldBase = planHighlights.length;
+  readBase = planWindows.length;
+  const displayed = placementReview.summary;
+  navigationCallbacks.onHighlight(placementReview, "move_down", null);
+  await until(() => planHighlights.length === heldBase + 1);
+  navigationCallbacks.onNavigationInterrupt(placementReview);
+  navigationCallbacks.onHighlight(placementReview, "replace", placementNode(110));
+  const retired = navigationSummary(101);
+  planHighlights[heldBase].resolve(retired);
+  await until(() => planHighlights.length === heldBase + 2);
+  assert.equal(calls.at(-1)[3], retired.highlight_revision, "the click follows Down's receipt");
+  navigationCallbacks.onNavigationInterrupt(placementReview);
+  navigationCallbacks.onHighlight(placementReview, "move_down_extend", null);
+  const clicked = conflicted ? { ...retired, disposition: "conflict" }
+    : navigationSummary(110, { highlight_revision: retired.highlight_revision + 1 });
+  planHighlights[heldBase + 1].resolve(clicked);
+  await until(() => planHighlights.length === heldBase + 3);
+  const base = conflicted ? displayed : clicked;
+  assert.deepEqual(calls.at(-1).slice(3), [base.highlight_revision, "move_down_extend", null],
+    `${conflicted ? "conflicted" : "accepted"} click: the arrow's base`);
+  const reply = conflicted ? clicked : navigationSummary(111, { highlight_revision: clicked.highlight_revision + 1,
+    highlight_anchor_node_id: placementNode(110), highlighted_count: 2 });
+  planHighlights[heldBase + 2].resolve(reply);
+  await until(() => planWindows.length === readBase + 1);
+  planWindows.at(-1).resolve(placementWindow(reply, 96));
+  await placementReview.highlightQueue;
+  if (conflicted) {
+    assert.match(wording(placementReview.message), /Highlight changed while navigation finished/,
+      "an arrow after a conflicted click asks for a retry instead of moving silently");
+    placementReview.message = null;
+  } else {
+    assert.equal(placementReview.summary.highlight_focus_visible_index, 111, "the arrow moves from the clicked row");
+    assert.equal(placementReview.message, null);
+  }
 }
 
 // A press during the mutation round trip does not retire the accepted step:

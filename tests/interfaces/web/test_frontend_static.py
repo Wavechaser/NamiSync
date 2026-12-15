@@ -1970,6 +1970,20 @@ def test_sh_g_7_tree_row_height_and_accessibility_ownership(
     assert 'root.removeAttribute("aria-activedescendant");' in tree
 
 
+def test_tree_row_stripes_follow_visible_index_not_child_position(
+    built_wheel: BuiltWheel,
+) -> None:
+    assets = _wheel_assets(built_wheel)
+    app_css = assets["app.css"]
+    assert not re.search(r"\.nami-tree-row:nth-child", app_css)
+    assert re.search(
+        r'^\.nami-file-list__grid \.nami-tree-row\[data-stripe="true"\] \{\s*'
+        r"background: var\(--color-neutral-surface-subtle\);",
+        app_css, re.M,
+    )
+    assert 'element.dataset.stripe = "true"' in assets["data_table.js"]
+
+
 def test_flat_table_rule_block_paints_zebra_then_row_action_states(
     built_wheel: BuiltWheel,
 ) -> None:
@@ -1999,7 +2013,7 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
     # One ordered block: zebra, then hover, press and focus, each on the whole
     # row and only in row-action mode.
     row = ".nami-data-table--row-action .nami-data-table__row"
-    enabled = ":has([data-row-action]:not(:disabled))"
+    enabled = ':has([data-row-action]:not(:disabled):not([aria-disabled="true"]))'
     ordered = (
         (".nami-data-table__row:nth-child(even)", "background: var(--color-neutral-surface-subtle);"),
         (f"{row}{enabled}:hover", "background: var(--color-neutral-surface-hover);"),
@@ -2016,6 +2030,16 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
         assert declaration in rules[0].group(1), selector
         positions.append(rules[0].start())
     assert positions == sorted(positions)
+    # A checking pair's select is aria-disabled, not :disabled; it paints alike.
+    assert f'{row}:has([data-row-action]:is(:disabled, [aria-disabled="true"])) {{' in app_css
+    assert '.nami-data-table--row-action [data-row-action]:is(:disabled, [aria-disabled="true"]) {' in app_css
+    # In forced colors the shared button hover and press do not repaint it.
+    assert re.search(
+        r"@media \(forced-colors: active\) \{\s*"
+        r'\.nami-data-table--row-action \[data-row-action\]\[aria-disabled="true"\]:is\(:hover, :active\) \{'
+        r"\s*color: var\(--color-neutral-foreground-disabled\);\s*forced-color-adjust: auto;\s*\}\s*\}",
+        app_css,
+    )
     flat_selectors = [
         selector
         for selector in re.findall(r"^\s*([^{}@/]+?)\s*\{", app_css, re.M)
@@ -2038,7 +2062,9 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
     assert not [
         selector
         for selector in re.findall(r"[^{},]*\[data-row-action\][^{},]*(?=[,{])", rules)
-        if re.search(r":(hover|active)", selector) and "[data-row-action]:disabled" not in selector
+        if re.search(r":(hover|active)", selector)
+        and "[data-row-action]:disabled" not in selector
+        and '[data-row-action][aria-disabled="true"]' not in selector
     ]
 
     # Setup's two forced-colors rules, carried over verbatim.
@@ -2050,6 +2076,24 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
         app_css,
     )
     assert forced is not None
+
+
+def test_review_pages_scroll_the_list_only_through_the_table() -> None:
+    """Every page scroll goes through the table, so its gesture record knows it (M2-B15)."""
+
+    direct_writes = (
+        r"\.scroll(?:Top|Left)\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=(?!=)",
+        r"\.scroll(?:To|By|IntoView(?:IfNeeded)?)?\s*\(",
+        r"[\"']scroll(?:Top|Left)[\"']",
+    )
+    pages = ("plan_review.js", "inventory_review.js", "app.js", "review_surface.js", "row_menu.js", "table_columns.js")
+    for name in pages:
+        source = (PROJECT_ROOT / ASSET_ROOT / name).read_text(encoding="utf-8")
+        # app.js keeps a review's left viewport as a record field, not a scroll.
+        if name == "app.js":
+            source = re.sub(r"\breview\.scrollTop\s*=(?!=)", "", source)
+        for pattern in direct_writes:
+            assert re.search(pattern, source) is None, (name, pattern)
 
 
 @pytest.mark.supplemental_node

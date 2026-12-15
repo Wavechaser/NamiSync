@@ -485,21 +485,33 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     return true;
   }
 
+  // The reopened active row's place: the window's anchor or row for it, else
+  // the place the table last held, while the view is the one it held it in.
+  function activeIndexIn(review) {
+    const window = review.window;
+    if (window.anchor_node_id === review.activeNodeId) return window.anchor_visible_index ?? null;
+    const row = window.rows.find((value) => value.node_id === review.activeNodeId);
+    if (row !== undefined) return row.visible_index;
+    const place = review.activePlace;
+    return place?.nodeId === review.activeNodeId && place.viewRevision === window.view_revision
+      ? place.visibleIndex : null;
+  }
+
   function ensureTree(review) {
     if (tree !== null) return;
     treeOwner = review;
     tree = createTree(body, {
       emptyText: NO_MATCH_MESSAGE,
       viewportRecord: () => review,
-      // A reopened review keeps its highlight as the active row even when the
-      // highlight lies outside the window read at the left position.
-      initialActive: Number.isFinite(review.scrollTop) && review.summary.highlight_focus_node_id != null
-        ? {
-          nodeId: review.summary.highlight_focus_node_id,
-          visibleIndex: review.summary.highlight_focus_visible_index,
-        }
+      // A reopened review keeps its active row, as Inventory's does, even when
+      // that row lies outside the window read at the left position. With its
+      // place unknown to the window, the row is kept without one.
+      initialActive: Number.isFinite(review.scrollTop) && review.activeNodeId != null
+        ? {nodeId: review.activeNodeId, visibleIndex: activeIndexIn(review)}
         : undefined,
       resized: () => { if (current === review) header?.refresh(); },
+      // The app asks a new view where the active node is (app.js anchorPlanActive).
+      activeChanged: (nodeId) => { review.activeNodeId = nodeId; },
       interrupt: () => {
         retainedFocus = null;
         if (current === review) callbacks.onNavigationInterrupt?.(review);
@@ -507,14 +519,18 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       manualScroll: (first, last) => {
         if (current === review) callbacks.onFollowOverride(review, first, last);
       },
+      gestureEnded: () => { if (current === review) callbacks.onGestureEnd?.(review); },
       decorateRow: (rowElement, row) => decorateRow(review, rowElement, row),
       reuseRow: (rowElement, row, previous) => reuseRow(review, rowElement, row, previous),
       toggle: (nodeId, expanded) => {
         if (current === review) callbacks.onViewChange(review, { collapseNodeId: nodeId, collapsed: !expanded });
       },
-      highlight: (gesture, nodeId) => {
-        if (current === review) callbacks.onHighlight(review, gesture, nodeId);
+      // Forwards gesture, node and, from keyboard travel, its keyboard mark,
+      // row index and origin.
+      highlight: (...gesture) => {
+        if (current === review) callbacks.onHighlight(review, ...gesture);
       },
+      pendingTravelTarget: () => current === review ? callbacks.onTravelTarget?.(review) ?? null : null,
       // Enter reveals a move group's destination, as its pill does; a click
       // on the row (with its event) only highlights it.
       activate: (nodeId, event) => {
@@ -546,6 +562,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
 
   function disposeTree() {
     if (tree === null) return;
+    if (committedWindow !== null) treeOwner.activePlace = {...tree.activePlace(), viewRevision: committedWindow.view_revision};
     disposing = true;
     try {
       tree.dispose();
@@ -571,14 +588,20 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   function openRowMenu(event, rowElement, review, row) {
-    const window = review.window;
+    const { node_id: nodeId, selection, expanded, row_kind: rowKind } = row;
     const owner = currentTask;
     const actionToken = review.action.token;
     const viewRevision = review.summary.view_revision;
     const selectionCommitted = record.selectionCommitted(owner);
     const sessionId = record.sessionId(owner);
+    // An execution tick replaces the window object; the menu outlives it while the row,
+    // its selection, expansion and kind hold.
+    const rowStillHolds = () => {
+      const now = review.window?.rows.find((value) => value.node_id === nodeId);
+      return now !== undefined && now.selection === selection && now.expanded === expanded && now.row_kind === rowKind;
+    };
     const isCurrent = () => current === review && currentTask === owner
-      && review.window === window && review.action.token === actionToken
+      && rowStillHolds() && review.action.token === actionToken
       && review.summary.view_revision === viewRevision && record.selectionCommitted(owner) === selectionCommitted
       && record.sessionId(owner) === sessionId
       && review.pending === null && !record.executeAttemptOpen(owner)
@@ -856,19 +879,19 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       } else if (!(admitted?.window === window && tree.commitWindow(admitted.generation, window))
           && !(previous?.view_revision === window.view_revision && tree.refreshWindow(window))) {
         // A new review opens at its window's offset; set again once rows give it height.
-        // A review left and shown again reopens at its left viewport, its
-        // active row on the highlight (data_table.js restoreViewport).
+        // A review left and shown again reopens at its left viewport with its
+        // active row (data_table.js restoreViewport).
         // A window the app publishes in the same view, such as follow or a move
         // reveal, is passive: the active row stays the user's.
         const reopening = previous === null && Number.isFinite(review.scrollTop);
-        if (previous === null && !reopening) list.scrollTop = window.offset * ROW_HEIGHT;
+        if (previous === null && !reopening) tree.setScrollTop(window.offset * ROW_HEIGHT);
         const generation = tree.beginWindowRequest();
         if (previous?.view_revision === window.view_revision || Number.isSafeInteger(review.moveScrollOffset)) {
           tree.commitPassiveWindow(generation, window);
         }
-        else tree.commitWindow(generation, window, reopening ? review.summary.highlight_focus_node_id ?? null : null, false);
+        else tree.commitWindow(generation, window, null, false);
         if (reopening) tree.restoreViewport(review.scrollTop, review.summary.highlight_focus_visible_index);
-        else if (previous === null) list.scrollTop = window.offset * ROW_HEIGHT;
+        else if (previous === null) tree.setScrollTop(window.offset * ROW_HEIGHT);
       }
       committedWindow = window;
       admitted = null;
@@ -1183,12 +1206,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     reviewStatus.status.title = actionMessage;
     renderRows(review, task);
     if (Number.isSafeInteger(review.follow?.scrollOffset)) {
-      tree.setPassiveScrollOffset(review.follow.scrollOffset);
+      tree.setPassiveScrollOffset(review.follow.scrollOffset, review.follow.scrollExplicit === true);
       review.follow.scrollOffset = null;
     }
     if (Number.isSafeInteger(review.moveScrollOffset)) {
       // Query removal can grow the spacers; scroll only after their new height exists.
-      tree.setPassiveScrollOffset(review.moveScrollOffset);
+      tree.setPassiveScrollOffset(review.moveScrollOffset, true);
       review.moveScrollOffset = null;
     }
     if (focusedPlanRequestId !== review.summary.request_id) focusedPlanRow = null;
