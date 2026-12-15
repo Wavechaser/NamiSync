@@ -1196,6 +1196,26 @@ Checkpoints:
   CLI, recents, ledger schema, import and export. `presets.json`'s
   placement decides through M2-B15's place-identity owner, and the store
   module joins its drift guard's list.
+  - **Delivered** in `d9e89c4a` after one review and an orchestrator
+    confirmation of its corrections (hostile JSON read as damaged so set-aside
+    still recovers; an applied slot carries no mount choice, matching the
+    picker; witnesses that reach the identity re-check, each mutant killed;
+    preset names bounded in UTF-16 units). Slots reuse the folder picker's
+    `FolderSlotTable`; seven bridge commands, wrappers and validators
+    deferred to their first consumer, M2-B13b. `settings.json`'s matching
+    gap is [BUG-0378](BUGS.md#bug-0378).
+  - **Decisions** (user, 2026-12-15): saving under a name already in use is
+    refused (`name-taken`), not overwritten; a volume mounted twice applies
+    as `ambiguous` with no mount to pick, and volume labels are not stored
+    (the listing shows volume-relative paths), both accepted residuals.
+  - **Accepted residuals.** Identity is serial plus file system, so a
+    same-serial clone standing in for an offline original resolves, as for
+    Recent pairs; a volume mounted only at a folder is not found; placement
+    covers `presets.json`, not its `.bak`, kept copies or set-aside files (no
+    supported path names them); a link at `presets.json` is followed; recovery
+    keeps one `.bak` generation, so a second save after recovery replaces the
+    last pre-damage copy; names may hold invisible or look-alike characters,
+    a display concern for M2-B13b.
 - **M2-B13b Presets UI** (accepted 2026-12-14). A Presets card in Setup with
   availability like Recent pairs, Save as preset, and rename and delete in
   Settings. Depends on B13a and on M2-B5 landing, since both edit
