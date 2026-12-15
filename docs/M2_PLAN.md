@@ -569,7 +569,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
 | 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B15's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
-| 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | open: proposal to the user |
+| 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | open: owner accepted as M2-B16 (user, 2026-12-15) |
 
 Checkpoints:
 
@@ -1024,6 +1024,38 @@ Checkpoints:
     ruling). `--select-path` refuses `New\` and `.\New`. The literal
     select/exclude overlap refusal is the CLI's; through the workflow,
     exclude wins.
+- **M2-B16 CLI error owner** (accepted 2026-12-15, by user decision at
+  M2-B12e's recurrence pause; worked before B12e resumes). One table in
+  interfaces (`namisync/interfaces/cli_errors.py`) maps each public error
+  class the CLI can receive from core, db, workflows, dispatcher and the
+  service to its exit, reason, guidance and whether nothing was changed, or
+  names it as rendered by one command (it needs that error's payload) or
+  unreachable, with a reason. Broad CLI handlers ask the table first, and
+  `main()` does before its unexpected-error end, in text mode too. Whether
+  "nothing was changed" may be said is decided by the error and by the phase
+  the command reached, the stricter winning: a `try` with a broad handler
+  covers one service effect, so a read and a write are never reported by one
+  handler. Exit table and schema 1 unchanged; limit errors end as exit 3
+  `admission-refused` with `reason_detail` `population-limit`. Closes on:
+  witnesses that fail on base for the instances in the committed CLI (a pair
+  refused by a race reported as "could not start", an error read after
+  execution ran reported as never started, a visibility check that writes
+  nothing reported as "rows may have changed", a typed escape printing a
+  traceback, a dispatcher missing-session error reported as an unknown
+  location, an unreadable `settings.json` printing root guidance); a control
+  that a recording failure mid-loop still says rows may have changed; an AST
+  drift guard that discovers the public error classes and fails on one
+  missing from the table, on a broad handler that does not ask the table,
+  and on a named handler outside its command, with a counted allowlist and
+  mutation self-tests; COMMANDLINE and the ARCHITECTURE locator updated.
+  Would be proven wrong by: more than a third of mapped errors needing
+  per-command wording, rendered-by-one-command entries outnumbering mapped
+  ones, or the phase allowlist growing past a handful (then the owner
+  belongs at the service boundary). Non-goals: classes under `modules/`,
+  bare builtins raised with typed meaning, wording of session results.
+  B12e's new errors and its two instances (a population limit on `missing
+  acknowledge`, a settings read failure reported as a save failure) join
+  the table when B12e resumes.
 - **M2-B12e Ledger commands** (accepted 2026-12-14; rides along). `settings
   show/set`, `recent`, inventory listing without a rescan, `missing
   {list,acknowledge,restore}` and `history --kind/--since`, whose filtered
@@ -1053,6 +1085,11 @@ Checkpoints:
     is protected). Its review found introduced defects, two of them new
     instances of a mechanism already in this row's inherited items, so it is
     paused under SCOPE's recurrence rule (Segment B ledger, 2026-12-15).
+    It resumes after M2-B16 from that branch, with these review fixes in
+    its scope (user decision, 2026-12-15): `missing acknowledge|restore`
+    resolves rows by path-key range on the missing-rows index, not a
+    whole-location read; `settings set` refuses abbreviated options after
+    `--` and escapes that refusal; it writes nothing when nothing changes.
 - **M2-B13 Presets and the user config file** (accepted 2026-12-14; split into
   B13a and B13b by user decision the same day; presets ride along, the
   ownership decision does not). Presets live in a small db-owned file of
