@@ -336,9 +336,13 @@ def _presets_sample() -> dict[str, object]:
 
     sync_empty = "No Sync presets yet. Set folders and options, then Save as preset."
     newer = "Saved by a newer NamiSync; left untouched."
-    daily = ["Daily backup", "Source: Documents | Target: Backup\\Documents"]
+    # A Sync row's folders cell ends with its options line; an Integrity row has none.
+    plain = "Deleted files to trash · No filters"
+    daily = ["Daily backup", "Source: Documents | Target: Backup\\Documents | Deleted files to trash · "
+             "Verify execution · Preserve creation time · 2 filters"]
     photos = ["Photo archive", "Root: Pictures\\Archive"]
-    offsite = ["Offsite copy", "Source: Projects | Target: Offsite\\Projects"]
+    offsite = ["Offsite copy", "Source: Projects | Target: Offsite\\Projects | Additive sync · Verify execution · "
+               "Replaced files to trash · Preserve creation time · Preserve ACLs · Use source casing · 64 filters"]
     return {
         "setup": [
             card("Setup: empty (Sync)", sync_empty),
@@ -346,11 +350,12 @@ def _presets_sample() -> dict[str, object]:
             card("Setup: listed availability", rows=[
                 [*daily, "Online | Online", ""],
                 [*offsite, "Online | Offline", "Target: This folder no longer exists."],
-                ["Laptop sync", "Source: Users\\Public\\Desktop | Target: Laptop\\Desktop",
+                ["Laptop sync", f"Source: Users\\Public\\Desktop | Target: Laptop\\Desktop | {plain}",
                  "Checking… | Checking…", ""],
-                ["Shared drive", "Source: Team | Target: Shared\\Team", "Unavailable | Online",
-                 "Source: This volume is mounted more than once."],
-                ["Old archive", "Source: Archive | Target: Cold\\Archive", "Could not check | Could not check",
+                ["Shared drive", "Source: Team | Target: Shared\\Team | Deleted files to trash · 1 filter",
+                 "Unavailable | Online", "Source: This volume is mounted more than once."],
+                ["Old archive", f"Source: Archive | Target: Cold\\Archive | {plain}",
+                 "Could not check | Could not check",
                  "Source: Availability could not be checked. Target: Availability could not be checked."],
             ]),
             card("Setup: marked name, volume root",

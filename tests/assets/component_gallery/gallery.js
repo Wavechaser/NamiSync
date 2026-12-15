@@ -4781,9 +4781,11 @@ window.addEventListener("unhandledrejection", (event) => {
     const scrollRoot = document.scrollingElement;
     const scrollTop = scrollRoot.scrollTop;
     const LOCATIONS = { sync: ["source", "target"], inventory: ["root"] };
+    const plain = { deletion_policy: "trash", trash_on_update: false, preserve_created: false, preserve_acl: false,
+      propagate_source_casing: false, verify_after_execute: false, filter_count: 0 };
     const preset = (name, kind, ...paths) => kind === "sync"
-      ? { name, kind, source: paths[0], target: paths[1], root: null }
-      : { name, kind, source: null, target: null, root: paths[0] };
+      ? { name, kind, source: paths[0], target: paths[1], root: null, flags: plain }
+      : { name, kind, source: null, target: null, root: paths[0], flags: null };
     const online = ["online", "resolved"];
     function galleryStore(listing, presets = [], shown = {}) {
       const listeners = new Set();
@@ -4880,9 +4882,13 @@ window.addEventListener("unhandledrejection", (event) => {
       return element;
     }
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-    const daily = preset("Daily backup", "sync", "Documents", "Backup\\Documents");
+    const daily = { ...preset("Daily backup", "sync", "Documents", "Backup\\Documents"),
+      flags: { ...plain, verify_after_execute: true, preserve_created: true, filter_count: 2 } };
     const photos = preset("Photo archive", "inventory", "Pictures\\Archive");
-    const offsite = preset("Offsite copy", "sync", "Projects", "Offsite\\Projects");
+    // Every option on: the longest line, ellipsized in the narrower card.
+    const offsite = { ...preset("Offsite copy", "sync", "Projects", "Offsite\\Projects"), flags: {
+      deletion_policy: "additive", trash_on_update: true, preserve_created: true, preserve_acl: true,
+      propagate_source_casing: true, verify_after_execute: true, filter_count: 64 } };
     const specimens = { setup: [], settings: [] };
 
     setupCard("Setup: empty (Sync)", galleryStore("ready"));
@@ -4890,7 +4896,7 @@ window.addEventListener("unhandledrejection", (event) => {
     setupCard("Setup: listed availability", galleryStore("ready", [
       daily, offsite,
       preset("Laptop sync", "sync", "Users\\Public\\Desktop", "Laptop\\Desktop"),
-      preset("Shared drive", "sync", "Team", "Shared\\Team"),
+      { ...preset("Shared drive", "sync", "Team", "Shared\\Team"), flags: { ...plain, filter_count: 1 } },
       preset("Old archive", "sync", "Archive", "Cold\\Archive"),
     ], {
       "Offsite copy": { source: online, target: ["offline", "missing"] },
@@ -4926,11 +4932,13 @@ window.addEventListener("unhandledrejection", (event) => {
 
     const shownText = (element) => element.checkVisibility() ? element.textContent : "";
     const joined = (elements) => [...elements].map((element) => element.textContent).join(" | ");
+    // A row's folders cell: its paths, then a Sync preset's options.
+    const folderLines = (row) => joined(row.querySelectorAll(".nami-presets__path, .nami-presets__flags"));
     function rowEvidence(row) {
       if (row.classList.contains("nami-presets__row")) {
         return [
           row.querySelector(".nami-presets__name-value").textContent,
-          joined(row.querySelectorAll(".nami-presets__path")),
+          folderLines(row),
           joined(row.querySelectorAll(".nami-setup__availability")),
           row.title,
         ];
@@ -4939,7 +4947,7 @@ window.addEventListener("unhandledrejection", (event) => {
       return [
         row.querySelector(".nami-presets-settings__type").textContent,
         input.checkVisibility() ? input.value : row.querySelector(".nami-presets__name-value").textContent,
-        joined(row.querySelectorAll(".nami-presets__path")),
+        folderLines(row),
         [...row.querySelector(".nami-presets-settings__actions").children]
           .filter((control) => control.checkVisibility()).map((control) => control.textContent).join(" | "),
       ];

@@ -78,8 +78,14 @@ const choice = (purpose, digit, state = "resolved") => ({
   purpose, state, choice_id: state === "resolved" ? slot(digit) : null, continuation_id: null,
   display: null, location_id: null, candidates: [], detail: null,
 });
-const sync = (name, source = "src", target = "dst") => ({ name, kind: "sync", source, target, root: null });
-const inventory = (name, root = "root") => ({ name, kind: "inventory", source: null, target: null, root });
+// A Sync preset's listed options (PresetFlags); an Integrity preset has none.
+const FLAGS = Object.freeze({
+  deletion_policy: "trash", trash_on_update: false, preserve_created: true, preserve_acl: false,
+  propagate_source_casing: false, verify_after_execute: false, filter_count: 0,
+});
+const sync = (name, source = "src", target = "dst", flags = FLAGS) =>
+  ({ name, kind: "sync", source, target, root: null, flags });
+const inventory = (name, root = "root") => ({ name, kind: "inventory", source: null, target: null, root, flags: null });
 const syncState = (name, source_state, target_state) => ({ name, source_state, target_state, root_state: null });
 const rootState = (name, root_state) => ({ name, source_state: null, target_state: null, root_state });
 const ready = (presets) => ({ state: "ready", presets });
@@ -589,6 +595,58 @@ const cases = {
     assert.equal(byClass(marked, "nami-presets__name-value").title, "Mark⟦U+202E⟧d");
     byClass(marked, "nami-presets-settings__delete").click();
     assert.equal(byClass(marked, "nami-presets-settings__question").textContent, "Delete 'Mark⟦U+202E⟧d'?");
+  },
+
+  // A Sync preset's options read as one line under its folders in both cards:
+  // the deletion policy always, each switch only when on, then the filter
+  // count; an Integrity preset shows none, and a re-read repaints a kept row.
+  async "flags"() {
+    const ALL_ON = { deletion_policy: "additive", trash_on_update: true, preserve_created: true, preserve_acl: true,
+      propagate_source_casing: true, verify_after_execute: true, filter_count: 64 };
+    const ALL_OFF = { deletion_policy: "trash", trash_on_update: false, preserve_created: false, preserve_acl: false,
+      propagate_source_casing: false, verify_after_execute: false, filter_count: 0 };
+    const only = (key, filter_count = 1) => ({ ...ALL_OFF, [key]: true, filter_count });
+    const listed = [sync("All on", "src", "dst", ALL_ON), sync("All off", "src", "dst", ALL_OFF),
+      sync("ACL", "src", "dst", only("preserve_acl")), inventory("Inv")];
+    const first = [
+      ["All on", "Additive sync · Verify execution · Replaced files to trash · Preserve creation time · "
+        + "Preserve ACLs · Use source casing · 64 filters"],
+      ["All off", "Deleted files to trash · No filters"],
+      ["ACL", "Deleted files to trash · Preserve ACLs · 1 filter"],
+    ];
+    const lines = (rows) => rows.map((row) => [rowName(row),
+      allByClass(row, "nami-presets__flags").map((item) => [item.textContent, item.title])]);
+    const expect = (entries) => entries.map(([name, text]) => [name, text === null ? [] : [[text, text]]]);
+    const cells = (rows) => rows.map((row) => [...byClass(row, "nami-presets__folders").children]
+      .map((item) => item.classList.contains("nami-presets__flags") ? "flags" : "path"));
+
+    const view = await card();
+    await answer("read", ready(listed));
+    assert.deepEqual(lines(view.rows()), expect(first), "Setup: each Sync preset's options, text and tooltip");
+    assert.deepEqual(cells(view.rows()), Array(3).fill(["path", "path", "flags"]), "the options follow the folders");
+    await answer("probe", ready([syncState("All on", "resolved", "resolved"), syncState("All off", "resolved", "resolved"),
+      syncState("ACL", "resolved", "resolved"), rootState("Inv", "resolved")]));
+    view.part("refresh").click();
+    await answer("read", ready([sync("All on", "src", "dst", only("verify_after_execute", 0)),
+      sync("All off", "src", "dst", { ...only("trash_on_update", 0), deletion_policy: "additive" }),
+      sync("Created", "src", "dst", only("preserve_created")),
+      sync("Casing", "src", "dst", only("propagate_source_casing", 2)), inventory("Inv")]));
+    assert.deepEqual(lines(view.rows()), expect([
+      ["All on", "Deleted files to trash · Verify execution · No filters"],
+      ["All off", "Additive sync · Replaced files to trash · No filters"],
+      ["Created", "Deleted files to trash · Preserve creation time · 1 filter"],
+      ["Casing", "Deleted files to trash · Use source casing · 2 filters"],
+    ]), "a re-read repaints kept rows' options");
+    view.view.render({ ...view.context, kind: "inventory", target: null });
+    assert.deepEqual(lines(view.rows()), expect([["Inv", null]]), "Setup: an Integrity preset shows no options");
+    assert.deepEqual(cells(view.rows()), [["path"]]);
+
+    const settingsView = await settings();
+    settingsView.view.open();
+    await settle(listed);
+    assert.deepEqual(lines(settingsView.rows()), expect([...first, ["Inv", null]]),
+      "Settings: the same line, and none for an Integrity preset");
+    assert.deepEqual(cells(settingsView.rows()), [...Array(3).fill(["path", "path", "flags"]), ["path"]]);
   },
 
   async "settings-rename"() {

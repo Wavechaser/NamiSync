@@ -73,6 +73,7 @@ function presetCard() {
       const select = row.querySelector(".nami-presets__select");
       return {
         name: row.querySelector(".nami-presets__name-value")?.textContent ?? null,
+        flags: text(row.querySelector(".nami-presets__flags")),
         availability: [...row.querySelectorAll(".nami-setup__availability")].map((item) => item.dataset.availability),
         labels: [...row.querySelectorAll(".nami-setup__availability")].map((item) => item.textContent),
         title: row.title,
@@ -101,6 +102,7 @@ function settingsCard() {
       return {
         type: row.querySelector(".nami-presets-settings__type")?.textContent ?? null,
         name: row.querySelector(".nami-presets__name-value")?.textContent ?? null,
+        flags: text(row.querySelector(".nami-presets__flags")),
         editing: shown(input) ? input.value : null,
         actions: [...(row.querySelector(".nami-presets-settings__actions")?.children ?? [])]
           .filter(shown).map((control) => control.textContent),

@@ -239,7 +239,26 @@ function saveRefusal(reason, kind) {
   }
 }
 
-// A preset's folders, one line per location: volume-relative and marked.
+// A Sync preset's options in Setup's words, shortened, for one line under its
+// folders: the deletion policy always, a switch only when on, then the
+// filter count.
+const FLAG_WORDS = Object.freeze([
+  ["verify_after_execute", "Verify execution"],
+  ["trash_on_update", "Replaced files to trash"],
+  ["preserve_created", "Preserve creation time"],
+  ["preserve_acl", "Preserve ACLs"],
+  ["propagate_source_casing", "Use source casing"],
+]);
+
+function flagsText(flags) {
+  const count = flags.filter_count;
+  return [flags.deletion_policy === "additive" ? "Additive sync" : "Deleted files to trash",
+    ...FLAG_WORDS.filter(([key]) => flags[key]).map(([, words]) => words),
+    count === 0 ? "No filters" : count === 1 ? "1 filter" : `${count} filters`].join(" · ");
+}
+
+// A preset's folders, one line per location: volume-relative and marked; a
+// Sync preset's options follow on one more line.
 function appendFolders(container, preset) {
   for (const location of LOCATIONS[preset.kind]) {
     const line = document.createElement("span");
@@ -256,6 +275,13 @@ function appendFolders(container, preset) {
     line.append(label, value);
     container.append(line);
   }
+  if (preset.kind !== "sync") return;
+  const flags = document.createElement("span");
+  const text = flagsText(preset.flags);
+  flags.classList.add("nami-presets__flags");
+  render.renderText(flags, text);
+  flags.title = text;
+  container.append(flags);
 }
 
 function button(text, classes) {

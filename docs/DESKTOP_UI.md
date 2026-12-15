@@ -569,9 +569,14 @@ fresh checks—not first-match or cached authorization.
 The Presets card sits between Setup and Recent pairs and lists only the selected
 type's presets as Name, Folders and Availability, in the shared data table with
 Recent pairs' row geometry and five slots. Names and paths are marked; a volume
-root reads (volume root). Availability uses Recent pairs' labels per location
-(Online, Offline, Unavailable, Checking…, Could not check, with the reason in the
-row tooltip); every row stays visible and only an all-Online row applies, while
+root reads (volume root). Below a Sync preset's folders, one ellipsized line
+(the whole line as its tooltip) gives its options in Setup's words, shortened:
+Additive sync or Deleted files to trash, then each switch that is on (Verify
+execution, Replaced files to trash, Preserve creation time, Preserve ACLs, Use
+source casing), then No filters, 1 filter or N filters; an Integrity preset has
+none. This text stands in until icons like Setup's replace it. Availability
+uses Recent pairs' labels per location (Online, Offline, Unavailable,
+Checking…, Could not check, with the reason in the row tooltip); every row stays visible and only an all-Online row applies, while
 an all-Checking row stays focusable but inert. A new Setup form, Refresh, or a
 Settings read that left availability unchecked reads and probes the list again.
 
@@ -1081,7 +1086,8 @@ replay or claimed settlement. Existing drafts/frozen Plan-again choices remain
 unchanged. Read current defaults retries that card alone.
 
 Presets lists every saved preset as Type (Sync or Integrity), Name, Folders and
-Actions, with marked names and paths and no availability: opening Settings and
+Actions, with marked names and paths, a Sync preset's options line as in
+Setup's card, and no availability: opening Settings and
 its Refresh read the list without probing locations. Rename edits the name
 inline (Enter or Save sends the trimmed name, Escape or Cancel restores; the
 identical name closes without sending). Delete asks inline with focus on Cancel

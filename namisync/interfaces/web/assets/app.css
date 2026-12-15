@@ -1567,7 +1567,8 @@ body {
 }
 
 .nami-presets__name-value,
-.nami-presets__path-value {
+.nami-presets__path-value,
+.nami-presets__flags {
   display: block;
   min-inline-size: 0;
   overflow: hidden;

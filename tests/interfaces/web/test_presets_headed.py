@@ -78,6 +78,19 @@ def _online(row: dict[str, object]) -> bool:
     return row["availability"] == ["online", "online"]
 
 
+def _flags(options: dict[str, object]) -> str:
+    """The options line both presets lists show for a Sync preset saved with options."""
+    switches = {**options, **options["preservation"]}
+    words = ["Additive sync" if options["deletion_policy"] == "additive" else "Deleted files to trash"]
+    words += [word for key, word in (
+        ("verify_after_execute", "Verify execution"), ("trash_on_update", "Replaced files to trash"),
+        ("preserve_created", "Preserve creation time"), ("preserve_acl", "Preserve ACLs"),
+        ("propagate_source_casing", "Use source casing"),
+    ) if switches[key]]
+    count = len(options["filters"])
+    return " · ".join([*words, "No filters" if count == 0 else "1 filter" if count == 1 else f"{count} filters"])
+
+
 @pytest.mark.headed
 @pytest.mark.background_headed
 def test_presets_save_restart_apply_plan_rename_delete_and_recover(
@@ -116,6 +129,9 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
     listed = b["listed"]["card"]
     assert [row["name"] for row in listed["rows"]] == ["Nightly", "Gone"]
     shown_nightly, gone = listed["rows"]
+    # The listing's flags, as saved: Nightly's non-default options and its filter.
+    assert [row["flags"] for row in listed["rows"]] == [_flags(nightly["options"]), _flags(a["gone"]["options"])]
+    assert "1 filter" in shown_nightly["flags"]
     assert _online(shown_nightly) and shown_nightly["select_disabled"] is False
     assert shown_nightly["row_disabled"] == "false"
     assert gone["availability"][0] == "offline" and gone["labels"][0].endswith("Offline")
@@ -150,6 +166,7 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
 
     rename = b["settings_rename"]
     assert [(row["type"], row["name"]) for row in rename["listed"]["rows"]] == [("Sync", "Nightly"), ("Sync", "Gone")]
+    assert [row["flags"] for row in rename["listed"]["rows"]] == [row["flags"] for row in listed["rows"]]
     assert [row["editing"] for row in rename["renaming"]["rows"]] == ["Nightly 2", None]
     change = b["settings_change"]
     assert [row["name"] for row in change["renamed"]["rows"]] == ["Nightly 2", "Gone"]
