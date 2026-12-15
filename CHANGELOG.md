@@ -34,6 +34,15 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   (if still on, it catches up once the scroll ends); Space on a checkbox or a
   PageDown that scrolls nothing no longer turns it off at the next page scroll
   (M2-B15).
+- Up, Down, Home and End on a review list now move from the active row, or with
+  none from the first fully visible row, so the first Down on a fresh scrolled
+  list no longer jumps to the top; held arrows, and an arrow after a refused or
+  interrupted move, no longer start from a row the list never showed.
+  ArrowRight to a child and ArrowLeft to a parent now move with the
+  highlight's reply too. After a sort, search, filter, collapse or move reveal
+  in Plan, the active row stays on its item, as in Inventory, so Space, Enter
+  and the arrows no longer act from another row; a reopened Plan keeps its
+  active row rather than moving it to the highlight (M2-B15).
 
 #### Table keyboard and focus (2026-12-14 – 2026-12-15)
 

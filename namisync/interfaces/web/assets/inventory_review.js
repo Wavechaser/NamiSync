@@ -465,10 +465,12 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           collapseNodeId: nodeId, collapsed: !expanded,
         });
       },
-      // Forwards gesture, node and, from keyboard travel, its keyboard mark.
+      // Forwards gesture, node and, from keyboard travel, its keyboard mark,
+      // row index and origin.
       highlight: typeof callbacks.onHighlight !== "function" ? undefined : (...gesture) => {
         if (current !== null && !blocked()) callbacks.onHighlight(current, ...gesture);
       },
+      pendingTravelTarget: () => current === null ? null : callbacks.onTravelTarget?.(current) ?? null,
       activate: (nodeId) => {
         if (current === null || blocked()) return;
         callbacks.onDetail(current, nodeId);

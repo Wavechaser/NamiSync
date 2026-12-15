@@ -188,11 +188,11 @@ eligibility cannot authorize an unavailable parent operation.
 Plan and Inventory share row highlighting, separate from checkbox selection. Plain clicks replace the
 highlighted set; Ctrl-click toggles; Shift-click extends from the retained
 anchor; Ctrl+Shift-click adds a range. Arrow keys move focus, Shift+arrows
-extend, and Escape clears. An initial arrow sends `node_id: null`, which the
-server resolves relative to its retained focus. Repeated arrows retain one
-latest desired visible index, clamped on every input; their final endpoint uses
-the existing `replace` or `extend` gesture with a server-supplied node identity.
-An off-window endpoint is resolved through a revisioned window read. This is
+extend, and Escape clears. Every arrow, Home and End names an absolute visible
+index beside the table's travel origin; repeated arrows retain one latest
+desired visible index, clamped on every input. The endpoint uses the existing
+`replace` or `extend` gesture, with the node identity when the row is loaded;
+an off-window endpoint is resolved through a revisioned window read. This is
 not a deselection gesture, and Python continues to own range membership.
 The browser sends only a compact gesture endpoint with expected view/highlight revisions. Python
 resolves ranges against the full ordered visible view, including off-window rows;
@@ -206,16 +206,17 @@ This provides leading coverage when browser focus reveals preceding rows;
 in-window and pointer highlight reads retain the displayed window offset.
 Window rows carry highlight flags; scrolling, sorting and collapse preserve them,
 while search/filter changes clear them. Manual scrolling leaves the highlight and
-active row in place; until the app publishes another window, the next Up or Down
-travels from the server highlight, and Shift+arrow extends from its anchor. The
-captured highlight revision still fences a range extension. Pointer highlighting
+active row in place; the next Up or Down names the row beside the active row,
+and the active row moves only when the reply paints. The captured highlight
+revision still fences a range extension. Pointer highlighting
 does not request a keyboard focus ring; `:focus-visible` remains the
 keyboard-only ring. Checkboxes change membership without changing
 highlighting, and a checkbox inside a highlighted range applies to that range. Highlight-driven selection also
 carries Plan's execution-selection revision before one atomic workflow mutation.
 Inventory instead fences its file membership with the publication/view and
-highlight revisions; it creates no workflow operation. Inventory Home/End resolve
-the first/last visible row through the same bounded read and highlight queue.
+highlight revisions; it creates no workflow operation. Home/End in Plan and
+Inventory resolve the first/last visible row through the same bounded read and
+highlight queue.
 
 A first Inventory view opened from a scan checks every indexed file,
 including files outside the current filter or window; folder checkboxes reflect
@@ -645,20 +646,28 @@ One app-local Follow transaction uses the shared table reader for anchor and
 bounded window lookup. Each domain supplies identity and adoption rules. One
 captured automatic jump can finish while targets advance. Its successor samples
 the latest target, so a burst cannot cancel each jump or build a queue per item.
-Pane, session, view, gap and user-intent changes retire the exact request. Passive Inventory
-publication/reveal uses the existing tree painter and controller. It retains the
+Pane, session, view, gap and user-intent changes retire the exact request. Plan and
+Inventory share one active-row rule. Passive publication/reveal uses the
+existing tree painter and controller. It retains the
 active node identity and keyboard position while that row is outside the loaded
 window, removing only `aria-activedescendant` until the row renders again. It
 never chooses a replacement. Refresh selected retains the node target. Focusing
 the tree while the active row is off-window does not reveal it, move the viewport
-or override Follow. Explicit arrow/Home/End navigation starts from the retained
-row; a click re-engages ordinary active-row navigation, and after a manual
-scroll Up/Down continue from the server highlight. Enter, ArrowRight/Left and
+or override Follow. Explicit Up/Down navigation starts from the retained row,
+also after a manual scroll; Home/End name the first/last row. Each names its target
+for the app's lookup to page in. Enter, ArrowRight/Left and
 the context-menu key reveal an off-window active row, paging it in, before
 acting on it. Clear identity only when authoritative current-view evidence establishes disappearance,
 including filter/search/collapse/deletion, not because a bounded window omits it.
 Collapsing an active row's parent therefore clears that row and its Refresh
 selected target; expanding the parent does not restore the former active identity.
+Inventory's window reads nominate the active node; Plan's window read of a view
+revision its review window does not have also reads the active node's anchor
+(`get_plan_anchor`) and hands the table the same anchor fields. A window of
+another view that does not anchor the active node leaves its place unknown:
+no row is marked and travel starts from the first fully visible row. The table
+acts on the row at the active index only when that row holds the active node.
+A reopened review keeps its active row.
 Follow and Go never retarget highlighting, checkbox selection, detail or keyboard
 focus.
 

@@ -140,6 +140,9 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   const highlight = optionalCallback(callbacks, "highlight");
   const resized = optionalCallback(callbacks, "resized");
   const interrupt = callbacks.interrupt === undefined ? null : optionalCallback(callbacks, "interrupt");
+  // The row the page's pending keyboard travel is heading for, or null; the
+  // page owns it for as long as that travel runs.
+  const pendingTravelTarget = optionalCallback(callbacks, "pendingTravelTarget");
   const emptyText = callbacks.emptyText ?? null;
   if (emptyText !== null && typeof emptyText !== "string") {
     throw new TypeError("tree empty text must be a string");
@@ -171,8 +174,8 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   let activeVisibleIndex = callbacks.initialActive?.visibleIndex ?? null;
   let initializedActive = activeNodeId !== null;
   let passiveReveal = initializedActive;
-  let manualNavigation = false;
-  let keyboardGesture = "replace";
+  // The view revision of the last committed window, when windows carry one.
+  let committedRevision = null;
   // A row key (Enter, ArrowRight/Left, the context-menu key) waiting for the
   // keyboard read that pages its detached active row back in.
   let pendingRowKey = null;
@@ -184,13 +187,10 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   const table = createTableController(viewport, rowHeight, topInset, {
     requestIndex, requestCancelled, resized, viewportChanged: reconcileVisibleActive,
     // A manual scroll leaves the active row on its node, detached while it is
-    // outside the rendered window; the next Up or Down continues from the
-    // highlight, whose keyboard reveal brings it back into view.
+    // outside the rendered window; the next Up or Down travels on from it, and
+    // the reply's keyboard reveal brings the target into view.
     manualScroll: (first, last) => {
-      if (callbacks.interactionAllowed?.() !== false) {
-        manualNavigation = activeNodeId !== null;
-        passiveReveal = manualNavigation;
-      }
+      if (callbacks.interactionAllowed?.() !== false) passiveReveal = activeNodeId !== null;
       callbacks.manualScroll?.(first, last);
     },
     travelScroll: (first, last) => callbacks.manualScroll?.(first, last),
@@ -254,8 +254,8 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
 
   // The row holding focus is the active row: focus on a control in another
   // row, such as after a click on it, makes that row active without a
-  // highlight, an action or a scroll. It places the row passively, so the
-  // next Up or Down moves on from it rather than from the server highlight.
+  // highlight, an action or a scroll. It places the row passively, and the
+  // next Up or Down moves on from it.
   function onFocusIn(event) {
     if (event.target === root || callbacks.interactionAllowed?.() === false) return;
     let row = event.target;
@@ -263,7 +263,6 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     const entry = [...renderedByIndex.values()].find((value) => value.element === row);
     if (entry === undefined || entry.element === activeElement) return;
     passiveReveal = true;
-    manualNavigation = false;
     setActive(entry, false);
   }
 
@@ -344,15 +343,6 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       // carries that key; any other commit supersedes it.
       const pendingAction = requestKind === "keyboard" ? pendingRowKey : null;
       pendingRowKey = null;
-      // A window the app publishes re-establishes the active row's place, so
-      // it ends a manual scroll's detached travel from the server highlight.
-      // Pages publish same-view windows as passive or anchored on the active
-      // node; an unanchored, non-passive one would move the active row to a
-      // nearby rendered row instead of keeping it.
-      if (requestKind === "external" && manualNavigation) {
-        manualNavigation = false;
-        passiveReveal = false;
-      }
       if (passive) passiveReveal = true;
       const requestedIndex = admittedRequest?.index ?? null;
       const entries = paintRows(window);
@@ -363,6 +353,12 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       const adopting = activeNodeId !== null || withinFocus();
       const anchorMatches = activeNodeId !== null && window.anchor_node_id === activeNodeId;
       const disappeared = anchorMatches && window.anchor_visible_index === null;
+      // A window of another view revision that does not anchor the active
+      // node says nothing of where that node now is: the old index may name
+      // another row there.
+      const viewChanged = activeNodeId !== null && !anchorMatches && committedRevision !== null
+        && window.view_revision != null && window.view_revision !== committedRevision;
+      if (window.view_revision != null) committedRevision = window.view_revision;
       if (disappeared) { passiveReveal = true; clearActive(true); }
       else if (anchorMatches) {
         activeVisibleIndex = window.anchor_visible_index;
@@ -370,7 +366,10 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       }
       let target = null;
       if (requestKind === "keyboard") {
-        target = renderedByIndex.get(requestedIndex) ?? null;
+        // A highlight table pages in only the active row, so its keyboard
+        // read takes the active node's row; a plain table travels by index.
+        target = callbacks.highlight === undefined ? renderedByIndex.get(requestedIndex) ?? null
+          : entries.find(entry => entry.row.node_id === activeNodeId) ?? null;
         // A row key acts only on its own row: another node at the paged-in
         // index leaves the row detached and sends nothing.
         if (pendingAction !== null && target?.row.node_id !== pendingAction.nodeId) {
@@ -387,7 +386,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
         target = entries.find(entry => entry.row.node_id === activeNodeId) ?? null;
       }
       if (
-        !passiveReveal && !anchorMatches && target === null && requestKind !== "scroll" &&
+        !passiveReveal && !anchorMatches && !viewChanged && target === null && requestKind !== "scroll" &&
         requestedIndex !== null && adopting
       ) {
         target = renderedByIndex.get(requestedIndex) ?? null;
@@ -399,21 +398,27 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
           (entry) => entry.row.node_id === activeNodeId,
         ) ?? null;
       }
+      // With no active node, a focused list takes a nearby row; so does a
+      // preferred node the window does not hold. An active node the window
+      // does not hold is kept, never replaced by a nearby row.
       if (
         !passiveReveal && !anchorMatches && target === null && requestKind !== "scroll" && entries.length > 0
-        && adopting
+        && adopting && (activeNodeId === null || preferredNodeId !== null)
       ) {
         target = nearestEntry(entries, activeVisibleIndex);
       }
       if (target === null) {
-        if ((passiveReveal || anchorMatches) && !disappeared && total > 0) detachActive();
+        if (viewChanged && total > 0) {
+          detachActive();
+          activeVisibleIndex = null;
+        } else if ((passiveReveal || anchorMatches || activeNodeId !== null) && !disappeared && total > 0) {
+          detachActive();
+        }
         else clearActive(adopting && (passiveReveal || requestKind === "scroll" || disappeared));
       } else {
-        if (preferredNodeId !== null || requestKind === "keyboard") manualNavigation = false;
         if (requestKind === "keyboard" || preferredNodeId !== null) passiveReveal = false;
         setActive(target, reveal && requestKind !== "scroll", requestKind === "keyboard" || preferredNodeId !== null);
         if (pendingAction !== null) rowAction = pendingAction;
-        else if (requestKind === "keyboard" && callbacks.highlight !== undefined) highlight(keyboardGesture, target.row.node_id, true);
       }
     }, reveal);
     if (rowAction !== null) {
@@ -475,7 +480,10 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     root.removeAttribute("aria-activedescendant");
   }
 
-  function navigateTo(visibleIndex, gesture = "replace") {
+  // Moves the active row to a row in a table without a highlight callback;
+  // a table with one travels through travel(). A row outside the window is
+  // paged in first.
+  function navigateTo(visibleIndex) {
     pendingRowKey = null;
     pendingRowAction = null;
     table.resetTravel();
@@ -485,12 +493,40 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     const rendered = renderedByIndex.get(visibleIndex);
     if (rendered !== undefined) {
       acceptRenderedIntent(rendered, true, true);
-      // The third argument says the highlight comes from keyboard travel.
-      if (callbacks.highlight !== undefined) highlight(gesture, rendered.row.node_id, true);
       return;
     }
-    keyboardGesture = gesture;
     table.requestKeyboard(visibleIndex);
+  }
+
+  // Where keyboard travel starts: the row the page's pending travel is heading
+  // for, else the active row (kept while it is detached), else, with no active
+  // row, the first fully visible row.
+  function travelOrigin() {
+    const pending = pendingTravelTarget() ?? null;
+    if (Number.isSafeInteger(pending) && pending >= 0 && pending < table.total) return pending;
+    if (activeVisibleIndex !== null) return activeVisibleIndex;
+    const [first, last] = table.bounds(true);
+    return last >= first ? first : null;
+  }
+
+  // The one emitter of keyboard travel in a table with a highlight callback:
+  // Up and Down, plain or Shift, name the row beside travelOrigin(), Home and
+  // End the first or last row, and ArrowRight and ArrowLeft the active row's
+  // child or parent (`to`). Only Shift+Up and Shift+Down extend; the rest
+  // replace. Each carries {index, from: origin}, and the node when that row
+  // is rendered. The active row stays until the page
+  // paints the server's reply, which commits it with the highlight's node.
+  function travel({move, extend = false, to = null}) {
+    const from = to === null ? travelOrigin() : activeVisibleIndex;
+    // Travel supersedes a pending keyboard or scroll read of the table's own.
+    table.invalidateInternalRequest();
+    const total = table.total;
+    if (total <= 0) return;
+    const index = to !== null ? Math.max(0, Math.min(total - 1, to))
+      : move === "first" ? 0 : move === "last" ? total - 1
+        : from === null ? (move > 0 ? 0 : total - 1) : Math.max(0, Math.min(total - 1, from + move));
+    const rendered = renderedByIndex.get(index);
+    highlight(extend ? "extend" : "replace", rendered?.row.node_id ?? null, true, index, from);
   }
 
   function reconcileVisibleActive(preferredIndex = null) {
@@ -553,7 +589,6 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     pendingRowKey = null;
     pendingRowAction = null;
     passiveReveal = false;
-    manualNavigation = false;
     table.invalidateInternalRequest();
     setActive(entry, reveal, travel);
   }
@@ -604,17 +639,11 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     const gesture = keyboardHighlightGesture(event);
     if (!event.defaultPrevented && callbacks.highlight !== undefined && gesture !== null) {
       event.preventDefault();
-      const retainedIndex = table.keyboardIndex ?? activeVisibleIndex;
-      table.invalidateInternalRequest();
-      if ((passiveReveal || activeElement === null) && activeVisibleIndex !== null && gesture.startsWith("move_")
-          && !manualNavigation) {
-        navigateTo(Math.max(0, Math.min(table.total - 1,
-          retainedIndex + (gesture.startsWith("move_down") ? 1 : -1))),
-        gesture.endsWith("_extend") ? "extend" : "replace");
-        return;
+      if (gesture !== "clear") travel(gesture);
+      else {
+        table.invalidateInternalRequest();
+        highlight(gesture, null);
       }
-      if (gesture !== "clear") passiveReveal = false;
-      highlight(gesture, null);
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey
@@ -672,8 +701,8 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   // reveals a row wholly out of view ("revealed"); a detached row is paged in through a
   // keyboard read ("wait") whose commit applies the key once.
   function revealActiveForRowKey(event) {
-    const rendered = renderedByIndex.get(activeVisibleIndex);
-    if (activeNodeId === null) return "act";
+    const rendered = activeEntry();
+    if (activeNodeId === null || activeVisibleIndex === null) return "act";
     if (activeElement !== null) {
       // A partly clipped row is in view; the key acts on it where it is.
       const [first, last] = table.bounds();
@@ -682,17 +711,23 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       acceptRenderedIntent(rendered, true, true);
       return "revealed";
     }
-    if (rendered !== undefined || activeVisibleIndex < 0 || activeVisibleIndex >= table.total) return "act";
+    if (renderedByIndex.has(activeVisibleIndex) || activeVisibleIndex < 0 || activeVisibleIndex >= table.total) return "act";
     event.preventDefault();
     table.resetTravel();
-    keyboardGesture = "replace";
     pendingRowKey = {event, nodeId: activeNodeId};
     table.requestKeyboard(activeVisibleIndex);
     return "wait";
   }
 
+  // The active node's own rendered row. A row at the active index that holds
+  // another node is not it, so a row key there acts on no row.
+  function activeEntry() {
+    const entry = renderedByIndex.get(activeVisibleIndex);
+    return entry?.row.node_id === activeNodeId ? entry : undefined;
+  }
+
   function actOnActiveRow(event, revealed = false) {
-    const active = renderedByIndex.get(activeVisibleIndex);
+    const active = activeEntry();
     if (active === undefined) return;
     if (event.key === "ContextMenu" || event.key === "F10") {
       table.invalidateInternalRequest();
@@ -718,14 +753,14 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
         table.invalidateInternalRequest();
         toggle(active.row.node_id, true);
       } else if (active.row.expanded === true && active.row.first_child_visible_index !== null) {
-        navigateTo(active.row.first_child_visible_index);
+        travelOrNavigate(active.row.first_child_visible_index);
       }
     } else if (event.key === "ArrowLeft") {
       if (active.row.expanded === true) {
         table.invalidateInternalRequest();
         toggle(active.row.node_id, false);
       } else if (active.row.parent_visible_index !== null) {
-        navigateTo(active.row.parent_visible_index);
+        travelOrNavigate(active.row.parent_visible_index);
       }
     } else if (event.key === "Enter") {
       table.invalidateInternalRequest();
@@ -735,6 +770,13 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       table.invalidateInternalRequest();
       rowCheckbox(active.element)?.click();
     }
+  }
+
+  // ArrowRight to a child or ArrowLeft to a parent: named travel with a
+  // highlight callback, else a move of the active row.
+  function travelOrNavigate(visibleIndex) {
+    if (callbacks.highlight !== undefined) travel({to: visibleIndex});
+    else navigateTo(visibleIndex);
   }
 
   // A row's first enabled, shown checkbox, in document order.
@@ -819,6 +861,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   // so its scroll is never the user's.
   return Object.freeze({beginWindowRequest: table.beginWindowRequest, commitWindow,
     commitPassiveWindow, refreshWindow, setPassiveScrollOffset, restoreViewport,
+    activePlace: () => ({nodeId: activeNodeId, visibleIndex: activeVisibleIndex}),
     setScrollTop: table.setScrollTop, setEmptyText,
     acceptsWindow: table.acceptsWindow, finishWindowRequest: table.finishWindowRequest,
     schedule: table.schedule, cancelNavigation, dispose});

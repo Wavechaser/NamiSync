@@ -1544,16 +1544,49 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review table keyboard
 
+<a id="bug-0394"></a>
+
+- MINOR - FIXED (2026-12-15). Plan active row stale after a view change. After
+  a sort, search, filter, collapse or move reveal in Plan, the active row kept
+  its old index while that index held another item: Down named the row below
+  the old index, and Space, Enter and the context-menu key acted on that other,
+  unmarked row, possibly off screen. Cause: Plan's reads of a new view did not
+  carry the active node's place in it, as Inventory's anchored reads do, and
+  the table kept the old index, or moved the active row to a nearby row, and
+  acted on whatever row sat at the active index (`createTree`,
+  `data_table.js`). Corrective change at `anchorPlanActive` (`app.js`) and
+  `createTree` (`<pending>`, M2-B15 B1): Plan's panel reports its active node,
+  a read of a new view revision also reads that node's anchor and hands the
+  table Inventory's anchor fields, so the active row follows its node or, when
+  the view no longer shows it, clears and travel starts from the first fully
+  visible row. A window of another view that anchors no active node leaves
+  its place unknown, no nearby row replaces a kept active row, and row keys
+  act only on the row holding the active node.
+  Pre-existing since M2-B5; found by the M2-B15 B1 review.
+
+<a id="bug-0393"></a>
+
+- MINOR - FIXED (2026-12-15). Unstarted highlight run intent retention. A
+  highlight run that did not start, because a selection was pending or an
+  execution attempt was open, left its pending travel in place, so later arrows
+  joined that dead run and were ignored until other input retired it. Cause:
+  the run returned before its cleanup, leaving `review.highlightNavigation` set
+  (`queueRowHighlight`, `app.js`). Corrective change at `queueRowHighlight`
+  (`<pending>`, M2-B15 B1): the early return clears the run's intent when it
+  is still the current one. Pre-existing; found while expanding M2-B15.
+
 <a id="bug-0391"></a>
 
-- MINOR - OPEN (2026-12-14). Fresh list arrow origin mismatch. On a fresh list
+- MINOR - FIXED (2026-12-15). Fresh list arrow origin mismatch. On a fresh list
   scrolled by a non-user scroll, with no server highlight, focus marks the first
   fully visible row (for example row 41) but the first ArrowDown highlights row
   0 and scrolls to the top. Cause: with no server highlight the arrow is sent as
   a relative server move from no base, not from the row the table marked active.
-  A design that makes the active row every travel's origin is parked on branch
-  `claude/m2-b5-active`. Seen in real WebView2 by the M2-B5 checkpoint review
-  (F2); pre-existing and outside M2-B5.
+  Corrective change at `createTree` (`<pending>`, M2-B15 B1): one travel origin
+  names every Up, Down, Home and End target as a row, from the pending travel
+  target, else the active row, else the first fully visible row, and the active
+  row moves only when the reply paints. Seen in real WebView2 by the M2-B5
+  checkpoint review (F2); pre-existing.
 
 <a id="bug-0389"></a>
 

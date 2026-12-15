@@ -649,12 +649,26 @@ through a request. A scroll position the page sets to follow a moving item is pa
 never counts as the user's scroll; a scroll that reveals the row keyboard travel
 reached does. A key marks the user's scroll only when the browser may scroll for
 it, so a key the table handles leaves a later page scroll passive, as does a row
-click on the focused list. While the active row was placed passively,
-by such a follow, an external reveal or an anchored reply, the first Up or Down
-moves from that row's retained position even when it is scrolled out of the
-window. That move, such as Down after a click's highlight arrives, is keyboard
-travel like any other arrow: the page repaints its rows in place and reveals
-the highlight rather than rebuilding them.
+click on the focused list. Up and Down, plain or Shift, name the absolute row
+beside one origin: the row a pending keyboard run is heading for, else the
+active row, kept while it is scrolled out of view or out of the window, else
+the first fully visible row. Home and End name the first and last rows. The
+table sends the row as a replace, or for Shift+Up and Shift+Down an extend;
+Shift+Home and Shift+End replace as Home and End do. It pages nothing in
+itself; the app's lookup reads a row outside the review's window. The active
+row moves only when the reply paints, as keyboard travel: the page repaints
+its rows in place and reveals the highlight rather than rebuilding them.
+ArrowRight to an expanded row's first child and ArrowLeft to a row's parent
+travel the same way, from the active row. ArrowRight on a collapsed row and
+ArrowLeft on an expanded one instead ask the page to expand or collapse it, a
+view change rather than travel: they send no highlight and do not move the
+active row themselves. After a view change, such as a sort, search, filter,
+collapse, move reveal or selection, Plan and Inventory read where the active
+row's item now is: the active row follows the item to its new place and stays
+active. When the view no longer shows the item, no row is active and the next
+key starts from the first fully visible row. Space, Enter, ArrowRight/Left and
+the context-menu key act only on the active item's own row; with no such row
+they act on no row and pass to the browser, so Space scrolls the list.
 
 Tree root is one Tab stop using aria-activedescendant. Tab from the root reaches
 only the active row's in-row controls, and Shift+Tab from them returns to the
@@ -684,11 +698,9 @@ view, moves presentation focus to a fully visible row, or clears ARIA until the
 window covers the viewport; an active row any of which is still in view stays
 active. Neither activates a domain node. Keyboard/external targets reveal the
 whole row below the header.
-After a manual scroll, Up and Down continue from the server highlight and
-Shift+arrow extends from its anchor to the row beyond the highlight; the keyboard
-reveal scrolls the highlight back into view, while focusing the list does not
-scroll it. A window the app publishes, such as a view change or Follow update,
-ends this, and arrows again travel from the active row. Enter, ArrowRight/Left
+After a manual scroll, Up and Down continue from the active row; the reply's
+keyboard reveal scrolls the highlight back into view, while focusing the list
+does not scroll it. Enter, ArrowRight/Left
 and the context-menu key on an active row wholly out of view first reveal it,
 paging it in when it is outside the rendered window, then act on it once; the
 menu opens after the reveal's scroll, anchored to the row. When scroll paging
@@ -874,16 +886,20 @@ extend/add ranges in full server order. A checkbox in a multi-highlight set appl
 direct row contributions; singleton/outside-set folder stays recursive, with
 descendant checkbox aggregation. Search/filter clears highlight; sort/scroll/
 disclosure does not. Gestures send endpoints/revisions, not browser-owned row arrays.
-A held arrow paints each step the server accepts while later presses wait. A plain
-arrow after a click, or Shift+arrow after a Shift-click, pressed while that click's
-highlight is pending continues from the clicked row. Any other arrow pressed
-then, such as Shift+arrow after a plain click or an arrow after a Shift- or
-Ctrl-click, retires the click's paint but starts from its accepted highlight, so
-it too moves from the clicked row with no conflict. A click, Home/End or Escape
-follows the server's highlight from any retired gesture, accepted or refused,
-since it needs no base row; an arrow follows only one that accepted a click or
-table step to a named row, so after a retired relative move or a refused click,
-whose row the table never showed, the next arrow may still ask for a retry.
+A held arrow joins the pending run, which paints each step the server accepts
+while later presses wait; Space meanwhile acts on the last painted row, the
+active row. A plain arrow after a click, or Shift+arrow after a Shift-click,
+pressed while that click's highlight is pending continues from the clicked row.
+Any other arrow pressed then, such as Shift+arrow after a plain click or an
+arrow after a Shift- or Ctrl-click, retires the click's paint but starts from
+its accepted highlight, so it too moves from the clicked row with no conflict.
+Shift+arrow whose origin is not the highlight's focus, such as the active row
+after a retired run, starts its range there: the run replaces the highlight
+with that row, then extends. A click, Home/End, a plain arrow or Escape follows
+the server's highlight from any retired gesture, accepted or refused, since it
+needs no base row; Shift+arrow follows only one that accepted a click or a
+named step, so after a refused click the next Shift+arrow may still ask for a
+retry.
 
 Display labels/notices are bounded to 300 UTF-16 units; the highlighted node gets
 one complete detail read, never fan-out. Original-case paths/digests remain copyable.
@@ -1048,7 +1064,7 @@ it still opens its task. A static check (`test_frontend_static.py`) keeps the
 location and token there.
 
 Return view: a task review left for Settings or another task reopens where it
-was left, highlight unchanged; app pages keep their view until reload;
+was left, highlight and active row unchanged; app pages keep their view until reload;
 server-held views and drafts are never lost. The review record holds its left
 viewport (`scrollTop`). The shared table (`data_table.js`, `createTree`'s
 `viewportRecord`) writes it on each scroll and when the page is disposed,
@@ -1058,8 +1074,8 @@ same record, `restoreViewport` shows that position while the view still has a
 row there (the position, not necessarily the same row); otherwise it reveals
 the highlight, else shows the top. A position outside the retained window
 reads the window there through the table's ordinary window request. A reopened
-Plan's active row is the highlight, even when the highlight lies outside that
-window, so keys continue from it. A new review opens as before.
+Plan keeps its active row, as Inventory does, even when that row lies outside
+that window, so keys continue from it. A new review opens as before.
 
 ### Live execution controls
 
@@ -1380,7 +1396,7 @@ counts continue describing the actual published scan, not an integrity activity.
 ### Context menus
 
 Right-click targets the pointed row without changing execution selection or loading
-Details; Shift+F10/Menu targets focused Plan/active Inventory row. Show details
+Details; Shift+F10/Menu targets the active row in Plan and Inventory. Show details
 opens that exact row; Plan selection/Expand/Collapse reuse server scope. Committed,
 disabled/info Plan rows offer no selection; Inventory uses checkboxes, never context
 selection. Domain file/folder rows offer Refresh selected; eligible missing/acknowledged
