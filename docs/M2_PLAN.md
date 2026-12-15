@@ -1121,6 +1121,21 @@ Checkpoints:
     `settings set` names a read failure a save failure (both true). An
     interrupt in text mode prints a traceback, as every command outside a
     session wait does.
+- **M2-B17 Settings file replace under readers** (accepted 2026-12-15, by
+  user decision at M2-B12's checkpoint review; worked before M2-B13a, whose
+  presets file follows the same store pattern). Two `settings set` processes
+  at once fail about 4 saves in 135 with exit `4` "Access is denied" when
+  `os.replace` meets `settings.json` held open by another process's read;
+  no update is lost and the message is true. `SemanticSettingsStore`
+  (`db/settings.py`) serializes commits under its named mutex, but its reads
+  open the file without delete sharing and outside the mutex, so any reader
+  (the CLI, the desktop) can fail a concurrent save. Owner: the settings
+  store; the fix stays inside it (a read that does not block replacement,
+  or a bounded retry, whichever the evidence supports) and B13a's presets
+  store inherits it. Closes on: a concurrent real-process witness that fails
+  on base and passes after; reads still never see a torn file; the mutex,
+  the file format and the save's truthful failure message unchanged.
+  Non-goals: lock-free merging of concurrent edits, the desktop's save UI.
 - **M2-B13 Presets and the user config file** (accepted 2026-12-14; split into
   B13a and B13b by user decision the same day; presets ride along, the
   ownership decision does not). Presets live in a small db-owned file of
