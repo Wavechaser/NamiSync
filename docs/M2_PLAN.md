@@ -962,6 +962,19 @@ Checkpoints:
     change and the keyboard-read origin term, keeping one table backstop: a
     window of a new view that does not anchor the active node leaves no stale
     position.
+  - **Outcome D decisions** (user, 2026-12-15). The active row is a node that
+    changes only through the user's input in the table (the focus mark, a
+    click, a control's focus), a painted keyboard reply, or a view change's
+    anchor; a scroll, resize, Follow or window commit only re-marks that
+    node's rendered row or unmarks it. Focus never scrolls the list. With no
+    row placed, only focus or a key marks one, and no scroll does, the user's
+    included; focus marks the first fully visible row. A position left
+    unknown keeps the node, which is marked again when its row renders. A
+    keyboard reply whose window lacks its focus node leaves the active row as
+    it is. `passiveReveal`, `initializedActive`, `activeInView`,
+    `nearestEntry` and the position re-pick retire, replacing the Preserved
+    items "passive and anchored placement" and "`activeInView` (BUG-0389)";
+    Inventory's Refresh-selected target no longer follows a scroll or resize.
     Each commit carries its probes, DESKTOP_UI sentences, CHANGELOG line and
     BUGS entry.
   - **Population.** `data_table.js`, `table_controller.js`, `row_highlight.js`,
