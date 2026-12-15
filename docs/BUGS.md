@@ -1555,7 +1555,7 @@ entries to fit a batch; use explicit record offsets/limits.
   the table kept the old index, or moved the active row to a nearby row, and
   acted on whatever row sat at the active index (`createTree`,
   `data_table.js`). Corrective change at `anchorPlanActive` (`app.js`) and
-  `createTree` (`<pending>`, M2-B15 B1): Plan's panel reports its active node,
+  `createTree` (`60338fb7`, M2-B15 B1): Plan's panel reports its active node,
   a read of a new view revision also reads that node's anchor and hands the
   table Inventory's anchor fields, so the active row follows its node or, when
   the view no longer shows it, clears and travel starts from the first fully
@@ -1572,7 +1572,7 @@ entries to fit a batch; use explicit record offsets/limits.
   joined that dead run and were ignored until other input retired it. Cause:
   the run returned before its cleanup, leaving `review.highlightNavigation` set
   (`queueRowHighlight`, `app.js`). Corrective change at `queueRowHighlight`
-  (`<pending>`, M2-B15 B1): the early return clears the run's intent when it
+  (`60338fb7`, M2-B15 B1): the early return clears the run's intent when it
   is still the current one. Pre-existing; found while expanding M2-B15.
 
 <a id="bug-0391"></a>
@@ -1582,7 +1582,7 @@ entries to fit a batch; use explicit record offsets/limits.
   fully visible row (for example row 41) but the first ArrowDown highlights row
   0 and scrolls to the top. Cause: with no server highlight the arrow is sent as
   a relative server move from no base, not from the row the table marked active.
-  Corrective change at `createTree` (`<pending>`, M2-B15 B1): one travel origin
+  Corrective change at `createTree` (`60338fb7`, M2-B15 B1): one travel origin
   names every Up, Down, Home and End target as a row, from the pending travel
   target, else the active row, else the first fully visible row, and the active
   row moves only when the reply paints. Seen in real WebView2 by the M2-B5
