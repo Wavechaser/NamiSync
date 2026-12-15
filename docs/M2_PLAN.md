@@ -975,6 +975,8 @@ Checkpoints:
     `nearestEntry` and the position re-pick retire, replacing the Preserved
     items "passive and anchored placement" and "`activeInView` (BUG-0389)";
     Inventory's Refresh-selected target no longer follows a scroll or resize.
+    A list rebuilt while it holds focus marks no row until the next key,
+    click or focus (user, after D's review, 2026-12-15).
     Each commit carries its probes, DESKTOP_UI sentences, CHANGELOG line and
     BUGS entry.
   - **Population.** `data_table.js`, `table_controller.js`, `row_highlight.js`,
@@ -1166,6 +1168,12 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   selection's revision is stale. Nothing is selected and the highlight moves
   one row on. Pre-existing and asserted as intended; a fix changes the
   selection actions (`changePlanSelection`, `changeInventorySelection`).
+- **Inventory restore index unchecked** (M2-B15 D review, 2026-12-15).
+  `inventory_review.js`'s `initialActive` takes the window's
+  `anchor_visible_index` without checking that `anchor_node_id` is the
+  active node, so a restored node not rendered in that window can carry
+  another node's index until its row renders; Plan's `activeIndexIn` checks
+  it. Pre-existing; not shown reachable.
 - **Title selector position and styling** (M2-B4 hand checks, user,
   2026-12-14). The selector works as intended; the user would like its
   position and styling tweaked later.
