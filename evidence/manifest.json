@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 58,
+  "next_id": 59,
   "records": [
     {
       "id": "EV-0001",
@@ -2005,6 +2005,54 @@
           "path": "gates/interfaces-tools-ordinary.txt",
           "bytes": 4031,
           "sha256": "663e44dfa5ad1ea168216839fdf1b5dec6e037eaae68ebae80f2f70020f18c5d"
+        }
+      ]
+    },
+    {
+      "id": "EV-0058",
+      "title": "M2-B5 table keyboard and focus",
+      "date": "2026-12-14",
+      "origin": "build/m2-b5 at 590d5af1 and b18f96ba",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 4160,
+          "sha256": "1d2927a347ce19293d6827653ea2099a5021ce6816444ad22a170a5277145623"
+        },
+        {
+          "path": "gates/background-headed.txt",
+          "bytes": 130,
+          "sha256": "9d30a0c1cab3c3efe5ca4f1727a69e37ec687537e8ad746cd3ca950dd9ae16ef"
+        },
+        {
+          "path": "gates/frame-gate.txt",
+          "bytes": 126,
+          "sha256": "37046085af608215d5f72e14a6cc99a19bb71a7d02d05f4a58ff2194bc42865e"
+        },
+        {
+          "path": "gates/interfaces-ordinary.txt",
+          "bytes": 3372,
+          "sha256": "1b9dda3e2a6a65bb57084f7ac2c0998d3513f8ca16bb7de828bfcb8cccd9f30a"
+        },
+        {
+          "path": "reproducers/blockA.mjs",
+          "bytes": 1076,
+          "sha256": "a0a962c30569bb02fa71c08910b5df95d5f14f724e2c1a0592a3945a3fbf0ba1"
+        },
+        {
+          "path": "reproducers/blockB.mjs",
+          "bytes": 1352,
+          "sha256": "5caac4c39ce03ad4121beab993c9f93d84a1945a4becd78960aef99d85570d33"
+        },
+        {
+          "path": "reproducers/gen.cjs",
+          "bytes": 544,
+          "sha256": "b3c501b26e86ccbbc9ed9157d87d618cc9caa59c3f6bc80f9798872ca4ff3015"
+        },
+        {
+          "path": "reproducers/shift_block.mjs",
+          "bytes": 1427,
+          "sha256": "b7c7f807108c5d3903a6c7781f7787db0b6bd7b6ccb34d6e771743e9e4acdf36"
         }
       ]
     }
