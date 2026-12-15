@@ -568,7 +568,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
-| 2026-12-14 | B5 | The row a list marks current and the row its next key acts from are decided apart, so they can differ | shared table | B5 checkpoint review F1, F2; the item 4 review finding | not met: the one rule held (no settled origin mismatch found), but its named travel broke held-arrow painting and the repair's second review found two more instances (a Shift key after a held arrow refused as a conflict; Space after a held arrow leaving the highlight behind); parked on `claude/m2-b5-active` as M2-B15 (user, 2026-12-14); F1's narrow fix landed (`590d5af1`); akin to the carried line. Reorganized under M2-B15 (user, 2026-12-15): one travel origin in the table, the active row moved only by a painted reply. Outcome B1's first review found the retained active index stale after a passive commit of another view; its fix's second review found the index dropped on any view revision bump, including selection-only bumps; parked on `claude/wip-20261215-1409-b15b1` for the user (2026-12-15) |
+| 2026-12-14 | B5 | The row a list marks current and the row its next key acts from are decided apart, so they can differ | shared table | B5 checkpoint review F1, F2; the item 4 review finding | not met: the one rule held (no settled origin mismatch found), but its named travel broke held-arrow painting and the repair's second review found two more instances (a Shift key after a held arrow refused as a conflict; Space after a held arrow leaving the highlight behind); parked on `claude/m2-b5-active` as M2-B15 (user, 2026-12-14); F1's narrow fix landed (`590d5af1`); akin to the carried line. Reorganized under M2-B15 (user, 2026-12-15): one travel origin in the table, the active row moved only by a painted reply. Outcome B1's first review found the retained active index stale after a passive commit of another view; its fix's second review found the index dropped on any view revision bump, including selection-only bumps; parked on `claude/wip-20261215-1409-b15b1` (2026-12-15). The user chose (2026-12-15): the page tells the table when a commit may have moved rows, and the table forgets the position only then; one build and one final review; if that review finds another case, B1 keeps the old position after a view change instead, filed as an open bug, without asking again |
 | 2026-12-15 | B15 | A mark that the user scrolled ends at the first scroll event, not with the user's gesture | shared table | BUG-0380, BUG-0390, BUG-0392 | not met: outcome A's second review (2026-12-15) found an explicit write ending a gesture the user still holds, and a kept Follow update outliving Follow's off or a view change; parked on `claude/wip-20261215-1247-b15a`; akin to the carried line. The user approved (2026-12-15) a narrowed fix with one further review round: an explicit write keeps the gesture, and the controller keeps no Follow update (the page re-follows at gesture end). Met (2026-12-15, `32da37da`): the final round found no triggerable instance; accepted limit, a focus change that scrolls during a wheel, touch or released press counts as the user's, so in-list focus moves use `preventScroll` |
 
 Checkpoints:
@@ -1134,6 +1134,13 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   the rerun passed. The Setup headed journey once reported
   `table_gallery_style` false, plausibly a pointer resting over a table row,
   and passed twice on rerun.
+- **Space refused during a held arrow** (M2-B15 B1 review, user decision
+  2026-12-15: recorded, fix later). Space on a painted highlighted row while
+  an arrow step is still in flight is refused as "Highlight changed while
+  navigation finished…": the retired step was accepted, so the highlighted
+  selection's revision is stale. Nothing is selected and the highlight moves
+  one row on. Pre-existing and asserted as intended; a fix changes the
+  selection actions (`changePlanSelection`, `changeInventorySelection`).
 - **Title selector position and styling** (M2-B4 hand checks, user,
   2026-12-14). The selector works as intended; the user would like its
   position and styling tweaked later.
