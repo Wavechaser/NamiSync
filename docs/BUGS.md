@@ -113,6 +113,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0399"></a>
+
+- MINOR - OPEN (2026-12-15). Table-loading instrumentation anchor drift.
+  `tools/performance/table_loading.py` instruments `data_table.js` at the
+  line `const total = window.total;`, which M2-B15 outcome D (`00a11ce0`)
+  removed, so `transform_asset` refuses the file and
+  `tests/tools/test_table_loading_performance.py` fails two tests on
+  `milestone2` from that commit on. Product behaviour is unaffected; the
+  table-loading measurement cannot run until its anchor follows the table.
+  Found at the M2-B12/B13 integration merge.
+
 <a id="bug-0398"></a>
 
 - MINOR - OPEN (2026-12-15). Gallery icon registry intermittent failure. One
