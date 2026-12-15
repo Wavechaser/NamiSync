@@ -985,10 +985,13 @@ Checkpoints:
     click or focus (user, after D's review, 2026-12-15).
   - **Checkpoint review decisions** (user, 2026-12-15). The whole-checkpoint
     review found two defects matching earlier ledger lines; each gets one
-    build and one final review. (E) A keyboard step whose row lookup meets a
-    server highlight ahead of the painted one is resent once against the
-    server's current state, then refused with a message; the lookup checks
-    only which item sits at a row, and no exit is silent. (F) A reread of the
+    build and one final review. (E) A gesture refused because the server's
+    highlight is ahead of the painted one is resent against the server's
+    current state when it is safe to repeat (plain arrows, Home/End,
+    PageUp/PageDown, a plain click), as often as needed; a modified gesture
+    (Shift or Ctrl) is never resent and is refused with the message, as
+    before M2-B15 (user, 2026-12-15, replacing "resend once"). The lookup
+    checks only which item sits at a row, and no exit is silent. (F) A reread of the
     same plan (a run's end, Reload view, recovery) keeps the active row and
     the scroll position, as reopening does, through one helper shared by
     both pages and one anchored window reader per page; Plan again opens
