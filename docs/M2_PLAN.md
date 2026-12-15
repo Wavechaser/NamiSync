@@ -1339,6 +1339,14 @@ Checkpoints:
     Path truncation at the end of long folder paths is a known, accepted
     limitation; the user prefers it fixed in both Presets and Recent pairs,
     not blocking.
+  - **Outcome 7** (user, 2026-12-15): the presets listing carries each sync
+    preset's options (verify, additive and the rest, filters included) so a
+    later UI change can show them beside the folders; showing them is not
+    part of B13b. This lifts the row's bridge-shape non-goal for the listing
+    reply only: `PresetView`, the summary's wire form, its exact validator,
+    the store, BRIDGE and their tests; the read and probe replies must still
+    fit their transport walls at 32 presets with maximal filters. Recent
+    pairs carry folders only and are unchanged.
 - **M2-B19 Folder choice table under applies** (accepted 2026-12-15, by user
   decision at M2-B13's checkpoint review; before B13 closes). The desktop's
   folder-choice slot table (`interfaces/web/slots.py`, 32 entries, 30-minute
