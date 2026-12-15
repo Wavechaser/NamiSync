@@ -139,6 +139,12 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   in Plan, the active row stays on its item, as in Inventory, so Space, Enter
   and the arrows no longer act from another row; a reopened Plan keeps its
   active row rather than moving it to the highlight (M2-B15).
+- A review list's active row no longer moves when the list scrolls, resizes or
+  follows: it stays on its item until the user clicks, focuses a row control,
+  uses the keyboard or changes the view, so Space, Enter and Inventory's
+  Refresh selected no longer act on a row a scroll passed to; a row scrolled
+  out of view is revealed first. Focusing the list no longer scrolls it back
+  to the active row (M2-B15).
 
 #### Table keyboard and focus (2026-12-14 – 2026-12-15)
 

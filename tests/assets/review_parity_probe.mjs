@@ -456,11 +456,18 @@ for (const [scenario, plan, inventory, expanded = false] of SCENARIOS) {
     createInventoryReviewPanel(INVENTORY_CALLBACKS, detailsState)];
   document.body.replaceChildren(...panels.map((panel) => panel.element));
   const planned = plan();
-  // A fresh list marks its active row once it holds focus.
-  select(panels[0].element, ".nami-plan-review__rows").focus();
+  // A fresh list marks its first fully visible row when focus reaches it; a
+  // list rendered while it holds focus marks none until the next key, click
+  // or focus (M2-B15 D). The fake has no layout, so each list is given a
+  // height before its focus event.
   panels[0].render(planned, planView(planned));
-  select(panels[1].element, ".nami-inventory-review__rows").focus();
   panels[1].render(inventory());
+  for (const [panel, page] of [[panels[0], "plan"], [panels[1], "inventory"]]) {
+    select(panel.element, `.nami-${page}-review__list`).clientHeight = 10 * 24;
+    const rows = select(panel.element, `.nami-${page}-review__rows`);
+    rows.focus();
+    rows.dispatch("focus");
+  }
   const [planParts, inventoryParts] = [extract(panels[0].element, "plan"), extract(panels[1].element, "inventory")];
   for (const { name } of PARTS) {
     const [left, right] = [planParts.get(name), inventoryParts.get(name)];

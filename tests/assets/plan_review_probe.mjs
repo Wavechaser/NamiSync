@@ -3735,9 +3735,9 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   scrollReview.message = null;
   // Sorted with the anchor read failing: the view change still commits its
   // window, and the active node's place falls to the table's backstop: its
-  // old index, now holding another node, is not used, and Down starts from
-  // the first fully visible row. (A later non-user scroll re-pick may then
-  // mark that first visible row; that re-pick is outcome D's.)
+  // old index, now holding another node, is not used, no frame or scroll
+  // marks another row (M2-B15 D), and Down starts from the first fully
+  // visible row.
   const filtered = view;
   const clickedIndex = first + 2;
   const clicked = filtered.node(clickedIndex);
@@ -3753,7 +3753,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   await settleAll();
   assert.deepEqual([scrollReview.summary.view_revision, scrollReview.window.view_revision], [view.revision, view.revision],
     "a failing anchor read does not fail the view change");
-  assert.ok(![nodeAt(clicked), nodeAt(displaced)].includes(activeNode()), "anchor failed: the old index marks no row");
+  assert.equal(activeNode(), null, "anchor failed: neither the old index nor a visible row is marked");
   const unanchoredFirst = Math.ceil(scrollViewport.scrollTop / ROW_HEIGHT);
   keys.dispatch("keydown", {key: "ArrowDown"});
   await settleAll();
