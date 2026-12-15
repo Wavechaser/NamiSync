@@ -229,6 +229,44 @@ def test_directory_creation_is_idempotent(tmp_path: Path) -> None:
     assert paths.webview2.is_dir()
 
 
+def _settings_saves_until(path: str, started, stop) -> None:
+    from namisync.db.settings import SemanticSettingsPatch, SemanticSettingsStore
+
+    store = SemanticSettingsStore(path)
+    index = 0
+    while not stop.is_set():
+        store.commit(SemanticSettingsPatch(trash_on_update=index % 2 == 0))
+        index += 1
+        started.set()
+
+
+def test_containment_holds_while_another_process_saves_the_settings(
+    tmp_path: Path,
+) -> None:
+    # M2-B17: a settings.json a save is replacing can resolve to
+    # ``$Extend\$Deleted``; startup's containment check must not read that as
+    # an artifact outside the root.
+    import multiprocessing
+
+    paths = AppPaths.from_root(tmp_path / "isolated")
+    paths.ensure_directories()
+    context = multiprocessing.get_context("spawn")
+    started = context.Event()
+    stop = context.Event()
+    writer = context.Process(
+        target=_settings_saves_until, args=(str(paths.settings), started, stop),
+    )
+    writer.start()
+    try:
+        assert started.wait(30)
+        for _ in range(1500):
+            paths.ensure_directories()
+    finally:
+        stop.set()
+        writer.join(60)
+    assert writer.exitcode == 0
+
+
 def test_path_lease_binds_directories_and_databases_and_retries_close(
     tmp_path: Path,
 ) -> None:

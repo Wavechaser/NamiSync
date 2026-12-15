@@ -10,6 +10,7 @@ import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
+from typing import BinaryIO
 
 from namisync.core.planning import (
     DeletionPolicy,
@@ -20,6 +21,7 @@ from namisync.core.planning import (
     SyncOptions,
     validate_filter_set,
 )
+from namisync.core.pathing import from_extended_length_path
 from namisync.core.scalars import require_utf16_path
 
 
@@ -131,6 +133,26 @@ class SemanticSettingsPatch:
             raise ValueError("full and partial preservation patches cannot be combined")
 
 
+def _settings_file_place(path: str | os.PathLike[str]) -> Path:
+    """Return the settings file's resolved spelling, never asking the file.
+
+    A save replaces the file with POSIX semantics, and a replaced file that is
+    still open moves to ``$Extend\\$Deleted``, so asking an open settings
+    file for its final path (as ``Path.resolve`` does) can name that instead,
+    or keep a ``\\\\?\\`` spelling: another path and another mutex name. The
+    parent folder, which a save never replaces, is resolved and the name
+    appended, without the ``\\\\?\\`` prefix. A settings file that is itself a
+    link is still followed.
+    """
+
+    absolute = Path(os.path.abspath(os.fspath(path)))
+    parent = from_extended_length_path(str(absolute.parent.resolve()))
+    place = Path(parent) / absolute.name
+    if place.is_symlink() or place.is_junction():
+        place = Path(from_extended_length_path(str(place.resolve())))
+    return place
+
+
 class SemanticSettingsStore:
     """Atomic settings reads and cross-process serialized partial commits."""
 
@@ -144,7 +166,7 @@ class SemanticSettingsStore:
             raise ValueError("settings mutex timeout must be positive")
         raw_path = os.fspath(path)
         require_utf16_path(raw_path, "settings path")
-        resolved = str(Path(raw_path).resolve())
+        resolved = str(_settings_file_place(raw_path))
         require_utf16_path(resolved, "settings path")
         self.path = Path(resolved)
         self._mutex_timeout_seconds = mutex_timeout_seconds
@@ -157,7 +179,7 @@ class SemanticSettingsStore:
 
     def read(self) -> SemanticSettings:
         try:
-            with self.path.open("rb") as stream:
+            with _open_shared_for_read(self.path) as stream:
                 payload = stream.read(SETTINGS_MAX_BYTES + 1)
         except FileNotFoundError:
             return SemanticSettings()
@@ -418,6 +440,112 @@ def _atomic_write(path: Path, payload: bytes) -> None:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        _replace_file(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+# A read and a replacement of settings.json must not fail each other (M2-B17).
+# Every read shares delete, and a replacement renames with POSIX semantics,
+# which replaces a target that open handles share delete on; those handles go
+# on reading the document they opened, whole. os.replace alone refuses any
+# target with an open handle.
+_GENERIC_READ = 0x80000000
+_DELETE = 0x00010000
+_FILE_SHARE_READ_WRITE_DELETE = 0x00000007
+_OPEN_EXISTING = 3
+_FILE_ATTRIBUTE_NORMAL = 0x00000080
+_FILE_RENAME_INFO_EX_CLASS = 22
+_FILE_RENAME_FLAG_REPLACE_IF_EXISTS = 0x00000001
+_FILE_RENAME_FLAG_POSIX_SEMANTICS = 0x00000002
+_INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+
+class _FileRenameInfoEx(ctypes.Structure):
+    _fields_ = [
+        ("Flags", ctypes.c_uint32),
+        ("RootDirectory", ctypes.c_void_p),
+        ("FileNameLength", ctypes.c_uint32),
+        ("FileName", ctypes.c_wchar * 1),
+    ]
+
+
+_kernel32: ctypes.WinDLL | None = None
+
+
+def _bindings() -> ctypes.WinDLL:
+    global _kernel32
+    if _kernel32 is None:
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateFileW.argtypes = (
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        )
+        kernel32.CreateFileW.restype = wintypes.HANDLE
+        kernel32.SetFileInformationByHandle.argtypes = (
+            wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
+        )
+        kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        _kernel32 = kernel32
+    return _kernel32
+
+
+def _open_shared(path: Path, access: int) -> int:
+    handle = _bindings().CreateFileW(
+        str(path), access, _FILE_SHARE_READ_WRITE_DELETE, None,
+        _OPEN_EXISTING, _FILE_ATTRIBUTE_NORMAL, None,
+    )
+    if handle == _INVALID_HANDLE_VALUE:
+        error = ctypes.get_last_error()
+        # The winerror picks the subclass, so a missing file stays FileNotFoundError.
+        raise OSError(None, ctypes.FormatError(error).rstrip("."), str(path), error)
+    return handle
+
+
+def _open_shared_for_read(path: Path) -> BinaryIO:
+    import msvcrt
+
+    handle = _open_shared(path, _GENERIC_READ)
+    try:
+        descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        _bindings().CloseHandle(handle)
+        raise
+    try:
+        return os.fdopen(descriptor, "rb")
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def _replace_file(source: Path, target: Path) -> None:
+    try:
+        handle = _open_shared(source, _DELETE)
+        try:
+            name = str(target).encode("utf-16-le")
+            offset = _FileRenameInfoEx.FileName.offset
+            buffer = ctypes.create_string_buffer(
+                max(ctypes.sizeof(_FileRenameInfoEx), offset + len(name) + 2)
+            )
+            info = _FileRenameInfoEx.from_buffer(buffer)
+            info.Flags = (
+                _FILE_RENAME_FLAG_REPLACE_IF_EXISTS
+                | _FILE_RENAME_FLAG_POSIX_SEMANTICS
+            )
+            info.FileNameLength = len(name)
+            ctypes.memmove(ctypes.addressof(buffer) + offset, name, len(name))
+            if not _bindings().SetFileInformationByHandle(
+                handle, _FILE_RENAME_INFO_EX_CLASS, buffer, len(buffer)
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            _bindings().CloseHandle(handle)
+    except OSError:
+        # A volume without POSIX rename semantics (they need NTFS), or a reader
+        # outside NamiSync that does not share delete: the same atomic
+        # replacement, which reports its own error if it fails too.
+        os.replace(source, target)

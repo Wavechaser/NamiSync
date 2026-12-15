@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import ctypes
+import io
 import json
 import multiprocessing
+import os
+from ctypes import wintypes
 from pathlib import Path
 
 import pytest
@@ -47,6 +51,55 @@ def _delayed_filter_commit(
         results.put(("filter", value.filters.patterns, value.deletion_policy.value))
     except BaseException as error:
         results.put(("error", type(error).__name__, str(error)))
+
+
+def _own_field_commits(path: str, field: str, count: int, results) -> None:
+    # A fresh store per commit, as each CLI process builds one. Before each
+    # commit the field must still hold this writer's last value: anything else
+    # is a lost update. A store naming another mutex commits unserialized,
+    # the cause of one. Ends with the field at (count - 1) % 2 == 0.
+    problems = []
+    last = None
+    plain = SemanticSettingsStore(path).mutex_name
+    for index in range(count):
+        try:
+            if last is not None:
+                current = _field(SemanticSettingsStore(path).read(), field)
+                if current != last:
+                    problems.append(f"{field} reverted to {current}")
+            store = SemanticSettingsStore(path)
+            if store.mutex_name != plain:
+                problems.append(f"unserialized under {store.path}")
+            store.commit(SemanticSettingsPatch(**{field: index % 2 == 0}))
+            last = index % 2 == 0
+        except BaseException as error:
+            problems.append(f"{type(error).__name__}: {error}")
+    results.put(("writer", field, len(problems), problems[:5]))
+
+
+def _field(settings: SemanticSettings, field: str) -> bool:
+    if field.startswith("preserve_"):
+        return getattr(settings.preservation, field)
+    return getattr(settings, field)
+
+
+def _fresh_store_reads(path: str, plain: str, mutex: str, stop, results) -> None:
+    # A fresh store per read: each must name the plain spelling and mutex,
+    # and read the filter sentinel whole.
+    reads = 0
+    problems = []
+    while not stop.is_set():
+        try:
+            store = SemanticSettingsStore(path)
+            if str(store.path) != plain or store.mutex_name != mutex:
+                problems.append(f"spelled {store.path}")
+            patterns = store.read().filters.patterns
+            if patterns != ("*.sentinel",):
+                problems.append(f"read filters {patterns}")
+        except BaseException as error:
+            problems.append(f"{type(error).__name__}: {error}")
+        reads += 1
+    results.put(("reader", reads, len(problems), problems[:5]))
 
 
 def _deletion_commit(path: str, started, results) -> None:
@@ -342,3 +395,205 @@ def test_concurrent_semantic_commits_reread_under_named_mutex(
         filters=FilterSet(("*.tmp",)),
         deletion_policy=DeletionPolicy.ADDITIVE,
     )
+
+
+# M2-B17: a read and a replacement of settings.json must not fail each other.
+
+
+def test_a_commit_replaces_the_file_while_a_read_holds_it_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = SemanticSettingsStore(tmp_path / "settings.json")
+    store.commit(SemanticSettingsPatch(trash_on_update=False))
+    original = store.path.read_bytes()
+    real_open = io.open
+    committed: list[SemanticSettings] = []
+
+    def open_then_commit(*args, **kwargs):
+        stream = real_open(*args, **kwargs)
+        if committed:
+            return stream
+        committed.append(SemanticSettings())
+        try:
+            # The read's stream is open: a commit replaces the file now.
+            committed[0] = store.commit(SemanticSettingsPatch(trash_on_update=True))
+        except BaseException:
+            stream.close()
+            raise
+        return stream
+
+    with monkeypatch.context() as patched:
+        patched.setattr(io, "open", open_then_commit)
+        held = store.read()
+
+    # The open read finished the whole document it opened; the name is the new one.
+    assert held == SemanticSettings(trash_on_update=False)
+    assert committed == [SemanticSettings(trash_on_update=True)]
+    assert store.path.read_bytes() != original
+    assert store.read() == SemanticSettings(trash_on_update=True)
+    assert [path.name for path in tmp_path.iterdir()] == ["settings.json"]
+
+
+def test_a_read_shares_the_file_with_a_replacement_in_progress(tmp_path: Path) -> None:
+    # A replacement renames over the file with delete access (inferred: the
+    # rename's own open). A read must not fail with a sharing violation then.
+    store = SemanticSettingsStore(tmp_path / "settings.json")
+    store.commit(SemanticSettingsPatch(preserve_acl=True))
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = (
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    )
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # DELETE access, sharing read, write and delete; open existing.
+    handle = kernel32.CreateFileW(str(store.path), 0x00010000, 7, None, 3, 0, None)
+    assert handle != ctypes.c_void_p(-1).value, ctypes.get_last_error()
+    try:
+        assert store.read() == SemanticSettings(
+            preservation=PreservationPolicy(preserve_acl=True)
+        )
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def test_a_reader_that_does_not_share_delete_still_fails_the_save_truthfully(
+    tmp_path: Path,
+) -> None:
+    # Outside NamiSync's reads nothing changes: the save fails with the
+    # replacement's own error and the old document stays whole.
+    store = SemanticSettingsStore(tmp_path / "settings.json")
+    store.commit(SemanticSettingsPatch(trash_on_update=False))
+    original = store.path.read_bytes()
+
+    with store.path.open("rb"):
+        with pytest.raises(PermissionError, match=r"\[WinError 5\] Access is denied"):
+            store.commit(SemanticSettingsPatch(trash_on_update=True))
+
+    assert store.path.read_bytes() == original
+    assert [path.name for path in tmp_path.iterdir()] == ["settings.json"]
+
+
+def test_a_volume_without_posix_rename_still_publishes_atomically(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # exFAT and similar volumes refuse the POSIX rename; os.replace publishes.
+    # An unknown information class makes the rename fail the same way here.
+    replaced: list[tuple[str, str]] = []
+    real_replace = settings_module.os.replace
+
+    def recorded_replace(source, target) -> None:
+        replaced.append((Path(source).name, Path(target).name))
+        real_replace(source, target)
+
+    monkeypatch.setattr(settings_module, "_FILE_RENAME_INFO_EX_CLASS", 0x7FFF)
+    monkeypatch.setattr(settings_module.os, "replace", recorded_replace)
+    store = SemanticSettingsStore(tmp_path / "settings.json")
+
+    assert store.commit(SemanticSettingsPatch(verify_after_execute=True)) == (
+        SemanticSettings(verify_after_execute=True)
+    )
+    assert store.commit(SemanticSettingsPatch(verify_after_execute=False)) == (
+        SemanticSettings()
+    )
+    assert [target for _source, target in replaced] == ["settings.json"] * 2
+    assert store.read() == SemanticSettings()
+    assert [path.name for path in tmp_path.iterdir()] == ["settings.json"]
+
+
+def test_a_store_spells_one_settings_file_one_way(tmp_path: Path) -> None:
+    # Every spelling of one file gives one path and one mutex name, so their
+    # commits serialize, and none of them opens the file to find it.
+    (tmp_path / "Folder").mkdir()
+    plain = SemanticSettingsStore(tmp_path / "Folder" / "settings.json")
+    for spelled in (
+        "\\\\?\\" + str(tmp_path / "Folder" / "settings.json"),
+        str(tmp_path / "folder" / "SETTINGS.JSON"),
+        str(tmp_path / "Folder" / "." / "settings.json."),
+    ):
+        store = SemanticSettingsStore(spelled)
+        assert os.path.normcase(str(store.path)) == os.path.normcase(str(plain.path))
+        assert store.mutex_name == plain.mutex_name
+
+
+def test_fresh_stores_beside_a_hot_writer_keep_one_spelling_and_read_whole_values(
+    tmp_path: Path,
+) -> None:
+    # Real processes. A store built while a save replaces the file must not
+    # resolve the replaced file (``$Extend\$Deleted``, a ``\\?\`` spelling):
+    # that read the defaults, or named another mutex. Every read is whole.
+    context = multiprocessing.get_context("spawn")
+    stop = context.Event()
+    results = context.Queue()
+    path = str(tmp_path / "settings.json")
+    store = SemanticSettingsStore(path)
+    store.commit(SemanticSettingsPatch(filters=FilterSet(("*.sentinel",))))
+    readers = [
+        context.Process(
+            target=_fresh_store_reads,
+            args=(path, str(store.path), store.mutex_name, stop, results),
+        )
+        for _ in range(2)
+    ]
+    writer = context.Process(
+        target=_own_field_commits, args=(path, "trash_on_update", 300, results),
+    )
+    for reader in readers:
+        reader.start()
+    writer.start()
+    try:
+        outcomes = [results.get(timeout=120)]
+    finally:
+        stop.set()
+    outcomes += [results.get(timeout=60) for _ in readers]
+    for process in (writer, *readers):
+        process.join(60)
+
+    assert [process.exitcode for process in (writer, *readers)] == [0, 0, 0]
+    assert all(outcome[1] > 0 for outcome in outcomes if outcome[0] == "reader")
+    assert [outcome[2] for outcome in outcomes] == [0, 0, 0], outcomes
+    assert SemanticSettingsStore(path).read() == SemanticSettings(
+        filters=FilterSet(("*.sentinel",)), trash_on_update=False,
+    )
+
+
+def test_concurrent_writers_of_different_fields_lose_no_update(
+    tmp_path: Path,
+) -> None:
+    # Real processes, a fresh store per commit: all serialize under one mutex,
+    # so no field ever reverts and the file ends with every writer's last value.
+    context = multiprocessing.get_context("spawn")
+    results = context.Queue()
+    path = str(tmp_path / "settings.json")
+    SemanticSettingsStore(path).commit(SemanticSettingsPatch())
+    fields = (
+        "trash_on_update", "verify_after_execute", "preserve_acl",
+        "propagate_source_casing",
+    )
+    writers = [
+        context.Process(
+            target=_own_field_commits,
+            # One writer spells the path ``\\?\``: still the same mutex.
+            args=("\\\\?\\" + path if field == "verify_after_execute" else path,
+                  field, 200, results),
+        )
+        for field in fields
+    ]
+
+    for writer in writers:
+        writer.start()
+    # Drained before joining, so no writer blocks on a full queue.
+    outcomes = [results.get(timeout=120) for _ in writers]
+    for writer in writers:
+        writer.join(60)
+
+    assert [writer.exitcode for writer in writers] == [0] * len(writers)
+    assert [outcome[2] for outcome in outcomes] == [0] * len(writers), outcomes
+    # Each writer's last commit (index 199) set its field to False.
+    final = SemanticSettingsStore(path).read()
+    assert {field: _field(final, field) for field in fields} == dict.fromkeys(
+        fields, False
+    )
+    assert final == SemanticSettings(trash_on_update=False)

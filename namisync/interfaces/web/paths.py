@@ -200,13 +200,17 @@ class AppPaths:
             self.log_file,
             self.webview2,
         ):
-            if not (
-                artifact.exists()
-                or artifact.is_symlink()
-                or artifact.is_junction()
-            ):
+            link = artifact.is_symlink() or artifact.is_junction()
+            if not (artifact.exists() or link):
                 continue
-            resolved = artifact.resolve(strict=False)
+            # Only a link is resolved itself: a file a save is replacing can
+            # resolve to ``$Extend\$Deleted`` (M2-B17); any other artifact is
+            # where its folder is.
+            resolved = (
+                artifact.resolve(strict=False)
+                if link
+                else artifact.parent.resolve(strict=False) / artifact.name
+            )
             if not resolved.is_relative_to(root):
                 raise AppPathError(
                     "GUI artifact path resolves outside the application data root"

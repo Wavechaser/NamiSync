@@ -441,11 +441,14 @@ class LocalWorkflowRuntime:
     ) -> None:
         self.ledger_path = Path(ledger_path).resolve()
         self.history_path = Path(history_path).resolve()
-        self.settings_path = (
+        # The store owns the settings path's spelling: resolving the file
+        # itself can race a save (M2-B17).
+        self._settings_store = SemanticSettingsStore(
             self.ledger_path.parent / "settings.json"
             if settings_path is None
-            else Path(settings_path).resolve()
+            else settings_path
         )
+        self.settings_path = self._settings_store.path
         # By identity, so an admin-share or ``\\?\`` spelling of a database
         # main, its claim or a SQLite sidecar is refused too.
         if any(
@@ -456,7 +459,6 @@ class LocalWorkflowRuntime:
             raise ValueError(
                 "semantic settings must use a path distinct from both databases"
             )
-        self._settings_store = SemanticSettingsStore(self.settings_path)
         self.clock = clock or SystemClock()
         self.history_window_policy = DEFAULT_HISTORY_WINDOW_POLICY
         detected_host = platform.node().strip() or "unknown-host"

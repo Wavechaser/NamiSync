@@ -504,9 +504,24 @@ export/import are not claimed yet.
 Windows named mutex, rereads the latest document while holding it, applies only
 the supplied patch fields, flushes the replacement payload, and atomically
 replaces the UTF-8 JSON file. This prevents two processes editing unrelated
-settings from reverting one another. The settings store does not claim
-parent-directory write-through across sudden power loss; preferences are not
-part of the audit ledger's durability contract.
+settings from reverting one another. Reads take no mutex: each opens the file
+sharing read, write and delete and reads it from that one handle, and the
+replacement renames with POSIX semantics, so on NTFS a store read and a store
+save do not fail each other and the read finishes the whole document it opened
+(M2-B17). A replaced file still held open moves to `$Extend\$Deleted`, so the
+store spells its path from the resolved parent folder and the file's name,
+never by asking the file for its final path; a `\\?\` prefix is dropped.
+Spellings that differ in case, that prefix, a trailing dot or the folder's
+short name or junction give one path and one mutex name; an admin-share or
+other drive spelling of the folder still does not, as the mutex name remains a
+spelling site (M2-B15). A settings file that is itself a link is still
+followed, so in that configuration a store built during a save can still bind
+to the replaced file. The POSIX rename was observed on NTFS only; whenever it fails the replacement falls back to
+`os.replace`, which fails while any handle is open. A reader outside NamiSync
+that does not share delete still fails a save. Such a save reports the
+replacement's error and leaves the old document whole. The settings store does
+not claim parent-directory write-through across sudden power loss; preferences
+are not part of the audit ledger's durability contract.
 Schema v2 adds the desktop Setup automatic-verification default. Other schemas
 are refused without rewriting or deleting their files. Partial preservation
 patches merge creation-time and ACL switches into the latest stored policy under

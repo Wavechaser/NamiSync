@@ -27,6 +27,18 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Settings file replace under readers (2026-12-15)
+
+- Saving the Setup defaults no longer fails with "Access is denied" while
+  another NamiSync process reads `settings.json`, and a read no longer fails
+  while a save replaces it (M2-B17, [BUG-0377](docs/BUGS.md#bug-0377)). Reads
+  share the file with delete; a save renames with POSIX semantics and falls
+  back to the earlier replacement wherever that fails. The settings path is
+  found from its folder, never by asking the file, so a store built during a
+  save neither reads the defaults nor locks under another name, and `\\?\` and
+  trailing-dot spellings share one lock. A reader outside NamiSync that does
+  not share delete still fails a save with the same message; nothing is lost.
+
 #### Selected inventory path spelling (2026-12-15)
 
 - A selected inventory (`inventory --path`) now records each path as the

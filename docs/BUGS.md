@@ -3021,6 +3021,25 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database artifact ownership and rollback
 
+<a id="bug-0377"></a>
+
+- MINOR - FIXED (2026-12-15). Settings replacement sharing violation. Two
+  `namisync settings set` processes at once failed about 4 saves in 135 with
+  exit `4` "Access is denied", and a read could fail with `[Errno 13]` while
+  a save replaced the file; no update was lost and the messages were true.
+  Cause: `SemanticSettingsStore` (`db/settings.py`) read without delete
+  sharing, and `os.replace` refuses any target with an open handle. Reads now
+  share read, write and delete on one handle, and a save renames with POSIX
+  semantics, falling back to `os.replace` when that fails. A replaced file
+  still held open moves to `$Extend\$Deleted`, so the store, the runtime and
+  the desktop's containment check spell the path from its resolved folder
+  rather than resolving the file (the first candidate did not, which gave
+  false defaults reads and split mutex names); `\\?\` and trailing-dot
+  spellings now share one mutex. Residuals: core `place_identity` still
+  resolves the file in three refusal checks, which during a save can only miss
+  a refusal; a `settings.json` that is itself a link keeps the race; the
+  fallback is unobserved on exFAT. Found at M2-B12's checkpoint review (M2-B17).
+
 <a id="bug-0376"></a>
 
 - MODERATE - FIXED (2026-12-15). Visibility no-op receipt accumulation.
