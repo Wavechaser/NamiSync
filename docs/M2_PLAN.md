@@ -1352,7 +1352,8 @@ Checkpoints:
     measured 9,452,341 bytes against the 8 MiB direct wall): the listing
     carries each sync preset's semantic option flags (deletion policy, trash
     on update, created-date and permission preservation, source casing,
-    verify after execute) and no filters; filters reach Setup only through
+    verify after execute) and the number of filters, but no filter text;
+    filters reach Setup only through
     `apply_preset`. Both presets lists show the flags beside the folders as
     text placeholders now; icons like Setup's are a later UI change. The flags
     come from the same projection `apply_preset` uses.
