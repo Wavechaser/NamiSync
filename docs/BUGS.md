@@ -1631,26 +1631,33 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0392"></a>
 
-- MINOR - OPEN (2026-12-14). Follow manual scroll mark loss. PageDown during
-  execution does not turn Follow off: the smooth scroll's first frame consumes
-  the key's manual-scroll mark while the followed row is still in view, and
-  Follow snaps back (a real WebView2 scroll log read 8881, 9138, 8904). Cause:
-  the controller clears the mark at the first scroll event rather than when the
-  scroll leaves the followed row (`table_controller.js`). Found by the M2-B5
-  checkpoint review (F4) and deferred by the user; pre-existing and outside
-  M2-B5.
+- MINOR - FIXED (2026-12-15). Follow manual scroll mark loss. PageDown during
+  execution did not turn Follow off: the smooth scroll's first frame consumed
+  the key's manual-scroll mark while the followed row was still in view, and
+  Follow snapped back (a real WebView2 scroll log read 8881, 9138, 8904). Cause:
+  the controller cleared the mark at the first scroll event rather than when the
+  user's gesture ended (`table_controller.js`). Corrective change at the
+  controller (`<pending>`): one gesture record replaces the mark; while it is
+  live every scroll the table did not write is the user's and a Follow tick
+  writes nothing, so a wheel or key whose later frames leave the row turns
+  Follow off; at its end the page writes Follow's current target if Follow is
+  still on, reading it first when it is not loaded. Go and move jumps write at
+  once and leave the gesture live. Found by the M2-B5 checkpoint review (F4);
+  pre-existing.
 
 <a id="bug-0390"></a>
 
-- MINOR - OPEN (2026-12-14). Manual scroll mark retention. Space on a focused
-  in-row checkbox, or a PageDown that does not scroll, leaves the controller's
+- MINOR - FIXED (2026-12-15). Manual scroll mark retention. Space on a focused
+  in-row checkbox, or a PageDown that did not scroll, left the controller's
   manual-scroll mark set, so the next programmatic scroll (such as Follow's)
-  counts as manual and turns Follow off. Cause: `onKeyDown` stores every
-  scrolling key, Space and PageDown included, and the stored key is cleared only
-  by the next scroll or a focusin; a checkbox's Space is not prevented at
-  keydown and scrolls nothing, so the next unexpected scroll reads it as the
-  browser's (`table_controller.js`). Found by the M2-B5 lane-1 review;
-  pre-existing and outside M2-B5.
+  counted as manual and turned Follow off. Cause: `onKeyDown` stored every
+  scrolling key, and the stored key was cleared only by the next scroll or a
+  focusin; a checkbox's Space is not prevented and scrolls nothing
+  (`table_controller.js`). Corrective change at the controller (`<pending>`):
+  BUG-0392's gesture record ends once three frames and 100 ms pass after its
+  last scroll with nothing held, so a key that scrolls nothing expires, and
+  Plan's and Inventory's direct scrollTop writes go through the table as its
+  own. Found by the M2-B5 lane-1 review; pre-existing.
 
 <a id="bug-0380"></a>
 

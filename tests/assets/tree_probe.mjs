@@ -206,6 +206,10 @@ class TestElement {
 class TestWindow {
   constructor() {
     this.animationFrames = [];
+    // Each flush is one frame, frameMs after the last on the frame clock.
+    this.frameTime = 0;
+    this.frameMs = 20;
+    this.listeners = new Map();
     this.resizeObservers = [];
     const observers = this.resizeObservers;
     this.ResizeObserver = class {
@@ -236,9 +240,22 @@ class TestWindow {
   flushAnimationFrame() {
     const callbacks = this.animationFrames;
     this.animationFrames = [];
+    this.frameTime += this.frameMs;
     for (const callback of callbacks) {
-      callback(0);
+      callback(this.frameTime);
     }
+  }
+
+  addEventListener(name, listener) {
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
+  }
+
+  removeEventListener(name, listener) {
+    this.listeners.set(name, (this.listeners.get(name) ?? []).filter((candidate) => candidate !== listener));
+  }
+
+  dispatch(name, event = {}) {
+    for (const listener of [...(this.listeners.get(name) ?? [])]) listener(event);
   }
 
   triggerResize(target) {
@@ -1542,6 +1559,7 @@ followRoot.scrollTop = 100 * ROW_H;
 followRoot.dispatch("scroll");
 followDocument.defaultView.flushAnimationFrame();
 assert.equal(followRoot.scrollTop, 100 * ROW_H, "manual scrolling retires the pending Follow correction");
+endGesture(followDocument);
 followRoot.clientHeight = 0;
 followDocument.defaultView.triggerResize(followRoot);
 followRoot.clientHeight = 8 * ROW_H;
@@ -2691,28 +2709,52 @@ refreshTree.dispose();
 assert.equal(refreshTree.refreshWindow(fixtureWindow(refreshRead.start, 32)), false);
 
 // Follow and move-scroll set the offset after the spacers grow. The scroll is
-// programmatic: no scroll read and no follow override, even right after a wheel.
+// programmatic: no scroll read and no follow override, and an explicit one
+// writes even right after a wheel. A Follow tick during the user's gesture
+// writes nothing and is not kept: the gesture's end tells the page, which
+// owns Follow. A page's own scroll is not the user's.
 const moveDocument = new TestDocument();
 const moveRoot = moveDocument.createElement("div");
 moveRoot.clientHeight = 4 * ROW_H;
 const moveRequests = [];
 const moveOverrides = [];
+let moveGestureEnds = 0;
 const moveTree = createTree(moveRoot, {
   requestIndex: (...value) => moveRequests.push(value),
   manualScroll: (...value) => moveOverrides.push(value),
+  gestureEnded: () => { moveGestureEnds += 1; },
 });
 moveTree.commitWindow(moveTree.beginWindowRequest(), {...fixtureWindow(0, 8), total: 8});
 moveDocument.defaultView.flushAnimationFrame();
 moveTree.commitWindow(moveTree.beginWindowRequest(), fixtureWindow(40, 8), null, false);
 assert.equal(moveRoot.children[0].style.blockSize, `${40 * ROW_H}px`, "the spacers reflect the new total first");
 moveRoot.dispatch("wheel");
-moveTree.setPassiveScrollOffset(42);
-assert.equal(moveRoot.scrollTop, 42 * ROW_H);
+moveTree.setPassiveScrollOffset(42, true);
+assert.equal(moveRoot.scrollTop, 42 * ROW_H, "an explicit jump writes even during the user's gesture");
 moveRoot.dispatch("scroll");
 moveDocument.defaultView.flushAnimationFrame();
 assert.equal(moveRoot.scrollTop, 42 * ROW_H);
 assert.deepEqual([moveRequests, moveOverrides], [[], []]);
+endGesture(moveDocument);
+await Promise.resolve();
+assert.equal(moveGestureEnds, 0, "a gesture that skipped no Follow tick tells the page nothing");
+moveRoot.dispatch("wheel");
+moveTree.setPassiveScrollOffset(41);
+assert.equal(moveRoot.scrollTop, 42 * ROW_H, "a Follow tick writes nothing during the user's gesture");
+moveTree.setScrollTop(43 * ROW_H);
+moveRoot.dispatch("scroll");
+assert.deepEqual(moveOverrides, [], "a page's scroll during the user's gesture is not the user's");
+endGesture(moveDocument);
+assert.equal(moveGestureEnds, 0, "the page hears of the gesture's end only after the current task");
+await Promise.resolve();
+assert.deepEqual([moveRoot.scrollTop, moveGestureEnds], [43 * ROW_H, 1],
+  "the gesture's end writes no skipped Follow tick and tells the page once");
+assert.deepEqual([moveRequests, moveOverrides], [[], []]);
+moveRoot.dispatch("wheel");
+moveTree.setPassiveScrollOffset(40);
 moveTree.dispose();
+await Promise.resolve();
+assert.equal(moveGestureEnds, 1, "a disposed table tells the page nothing");
 
 // Keyboard travel that scrolls is the user's scroll: its scroll event reports
 // manualScroll with the bounds it reached, as the page's Follow rule needs.
@@ -2809,6 +2851,235 @@ for (const nested of [false, true]) {
   markTree.dispose();
 }
 
+// The user's gesture is one record: from a wheel, touch, pointer press or a
+// scrolling key the table did not prevent until three frames pass with no
+// scroll the table did not write and no held pointer. While it is live every
+// such scroll is the user's and Follow writes nothing. The page's Follow rule
+// is modeled: a manual scroll that leaves the followed row turns Follow off.
+{
+  const followed = 10;
+  const gestureList = () => {
+    const document = new TestDocument();
+    const viewport = document.createElement("div");
+    const root = document.createElement("div");
+    viewport.append(root);
+    viewport.clientHeight = 4 * ROW_H;
+    const state = {follow: true, target: followed, overrides: []};
+    const tree = createTree(root, {
+      decorateRow: (element) => {
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        element.append(box);
+      },
+      manualScroll: (first, last) => {
+        state.overrides.push([first, last]);
+        if (state.target < first || state.target > last) state.follow = false;
+      },
+      // The page writes its current target when the gesture ends, if Follow is on.
+      gestureEnded: () => followTick(),
+    }, ROW_H, viewport);
+    tree.commitWindow(tree.beginWindowRequest(), fixtureWindow(0, 64));
+    root.focus();
+    const scroll = (top) => { viewport.scrollTop = top; viewport.dispatch("scroll"); };
+    const followTick = () => { if (state.follow) tree.setPassiveScrollOffset(state.target); };
+    const key = (name, target = root) => {
+      const event = {key: name, defaultPrevented: false, altKey: false, ctrlKey: false, metaKey: false,
+        shiftKey: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}};
+      target.dispatch("keydown", event);
+      return event.defaultPrevented;
+    };
+    followTick();
+    viewport.dispatch("scroll");
+    endGesture(document);
+    assert.equal(viewport.scrollTop, followed * ROW_H);
+    return {document, viewport, root, tree, state, scroll, followTick, key};
+  };
+  // BUG-0390: a key that scrolls nothing ends its gesture, so a later scroll
+  // the table did not write is not the user's and Follow stays on.
+  for (const [name, onCheckbox] of [[" ", true], ["PageDown", false]]) {
+    const list = gestureList();
+    const target = onCheckbox ? treeItems(list.root)[followed + 1].children.at(-1) : list.root;
+    assert.equal(list.key(name, target), false);
+    endGesture(list.document);
+    list.scroll(30 * ROW_H);
+    assert.deepEqual([list.state.overrides, list.state.follow], [[], true],
+      `a ${onCheckbox ? "checkbox's Space" : "PageDown"} that scrolls nothing leaves no gesture: Follow stays on`);
+    list.followTick();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H, "the next Follow tick writes");
+    list.tree.dispose();
+  }
+  // BUG-0392: a key's or a wheel's scroll whose first event keeps the followed
+  // row in view stays the user's through its later frames: Follow does not
+  // snap back meanwhile, and turns off once the scroll leaves the row.
+  for (const start of ["PageDown", "wheel"]) {
+    const list = gestureList();
+    if (start === "wheel") list.viewport.dispatch("wheel");
+    else assert.equal(list.key(start), false);
+    list.scroll(followed * ROW_H + ROW_H / 2);
+    list.document.defaultView.flushAnimationFrame();
+    assert.equal(list.state.follow, true, `${start}: a first scroll that keeps the followed row leaves Follow on`);
+    list.followTick();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H + ROW_H / 2,
+      `${start}: Follow writes nothing during the user's gesture`);
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, `${start}: the gesture's later scroll leaves the row and turns Follow off`);
+    endGesture(list.document);
+    await Promise.resolve();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H + 4 * ROW_H,
+      `${start}: Follow, turned off, does not snap back when the gesture ends`);
+    list.tree.dispose();
+  }
+  // A held pointer, as on the scroll bar, keeps the gesture through frames
+  // with no scroll; once released, three quiet frames end it.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("pointerdown");
+    list.scroll(followed * ROW_H + ROW_H / 2);
+    endGesture(list.document);
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, "a held pointer's later scroll is the user's");
+    list.document.dispatch("pointerup", {target: list.viewport});
+    endGesture(list.document);
+    list.scroll(0);
+    assert.equal(list.state.overrides.length, 2, "a released pointer's gesture ends");
+    list.tree.dispose();
+  }
+  // A held pointer stays held through later input, such as a wheel.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("pointerdown");
+    list.viewport.dispatch("wheel");
+    endGesture(list.document);
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, "a wheel during a held press keeps the press held");
+    list.tree.dispose();
+  }
+  // A window blur releases a press whose release the document never saw.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("pointerdown");
+    list.document.defaultView.dispatch("blur");
+    endGesture(list.document);
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.deepEqual([list.state.overrides, list.state.follow], [[], true], "a window blur releases a held press");
+    list.tree.dispose();
+  }
+  // A touch is held until touchend, not the pointercancel that starts its pan,
+  // so a pan that pauses and then leaves the row turns Follow off.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("pointerdown");
+    list.viewport.dispatch("touchstart");
+    list.document.dispatch("pointercancel", {target: list.viewport});
+    list.scroll(followed * ROW_H + ROW_H / 2);
+    endGesture(list.document);
+    list.followTick();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H + ROW_H / 2, "Follow writes nothing during a paused touch");
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, "a paused touch pan stays the user's until touchend");
+    list.document.dispatch("touchend", {target: list.viewport});
+    endGesture(list.document);
+    list.scroll(0);
+    assert.equal(list.state.overrides.length, 2, "touchend ends the touch's gesture");
+    list.tree.dispose();
+  }
+  // Focus ends only a key's part of the gesture: a page's focus restore during
+  // a wheel leaves the wheel's later scroll the user's.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("wheel");
+    list.scroll(followed * ROW_H + ROW_H / 2);
+    list.document.defaultView.flushAnimationFrame();
+    treeItems(list.root)[followed + 1].children.at(-1).dispatch("focusin");
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, "focus keeps a wheel's gesture");
+    list.tree.dispose();
+  }
+  // A smooth wheel scroll, one event a frame, stays one gesture however long
+  // it runs: its last frame, leaving the row, turns Follow off.
+  {
+    const list = gestureList();
+    list.viewport.dispatch("wheel");
+    for (let frame = 1; frame <= 8; frame += 1) {
+      list.scroll(followed * ROW_H + (frame === 8 ? 4 * ROW_H : frame * 2));
+      list.document.defaultView.flushAnimationFrame();
+    }
+    assert.equal(list.state.follow, false, "a long smooth scroll stays the user's gesture");
+    list.tree.dispose();
+  }
+  // The quiet window is at least three frames and 100 ms: short frames do not
+  // shorten it, and long frames do not end it before three frames.
+  for (const [frameMs, frames, label] of [[8, 8, "8 ms frames"], [60, 3, "60 ms frames"]]) {
+    const list = gestureList();
+    list.document.defaultView.frameMs = frameMs;
+    list.viewport.dispatch("wheel");
+    for (let frame = 0; frame < frames; frame += 1) list.document.defaultView.flushAnimationFrame();
+    list.scroll(followed * ROW_H + 4 * ROW_H);
+    assert.equal(list.state.follow, false, `the wheel's quiet window outlasts ${frames} ${label}`);
+    list.tree.dispose();
+  }
+  // A Follow tick during the gesture is skipped, not kept: when the gesture
+  // ends the page writes its target as it is then, only while Follow is on.
+  {
+    const list = gestureList();
+    assert.equal(list.key(" ", treeItems(list.root)[followed].children.at(-1)), false);
+    list.state.target = followed + 3;
+    list.followTick();
+    assert.equal(list.viewport.scrollTop, followed * ROW_H, "a Follow tick writes nothing during the gesture");
+    list.state.target = followed + 5;
+    endGesture(list.document);
+    await Promise.resolve();
+    assert.equal(list.viewport.scrollTop, (followed + 5) * ROW_H,
+      "the gesture's end has the page write its current Follow target");
+    list.tree.dispose();
+  }
+  for (const [label, leave] of [
+    ["Follow turned off", (list) => { list.state.follow = false; }],
+    ["the table's travel out of view", (list) => {
+      list.tree.setScrollTop(30 * ROW_H, true, true);
+      list.viewport.dispatch("scroll");
+    }],
+  ]) {
+    const list = gestureList();
+    list.viewport.dispatch("wheel");
+    list.scroll(followed * ROW_H - ROW_H);
+    list.document.defaultView.flushAnimationFrame();
+    list.state.target = followed + 1;
+    list.followTick();
+    leave(list);
+    const top = list.viewport.scrollTop;
+    endGesture(list.document);
+    await Promise.resolve();
+    assert.deepEqual([list.state.follow, list.viewport.scrollTop], [false, top],
+      `after ${label} during the gesture, its end writes no Follow target`);
+    list.tree.dispose();
+  }
+  // An explicit write, such as Go to current, writes during a held scroll bar
+  // drag or a wheel's momentum and leaves the gesture live: the drag's or
+  // momentum's later scroll is still the user's and Follow does not snap back.
+  for (const start of ["pointerdown", "wheel"]) {
+    const list = gestureList();
+    list.viewport.dispatch(start);
+    list.scroll(8 * ROW_H);
+    list.document.defaultView.flushAnimationFrame();
+    list.state.target = 20;
+    list.tree.setPassiveScrollOffset(20, true);
+    assert.equal(list.viewport.scrollTop, 20 * ROW_H, `${start}: an explicit write lands during the gesture`);
+    list.viewport.dispatch("scroll");
+    list.document.defaultView.flushAnimationFrame();
+    assert.deepEqual([list.state.overrides, list.state.follow], [[[8, 11]], true],
+      `${start}: the explicit write's own scroll is not the user's`);
+    list.scroll(40 * ROW_H);
+    assert.equal(list.state.follow, false, `${start}: the gesture's later scroll stays the user's and turns Follow off`);
+    list.followTick();
+    if (start === "pointerdown") list.document.dispatch("pointerup", {target: list.viewport});
+    endGesture(list.document);
+    await Promise.resolve();
+    assert.equal(list.viewport.scrollTop, 40 * ROW_H, `${start}: Follow does not snap back`);
+    list.tree.dispose();
+  }
+}
+
 // Plain Space on the list clicks the active row's first enabled, shown
 // checkbox, after the row keys' reveal; it is prevented whenever a row is
 // active, marks no manual scroll, and waits while interaction is blocked.
@@ -2860,7 +3131,7 @@ for (const nested of [false, true]) {
   spaceRoot.dispatch("wheel");
   spaceRoot.scrollTop = 4 * ROW_H;
   spaceRoot.dispatch("scroll");
-  spaceDocument.defaultView.flushAnimationFrame();
+  endGesture(spaceDocument);
   assert.equal(spaceKey(spaceRoot), true);
   assert.equal(spaceRoot.scrollTop, 0, "Space first reveals an active row out of view");
   assert.deepEqual(spaceChanges.at(-1), [spaceRows[0].dataset.nodeId, "shown"]);
@@ -3413,19 +3684,24 @@ function assertTreeFixture(value) {
   );
 }
 
+// Ends the user's scroll gesture: enough frames and time pass with no scroll.
+function endGesture(document) {
+  for (let frame = 0; frame < 8; frame += 1) document.defaultView.flushAnimationFrame();
+}
+
 function dispatchKey(element, key) {
-  let prevented = false;
-  element.dispatch("keydown", {
+  const event = {
     key,
     defaultPrevented: false,
     altKey: false,
     ctrlKey: false,
     metaKey: false,
     preventDefault() {
-      prevented = true;
+      this.defaultPrevented = true;
     },
-  });
-  assert.equal(prevented, true);
+  };
+  element.dispatch("keydown", event);
+  assert.equal(event.defaultPrevented, true);
 }
 
 function dispatchUnconsumedKey(element, key) {

@@ -2061,6 +2061,15 @@ assert.equal(planWindows.length, followWindowBase + 2,
   "disjoint viewport settlement cannot re-admit its older intent after newer Follow admission");
 assert.equal(liveReview.window.offset, 1280);
 assert.equal(readsFor(liveReview).foregroundReaders, 0);
+// The end of the user's scroll gesture has Plan's Follow write its cached target.
+liveReview.follow.scrollOffset = null;
+const resumedRenders = [];
+globalThis.planReviewHarness.onRender = (task) => { resumedRenders.push(task.review.review?.follow?.scrollOffset); };
+globalThis.planReviewHarness.callbacks.onGestureEnd(liveReview);
+delete globalThis.planReviewHarness.onRender;
+assert.deepEqual([liveReview.follow.scrollOffset, liveReview.follow.scrollExplicit], [1280, false],
+  "with Follow on a gesture's end writes Plan's current target as Follow");
+assert.ok(resumedRenders.includes(1280), "the resumed Follow offset reaches Plan's review render");
 liveReview.follow.anchorKey = null;
 liveReview.follow.anchorIndex = null;
 liveReview.follow.scrollOffset = null;

@@ -2078,6 +2078,24 @@ def test_flat_table_rule_block_paints_zebra_then_row_action_states(
     assert forced is not None
 
 
+def test_review_pages_scroll_the_list_only_through_the_table() -> None:
+    """Every page scroll goes through the table, so its gesture record knows it (M2-B15)."""
+
+    direct_writes = (
+        r"\.scroll(?:Top|Left)\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=(?!=)",
+        r"\.scroll(?:To|By|IntoView(?:IfNeeded)?)?\s*\(",
+        r"[\"']scroll(?:Top|Left)[\"']",
+    )
+    pages = ("plan_review.js", "inventory_review.js", "app.js", "review_surface.js", "row_menu.js", "table_columns.js")
+    for name in pages:
+        source = (PROJECT_ROOT / ASSET_ROOT / name).read_text(encoding="utf-8")
+        # app.js keeps a review's left viewport as a record field, not a scroll.
+        if name == "app.js":
+            source = re.sub(r"\breview\.scrollTop\s*=(?!=)", "", source)
+        for pattern in direct_writes:
+            assert re.search(pattern, source) is None, (name, pattern)
+
+
 @pytest.mark.supplemental_node
 def test_supplemental_node_tree_probe_uses_production_modules(
     tree_window_fixture: TreeWindowFixture,

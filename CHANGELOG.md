@@ -27,6 +27,14 @@ See-and-act-on-what-happened work: window framing and navigation, History and
 Data pages, maintenance in the desktop, in-place retry and rail actions. M2_PLAN
 owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
+#### Table travel origin (2026-12-15 –)
+
+- Autoscroll now turns off when a PageDown or wheel scroll leaves the followed
+  row after its first step kept it in view, and no longer snaps back mid-scroll
+  (if still on, it catches up once the scroll ends); Space on a checkbox or a
+  PageDown that scrolls nothing no longer turns it off at the next page scroll
+  (M2-B15).
+
 #### Table keyboard and focus (2026-12-14 – 2026-12-15)
 
 - Autoscroll no longer turns off by itself when the page scrolls after an

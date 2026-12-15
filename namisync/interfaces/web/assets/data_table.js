@@ -194,6 +194,8 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       callbacks.manualScroll?.(first, last);
     },
     travelScroll: (first, last) => callbacks.manualScroll?.(first, last),
+    // The user's gesture that skipped a Follow tick has ended.
+    gestureEnded: () => callbacks.gestureEnded?.(),
   });
   // A review's left viewport: the record viewportRecord() returns (the review
   // the table shows) keeps scrollTop, the position the table last showed,
@@ -788,9 +790,11 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     if (empty === null || typeof text !== "string") throw new TypeError("tree empty text must be a string");
     updateText(empty, text);
   }
-  function setPassiveScrollOffset(offset) {
+  // explicit: the page's navigation, such as Go to current or a move reveal,
+  // not a Follow tick, so it writes even during the user's gesture.
+  function setPassiveScrollOffset(offset, explicit = false) {
     passiveReveal = true;
-    table.setFollowScrollTop(offset * rowHeight);
+    table.setFollowScrollTop(offset * rowHeight, explicit);
   }
   // Shows a table created again for a record at its left viewport (scrollTop),
   // after the first window commits: there while its first row still exists,
@@ -811,8 +815,11 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     table.cancelNavigation();
   }
 
+  // setScrollTop is a page's own scroll of the viewport: the table writes it,
+  // so its scroll is never the user's.
   return Object.freeze({beginWindowRequest: table.beginWindowRequest, commitWindow,
-    commitPassiveWindow, refreshWindow, setPassiveScrollOffset, restoreViewport, setEmptyText,
+    commitPassiveWindow, refreshWindow, setPassiveScrollOffset, restoreViewport,
+    setScrollTop: table.setScrollTop, setEmptyText,
     acceptsWindow: table.acceptsWindow, finishWindowRequest: table.finishWindowRequest,
     schedule: table.schedule, cancelNavigation, dispose});
 }

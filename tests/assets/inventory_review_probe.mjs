@@ -95,7 +95,8 @@ class ElementFake {
     for (const callback of documentListeners.get("focusin") ?? []) callback({target:this});
   }
   dispatch(key, fields = {}) {
-    const event = { type: key, target: this, preventDefault() {}, stopPropagation() { this.stopped = true; }, ...fields };
+    const event = { type: key, target: this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this.stopped = true; }, ...fields };
     const path = [];
     for (let node=this; node !== null; node=node.parentElement) path.push(node);
     // A browser runs the document's capture listeners first.
@@ -1590,6 +1591,26 @@ const blockedRefreshTarget = liveReview.activeRefreshTarget;
 const blockedFollowDetails = liveReview.detail;
 const blockedFollowHighlights = liveHighlights.length;
 assert.equal(liveReview.follow.reads.token, blockedFollowReads, "a scroll within the Follow target keeps its reads");
+// The page's own scroll write for a new window goes through the table, so even
+// during the user's gesture its scroll is not the user's and Follow stays on.
+assert.ok(treeViewport.scrollTop > 0);
+treeViewport.dispatch("wheel");
+liveReview.window = {...liveReview.window};
+liveReview.scrollTop = 0;
+app.panel.render(liveTask);
+assert.equal(treeViewport.scrollTop, 0);
+treeViewport.dispatch("scroll");
+while (frames.length) frames.shift()();
+assert.deepEqual([liveReview.follow.enabled, liveReview.follow.reads.token], [true, blockedFollowReads],
+  "a page's routed scroll write keeps Follow on");
+// An explicit Follow offset, such as Go to current, writes during the gesture.
+treeViewport.dispatch("wheel");
+liveReview.follow.scrollOffset = 30;
+liveReview.follow.scrollExplicit = true;
+app.panel.render(liveTask);
+assert.equal(treeViewport.scrollTop, 30 * 24, "an explicit Follow offset writes during the user's gesture");
+treeViewport.dispatch("scroll");
+while (frames.length) frames.shift()();
 liveReview.pending = "selection";
 app.panel.render(liveTask);
 treeViewport.dispatch("wheel");
@@ -2333,7 +2354,7 @@ assert.equal(settledPresence.querySelector(".nami-file-state-label").textContent
 tailPane.dispose();
 
 // A passive selection receipt keeps the live outer viewport and focused checkbox.
-const highlightCalls = [], highlightedSelections = [], followCalls = [], followOverrides = [];
+const highlightCalls = [], highlightedSelections = [], followCalls = [], followOverrides = [], gestureEnds = [];
 const alignedDetails = [], alignedSelections = [], alignedRefreshes = [];
 const alignedReview = {...fixture.views.maximum, pending:null, message:null, detail:null,
   queuedSearchQuery:null, scrollTop:0, action:slot("review-action")};
@@ -2345,6 +2366,7 @@ const alignedPane = createInventoryReviewPanel({
   onHighlightedSelect:(...args) => highlightedSelections.push(args),
   onNavigateCurrent:(...args) => followCalls.push(args),
   onFollowOverride:(...args) => followOverrides.push(args),
+  onGestureEnd:(...args) => gestureEnds.push(args),
   onDetail:(...args) => alignedDetails.push(args), onWindow:async () => fixture.tail,
   onSelect:(...args) => alignedSelections.push(args),
   onRefresh:(...args) => alignedRefreshes.push(args),
@@ -2393,6 +2415,19 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
   assert.equal(alignedViewport.scrollTop, top, "sort focus restoration keeps the Inventory viewport");
   alignedReview.pending = null;
   alignedPane.render(alignedTask);
+}
+{
+  // A Follow tick during the user's gesture writes nothing; the gesture's end
+  // tells the app once, which writes Follow's current target if it is on.
+  const top = alignedViewport.scrollTop;
+  alignedViewport.dispatch("wheel");
+  alignedReview.follow = {scrollOffset:top / 24 + 3, scrollExplicit:false};
+  alignedPane.render(alignedTask);
+  assert.equal(alignedViewport.scrollTop, top, "a Follow tick writes nothing during the user's gesture");
+  while (frames.length) frames.shift()();
+  await Promise.resolve();
+  assert.deepEqual(gestureEnds, [[alignedReview]], "the end of a gesture that skipped a Follow tick tells the app once");
+  delete alignedReview.follow;
 }
 {
   // A manual scroll leaves Inventory's active row on its node. Up/Down after

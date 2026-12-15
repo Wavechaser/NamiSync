@@ -261,6 +261,7 @@ const panel = createWorkPanel({
   onPlanAgain: (review) => { void planAgainFromReview(review); },
   onExecutionDetail: (review, row) => { void readExecutionDetail(review, row); },
   onFollowOverride: disableReviewFollow,
+  onGestureEnd: (review) => { resumeReviewFollow(review, PLAN_SURFACE); },
   onNavigateCurrent: (review, enableFollow) => { queuePlanFollow(review, enableFollow, true); },
   onRevealMove: (review, nodeId) => { void revealPlanMoveDestination(review, nodeId); },
 }, settingsView, {
@@ -279,6 +280,7 @@ const panel = createWorkPanel({
   onCopiedStart: (review) => { void startInventoryIntegrityAction(review, "verify", null, "copied"); },
   onControl: (review, action) => { void controlInventoryIntegrity(review, action); },
   onFollowOverride: disableReviewFollow,
+  onGestureEnd: (review) => { resumeReviewFollow(review, INVENTORY_SURFACE); },
   onNavigateCurrent: (review, enableFollow) => { queueReviewFollow(review, INVENTORY_SURFACE, enableFollow, true); },
   onCheckOutcome: (task) => { void checkInventoryOutcome(task); },
 });
@@ -936,6 +938,22 @@ function cachedFollowTarget(task, review, adapter, itemId) {
     && review.follow.anchorIndex < review.window.offset + review.window.rows.length;
 }
 
+// The table skipped a Follow tick during the user's scroll gesture, which has
+// now ended: while Follow is still on, write its current target where a tick
+// for that loaded target would. A target that is not the cached, loaded one is
+// read as Follow's tick reads it, so Follow catches up even if no update follows.
+function resumeReviewFollow(review, adapter) {
+  const task = adapter.owner(review);
+  if (task === null || !review.follow?.enabled || !followEligible(review)) return;
+  if (!cachedFollowTarget(task, review, adapter, adapter.target(task))) {
+    queueReviewFollow(review, adapter);
+    return;
+  }
+  review.follow.scrollOffset = Math.max(review.window.offset, navigationWindowOffset(review.follow.anchorIndex));
+  review.follow.scrollExplicit = false;
+  renderTasks();
+}
+
 function automaticFollowIsLocal(task) {
   const inventory = ["baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind);
   const review = inventory ? task.review.inventoryReview : task.review.review;
@@ -1053,6 +1071,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
       review.follow.anchorKey = anchorKey;
       review.follow.anchorIndex = loadedTarget.visible_index;
       review.follow.scrollOffset = Math.max(review.window.offset, navigationWindowOffset(loadedTarget.visible_index));
+      review.follow.scrollExplicit = explicit;
       review.follow.message = null;
       if (FOLLOW_CODES.has(review.message?.code)) review.message = null;
       if (!task.review.cadence.automaticReviewRunning) renderTasks();
@@ -1065,6 +1084,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
       cancelReviewFollow(review);
       cancelReviewWindow(review);
       review.follow.scrollOffset = navigationWindowOffset(review.follow.anchorIndex);
+      review.follow.scrollExplicit = true;
       renderTasks();
     }
     return;
@@ -1107,6 +1127,7 @@ function queueReviewFollow(review, adapter, enableFollow = false, explicit = fal
       review.follow.anchorKey = anchorKey;
       review.follow.anchorIndex = anchor.index;
       review.follow.scrollOffset = navigationWindowOffset(anchor.index);
+      review.follow.scrollExplicit = explicit;
       review.follow.message = null;
       if (FOLLOW_CODES.has(review.message?.code)) review.message = null;
     }

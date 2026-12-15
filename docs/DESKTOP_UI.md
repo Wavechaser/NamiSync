@@ -666,8 +666,14 @@ focus is never the user's scroll. Server position/parent/
 child metadata supports arrow/Home/End/Enter navigation across windows. Expansion
 state/disclosure exists only for a retained immediate child. Disclosures focus and
 request one expand/collapse without activation; labels activate. A manual
-scroll (wheel, scrollbar, touch or a scrolling key the table leaves to the
-browser) leaves the active row on its
+scroll is any scroll the table did not write during the user's gesture: from a
+wheel, touch, pointer press or a scrolling key the table leaves to the browser
+until at least three frames and 100 ms pass with no such scroll and nothing
+held: a press until its release or a window blur, a touch until touchend. Focus
+ends a key's part of the gesture, and all of it during a held press. During a
+wheel, touch or released press, a scroll that a focus change causes counts as
+the user's, so pages move focus within the list with preventScroll. Pages
+scroll the list only through the table. A manual scroll leaves the active row on its
 node, detached while that row is outside the rendered window: no row is active
 in ARIA and Tab skips the rows. A fresh list marks no row active until focus or
 input; a server-held highlight still paints, and focus marks the first fully
@@ -770,7 +776,13 @@ and opens Inventory on release. It never changes selection or keyboard focus.
 It turns off, even while pending, when a manual scroll or keyboard travel takes
 its target out of view, when the user turns it off, or when sort/search/filter
 changes; only turning it on resumes. A row key's reveal of the active row
-counts as keyboard travel here. Travel that keeps the target in view leaves it on. Programmatic
+counts as keyboard travel here. Travel that keeps the target in view leaves it on;
+a gesture whose first scroll keeps it but a later one leaves it turns it off,
+as does a target that advances out of view while the user scrolls. A Follow
+update during the user's gesture is skipped; when the gesture ends, Follow writes
+its current target if it is still on, reading the target first when it is not
+loaded. Go and move jumps write at once and leave
+the rest of the gesture the user's. Programmatic
 scroll, pause and task navigation do not silently change the choice. Repeated loaded-target progress does not reposition;
 explicit Go does.
 

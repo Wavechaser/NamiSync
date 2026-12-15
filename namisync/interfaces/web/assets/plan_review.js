@@ -507,6 +507,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       manualScroll: (first, last) => {
         if (current === review) callbacks.onFollowOverride(review, first, last);
       },
+      gestureEnded: () => { if (current === review) callbacks.onGestureEnd?.(review); },
       decorateRow: (rowElement, row) => decorateRow(review, rowElement, row),
       reuseRow: (rowElement, row, previous) => reuseRow(review, rowElement, row, previous),
       toggle: (nodeId, expanded) => {
@@ -868,14 +869,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
         // A window the app publishes in the same view, such as follow or a move
         // reveal, is passive: the active row stays the user's.
         const reopening = previous === null && Number.isFinite(review.scrollTop);
-        if (previous === null && !reopening) list.scrollTop = window.offset * ROW_HEIGHT;
+        if (previous === null && !reopening) tree.setScrollTop(window.offset * ROW_HEIGHT);
         const generation = tree.beginWindowRequest();
         if (previous?.view_revision === window.view_revision || Number.isSafeInteger(review.moveScrollOffset)) {
           tree.commitPassiveWindow(generation, window);
         }
         else tree.commitWindow(generation, window, reopening ? review.summary.highlight_focus_node_id ?? null : null, false);
         if (reopening) tree.restoreViewport(review.scrollTop, review.summary.highlight_focus_visible_index);
-        else if (previous === null) list.scrollTop = window.offset * ROW_HEIGHT;
+        else if (previous === null) tree.setScrollTop(window.offset * ROW_HEIGHT);
       }
       committedWindow = window;
       admitted = null;
@@ -1190,12 +1191,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     reviewStatus.status.title = actionMessage;
     renderRows(review, task);
     if (Number.isSafeInteger(review.follow?.scrollOffset)) {
-      tree.setPassiveScrollOffset(review.follow.scrollOffset);
+      tree.setPassiveScrollOffset(review.follow.scrollOffset, review.follow.scrollExplicit === true);
       review.follow.scrollOffset = null;
     }
     if (Number.isSafeInteger(review.moveScrollOffset)) {
       // Query removal can grow the spacers; scroll only after their new height exists.
-      tree.setPassiveScrollOffset(review.moveScrollOffset);
+      tree.setPassiveScrollOffset(review.moveScrollOffset, true);
       review.moveScrollOffset = null;
     }
     if (focusedPlanRequestId !== review.summary.request_id) focusedPlanRow = null;
