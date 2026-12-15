@@ -47,6 +47,7 @@ const GOLDEN = [
   ["review_unavailable", {}, null, "Current review unavailable. Select Reload view to try again."],
   ["more_rows_unavailable", {}, null, "More rows unavailable. Scroll to retry."],
   ["inventory_changed", {}, null, "Inventory changed. Select Reload view to continue."],
+  ["plan_changed", {}, null, "Plan view changed. Select Reload view to continue."],
   ["inventory_refused_scan", {}, null, "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory."],
   ["inventory_unavailable", {}, null, "Inventory unavailable. Select Reload view to retry."],
   ["inventory_rows_unavailable", {}, null, "Inventory rows unavailable. Select Reload view to retry."],

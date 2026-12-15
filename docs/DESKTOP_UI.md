@@ -907,7 +907,22 @@ gesture the server accepted, such as a step that joined a click's run or an
 Escape, and Shift+arrow starts its range at its origin (the pending travel
 target, else the active row) when that gesture left the focus elsewhere or
 cleared it. Only after a refused gesture may the next of these still ask for a
-retry.
+retry. A gesture the server refuses only because its highlight moved on since
+the page's, as when a lost step lands late, is resent from the refusal's newer
+highlight when it is a plain replace (an arrow, Home, End, ArrowRight/Left
+travel, a click, or on Plan the row menu's Show details; Inventory's sends no
+highlight), as often as each refusal names a newer highlight, within the one
+mutation in flight; a newer press continues past it instead, and an
+interruption retires it. Shift+arrow, Shift-click, Ctrl-click and Escape are
+never resent: they paint the server's highlight with the retry message, as does
+a refusal naming no newer highlight. A refusal for another view or publication
+offers Reload view with the page's changed message ("Inventory changed" or
+"Plan view changed"). A step's row lookup outside the review's window reads
+only which item sits at that row. A run that is still current and
+latest never ends silently: one it cannot finish offers Reload view, with the
+changed message when the view no longer holds the row, or "Highlight response
+unavailable" when its lookup is superseded or its paint read is missing or
+shows another view or highlight.
 
 Display labels/notices are bounded to 300 UTF-16 units; the highlighted node gets
 one complete detail read, never fan-out. Original-case paths/digests remain copyable.

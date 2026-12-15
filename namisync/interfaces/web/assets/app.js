@@ -3545,6 +3545,21 @@ async function readInventoryNavigationWindow(review, current, taskId, revision, 
   return window;
 }
 
+// The row at a visible index of a review's view, for a highlight run's step
+// whose row the review's window does not hold. It reads which item sits at the
+// row, through the page's table read owner, and nothing else: the reply's
+// highlight is neither compared nor adopted, and the review is not written.
+// null when the read was retired or superseded; otherwise {row}, with row
+// undefined when the reply is not this view's or does not hold the index.
+async function readTravelRow(task, inventory, current, revision, index) {
+  const offset = Math.max(0, index - 32);
+  const window = await tableReadOwner(task, inventory).request(current, () => inventory
+    ? readInventoryWindow(task.id, revision, offset, 256) : getPlanWindow(task.id, revision, offset, 256)).promise;
+  if (window === null || !current()) return null;
+  return {row: window.disposition === "current" && window.view_revision === revision
+    ? window.rows.find((value) => value.visible_index === index) : undefined};
+}
+
 function interruptPlanHighlight(review) {
   review.highlightRun.renew();
   review.highlightNavigation = null;
@@ -3643,6 +3658,16 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
     let inventoryMutation = false;
     let inventoryAdopted = false;
     const invalidation = task.review.inventoryInvalidation.token;
+    // No run that is still current and latest ends without a paint or a
+    // message: one it cannot finish offers Reload view with its cause.
+    const refuse = (message) => {
+      review.reload = { source: "view", message };
+      review.message = null;
+      renderTasks();
+    };
+    // Each page's own message for a review that changed under it.
+    const viewChanged = () => cause(inventory ? "inventory_changed" : "plan_changed");
+    let lookedUp;
     try {
       do {
         const version = intent.version;
@@ -3652,17 +3677,25 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
         let endpoint = nodeId;
         if (navigating) {
           // The table's named row needs no lookup, though the review's window may not hold it.
+          // A resent step reuses its looked-up row: rows are stable within a view.
           let row = review.window.rows.find((value) => value.visible_index === target)
-            ?? (travel && nodeId !== null && target === travelIndex ? {node_id: nodeId} : undefined);
+            ?? (travel && nodeId !== null && target === travelIndex ? {node_id: nodeId} : undefined)
+            ?? (lookedUp?.visible_index === target ? lookedUp : undefined);
           if (row === undefined) {
-            const lookup = await readWindow(review, latest,
-              task.id, viewRevision, Math.max(0, target - 32), 256);
+            const lookup = await readTravelRow(task, inventory, latest, viewRevision, target);
             if (!current()) return;
             if (!latest()) continue;
-            if (lookup === null || lookup.disposition !== "current" || lookup.view_revision !== viewRevision) return;
-            row = lookup.rows.find((value) => value.visible_index === target);
+            if (lookup === null) {
+              refuse(cause("highlight_unavailable"));
+              return;
+            }
+            row = lookedUp = lookup.row;
           }
-          if (row === undefined) return;
+          // A view that no longer holds the row has moved on from the table's.
+          if (row === undefined) {
+            refuse(viewChanged());
+            return;
+          }
           command = extending && rangeStart === null ? "extend" : "replace";
           endpoint = row.node_id;
         }
@@ -3691,8 +3724,20 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
           rangeStart = null;
           continue;
         }
+        const conflict = summary.disposition === "conflict";
+        // A conflict for another view or publication is not a highlight to
+        // paint or resend: the review changed under the run.
+        if (conflict && (summary.request_id !== publication || summary.view_revision !== viewRevision)) {
+          refuse(viewChanged());
+          return;
+        }
         // A conflict paints only when no newer press continues past it.
-        if (summary.disposition === "conflict" && !latest()) continue;
+        if (conflict && !latest()) continue;
+        // A plain replacement (an arrow, Home, End, a click) refused only
+        // because the server's highlight moved on is safe to repeat: it is
+        // sent again from the refusal's newer highlight, as often as the
+        // server refuses it so. A modified gesture is refused with a message.
+        if (conflict && gesture === "replace" && summary.highlight_revision > revision) continue;
         const focusIndex = summary.highlight_focus_visible_index;
         const outside = navigating && Number.isSafeInteger(focusIndex)
           && (focusIndex < review.window.offset || focusIndex >= review.window.offset + review.window.rows.length);
@@ -3705,6 +3750,7 @@ function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard 
             || window.highlight_revision !== summary.highlight_revision
             || (summary.disposition === "conflict" && !latest())) {
           if (!latest()) continue;
+          refuse(cause("highlight_unavailable"));
           return;
         }
         review.summary = summary;

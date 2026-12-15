@@ -29,6 +29,12 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
 #### Table travel origin (2026-12-15 –)
 
+- After a highlight reply that timed out lands late, Down, End and Home in
+  Inventory no longer do nothing: a plain arrow, Home, End or click refused
+  because the highlight moved on is sent again from the current highlight and
+  moves, while Shift and Ctrl gestures still ask for a retry; a highlight move
+  that cannot finish now offers Reload view instead of stopping silently
+  (M2-B15).
 - Space on a review list row with no checkbox to toggle (disabled or absent)
   now does nothing, instead of scrolling to the row and highlighting it
   (M2-B15).

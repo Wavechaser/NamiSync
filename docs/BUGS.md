@@ -1544,6 +1544,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review table keyboard
 
+<a id="bug-0396"></a>
+
+- MODERATE - FIXED (2026-12-15). Keyboard step row lookup conflation. After a
+  timed-out highlight step landed late, Inventory's Down, End and Home to a row
+  outside the review's window did nothing (no mutation, paint or message) until
+  Reload view or a click. Cause: a target outside the window was looked up
+  through the navigation window reader, which returns nothing when the
+  window's highlight matches neither the painted one nor the last receipt, and
+  the run returned silently (`readInventoryNavigationWindow`,
+  `queueRowHighlight`, `app.js`). Corrective change at `queueRowHighlight`
+  (`<pending>`, M2-B15 E): both pages look rows up by identity only
+  (`readTravelRow`); a plain replace refused because the highlight moved on is
+  resent from the refusal's newer highlight, Shift and Ctrl gestures keep the
+  refusal, and a run that cannot finish offers Reload view. Regression from
+  `60338fb7` (M2-B15 B1); found by the M2-B15 checkpoint review (F4).
+
 <a id="bug-0395"></a>
 
 - MODERATE - FIXED (2026-12-15). Joined keyboard step highlight base mismatch.

@@ -1561,7 +1561,8 @@ for (const cancel of [() => firstLiveRow().click(),
   }
 
   // Falsifiers: a run that ends without painting leaves the active row where
-  // it was, and the next arrow names that row plus one.
+  // it was, and the next arrow names that row plus one. A plain arrow refused
+  // as a conflict is resent (M2-B15 E), so the conflict is Shift+Down's.
   for (const ending of ["throw", "conflict", "view change", "pending"]) {
     resetNavigation();
     const model = modelServer();
@@ -1570,7 +1571,7 @@ for (const cancel of [() => firstLiveRow().click(),
     if (ending === "throw" || ending === "conflict") model.fail = ending;
     if (ending === "view change") model.hold = true;
     const sentBefore = model.sent.length;
-    down();
+    down(ending === "conflict");
     if (ending === "pending") liveReview.pending = "selection";
     await settle();
     if (ending === "pending") liveReview.pending = null;
