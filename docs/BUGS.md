@@ -113,7 +113,7 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
-<a id="bug-0397"></a>
+<a id="bug-0398"></a>
 
 - MINOR - OPEN (2026-12-15). Gallery icon registry intermittent failure. One
   isolated headed run of the component gallery failed all four tests at its
