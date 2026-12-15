@@ -266,11 +266,6 @@ function button(text, classes) {
   return value;
 }
 
-// After a set-aside: what was kept, and that the new list is empty.
-const keptText = (result, kind) => result.disposition === "set-aside"
-  ? `Kept as ${render.visibleFilesystemText(result.set_aside)}. The list starts empty.`
-  : saveRefusal(result.reason, kind);
-
 function applyRefusal(reason, name) {
   if (reason === "not-found") return `${quoted(name)} was not applied: it no longer exists.`;
   if (reason === "placement") return `${quoted(name)} was not applied: presets cannot be kept in this data folder.`;
@@ -278,10 +273,227 @@ function applyRefusal(reason, name) {
   return `${quoted(name)} was not applied: saved presets could not be read.`;
 }
 
+// The first of an application's locations that did not resolve, as
+// [location, choice], if any.
+const unresolved = (application) => LOCATIONS[application.preset.kind]
+  .map((location) => [location, application[location]]).find(([, choice]) => choice.state !== "resolved");
+
+// What failed when a preset action's bridge call threw: the desktop said a
+// folder choice expired, or refused the command outright; the reply could not
+// be confirmed (lost, timed out or malformed: bridge.js rejects a reply its
+// validator refuses as a transport error); or the page refused it before
+// sending. This is the only place that tells them apart.
+function failureClass(error) {
+  if (error instanceof bridge.BridgeCommandError) return error.code === "slot_unavailable" ? "expired" : "rejected";
+  return error instanceof bridge.BridgeTransportError ? "unconfirmed" : "unsent";
+}
+const NOT_CONFIRMED = "Could not confirm; the list shows what is saved.";
+
+// Every text a preset action's status says, and what its reply means. Each
+// action has its progress and delayed texts, reply (the outcome a reply
+// names), a text per outcome and per failure class (expired, rejected,
+// unconfirmed, unsent), and optionally: declined (a local precondition its
+// inputs failed), install (an outcome the card's install carries out, and the
+// outcome it becomes when Setup is no longer as at the start or the host takes
+// none), current (outcomes said for Setup as it is when said, within the task
+// the action started in) and reread (outcomes after which the list is read
+// again; save, rename, delete and recover read it again in the store). Texts
+// take (detail, reply): detail is what the action was about ({ name, kind } or
+// the preset), reply the desktop's answer, if any. Each change attempt reads
+// the list again, so the texts point at the list.
+export const OUTCOMES = Object.freeze({
+  save: Object.freeze({
+    declined: ({ kind }) => kind === "sync" ? "Choose and check both folders first."
+      : "Choose and check the root folder first.",
+    progress: ({ name }) => `Saving ${quoted(name)}…`,
+    delayed: ({ name }) => `Saving ${quoted(name)} is taking longer. Waiting for confirmation…`,
+    reply: (result) => result.disposition === "saved" ? "saved" : "refused",
+    saved: (_detail, result) => `Saved ${quoted(result.name)}.`,
+    refused: ({ kind }, { reason }) => saveRefusal(reason, kind),
+    expired: () => "Folder choice expired; reselect folders.",
+    rejected: () => NOT_CHANGED,
+    unconfirmed: () => NOT_CONFIRMED,
+    // The wrapper refuses before sending: a name past its bound, or options.
+    unsent: ({ name, kind }) => saveRefusal(name.length > 256 || !name.isWellFormed() ? "name-invalid" : "options-invalid", kind),
+  }),
+  rename: Object.freeze({
+    progress: ({ name }) => `Renaming ${quoted(name)}…`,
+    delayed: ({ name }) => `Renaming ${quoted(name)} is taking longer. Waiting for confirmation…`,
+    reply: (result) => result.disposition === "renamed" ? "renamed" : "refused",
+    renamed: ({ name }, result) => `Renamed ${quoted(name)} to ${quoted(result.name)}.`,
+    // In Settings, the name-taken refusal points nowhere else.
+    refused: ({ name, kind }, { reason }) => reason === "name-taken" ? `${NAME_TAKEN}.`
+      : reason === "not-found" ? `${quoted(name)} no longer exists. The list shows what is saved.`
+        : saveRefusal(reason, kind),
+    expired: () => NOT_CHANGED,
+    rejected: () => NOT_CHANGED,
+    unconfirmed: () => NOT_CONFIRMED,
+    // The wrapper refuses before sending: the new name is past its bound.
+    unsent: ({ kind }) => saveRefusal("name-invalid", kind),
+  }),
+  delete: Object.freeze({
+    progress: ({ name }) => `Deleting ${quoted(name)}…`,
+    delayed: ({ name }) => `Deleting ${quoted(name)} is taking longer. Waiting for confirmation…`,
+    reply: (result) => result.disposition === "deleted" ? "deleted" : "refused",
+    deleted: ({ name }) => `Deleted ${quoted(name)}.`,
+    refused: ({ name, kind }, { reason }) => reason === "not-found"
+      ? `${quoted(name)} no longer exists. The list shows what is saved.` : saveRefusal(reason, kind),
+    expired: () => NOT_CHANGED,
+    rejected: () => NOT_CHANGED,
+    unconfirmed: () => NOT_CONFIRMED,
+    unsent: () => NOT_CHANGED,
+  }),
+  recover: Object.freeze({
+    progress: () => "Setting the damaged file aside…",
+    delayed: () => "Setting the damaged file aside is taking longer…",
+    reply: (result) => result.disposition === "set-aside" ? "setAside" : "refused",
+    // What was kept, and that the new list is empty.
+    setAside: (_detail, result) => `Kept as ${render.visibleFilesystemText(result.set_aside)}. The list starts empty.`,
+    refused: ({ kind }, { reason }) => saveRefusal(reason, kind),
+    expired: () => NOT_CHANGED,
+    rejected: () => NOT_CHANGED,
+    unconfirmed: () => NOT_CONFIRMED,
+    unsent: () => NOT_CHANGED,
+  }),
+  apply: Object.freeze({
+    progress: ({ name }) => `Applying ${quoted(name)}…`,
+    delayed: ({ name }) => `Applying ${quoted(name)} is taking longer…`,
+    reply: (application, preset) => application.disposition === "refused" ? "refused"
+      // Another preset, or this one saved again with other folders.
+      : application.preset.name !== preset.name || foldersKey(application.preset) !== foldersKey(preset) ? "changed"
+        : unresolved(application) !== undefined ? "location" : "applied",
+    install: Object.freeze({ applied: "stale" }),
+    // Applied changed Setup on purpose; stale is about Setup's change itself.
+    current: Object.freeze(["applied", "stale"]),
+    // The rows show what is saved now, not what was listed at the click.
+    reread: Object.freeze(["refused", "changed", "location", "applied", "expired", "rejected", "unconfirmed", "unsent"]),
+    applied: ({ name }, application) => application.preset.kind === "sync"
+      ? `Applied ${quoted(name)}. Folders and all options were replaced.`
+      : `Applied ${quoted(name)}. The root folder was replaced.`,
+    stale: ({ name }) => `${quoted(name)} was not applied: Setup changed meanwhile.`,
+    changed: ({ name }) => `${quoted(name)} was not applied: presets changed meanwhile.`,
+    location: ({ name }, application) => {
+      const [location, choice] = unresolved(application);
+      return `${quoted(name)} was not applied: its ${LOCATION_WORD[location].toLowerCase()} folder ${NOT_APPLIED[choice.state] ?? "is not available"}.`;
+    },
+    refused: ({ name }, { reason }) => applyRefusal(reason, name),
+    expired: ({ name }) => `${quoted(name)} was not applied: the desktop refused it. The list was read again.`,
+    rejected: ({ name }) => `${quoted(name)} was not applied: the desktop refused it. The list was read again.`,
+    unconfirmed: ({ name }) => `${quoted(name)} was not applied: NamiSync could not confirm it. The list was read again.`,
+    unsent: ({ name }) => `${quoted(name)} was not applied: NamiSync could not confirm it. The list was read again.`,
+  }),
+});
+
+// A card's status line and the one runner of its preset actions: the only
+// writer of the line, saying only OUTCOMES' texts. A card names an action,
+// gives what it is about and its bridge call, and its non-text effects; it
+// cannot word or place a message.
+//
+// task() names what the card shows (Setup: its model and type; Settings: the
+// visit) and form() its form's revision, if any. A message is said for the
+// context an action started in (a declined one: for the context now) and
+// beside the listing it was said with; an action that read the list again is
+// said beside the read it asked for, once that lands. Another context, or any
+// later listing state or list, drops it, so it never shows beside a task, form,
+// visit or list it was not about. The runner repaints the card (paint) on each
+// message; the card's paint calls show once.
+export function createActionRunner({ store, paint, task, form = () => null }) {
+  const line = document.createElement("p");
+  let message = "";
+  let said = null;
+  let running = null;
+  line.classList.add("nami-field__hint", "nami-presets__status");
+  line.setAttribute("role", "status");
+
+  const context = () => Object.freeze({ task: Object.freeze([...task()]), form: form() });
+  const sameTask = (one, other) => one.task.length === other.task.length
+    && one.task.every((value, index) => value === other.task[index]);
+  const same = (one, other) => sameTask(one, other) && one.form === other.form;
+
+  function say(text, key) {
+    message = text;
+    said = { key, awaiting: store.rereading, listing: store.listing, presets: store.presets };
+    paint();
+  }
+
+  function clear() {
+    message = "";
+    said = null;
+    paint();
+  }
+
+  function show() {
+    if (said !== null) {
+      if (said.awaiting && !store.rereading) {
+        said = { ...said, awaiting: false, listing: store.listing, presets: store.presets };
+      }
+      if (!same(said.key, context())
+          || (!said.awaiting && (store.listing !== said.listing || store.presets !== said.presets))) {
+        message = "";
+        said = null;
+      }
+    }
+    render.renderText(line, message);
+    line.hidden = message.length === 0;
+  }
+
+  // Runs one action: name (an OUTCOMES entry), detail (what it is about),
+  // send(onDelayed) (its bridge call), and effects: settle(outcome, reply), the
+  // card's effects before its answer is said, and install(reply), which
+  // carries out an installing outcome and returns false when the host took none.
+  // One action runs at a time: another is refused while it runs. Only send's
+  // failure is the desktop's: a throw from an effect drops the action's message
+  // and rethrows.
+  async function run(name, detail, send, effects = {}) {
+    if (running !== null) return;
+    const action = OUTCOMES[name];
+    const ticket = {};
+    let key = context();
+    running = ticket;
+    say(action.progress(detail), key);
+    let reply = null;
+    let failure = null;
+    try {
+      reply = await send(() => {
+        if (running === ticket) say(action.delayed(detail), key);
+      });
+    } catch (error) {
+      failure = failureClass(error);
+    }
+    try {
+      let outcome = failure ?? action.reply(reply, detail);
+      const fallback = action.install?.[outcome];
+      if (fallback !== undefined && (!same(key, context()) || effects.install(reply) === false)) outcome = fallback;
+      if (action.current?.includes(outcome) && sameTask(key, context())) key = context();
+      effects.settle?.(outcome, reply);
+      if (action.reread?.includes(outcome)) store.refresh();
+      running = null;
+      say(action[outcome](detail, reply), key);
+    } catch (error) {
+      running = null;
+      if (said?.key === key) clear();
+      throw error;
+    }
+  }
+
+  return Object.freeze({
+    line,
+    show,
+    clear,
+    // A local precondition the action's inputs failed, said for now.
+    decline(name, detail) {
+      if (running === null) say(OUTCOMES[name].declined(detail), context());
+    },
+    run,
+    get busy() { return running !== null; },
+  });
+}
+
 // The Setup card. onApplyPreset(application) receives a validated application
 // of the clicked preset whose every location is resolved, only while Setup is
 // as it was at the click; it returns false when it changed nothing, and
-// otherwise onApplied runs after it. A page showing several cards
+// otherwise onApplied runs after it. A throw from either is the host's: the
+// card says nothing of that apply and rethrows. A page showing several cards
 // may give each its own store and dispose() of a card it drops.
 export function createPresetsCard({ onApplyPreset, onApplied, store = presetsStore() }) {
   if (typeof onApplyPreset !== "function" || typeof onApplied !== "function") {
@@ -301,7 +513,11 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
   const nameCancel = button("Cancel", "nami-button nami-presets__name-cancel");
   const stateLine = document.createElement("p");
   const recover = button("Set damaged file aside", "nami-button nami-presets__recover");
-  const status = document.createElement("p");
+  // One card serves every task, so a message is said for the Setup it was
+  // about: its model and type, and its form's revision.
+  const status = createActionRunner({
+    store, paint, task: () => [context?.model, context?.kind], form: () => context?.model?.revision,
+  });
   const viewport = document.createElement("div");
   const table = document.createElement("div");
   const head = document.createElement("div");
@@ -311,10 +527,6 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
   let context = null;
   let refreshedModel = null;
   let naming = false;
-  let busy = false;
-  let message = "";
-  // What the message was said for: see forgetStale.
-  let said = null;
 
   card.classList.add("nami-card", "nami-setup__card", "nami-presets");
   header.classList.add("nami-presets__header");
@@ -336,8 +548,6 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
   nameLabel.append(nameCaption, nameInput);
   nameRow.append(nameLabel, nameSave, nameCancel);
   stateLine.classList.add("nami-field__hint", "nami-presets__state");
-  status.classList.add("nami-field__hint", "nami-presets__status");
-  status.setAttribute("role", "status");
   viewport.classList.add("nami-table-scroll", "nami-presets__viewport");
   // As Recent pairs: the page owns the table and its header; the shared data
   // table owns the body's rows, keeping each preset's row by its name.
@@ -364,7 +574,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     rowKey: ({ preset }) => preset.name,
     decorateRow: decoratePreset,
   }, 56);
-  card.append(header, nameRow, stateLine, recover, status, viewport);
+  card.append(header, nameRow, stateLine, recover, status.line, viewport);
 
   const editable = () => context !== null && context.visible && context.editable;
 
@@ -387,7 +597,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
       availabilityCell.classList.add("nami-setup__availability-cell");
       row.append(nameCell, folders, availabilityCell);
       select.addEventListener("click", () => {
-        if (select.ariaDisabled !== "true") void apply(parts.get(row).preset);
+        if (select.ariaDisabled !== "true") apply(parts.get(row).preset);
       });
       parts.set(row, { select, name, folders, availabilityCell, preset });
     }
@@ -425,25 +635,8 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     row.title = reasons.join(" ");
   }
 
-  // One card serves every task, so the message belongs to the Setup it was
-  // said for (its model and kind) and to the listing it was said beside: an
-  // action that read the list again is said beside the read it asked for,
-  // once that lands. Another model or kind, or any later listing state or
-  // list, drops it, so it never shows beside a task or list it was not about.
-  function forgetStale() {
-    if (said === null) return;
-    if (said.awaiting && !store.rereading) {
-      said = { ...said, awaiting: false, listing: store.listing, presets: store.presets };
-    }
-    if (context?.model !== said.model || context?.kind !== said.kind
-        || (!said.awaiting && (store.listing !== said.listing || store.presets !== said.presets))) {
-      message = "";
-      said = null;
-    }
-  }
-
   function paint() {
-    forgetStale();
+    status.show();
     if (context === null || !context.visible) {
       card.hidden = true;
       return;
@@ -483,13 +676,11 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     saveAs.disabled = !savable;
     saveAs.ariaExpanded = String(naming);
     refreshButton.disabled = !editable();
-    if (naming && !savable && !busy) naming = false;
+    if (naming && !savable && !status.busy) naming = false;
     nameRow.hidden = !naming;
     nameInput.disabled = !enabled;
-    nameInput.readOnly = busy;
+    nameInput.readOnly = status.busy;
     nameSave.disabled = !enabled;
-    render.renderText(status, message);
-    status.hidden = message.length === 0;
     keepFocus(focused);
   }
 
@@ -502,74 +693,25 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     target?.focus();
   }
 
-  // origin: the Setup an action started in (its model and kind).
-  function say(text, origin = context) {
-    message = text;
-    said = { model: origin?.model, kind: origin?.kind, awaiting: store.rereading,
-      listing: store.listing, presets: store.presets };
-    paint();
-  }
-
-  // Setup is unchanged since the click: the same form, not edited in place
-  // (app.js bumps the form's revision on every edit), the same task type.
-  function sameContext(token) {
-    return context !== null && context.model === token.model && context.model?.revision === token.revision
-      && context.kind === token.kind && editable();
-  }
-
-  async function apply(preset) {
-    if (!editable() || busy || preset.kind !== context.kind) return;
-    const locations = store.locationsOf(preset);
-    if (!locations.every((item) => item.availability === "online")) return;
-    const token = { model: context.model, revision: context.model?.revision, kind: context.kind };
-    busy = true;
-    say(`Applying ${quoted(preset.name)}…`, token);
-    let text;
-    try {
-      const application = await store.apply(preset.name, () => {
-        if (busy) say(`Applying ${quoted(preset.name)} is taking longer…`, token);
-      });
-      if (application.disposition === "refused") {
-        text = applyRefusal(application.reason, preset.name);
-        store.refresh();
-      } else if (application.preset.name !== preset.name || foldersKey(application.preset) !== foldersKey(preset)) {
-        // Another preset, or this one saved again with other folders.
-        text = `${quoted(preset.name)} was not applied: presets changed meanwhile.`;
-        store.refresh();
-      } else {
-        const choices = LOCATIONS[application.preset.kind].map((location) => [location, application[location]]);
-        const failed = choices.find(([, choice]) => choice.state !== "resolved");
-        if (failed !== undefined) {
-          text = `${quoted(preset.name)} was not applied: its ${LOCATION_WORD[failed[0]].toLowerCase()} folder ${NOT_APPLIED[failed[1].state] ?? "is not available"}.`;
-          store.refresh();
-        } else if (application.preset.kind !== token.kind || !sameContext(token)) {
-          text = `${quoted(preset.name)} was not applied: Setup changed meanwhile.`;
-        } else if (onApplyPreset(application) === false) {
-          // The host refused it unchanged: Setup cannot take it now.
-          text = `${quoted(preset.name)} was not applied: Setup changed meanwhile.`;
-        } else {
-          onApplied(application);
-          text = application.preset.kind === "sync"
-            ? `Applied ${quoted(preset.name)}. Folders and all options were replaced.`
-            : `Applied ${quoted(preset.name)}. The root folder was replaced.`;
-          // The rows show what is saved now, not what was listed at the click.
-          store.refresh();
-        }
-      }
-    } catch (_error) {
-      text = `${quoted(preset.name)} was not applied: NamiSync could not confirm it. The list was read again.`;
-      store.refresh();
-    } finally {
-      busy = false;
-    }
-    say(text, token);
+  function apply(preset) {
+    if (!editable() || preset.kind !== context.kind) return;
+    if (!store.locationsOf(preset).every((item) => item.availability === "online")) return;
+    void status.run("apply", preset, (onDelayed) => store.apply(preset.name, onDelayed), {
+      // Only while Setup is as at the click (the runner checks its model, type
+      // and revision) and still takes input; the host may refuse it unchanged.
+      install(application) {
+        if (!editable() || onApplyPreset(application) === false) return false;
+        onApplied(application);
+        return true;
+      },
+    });
   }
 
   function openNaming() {
     if (saveAs.disabled) return;
     naming = true;
     nameInput.value = "";
-    say("");
+    status.clear();
     nameInput.focus();
   }
 
@@ -585,81 +727,45 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
       && typeof location.choice_id === "string" ? location.choice_id : null;
   }
 
-  async function save() {
-    if (!editable() || busy || !naming) return;
+  function save() {
+    if (!editable() || !naming) return;
     const name = nameInput.value.trim();
-    const kind = context.kind;
-    let sending;
-    if (kind === "sync") {
+    const detail = { name, kind: context.kind };
+    let send;
+    if (detail.kind === "sync") {
       const sourceId = resolvedChoice(context.source, "source");
       const targetId = resolvedChoice(context.target, "target");
-      if (sourceId === null || targetId === null || context.options === null) {
-        say("Choose and check both folders first.");
-        return;
+      const options = context.options;
+      if (sourceId !== null && targetId !== null && options !== null) {
+        send = (onDelayed) => store.saveSync(name, sourceId, targetId, options, onDelayed);
       }
-      sending = (onDelayed) => store.saveSync(name, sourceId, targetId, context.options, onDelayed);
     } else {
       const rootId = resolvedChoice(context.source, "inventory");
-      if (rootId === null) {
-        say("Choose and check the root folder first.");
-        return;
-      }
-      sending = (onDelayed) => store.saveInventory(name, rootId, onDelayed);
+      if (rootId !== null) send = (onDelayed) => store.saveInventory(name, rootId, onDelayed);
     }
-    const origin = { model: context.model, kind };
-    busy = true;
-    say(`Saving ${quoted(name)}…`, origin);
-    let text;
-    try {
-      const result = await sending(() => {
-        if (busy) say(`Saving ${quoted(name)} is taking longer. Waiting for confirmation…`, origin);
-      });
-      if (result.disposition === "saved") {
-        naming = false;
-        text = `Saved ${quoted(result.name)}.`;
-      } else {
-        text = saveRefusal(result.reason, kind);
-      }
-    } catch (error) {
-      text = error instanceof bridge.BridgeCommandError
-        ? (error.code === "slot_unavailable" ? "Folder choice expired; reselect folders." : NOT_CHANGED)
-        : error instanceof bridge.BridgeTransportError
-          ? "Could not confirm; the list shows what is saved."
-          // The wrapper refuses before sending: a name past its bound, or options.
-          : saveRefusal(name.length > 256 || !name.isWellFormed() ? "name-invalid" : "options-invalid", kind);
-    } finally {
-      busy = false;
+    if (send === undefined) {
+      status.decline("save", detail);
+      return;
     }
-    say(text, origin);
-    if (!naming) saveAs.focus();
+    void status.run("save", detail, send, {
+      settle(outcome) {
+        if (outcome === "saved") naming = false;
+      },
+    });
   }
 
-  async function recoverFile() {
-    if (!editable() || busy || store.listing !== "damaged") return;
-    const origin = { model: context.model, kind: context.kind };
-    busy = true;
-    say("Setting the damaged file aside…", origin);
-    let text;
-    try {
-      const result = await store.recover(() => {
-        if (busy) say("Setting the damaged file aside is taking longer…", origin);
-      });
-      text = keptText(result, origin.kind);
-    } catch (_error) {
-      text = "Could not confirm; the list shows what is saved.";
-    } finally {
-      busy = false;
-    }
-    say(text, origin);
+  function recoverFile() {
+    if (!editable() || store.listing !== "damaged") return;
+    void status.run("recover", { name: null, kind: context.kind }, (onDelayed) => store.recover(onDelayed));
   }
 
   saveAs.addEventListener("click", openNaming);
   nameCancel.addEventListener("click", closeNaming);
-  nameSave.addEventListener("click", () => { void save(); });
+  nameSave.addEventListener("click", save);
   nameInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
-      void save();
+      save();
     } else if (event.key === "Escape") {
       event.preventDefault();
       closeNaming();
@@ -668,7 +774,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
   refreshButton.addEventListener("click", () => {
     if (editable()) store.refresh();
   });
-  recover.addEventListener("click", () => { void recoverFile(); });
+  recover.addEventListener("click", recoverFile);
   const unsubscribe = store.subscribe(paint);
 
   // context: what Setup shows now: visible (an editable Setup), editable (its
@@ -702,7 +808,10 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
   const refreshButton = button("", "nami-button nami-button--subtle nami-button--icon nami-presets__refresh");
   const stateLine = document.createElement("p");
   const recover = button("Set damaged file aside", "nami-button nami-presets__recover");
-  const status = document.createElement("p");
+  // Each open() of Settings is a visit: a message is said for the visit its
+  // action started in.
+  let visit = 0;
+  const status = createActionRunner({ store, paint, task: () => [visit] });
   const viewport = document.createElement("div");
   const table = document.createElement("div");
   const head = document.createElement("div");
@@ -710,8 +819,6 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
   const body = document.createElement("div");
   const parts = new WeakMap();
   let editing = null;
-  let busy = false;
-  let message = "";
   let focusName = null;
   let focusListed = null;
 
@@ -722,8 +829,6 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
   refreshButton.append(createIcon(document, "arrow-clockwise", "sm"));
   header.append(heading, refreshButton);
   stateLine.classList.add("nami-field__hint", "nami-presets__state");
-  status.classList.add("nami-field__hint", "nami-presets__status");
-  status.setAttribute("role", "status");
   viewport.classList.add("nami-table-scroll", "nami-presets__viewport");
   table.classList.add("nami-table", "nami-table-layout", "nami-presets-settings__table");
   table.setAttribute("role", "table");
@@ -749,7 +854,7 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
     decorateRow: decoratePreset,
   }, 56);
   section.classList.add("nami-presets-settings");
-  section.replaceChildren(header, stateLine, recover, status, viewport);
+  section.replaceChildren(header, stateLine, recover, status.line, viewport);
 
   function decoratePreset(row, { preset, mode, enabled }, kept) {
     if (!kept) {
@@ -781,13 +886,13 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
       const current = () => parts.get(row).preset;
       rename.addEventListener("click", () => begin(current(), "rename"));
       remove.addEventListener("click", () => begin(current(), "delete"));
-      save.addEventListener("click", () => { void renamePreset(current()); });
-      confirm.addEventListener("click", () => { void deletePreset(current()); });
+      save.addEventListener("click", () => { renamePreset(current()); });
+      confirm.addEventListener("click", () => { deletePreset(current()); });
       cancel.addEventListener("click", () => end(current()));
       input.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
-          void renamePreset(current());
+          renamePreset(current());
         }
       });
       row.addEventListener("keydown", (event) => {
@@ -837,7 +942,7 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
     const focused = active !== null && section.contains(active) ? active : null;
     const listing = store.listing;
     const presets = listing === "ready" ? store.presets : [];
-    if (editing !== null && !busy && !presets.some((preset) => preset.name === editing.name)) editing = null;
+    if (editing !== null && !status.busy && !presets.some((preset) => preset.name === editing.name)) editing = null;
     rows.setRows(presets.map((preset) => ({
       preset, mode: editing?.name === preset.name ? editing.mode : null, enabled: listing === "ready",
     })));
@@ -851,8 +956,7 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
     render.renderText(stateLine, stateText);
     stateLine.hidden = stateText.length === 0;
     recover.hidden = listing !== "damaged";
-    render.renderText(status, message);
-    status.hidden = message.length === 0;
+    status.show();
     keepFocus(focused);
   }
 
@@ -880,121 +984,76 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
     refreshButton.focus();
   }
 
-  function say(text) {
-    message = text;
-    paint();
-  }
-
   function begin(preset, mode) {
-    if (busy || store.listing !== "ready") return;
+    if (status.busy || store.listing !== "ready") return;
     editing = { name: preset.name, mode };
     focusName = null;
-    say("");
+    status.clear();
     const target = controlOf(preset.name, mode === "rename" ? "input" : "cancel");
     if (mode === "rename") target.value = preset.name;
     target.focus();
   }
 
   function end(preset) {
-    if (busy || editing?.name !== preset.name) return;
+    if (status.busy || editing?.name !== preset.name) return;
     const mode = editing.mode;
     editing = null;
     paint();
     controlOf(preset.name, mode === "rename" ? "rename" : "remove")?.focus();
   }
 
-  function changeFailed(error, kind) {
-    return error instanceof bridge.BridgeCommandError ? NOT_CHANGED
-      : error instanceof bridge.BridgeTransportError ? "Could not confirm; the list shows what is saved."
-        : saveRefusal("name-invalid", kind);
-  }
-
-  async function renamePreset(preset) {
-    if (busy || editing?.name !== preset.name || editing.mode !== "rename") return;
+  function renamePreset(preset) {
+    if (editing?.name !== preset.name || editing.mode !== "rename") return;
     const newName = controlOf(preset.name, "input").value.trim();
     // The same name exactly is no change: nothing is sent or rewritten.
     if (newName === preset.name) {
       end(preset);
       return;
     }
-    busy = true;
-    say(`Renaming ${quoted(preset.name)}…`);
-    let text;
-    try {
-      const result = await store.rename(preset.name, newName, () => {
-        if (busy) say(`Renaming ${quoted(preset.name)} is taking longer. Waiting for confirmation…`);
-      });
-      if (result.disposition === "renamed") {
-        editing = null;
-        aim(result.name);
-        text = `Renamed ${quoted(preset.name)} to ${quoted(result.name)}.`;
-      } else if (result.reason === "not-found") {
-        editing = null;
-        text = `${quoted(preset.name)} no longer exists. The list shows what is saved.`;
-      } else {
-        // In Settings, the name-taken refusal points nowhere else.
-        text = result.reason === "name-taken" ? `${NAME_TAKEN}.` : saveRefusal(result.reason, preset.kind);
-      }
-    } catch (error) {
-      if (error instanceof bridge.BridgeTransportError) {
-        editing = null;
-        aim(preset.name);
-      }
-      text = changeFailed(error, preset.kind);
-    } finally {
-      busy = false;
-    }
-    say(text);
+    void status.run("rename", preset, (onDelayed) => store.rename(preset.name, newName, onDelayed), {
+      settle(outcome, result) {
+        if (outcome === "renamed") {
+          editing = null;
+          aim(result.name);
+        } else if (outcome === "unconfirmed") {
+          editing = null;
+          aim(preset.name);
+        } else if (outcome === "refused" && result.reason === "not-found") {
+          // A refused name stays editable; a preset no longer listed does not.
+          editing = null;
+        }
+      },
+    });
   }
 
-  async function deletePreset(preset) {
-    if (busy || editing?.name !== preset.name || editing.mode !== "delete") return;
+  function deletePreset(preset) {
+    if (editing?.name !== preset.name || editing.mode !== "delete") return;
     const shown = [...body.children].map((row) => parts.get(row)?.preset.name).filter((name) => name !== undefined);
     const next = shown[shown.indexOf(preset.name) + 1] ?? null;
-    busy = true;
-    say(`Deleting ${quoted(preset.name)}…`);
-    let text;
-    try {
-      const result = await store.remove(preset.name, () => {
-        if (busy) say(`Deleting ${quoted(preset.name)} is taking longer. Waiting for confirmation…`);
-      });
-      editing = null;
-      aim(next);
-      text = result.disposition === "deleted" ? `Deleted ${quoted(preset.name)}.`
-        : result.reason === "not-found" ? `${quoted(preset.name)} no longer exists. The list shows what is saved.`
-          : saveRefusal(result.reason, preset.kind);
-    } catch (error) {
-      editing = null;
-      aim(next);
-      text = changeFailed(error, preset.kind);
-    } finally {
-      busy = false;
-    }
-    say(text);
+    void status.run("delete", preset, (onDelayed) => store.remove(preset.name, onDelayed), {
+      settle() {
+        editing = null;
+        aim(next);
+      },
+    });
   }
 
-  async function recoverFile() {
-    if (busy || store.listing !== "damaged") return;
-    busy = true;
-    say("Setting the damaged file aside…");
-    let text;
-    try {
-      text = keptText(await store.recover(() => {
-        if (busy) say("Setting the damaged file aside is taking longer…");
-      }), null);
-    } catch (_error) {
-      text = "Could not confirm; the list shows what is saved.";
-    } finally {
-      busy = false;
-    }
-    say(text);
+  function recoverFile() {
+    if (store.listing !== "damaged") return;
+    void status.run("recover", { name: null, kind: null }, (onDelayed) => store.recover(onDelayed));
   }
 
   // Settings reads the listing alone: it shows no availability.
   const read = () => store.refresh({ probe: false });
+  // Opening Settings starts a visit, dropping a message from an earlier one
+  // before the read lands.
+  function open() {
+    visit += 1;
+    read();
+  }
   refreshButton.addEventListener("click", read);
-  recover.addEventListener("click", () => { void recoverFile(); });
+  recover.addEventListener("click", recoverFile);
   const unsubscribe = store.subscribe(paint);
   paint();
-  return Object.freeze({ open: read, dispose: unsubscribe });
+  return Object.freeze({ open, dispose: unsubscribe });
 }

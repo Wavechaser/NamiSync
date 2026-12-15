@@ -584,28 +584,33 @@ row showed), every folder resolves, and Setup is unchanged since the click (same
 form, no edit, same type) and can still take it (not frozen, starting, closing
 or running a batch); otherwise the status
 names why ("was not applied: it no longer exists", "presets changed meanwhile",
-"its source folder is offline", "Setup changed meanwhile", or that NamiSync could
-not confirm it). A successful apply and refusals other than a changed Setup read
-the list again.
+"its source folder is offline", "Setup changed meanwhile", that the desktop
+refused it, or that NamiSync could not confirm it). A successful apply, a failed
+one and refusals other than a changed Setup read the list again.
 
 Save as preset opens an inline Preset name row (Enter or Save, Escape or Cancel)
 that saves the checked folders and current options; unchecked folders, a taken
 name, 32 presets, an invalid name or options, an unavailable or overlapping
 folder, a damaged or newer file and an expired folder choice each refuse with
 the next step. Names match ignoring case, so a taken name is reported without
-repeating the typed spelling. A save the desktop refused outright says presets
-could not be changed; it and an unconfirmed save are reconciled by the re-read
-list, never resent. States: per-type empty guidance, a damaged file (Setup
-still works; Set damaged file aside keeps it), a newer file left untouched, an
+repeating the typed spelling. A save or recovery the desktop refused outright
+says presets could not be changed; it and an unconfirmed one are reconciled by
+the re-read list, never resent. States: per-type empty guidance, a damaged file
+(Setup still works; Set damaged file aside keeps it), a newer file left untouched, an
 unread list (presets.json beside settings.json could not be read: check it is a
 readable file not in use, then Refresh), and Reading presets…. Save as preset is
 disabled for a damaged, newer or unread file. A control a paint hides or
 disables hands focus to Save as preset after naming or recovery, otherwise to
 Refresh. One action runs at a time, and the card is hidden while Setup is
-frozen. The card serves every task, so its status line belongs to the Setup it
-was said for (form and type) and the listing beside it: another task, form or
-type, or any later listing state or list than the read the action itself asked
-for, clears it.
+frozen. The card serves every task, so its status line belongs to the Setup an
+action started in (its task, type and form as edited then) and the listing
+beside it: another task or type, an edit of the form, or any later listing
+state or list than the read the action itself asked for, clears it, and an
+action delayed or answered after such a change says nothing there. Apply's own
+change to the form keeps its answer, and "Setup changed meanwhile" is said for
+the form as edited. An error in Setup while applying is not reported as the
+desktop's: the card says nothing of that apply. A save's answer takes no focus
+from outside the card.
 
 #### Recent pairs and batches
 
@@ -1082,14 +1087,19 @@ inline (Enter or Save sends the trimmed name, Escape or Cancel restores; the
 identical name closes without sending). Delete asks inline with focus on Cancel
 and deletes only on its confirm. One action runs at a time and is never resent;
 every attempt reads the list again, which reconciles an unconfirmed outcome.
+Its status line belongs to the visit (each opening of Settings) an action
+started in and to the listing beside it: reopening Settings, or a later list
+than the action's own re-read, clears it, and an action answered after a reopen
+says nothing; Refresh does not start a new visit.
 Focus moves to a renamed row's Rename or the row after a deleted one, once, on
 the paint that settles that change and only if focus is still in the card; a
 focused control that vanishes hands focus to Refresh. A damaged file offers Set
 damaged file aside (kept, not deleted), a newer file is left untouched, an empty
 list reads "No presets yet. Save one from Setup." and an unread list, with no
 rows to rename or delete, asks to check presets.json as Setup's card does, then
-Refresh. A taken name (ignoring case) asks for another, and a rename or delete
-the desktop refused outright says presets could not be changed.
+Refresh. A taken name (ignoring case) asks for another, and a rename, delete or
+recovery the desktop refused outright, or a delete or recovery the page could not
+send, says presets could not be changed.
 
 Theme uses the appearance contract above. About shows version/nickname, License and
 Open source acknowledgements, no resting underline; shared neutral hover/press with
