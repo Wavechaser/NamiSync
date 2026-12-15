@@ -1414,6 +1414,33 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Setup folder admission
 
+<a id="bug-0403"></a>
+
+- MINOR - OPEN (2026-12-16). Presets guidance outlives a folder check. Setup's
+  Presets card ties its status line to the form's revision, but checking a
+  folder (Enter, blur or paste in a location field) replaces the folder's
+  choice without a form revision, so "Choose and check both folders first." or
+  "Folder choice expired; reselect folders." stays beside folders that are now
+  checked, until the next edit or action. Bumping the revision on admission
+  would cancel the picker's and mount choice's own revision guards. Found at
+  the M2-B13b action runner review; the same at its base.
+
+<a id="bug-0404"></a>
+
+- MINOR - OPEN (2026-12-16). Presets status runner gaps. The action runner
+  (M2-B13b) owns the cards' status line, context and texts, but a further
+  instance can still be written without touching it: a second status-bearing
+  element (`aria-live` or `role="alert"`) written in an action's settle effect
+  shows in another task or visit; a local check thrown inside an action's send
+  reads as "unsent", whose save text guesses a filter cause; a new surface can
+  give the runner a constant context. The static scan knows status writers by
+  name only. Also: a store listener that throws during a change's re-read
+  turns a completed save into the "cannot be saved" text and skips the re-read,
+  and a Settings rename refused as taken and answered after a reopen leaves the
+  row in rename mode with no explanation. Recorded under the user's fallback
+  rule when the runner's review found these. Reproducers in the review's
+  `review_probe.mjs` and `mutate.py` (session scratch).
+
 <a id="bug-0402"></a>
 
 - MINOR - OPEN (2026-12-15). Batch row lapsed folder choice. A batch row
