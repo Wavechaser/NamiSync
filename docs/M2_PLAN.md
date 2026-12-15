@@ -1374,7 +1374,14 @@ Checkpoints:
     and limits, and save already admits the folders afresh, so it is one store
     method, one runtime method per kind and one bridge command beside save,
     delivered as its own commit if it stays that size; otherwise it is logged
-    and deferred. Deferred 2026-12-16 as M2-B20: the build estimate for part A's
+    and deferred. Part A delivered 2026-12-16: Edit presets (`edit`) swaps
+    the card's table for Rename (`rename`) and Delete (`delete`, by the
+    user's later choice over `dismiss`), Settings has three cards, every
+    preset read probes availability (the listing-only read existed only for
+    Settings' card), and rename, delete and recovery keep their status across
+    form edits through a per-action scope in the runner's table. Review
+    accepted with corrections, applied; mutants 151/151. BUG-0401 closed with
+    the card. The Update was deferred 2026-12-16 as M2-B20: the build estimate for part A's
     successor was 550 to 750 lines across store, runtime, service, a new bridge
     command, the card and tests, more than the small change the user allowed.
 - **M2-B20 Update a preset in place** (proposed 2026-12-16, deferred from
