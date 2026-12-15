@@ -1236,6 +1236,81 @@ Checkpoints:
   saves, restarts, applies and plans; an offline preset not selectable; a
   corrupt file showing its recovery while Recent pairs and Create still work;
   the user's visual review.
+  - **Decisions** (user, 2026-12-15, on a design consult checked against
+    source). Setup's card lists the selected task type's presets only, so
+    applying never switches mode; Settings lists all with a Type column.
+    Names render like paths, invisible and direction characters marked
+    `⟦U+…⟧`; look-alike variants stay distinct (no store change). The visual
+    review covers the real app, the headed journey's screenshots and Presets
+    states added to the component gallery. Pre-existing defects found during
+    B13b are recorded in BUGS, not fixed. Orchestrator, by convention: apply
+    is all-or-nothing (any location not resolved changes nothing in Setup and
+    says why), with no confirmation, as Recent pair select; save and rename
+    use an inline name row, delete an inline confirmation; the server alone
+    judges names.
+  - **Shape.** Setup: a Presets card between Setup and Recent pairs, a keyed
+    row-action table (Name, Folders as volume-relative paths, Availability
+    with Recent pairs' labels); only an all-Online row selects; refresh on
+    first render, on Setup model change and after each change; Save as preset
+    in its header sends the render model's `choice_id`s and options. Empty,
+    damaged (one set-aside recovery; Recent pairs and Create unaffected),
+    newer-version (untouched, Save disabled) and unavailable states. Settings:
+    a Presets card after Setup defaults with rename, delete and the same
+    recovery.
+  - **Population.** `bridge.js` (seven wrappers and exact reply validators,
+    B13a's deferral); new `presets.js` (store, Setup card and Settings
+    section, self-rendering like `settings.js`); `setup.js` (mounts the card
+    when `onApplyPreset` is given, read outside its required callbacks);
+    `settings.js` (installs the section inside `installSetupDefaults`);
+    `index.html`; `app.css`; `app.js`, M2-B15's population, one callback line
+    and one `applyPreset` function beside `chooseRecentPair`, no import, merged
+    from `milestone2` first; `component_gallery/gallery.js` and its headed
+    test. Probes: new `preset_bridge_probe.mjs` and `presets_probe.mjs`;
+    `setup_probe`, `setup_app_probe`, `settings_probe`; runners in
+    `test_setup_frontend.py` and new `test_presets_frontend.py`;
+    `test_frontend_static.py` import map only; new `test_presets_headed.py`
+    with its child; the Setup headed card count. Docs: DESKTOP_UI, BRIDGE,
+    CHANGELOG. No Python product file; none of `data_table.js`,
+    `table_controller.js`, `row_highlight.js`, `plan_review.js`,
+    `inventory_review.js`.
+  - **Outcomes**, in order, each its own commit: (1) bridge wrappers and
+    validators; (2) `presets.js`, the Setup card and its CSS, inert in the
+    app; (3) the `app.js` hook, turning the feature on; (4) the Settings card;
+    (5) gallery states; (6) the headed journey.
+  - **Preserved.** Presets confer no admission authority: apply installs
+    only server-minted resolved slots and Start re-probes, and no mount
+    choice is ever offered for a preset. Presets state stays outside
+    `read_setup` and the recents probe. Payloads come only from wrappers,
+    replies are validated exactly, no change is replayed, and an uncertain
+    change is reconciled by `read_presets`. Text renders inert. Recent pairs,
+    M2-B5's focus rules, and the B15-population probes that stub `settings.js`
+    and `bridge.js` are unchanged.
+  - **Gate.** A headed journey over three launches of the production host on
+    one data folder: save two presets and restart; the one whose folder was
+    removed is not Online, not selectable and changes nothing when clicked;
+    applying the other fills Setup's folders and options, and the plan's
+    frozen snapshot equals them; rename and delete in Settings; after
+    `presets.json` is overwritten with garbage, the card shows recovery while
+    a Recent pair selects and plans, and recovery leaves a new save working.
+    Probe assertions that fail on base for each outcome. Falsifiers: an
+    `admit_location` call during apply, a new `app.js` import, a half-applied
+    form, a selectable non-Online row, Recent pairs or Create changed under a
+    damaged file, a U+202E name drawn unmarked, a plan whose options differ
+    from the preset's. Then `test_frontend_static`, interfaces ordinary, the
+    Setup, presets and gallery headed tests, the ordinary suite,
+    `lint-imports`, outcome reviews, a black-box checkpoint review, and the
+    user's visual review.
+  - **Non-goals.** Python, bridge-shape or store changes; CLI, import,
+    export, restore from `.bak`; drive letters or volume labels in the list;
+    overwrite, update or reorder; a link from Setup to Settings; high
+    contrast (M2-B14); BUG-0363, BUG-0364, BUG-0378.
+  - **Assumptions to break.** `createTree`'s row-action contract and
+    `setRows` survive M2-B15 unchanged; B15 does not restructure Setup's
+    callbacks literal or `chooseRecentPair`'s neighbourhood; a self-rendering
+    card inside Setup does not fight `renderTasks` for focus or announcements;
+    the production probe reports a removed folder as not Online; a misplaced
+    `presets.json` reaches the card as a catchable command error; a slot's
+    30-minute lifetime and 32-entry table suffice for an applied preset.
 - **M2-B14 High contrast pass** (proposed). High contrast is unreviewed. One
   pass after the window rows, which change it again. Depends on B1 and B4.
   Closes on: the user's review under a real Windows contrast theme.
