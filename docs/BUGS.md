@@ -1428,17 +1428,18 @@ entries to fit a batch; use explicit record offsets/limits.
 <a id="bug-0404"></a>
 
 - MINOR - OPEN (2026-12-16). Presets status runner gaps. The action runner
-  (M2-B13b) owns the cards' status line, context and texts, but a further
-  instance can still be written without touching it: a second status-bearing
-  element (`aria-live` or `role="alert"`) written in an action's settle effect
-  shows in another task or visit; a local check thrown inside an action's send
-  reads as "unsent", whose save text guesses a filter cause; a new surface can
-  give the runner a constant context. The static scan knows status writers by
-  name only. Also: a store listener that throws during a change's re-read
+  (M2-B13b) owns the Presets card's status line, context and texts, but a
+  further instance can still be written without touching it: a second
+  status-bearing element (`aria-live` or `role="alert"`) written in an action's
+  settle effect shows in another task; a local check thrown inside an action's
+  send reads as "unsent", whose save text guesses a filter cause; a new surface
+  can give the runner a constant context. The static scan knows status writers
+  by name only. Also: a store listener that throws during a change's re-read
   turns a completed save into the "cannot be saved" text and skips the re-read,
-  and a Settings rename refused as taken and answered after a reopen leaves the
-  row in rename mode with no explanation. Recorded under the user's fallback
-  rule when the runner's review found these. Reproducers in the review's
+  and a rename refused as taken and answered after a task switch leaves the row
+  in rename mode with no explanation. Recorded under the user's fallback rule
+  when the runner's review found these; reworded when outcome 8 removed
+  Settings' card. Reproducers in the review's
   `review_probe.mjs` and `mutate.py` (session scratch).
 
 <a id="bug-0402"></a>
@@ -1460,10 +1461,12 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0401"></a>
 
-- MINOR - OPEN (2026-12-15). Settings preset focus after reopen. A rename or
+- MINOR - CLOSED (2026-12-16). Settings preset focus after reopen. A rename or
   delete in Settings' Presets card answered after Settings was closed and
-  reopened still moves focus to the row it aimed at, although its status line
-  rightly says nothing. Found at M2-B13b's owner review.
+  reopened still moved focus to the row it aimed at, although its status line
+  rightly said nothing. Found at M2-B13b's owner review. Closed with the card:
+  M2-B13b outcome 8 moved rename and delete into Setup's edit mode, where a
+  task switch or leaving edit mode drops the pending focus move.
 
 <a id="bug-0385"></a>
 

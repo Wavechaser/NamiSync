@@ -328,11 +328,13 @@ def test_component_gallery_recent_ui_report_separates_shape_from_verdict() -> No
 
 
 def _presets_sample() -> dict[str, object]:
-    """What each Presets specimen shows: its state and status lines and rows."""
+    """What each Presets specimen shows: its state and status lines and rows,
+    and Edit presets as [pressed, painted with the accent fill]."""
     def card(label: str, state: str = "", status: str = "", *, recover: bool = False,
              naming: bool = False, rows: list[list[str]] | None = None) -> dict[str, object]:
+        pressed = label.startswith("Setup: edit mode")
         return {"label": label, "state": state, "status": status, "recover": recover,
-                "naming": naming, "rows": rows or []}
+                "naming": naming, "edit": [pressed, pressed], "rows": rows or []}
 
     sync_empty = "No Sync presets yet. Set folders and options, then Save as preset."
     newer = "Saved by a newer NamiSync; left untouched."
@@ -340,7 +342,6 @@ def _presets_sample() -> dict[str, object]:
     plain = "Deleted files to trash · No filters"
     daily = ["Daily backup", "Source: Documents | Target: Backup\\Documents | Deleted files to trash · "
              "Verify execution · Preserve creation time · 2 filters"]
-    photos = ["Photo archive", "Root: Pictures\\Archive"]
     offsite = ["Offsite copy", "Source: Projects | Target: Offsite\\Projects | Additive sync · Verify execution · "
                "Replaced files to trash · Preserve creation time · Preserve ACLs · Use source casing · 64 filters"]
     return {
@@ -361,7 +362,7 @@ def _presets_sample() -> dict[str, object]:
             card("Setup: marked name, volume root",
                  rows=[["Report⟦U+202E⟧txt.exe", "Root: (volume root)", "Online", ""]]),
             card("Setup: Save as preset refused", status="A preset with that name already exists (names "
-                 "ignore case). Choose another name, or rename or delete it in Settings.", naming=True,
+                 "ignore case). Choose another name, or rename or delete it with Edit presets.", naming=True,
                  rows=[[*daily, "Online | Online", ""]]),
             card("Setup: damaged", "Saved presets could not be read. Recent pairs and Create still work. "
                  "Set the damaged file aside to start a new list; it is kept, not deleted.", recover=True),
@@ -370,30 +371,25 @@ def _presets_sample() -> dict[str, object]:
             card("Setup: newer version", newer),
             card("Setup: unavailable", "Presets could not be read. Check that presets.json, beside "
                  "settings.json, is a readable file not in use by another program, then use Refresh."),
-        ],
-        "settings": [
-            card("Settings: listed", rows=[
-                ["Sync", *daily, "Rename | Delete"], ["Integrity", *photos, "Rename | Delete"],
-                ["Sync", *offsite, "Rename | Delete"],
+            card("Setup: edit mode", rows=[
+                [*daily, "Rename 'Daily backup' | Delete 'Daily backup'", ""],
+                [*offsite, "Rename 'Offsite copy' | Delete 'Offsite copy'", ""],
             ]),
-            card("Settings: rename open", naming=True, rows=[
-                ["Sync", *daily, "Save | Cancel"], ["Integrity", *photos, "Rename | Delete"],
+            card("Setup: edit mode, rename open", rows=[
+                [*daily, "Save | Cancel", ""],
+                [*offsite, "Rename 'Offsite copy' | Delete 'Offsite copy'", ""],
             ]),
-            card("Settings: delete confirmation", rows=[
-                ["Sync", *daily, "Rename | Delete"],
-                ["Integrity", *photos, "Delete 'Photo archive'? | Delete | Cancel"],
+            card("Setup: edit mode, delete confirmation", rows=[
+                [*daily, "Rename 'Daily backup' | Delete 'Daily backup'", ""],
+                ["Delete 'Offsite copy'?", offsite[1], "Delete | Cancel", ""],
             ]),
-            card("Settings: damaged", "Saved presets could not be read. Set the damaged file aside to start "
-                 "a new list; it is kept, not deleted. Setup still works without presets.", recover=True),
-            card("Settings: newer version", newer),
-            card("Settings: empty", "No presets yet. Save one from Setup."),
         ],
     }
 
 
 def _assert_presets(value: dict[str, object]) -> None:
     expected = _presets_sample()
-    for group in ("setup", "settings"):
+    for group in ("setup",):
         assert [specimen["label"] for specimen in value[group]] == [
             specimen["label"] for specimen in expected[group]
         ], group
@@ -410,15 +406,21 @@ def test_component_gallery_presets_report_separates_shape_from_verdict() -> None
     with pytest.raises(AssertionError, match="Setup: listed availability"):
         _assert_presets(sample)
     sample = _presets_sample()
-    sample["settings"][2]["rows"][1][3] = "Rename | Delete"
-    with pytest.raises(AssertionError, match="Settings: delete confirmation"):
+    sample["setup"][11]["rows"][1][2] = "Rename 'Offsite copy' | Delete 'Offsite copy'"
+    with pytest.raises(AssertionError, match="Setup: edit mode, delete confirmation"):
+        _assert_presets(sample)
+    sample = _presets_sample()
+    sample["setup"][9]["edit"] = [True, False]
+    assert component_gallery_child._valid_presets(sample)
+    with pytest.raises(AssertionError, match="Setup: edit mode"):
         _assert_presets(sample)
     for broken in (
-        lambda value: value["settings"].pop(),
+        lambda value: value["setup"].pop(),
         lambda value: value["setup"][0].update(extra=True),
         lambda value: value["setup"][2]["rows"].append(["", "", "", ""]),
         lambda value: value["setup"][2]["rows"][0].pop(),
-        lambda value: value["settings"][0].update(recover="false"),
+        lambda value: value["setup"][9].update(recover="false"),
+        lambda value: value["setup"][9].update(edit=[True]),
         lambda value: value.update(other=[]),
     ):
         sample = _presets_sample()
@@ -434,8 +436,8 @@ def test_component_gallery_presets_use_gallery_stores_only() -> None:
     assert re.findall(r"createPresetsCard\((.*)\);", script) == [
         "{ onApplyPreset: () => true, onApplied: () => {}, store }",
     ]
-    assert re.findall(r"installPresetsSettings\((.*)\);", script) == ["element, { store }"]
     assert not any(name in script for name in (
+        "installPresetsSettings",
         "presetsStore", "createPresetsStore", "readPresets", "probePresets", "applyPreset(",
         "saveSyncPreset", "saveInventoryPreset", "renamePreset", "deletePreset", "recoverPresets",
         "read_presets", "probe_presets", "apply_preset", "save_preset", "rename_preset",

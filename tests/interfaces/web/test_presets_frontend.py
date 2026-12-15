@@ -57,8 +57,8 @@ def test_preset_ingress_bounds_match_python_owners() -> None:
 
 PRESETS_SCENARIOS = (
     "store-coalescing", "listing-states", "rows-and-availability", "apply", "save",
-    "settings-listing", "flags", "settings-rename", "settings-delete", "settings-states", "status-context",
-    "status-context-settings", "settings-shared-store", "status-owner", "status-visit",
+    "edit-listing", "flags", "edit-rename", "edit-delete", "edit-states", "status-context",
+    "edit-availability", "status-owner", "edit-status",
     "status-elsewhere", "failure-texts", "status-form", "status-late", "status-host",
 )
 
@@ -106,8 +106,7 @@ def _body(signature: str, source: str) -> int:
 
 
 _STATUS_LAYOUTS = (
-    "card.append(header, nameRow, stateLine, recover, status.line, viewport);",
-    "section.replaceChildren(header, stateLine, recover, status.line, viewport);",
+    "card.append(header, nameRow, stateLine, recover, status.line, list.viewport, edit.viewport);",
 )
 
 
@@ -182,30 +181,25 @@ def test_presets_status_and_failure_texts_have_one_owner_each() -> None:
 
 @pytest.mark.parametrize(("old", "new"), [
     # A card writes, aliases or adds a status line.
-    ("  card.append(header, nameRow, stateLine, recover, status.line, viewport);\n",
-     "  card.append(header, nameRow, stateLine, recover, status.line, viewport);\n"
+    ("  card.append(header, nameRow, stateLine, recover, status.line, list.viewport, edit.viewport);\n",
+     "  card.append(header, nameRow, stateLine, recover, status.line, list.viewport, edit.viewport);\n"
      "  status.line.textContent = \"Working…\";\n"),
-    ("    recover.hidden = listing !== \"damaged\";\n    status.show();\n",
-     "    recover.hidden = listing !== \"damaged\";\n    status.show();\n"
+    ("  function paint() {\n    status.show();\n",
+     "  function paint() {\n    status.show();\n"
      "    if (status.busy) status.line.replaceChildren(\"Working…\");\n"),
     ("  let editing = null;\n", "  let editing = null;\n  let message = \"\";\n"),
-    ("  const viewport = document.createElement(\"div\");\n  const table = document.createElement(\"div\");\n"
-     "  const head = document.createElement(\"div\");\n  const headerRow = document.createElement(\"div\");\n"
-     "  const body = document.createElement(\"div\");\n  const parts = new WeakMap();\n  let editing",
-     "  const viewport = document.createElement(\"div\");\n  viewport.setAttribute(\"role\", \"status\");\n"
-     "  const table = document.createElement(\"div\");\n"
-     "  const head = document.createElement(\"div\");\n  const headerRow = document.createElement(\"div\");\n"
-     "  const body = document.createElement(\"div\");\n  const parts = new WeakMap();\n  let editing"),
+    ("  edit.viewport.classList.add(\"nami-presets__edit-viewport\");\n",
+     "  edit.viewport.classList.add(\"nami-presets__edit-viewport\");\n  edit.viewport.setAttribute(\"role\", \"status\");\n"),
     # The runner says a text that is not its action's.
     ("    say(action.progress(detail), key);\n", "    say(\"Working…\", key);\n"),
     ("    message = text;\n", "    message = `${text}.`;\n"),
     # A card catches, awaits or tells failures apart.
-    ("(onDelayed) => store.recover(onDelayed));\n  }\n\n  saveAs",
-     "(onDelayed) => store.recover(onDelayed).catch(() => null));\n  }\n\n  saveAs"),
-    ("(onDelayed) => store.recover(onDelayed));\n  }\n\n  saveAs",
-     "(onDelayed) => store.recover(onDelayed).then((value) => value, () => null));\n  }\n\n  saveAs"),
-    ("    if (store.listing !== \"damaged\") return;\n",
-     "    if (store.listing !== \"damaged\") return;\n    try { store.refresh(); } catch { return; }\n"),
+    ("(onDelayed) => store.recover(onDelayed));\n  }\n\n  // Entering",
+     "(onDelayed) => store.recover(onDelayed).catch(() => null));\n  }\n\n  // Entering"),
+    ("(onDelayed) => store.recover(onDelayed));\n  }\n\n  // Entering",
+     "(onDelayed) => store.recover(onDelayed).then((value) => value, () => null));\n  }\n\n  // Entering"),
+    ("    if (!editable() || store.listing !== \"damaged\") return;\n",
+     "    if (!editable() || store.listing !== \"damaged\") return;\n    try { store.refresh(); } catch { return; }\n"),
     ("(onDelayed) => store.remove(preset.name, onDelayed), {",
      "async (onDelayed) => await store.remove(preset.name, onDelayed), {"),
     ("(onDelayed) => store.apply(preset.name, onDelayed), {",

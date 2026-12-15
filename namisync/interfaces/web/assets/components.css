@@ -986,6 +986,12 @@ body {
   --nami-icon-mask-lg: url("./icons/dismiss_circle_24_regular.svg");
 }
 
+.nami-icon--edit {
+  --nami-icon-mask-sm: url("./icons/edit_16_regular.svg");
+  --nami-icon-mask-md: url("./icons/edit_20_regular.svg");
+  --nami-icon-mask-lg: url("./icons/edit_24_regular.svg");
+}
+
 .nami-icon--error-circle {
   --nami-icon-mask-sm: url("./icons/error_circle_16_regular.svg");
   --nami-icon-mask-md: url("./icons/error_circle_20_regular.svg");
@@ -1146,6 +1152,12 @@ body {
   --nami-icon-mask-sm: url("./icons/record_stop_16_regular.svg");
   --nami-icon-mask-md: url("./icons/record_stop_20_regular.svg");
   --nami-icon-mask-lg: url("./icons/record_stop_24_regular.svg");
+}
+
+.nami-icon--rename {
+  --nami-icon-mask-sm: url("./icons/rename_16_regular.svg");
+  --nami-icon-mask-md: url("./icons/rename_20_regular.svg");
+  --nami-icon-mask-lg: url("./icons/rename_24_regular.svg");
 }
 
 .nami-icon--replay {

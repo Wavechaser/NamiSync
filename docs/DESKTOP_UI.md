@@ -413,6 +413,8 @@ artwork.
 | Settings | `settings` | Open settings. |
 | Search | `search` | Find/filter in the named scope. |
 | Delete | `delete` | An actual removal action; retain consequence wording where needed. |
+| Edit presets | `edit` | The Presets card's edit mode toggle, pressed while on; not an edit of Setup. |
+| Rename | `rename` | Opens an inline rename of the named item. |
 | Development instance | `apps` | The title strip's development badge, an image named "Development"; not an action. |
 
 ## Host and security boundary
@@ -577,8 +579,9 @@ source casing), then No filters, 1 filter or N filters; an Integrity preset has
 none. This text stands in until icons like Setup's replace it. Availability
 uses Recent pairs' labels per location (Online, Offline, Unavailable,
 Checking…, Could not check, with the reason in the row tooltip); every row stays visible and only an all-Online row applies, while
-an all-Checking row stays focusable but inert. A new Setup form, Refresh, or a
-Settings read that left availability unchecked reads and probes the list again.
+an all-Checking row stays focusable but inert. A new Setup form, Refresh and
+every save, rename, delete or recovery read the list again and check its
+availability.
 
 Applying is all or nothing: a Sync preset replaces both folders and every option,
 an Integrity preset the root, and More options opens to show them. The folders
@@ -605,17 +608,53 @@ the re-read list, never resent. States: per-type empty guidance, a damaged file
 unread list (presets.json beside settings.json could not be read: check it is a
 readable file not in use, then Refresh), and Reading presets…. Save as preset is
 disabled for a damaged, newer or unread file. A control a paint hides or
-disables hands focus to Save as preset after naming or recovery, otherwise to
-Refresh. One action runs at a time, and the card is hidden while Setup is
+disables hands focus to Save as preset after naming or recovery, to Edit
+presets in edit mode, otherwise to Refresh. One action runs at a time, and
+the card is hidden while Setup is
 frozen. The card serves every task, so its status line belongs to the Setup an
-action started in (its task, type and form as edited then) and the listing
-beside it: another task or type, an edit of the form, or any later listing
-state or list than the read the action itself asked for, clears it, and an
-action delayed or answered after such a change says nothing there. Apply's own
+action started in (its task, type and, for a save or apply, form as edited
+then) and the listing beside it: another task or type, an edit of the form
+during a save or apply, or any later listing state or list than the read the
+action itself asked for, clears it, and an action delayed or answered after
+such a change says nothing there. Rename, delete and recovery are about the
+list alone, so an edit of the form keeps their messages. Apply's own
 change to the form keeps its answer, and "Setup changed meanwhile" is said for
 the form as edited. An error in Setup while applying is not reported as the
 desktop's: the card says nothing of that apply. A save's answer takes no focus
 from outside the card.
+
+Presets are renamed and deleted in place. Edit presets, an icon toggle
+(`edit`) between Save as preset and Refresh, pressed while on and then filled
+with the accent as a pressed chip is (forced colors included), swaps the table
+for one of Name, Folders and Actions, without availability, over the same
+type's presets, offline ones included. Each row's Actions hold Rename
+(`rename`) and Delete (`delete`), icon buttons whose name and tooltip quote
+the marked preset name ("Rename 'Nightly'"). Rename edits the name inline in
+its row (Enter or Save sends the trimmed name, Escape or Cancel restores; the
+identical name closes without sending, while a change of case is a rename).
+Delete asks "Delete 'Nightly'?" in place of the name with focus on Cancel, and
+deletes only on its confirm; Escape or Cancel closes it. While editing, rows
+are not applied and Save as preset is off; entering closes its name row. One
+action runs at a time and is never resent: while it runs, its row stays open
+and another rename, delete or the toggle does nothing. Every attempt reads the
+list again and checks its availability, which reconciles an unconfirmed
+outcome. A refused name stays editable;
+a preset no longer listed closes its row. Focus stays on the toggle; opening
+goes to the name or Cancel, closing back to the row's Rename or Delete; a
+renamed row's Rename or the row after a deleted one takes it once, on the
+paint that settles that change and only if focus is still in the card; a
+focused control that vanishes hands it to Edit presets. Leaving edit mode
+closes an open rename or delete. Another task or type ends edit mode at once,
+even while a rename or delete runs: that action still completes, and its
+answer is said only in the task and type it started in. Nothing left to edit
+(no presets of this type, a damaged, newer or unread list, or a Setup that
+takes no input) ends edit mode too, but not while an action runs: the paint
+after its answer ends it. Edit presets does nothing while an action runs and
+is disabled while there is nothing to edit. Setup hidden and shown again keeps
+edit mode. A rename's or delete's status follows the card's rule above; a taken
+name (ignoring case) asks for another, and a rename or delete the desktop refused
+outright, or a delete the page could not send, says presets could not be
+changed.
 
 #### Recent pairs and batches
 
@@ -1076,7 +1115,7 @@ A task whose terminal state event arrives before its session record reads
 finishing, with controls withdrawn and the bar idle. The result appears
 once the record arrives.
 
-Settings has Setup defaults, Presets, Appearance and About cards. Explicit Save
+Settings has Setup defaults, Appearance and About cards. Explicit Save
 defaults patches only changed supported options; excludes Add/Remove preserve exact
 pattern spelling and ADS stays unavailable. Reads preserve unsaved edits while
 refreshing untouched values; reads/saves serialize and disable editing. Footer
@@ -1084,28 +1123,6 @@ advisory left, Save right with reserved row height. Delayed save stays pending;
 unconfirmed save offers Read current defaults before another explicit write, never
 replay or claimed settlement. Existing drafts/frozen Plan-again choices remain
 unchanged. Read current defaults retries that card alone.
-
-Presets lists every saved preset as Type (Sync or Integrity), Name, Folders and
-Actions, with marked names and paths, a Sync preset's options line as in
-Setup's card, and no availability: opening Settings and
-its Refresh read the list without probing locations. Rename edits the name
-inline (Enter or Save sends the trimmed name, Escape or Cancel restores; the
-identical name closes without sending). Delete asks inline with focus on Cancel
-and deletes only on its confirm. One action runs at a time and is never resent;
-every attempt reads the list again, which reconciles an unconfirmed outcome.
-Its status line belongs to the visit (each opening of Settings) an action
-started in and to the listing beside it: reopening Settings, or a later list
-than the action's own re-read, clears it, and an action answered after a reopen
-says nothing; Refresh does not start a new visit.
-Focus moves to a renamed row's Rename or the row after a deleted one, once, on
-the paint that settles that change and only if focus is still in the card; a
-focused control that vanishes hands focus to Refresh. A damaged file offers Set
-damaged file aside (kept, not deleted), a newer file is left untouched, an empty
-list reads "No presets yet. Save one from Setup." and an unread list, with no
-rows to rename or delete, asks to check presets.json as Setup's card does, then
-Refresh. A taken name (ignoring case) asks for another, and a rename, delete or
-recovery the desktop refused outright, or a delete or recovery the page could not
-send, says presets could not be changed.
 
 Theme uses the appearance contract above. About shows version/nickname, License and
 Open source acknowledgements, no resting underline; shared neutral hover/press with

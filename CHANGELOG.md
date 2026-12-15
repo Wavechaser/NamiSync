@@ -39,12 +39,13 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   only a preset whose folders are all online can be applied, and applying
   replaces Setup's folders and, for Sync, every option at once, or changes
   nothing and says why. Save as preset names the current folders and options.
-  Settings gains a Presets card to rename and delete presets of both types. A
-  damaged presets file shows its recovery in both cards while Recent pairs and
-  Create keep working. The presets listing carries each sync preset's option
-  flags and filter count, never filter text, so the lists can show them. Every
-  preset action runs through one runner that keeps its status line to the task,
-  form and Settings visit it started in and words each outcome from one table.
+  Edit presets switches the card's table to Rename and Delete for each preset,
+  in place; Settings has no Presets card. A damaged presets file shows its
+  recovery in the card while Recent pairs and Create keep working. Each sync
+  preset shows its options as one line under its folders, from flags and a
+  filter count the listing carries, never filter text. Every preset action runs
+  through one runner that keeps its status line to the task and Setup it
+  started in and words each outcome from one table.
 - `presets.json` beside `settings.json` keeps up to 32 named sync and
   inventory setups (M2-B13a). Folders are stored by volume identity (serial
   and file system) and relative path, never by drive letter, and applying a

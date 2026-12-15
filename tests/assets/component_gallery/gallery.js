@@ -4767,14 +4767,14 @@ window.addEventListener("unhandledrejection", (event) => {
     return result;
   }
 
-  // Presets (M2-B13b): the real Setup and Settings cards side by side, each on
-  // its own gallery store, so no command reaches the host and no presets file
-  // is read or written. A change in the manual gallery changes only that
+  // Presets (M2-B13b): the real Setup card in its states and edit mode, each
+  // on its own gallery store, so no command reaches the host and no presets
+  // file is read or written. A change in the manual gallery changes only that
   // store's listing. Building the section again disposes the previous cards.
   async function presetsSpecimens() {
     galleryMeasurementStep = "presets_specimens";
     galleryFailureReason = "layout_invariant";
-    const { createPresetsCard, installPresetsSettings } = await import("/presets.js");
+    const { createPresetsCard } = await import("/presets.js");
     const previous = app.querySelector(':scope > [data-gallery-section="presets"]');
     previous?.galleryDispose();
     previous?.remove();
@@ -4840,15 +4840,12 @@ window.addEventListener("unhandledrejection", (event) => {
     section.galleryDispose = () => disposers.splice(0).forEach((dispose) => dispose());
     // Setup's [hidden] rule belongs to its page, so its specimens sit in one.
     const setupRow = document.createElement("div");
-    const settingsRow = document.createElement("div");
     setupRow.className = "nami-setup";
-    for (const row of [setupRow, settingsRow]) {
-      row.style.display = "flex";
-      row.style.flexWrap = "wrap";
-      row.style.alignItems = "flex-start";
-      row.style.gap = "var(--space-4)";
-    }
-    section.append(heading, setupRow, settingsRow);
+    setupRow.style.display = "flex";
+    setupRow.style.flexWrap = "wrap";
+    setupRow.style.alignItems = "flex-start";
+    setupRow.style.gap = "var(--space-4)";
+    section.append(heading, setupRow);
     app.append(section);
     function specimen(row, label, width, element) {
       const figure = document.createElement("div");
@@ -4872,24 +4869,22 @@ window.addEventListener("unhandledrejection", (event) => {
       card.render(context(kind));
       return card.element;
     }
-    function settingsCard(label, store) {
-      const element = document.createElement("section");
-      element.className = "nami-card nami-settings__card";
-      specimen(settingsRow, label, "52rem", element);
-      const settings = installPresetsSettings(element, { store });
-      disposers.push(settings.dispose);
-      settings.open();
+    // Edit mode, with a row's rename or delete open.
+    function editingCard(label, presets, open = null) {
+      const element = setupCard(label, galleryStore("ready", presets));
+      element.querySelector(".nami-presets__edit").click();
+      if (open === "rename") element.querySelector(".nami-presets__rename").click();
+      if (open === "delete") element.querySelectorAll(".nami-presets__delete")[1].click();
       return element;
     }
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
     const daily = { ...preset("Daily backup", "sync", "Documents", "Backup\\Documents"),
       flags: { ...plain, verify_after_execute: true, preserve_created: true, filter_count: 2 } };
-    const photos = preset("Photo archive", "inventory", "Pictures\\Archive");
     // Every option on: the longest line, ellipsized in the narrower card.
     const offsite = { ...preset("Offsite copy", "sync", "Projects", "Offsite\\Projects"), flags: {
       deletion_policy: "additive", trash_on_update: true, preserve_created: true, preserve_acl: true,
       propagate_source_casing: true, verify_after_execute: true, filter_count: 64 } };
-    const specimens = { setup: [], settings: [] };
+    const specimens = { setup: [] };
 
     setupCard("Setup: empty (Sync)", galleryStore("ready"));
     setupCard("Setup: empty (Integrity)", galleryStore("ready"), "inventory");
@@ -4917,14 +4912,9 @@ window.addEventListener("unhandledrejection", (event) => {
     setupCard("Setup: newer version", galleryStore("newer-version"));
     setupCard("Setup: unavailable", galleryStore("unavailable"));
 
-    settingsCard("Settings: listed", galleryStore("ready", [daily, photos, offsite]));
-    const renaming = settingsCard("Settings: rename open", galleryStore("ready", [daily, photos]));
-    renaming.querySelector(".nami-presets-settings__rename").click();
-    const deleting = settingsCard("Settings: delete confirmation", galleryStore("ready", [daily, photos]));
-    deleting.querySelectorAll(".nami-presets-settings__delete")[1].click();
-    settingsCard("Settings: damaged", galleryStore("damaged"));
-    settingsCard("Settings: newer version", galleryStore("newer-version"));
-    settingsCard("Settings: empty", galleryStore("ready"));
+    editingCard("Setup: edit mode", [daily, offsite]);
+    editingCard("Setup: edit mode, rename open", [daily, offsite], "rename");
+    editingCard("Setup: edit mode, delete confirmation", [daily, offsite], "delete");
     await settle();
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     document.activeElement?.blur();
@@ -4943,25 +4933,46 @@ window.addEventListener("unhandledrejection", (event) => {
           row.title,
         ];
       }
-      const input = row.querySelector(".nami-presets-settings__name");
+      // An edit row: its name, new name or delete question; its folders; its
+      // shown actions, an icon button by its accessible name; its tooltip.
+      const input = row.querySelector(".nami-presets__new-name");
+      const question = row.querySelector(".nami-presets__question");
       return [
-        row.querySelector(".nami-presets-settings__type").textContent,
-        input.checkVisibility() ? input.value : row.querySelector(".nami-presets__name-value").textContent,
+        input.checkVisibility() ? input.value
+          : question.checkVisibility() ? question.textContent : row.querySelector(".nami-presets__name-value").textContent,
         folderLines(row),
-        [...row.querySelector(".nami-presets-settings__actions").children]
-          .filter((control) => control.checkVisibility()).map((control) => control.textContent).join(" | "),
+        [...row.querySelector(".nami-presets__edit-actions").children].filter((control) => control.checkVisibility())
+          .map((control) => control.textContent || control.getAttribute("aria-label")).join(" | "),
+        row.title,
       ];
     }
-    for (const [group, row] of [["setup", setupRow], ["settings", settingsRow]]) {
+    // Edit presets: whether it is pressed, and whether it is painted with the
+    // accent fill (forced colors included), as a pressed chip is.
+    const accent = document.createElement("span");
+    accent.style.cssText = "background: var(--color-accent-fill); forced-color-adjust: none;";
+    setupRow.append(accent);
+    const accentFill = getComputedStyle(accent).backgroundColor;
+    accent.remove();
+    const editToggle = (figure) => {
+      const toggle = figure.querySelector(".nami-presets__edit");
+      // Its pressed fill fades in; read where the fade ends.
+      for (const animation of toggle.getAnimations()) animation.finish();
+      // The forced-colors mode here emulates the media query only, so the
+      // fill's exemption from forcing is read as declared.
+      const style = getComputedStyle(toggle);
+      const kept = !matchMedia("(forced-colors: active)").matches || style.forcedColorAdjust === "none";
+      return [toggle.getAttribute("aria-pressed") === "true", style.backgroundColor === accentFill && kept];
+    };
+    for (const [group, row] of [["setup", setupRow]]) {
       for (const figure of row.children) {
         specimens[group].push({
           label: figure.dataset.galleryPreset,
           state: shownText(figure.querySelector(".nami-presets__state")),
           status: shownText(figure.querySelector(".nami-presets__status")),
           recover: figure.querySelector(".nami-presets__recover").checkVisibility(),
-          naming: [...figure.querySelectorAll(".nami-presets__name-row, .nami-presets-settings__name")]
-            .some((element) => element.checkVisibility()),
-          rows: [...figure.querySelectorAll(".nami-presets__row, .nami-presets-settings__row")]
+          naming: figure.querySelector(".nami-presets__name-row").checkVisibility(),
+          edit: editToggle(figure),
+          rows: [...figure.querySelectorAll(".nami-presets__row, .nami-presets__edit-row")]
             .filter((element) => element.checkVisibility()).map(rowEvidence),
         });
       }

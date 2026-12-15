@@ -1431,7 +1431,9 @@ body {
 }
 
 /* Presets (M2-B13b): a Setup card whose table is laid out as Recent pairs',
-   with a Name column before Folders and an inline name row for saving. */
+   with a Name column before Folders and an inline name row for saving. Edit
+   mode swaps it for a table whose last column holds each row's Rename and
+   Delete, opened inline. */
 .nami-presets__header {
   align-items: center;
   display: flex;
@@ -1452,26 +1454,60 @@ body {
 }
 
 .nami-presets__save-as,
-.nami-presets__refresh {
+.nami-presets__edit,
+.nami-presets__refresh,
+.nami-presets__rename,
+.nami-presets__delete {
   background: var(--color-semantic-transparent);
   border-color: var(--color-semantic-transparent);
 }
 
 .nami-presets__save-as:not(:disabled):hover,
-.nami-presets__refresh:not(:disabled):hover {
+.nami-presets__edit:not(:disabled):hover,
+.nami-presets__refresh:not(:disabled):hover,
+.nami-presets__rename:not(:disabled):hover,
+.nami-presets__delete:not(:disabled):hover {
   background: var(--color-selection-highlight);
 }
 
 .nami-presets__save-as:not(:disabled):active,
-.nami-presets__refresh:not(:disabled):active {
+.nami-presets__edit:not(:disabled):active,
+.nami-presets__refresh:not(:disabled):active,
+.nami-presets__rename:not(:disabled):active,
+.nami-presets__delete:not(:disabled):active {
   background: var(--color-selection-highlight-pressed);
 }
 
-.nami-presets__refresh {
+/* Pressed, Edit presets is filled as a pressed chip is, forced colors included. */
+.nami-presets__edit[aria-pressed="true"] {
+  background: var(--color-accent-fill);
+  color: var(--color-accent-fill-foreground);
+}
+
+.nami-presets__edit[aria-pressed="true"]:not(:disabled):hover {
+  background: var(--color-accent-fill-hover);
+}
+
+.nami-presets__edit[aria-pressed="true"]:not(:disabled):active {
+  background: var(--color-accent-fill-pressed);
+}
+
+.nami-presets__edit,
+.nami-presets__refresh,
+.nami-presets__rename,
+.nami-presets__delete {
   block-size: 2rem;
   flex: 0 0 auto;
   inline-size: 2rem;
   padding: 0;
+}
+
+@media (forced-colors: active) {
+  .nami-presets__edit[aria-pressed="true"]:not(:disabled) {
+    background: var(--color-accent-fill);
+    color: var(--color-accent-fill-foreground);
+    forced-color-adjust: none;
+  }
 }
 
 .nami-presets__name-label {
@@ -1583,71 +1619,26 @@ body {
   grid-template-columns: 3.5em minmax(0, 1fr);
 }
 
-/* The Settings Presets card: every preset with its type, renamed or deleted
-   inline; header, state and table follow the Setup card's. */
-.nami-presets-settings__header {
-  align-items: center;
-  display: flex;
-  gap: var(--space-2);
-  justify-content: space-between;
+/* Edit mode: the name cell holds the name, or while open the new name or
+   the delete question; the actions cell its icon buttons, or Save or Delete
+   and Cancel. */
+.nami-presets__table--edit {
+  --nami-table-columns: var(--setup-presets-edit-columns);
 }
 
-.nami-presets-settings__header > h2 {
-  margin: 0;
+.nami-presets__table .nami-data-table__cell.nami-presets__edit-name {
+  padding-inline-start: var(--space-4);
 }
 
-.nami-presets-settings__table {
-  --nami-table-columns: var(--settings-presets-columns);
-  border: 0;
-  font-size: var(--font-size-caption);
-  inline-size: 100%;
-  line-height: var(--line-height-caption);
-  min-block-size: 19.25rem;
-  min-inline-size: 40rem;
-}
-
-.nami-presets-settings__table .nami-presets__header-row {
-  display: grid;
-  grid-template-columns: var(--nami-table-columns);
-}
-
-.nami-presets-settings__table .nami-presets__head {
-  background: var(--color-neutral-surface-selected);
-  color: var(--color-neutral-foreground-secondary);
-  z-index: 1;
-}
-
-.nami-presets-settings__table :is(.nami-presets__heading, .nami-data-table__cell) {
-  background: var(--color-semantic-transparent);
-  border: 0;
-  display: flex;
-  min-inline-size: 0;
-  padding: var(--space-2) var(--space-3);
-  text-align: start;
-}
-
-.nami-presets-settings__table .nami-presets__heading {
-  align-items: center;
-  block-size: 1.75rem;
-  font-weight: var(--font-weight-semibold);
-  padding-block: 0;
-}
-
-.nami-presets-settings__table .nami-data-table__cell {
-  align-items: stretch;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.nami-presets-settings__table .nami-data-table__cell.nami-presets-settings__actions {
+.nami-presets__table .nami-data-table__cell.nami-presets__edit-actions {
   align-items: center;
   flex-direction: row;
-  gap: var(--space-2);
+  gap: var(--space-1);
   justify-content: flex-end;
 }
 
-.nami-presets-settings__question {
-  flex: 1 1 auto;
+.nami-presets__question {
+  display: block;
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1655,12 +1646,8 @@ body {
   white-space: nowrap;
 }
 
-.nami-presets-settings__name {
+.nami-presets__new-name {
   min-inline-size: 0;
-}
-
-.nami-presets-settings [hidden] {
-  display: none;
 }
 
 .nami-setup__batch-actions {

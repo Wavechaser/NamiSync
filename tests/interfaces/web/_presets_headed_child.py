@@ -2,7 +2,8 @@
 
 Each launch runs the production host on the shared data folder and drives the
 page through its own controls in order: launch A saves two presets, B lists,
-applies, plans and changes them in Settings, C recovers a damaged file. The
+applies, plans, then renames and deletes them in a new task's edit mode, C
+recovers a damaged file. The
 page reads frozen Setup through the bridge, never the presets file.
 """
 
@@ -22,7 +23,7 @@ from _headed_evidence import EvidencePaths, EvidencePublisher
 
 
 PHASES = ("a", "b", "c")
-SCREENSHOTS = {"b": ("listed", "applied", "settings-rename"), "c": ("damaged", "recovered")}
+SCREENSHOTS = {"b": ("listed", "applied", "edit-rename", "edit-delete"), "c": ("damaged", "recovered")}
 SYNC_EMPTY = "No Sync presets yet. Set folders and options, then Save as preset."
 SYNC_DAMAGED = ("Saved presets could not be read. Recent pairs and Create still work. "
                 "Set the damaged file aside to start a new list; it is kept, not deleted.")
@@ -69,6 +70,7 @@ function presetCard() {
     status: text(card?.querySelector(".nami-presets__status")),
     recover: shown(card?.querySelector(".nami-presets__recover")),
     save_enabled: card?.querySelector(".nami-presets__save-as")?.disabled === false,
+    editing: card?.querySelector(".nami-presets__edit")?.getAttribute("aria-pressed") === "true",
     rows: [...(card?.querySelectorAll(".nami-presets__row") ?? [])].filter(shown).map((row) => {
       const select = row.querySelector(".nami-presets__select");
       return {
@@ -82,6 +84,17 @@ function presetCard() {
         select_aria_disabled: select?.getAttribute("aria-disabled") ?? null,
       };
     }),
+    edit_rows: [...(card?.querySelectorAll(".nami-presets__edit-row") ?? [])].filter(shown).map((row) => {
+      const input = row.querySelector(".nami-presets__new-name");
+      return {
+        name: row.querySelector(".nami-presets__name-value")?.textContent ?? null,
+        flags: text(row.querySelector(".nami-presets__flags")),
+        renaming: shown(input) ? input.value : null,
+        question: text(row.querySelector(".nami-presets__question")),
+        actions: [...(row.querySelector(".nami-presets__edit-actions")?.children ?? [])].filter(shown)
+          .map((control) => control.getAttribute("aria-label") ?? control.textContent),
+      };
+    }),
   };
 }
 function recentPairs() {
@@ -91,26 +104,7 @@ function recentPairs() {
       .map((item) => [item.dataset.endpoint ?? null, item.dataset.availability ?? null, item.textContent]),
   }));
 }
-function settingsCard() {
-  const section = document.querySelector("#presets-settings");
-  return {
-    visible: shown(section),
-    state: text(section?.querySelector(".nami-presets__state")),
-    status: text(section?.querySelector(".nami-presets__status")),
-    rows: [...(section?.querySelectorAll(".nami-presets-settings__row") ?? [])].filter(shown).map((row) => {
-      const input = row.querySelector(".nami-presets-settings__name");
-      return {
-        type: row.querySelector(".nami-presets-settings__type")?.textContent ?? null,
-        name: row.querySelector(".nami-presets__name-value")?.textContent ?? null,
-        flags: text(row.querySelector(".nami-presets__flags")),
-        editing: shown(input) ? input.value : null,
-        actions: [...(row.querySelector(".nami-presets-settings__actions")?.children ?? [])]
-          .filter(shown).map((control) => control.textContent),
-      };
-    }),
-  };
-}
-const facts = () => ({form: form(), card: presetCard(), settings: settingsCard(),
+const facts = () => ({form: form(), card: presetCard(),
   review: shown(document.querySelector(".nami-plan-review"))});
 async function until(predicate, label, polls = 2400) {
   for (let attempt = 0; attempt < polls; attempt += 1) {
@@ -196,7 +190,7 @@ const point = (element) => {
 };
 const row = (name) => [...setup().querySelectorAll(".nami-presets__row")]
   .find((item) => item.querySelector(".nami-presets__name-value")?.textContent === name);
-const settingsRow = (name) => [...document.querySelectorAll("#presets-settings .nami-presets-settings__row")]
+const editRow = (name) => [...setup().querySelectorAll(".nami-presets__edit-row")]
   .find((item) => item.querySelector(".nami-presets__name-value")?.textContent === name);
 """
 
@@ -285,40 +279,50 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
   }
   return {frozen, execution: task === null ? null : {kind: task.session_kind, state: task.session_state}};
 """, None),
-        ("settings_rename", r"""
-  document.querySelector(".nami-task-rail__settings").click();
-  await until(() => settingsCard().visible && settingsCard().rows.length === 2, "Settings presets");
-  const listed = settingsCard();
-  settingsRow("Nightly").querySelector(".nami-presets-settings__rename").click();
+        ("edit_rename", r"""
+  await newTask();
+  await until(() => presetCard().rows.length === 2, "both presets in a new task");
+  const listed = presetCard();
+  setup().querySelector(".nami-presets__edit").click();
+  const editing = await until(() => {
+    const value = presetCard();
+    return value.editing && value.edit_rows.length === 2 ? value : null;
+  }, "edit mode");
+  editRow("Nightly").querySelector(".nami-presets__rename").click();
   const input = await until(() => {
-    const value = settingsRow("Nightly")?.querySelector(".nami-presets-settings__name");
+    const value = editRow("Nightly")?.querySelector(".nami-presets__new-name");
     return shown(value) ? value : null;
   }, "the rename row");
+  const focused = document.activeElement === input;
   input.value = "Nightly 2";
-  document.querySelector("#presets-settings").scrollIntoView({block: "center"});
-  return {listed, renaming: settingsCard()};
-""", "settings-rename"),
-        ("settings_change", r"""
-  settingsRow("Nightly").querySelector(".nami-presets-settings__name")
+  setup().querySelector(".nami-presets").scrollIntoView({block: "center"});
+  return {listed, editing, renaming: presetCard(), focused};
+""", "edit-rename"),
+        ("edit_delete", r"""
+  editRow("Nightly").querySelector(".nami-presets__new-name")
     .dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
   // The reply words the rename; the list shows it once the re-read lands.
-  await until(() => settingsCard().status === "Renamed 'Nightly' to 'Nightly 2'."
-    && settingsRow("Nightly 2") !== undefined, "the rename");
-  const renamed = settingsCard();
-  (await until(() => settingsRow("Gone"), "Gone in Settings")).querySelector(".nami-presets-settings__delete").click();
+  await until(() => presetCard().status === "Renamed 'Nightly' to 'Nightly 2'."
+    && editRow("Nightly 2") !== undefined, "the rename");
+  const renamed = presetCard();
+  const renamedFocus = document.activeElement === editRow("Nightly 2").querySelector(".nami-presets__rename");
+  editRow("Gone").querySelector(".nami-presets__delete").click();
   const confirming = await until(() => {
-    const value = settingsCard();
-    return value.rows.some((item) => item.name === "Gone" && item.actions[0] === "Delete 'Gone'?") ? value : null;
+    const value = presetCard();
+    return value.edit_rows.some((item) => item.name === "Gone" && item.question === "Delete 'Gone'?") ? value : null;
   }, "the delete confirmation");
-  settingsRow("Gone").querySelector(".nami-presets-settings__confirm").click();
-  await until(() => settingsCard().status === "Deleted 'Gone'." && settingsCard().rows.length === 1, "the delete");
-  return {renamed, confirming, deleted: settingsCard()};
-""", None),
-        ("setup_after", r"""
-  await newTask();
-  await until(() => presetCard().rows.length === 1 && settled(presetCard())
+  const cancelFocus = document.activeElement === editRow("Gone").querySelector(".nami-presets__edit-cancel");
+  setup().querySelector(".nami-presets").scrollIntoView({block: "center"});
+  return {renamed, renamed_focus: renamedFocus, confirming, cancel_focus: cancelFocus};
+""", "edit-delete"),
+        ("edit_confirm", r"""
+  editRow("Gone").querySelector(".nami-presets__confirm").click();
+  await until(() => presetCard().status === "Deleted 'Gone'." && presetCard().edit_rows.length === 1, "the delete");
+  const deleted = presetCard();
+  setup().querySelector(".nami-presets__edit").click();
+  await until(() => !presetCard().editing && presetCard().rows.length === 1 && settled(presetCard())
     && presetCard().rows[0].availability.every((value) => value !== "unknown"), "Setup's renamed preset");
-  return {card: presetCard()};
+  return {deleted, after: presetCard()};
 """, None),
     ),
     "c": (

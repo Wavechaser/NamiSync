@@ -1416,7 +1416,7 @@ def _valid_recent_ui(value: object) -> bool:
     )
 
 
-_PRESET_SPECIMEN_COUNTS = {"setup": 9, "settings": 6}
+_PRESET_SPECIMEN_COUNTS = {"setup": 12}
 
 
 def _valid_presets(value: object) -> bool:
@@ -1431,9 +1431,11 @@ def _valid_presets(value: object) -> bool:
         type(value[group]) is list and len(value[group]) == count
         and all(
             type(specimen) is dict
-            and set(specimen) == {"label", "state", "status", "recover", "naming", "rows"}
+            and set(specimen) == {"label", "state", "status", "recover", "naming", "edit", "rows"}
             and all(text(specimen[key]) for key in ("label", "state", "status"))
             and type(specimen["recover"]) is bool and type(specimen["naming"]) is bool
+            and type(specimen["edit"]) is list and len(specimen["edit"]) == 2
+            and all(type(flag) is bool for flag in specimen["edit"])
             and type(specimen["rows"]) is list and len(specimen["rows"]) <= 5
             and all(type(row) is list and len(row) == 4 and all(text(cell) for cell in row)
                     for row in specimen["rows"])

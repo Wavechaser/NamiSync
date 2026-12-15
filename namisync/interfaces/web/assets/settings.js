@@ -1,6 +1,5 @@
 import { BridgeTransportError, commitSetupDefaults, readSetupDefaults } from "./bridge.js";
 import { renderFilesystemText, renderText } from "./render.js";
-import { installPresetsSettings } from "./presets.js";
 
 function flatOptions(value) {
   return {
@@ -23,12 +22,9 @@ export function installSetupDefaults(root) {
   const status = root.querySelector("#setup-defaults-status");
   const save = root.querySelector("#setup-defaults-save");
   const refresh = root.querySelector("#setup-defaults-refresh");
-  const presetsSection = root.querySelector("#presets-settings");
-  if (![controls, status, save, refresh, presetsSection].every((value) => value instanceof HTMLElement)) {
+  if (![controls, status, save, refresh].every((value) => value instanceof HTMLElement)) {
     throw new TypeError("Setup defaults controls are unavailable");
   }
-  // The Presets card (M2-B13b) after Setup defaults, read again on each open.
-  const presets = installPresetsSettings(presetsSection);
   const inputs = new Map();
   let baseline = null;
   let draft = null;
@@ -147,13 +143,7 @@ export function installSetupDefaults(root) {
     status.hidden = statusText.length === 0;
   }
 
-  // Opening Settings reads both cards; Read current defaults retries only its own.
-  function open() {
-    presets.open();
-    return readDefaults();
-  }
-
-  async function readDefaults() {
+  async function open() {
     if (pending !== null) return pending;
     const dirty = new Set(changed());
     const recovering = saveUncertain;
@@ -210,7 +200,7 @@ export function installSetupDefaults(root) {
   }
 
   save.addEventListener("click", () => { void saveDefaults(); });
-  refresh.addEventListener("click", () => { void readDefaults(); });
+  refresh.addEventListener("click", () => { void open(); });
   render();
   return Object.freeze({ open });
 }

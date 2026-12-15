@@ -124,7 +124,8 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
 
     # Launch B: both listed after the restart; Gone is not Online and a click on
     # it changes nothing; applying Nightly replaces Setup whole; the plan freezes
-    # it; Settings renames and deletes; Setup then lists only Nightly 2.
+    # it; a new task's edit mode renames and deletes; Setup then lists only
+    # Nightly 2, still Online.
     b = _launch(headed_installed_wheel, root, data, "b", paths)
     listed = b["listed"]["card"]
     assert [row["name"] for row in listed["rows"]] == ["Nightly", "Gone"]
@@ -137,7 +138,7 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
     assert gone["availability"][0] == "offline" and gone["labels"][0].endswith("Offline")
     assert gone["select_disabled"] is True and gone["row_disabled"] == "true"
     assert "Source: This folder no longer exists." in gone["title"]
-    for card in (listed, b["gone_clicked"]["card"], b["apply"]["card"], b["setup_after"]["card"]):
+    for card in (listed, b["gone_clicked"]["card"], b["apply"]["card"], b["edit_confirm"]["after"]):
         for row in card["rows"]:
             selectable = row["select_disabled"] is False and row["row_disabled"] == "false"
             assert not selectable or _online(row), f"non-Online row selectable: {row}"
@@ -164,14 +165,27 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
     assert frozen["options"] == nightly["options"], "the plan's options differ from the preset's"
     assert plan["execution"] == {"kind": "sync-execution", "state": "completed"}
 
-    rename = b["settings_rename"]
-    assert [(row["type"], row["name"]) for row in rename["listed"]["rows"]] == [("Sync", "Nightly"), ("Sync", "Gone")]
-    assert [row["flags"] for row in rename["listed"]["rows"]] == [row["flags"] for row in listed["rows"]]
-    assert [row["editing"] for row in rename["renaming"]["rows"]] == ["Nightly 2", None]
-    change = b["settings_change"]
-    assert [row["name"] for row in change["renamed"]["rows"]] == ["Nightly 2", "Gone"]
-    assert [row["name"] for row in change["deleted"]["rows"]] == ["Nightly 2"]
-    after = b["setup_after"]["card"]
+    rename = b["edit_rename"]
+    assert [row["name"] for row in rename["listed"]["rows"]] == ["Nightly", "Gone"]
+    editing = rename["editing"]
+    assert editing["editing"] is True and editing["rows"] == [], "edit mode replaces the applying rows"
+    assert editing["save_enabled"] is False
+    assert [row["name"] for row in editing["edit_rows"]] == ["Nightly", "Gone"]
+    assert [row["flags"] for row in editing["edit_rows"]] == [row["flags"] for row in listed["rows"]]
+    assert [row["actions"] for row in editing["edit_rows"]] == [
+        ["Rename 'Nightly'", "Delete 'Nightly'"], ["Rename 'Gone'", "Delete 'Gone'"]]
+    assert [row["renaming"] for row in rename["renaming"]["edit_rows"]] == ["Nightly 2", None]
+    assert rename["renaming"]["edit_rows"][0]["actions"] == ["Save", "Cancel"]
+    assert rename["focused"] is True
+    change = b["edit_delete"]
+    assert [row["name"] for row in change["renamed"]["edit_rows"]] == ["Nightly 2", "Gone"]
+    assert change["renamed_focus"] is True, "focus follows the renamed row"
+    assert change["confirming"]["edit_rows"][1]["actions"] == ["Delete 'Gone'", "Cancel"]
+    assert change["cancel_focus"] is True, "the delete confirmation starts on Cancel"
+    confirm = b["edit_confirm"]
+    assert [row["name"] for row in confirm["deleted"]["edit_rows"]] == ["Nightly 2"]
+    after = confirm["after"]
+    assert after["editing"] is False and after["edit_rows"] == []
     assert [row["name"] for row in after["rows"]] == ["Nightly 2"]
     assert _online(after["rows"][0]) and after["rows"][0]["select_disabled"] is False
 

@@ -1,6 +1,7 @@
 // Presets store and Setup card (M2-B13b) against a bridge whose every call
 // the probe answers: coalesced refresh, listing states, availability, apply,
-// save wording, reconciliation after uncertainty and recovery.
+// save wording, edit mode's rename and delete, reconciliation after
+// uncertainty and recovery.
 import assert from "node:assert/strict";
 import { assetModules } from "./asset_modules.mjs";
 import { FakeDocument, FakeElement } from "./fake_dom.mjs";
@@ -124,35 +125,40 @@ async function card(patch = {}, { refuse = false } = {}) {
 }
 const rowName = (row) => byClass(row, "nami-presets__name-value").textContent;
 const labels = (row) => allByClass(row, "nami-setup__availability").map((item) => item.children[1].textContent);
+const iconOf = (control) => control.children.find((child) => child.dataset?.icon !== undefined)?.dataset.icon;
 const folders = (row) => allByClass(row, "nami-presets__path").map((item) => item.textContent);
 
-// The Settings section, on a fresh module's shared store.
-async function settings() {
-  calls.length = 0;
-  caseNumber += 1;
-  const module = await import(`${modules.url("presets.js")}?case=${caseNumber}`);
-  const section = globalThis.document.createElement("section");
-  const view = module.installPresetsSettings(section);
-  const part = (name) => byClass(section, `nami-presets__${name}`);
-  const rows = () => allByClass(section, "nami-presets-settings__row");
+// Setup's card with its edit mode's rows: each row's controls by preset name
+// (rename, delete, confirm, new-name, rename-save, edit-cancel, question).
+async function editing(patch = {}, options = {}) {
+  const view = await card(patch, options);
+  const rows = () => allByClass(view.element, "nami-presets__edit-row");
   const row = (name) => rows().find((item) => rowName(item) === name) ?? null;
-  const control = (name, kind) => byClass(row(name), `nami-presets-settings__${kind}`);
   return {
-    module, section, view, part, rows, row, control,
-    status: () => part("status").textContent,
-    state: () => part("state").textContent,
+    ...view,
+    editRows: rows, row,
+    control: (name, kind) => byClass(row(name), `nami-presets__${kind}`),
     names: () => rows().map(rowName),
+    toggle: () => view.part("edit").click(),
   };
 }
-// A read of the list. Settings' own reads list presets alone; Setup's reads,
-// with probe, check a non-empty list's availability after it.
-async function settle(presets, { probe = false } = {}) {
+// Setup's card in edit mode over a listed, probed list.
+async function edit(presets, patch = {}) {
+  const view = await editing(patch);
+  await settle(presets);
+  view.toggle();
+  assert.equal(view.part("edit").ariaPressed, "true");
+  return view;
+}
+// A read of the list, every one of which then checks a non-empty list's
+// availability: here, every folder Online.
+async function settle(presets) {
   await answer("read", ready(presets));
-  if (probe && presets.length > 0) {
+  if (presets.length > 0) {
     await answer("probe", ready(presets.map((item) => item.kind === "sync"
       ? syncState(item.name, "resolved", "resolved") : rootState(item.name, "resolved"))));
   }
-  assert.ok(!names().includes("probe"), `a read without probe sent one: ${JSON.stringify(names())}`);
+  assert.ok(!names().includes("probe"), `a probe left unanswered: ${JSON.stringify(names())}`);
 }
 const active = () => globalThis.document.activeElement;
 const changed = (disposition, name = null) => ({ disposition, reason: null, name, set_aside: null });
@@ -191,29 +197,24 @@ const cases = {
     assert.deepEqual(calls, []);
     assert.ok(notified > 0);
 
-    // A listing-only refresh (Settings') probes nothing: a preset whose kind
-    // and folders were listed before, under any name, keeps that availability;
-    // any other reads Could not check and leaves the store unchecked until a
-    // probing read; a probe it superseded is still owed.
+    // A change's re-read (here a rename's) marks every row checking and probes.
     const shownStates = (index) => store.locationsOf(store.presets[index]).map((item) => item.availability);
-    assert.equal(store.unchecked, false);
-    store.refresh({ probe: false });
-    assert.deepEqual(shownStates(0), ["online", "offline"], "a listing-only refresh marks nothing checking");
+    assert.equal("unchecked" in store, false, "the store keeps no listing-only debt");
+    const renaming = store.rename("New", "Renamed", () => {});
+    take("rename").resolve(changed("renamed", "Renamed"));
+    await renaming;
+    assert.deepEqual(shownStates(0), ["checking", "checking"], "a rename's re-read marks its rows checking");
     await answer("read", ready([sync("Renamed"), sync("Other", "elsewhere")]));
-    assert.deepEqual(names(), [], "a listing-only refresh probes nothing");
-    assert.deepEqual(shownStates(0), ["online", "offline"], "a renamed preset keeps its folders' availability");
-    assert.deepEqual(shownStates(1), ["unknown", "unknown"]);
-    assert.equal(store.unchecked, true, "a preset not seen before leaves the store unchecked");
-    store.refresh({ probe: false });
-    await answer("read", ready([sync("Renamed", "moved")]));
-    assert.deepEqual(shownStates(0), ["unknown", "unknown"], "a changed preset's availability is not kept");
-    store.refresh();
-    store.refresh({ probe: false });
-    await answer("read", ready([sync("New")]));
-    await answer("read", ready([sync("New")]));
-    assert.equal(store.unchecked, false, "a probing read clears it");
-    await answer("probe", ready([syncState("New", "resolved", "resolved")]));
-    assert.deepEqual(shownStates(0), ["online", "online"], "a superseded probe is still owed");
+    assert.deepEqual(names(), ["probe"], "and probes what it lists");
+    await answer("probe", ready([syncState("Renamed", "resolved", "resolved"), syncState("Other", "offline", "resolved")]));
+    assert.deepEqual([shownStates(0), shownStates(1)], [["online", "online"], ["offline", "online"]]);
+    const deleting = store.remove("Other", () => {});
+    take("delete").resolve(changed("deleted"));
+    await deleting;
+    await answer("read", ready([sync("Renamed")]));
+    assert.deepEqual(names(), ["probe"], "a delete's re-read probes too");
+    await answer("probe", ready([syncState("Renamed", "resolved", "offline")]));
+    assert.deepEqual(shownStates(0), ["online", "offline"]);
     assert.deepEqual(calls, []);
     store.refresh();
     take("read").reject(new BridgeTransportError("lost"));
@@ -502,7 +503,7 @@ const cases = {
     await flush();
     assert.equal(input.readOnly, false, "a refused name is editable again with its answer");
     await answer("read", ready([]));
-    assert.equal(view.status(), `${NAME_TAKEN}, or rename or delete it in Settings.`,
+    assert.equal(view.status(), `${NAME_TAKEN}, or rename or delete it with Edit presets.`,
       "names match ignoring case, so the typed spelling is not claimed to exist");
 
     const submit = async (name, outcome) => {
@@ -518,10 +519,10 @@ const cases = {
     };
     const request = await submit("  Home  ", refused("name-taken"));
     assert.deepEqual(request.args.slice(0, 4), ["Home", slot("1"), slot("2"), OPTIONS], "a trimmed name and the Setup choices");
-    assert.equal(view.status(), `${NAME_TAKEN}, or rename or delete it in Settings.`);
+    assert.equal(view.status(), `${NAME_TAKEN}, or rename or delete it with Edit presets.`);
     assert.equal(view.part("name-row").hidden, false, "a refused name stays editable");
     const wording = {
-      limit: "At most 32 presets. Delete one in Settings.",
+      limit: "At most 32 presets. Delete one with Edit presets.",
       "name-invalid": "Use 1 to 64 characters, without control characters.",
       "location-unavailable": "A folder is no longer available. Check Source and Target in Setup.",
       "locations-overlap": "Source and Target overlap. Choose folders that do not contain each other in Setup.",
@@ -576,28 +577,103 @@ const cases = {
     assert.deepEqual(inventoryRequest.args.slice(0, 2), ["Root", slot("5")]);
   },
 
-  async "settings-listing"() {
-    const view = await settings();
-    assert.deepEqual(calls, [], "installing reads nothing until Settings opens");
-    view.view.open();
-    await settle([sync("Mark\u202Ed", "dir\u202E", ""), inventory("Archive", "")]);
-    assert.deepEqual(view.names(), ["Mark⟦U+202E⟧d", "Archive"], "both types, names marked");
-    assert.deepEqual(view.rows().map((item) => byClass(item, "nami-presets-settings__type").textContent), ["Sync", "Integrity"]);
-    assert.deepEqual(folders(view.rows()[0]), ["Source: dir⟦U+202E⟧", "Target: (volume root)"]);
-    assert.deepEqual(folders(view.rows()[1]), ["Root: (volume root)"]);
-    assert.deepEqual(allByClass(view.section, "nami-presets__heading").map((item) => item.textContent),
-      ["Type", "Name", "Folders", "Actions"]);
-    assert.equal(allByClass(view.section, "nami-setup__availability").length, 0, "Settings shows no availability");
-    const marked = view.rows()[0];
-    assert.equal(byClass(marked, "nami-presets-settings__rename").ariaLabel, "Rename 'Mark⟦U+202E⟧d'");
-    assert.equal(byClass(marked, "nami-presets-settings__delete").ariaLabel, "Delete 'Mark⟦U+202E⟧d'");
-    assert.equal(byClass(marked, "nami-presets-settings__name").ariaLabel, "New name for 'Mark⟦U+202E⟧d'");
+  // Edit presets toggles edit mode on this type's rows: Name, Folders and
+  // Actions, each row's Rename and Delete named for its preset, and no
+  // availability. Rows are not applied and Setup is not saved meanwhile;
+  // leaving, another type or another task ends it and closes what was open.
+  async "edit-listing"() {
+    const view = await editing();
+    const toggle = view.part("edit");
+    assert.equal(toggle.disabled, true, "nothing to edit before the list is read");
+    await answer("read", ready([sync("Mark‮d", "dir‮", ""), inventory("Archive", ""), sync("Off")]));
+    await answer("probe", ready([syncState("Mark‮d", "resolved", "resolved"), rootState("Archive", "resolved"),
+      syncState("Off", "offline", "resolved")]));
+    assert.equal(toggle.ariaLabel, "Edit presets");
+    assert.equal(toggle.title, "Edit presets");
+    assert.equal(iconOf(toggle), "edit");
+    assert.equal(toggle.ariaPressed, "false");
+    assert.equal(toggle.disabled, false);
+    assert.equal(view.part("edit-viewport").hidden, true, "edit rows show only in edit mode");
+    assert.equal(view.editRows().length, 0);
+    toggle.focus();
+    toggle.click();
+    assert.equal(toggle.ariaPressed, "true");
+    assert.equal(active(), toggle, "the toggle keeps focus");
+    assert.equal(view.part("viewport").hidden, true, "the table of availability gives way");
+    assert.equal(view.part("edit-viewport").hidden, false);
+    assert.deepEqual(view.names(), ["Mark⟦U+202E⟧d", "Off"], "this type's presets, names marked, offline ones too");
+    assert.deepEqual(allByClass(view.part("edit-viewport"), "nami-presets__heading").map((item) => item.textContent),
+      ["Name", "Folders", "Actions"]);
+    assert.equal(allByClass(view.part("edit-viewport"), "nami-setup__availability").length, 0, "edit rows show no availability");
+    assert.deepEqual(folders(view.row("Mark⟦U+202E⟧d")), ["Source: dir⟦U+202E⟧", "Target: (volume root)"]);
+    const marked = view.row("Mark⟦U+202E⟧d");
+    for (const [kind, icon, label] of [["rename", "rename", "Rename 'Mark⟦U+202E⟧d'"], ["delete", "delete", "Delete 'Mark⟦U+202E⟧d'"]]) {
+      const control = byClass(marked, `nami-presets__${kind}`);
+      assert.equal(control.ariaLabel, label);
+      assert.equal(control.title, label, `${kind}: its tooltip`);
+      assert.equal(iconOf(control), icon);
+      assert.equal(control.disabled, false);
+    }
+    assert.equal(view.control("Off", "rename").disabled, false, "an offline preset is renamed and deleted too");
+    assert.equal(byClass(marked, "nami-presets__new-name").ariaLabel, "New name for 'Mark⟦U+202E⟧d'");
     assert.equal(byClass(marked, "nami-presets__name-value").title, "Mark⟦U+202E⟧d");
-    byClass(marked, "nami-presets-settings__delete").click();
-    assert.equal(byClass(marked, "nami-presets-settings__question").textContent, "Delete 'Mark⟦U+202E⟧d'?");
+    byClass(marked, "nami-presets__delete").click();
+    assert.equal(byClass(marked, "nami-presets__question").textContent, "Delete 'Mark⟦U+202E⟧d'?");
+    assert.equal(byClass(marked, "nami-presets__question").hidden, false);
+    assert.equal(byClass(marked, "nami-presets__name-value").hidden, true, "the question stands in for the name");
+
+    // Rows are not applied and Setup is not saved while editing.
+    byClass(view.rows()[0], "nami-presets__select").click();
+    view.part("save-as").click();
+    assert.deepEqual(calls, [], "a row applies nothing in edit mode");
+    assert.equal(view.part("save-as").disabled, true);
+    assert.equal(view.part("name-row").hidden, true);
+
+    // Leaving closes the open delete, and coming back opens nothing.
+    toggle.focus();
+    toggle.click();
+    assert.equal(toggle.ariaPressed, "false");
+    assert.equal(active(), toggle);
+    assert.equal(view.part("viewport").hidden, false);
+    assert.equal(view.part("edit-viewport").hidden, true);
+    assert.equal(view.part("save-as").disabled, false);
+    toggle.click();
+    assert.equal(view.control("Mark⟦U+202E⟧d", "confirm").hidden, true, "re-entering opens nothing");
+    assert.equal(view.control("Mark⟦U+202E⟧d", "name-value").hidden, false);
+    view.view.render(view.context);
+    assert.equal(toggle.ariaPressed, "true", "a render of the same Setup keeps edit mode");
+    view.view.render({ ...view.context, visible: false });
+    view.view.render(view.context);
+    assert.equal(toggle.ariaPressed, "true", "and so does Setup hidden and shown again");
+    toggle.click();
+    view.part("save-as").click();
+    assert.equal(view.part("name-row").hidden, false);
+    toggle.focus();
+    toggle.click();
+    assert.equal(view.part("name-row").hidden, true, "entering edit mode closes the name row");
+    assert.equal(active(), toggle);
+    assert.deepEqual(calls, []);
+
+    // Each type's page edits its own presets, and another type ends edit mode.
+    view.control("Off", "rename").click();
+    view.view.render({ ...view.context, kind: "inventory", target: null });
+    assert.equal(toggle.ariaPressed, "false", "another type leaves edit mode");
+    toggle.click();
+    assert.deepEqual(view.names(), ["Archive"]);
+    assert.deepEqual(folders(view.row("Archive")), ["Root: (volume root)"]);
+    view.view.render(view.context);
+    assert.equal(toggle.ariaPressed, "false", "and the first type's page is not left editing");
+    assert.equal(view.row("Off"), null, "no edit rows outside edit mode");
+    toggle.click();
+    view.control("Off", "rename").click();
+    view.view.render({ ...view.context, model: { revision: 0 } });
+    assert.equal(toggle.ariaPressed, "false", "another task leaves edit mode");
+    await settle([sync("Off")]);
+    toggle.click();
+    assert.equal(view.control("Off", "new-name").hidden, true, "and its open rename");
   },
 
-  // A Sync preset's options read as one line under its folders in both cards:
+  // A Sync preset's options read as one line under its folders in both tables:
   // the deletion policy always, each switch only when on, then the filter
   // count; an Integrity preset shows none, and a re-read repaints a kept row.
   async "flags"() {
@@ -641,28 +717,37 @@ const cases = {
     assert.deepEqual(lines(view.rows()), expect([["Inv", null]]), "Setup: an Integrity preset shows no options");
     assert.deepEqual(cells(view.rows()), [["path"]]);
 
-    const settingsView = await settings();
-    settingsView.view.open();
-    await settle(listed);
-    assert.deepEqual(lines(settingsView.rows()), expect([...first, ["Inv", null]]),
-      "Settings: the same line, and none for an Integrity preset");
-    assert.deepEqual(cells(settingsView.rows()), [...Array(3).fill(["path", "path", "flags"]), ["path"]]);
+    const editView = await editing();
+    await answer("read", ready(listed));
+    await answer("probe", ready([syncState("All on", "resolved", "resolved"), syncState("All off", "resolved", "resolved"),
+      syncState("ACL", "resolved", "resolved"), rootState("Inv", "resolved")]));
+    editView.toggle();
+    assert.deepEqual(lines(editView.editRows()), expect(first), "edit mode: the same line under each Sync preset");
+    assert.deepEqual(cells(editView.editRows()), Array(3).fill(["path", "path", "flags"]));
+    editView.view.render({ ...editView.context, kind: "inventory", target: null });
+    editView.toggle();
+    assert.deepEqual(lines(editView.editRows()), expect([["Inv", null]]), "edit mode: none for an Integrity preset");
+    assert.deepEqual(cells(editView.editRows()), [["path"]]);
   },
 
-  async "settings-rename"() {
-    const view = await settings();
-    view.view.open();
-    await settle([sync("Home"), sync("Away")]);
-    const input = view.control("Home", "name");
+  async "edit-rename"() {
+    const view = await edit([sync("Home"), sync("Away")]);
+    const input = view.control("Home", "new-name");
     assert.equal(input.hidden, true);
     view.control("Home", "rename").click();
     assert.equal(input.hidden, false);
     assert.equal(input.value, "Home");
     assert.equal(active(), input);
+    assert.equal(view.control("Home", "name-value").hidden, true);
     assert.equal(view.control("Home", "rename").hidden, true);
-    assert.equal(view.control("Home", "save").hidden, false);
+    assert.equal(view.control("Home", "rename-save").hidden, false);
     view.row("Home").dispatch("keydown", { key: "Escape" });
     assert.equal(input.hidden, true, "Escape cancels");
+    assert.equal(view.part("edit").ariaPressed, "true", "and stays in edit mode");
+    assert.equal(active(), view.control("Home", "rename"));
+    view.control("Home", "rename").click();
+    view.control("Home", "edit-cancel").click();
+    assert.equal(input.hidden, true, "Cancel cancels");
     assert.equal(active(), view.control("Home", "rename"));
     view.control("Home", "rename").click();
     input.value = "  Home ";
@@ -672,7 +757,7 @@ const cases = {
     assert.deepEqual(calls, [], "the same name is not sent");
     view.control("Home", "rename").click();
     input.value = "home";
-    view.control("Home", "save").click();
+    view.control("Home", "rename-save").click();
     assert.deepEqual(names(), ["rename"], "a name that differs only in case is a change");
     take("rename").resolve(refused("name-invalid"));
     await flush();
@@ -697,14 +782,17 @@ const cases = {
     assert.deepEqual(first.args.slice(0, 2), ["Home", "Trip"], "the trimmed new name");
     assert.equal(view.status(), "Renaming 'Home'…");
     input.dispatch("keydown", { key: "Enter" });
-    view.control("Home", "save").click();
+    view.control("Home", "rename-save").click();
     view.control("Away", "delete").click();
+    view.row("Home").dispatch("keydown", { key: "Escape" });
+    view.toggle();
     assert.deepEqual(names(), [], "a running rename is not sent twice, and starts nothing else");
     assert.equal(input.hidden, false, "the running rename keeps its row");
     assert.equal(view.control("Away", "confirm").hidden, true, "no delete starts while it runs");
+    assert.equal(view.part("edit").ariaPressed, "true", "nor does edit mode end");
     first.resolve(refused("name-taken"));
     await flush();
-    assert.equal(view.status(), `${NAME_TAKEN}.`, "no pointer back to Settings");
+    assert.equal(view.status(), `${NAME_TAKEN}.`, "no pointer elsewhere");
     assert.equal(input.hidden, false, "a refused name stays editable");
     await settle([sync("Home"), sync("Away")]);
     const wording = {
@@ -734,12 +822,12 @@ const cases = {
     assert.equal(active(), view.control("Home", "rename"), "and focus goes to the row's Rename while it is listed");
     assert.deepEqual(names(), ["read"]);
     await settle([sync("Trip"), sync("Away")]);
-    assert.equal(active(), view.part("refresh"), "the renamed-away row's focus goes to Refresh");
+    assert.equal(active(), view.part("edit"), "the renamed-away row's focus goes to Edit presets");
 
     view.control("Away", "rename").click();
-    const awayInput = view.control("Away", "name");
+    const awayInput = view.control("Away", "new-name");
     awayInput.value = "Holiday";
-    view.control("Away", "save").click();
+    view.control("Away", "rename-save").click();
     take("rename").resolve(changed("renamed", "Holiday"));
     await flush();
     assert.equal(view.status(), "Renamed 'Away' to 'Holiday'.");
@@ -750,13 +838,13 @@ const cases = {
     await settle([sync("Holiday")]);
     view.part("refresh").click();
     await settle([sync("Trip"), sync("Holiday")]);
-    assert.equal(view.control("Trip", "name").hidden, true, "an edit ends when its preset leaves the list");
+    assert.equal(view.control("Trip", "new-name").hidden, true, "an edit ends when its preset leaves the list");
 
     // A renamed row is owed focus only until the re-read has painted: focus
     // taken elsewhere meanwhile is not pulled back by a later Refresh.
     view.control("Trip", "rename").click();
-    view.control("Trip", "name").value = "Road";
-    view.control("Trip", "save").click();
+    view.control("Trip", "new-name").value = "Road";
+    view.control("Trip", "rename-save").click();
     take("rename").resolve(changed("renamed", "Road"));
     await flush();
     const outside = globalThis.document.createElement("button");
@@ -771,8 +859,8 @@ const cases = {
     // A renamed row the re-read does not list (changed elsewhere meanwhile) is
     // not owed focus when a preset of that name appears later.
     view.control("Holiday", "rename").click();
-    view.control("Holiday", "name").value = "Lake";
-    view.control("Holiday", "save").click();
+    view.control("Holiday", "new-name").value = "Lake";
+    view.control("Holiday", "rename-save").click();
     take("rename").resolve(changed("renamed", "Lake"));
     await flush();
     await settle([sync("Road"), sync("Holiday")]);
@@ -780,19 +868,36 @@ const cases = {
     view.part("refresh").click();
     await settle([sync("Road"), sync("Lake")]);
     assert.equal(active(), view.part("refresh"), "a name listed only later takes no focus");
+
+    // Leaving edit mode before the re-read drops the renamed row's claim on
+    // focus, even when edit mode is entered again before it lands.
+    view.control("Road", "rename").click();
+    view.control("Road", "new-name").value = "Path";
+    view.control("Road", "rename-save").click();
+    take("rename").resolve(changed("renamed", "Path"));
+    await flush();
+    view.part("edit").focus();
+    view.toggle();
+    view.toggle();
+    await settle([sync("Path"), sync("Lake")]);
+    assert.equal(active(), view.part("edit"), "the toggle keeps focus");
   },
 
-  async "settings-delete"() {
-    const view = await settings();
-    view.view.open();
-    await settle([sync("A"), sync("B"), sync("C")]);
+  async "edit-delete"() {
+    const view = await edit([sync("A"), sync("B"), sync("C")]);
     view.control("B", "delete").click();
     assert.equal(view.control("B", "question").hidden, false);
     assert.equal(view.control("B", "question").textContent, "Delete 'B'?");
     assert.equal(view.control("B", "confirm").hidden, false);
-    assert.equal(active(), view.control("B", "cancel"), "the two-step starts on Cancel");
-    view.control("B", "cancel").click();
+    assert.equal(view.control("B", "confirm").ariaLabel, "Delete 'B'");
+    assert.equal(view.control("B", "delete").hidden, true);
+    assert.equal(active(), view.control("B", "edit-cancel"), "the two-step starts on Cancel");
+    view.control("B", "edit-cancel").click();
     assert.equal(view.control("B", "confirm").hidden, true, "Cancel deletes nothing");
+    assert.equal(active(), view.control("B", "delete"));
+    view.control("B", "delete").click();
+    view.row("B").dispatch("keydown", { key: "Escape" });
+    assert.equal(view.control("B", "confirm").hidden, true, "nor does Escape");
     assert.equal(active(), view.control("B", "delete"));
     assert.deepEqual(calls, []);
 
@@ -803,8 +908,10 @@ const cases = {
     assert.deepEqual(request.args.slice(0, 1), ["B"]);
     view.control("B", "confirm").click();
     view.control("A", "rename").click();
+    view.toggle();
     assert.deepEqual(names(), [], "a running delete is not sent twice, and starts nothing else");
-    assert.equal(view.control("A", "name").hidden, true, "no rename starts while it runs");
+    assert.equal(view.control("A", "new-name").hidden, true, "no rename starts while it runs");
+    assert.equal(view.part("edit").ariaPressed, "true", "nor does edit mode end");
     request.resolve(changed("deleted"));
     await flush();
     assert.equal(view.status(), "Deleted 'B'.");
@@ -817,7 +924,7 @@ const cases = {
     view.control("C", "confirm").click();
     take("delete").resolve(changed("deleted"));
     await flush();
-    assert.equal(active(), view.part("refresh"), "after the last row, focus moves to Refresh");
+    assert.equal(active(), view.part("edit"), "after the last row, focus moves to Edit presets");
     await settle([sync("A")]);
 
     view.control("A", "delete").click();
@@ -855,53 +962,69 @@ const cases = {
     view.part("refresh").click();
     await settle([sync("B")]);
     assert.equal(active(), view.part("refresh"), "a later Refresh keeps its focus");
+
+    // Deleting this type's last preset ends edit mode: focus goes to Refresh.
+    view.control("B", "delete").click();
+    view.control("B", "confirm").click();
+    take("delete").resolve(changed("deleted"));
+    await flush();
+    await settle([inventory("Inv")]);
+    assert.equal(view.part("edit").ariaPressed, "false", "nothing left to edit ends edit mode");
+    assert.equal(view.part("edit").disabled, true);
+    assert.equal(view.status(), "Deleted 'B'.", "and the answer stays");
+    assert.equal(active(), view.part("refresh"));
   },
 
-  async "settings-states"() {
-    let view = await settings();
-    view.view.open();
-    await settle([]);
-    assert.equal(view.state(), "No presets yet. Save one from Setup.");
-    assert.equal(view.part("viewport").hidden, true);
+  // Edit presets is off with nothing to edit: an empty type, an unread,
+  // damaged or newer list, or a Setup that takes no input. Edit mode ends when
+  // the list becomes one of these, unless an action is running.
+  async "edit-states"() {
+    let view = await editing();
+    await answer("read", ready([inventory("Inv")]));
+    assert.equal(view.part("edit").disabled, true, "no presets of this type");
+    for (const state of ["damaged", "newer-version", "unavailable"]) {
+      view = await edit([sync("Home")]);
+      view.control("Home", "rename").click();
+      assert.equal(active(), view.control("Home", "new-name"));
+      view.part("refresh").click();
+      if (state === "unavailable") {
+        take("read").reject(new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
+        await flush();
+      } else {
+        await answer("read", { state, presets: [] });
+      }
+      assert.equal(view.part("edit").ariaPressed, "false", `${state}: edit mode ends`);
+      assert.equal(view.part("edit").disabled, true, `${state}: nothing to edit`);
+      assert.equal(view.editRows().length, 0, `${state}: no row to rename or delete`);
+      assert.equal(active(), view.part("refresh"), `${state}: focus moves from the open rename to Refresh`);
+    }
 
-    view = await settings();
-    view.view.open();
-    await answer("read", { state: "damaged", presets: [] });
-    assert.equal(view.state(), "Saved presets could not be read. Set the damaged file aside to start a new list; "
-      + "it is kept, not deleted. Setup still works without presets.");
-    assert.equal(view.part("recover").hidden, false);
-    view.part("recover").focus();
-    view.part("recover").click();
-    const recovery = take("recover");
-    view.part("recover").click();
-    assert.deepEqual(names(), [], "a running recovery is not sent twice");
-    recovery.resolve({ disposition: "set-aside", reason: null, name: null,
-      set_aside: "presets.json.damaged-20261215T000000Z" });
+    // A Setup that takes no input (a Create checking, a batch running) ends
+    // edit mode, which does not return with it.
+    view = await edit([sync("Home")]);
+    view.control("Home", "delete").click();
+    view.view.render({ ...view.context, editable: false });
+    assert.equal(view.part("edit").ariaPressed, "false", "a Setup that takes no input leaves edit mode");
+    assert.equal(view.part("edit").disabled, true);
+    view.view.render(view.context);
+    assert.equal(view.part("edit").disabled, false);
+    assert.equal(view.part("edit").ariaPressed, "false", "and does not return to it");
+
+    // A running rename keeps its row until its answer, which a Setup that
+    // took no input meanwhile then ends.
+    view.toggle();
+    view.control("Home", "rename").click();
+    view.control("Home", "new-name").value = "Trip";
+    view.control("Home", "rename-save").click();
+    const running = take("rename");
+    view.view.render({ ...view.context, editable: false });
+    assert.equal(view.part("edit").ariaPressed, "true", "a running rename keeps edit mode");
+    assert.equal(view.control("Home", "new-name").hidden, false);
+    assert.equal(view.control("Home", "new-name").disabled, true, "with its controls off");
+    running.resolve(changed("renamed", "Trip"));
     await flush();
-    assert.equal(view.status(), "Kept as presets.json.damaged-20261215T000000Z. The list starts empty.");
-    await settle([]);
-    assert.equal(view.part("recover").hidden, true);
-    assert.equal(active(), view.part("refresh"), "the hidden recovery button hands focus to Refresh");
-
-    view = await settings();
-    view.view.open();
-    await answer("read", { state: "newer-version", presets: [] });
-    assert.equal(view.state(), "Saved by a newer NamiSync; left untouched.");
-    assert.equal(view.part("recover").hidden, true, "a newer file offers no recovery");
-    assert.equal(view.rows().length, 0);
-
-    view = await settings();
-    view.view.open();
-    await settle([sync("Back")]);
-    assert.equal(view.control("Back", "rename").disabled, false);
-    view.part("refresh").click();
-    take("read").reject(new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
-    await flush();
-    assert.equal(view.state(), UNAVAILABLE);
-    assert.equal(view.rows().length, 0, "an unreadable file offers no rename or delete");
-    view.part("refresh").click();
-    await settle([sync("Back")]);
-    assert.deepEqual(view.names(), ["Back"]);
+    assert.equal(view.status(), "Renamed 'Home' to 'Trip'.");
+    assert.equal(view.part("edit").ariaPressed, "false", "its answer ends edit mode in a Setup that takes no input");
   },
 
   // One card serves every task: its message belongs to the Setup (model and
@@ -1006,99 +1129,43 @@ const cases = {
     assert.equal(view.status(), "", "a save answered after a task switch says nothing in the other task");
   },
 
-  // The Settings section and Setup's card on one store: a recovery or delete
-  // in Settings drops the card's message, also while Setup is hidden.
-  async "status-context-settings"() {
-    const view = await settings();
-    const presetCard = view.module.createPresetsCard({ onApplyPreset() {}, onApplied() {} });
-    const setup = { visible: true, editable: true, kind: "sync", model: { revision: 0 },
-      source: choice("source", "1"), target: choice("target", "2"), options: OPTIONS };
-    const cardStatus = () => byClass(presetCard.element, "nami-presets__status").textContent;
-    const cardState = () => byClass(presetCard.element, "nami-presets__state").textContent;
-    const save = async (name, presets) => {
-      byClass(presetCard.element, "nami-presets__save-as").click();
-      byClass(presetCard.element, "nami-presets__name").value = name;
-      byClass(presetCard.element, "nami-presets__name-save").click();
-      take("saveSync").resolve(changed("saved", name));
-      await flush();
-      await settle(presets, { probe: true });
-    };
-    presetCard.render(setup);
-    await settle([], { probe: true });
-    await save("One", [sync("One")]);
-    assert.equal(cardStatus(), "Saved 'One'.");
-    // Setup is left for Settings, where the file is found damaged and set aside.
-    presetCard.render({ ...setup, visible: false });
-    view.view.open();
-    await answer("read", { state: "damaged", presets: [] });
-    view.part("recover").click();
-    take("recover").resolve({ disposition: "set-aside", reason: null, name: null,
-      set_aside: "presets.json.damaged-20261215T000000Z" });
-    await flush();
-    await settle([]);
-    presetCard.render(setup);
-    assert.equal(cardState(), "No Sync presets yet. Set folders and options, then Save as preset.");
-    assert.equal(cardStatus(), "", "the empty list after a recovery is not shown beside the earlier save");
-
-    // A delete in Settings, with the list staying readable.
-    await save("Two", [sync("Two")]);
-    assert.equal(cardStatus(), "Saved 'Two'.");
-    view.control("Two", "delete").click();
-    view.control("Two", "confirm").click();
-    take("delete").resolve(changed("deleted"));
-    await flush();
-    await settle([]);
-    assert.equal(cardStatus(), "", "a preset deleted in Settings drops the card's message about it");
-  },
-
-  // Setup's card and the Settings section share one store: a change in either
-  // repaints the other.
-  async "settings-shared-store"() {
-    const view = await settings();
-    const card = view.module.createPresetsCard({ onApplyPreset() {}, onApplied() {} });
-    const setup = { visible: true, editable: true, kind: "sync", model: { revision: 0 },
-      source: choice("source", "1"), target: choice("target", "2"), options: OPTIONS };
-    card.render(setup);
-    await settle([sync("Home")], { probe: true });
-    const cardNames = () => allByClass(card.element, "nami-presets__row").map(rowName);
-    assert.deepEqual(view.names(), ["Home"], "Settings shows what Setup's read found");
+  // A rename's or delete's re-read probes what it lists, as every read does:
+  // rows read Checking… until its probe lands, then their availability, a
+  // preset listed for the first time (saved elsewhere) included; Setup's next
+  // render asks for nothing more.
+  async "edit-availability"() {
+    const view = await edit([sync("Home"), sync("Away")]);
     view.control("Home", "rename").click();
-    view.control("Home", "name").value = "Trip";
-    view.control("Home", "save").click();
+    view.control("Home", "new-name").value = "Trip";
+    view.control("Home", "rename-save").click();
     take("rename").resolve(changed("renamed", "Trip"));
     await flush();
-    await settle([sync("Trip")]);
-    assert.deepEqual(cardNames(), ["Trip"], "a rename in Settings repaints Setup's card");
-    const cardRow = () => allByClass(card.element, "nami-presets__row")[0];
-    assert.deepEqual(labels(cardRow()), ["Online", "Online"], "the renamed row keeps its availability");
-    assert.equal(byClass(cardRow(), "nami-presets__select").disabled, false, "and stays selectable");
-    card.render(setup);
-    assert.deepEqual(calls, [], "a known listing is not probed again on Setup's next render");
-
-    // A preset Settings lists that was not seen before is probed when Setup's
-    // card next renders, with the same model.
-    view.part("refresh").click();
-    await settle([sync("Trip"), sync("Other", "elsewhere")]);
-    assert.deepEqual(labels(allByClass(card.element, "nami-presets__row")[1]), ["Could not check", "Could not check"]);
-    // Renders arriving faster than the read ask for nothing more (the debt is
-    // settled when the probing read is asked for): one read, then its probe.
-    card.render(setup);
-    card.render(setup);
-    await answer("read", ready([sync("Trip"), sync("Other", "elsewhere")]));
-    for (let render = 0; render < 10; render += 1) card.render(setup);
-    await flush();
-    assert.deepEqual(names(), ["probe"], "one read, then its probe");
-    await answer("probe", ready([syncState("Trip", "resolved", "resolved"), syncState("Other", "resolved", "resolved")]));
-    assert.deepEqual(labels(allByClass(card.element, "nami-presets__row")[1]), ["Online", "Online"]);
-    card.render(setup);
+    await answer("read", ready([sync("Trip"), sync("Away"), sync("Fresh", "elsewhere", "other")]));
+    assert.deepEqual(names(), ["probe"], "a rename's re-read probes");
+    view.toggle();
+    assert.deepEqual(view.rows().map(labels), [["Checking…", "Checking…"], ["Checking…", "Checking…"],
+      ["Checking…", "Checking…"]], "every row is checked again");
+    await answer("probe", ready([syncState("Trip", "resolved", "resolved"), syncState("Away", "resolved", "resolved"),
+      syncState("Fresh", "resolved", "offline")]));
+    assert.deepEqual(view.rows().map(labels), [["Online", "Online"], ["Online", "Online"], ["Online", "Offline"]],
+      "a preset listed for the first time is checked too");
+    assert.equal(byClass(view.rows()[0], "nami-presets__select").disabled, false, "the renamed row applies");
+    assert.equal(byClass(view.rows()[2], "nami-presets__select").disabled, true, "an offline one does not");
+    view.view.render(view.context);
     assert.deepEqual(calls, [], "once probed, a render reads nothing");
-    byClass(card.element, "nami-presets__save-as").click();
-    byClass(card.element, "nami-presets__name").value = "New";
-    byClass(card.element, "nami-presets__name-save").click();
-    take("saveSync").resolve(changed("saved", "New"));
+
+    view.toggle();
+    view.control("Away", "delete").click();
+    view.control("Away", "confirm").click();
+    take("delete").resolve(changed("deleted"));
     await flush();
-    await settle([sync("Trip"), sync("Other", "elsewhere"), sync("New")], { probe: true });
-    assert.deepEqual(view.names(), ["Trip", "Other", "New"], "a save in Setup repaints Settings");
+    await answer("read", ready([sync("Trip"), sync("Fresh", "elsewhere", "other")]));
+    assert.deepEqual(names(), ["probe"], "a delete's re-read probes");
+    await answer("probe", ready([syncState("Trip", "resolved", "resolved"), syncState("Fresh", "resolved", "resolved")]));
+    view.toggle();
+    assert.deepEqual(view.rows().map(labels), [["Online", "Online"], ["Online", "Online"]]);
+    view.view.render(view.context);
+    assert.deepEqual(calls, []);
   },
 
   // The action runner is a card's only way to its status line: it offers no
@@ -1175,117 +1242,99 @@ const cases = {
     delayed();
     assert.equal(line.textContent, both, "a delay after the answer says nothing");
 
-    store.refresh({ probe: false });
-    await answer("read", ready([sync("Same")]));
+    // Rename, delete and recover are about the list alone (scope "task"): an
+    // edit of the form keeps their messages, another task drops them; a save
+    // or apply is about the form as edited at its start.
+    assert.deepEqual(["save", "rename", "delete", "recover", "apply"].map((name) => OUTCOMES[name].scope),
+      [undefined, "task", "task", "task", undefined]);
+    const renaming = deferred();
+    const renamed = runner.run("rename", { name: "N", kind: "sync" }, () => renaming.promise);
+    form = 2;
+    runner.show();
+    assert.equal(line.textContent, "Renaming 'N'…", "an edit of the form keeps a rename's progress");
+    renaming.resolve({ disposition: "refused", reason: "name-taken", name: null, set_aside: null });
+    await renamed;
+    assert.equal(line.textContent, OUTCOMES.rename.refused({ name: "N", kind: "sync" }, { reason: "name-taken" }),
+      "and its answer");
+    form = 3;
+    runner.show();
+    assert.notEqual(line.textContent, "", "a later edit of the form keeps it too");
+    task = ["B"];
+    runner.show();
+    assert.equal(line.textContent, "", "another task drops it");
+    task = ["A"];
+    const saved = deferred();
+    const saving = runner.run("save", { name: "S", kind: "sync" }, () => saved.promise);
+    form = 4;
+    saved.resolve({ disposition: "saved", reason: null, name: "S", set_aside: null });
+    await saving;
+    assert.equal(line.textContent, "", "a save's answer is not said for the edited form");
+
+    store.refresh();
+    await answer("read", ready([]));
     const first = store.presets;
-    store.refresh({ probe: false });
-    await answer("read", ready([sync("Same")]));
+    store.refresh();
+    await answer("read", ready([]));
     assert.notEqual(store.presets, first, "a landed read of an equal list is a new list");
     assert.deepEqual(store.presets, first);
     const second = store.presets;
-    store.refresh({ probe: false });
+    store.refresh();
     take("read").reject(new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
     await flush();
     assert.notEqual(store.presets, second, "and so is a failed one");
   },
 
-  // Settings' message belongs to the visit it was said in and the listing
-  // beside it: reopening drops it at once, an action answered after a reopen
-  // says nothing, and a later list (a Setup save's) drops it; its own
-  // action's re-read does not.
-  async "status-visit"() {
-    const view = await settings();
-    const presetCard = view.module.createPresetsCard({ onApplyPreset() {}, onApplied() {} });
-    presetCard.render({ visible: true, editable: true, kind: "sync", model: { revision: 0 },
-      source: choice("source", "1"), target: choice("target", "2"), options: OPTIONS });
-    await settle([sync("A"), sync("Gone")], { probe: true });
-    view.view.open();
-    await settle([sync("A"), sync("Gone")]);
+  // A rename's or delete's message is said beside the re-read it asked for
+  // and outlives it; a later list drops it, leaving edit mode does not.
+  async "edit-status"() {
+    const view = await edit([sync("A"), sync("Gone")]);
     view.control("Gone", "delete").click();
     view.control("Gone", "confirm").click();
     take("delete").resolve(changed("deleted"));
     await flush();
     await settle([sync("A")]);
     assert.equal(view.status(), "Deleted 'Gone'.", "a delete's message outlives its own re-read");
-    view.view.open();
-    assert.deepEqual(names(), ["read"]);
-    assert.equal(view.status(), "", "reopening Settings drops it before the read lands");
+    view.part("refresh").click();
+    assert.equal(view.status(), "Deleted 'Gone'.", "until a later read lands");
     await settle([sync("A")]);
+    assert.equal(view.status(), "", "a later list drops it");
 
-    // A later list, from a save in Setup, drops it; the save's read lands first.
     view.control("A", "rename").click();
-    view.control("A", "name").value = "B";
-    view.control("A", "save").click();
+    view.control("A", "new-name").value = "B";
+    view.control("A", "rename-save").click();
     take("rename").resolve(changed("renamed", "B"));
     await flush();
     await settle([sync("B")]);
     assert.equal(view.status(), "Renamed 'A' to 'B'.", "a rename's message outlives its own re-read");
-    byClass(presetCard.element, "nami-presets__save-as").click();
-    byClass(presetCard.element, "nami-presets__name").value = "C";
-    byClass(presetCard.element, "nami-presets__name-save").click();
-    take("saveSync").resolve(changed("saved", "C"));
-    await flush();
-    assert.equal(view.status(), "Renamed 'A' to 'B'.", "until the save's read lands");
-    await settle([sync("B"), sync("C")], { probe: true });
-    assert.equal(view.status(), "", "a list changed by Setup drops Settings' message");
-
-    view.part("refresh").click();
-    await answer("read", { state: "damaged", presets: [] });
-    view.part("recover").click();
-    take("recover").resolve({ disposition: "set-aside", reason: null, name: null,
-      set_aside: "presets.json.damaged-20261215T000000Z" });
-    await flush();
-    await settle([]);
-    assert.equal(view.status(), "Kept as presets.json.damaged-20261215T000000Z. The list starts empty.",
-      "a recovery's message outlives its own re-read");
-    view.part("refresh").click();
-    await settle([]);
-    assert.equal(view.status(), "", "a later read drops it");
-
-    // An action answered after a reopen says nothing in the new visit.
-    view.part("refresh").click();
-    await settle([sync("D")]);
-    view.control("D", "rename").click();
-    view.control("D", "name").value = "E";
-    view.control("D", "save").click();
-    const late = take("rename");
-    assert.equal(view.status(), "Renaming 'D'…");
-    view.view.open();
-    assert.equal(view.status(), "", "reopening drops the running rename's progress");
-    late.resolve(changed("renamed", "E"));
-    await flush();
-    assert.equal(view.status(), "", "and its answer says nothing in the new visit");
-    await settle([sync("E")]);
-    await settle([sync("E")]);
-    assert.equal(view.status(), "");
-    assert.deepEqual(view.names(), ["E"], "the list shows the truth");
+    view.toggle();
+    assert.equal(view.status(), "Renamed 'A' to 'B'.", "leaving edit mode keeps it");
+    view.toggle();
+    view.control("B", "rename").click();
+    assert.equal(view.status(), "", "opening another rename clears it");
   },
 
   // Setup's card keeps its message bound while hidden, and to the task an
   // action started in.
   async "status-elsewhere"() {
-    const view = await settings();
-    const presetCard = view.module.createPresetsCard({ onApplyPreset() {}, onApplied() {} });
-    const setup = { visible: true, editable: true, kind: "sync", model: { revision: 0 },
-      source: choice("source", "1"), target: choice("target", "2"), options: OPTIONS };
-    const cardStatus = () => byClass(presetCard.element, "nami-presets__status").textContent;
-    presetCard.render(setup);
-    await settle([sync("A")], { probe: true });
-    byClass(presetCard.element, "nami-presets__save-as").click();
-    byClass(presetCard.element, "nami-presets__name").value = "B";
-    byClass(presetCard.element, "nami-presets__name-save").click();
+    const view = await card();
+    await settle([sync("A")]);
+    view.part("save-as").click();
+    view.part("name").value = "B";
+    view.part("name-save").click();
     const saving = take("saveSync");
-    // Setup is left for Settings before the save is answered; its read lands,
-    // then Settings reads a later list.
-    presetCard.render({ ...setup, visible: false });
+    // Setup is left before the save is answered; the answer and its read land
+    // while it is hidden.
+    view.view.render({ ...view.context, visible: false });
     saving.resolve(changed("saved", "B"));
     await flush();
-    await settle([sync("A"), sync("B")], { probe: true });
-    view.view.open();
     await settle([sync("A"), sync("B")]);
-    presetCard.render(setup);
+    view.view.render(view.context);
     assert.deepEqual(calls, []);
-    assert.equal(cardStatus(), "", "a list read while Setup was hidden drops the save's message");
+    assert.equal(view.status(), "Saved 'B'.", "the same task shows its save's answer on return");
+    // Setup rendered for another task drops it, even while hidden.
+    view.view.render({ ...view.context, visible: false, model: { revision: 0 } });
+    view.view.render(view.context);
+    assert.equal(view.status(), "", "a hidden visit to another task drops the save's answer");
 
     // A recovery started in one task and answered in another says nothing there.
     const other = await card();
@@ -1342,7 +1391,7 @@ const cases = {
     assert.equal(OUTCOMES.save.unsent({ name: "x".repeat(257), kind: "sync" }),
       "Use 1 to 64 characters, without control characters.", "a name past its bound is the unsent save's guess");
     for (const [action, reason, text] of [
-      ["save", "name-taken", `${NAME_TAKEN}, or rename or delete it in Settings.`],
+      ["save", "name-taken", `${NAME_TAKEN}, or rename or delete it with Edit presets.`],
       ["rename", "name-taken", `${NAME_TAKEN}.`],
       ["rename", "not-found", "'Home' no longer exists. The list shows what is saved."],
       ["delete", "not-found", "'Home' no longer exists. The list shows what is saved."],
@@ -1352,20 +1401,13 @@ const cases = {
     ]) {
       assert.equal(OUTCOMES[action].refused(detail, { reason }), text, `${action} refused ${reason}`);
     }
-    // A recovery refused in either card says why.
+    // A refused recovery says why.
     const refusedRecovery = await card();
     await answer("read", { state: "damaged", presets: [] });
     refusedRecovery.part("recover").click();
     await answer("recover", refused("placement"));
     assert.equal(refusedRecovery.status(), "Presets cannot be kept in this data folder.");
-    const refusedSettings = await settings();
-    refusedSettings.view.open();
-    await answer("read", { state: "damaged", presets: [] });
-    refusedSettings.part("recover").click();
-    await answer("recover", refused("placement"));
-    assert.equal(refusedSettings.status(), "Presets cannot be kept in this data folder.");
-
-    // Each card's action words its own failure, and its own re-read keeps it.
+    // Each action words its own failure, and its own re-read keeps it.
     const drivers = {
       async save(error) {
         const view = await card();
@@ -1402,12 +1444,10 @@ const cases = {
         return [shown, view.status()];
       },
       async rename(error) {
-        const view = await settings();
-        view.view.open();
-        await settle([sync("Home")]);
+        const view = await edit([sync("Home")]);
         view.control("Home", "rename").click();
-        view.control("Home", "name").value = "Trip";
-        view.control("Home", "save").click();
+        view.control("Home", "new-name").value = "Trip";
+        view.control("Home", "rename-save").click();
         take("rename").reject(error);
         await flush();
         const shown = view.status();
@@ -1415,9 +1455,7 @@ const cases = {
         return [shown, view.status()];
       },
       async delete(error) {
-        const view = await settings();
-        view.view.open();
-        await settle([sync("Home")]);
+        const view = await edit([sync("Home")]);
         view.control("Home", "delete").click();
         view.control("Home", "confirm").click();
         take("delete").reject(error);
@@ -1426,20 +1464,9 @@ const cases = {
         await settle([sync("Home")]);
         return [shown, view.status()];
       },
-      async "settings recover"(error) {
-        const view = await settings();
-        view.view.open();
-        await answer("read", { state: "damaged", presets: [] });
-        view.part("recover").click();
-        take("recover").reject(error);
-        await flush();
-        const shown = view.status();
-        await answer("read", { state: "damaged", presets: [] });
-        return [shown, view.status()];
-      },
     };
     for (const [driver, run] of Object.entries(drivers)) {
-      const texts = expected[driver === "settings recover" ? "recover" : driver];
+      const texts = expected[driver];
       for (const failure of CLASSES) {
         const [shown, kept] = await run(errors[failure]());
         assert.equal(shown, texts[failure], `${driver} ${failure}`);
@@ -1480,7 +1507,7 @@ const cases = {
     view.part("name-save").click();
     take("saveSync").resolve(changed("saved", "Home"));
     await flush();
-    await settle([sync("Home")], { probe: true });
+    await settle([sync("Home")]);
     assert.equal(view.status(), "Saved 'Home'.");
     view.context.model.revision += 1;
     view.view.render(view.context);
@@ -1489,7 +1516,7 @@ const cases = {
     // The host changes the form on purpose, as app.js does: it bumps the
     // revision and renders Setup again before it returns.
     view = await card();
-    await settle([sync("Home")], { probe: true });
+    await settle([sync("Home")]);
     view.hooks.apply = () => {
       view.context.model.revision += 1;
       view.view.render(view.context);
@@ -1499,7 +1526,7 @@ const cases = {
     assert.equal(view.applied.length, 1);
     assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.",
       "apply's own change to the form keeps its answer");
-    await settle([sync("Home")], { probe: true });
+    await settle([sync("Home")]);
     assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.", "past its own re-read");
     view.hooks.apply = null;
     view.context.model.revision += 1;
@@ -1508,10 +1535,10 @@ const cases = {
   },
 
   // An action delayed or answered after its context changed says nothing in
-  // the new one: another task, an edit of its form, another Settings visit.
+  // the new one: another task or an edit of its form, also in edit mode.
   async "status-late"() {
     const view = await card();
-    await settle([sync("Home")], { probe: true });
+    await settle([sync("Home")]);
     const taskA = view.context;
     const taskB = { ...view.context, model: { revision: 0 } };
     view.part("save-as").click();
@@ -1519,21 +1546,21 @@ const cases = {
     view.part("name-save").click();
     const saving = take("saveSync");
     view.view.render(taskB);
-    await settle([sync("Home")], { probe: true });
+    await settle([sync("Home")]);
     saving.args[4]();
     assert.equal(view.status(), "", "a save's delay is not said in another task");
     saving.resolve(changed("saved", "New"));
     await flush();
     assert.equal(view.status(), "", "nor its answer");
-    await settle([sync("Home"), sync("New")], { probe: true });
+    await settle([sync("Home"), sync("New")]);
     assert.equal(view.status(), "");
 
     view.view.render(taskA);
-    await settle([sync("Home"), sync("New")], { probe: true });
+    await settle([sync("Home"), sync("New")]);
     byClass(view.rows()[0], "nami-presets__select").click();
     const applying = take("apply");
     view.view.render(taskB);
-    await settle([sync("Home"), sync("New")], { probe: true });
+    await settle([sync("Home"), sync("New")]);
     applying.args[1]();
     assert.equal(view.status(), "", "an apply's delay is not said in another task");
     applying.resolve(applied(sync("Home"), choice("source", "3"), choice("target", "4")));
@@ -1543,7 +1570,7 @@ const cases = {
 
     // An edit in the same task: the delay was about the form before it.
     view.view.render(taskA);
-    await settle([sync("Home"), sync("New")], { probe: true });
+    await settle([sync("Home"), sync("New")]);
     byClass(view.rows()[0], "nami-presets__select").click();
     const edited = take("apply");
     taskA.model.revision += 1;
@@ -1556,48 +1583,73 @@ const cases = {
     assert.equal(view.status(), "'Home' was not applied: Setup changed meanwhile.",
       "the answer that Setup changed is said for the edited form");
 
-    // Settings: a delete and a recovery delayed and answered after a reopen.
-    const section = await settings();
-    section.view.open();
-    await settle([sync("A"), sync("B")]);
-    section.control("A", "delete").click();
-    section.control("A", "confirm").click();
+    // Edit mode: a delete delayed and answered after a task switch says
+    // nothing there; a rename is about the list, so an edit of the form keeps
+    // its delay and answer.
+    const editView = await edit([sync("A"), sync("B")]);
+    editView.control("A", "delete").click();
+    editView.control("A", "confirm").click();
     const deleting = take("delete");
-    section.view.open();
+    const taskC = { ...editView.context, model: { revision: 0 } };
+    editView.view.render(taskC);
     deleting.args[1]();
-    assert.equal(section.status(), "", "a delete's delay is not said in the next visit");
+    assert.equal(editView.status(), "", "a delete's delay is not said in another task");
     deleting.resolve(changed("deleted"));
     await flush();
-    assert.equal(section.status(), "", "nor its answer");
+    assert.equal(editView.status(), "", "nor its answer");
+    // The new task's read is superseded by the delete's.
+    await answer("read", ready([sync("B")]));
     await settle([sync("B")]);
-    await settle([sync("B")]);
-    assert.equal(section.status(), "");
-    section.part("refresh").click();
-    await answer("read", { state: "damaged", presets: [] });
-    section.part("recover").click();
-    const recovering = take("recover");
-    section.view.open();
-    recovering.args[0]();
-    assert.equal(section.status(), "", "a recovery's delay is not said in the next visit");
-    recovering.resolve({ disposition: "set-aside", reason: null, name: null,
-      set_aside: "presets.json.damaged-20261215T000000Z" });
-    await flush();
-    assert.equal(section.status(), "", "nor its answer");
-
-    // A Refresh is not a new visit: an action answered after it is said.
-    const kept = await settings();
-    kept.view.open();
-    await settle([sync("D")]);
-    kept.control("D", "rename").click();
-    kept.control("D", "name").value = "E";
-    kept.control("D", "save").click();
+    assert.equal(editView.status(), "");
+    editView.toggle();
+    editView.control("B", "rename").click();
+    editView.control("B", "new-name").value = "C";
+    editView.control("B", "rename-save").click();
     const renaming = take("rename");
+    taskC.model.revision += 1;
+    editView.view.render(taskC);
+    assert.equal(editView.part("edit").ariaPressed, "true", "an edit of the form keeps edit mode");
+    renaming.args[2]();
+    assert.equal(editView.status(), "Renaming 'B' is taking longer. Waiting for confirmation…",
+      "a rename's delay is said past an edit of the form");
+    renaming.resolve(changed("renamed", "C"));
+    await flush();
+    assert.equal(editView.status(), "Renamed 'B' to 'C'.", "and its answer");
+    await settle([sync("C")]);
+    assert.equal(editView.status(), "Renamed 'B' to 'C'.", "past the read it asked for");
+    assert.deepEqual(editView.names(), ["C"], "the list shows the truth");
+
+    // A refused rename after an edit of the form (review R1): the refusal is
+    // said and the name stays editable; another task then drops it.
+    const refusedView = await edit([sync("Home"), sync("Away")]);
+    refusedView.control("Home", "rename").click();
+    refusedView.control("Home", "new-name").value = "away";
+    refusedView.control("Home", "rename-save").click();
+    const taken = take("rename");
+    refusedView.context.model.revision += 1;
+    refusedView.view.render(refusedView.context);
+    taken.resolve({ disposition: "refused", reason: "name-taken", name: null, set_aside: null });
+    await flush();
+    assert.equal(refusedView.status(), `${NAME_TAKEN}.`, "a taken name is said past an edit of the form");
+    assert.equal(refusedView.control("Home", "new-name").hidden, false, "and the name stays editable");
+    await settle([sync("Home"), sync("Away")]);
+    assert.equal(refusedView.status(), `${NAME_TAKEN}.`, "past the read it asked for");
+    refusedView.view.render({ ...refusedView.context, model: { revision: 0 } });
+    await settle([sync("Home"), sync("Away")]);
+    assert.equal(refusedView.status(), "", "another task drops it");
+
+    // A Refresh is not another context: an action answered after it is said.
+    const kept = await edit([sync("D")]);
+    kept.control("D", "rename").click();
+    kept.control("D", "new-name").value = "E";
+    kept.control("D", "rename-save").click();
+    const renamingKept = take("rename");
     kept.part("refresh").click();
     assert.equal(kept.status(), "Renaming 'D'…", "a Refresh keeps the running rename's progress");
-    renaming.resolve(changed("renamed", "E"));
+    renamingKept.resolve(changed("renamed", "E"));
     await flush();
     assert.equal(kept.status(), "Renamed 'D' to 'E'.", "and its answer");
-    await settle([sync("D")]);
+    await answer("read", ready([sync("D")]));
     await settle([sync("E")]);
     assert.equal(kept.status(), "Renamed 'D' to 'E'.", "past the read it asked for");
   },
@@ -1611,7 +1663,7 @@ const cases = {
     try {
       for (const hook of ["apply", "applied"]) {
         const view = await card();
-        await settle([sync("Home")], { probe: true });
+        await settle([sync("Home")]);
         const bug = new Error(`host bug in ${hook}`);
         view.hooks[hook] = () => { throw bug; };
         byClass(view.rows()[0], "nami-presets__select").click();

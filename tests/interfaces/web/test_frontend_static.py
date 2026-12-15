@@ -348,7 +348,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "render.js": [],
         "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js", "./presets.js"],
         "presets.js": ["./bridge.js", "./icons.js", "./render.js", "./data_table.js", "./read_token.js"],
-        "settings.js": ["./bridge.js", "./render.js", "./presets.js"],
+        "settings.js": ["./bridge.js", "./render.js"],
         "theme.js": ["./bridge.js", "./render.js"],
         "data_table.js": ["./icons.js", "./render.js", "./row_highlight.js", "./table_columns.js", "./table_controller.js"],
         "row_highlight.js": [],

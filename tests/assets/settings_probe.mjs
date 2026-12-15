@@ -47,14 +47,7 @@ const source = (await readFile(process.argv[2], "utf8"))
     export const commitSetupDefaults = (...args) => globalThis.settingsProbe.commit(...args);`))
   .replace("./render.js", moduleUrl(`
     export const renderText = (element, value) => { element.textContent = value; };
-    export const renderFilesystemText = renderText;`))
-  // The Presets card is presets.js's own (presets_probe.mjs); here only its install and open.
-  .replace("./presets.js", moduleUrl(`
-    export const installPresetsSettings = (section) => {
-      globalThis.settingsProbe.presetsSections.push(section);
-      return { open() { globalThis.settingsProbe.presetsOpens += 1; } };
-    };`));
-Object.assign(globalThis.settingsProbe, { presetsSections: [], presetsOpens: 0 });
+    export const renderFilesystemText = renderText;`));
 const { installSetupDefaults } = await import(moduleUrl(source));
 const flush = async () => { for (let count = 0; count < 5; count += 1) await Promise.resolve(); };
 const options = (patch = {}) => ({ filters: [], deletion_policy: "trash", trash_on_update: true,
@@ -62,11 +55,8 @@ const options = (patch = {}) => ({ filters: [], deletion_policy: "trash", trash_
   propagate_source_casing: false, verify_after_execute: false, ...patch });
 const elements = Object.fromEntries(["controls", "status", "save", "refresh"].map((name) =>
   [`#setup-defaults-${name}`, new ElementFake(name === "save" || name === "refresh" ? "button" : "div")]));
-elements["#presets-settings"] = new ElementFake("section");
 const root = { querySelector: (selector) => elements[selector] };
 const panel = installSetupDefaults(root);
-assert.deepEqual(globalThis.settingsProbe.presetsSections, [elements["#presets-settings"]], "the Presets card installs in its section");
-assert.equal(globalThis.settingsProbe.presetsOpens, 0);
 const walk = (element) => [element, ...element.children.flatMap(walk)];
 const controls = elements["#setup-defaults-controls"];
 const find = (predicate) => walk(controls).find(predicate);
@@ -81,7 +71,6 @@ assert.ok(save.disabled && verify.disabled && ads.disabled);
 const initial = panel.open();
 void panel.open();
 assert.equal(reads.length, 1, "concurrent navigation shares the active read");
-assert.equal(globalThis.settingsProbe.presetsOpens, 2, "each open reads the presets again");
 reads[0].resolve(options({ filters: ["line\nbreak", "literal\\*.txt"] }));
 await initial;
 assert.ok(!verify.disabled && ads.disabled && save.disabled);
@@ -119,10 +108,8 @@ saves[1].reject(new BridgeTransportError("lost completion"));
 await flush();
 assert.ok(refresh.hidden === false && verify.disabled && save.disabled);
 assert.equal(saves.length, 2, "unknown completion is never replayed");
-const opened = globalThis.settingsProbe.presetsOpens;
 refresh.click();
 assert.equal(reads.length, 3);
-assert.equal(globalThis.settingsProbe.presetsOpens, opened, "Read current defaults retries the defaults alone");
 reads[2].resolve(options({ filters: ["server-only"], verify_after_execute: true }));
 await flush();
 assert.ok(!verify.disabled && !save.disabled);
@@ -139,7 +126,6 @@ reads[3].reject(new BridgeTransportError("read failed"));
 await failedRead;
 assert.ok(verify.disabled && !refresh.hidden);
 refresh.click();
-assert.equal(globalThis.settingsProbe.presetsOpens, opened + 1, "only the open read the presets");
 reads[4].resolve(options({ filters: ["server-only"], verify_after_execute: true }));
 await flush();
 assert.ok(!verify.disabled && !save.disabled);
