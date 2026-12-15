@@ -462,7 +462,7 @@ class LocalWorkflowRuntime:
         self.ledger_path = Path(ledger_path).resolve()
         self.history_path = Path(history_path).resolve()
         # The store owns the settings path's spelling: resolving the file
-        # itself can race a save (M2-B17).
+        # itself can race a save (M2-B18).
         self._settings_store = SemanticSettingsStore(
             self.ledger_path.parent / "settings.json"
             if settings_path is None

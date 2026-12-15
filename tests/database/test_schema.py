@@ -339,7 +339,7 @@ def test_database_path_is_refused_inside_managed_root(tmp_path: Path) -> None:
 def test_database_placement_refuses_every_alias_of_a_place_inside_a_managed_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
 ) -> None:
-    # M2-B15: placement compared spellings, so an admin-share spelling of a
+    # M2-B16: placement compared spellings, so an admin-share spelling of a
     # path inside a root was admitted and the ledger was created there.
     aliases = PlaceAliases(tmp_path, monkeypatch)
     managed = aliases.home / "managed"

@@ -44,7 +44,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
 - Saving the Setup defaults no longer fails with "Access is denied" while
   another NamiSync process reads `settings.json`, and a read no longer fails
-  while a save replaces it (M2-B17, [BUG-0377](docs/BUGS.md#bug-0377)). Reads
+  while a save replaces it (M2-B18, [BUG-0377](docs/BUGS.md#bug-0377)). Reads
   share the file with delete; a save renames with POSIX semantics and falls
   back to the earlier replacement wherever that fails. The settings path is
   found from its folder, never by asking the file, so a store built during a
@@ -92,7 +92,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 #### CLI error owner (2026-12-15)
 
 - Typed errors from below the command line end every command through one
-  table, `namisync/interfaces/cli_errors.py` (M2-B16), in text mode and with
+  table, `namisync/interfaces/cli_errors.py` (M2-B17), in text mode and with
   `--json` alike. A database pair refused at a command's start exits `3`
   `database-pair-refused` with `namisync check` as the next step, not `4`
   "could not start"; databases in use exit `3` `admission-refused`; the
@@ -162,7 +162,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   line to a file. The path is refused with exit `2`, nothing written, when it
   is a database main, claim or SQLite sidecar, `settings.json`, at or under
   either root, a device name or stream, a folder, or in a missing folder,
-  decided by file identity through the M2-B15 owner, so no `\\?\`,
+  decided by file identity through the M2-B16 owner, so no `\\?\`,
   admin-share, 8.3 or case spelling of one of those files or places is
   written.
 - Whatever ends a `--json` command, standard output carries one result: an
@@ -174,7 +174,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
 - One core owner, `core/place_identity.py`, decides whether two paths name the
   same file or place, and whether a path is at or under a root, from volume and
-  file identity read from the real path (M2-B15). Database placement and the
+  file identity read from the real path (M2-B16). Database placement and the
   ledger/History pair check now use it, so a ledger, History or settings file
   spelled inside a sync root through an admin share such as `\\localhost\C$`
   is refused before anything is created, and one file given as both databases

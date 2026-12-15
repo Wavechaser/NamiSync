@@ -168,7 +168,7 @@ def test_live_writer_keeps_managed_root_placement_guard(runtime: LocalWorkflowRu
 def test_a_store_inside_a_root_through_an_admin_share_is_refused_before_any_file(
     tmp_path: Path, role: str,
 ) -> None:
-    # M2-B15: placement compared spellings, so a store spelled through
+    # M2-B16: placement compared spellings, so a store spelled through
     # ``\\localhost\C$`` was admitted inside the root and created there.
     source, target, data = tmp_path / "source", tmp_path / "target", tmp_path / "data"
     for folder in (source, target, data):

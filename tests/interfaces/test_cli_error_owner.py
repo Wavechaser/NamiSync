@@ -1,4 +1,4 @@
-"""Drift guard (M2-B16): typed errors reach the command line through one table.
+"""Drift guard (M2-B17): typed errors reach the command line through one table.
 
 A drift guard, not acceptance; the witnesses are in ``test_cli_typed_errors.py``.
 What it checks, by AST:

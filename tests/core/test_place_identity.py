@@ -1,4 +1,4 @@
-"""The place-identity owner across Windows alias spellings (M2-B15)."""
+"""The place-identity owner across Windows alias spellings (M2-B16)."""
 
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ def test_names_ntfs_keeps_distinct_are_two_places_though_str_lower_equates_them(
     tmp_path: Path,
 ) -> None:
     # Path equality (str.lower) equated these, so the old pair check refused
-    # them; NTFS's upcase table does not, and keeps two files (M2-B15 review).
+    # them; NTFS's upcase table does not, and keeps two files (M2-B16 review).
     ascii_k, kelvin = tmp_path / "k.db", tmp_path / "K.db"
     assert "K".lower() == "k"
     ascii_k.write_bytes(b"ascii")

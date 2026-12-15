@@ -2534,7 +2534,7 @@ def test_database_inside_managed_root_is_rejected_before_planning(tmp_path: Path
 def test_a_database_inside_a_root_through_an_admin_share_is_refused_in_a_real_process(
     tmp_path: Path, role: str,
 ) -> None:
-    # M2-B15 base hole: the admin-share spelling passed placement, the plan
+    # M2-B16 base hole: the admin-share spelling passed placement, the plan
     # was offered, and its commit created the ledger and its sidecars in the target.
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()
@@ -2566,7 +2566,7 @@ def test_a_database_inside_a_root_through_an_admin_share_is_refused_in_a_real_pr
 def test_history_spelled_as_the_settings_file_is_a_configuration_error_in_a_real_process(
     tmp_path: Path,
 ) -> None:
-    # M2-B15: History given as ``\\localhost\C$\...\settings.json`` passed the
+    # M2-B16: History given as ``\\localhost\C$\...\settings.json`` passed the
     # settings check by spelling; the commit wrote History as settings.json
     # and left the pair unreadable.
     source, target, data = tmp_path / "source", tmp_path / "target", tmp_path / "data"

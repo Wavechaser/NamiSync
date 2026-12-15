@@ -204,7 +204,7 @@ class AppPaths:
             if not (artifact.exists() or link):
                 continue
             # Only a link is resolved itself: a file a save is replacing can
-            # resolve to ``$Extend\$Deleted`` (M2-B17); any other artifact is
+            # resolve to ``$Extend\$Deleted`` (M2-B18); any other artifact is
             # where its folder is.
             resolved = (
                 artifact.resolve(strict=False)

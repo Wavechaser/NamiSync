@@ -37,7 +37,7 @@ from namisync.core.planning import (
 from namisync.core.scalars import MAX_PATH_UTF16_UNITS, require_utf16_path
 
 # The store follows the settings store's pattern and reuses its file
-# primitives (M2-B17): a read shares delete, a replacement renames with POSIX
+# primitives (M2-B18): a read shares delete, a replacement renames with POSIX
 # semantics, and the path is spelled from its resolved parent folder.
 from .settings import (
     SemanticSettings,
@@ -253,7 +253,7 @@ class PresetStore:
     def mutex_name(self) -> str:
         """The named mutex every change takes, from the folder's identity.
 
-        Decided by ``core.place_identity`` (M2-B15), so every spelling of the
+        Decided by ``core.place_identity`` (M2-B16), so every spelling of the
         folder names one mutex. Ask it once the folder exists: a missing
         folder is observed through its nearest existing ancestor.
         """

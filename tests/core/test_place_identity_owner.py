@@ -1,4 +1,4 @@
-"""Drift guard (M2-B15): path-identity decisions stay with ``core.place_identity``.
+"""Drift guard (M2-B16): path-identity decisions stay with ``core.place_identity``.
 
 A drift guard, not acceptance. In the scopes below, a direct path spelling
 comparison fails this test unless it is a counted allowlist entry with its
@@ -48,7 +48,7 @@ GUARDED: dict[str, frozenset[str] | None] = {
     # The presets store (M2-B13a), whose mutex name is the folder's identity.
     "namisync/db/presets.py": None,
     # Surviving spelling sites, migrated later by recorded decision (M2_PLAN
-    # M2-B15): guarded per function so a new comparison beside them is seen.
+    # M2-B16): guarded per function so a new comparison beside them is seen.
     "namisync/workflows/inventory.py": frozenset({"validate_location_candidate_pair"}),
     "namisync/workflows/sync.py": frozenset({"_validate_sync_paths"}),
     "namisync/modules/preflight.py": frozenset({"_paths_overlap"}),
@@ -56,10 +56,10 @@ GUARDED: dict[str, frozenset[str] | None] = {
     "namisync/db/settings.py": frozenset({"SemanticSettingsStore.mutex_name"}),
 }
 
-_LATER_OVERLAP = "root-overlap check, migrated later with a recorded reason (M2-B15)"
+_LATER_OVERLAP = "root-overlap check, migrated later with a recorded reason (M2-B16)"
 _ROTATION = (
     "backup rotation's protected set: one folder's own listing against the "
-    "database mains, migrated later (M2-B15)"
+    "database mains, migrated later (M2-B16)"
 )
 # (module, function, finding) -> (count, reason)
 ALLOWED: dict[tuple[str, str, str], tuple[int, str]] = {
@@ -119,7 +119,7 @@ ALLOWED: dict[tuple[str, str, str], tuple[int, str]] = {
     ("namisync/db/settings.py", "SemanticSettingsStore.mutex_name",
      "os.path.normcase(str(self.path))"): (
         1, "the settings mutex name, a lock name rather than a comparison of two "
-           "places; migrated later (M2-B15)",
+           "places; migrated later (M2-B16)",
     ),
 }
 

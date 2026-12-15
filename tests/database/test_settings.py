@@ -397,7 +397,7 @@ def test_concurrent_semantic_commits_reread_under_named_mutex(
     )
 
 
-# M2-B17: a read and a replacement of settings.json must not fail each other.
+# M2-B18: a read and a replacement of settings.json must not fail each other.
 
 
 def test_a_commit_replaces_the_file_while_a_read_holds_it_open(

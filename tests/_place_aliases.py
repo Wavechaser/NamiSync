@@ -1,4 +1,4 @@
-"""Alias spellings of one Windows place, for the M2-B15 place-identity matrix.
+"""Alias spellings of one Windows place, for the M2-B16 place-identity matrix.
 
 Each kind spells a path under ``home`` another way Windows accepts for the
 same place. A kind whose prerequisite this machine lacks (no 8.3 names, an

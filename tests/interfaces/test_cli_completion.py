@@ -283,7 +283,7 @@ def test_failed_placement_check_never_leads_to_an_unannounced_completion(
 
     result = main(_arguments(["inventory", str(root)], ledger, history), stdout=stdout, stderr=stderr)
 
-    # M2-B16: a pair refused at the start is a refusal, not a start failure.
+    # M2-B17: a pair refused at the start is a refusal, not a start failure.
     assert result == EXIT_REFUSED
     assert _lines(stdout, "Created") == []
     assert stderr.getvalue().startswith(

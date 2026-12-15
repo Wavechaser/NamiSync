@@ -243,7 +243,7 @@ def _settings_saves_until(path: str, started, stop) -> None:
 def test_containment_holds_while_another_process_saves_the_settings(
     tmp_path: Path,
 ) -> None:
-    # M2-B17: a settings.json a save is replacing can resolve to
+    # M2-B18: a settings.json a save is replacing can resolve to
     # ``$Extend\$Deleted``; startup's containment check must not read that as
     # an artifact outside the root.
     import multiprocessing

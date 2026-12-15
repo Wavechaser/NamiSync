@@ -568,8 +568,8 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
-| 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B15's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
-| 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | met for the committed CLI by M2-B16 (`128f88a1`): a new error class or a broad handler that skips the table fails its drift guard; B12e's instances join on resumption |
+| 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B16's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
+| 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | met for the committed CLI by M2-B17 (`128f88a1`): a new error class or a broad handler that skips the table fails its drift guard; B12e's instances join on resumption |
 
 Checkpoints:
 
@@ -911,7 +911,7 @@ Checkpoints:
     unreadable ledger; an interrupted `missing` change pointed at History).
     By user decision the same day, the per-row no-op receipts were fixed in
     `d4d67df6` ([BUG-0376](BUGS.md#bug-0376)), concurrent settings saves
-    became M2-B17, and the pre-existing findings were recorded as
+    became M2-B18, and the pre-existing findings were recorded as
     [BUG-0370](BUGS.md#bug-0370) to [BUG-0375](BUGS.md#bug-0375). Residual:
     a no-op `missing` pass still opens the ledger once per row (about 4 to
     6 ms a row).
@@ -954,7 +954,12 @@ Checkpoints:
     was bound by History's drive-letter path, so a drive now holding that
     letter could be verified and reported clean; and a first fix's guidance
     suggested `--path FOLDER`, which selects only the folder itself.
-- **M2-B15 Path identity owner** (accepted 2026-12-14, by user decision at
+- **Row numbers M2-B16 to M2-B18** were M2-B15 to M2-B17 on the B12/B13
+  branch until 2026-12-15, renumbered before merging `milestone2`, whose
+  M2-B15 is Table travel origin. Commit messages and evidence written before
+  the renumbering keep the old numbers: B15 is now B16, B16 is B17, B17 is
+  B18.
+- **M2-B16 Path identity owner** (accepted 2026-12-14, by user decision at
   M2-B12c's recurrence pause; worked before B12c resumes). One core owner,
   `namisync/core/place_identity.py`, decides whether two paths name the same
   file or place, and whether a path is at or under a root, from volume and
@@ -1005,7 +1010,7 @@ Checkpoints:
     unexpected error left no result object. Saved on
     `claude/wip-20261214-b12c` (`1de3e38d`, base `121342ca`), with its gates
     and the review's reproducers in the commit body.
-  - **Delivered** in `c98303da`, rebuilt on M2-B15 from that branch, which
+  - **Delivered** in `c98303da`, rebuilt on M2-B16 from that branch, which
     is accounted for and deleted. The operations file is refused on any file
     of either database, `settings.json`, or anything at or under a root,
     decided only by the place-identity owner; a `--json` command that ends
@@ -1036,7 +1041,7 @@ Checkpoints:
     ruling). `--select-path` refuses `New\` and `.\New`. The literal
     select/exclude overlap refusal is the CLI's; through the workflow,
     exclude wins.
-- **M2-B16 CLI error owner** (accepted 2026-12-15, by user decision at
+- **M2-B17 CLI error owner** (accepted 2026-12-15, by user decision at
   M2-B12e's recurrence pause; worked before B12e resumes). One table in
   interfaces (`namisync/interfaces/cli_errors.py`) maps each public error
   class the CLI can receive from core, db, workflows, dispatcher and the
@@ -1111,13 +1116,13 @@ Checkpoints:
     is protected). Its review found introduced defects, two of them new
     instances of a mechanism already in this row's inherited items, so it is
     paused under SCOPE's recurrence rule (Segment B ledger, 2026-12-15).
-    It resumes after M2-B16 from that branch, with these review fixes in
+    It resumes after M2-B17 from that branch, with these review fixes in
     its scope (user decision, 2026-12-15): `missing acknowledge|restore`
     resolves rows by path-key range on the missing-rows index, not a
     whole-location read; `settings set` refuses abbreviated options after
     `--` and escapes that refusal; it writes nothing when nothing changes.
   - **Delivered** in `fc7d2b05` (scanner stored spelling) and `86394c39`
-    (commands), rebuilt on M2-B16 from the saved branch after two review
+    (commands), rebuilt on M2-B17 from the saved branch after two review
     rounds; the second found no new instance of either mechanism. Its errors
     joined the CLI table as three rows; one-command entries are now 11 of 36.
     `missing acknowledge|restore` read and change by path-key range in pages
@@ -1133,7 +1138,7 @@ Checkpoints:
     `settings set` names a read failure a save failure (both true). An
     interrupt in text mode prints a traceback, as every command outside a
     session wait does.
-- **M2-B17 Settings file replace under readers** (accepted 2026-12-15, by
+- **M2-B18 Settings file replace under readers** (accepted 2026-12-15, by
   user decision at M2-B12's checkpoint review; worked before M2-B13a, whose
   presets file follows the same store pattern). Two `settings set` processes
   at once fail about 4 saves in 135 with exit `4` "Access is denied" when
@@ -1194,7 +1199,7 @@ Checkpoints:
   volume never yielding a slot for the wrong volume; forged or expired slot
   ids refused on save; two processes saving under the mutex. Non-goals: UI,
   CLI, recents, ledger schema, import and export. `presets.json`'s
-  placement decides through M2-B15's place-identity owner, and the store
+  placement decides through M2-B16's place-identity owner, and the store
   module joins its drift guard's list.
   - **Delivered** in `d9e89c4a` after one review and an orchestrator
     confirmation of its corrections (hostile JSON read as damaged so set-aside

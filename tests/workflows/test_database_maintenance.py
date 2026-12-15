@@ -218,7 +218,7 @@ def _pair_calls(ledger: Path, history: Path, absent: Path) -> tuple:
 def test_one_file_by_two_spellings_is_refused_as_the_pair_before_any_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str,
 ) -> None:
-    # M2-B15: the pair compared spellings, so the ledger and History as one
+    # M2-B16: the pair compared spellings, so the ledger and History as one
     # file through ``\\?\`` or an admin share were admitted and refused late
     # as "in use", leaving a claim file behind.
     aliases = PlaceAliases(tmp_path, monkeypatch)
@@ -236,7 +236,7 @@ def test_one_file_by_two_spellings_is_refused_as_the_pair_before_any_file(
 
 
 def test_names_ntfs_keeps_distinct_are_admitted_as_a_pair(tmp_path: Path) -> None:
-    # Pins an M2-B15 decision: Path equality (str.lower) equated ``k.db`` and
+    # Pins an M2-B16 decision: Path equality (str.lower) equated ``k.db`` and
     # ``K.db`` with U+212A KELVIN SIGN, so the pair was refused; NTFS keeps
     # them as two files, and identity admits them.
     ledger, history = tmp_path / "k.db", tmp_path / "K.db"

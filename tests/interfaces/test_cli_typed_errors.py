@@ -1,4 +1,4 @@
-"""M2-B16 witnesses: a typed error reaches the command line with its own meaning.
+"""M2-B17 witnesses: a typed error reaches the command line with its own meaning.
 
 Each fails on the base the row started from (``b2335de0``), where a broad or
 mismatched handler gave it another reason, exit or guidance; the control
@@ -219,7 +219,7 @@ def test_a_closed_stdout_after_a_backup_writes_does_not_say_nothing_changed(
 def test_an_untyped_failure_during_a_backup_still_says_it_may_have_changed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: bool,
 ) -> None:
-    # Control, as before M2-B16.
+    # Control, as before M2-B17.
     def midway(*_args, **_kwargs):
         raise RuntimeError("copy failed midway")
 

@@ -233,7 +233,7 @@ def test_settings_set_refuses_unknown_keys_and_bad_values_with_guidance(
 def test_an_unreadable_settings_file_gets_the_settings_row_in_every_command(
     tmp_path: Path,
 ) -> None:
-    # The sync half is M2-B16's witness; settings show and set join its row.
+    # The sync half is M2-B17's witness; settings show and set join its row.
     settings = tmp_path / "settings.json"
     settings.write_text("{not json", encoding="utf-8")
     databases = _databases(tmp_path)

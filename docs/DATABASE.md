@@ -508,13 +508,13 @@ settings from reverting one another. Reads take no mutex: each opens the file
 sharing read, write and delete and reads it from that one handle, and the
 replacement renames with POSIX semantics, so on NTFS a store read and a store
 save do not fail each other and the read finishes the whole document it opened
-(M2-B17). A replaced file still held open moves to `$Extend\$Deleted`, so the
+(M2-B18). A replaced file still held open moves to `$Extend\$Deleted`, so the
 store spells its path from the resolved parent folder and the file's name,
 never by asking the file for its final path; a `\\?\` prefix is dropped.
 Spellings that differ in case, that prefix, a trailing dot or the folder's
 short name or junction give one path and one mutex name; an admin-share or
 other drive spelling of the folder still does not, as the mutex name remains a
-spelling site (M2-B15). A settings file that is itself a link is still
+spelling site (M2-B16). A settings file that is itself a link is still
 followed, so in that configuration a store built during a save can still bind
 to the replaced file. The POSIX rename was observed on NTFS only; whenever it fails the replacement falls back to
 `os.replace`, which fails while any handle is open. A reader outside NamiSync

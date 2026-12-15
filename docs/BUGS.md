@@ -3051,7 +3051,7 @@ entries to fit a batch; use explicit record offsets/limits.
   spellings now share one mutex. Residuals: core `place_identity` still
   resolves the file in three refusal checks, which during a save can only miss
   a refusal; a `settings.json` that is itself a link keeps the race; the
-  fallback is unobserved on exFAT. Found at M2-B12's checkpoint review (M2-B17).
+  fallback is unobserved on exFAT. Found at M2-B12's checkpoint review (M2-B18).
 
 <a id="bug-0376"></a>
 
@@ -3094,7 +3094,7 @@ entries to fit a batch; use explicit record offsets/limits.
   runtime's settings check compared resolved spellings. All three now use
   `core/place_identity.py` (file identity, spelling as a floor, exFAT volume
   roots included); root overlap, rotation and the settings mutex stay
-  spelling sites by recorded decision (M2-B15).
+  spelling sites by recorded decision (M2-B16).
 
 <a id="bug-0352"></a>
 
@@ -3702,7 +3702,7 @@ entries to fit a batch; use explicit record offsets/limits.
   roots and distinct local database paths outside both roots", blaming the
   roots; `settings show` reports the same file correctly as `4`
   `settings-read`. Cause: the settings read's untyped `OSError` reaches
-  `_run_sync`'s planning-input handler; M2-B16's table maps typed errors and
+  `_run_sync`'s planning-input handler; M2-B17's table maps typed errors and
   B12e fixed only the malformed-file case (`SettingsFormatError`). Pre-existing
   on base `5ca53cbb`; found at M2-B12's checkpoint review.
 
@@ -3721,7 +3721,7 @@ entries to fit a batch; use explicit record offsets/limits.
   wait and the details read, so its handlers named the start for every later
   phase. Each start now has its own handler; a later failure ends
   `did-not-settle`, or `could-not-finish` with the run's headline and result
-  (M2-B16).
+  (M2-B17).
 
 <a id="bug-0369"></a>
 
@@ -3736,7 +3736,7 @@ entries to fit a batch; use explicit record offsets/limits.
   `KeyError` and `Exception` handlers, and `main()`, gave each typed error the
   meaning of whatever they wrapped. Every broad handler and `main()` now ask one table
   (`namisync/interfaces/cli_errors.py`) first, held equal to the public error
-  classes by a drift guard (M2-B16).
+  classes by a drift guard (M2-B17).
 
 ### CLI commit tokens
 

@@ -1,4 +1,4 @@
-"""The command line's owner of typed errors (M2-B16).
+"""The command line's owner of typed errors (M2-B17).
 
 One table names every public error class that core, db, workflows, the
 dispatcher and the service define, as one of:

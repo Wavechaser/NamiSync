@@ -445,7 +445,7 @@ def _atomic_write(path: Path, payload: bytes) -> None:
         temporary.unlink(missing_ok=True)
 
 
-# A read and a replacement of settings.json must not fail each other (M2-B17).
+# A read and a replacement of settings.json must not fail each other (M2-B18).
 # Every read shares delete, and a replacement renames with POSIX semantics,
 # which replaces a target that open handles share delete on; those handles go
 # on reading the document they opened, whole. os.replace alone refuses any

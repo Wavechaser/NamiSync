@@ -161,7 +161,7 @@ def test_settings_path_cannot_alias_a_database_or_managed_root(
 def test_settings_at_any_spelling_of_a_database_file_is_refused_before_any_file(
     tmp_path: Path,
 ) -> None:
-    # M2-B15: the settings check compared spellings, so History spelled as
+    # M2-B16: the settings check compared spellings, so History spelled as
     # ``\\localhost\C$\...\settings.json`` was admitted and written as a database
     # where the settings file belongs.
     ledger, history = tmp_path / "ledger.db", tmp_path / "history.db"
