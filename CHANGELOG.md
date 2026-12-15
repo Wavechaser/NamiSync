@@ -49,6 +49,9 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 - A `--location-id` above the ledger's id bound is a usage error, no longer
   an unreadable ledger, and an interrupted `missing acknowledge` or `restore`
   says to list the rows rather than read History (M2-B12 checkpoint review).
+- Repeating `missing acknowledge` or `restore`, or the desktop's Acknowledge
+  or Restore, over rows already in that state no longer adds a ledger record
+  per row; the ledger stays as it was ([BUG-0376](docs/BUGS.md#bug-0376)).
 - `settings set` refuses one of its own options written after `--`, an
   abbreviation such as `--data` included, and prints the refused text
   escaped; `settings show` says a file it cannot read could not be read.

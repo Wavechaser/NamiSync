@@ -998,8 +998,11 @@ class NamiSyncService:
                 change = self._runtime.acknowledge_inventory if action == "acknowledge" else self._runtime.restore_inventory
                 for row_id in canonical_rows:
                     try:
+                        # The receipt above answers every replay of this command
+                        # id, so no row's id reaches the ledger twice.
                         disposition = change(_row_command_id(command_id, row_id), location_id,
-                                             row_id, changed_at=receipt.changed_at).value
+                                             row_id, changed_at=receipt.changed_at,
+                                             replayable=False).value
                         counts[disposition] += 1
                     except BaseException as error:
                         # The failed row may have committed; only the confirmed prefix is known.

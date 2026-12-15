@@ -1819,7 +1819,8 @@ class LocalWorkflowRuntime:
         row through the ledger owner, which applies it only while the row is
         still missing; a location of any size is changed in pages. A failure
         can leave earlier rows changed. Each row's command id derives from
-        ``command_id``.
+        ``command_id``, which must be new for each call: a row already in the
+        target state is left without a receipt, so a rerun writes nothing.
         """
 
         self._require_open()
@@ -1848,6 +1849,7 @@ class LocalWorkflowRuntime:
                         clock=self.clock,
                         changed_at=changed_at,
                         database=self._database(),
+                        replayable=False,
                     )
                     counts[disposition.value] += 1
                 if not has_more:
@@ -1868,6 +1870,7 @@ class LocalWorkflowRuntime:
         row_id: str,
         *,
         changed_at: datetime | None = None,
+        replayable: bool = True,
     ) -> RecordDisposition:
         self._require_open()
         self._ensure_database_contracts()
@@ -1877,6 +1880,7 @@ class LocalWorkflowRuntime:
             row_id,
             InventoryVisibilityAction.ACKNOWLEDGE,
             changed_at=changed_at,
+            replayable=replayable,
         )
 
     def restore_inventory(
@@ -1886,6 +1890,7 @@ class LocalWorkflowRuntime:
         row_id: str,
         *,
         changed_at: datetime | None = None,
+        replayable: bool = True,
     ) -> RecordDisposition:
         self._require_open()
         self._ensure_database_contracts()
@@ -1895,6 +1900,7 @@ class LocalWorkflowRuntime:
             row_id,
             InventoryVisibilityAction.RESTORE,
             changed_at=changed_at,
+            replayable=replayable,
         )
 
     def _change_inventory_visibility(
@@ -1905,6 +1911,7 @@ class LocalWorkflowRuntime:
         action: InventoryVisibilityAction,
         *,
         changed_at: datetime | None,
+        replayable: bool,
     ) -> RecordDisposition:
         at = self.clock.now() if changed_at is None else changed_at
         _require_utc(at, "inventory visibility change")
@@ -1917,6 +1924,7 @@ class LocalWorkflowRuntime:
             clock=self.clock,
             changed_at=at,
             database=self._database(),
+            replayable=replayable,
         )
 
     def list_history(

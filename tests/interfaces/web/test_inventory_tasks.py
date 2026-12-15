@@ -518,7 +518,7 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
         closers = []
         closed = Event()
         original = runtime.acknowledge_inventory
-        def change(command_id, location_id, row_id, *, changed_at):
+        def change(command_id, location_id, row_id, *, changed_at, replayable):
             calls.append((command_id, row_id, changed_at))
             runtime.clock.value += timedelta(days=1)
             if len(calls) == 1 and failure_phase == "close":
@@ -538,7 +538,7 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
                 assert not closed.is_set(), "Close waits for the invocation-owned visibility claim"
             if len(calls) == 2 and failure_phase == "before":
                 raise RuntimeError("write refused before commit")
-            result = original(command_id, location_id, row_id, changed_at=changed_at)
+            result = original(command_id, location_id, row_id, changed_at=changed_at, replayable=replayable)
             if len(calls) == 2 and failure_phase == "after":
                 raise RuntimeError("write response lost after commit")
             return result
@@ -579,6 +579,72 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
         registry.close_task(current.task_id, newer.session_id)
         assert registry._start_responses == {}
         assert service._visibility_receipts == {"independent-cli": ("retained",)}
+    finally:
+        service.close()
+
+
+def test_inventory_visibility_rerun_writes_nothing_and_a_replay_never_applies_later(tmp_path):
+    # Checkpoint review: each row already in the target state added a ledger
+    # receipt, so every repeated Acknowledge grew the ledger.
+    import sqlite3
+    from namisync.interfaces.service import SessionObserver, _dispatcher
+    from namisync.workflows import LocationCandidate
+    from _inventory_fixtures import _Resolver, _Scanner, _file, _runtime
+    from _service_fixtures import make_service
+    mount = tmp_path / "mount"
+    (mount / "managed" / "folder").mkdir(parents=True)
+    scanner = _Scanner(mount, (_file(r"folder\one.bin", 1), _file(r"folder\two.bin", 2), _file("outside.bin", 3)))
+    runtime, location_id = _runtime(tmp_path, _Resolver(mount), scanner, {})
+    dispatcher = _dispatcher(runtime)
+    service = make_service(runtime=runtime, dispatcher=dispatcher, observer=SessionObserver(dispatcher))
+    registry = _make_registry(service, drain_wait=0.1)
+
+    def finish(start):
+        _wait_terminal(dispatcher, start.session_id)
+        for value in range(100, 150):
+            registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
+            if registry._tasks[start.task_id].delivered_terminal_record is not None:
+                break
+        registry.release_terminal_session(start.task_id, start.session_id)
+        registry.open_inventory_view(start.task_id)
+
+    def ledger():
+        connection = sqlite3.connect(f"{(tmp_path / 'ledger.db').as_uri()}?mode=ro", uri=True)
+        try:
+            return tuple(connection.iterdump())
+        finally:
+            connection.close()
+
+    def acknowledged():
+        return sorted(row.acknowledged_at is not None for row in runtime.list_inventory(location_id))
+
+    try:
+        shell = registry.create_task_shell("1" * 32)
+        first = registry.start_setup_inventory(shell.task_id,
+            LocationCandidate.remembered(location_id, selected_mount=str(mount)),
+            command_id="2" * 32, wire_intent=("inventory", "root"))
+        finish(first)
+        scanner.records = ()
+        current = _refresh(registry, first)
+        finish(current)
+        applied = _visibility(registry, current, revision=1)
+        assert (applied["total"], applied["applied"]) == (3, 3)
+        before = ledger()
+
+        again = _visibility(registry, current, revision=2, command_id="7" * 32)
+
+        assert (again["total"], again["applied"], again["noop"], again["unresolved_count"]) == (3, 0, 3, 0)
+        assert ledger() == before
+        # Another actor restores the rows; the rerun's id, replayed, answers
+        # from the service's receipt and never acknowledges them now.
+        counts = runtime.change_missing_visibility("restore", location_id, whole_location=True,
+            command_id="other-actor", changed_at=runtime.clock.now())
+        assert counts.applied == 3 and acknowledged() == [False] * 3
+        receipt = service._visibility_receipts["7" * 32]
+        assert service.change_task_inventory_visibility(current.task_id, current.request_id,
+            action="acknowledge", location_id=location_id, row_ids=receipt.signature[4],
+            expected_revision=2, command_id="7" * 32, signature=receipt.signature[-1]) == again
+        assert acknowledged() == [False] * 3
     finally:
         service.close()
 

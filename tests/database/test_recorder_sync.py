@@ -666,6 +666,75 @@ def test_applied_visibility_receipt_replays_and_rejects_changed_input(tmp_path: 
         setup.recorder.close()
 
 
+def test_a_visibility_noop_leaves_a_receipt_only_for_a_replayable_command(
+    tmp_path: Path,
+) -> None:
+    plans, _ = hash_fixtures(False)
+    reviewed = plans["two_copy"]
+    setup = setup_recorder(tmp_path / "ledger.db", reviewed)
+    recorder = setup.recorder
+    try:
+        present = InventoryCommand(
+            setup.target_location_id, setup.host_id,
+            _target_scan(reviewed, (_record("a.txt", reviewed.operations[0].source_expected),)),
+            "present", NOW,
+        )
+        assert recorder.record_inventory(present).disposition is RecordDisposition.APPLIED
+        assert recorder.record_inventory(
+            replace(present, scan=_target_scan(reviewed, ()), scope_token="missing")
+        ).missing_count == 1
+
+        def change(command_id: str, action: InventoryVisibilityAction, **options):
+            return recorder.change_inventory_visibility(
+                InventoryVisibilityCommand(
+                    command_id, setup.target_location_id, "1", action, NOW,
+                ),
+                **options,
+            )
+
+        def acknowledged() -> bool:
+            connection = connect_ledger_reader(recorder.path)
+            try:
+                row = connection.execute(
+                    "SELECT acknowledged_at FROM inventory WHERE id = 1"
+                ).fetchone()
+            finally:
+                connection.close()
+            return row["acknowledged_at"] is not None
+
+        ack, restore = InventoryVisibilityAction.ACKNOWLEDGE, InventoryVisibilityAction.RESTORE
+        assert change("first", ack, replayable=False) is RecordDisposition.APPLIED
+        assert acknowledged()
+
+        # Never sent again: a change that finds nothing to do writes nothing.
+        before = _ledger_state(recorder.path)
+        assert change("rerun", ack, replayable=False) is RecordDisposition.NOOP
+        assert _ledger_state(recorder.path) == before
+        stale = InventoryVisibilityCommand(
+            "elsewhere", setup.target_location_id + 1, "1", ack, NOW,
+        )
+        assert recorder.change_inventory_visibility(
+            stale, replayable=False,
+        ) is RecordDisposition.STALE
+        assert _ledger_state(recorder.path) == before
+        with pytest.raises(TypeError, match="replayable"):
+            change("rerun", ack, replayable=1)
+
+        # May be sent again: its no-op is kept, so after another actor
+        # restores the row, the replay still changes nothing.
+        assert change("retried", ack) is RecordDisposition.NOOP
+        assert _ledger_state(recorder.path) != before
+        assert change("other-actor", restore) is RecordDisposition.APPLIED
+        assert not acknowledged()
+        assert change("retried", ack) is RecordDisposition.NOOP
+        assert not acknowledged()
+        # An applied change keeps its receipt even when never sent again.
+        assert change("first", ack, replayable=False) is RecordDisposition.NOOP
+        assert not acknowledged()
+    finally:
+        recorder.close()
+
+
 def test_volume_and_location_commands_are_readmitted_before_ledger_mutation(
     tmp_path: Path,
 ) -> None:

@@ -724,8 +724,18 @@ class LedgerRecorder:
         return self._writer.transact(apply)
 
     def change_inventory_visibility(
-        self, command: InventoryVisibilityCommand
+        self, command: InventoryVisibilityCommand, *, replayable: bool = True,
     ) -> RecordDisposition:
+        """Acknowledge or restore one missing row, at most once per command id.
+
+        A command id the caller may send again keeps a receipt of every
+        disposition, so a replay returns it and never applies later. A caller
+        that never sends a command id twice passes ``replayable=False``: a
+        command that changes nothing then leaves the ledger as it was.
+        """
+
+        if type(replayable) is not bool:
+            raise TypeError("replayable must be a bool")
         payload_hash = _payload_hash(_visibility_projection(command))
         command_key = f"inventory-visibility:{command.command_id}"
 
@@ -759,14 +769,15 @@ class LedgerRecorder:
                     (command.row_id,),
                 )
                 disposition = RecordDisposition.APPLIED
-            self._store_command_receipt(
-                connection,
-                command_key,
-                "inventory-visibility",
-                payload_hash,
-                disposition,
-                command.changed_at,
-            )
+            if replayable or disposition is RecordDisposition.APPLIED:
+                self._store_command_receipt(
+                    connection,
+                    command_key,
+                    "inventory-visibility",
+                    payload_hash,
+                    disposition,
+                    command.changed_at,
+                )
             return disposition
 
         return self._writer.transact(apply)

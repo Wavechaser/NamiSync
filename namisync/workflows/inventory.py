@@ -2480,8 +2480,13 @@ def change_inventory_visibility(
     clock: Clock,
     changed_at: datetime | None = None,
     database: DatabaseConnectionOwner | None = None,
+    replayable: bool = True,
 ) -> RecordDisposition:
-    """Acknowledge or restore one missing row through the ledger owner."""
+    """Acknowledge or restore one missing row through the ledger owner.
+
+    ``replayable=False`` is for a command id never sent again: a change that
+    finds nothing to do then writes nothing.
+    """
 
     at = clock.now() if changed_at is None else changed_at
     _require_utc(at, "inventory visibility change")
@@ -2493,7 +2498,8 @@ def change_inventory_visibility(
                 row_id,
                 action,
                 at,
-            )
+            ),
+            replayable=replayable,
         )
 
 

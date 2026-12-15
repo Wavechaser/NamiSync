@@ -747,7 +747,13 @@ equality and descendant range. The existing
 the default-binary literal range `root || '\'` through `root || ']'`; no
 `LIKE`, collation change, schema migration, or ledger version bump is involved.
 Missing rows retain evidence and may be acknowledged/restored/reappeared.
-Tombstone pruning is unrealized and requires an explicit policy with impact
+A visibility change stores a `recording_commands` receipt for an applied
+change. It stores one for a no-op or stale change only when its command id can
+be sent again (`replayable=True`, the default); the CLI's fresh per-call ids
+and the desktop's per-gesture ids, whose replays the service answers from its
+task-scoped receipt, pass `replayable=False`, so rerunning over rows already
+in the target state leaves the ledger unchanged. Tombstone pruning is
+unrealized and requires an explicit policy with impact
 review; it is not incidental scan cleanup.
 
 Stale-inventory reads include rows with no evidence, no true verification time,

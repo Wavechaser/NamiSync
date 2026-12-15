@@ -3021,6 +3021,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database artifact ownership and rollback
 
+<a id="bug-0376"></a>
+
+- MODERATE - FIXED (2026-12-15). Visibility no-op receipt accumulation.
+  Repeating `namisync missing acknowledge` or `restore`, or the desktop's
+  Acknowledge or Restore, over rows already in that state stored one
+  `recording_commands` receipt per row, which nothing prunes: 3,000 such rows
+  added 3,000 receipts and took about 27 s, and a no-op rerun was not
+  write-free. Cause: `LedgerRecorder.change_inventory_visibility` stored a
+  receipt for every disposition, though no-op receipts protect only callers
+  that can send an id again. It now takes `replayable` (default true); the
+  CLI (fresh ids per call) and the desktop task path (replays answered by the
+  service's receipt) pass false, so a no-op or stale row writes nothing while
+  an applied row keeps its receipt. Integrity, invalidation and inventory
+  receipts were checked and use per-run scope tokens. Found at M2-B12's
+  checkpoint review.
+
 <a id="bug-0373"></a>
 
 - MINOR - OPEN (2026-12-15). Absent settings trailing-dot aliasing. With no

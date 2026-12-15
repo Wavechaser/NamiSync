@@ -561,6 +561,31 @@ def test_missing_acknowledge_and_restore_change_visibility_in_a_real_process(
     assert sorted(str(path.relative_to(target)) for path in target.rglob("*")) == files_before
 
 
+@pytest.mark.parametrize("action", ["acknowledge", "restore"])
+def test_a_repeated_missing_change_reports_the_rows_and_writes_nothing(
+    tmp_path: Path, action: str,
+) -> None:
+    # Checkpoint review: each rerun added one receipt per row, and nothing
+    # prunes them, so the ledger grew on every no-op rerun.
+    _target, location_id, databases = _target_with_missing(tmp_path)
+    location = ("--location-id", str(location_id))
+    if action == "restore":
+        code, first = _json("missing", "acknowledge", *location, "--all", *databases)
+        assert code == EXIT_SUCCESS, first
+    code, first = _json("missing", action, *location, "--all", *databases)
+    assert code == EXIT_SUCCESS and first["visibility"]["applied"] == 2, first
+    before = _state(tmp_path)
+
+    for scope in (("--all",), ("--path", "Sub"), ("--path", "SUB\\B.TXT")):
+        code, again = _json("missing", action, *location, *scope, *databases)
+
+        assert code == EXIT_SUCCESS, again
+        rows = 1 if scope[-1].endswith(".TXT") else 2
+        visibility = again["visibility"]
+        assert (visibility["rows"], visibility["applied"], visibility["noop"]) == (rows, 0, rows)
+        assert _state(tmp_path) == before
+
+
 def test_missing_changes_refuse_unknown_paths_and_change_nothing(tmp_path: Path) -> None:
     _target, location_id, databases = _target_with_missing(tmp_path)
     location = str(location_id)
