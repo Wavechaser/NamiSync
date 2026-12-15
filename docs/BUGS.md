@@ -1553,7 +1553,7 @@ entries to fit a batch; use explicit record offsets/limits.
   Plan's only review constructor, read its window unanchored at offset 0 and
   built the new review without the active node or the left position, and the
   panel builds a fresh table for a new review (`app.js`, `plan_review.js`).
-  Corrective change at `readPlanReview` and `readInventoryReview` (`<pending>`,
+  Corrective change at `readPlanReview` and `readInventoryReview` (`15c38c21`,
   M2-B15 F): `carriedPresentation` carries the active node and position into a
   reread of the same plan or inventory, not Plan again's, and Plan's window
   reads go through one reader (`readPlanWindow`) that anchors the carried node
