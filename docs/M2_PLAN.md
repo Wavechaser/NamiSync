@@ -1356,7 +1356,25 @@ Checkpoints:
     filters reach Setup only through
     `apply_preset`. Both presets lists show the flags beside the folders as
     text placeholders now; icons like Setup's are a later UI change. The flags
-    come from the same projection `apply_preset` uses.
+    come from the same projection `apply_preset` uses. Delivered `e301c77f`
+    (listing) and `75678426` (text under the folders in both lists).
+  - **Outcome 8** (user, 2026-12-16; after outcome 7, before B13 closes):
+    presets are edited in place on each task page, and Settings' Presets card
+    is removed. A button beside Setup's Presets table, with Fluent's `edit`
+    icon, toggles edit mode; in edit mode the availability column becomes an
+    edit actions column holding Rename (Fluent `rename` icon) and Remove
+    (`dismiss`), which behave as Settings' rename and delete did, through the
+    action runner and its table. Recovery of a damaged file stays in Setup's
+    card. Icons are added through the icon tooling in TOOLS. Population:
+    `presets.js`, `settings.js` and `index.html` (Settings card removed),
+    `app.css`, the icon catalog, their probes and tests, the gallery and the
+    headed journey, DESKTOP_UI and FEATURES. Assessed with it: an in-place
+    Update that overwrites a preset with the current Setup's folders and
+    options. The store's add and rename already hold the name lookup, mutex
+    and limits, and save already admits the folders afresh, so it is one store
+    method, one runtime method per kind and one bridge command beside save,
+    delivered as its own commit if it stays that size; otherwise it is logged
+    and deferred.
 - **M2-B19 Folder choice table under applies** (accepted 2026-12-15, by user
   decision at M2-B13's checkpoint review; before B13 closes). The desktop's
   folder-choice slot table (`interfaces/web/slots.py`, 32 entries, 30-minute
