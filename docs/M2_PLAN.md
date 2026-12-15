@@ -569,7 +569,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 | --- | --- | --- | --- | --- | --- |
 | carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
 | 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B15's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
-| 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | open: owner accepted as M2-B16 (user, 2026-12-15) |
+| 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | met for the committed CLI by M2-B16 (`128f88a1`): a new error class or a broad handler that skips the table fails its drift guard; B12e's instances join on resumption |
 
 Checkpoints:
 
@@ -1056,6 +1056,20 @@ Checkpoints:
   B12e's new errors and its two instances (a population limit on `missing
   acknowledge`, a settings read failure reported as a save failure) join
   the table when B12e resumes.
+  - **Delivered** in `128f88a1` ([BUG-0368](BUGS.md#bug-0368),
+    [BUG-0369](BUGS.md#bug-0369)). Table: 22 mapped, 11 rendered by one
+    command, 27 unreachable with evidence; the table is keyed by class name,
+    since interfaces may not import core or db. The guard also fails on a
+    "nothing was changed" sentence passed to a handler whose step writes.
+    Review found, and the row fixed before commit, a latent false "nothing
+    was changed" after backup and restore wrote, and a pre-existing one when
+    stdout closed after they wrote (text mode). After a write or a settled
+    session a typed error ends `4` `could-not-finish` with its detail.
+  - **Accepted residuals.** The guard does not see service calls through an
+    alias, handler modules not named `cli*.py`, aliased `sqlite3` bases,
+    `modules/` errors, or whether a mapped effect or an unreachable claim is
+    true; review owns those. Rendered-by-one-command entries are 11 of 33,
+    at the one-third line, so B12e's additions are checked against it.
 - **M2-B12e Ledger commands** (accepted 2026-12-14; rides along). `settings
   show/set`, `recent`, inventory listing without a rescan, `missing
   {list,acknowledge,restore}` and `history --kind/--since`, whose filtered
