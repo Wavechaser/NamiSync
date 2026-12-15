@@ -51,8 +51,10 @@ the ledger's B5, Follow-mark, receipt and checkpoint-review lines are met.
     user's acceptance.
 
 **In flight:**
-- Branch `claude/m2-b5-active` (M2-B5's parked travel design) is kept; its
-  design is superseded by M2-B15, and the user may delete it.
+- Branch `claude/m2-b5-active` (M2-B5's parked travel design, tip
+  `fc1c8f03`) was deleted by user direction: its row menu fix landed as
+  `e097560c` and its travel design was superseded by M2-B15. EV-0058's
+  reproducers named that branch's probes, so they are now historical.
 - `build/m2-b15/checkpoint/` keeps the real-browser review harness (CDP input
   on a private desktop; `launch.ps1` and `bg.py` are the entry points) for the
   next checkpoint review. Its run output was removed.
