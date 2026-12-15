@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 60,
+  "next_id": 61,
   "records": [
     {
       "id": "EV-0001",
@@ -2096,6 +2096,39 @@
           "path": "screens/forced-colors-plan-candidate.png",
           "bytes": 255953,
           "sha256": "eb7a6e4df391ff45fe5b7f6c1fcefc3346b0cc79b4c5b4a4970fa2fcc9f357bd"
+        }
+      ]
+    },
+    {
+      "id": "EV-0060",
+      "title": "M2-B12, M2-B13, M2-B16 to M2-B19: CLI parity and presets",
+      "date": "2026-12-16",
+      "origin": "session scratch of the B12/B13 branch at 349d4c5e",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 3359,
+          "sha256": "ea5857b1c995a218aed0bee7ed7947d888a1d938eeac056229572b82fd51bd25"
+        },
+        {
+          "path": "gates/ordinary.txt",
+          "bytes": 14918,
+          "sha256": "aba13b9f2b895db2c3fa9a308d37f1f2ec8548fd6d4faff4fc19eda7966ffe4c"
+        },
+        {
+          "path": "screens/presets-edit-delete.png",
+          "bytes": 167615,
+          "sha256": "71a0cb14bf2de0ce8a25caa388fbc0dd031dfb37a5974305cdc71b4220478c71"
+        },
+        {
+          "path": "screens/presets-edit-rename.png",
+          "bytes": 168250,
+          "sha256": "595369240c0673a31813610276b5638fd9151162ceb4d4b4fcd5008601cdf82c"
+        },
+        {
+          "path": "screens/presets-listed.png",
+          "bytes": 122865,
+          "sha256": "20e0a238b04cf407ca57745fef82ac9d4eec5ec21c5ed31aa5f141ba4e31306a"
         }
       ]
     }

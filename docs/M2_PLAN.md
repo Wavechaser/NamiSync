@@ -1190,6 +1190,18 @@ Checkpoints:
   A7. Closes on: the file versioned, migrated and backed up on its own; a
   corrupt file losing only presets; and presets conferring no admission
   authority.
+  - **Closed** (2026-12-16) with B13a, B13b (outcomes 1 to 8 part A), the
+    checkpoint review's corrections, the presets status runner and M2-B19.
+    Gate on `349d4c5e`: the ordinary suite passed 9119 with only
+    [BUG-0399](BUGS.md#bug-0399)'s two tool failures; the three-launch
+    presets journey and the gallery passed headed on the final tree; the
+    user's visual review passed from the journey screenshots (2026-12-15).
+    Evidence [EV-0060](../evidence/EV-0060/README.md). Not run: a second
+    whole-checkpoint review after the runner, the options line, edit mode and
+    M2-B19, each of which had its own review. Deferred: the in-place Update
+    (M2-B20). Open: [BUG-0398](BUGS.md#bug-0398),
+    [BUG-0400](BUGS.md#bug-0400), [BUG-0402](BUGS.md#bug-0402) to
+    [BUG-0404](BUGS.md#bug-0404).
   - **Decisions** (user, 2026-12-14). Recent locations stay a ledger query
     (run-derived evidence); the file holds presets only and is
     `presets.json`. A sync preset holds its source, target and the full Setup
