@@ -990,8 +990,11 @@ Checkpoints:
     current state when it is safe to repeat (plain arrows, Home/End,
     PageUp/PageDown, a plain click), as often as needed; a modified gesture
     (Shift or Ctrl) is never resent and is refused with the message, as
-    before M2-B15 (user, 2026-12-15, replacing "resend once"). The lookup
-    checks only which item sits at a row, and no exit is silent. (F) A reread of the
+    before M2-B15 (user, 2026-12-15, replacing "resend once"). Shift+Home
+    and Shift+End move as Home and End do and are resent like them. The
+    lookup checks only which item sits at a row, and no exit is silent; a
+    view changed under a Plan key gets its own "Plan view changed" message
+    with Reload view, as Inventory's does (user, 2026-12-15). (F) A reread of the
     same plan (a run's end, Reload view, recovery) keeps the active row and
     the scroll position, as reopening does, through one helper shared by
     both pages and one anchored window reader per page; Plan again opens
