@@ -1414,6 +1414,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Setup folder admission
 
+<a id="bug-0400"></a>
+
+- MINOR - OPEN (2026-12-15). Presets name row shared across tasks. Setup's
+  Presets card is one element for every task, and its Save as preset name row
+  belongs to the card, not the task: opened in task A, it stays open in task B
+  with A's typed name, and a save answered late closes it there and focuses
+  Save as preset in B. Nothing is saved for the wrong task, since a save names
+  the folders captured at its click. Found at M2-B13b's owner review.
+
+<a id="bug-0401"></a>
+
+- MINOR - OPEN (2026-12-15). Settings preset focus after reopen. A rename or
+  delete in Settings' Presets card answered after Settings was closed and
+  reopened still moves focus to the row it aimed at, although its status line
+  rightly says nothing. Found at M2-B13b's owner review.
+
 <a id="bug-0385"></a>
 
 - MINOR - FIXED (2026-12-14). Keyed row reorder focus loss. A keyed flat table's
