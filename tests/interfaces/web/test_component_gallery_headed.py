@@ -327,6 +327,117 @@ def test_component_gallery_recent_ui_report_separates_shape_from_verdict() -> No
         _assert_recent_ui(sample)
 
 
+def _presets_sample() -> dict[str, object]:
+    """What each Presets specimen shows: its state and status lines and rows."""
+    def card(label: str, state: str = "", status: str = "", *, recover: bool = False,
+             naming: bool = False, rows: list[list[str]] | None = None) -> dict[str, object]:
+        return {"label": label, "state": state, "status": status, "recover": recover,
+                "naming": naming, "rows": rows or []}
+
+    sync_empty = "No Sync presets yet. Set folders and options, then Save as preset."
+    newer = "Saved by a newer NamiSync; left untouched."
+    daily = ["Daily backup", "Source: Documents | Target: Backup\\Documents"]
+    photos = ["Photo archive", "Root: Pictures\\Archive"]
+    offsite = ["Offsite copy", "Source: Projects | Target: Offsite\\Projects"]
+    return {
+        "setup": [
+            card("Setup: empty (Sync)", sync_empty),
+            card("Setup: empty (Integrity)", "No Integrity presets yet. Set a root folder, then Save as preset."),
+            card("Setup: listed availability", rows=[
+                [*daily, "Online | Online", ""],
+                [*offsite, "Online | Offline", "Target: This folder no longer exists."],
+                ["Laptop sync", "Source: Users\\Public\\Desktop | Target: Laptop\\Desktop",
+                 "Checking… | Checking…", ""],
+                ["Shared drive", "Source: Team | Target: Shared\\Team", "Unavailable | Online",
+                 "Source: This volume is mounted more than once."],
+                ["Old archive", "Source: Archive | Target: Cold\\Archive", "Could not check | Could not check",
+                 "Source: Availability could not be checked. Target: Availability could not be checked."],
+            ]),
+            card("Setup: marked name, volume root",
+                 rows=[["Report⟦U+202E⟧txt.exe", "Root: (volume root)", "Online", ""]]),
+            card("Setup: Save as preset refused", status="A preset named 'Daily backup' exists. Choose "
+                 "another name, or rename or delete it in Settings.", naming=True,
+                 rows=[[*daily, "Online | Online", ""]]),
+            card("Setup: damaged", "Saved presets could not be read. Recent pairs and Create still work. "
+                 "Set the damaged file aside to start a new list; it is kept, not deleted.", recover=True),
+            card("Setup: after recovery", sync_empty,
+                 "Kept as presets.json.damaged-20261215T093000Z. The list starts empty."),
+            card("Setup: newer version", newer),
+            card("Setup: unavailable", "Presets are unavailable. Use Refresh to try again."),
+        ],
+        "settings": [
+            card("Settings: listed", rows=[
+                ["Sync", *daily, "Rename | Delete"], ["Integrity", *photos, "Rename | Delete"],
+                ["Sync", *offsite, "Rename | Delete"],
+            ]),
+            card("Settings: rename open", naming=True, rows=[
+                ["Sync", *daily, "Save | Cancel"], ["Integrity", *photos, "Rename | Delete"],
+            ]),
+            card("Settings: delete confirmation", rows=[
+                ["Sync", *daily, "Rename | Delete"],
+                ["Integrity", *photos, "Delete 'Photo archive'? | Delete | Cancel"],
+            ]),
+            card("Settings: damaged", "Saved presets could not be read. Set the damaged file aside to start "
+                 "a new list; it is kept, not deleted. Setup still works without presets.", recover=True),
+            card("Settings: newer version", newer),
+            card("Settings: empty", "No presets yet. Save one from Setup."),
+        ],
+    }
+
+
+def _assert_presets(value: dict[str, object]) -> None:
+    expected = _presets_sample()
+    for group in ("setup", "settings"):
+        assert [specimen["label"] for specimen in value[group]] == [
+            specimen["label"] for specimen in expected[group]
+        ], group
+        for observed, sample in zip(value[group], expected[group], strict=True):
+            assert observed == sample, sample["label"]
+
+
+def test_component_gallery_presets_report_separates_shape_from_verdict() -> None:
+    sample = _presets_sample()
+    assert component_gallery_child._valid_presets(sample)
+    _assert_presets(sample)
+    sample["setup"][2]["rows"][3][3] = ""
+    assert component_gallery_child._valid_presets(sample)
+    with pytest.raises(AssertionError, match="Setup: listed availability"):
+        _assert_presets(sample)
+    sample = _presets_sample()
+    sample["settings"][2]["rows"][1][3] = "Rename | Delete"
+    with pytest.raises(AssertionError, match="Settings: delete confirmation"):
+        _assert_presets(sample)
+    for broken in (
+        lambda value: value["settings"].pop(),
+        lambda value: value["setup"][0].update(extra=True),
+        lambda value: value["setup"][2]["rows"].append(["", "", "", ""]),
+        lambda value: value["setup"][2]["rows"][0].pop(),
+        lambda value: value["settings"][0].update(recover="false"),
+        lambda value: value.update(other=[]),
+    ):
+        sample = _presets_sample()
+        broken(sample)
+        assert not component_gallery_child._valid_presets(sample)
+
+
+def test_component_gallery_presets_use_gallery_stores_only() -> None:
+    script = _SCENARIO.read_text(encoding="utf-8")
+    assert 'import("/presets.js")' in script
+    # Every card gets its own gallery store: never the shared store, whose
+    # reads and changes reach the host's presets file.
+    assert re.findall(r"createPresetsCard\((.*)\);", script) == [
+        "{ onApplyPreset: () => true, onApplied: () => {}, store }",
+    ]
+    assert re.findall(r"installPresetsSettings\((.*)\);", script) == ["element, { store }"]
+    assert not any(name in script for name in (
+        "presetsStore", "createPresetsStore", "readPresets", "probePresets", "applyPreset(",
+        "saveSyncPreset", "saveInventoryPreset", "renamePreset", "deletePreset", "recoverPresets",
+        "read_presets", "probe_presets", "apply_preset", "save_preset", "rename_preset",
+        "delete_preset", "recover_presets",
+    ))
+    assert "previous?.galleryDispose();" in script
+
+
 _LIFECYCLE_CASES = {
     "new": ("neutral", "text"),
     "planned": ("neutral", "text"),
@@ -2014,6 +2125,7 @@ def test_component_gallery_report_parser_is_exact_and_nested(
             "recall_advisory": _recall_sample(),
             "inventory_panel": _inventory_panel_sample(),
             "recent_ui": _recent_ui_sample(),
+            "presets": _presets_sample(),
             "accent": {
                 "fill": "rgb(0, 103, 192)",
                 "fill_hover": "rgba(0, 103, 192, 0.9)",
@@ -2739,7 +2851,8 @@ def test_sh_g_11_component_gallery_uses_installed_tokens_and_non_color_cues(
         _assert_recall_advisory(report["control_contract"]["recall_advisory"])
         _assert_recent_ui(report["control_contract"]["recent_ui"], forced=report["media"]["forced"],
                           system_colors=report["icons"]["system_colors"])
-        theme = "dark" if report["media"]["dark"] else "light"
+        _assert_presets(report["control_contract"]["presets"])
+        theme ="dark" if report["media"]["dark"] else "light"
         _assert_complete_gallery_matrix(report)
         _assert_icon_registry_evidence(
             report["icons"],
@@ -3341,6 +3454,7 @@ def test_sh_g_13_component_gallery_honors_reduced_motion(
     reduced = component_gallery_evidence.result("reduced")["report"]
     _assert_recall_advisory(reduced["control_contract"]["recall_advisory"])
     _assert_recent_ui(reduced["control_contract"]["recent_ui"])
+    _assert_presets(reduced["control_contract"]["presets"])
 
     assert light["media"]["reduced"] is False
     assert reduced["media"]["reduced"] is True

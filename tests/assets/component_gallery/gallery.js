@@ -4420,9 +4420,11 @@ window.addEventListener("unhandledrejection", (event) => {
     }
   }
   iconEvidence.review_controls = reviewControls;
+  const presetsEvidence = await presetsSpecimens();
   const controlContract = {
     recall_advisory: recallEvidence,
     recent_ui: recentUiEvidence,
+    presets: presetsEvidence,
     accent: accentTokens,
     tri_state: {
       aria_checked: mixedCheckbox.getAttribute("aria-checked"),
@@ -4763,5 +4765,199 @@ window.addEventListener("unhandledrejection", (event) => {
     dialog.removeEventListener("keydown", observeEscape);
     dialog.removeEventListener("cancel", observeCancel);
     return result;
+  }
+
+  // Presets (M2-B13b): the real Setup and Settings cards side by side, each on
+  // its own gallery store, so no command reaches the host and no presets file
+  // is read or written. A change in the manual gallery changes only that
+  // store's listing. Building the section again disposes the previous cards.
+  async function presetsSpecimens() {
+    galleryMeasurementStep = "presets_specimens";
+    galleryFailureReason = "layout_invariant";
+    const { createPresetsCard, installPresetsSettings } = await import("/presets.js");
+    const previous = app.querySelector(':scope > [data-gallery-section="presets"]');
+    previous?.galleryDispose();
+    previous?.remove();
+    const scrollRoot = document.scrollingElement;
+    const scrollTop = scrollRoot.scrollTop;
+    const LOCATIONS = { sync: ["source", "target"], inventory: ["root"] };
+    const preset = (name, kind, ...paths) => kind === "sync"
+      ? { name, kind, source: paths[0], target: paths[1], root: null }
+      : { name, kind, source: null, target: null, root: paths[0] };
+    const online = ["online", "resolved"];
+    function galleryStore(listing, presets = [], shown = {}) {
+      const listeners = new Set();
+      const notify = () => listeners.forEach((listener) => listener());
+      const reply = (disposition, name = null, setAside = null) =>
+        ({ disposition, reason: null, name, set_aside: setAside });
+      const refused = (reason) => ({ disposition: "refused", reason, name: null, set_aside: null });
+      const taken = (name) => presets.some((item) => item.name === name);
+      async function change(next, result) {
+        presets = next;
+        listing = "ready";
+        notify();
+        return result;
+      }
+      const save = async (made) => taken(made.name) ? refused("name-taken")
+        : change([...presets, made], reply("saved", made.name));
+      return Object.freeze({
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        get listing() { return listing; },
+        get presets() { return presets; },
+        unchecked: false,
+        locationsOf: (item) => LOCATIONS[item.kind].map((location) => {
+          const [availability, state] = shown[item.name]?.[location] ?? online;
+          return { location, availability, state };
+        }),
+        refresh: () => notify(),
+        apply: async (name) => {
+          const found = presets.find((item) => item.name === name);
+          return { disposition: "applied", reason: null, preset: found,
+            source: null, target: null, root: null, options: found.kind === "sync" ? {} : null,
+            ...Object.fromEntries(LOCATIONS[found.kind].map((location) => [location, { state: "resolved" }])) };
+        },
+        saveSync: (name) => save(preset(name, "sync", "Documents", "Backup\\Documents")),
+        saveInventory: (name) => save(preset(name, "inventory", "Pictures")),
+        rename: async (name, newName) => taken(newName) ? refused("name-taken")
+          : change(presets.map((item) => item.name === name ? { ...item, name: newName } : item),
+            reply("renamed", newName)),
+        remove: async (name) => change(presets.filter((item) => item.name !== name), reply("deleted")),
+        recover: async () => change([], reply("set-aside", null, "presets.json.damaged-20261215T093000Z")),
+      });
+    }
+
+    const section = document.createElement("section");
+    section.dataset.gallerySection = "presets";
+    section.style.gridColumn = "1 / -1";
+    const heading = document.createElement("h2");
+    renderText(heading, "Presets");
+    const disposers = [];
+    section.galleryDispose = () => disposers.splice(0).forEach((dispose) => dispose());
+    // Setup's [hidden] rule belongs to its page, so its specimens sit in one.
+    const setupRow = document.createElement("div");
+    const settingsRow = document.createElement("div");
+    setupRow.className = "nami-setup";
+    for (const row of [setupRow, settingsRow]) {
+      row.style.display = "flex";
+      row.style.flexWrap = "wrap";
+      row.style.alignItems = "flex-start";
+      row.style.gap = "var(--space-4)";
+    }
+    section.append(heading, setupRow, settingsRow);
+    app.append(section);
+    function specimen(row, label, width, element) {
+      const figure = document.createElement("div");
+      const caption = document.createElement("h3");
+      figure.dataset.galleryPreset = label;
+      figure.style.inlineSize = `min(100%, ${width})`;
+      renderText(caption, label);
+      figure.append(caption, element);
+      row.append(figure);
+    }
+    const context = (kind) => ({
+      visible: true, editable: true, kind, model: { revision: 0 },
+      source: { state: "resolved", purpose: kind === "sync" ? "source" : "inventory", choice_id: "gallery-source" },
+      target: kind === "sync" ? { state: "resolved", purpose: "target", choice_id: "gallery-target" } : null,
+      options: kind === "sync" ? {} : null,
+    });
+    function setupCard(label, store, kind = "sync") {
+      const card = createPresetsCard({ onApplyPreset: () => true, onApplied: () => {}, store });
+      disposers.push(card.dispose);
+      specimen(setupRow, label, "36rem", card.element);
+      card.render(context(kind));
+      return card.element;
+    }
+    function settingsCard(label, store) {
+      const element = document.createElement("section");
+      element.className = "nami-card nami-settings__card";
+      specimen(settingsRow, label, "52rem", element);
+      const settings = installPresetsSettings(element, { store });
+      disposers.push(settings.dispose);
+      settings.open();
+      return element;
+    }
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const daily = preset("Daily backup", "sync", "Documents", "Backup\\Documents");
+    const photos = preset("Photo archive", "inventory", "Pictures\\Archive");
+    const offsite = preset("Offsite copy", "sync", "Projects", "Offsite\\Projects");
+    const specimens = { setup: [], settings: [] };
+
+    setupCard("Setup: empty (Sync)", galleryStore("ready"));
+    setupCard("Setup: empty (Integrity)", galleryStore("ready"), "inventory");
+    setupCard("Setup: listed availability", galleryStore("ready", [
+      daily, offsite,
+      preset("Laptop sync", "sync", "Users\\Public\\Desktop", "Laptop\\Desktop"),
+      preset("Shared drive", "sync", "Team", "Shared\\Team"),
+      preset("Old archive", "sync", "Archive", "Cold\\Archive"),
+    ], {
+      "Offsite copy": { source: online, target: ["offline", "missing"] },
+      "Laptop sync": { source: ["checking", null], target: ["checking", null] },
+      "Shared drive": { source: ["unavailable", "ambiguous"], target: online },
+      "Old archive": { source: ["unknown", null], target: ["unknown", null] },
+    }));
+    setupCard("Setup: marked name, volume root", galleryStore("ready", [
+      preset("Report‮txt.exe", "inventory", ""),
+    ]), "inventory");
+    const naming = setupCard("Setup: Save as preset refused", galleryStore("ready", [daily]));
+    naming.querySelector(".nami-presets__save-as").click();
+    naming.querySelector(".nami-presets__name").value = daily.name;
+    naming.querySelector(".nami-presets__name-save").click();
+    setupCard("Setup: damaged", galleryStore("damaged"));
+    const recovered = setupCard("Setup: after recovery", galleryStore("damaged"));
+    recovered.querySelector(".nami-presets__recover").click();
+    setupCard("Setup: newer version", galleryStore("newer-version"));
+    setupCard("Setup: unavailable", galleryStore("unavailable"));
+
+    settingsCard("Settings: listed", galleryStore("ready", [daily, photos, offsite]));
+    const renaming = settingsCard("Settings: rename open", galleryStore("ready", [daily, photos]));
+    renaming.querySelector(".nami-presets-settings__rename").click();
+    const deleting = settingsCard("Settings: delete confirmation", galleryStore("ready", [daily, photos]));
+    deleting.querySelectorAll(".nami-presets-settings__delete")[1].click();
+    settingsCard("Settings: damaged", galleryStore("damaged"));
+    settingsCard("Settings: newer version", galleryStore("newer-version"));
+    settingsCard("Settings: empty", galleryStore("ready"));
+    await settle();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    document.activeElement?.blur();
+    scrollRoot.scrollTop = scrollTop;
+
+    const shownText = (element) => element.checkVisibility() ? element.textContent : "";
+    const joined = (elements) => [...elements].map((element) => element.textContent).join(" | ");
+    function rowEvidence(row) {
+      if (row.classList.contains("nami-presets__row")) {
+        return [
+          row.querySelector(".nami-presets__name-value").textContent,
+          joined(row.querySelectorAll(".nami-presets__path")),
+          joined(row.querySelectorAll(".nami-setup__availability")),
+          row.title,
+        ];
+      }
+      const input = row.querySelector(".nami-presets-settings__name");
+      return [
+        row.querySelector(".nami-presets-settings__type").textContent,
+        input.checkVisibility() ? input.value : row.querySelector(".nami-presets__name-value").textContent,
+        joined(row.querySelectorAll(".nami-presets__path")),
+        [...row.querySelector(".nami-presets-settings__actions").children]
+          .filter((control) => control.checkVisibility()).map((control) => control.textContent).join(" | "),
+      ];
+    }
+    for (const [group, row] of [["setup", setupRow], ["settings", settingsRow]]) {
+      for (const figure of row.children) {
+        specimens[group].push({
+          label: figure.dataset.galleryPreset,
+          state: shownText(figure.querySelector(".nami-presets__state")),
+          status: shownText(figure.querySelector(".nami-presets__status")),
+          recover: figure.querySelector(".nami-presets__recover").checkVisibility(),
+          naming: [...figure.querySelectorAll(".nami-presets__name-row, .nami-presets-settings__name")]
+            .some((element) => element.checkVisibility()),
+          rows: [...figure.querySelectorAll(".nami-presets__row, .nami-presets-settings__row")]
+            .filter((element) => element.checkVisibility()).map(rowEvidence),
+        });
+      }
+    }
+    return specimens;
   }
 })().catch(reportFailure);

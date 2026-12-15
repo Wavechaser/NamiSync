@@ -279,6 +279,7 @@ _FAILURE_STEPS = frozenset(
         "segmented_state",
         "report_assembly",
         "recent_ui_specimens",
+        "presets_specimens",
         "child",
     }
 )
@@ -1415,6 +1416,33 @@ def _valid_recent_ui(value: object) -> bool:
     )
 
 
+_PRESET_SPECIMEN_COUNTS = {"setup": 9, "settings": 6}
+
+
+def _valid_presets(value: object) -> bool:
+    """Presets specimens: per card, its state and status lines and its rows."""
+    if type(value) is not dict or set(value) != set(_PRESET_SPECIMEN_COUNTS):
+        return False
+
+    def text(item: object) -> bool:
+        return type(item) is str and len(item) <= 1024
+
+    return all(
+        type(value[group]) is list and len(value[group]) == count
+        and all(
+            type(specimen) is dict
+            and set(specimen) == {"label", "state", "status", "recover", "naming", "rows"}
+            and all(text(specimen[key]) for key in ("label", "state", "status"))
+            and type(specimen["recover"]) is bool and type(specimen["naming"]) is bool
+            and type(specimen["rows"]) is list and len(specimen["rows"]) <= 5
+            and all(type(row) is list and len(row) == 4 and all(text(cell) for cell in row)
+                    for row in specimen["rows"])
+            for specimen in value[group]
+        )
+        for group, count in _PRESET_SPECIMEN_COUNTS.items()
+    )
+
+
 def _valid_recall_advisory(value: object) -> bool:
     if type(value) is not dict or set(value) != {"plan", "inventory"}:
         return False
@@ -1492,6 +1520,7 @@ def _valid_control_contract(value: object) -> bool:
         "integrity_list",
         "recent_ui",
         "recall_advisory",
+        "presets",
     }:
         return False
     accent = value["accent"]
@@ -1509,6 +1538,7 @@ def _valid_control_contract(value: object) -> bool:
         _valid_recall_advisory(value["recall_advisory"])
         and _valid_about_notices(value["about_notices"])
         and _valid_recent_ui(value["recent_ui"])
+        and _valid_presets(value["presets"])
         and _valid_inventory_panel(value["inventory_panel"])
         and type(accent) is dict
         and set(accent) == {"fill", "fill_hover", "fill_pressed", "foreground"}
