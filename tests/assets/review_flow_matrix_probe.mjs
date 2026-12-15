@@ -1054,7 +1054,9 @@ async function gapWhileShown() {
 // and the review is read again after it.
 async function lostMutationDuringLoad() {
   const { app, task } = await freshReview();
-  void app.queueRowHighlight(integrity(task), "move_down", null, true);
+  // The table's keyboard travel names a row of the shown window.
+  const row = integrity(task).window.rows[0];
+  void app.queueRowHighlight(integrity(task), "replace", row.node_id, true, true, row.visible_index, null);
   await settle();
   const sent = typeof cell.loseMutation === "function";
   // A Gap starts a load beside the pending mutation.

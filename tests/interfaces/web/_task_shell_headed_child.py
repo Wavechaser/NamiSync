@@ -970,7 +970,6 @@ window.addEventListener("error", (event) => {
       && fresh.dataset.pending === "",
     "Shift-ArrowDown from the tree root",
   );
-  const rowArrowFocusedNode = activeRow()?.dataset.nodeId ?? null;
   const arrowBounds = activeRow().getBoundingClientRect();
   const arrowViewport = focusViewport.getBoundingClientRect();
   const arrowHeaderBottom = fresh.querySelector('.nami-file-list__header').getBoundingClientRect().bottom;
@@ -981,11 +980,13 @@ window.addEventListener("error", (event) => {
   // Arrows on a row checkbox still drive the table.
   const childArrowRow = fresh.querySelector(`[data-node-id="${selectionNode}"]`);
   const childCheckbox = childArrowRow.querySelector('input[type="checkbox"]');
+  // The checkbox's focus makes its row active, and the active row moves only
+  // when the arrow's reply paints, to the row below it (M2-B15).
+  const childArrowTarget = visibleIndex(childArrowRow) + 1;
   childCheckbox?.focus({focusVisible: true});
   childCheckbox?.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true}));
   await until(
-    () => activeRow()?.dataset.nodeId
-      && activeRow().dataset.nodeId !== rowArrowFocusedNode
+    () => activeRow() && visibleIndex(activeRow()) === childArrowTarget
       && fresh.dataset.pending === "",
     "ArrowDown from child checkbox",
   );

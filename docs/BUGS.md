@@ -1544,6 +1544,22 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review table keyboard
 
+<a id="bug-0395"></a>
+
+- MODERATE - FIXED (2026-12-15). Joined keyboard step highlight base mismatch.
+  After a click, an arrow pressed before the click's reply joins the click's
+  run; a Shift+arrow pressed before that joined step's reply retired the step
+  but was sent under the last painted revision, so the server refused it, the
+  list showed "Highlight changed while navigation finished" and the keypress
+  was lost. The same keys after an arrow instead of a click extended with no
+  conflict. Cause: a retired receipt based an extend only when recorded as
+  named, and a later step of a click's run was not, though the table named its
+  row (`highlightNamedReceipt`, `queueRowHighlight`, `app.js`). Corrective
+  change at `queueRowHighlight` (`d48ba096`, M2-B15 B2): a newer receipt for
+  the view is a base unless it is a conflict, so an Escape's receipt bases a
+  following Shift+arrow too. Pre-existing, inferred since BUG-0386's fix; found
+  building M2-B15 B2 and reproduced against a scripted bridge, not in WebView2.
+
 <a id="bug-0394"></a>
 
 - MINOR - FIXED (2026-12-15). Plan active row stale after a view change. After

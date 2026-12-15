@@ -637,7 +637,9 @@ its own Enter and Space; an input keeps Space, which the table consumes only
 while interaction is blocked. Plain Space on the list itself acts as a click on
 the active row's first enabled, shown checkbox, after the same reveal as the row
 keys, so on a highlighted row it selects the highlighted set; it is consumed
-whenever a row is active, and Shift+Space keeps the browser's scroll. Every other key on a control reaches the table
+whenever a row is active, and a rendered active row with no such checkbox gets
+no reveal, highlight or read from it, while a detached row pages in and acts
+only if its checkbox is then toggleable. Shift+Space keeps the browser's scroll. Every other key on a control reaches the table
 as if pressed on it, so arrows, Home, End, Escape and the Menu key work there
 and Enter on a row checkbox activates the active row. On Plan, Enter on a row
 with a move pill opens the pill's destination, a keyboard path only; a click
@@ -654,10 +656,11 @@ beside one origin: the row a pending keyboard run is heading for, else the
 active row, kept while it is scrolled out of view or out of the window, else
 the first fully visible row. Home and End name the first and last rows. The
 table sends the row as a replace, or for Shift+Up and Shift+Down an extend;
-Shift+Home and Shift+End replace as Home and End do. It pages nothing in
-itself; the app's lookup reads a row outside the review's window. The active
-row moves only when the reply paints, as keyboard travel: the page repaints
-its rows in place and reveals the highlight rather than rebuilding them.
+Shift+Home and Shift+End replace as Home and End do. The client sends no
+relative move; the bridge's `move_*` highlight gestures go unused. It pages
+nothing in itself; the app's lookup reads a row outside the review's window.
+The active row moves only when the reply paints, as keyboard travel: the page
+repaints its rows in place and reveals the highlight rather than rebuilding them.
 ArrowRight to an expanded row's first child and ArrowLeft to a row's parent
 travel the same way, from the active row. ArrowRight on a collapsed row and
 ArrowLeft on an expanded one instead ask the page to expand or collapse it, a
@@ -899,8 +902,11 @@ Shift+arrow whose origin is not the highlight's focus, such as the active row
 after a retired run, starts its range there: the run replaces the highlight
 with that row, then extends. A click, Home/End, a plain arrow or Escape follows
 the server's highlight from any retired gesture, accepted or refused, since it
-needs no base row; Shift+arrow follows only one that accepted a click or a
-named step, so after a refused click the next Shift+arrow may still ask for a
+needs no base row; Shift+arrow, Shift-click and Ctrl-click follow any retired
+gesture the server accepted, such as a step that joined a click's run or an
+Escape, and Shift+arrow starts its range at its origin (the pending travel
+target, else the active row) when that gesture left the focus elsewhere or
+cleared it. Only after a refused gesture may the next of these still ask for a
 retry.
 
 Display labels/notices are bounded to 300 UTF-16 units; the highlighted node gets
