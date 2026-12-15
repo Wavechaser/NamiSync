@@ -3021,6 +3021,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database artifact ownership and rollback
 
+<a id="bug-0373"></a>
+
+- MINOR - OPEN (2026-12-15). Absent settings trailing-dot aliasing. With no
+  `settings.json` yet, `--history-database <dir>\settings.json.` is accepted
+  by `settings show`, `settings set`, `history` and `recent` (exit `0`), while
+  `check`, `backup` and the database-creating commands refuse it as an
+  ambiguous suffix. Windows strips the trailing dot, so the History path and
+  settings name one file. No harmful path was found: once `settings.json`
+  exists, the identity check refuses it. Cause: for an absent file
+  `file_set_member` falls back to spelling, which does not fold trailing dots
+  or spaces (`core/place_identity.py`). Found at M2-B12's checkpoint review.
+
 <a id="bug-0366"></a>
 
 - MODERATE - FIXED (2026-12-14). Database placement spelling aliasing. With
@@ -3619,6 +3631,33 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### CLI error ownership
 
+<a id="bug-0371"></a>
+
+- MINOR - OPEN (2026-12-15). Database path input misclassification. A
+  database path holding a control character (`--database <dir>\l<U+0007>.db`)
+  is not refused as `2` "a database path is not valid", as a `?` is: `check`
+  exits `4` "could not start: [Errno 22]", `backup` and `restore` exit `4`
+  "Database pair refused: backup-failed / restore-failed ... Nothing was
+  changed" (contradicting `restore-failed`'s meaning), and `sync` and
+  `inventory` exit `3` `database-unavailable` with "preserve them for
+  inspection", which reads as damage. Nothing is changed. Cause not traced;
+  inferred: database path validation refuses reserved characters but not
+  control characters, so the OS error reaches each command's own handler.
+  Pre-existing (`check` on
+  base `5ca53cbb`); found at M2-B12's checkpoint review.
+
+<a id="bug-0370"></a>
+
+- MINOR - OPEN (2026-12-15). Settings read misclassification. With
+  `settings.json` unreadable (a folder by that name), `sync --plan-only` exits
+  `2` "Planning input error: [Errno 13] Permission denied ... Use accessible
+  roots and distinct local database paths outside both roots", blaming the
+  roots; `settings show` reports the same file correctly as `4`
+  `settings-read`. Cause: the settings read's untyped `OSError` reaches
+  `_run_sync`'s planning-input handler; M2-B16's table maps typed errors and
+  B12e fixed only the malformed-file case (`SettingsFormatError`). Pre-existing
+  on base `5ca53cbb`; found at M2-B12's checkpoint review.
+
 <a id="bug-0368"></a>
 
 - MINOR - FIXED (2026-12-15). CLI phase-span start conflation. An error
@@ -3650,6 +3689,41 @@ entries to fit a batch; use explicit record offsets/limits.
   meaning of whatever they wrapped. Every broad handler and `main()` now ask one table
   (`namisync/interfaces/cli_errors.py`) first, held equal to the public error
   classes by a drift guard (M2-B16).
+
+### CLI commit tokens
+
+<a id="bug-0375"></a>
+
+- MINOR - OPEN (2026-12-15). Commit token option drift. A saved
+  `verify_after_execute` change between `sync --plan-only` and `sync --commit
+  TOKEN` does not refuse the commit, which runs with the new setting; the
+  plan executed is the reviewed one, but whether it is verified afterwards is
+  not what the review showed. Cause: the token binds the plan fingerprint and
+  selection digest, and post-execution verification is outside the
+  fingerprint (`core/execution.py`). Found at M2-B12's checkpoint review.
+
+<a id="bug-0374"></a>
+
+- MINOR - OPEN (2026-12-15). Commit token ledger-copy acceptance. A token
+  reviewed on one pair commits against a hand copy of that live ledger with a
+  new History and executes; the refusal text says another database given is
+  detected. The plan executed is the reviewed one (same fingerprint), so no
+  unreviewed work runs, but the original ledger lacks that run. Cause: a hand
+  copy keeps the ledger instance, and only `namisync backup` marks a copy
+  (`ledger-is-backup`). Found at M2-B12's checkpoint review.
+
+### Database admission presentation
+
+<a id="bug-0372"></a>
+
+- MINOR - OPEN (2026-12-15). Busy read admission conflation. While another
+  CLI process runs `missing acknowledge --all`, `missing list` exits `3`
+  "Database files could not be safely read ... preserve them for inspection"
+  and `history` says "Ledger membership is unknown: no usable ledger at
+  <path>", both reading as damage; other readers in the same run correctly
+  say `database-busy`. Nothing is changed. Cause not traced; inferred: these
+  read admissions word a busy database as an unreadable one. Found at
+  M2-B12's checkpoint review.
 
 ### CLI cancellation
 
