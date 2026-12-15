@@ -3935,6 +3935,9 @@ window.addEventListener("unhandledrejection", (event) => {
   rowMenuGeometry.escape_focus = rowPopup.hidden && document.activeElement === contextRoot
     && contextRoot.getAttribute('aria-activedescendant') === contextRow.id;
   contextRoot.dispatchEvent(new KeyboardEvent('keydown', {key:'F10', shiftKey:true, bubbles:true, cancelable:true}));
+  // Focus no longer scrolls (M2-B15 D): an out-of-view active row is revealed
+  // first and its menu opens on the next frame.
+  await new Promise(resolve => requestAnimationFrame(resolve));
   rowMenuGeometry.keyboard_open = !rowPopup.hidden;
   rowPopup.dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}));
   rowMenuGeometry.end_focus = document.activeElement === rowPopup.lastElementChild;
