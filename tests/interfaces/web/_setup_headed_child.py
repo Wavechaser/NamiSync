@@ -128,7 +128,7 @@ _EDITABLE_SCRIPT = r"""
   const planAgainAction = Array.from(document.querySelectorAll(".nami-setup__actions button"))
     .find((item) => item.textContent === "Plan again");
   const missingControls = [];
-  if (cards.length !== 2) missingControls.push("cards");
+  if (cards.length !== 3) missingControls.push("cards");
   if (!(syncMode instanceof HTMLButtonElement)) missingControls.push("sync-mode");
   if (!(inventoryMode instanceof HTMLButtonElement)) missingControls.push("inventory-mode");
   if (!(more instanceof HTMLButtonElement)) missingControls.push("more-button");
@@ -499,7 +499,7 @@ _EDITABLE_SCRIPT = r"""
     paths_stable_during_refusal: pathsStableDuringRefusal,
     hostile_filter_inert: document.querySelector("img") === null,
     options_visible: options.checkVisibility(),
-    two_setup_cards: cards.length === 2,
+    three_setup_cards: cards.length === 3,
     card_heading_hierarchy: setup.querySelector(':scope > .nami-setup__card > h2')?.textContent === "Setup" &&
       setup.querySelector('.nami-setup__recent-header > h2')?.textContent === "Recent pairs" &&
       document.querySelector(".nami-work-panel > h2") === null,

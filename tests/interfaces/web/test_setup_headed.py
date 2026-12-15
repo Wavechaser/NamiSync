@@ -72,7 +72,7 @@ def test_m1_6_installed_setup_flow(
     assert result["feedback_left_of_actions"] is True
     assert result["paths_stable_during_refusal"] is True
     assert result["hostile_filter_inert"] is True
-    assert result["two_setup_cards"] is True
+    assert result["three_setup_cards"] is True
     assert result["card_heading_hierarchy"] is True
     assert result["segmented_keyboard"] is True
     assert result["recent_dropdown_keyboard"] is True

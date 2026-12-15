@@ -90,14 +90,14 @@ const refused = (reason) => ({ disposition: "refused", reason, name: null, set_a
 
 let caseNumber = 0;
 // A fresh module per card, so each starts from its own presets store.
-async function card(patch = {}) {
+async function card(patch = {}, { refuse = false } = {}) {
   calls.length = 0;
   caseNumber += 1;
   const { createPresetsCard } = await import(`${modules.url("presets.js")}?case=${caseNumber}`);
   const appliedEvents = [];
   const expanded = [];
   const view = createPresetsCard({
-    onApplyPreset: (value) => appliedEvents.push(value),
+    onApplyPreset: (value) => { appliedEvents.push(value); return refuse ? false : undefined; },
     onApplied: (value) => expanded.push(value),
   });
   const context = {
@@ -423,6 +423,16 @@ const cases = {
     await answer("apply", rootApplication);
     assert.deepEqual(root.applied, [rootApplication]);
     assert.equal(root.status(), "Applied 'Archive'. The root folder was replaced.", "Integrity names no options");
+
+    // A host that cannot take it (false) changed nothing, and the card says so.
+    const refusing = await card({}, { refuse: true });
+    await answer("read", ready([sync("Home")]));
+    await answer("probe", ready([syncState("Home", "resolved", "resolved")]));
+    byClass(refusing.rows()[0], "nami-presets__select").click();
+    await answer("apply", application);
+    assert.deepEqual(refusing.applied, [application], "the host was asked");
+    assert.deepEqual(refusing.expanded, [], "a refused application expands nothing");
+    assert.equal(refusing.status(), "'Home' was not applied: Setup changed meanwhile.");
   },
 
   async "save"() {
@@ -731,7 +741,7 @@ const cases = {
     let view = await settings();
     view.view.open();
     await settle([]);
-    assert.equal(view.state(), "No presets yet.");
+    assert.equal(view.state(), "No presets yet. Save one from Setup.");
     assert.equal(view.part("viewport").hidden, true);
 
     view = await settings();
@@ -799,8 +809,15 @@ const cases = {
     view.part("refresh").click();
     await settle([sync("Trip"), sync("Other", "elsewhere")]);
     assert.deepEqual(labels(allByClass(card.element, "nami-presets__row")[1]), ["Could not check", "Could not check"]);
+    // Renders arriving faster than the read ask for nothing more (the debt is
+    // settled when the probing read is asked for): one read, then its probe.
     card.render(setup);
-    await settle([sync("Trip"), sync("Other", "elsewhere")], { probe: true });
+    card.render(setup);
+    await answer("read", ready([sync("Trip"), sync("Other", "elsewhere")]));
+    for (let render = 0; render < 10; render += 1) card.render(setup);
+    await flush();
+    assert.deepEqual(names(), ["probe"], "one read, then its probe");
+    await answer("probe", ready([syncState("Trip", "resolved", "resolved"), syncState("Other", "resolved", "resolved")]));
     assert.deepEqual(labels(allByClass(card.element, "nami-presets__row")[1]), ["Online", "Online"]);
     card.render(setup);
     assert.deepEqual(calls, [], "once probed, a render reads nothing");

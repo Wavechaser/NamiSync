@@ -1749,6 +1749,200 @@ for (const starter of ["plan-again", "batch"]) {
   });
 }
 
+// Presets (M2-B13b): app.js installs a validated application's server-minted
+// choices as admitted ones, replacing a Sync preset's options too, or refuses
+// it (false) and changes nothing.
+const APPLIED_OPTIONS = Object.freeze({
+  filters: ["*.tmp", "raw\\pattern"],
+  deletion_policy: "additive",
+  trash_on_update: true,
+  preservation: { preserve_ads: false, preserve_created: false, preserve_acl: true },
+  propagate_source_casing: true,
+  verify_after_execute: true,
+});
+const syncApplication = (digit = "5") => ({
+  disposition: "applied", reason: null,
+  preset: { name: "Home", kind: "sync", source: "src", target: "dst", root: null },
+  source: choice("source", digit, `S:\\preset-${digit}`), target: choice("target", "6", "T:\\preset-target"),
+  root: null, options: structuredClone(APPLIED_OPTIONS),
+});
+const inventoryApplication = () => ({
+  disposition: "applied", reason: null,
+  preset: { name: "Archive", kind: "inventory", source: null, target: null, root: "archive" },
+  source: null, target: null, root: choice("inventory", "7", "R:\\preset-root"), options: null,
+});
+// Every field an application may replace; a refusal must leave each as it was.
+function formFields(form) {
+  const row = ({ admissionPromise: _promise, ...fields }) => fields;
+  return structuredClone({ mode: form.mode, revision: form.revision, actionMessage: form.actionMessage,
+    options: form.options, source: row(form.source), target: row(form.target) });
+}
+function assertRefused(harness, application, label) {
+  const form = harness.model;
+  const before = formFields(form);
+  const promises = [form.source.admissionPromise, form.target.admissionPromise];
+  const calls = harness.calls.length;
+  assert.equal(harness.callbacks.onApplyPreset(application), false, `${label}: refused`);
+  assert.deepEqual(formFields(form), before, `${label}: no field changed`);
+  assert.deepEqual([form.source.admissionPromise, form.target.admissionPromise], promises, label);
+  assert.equal(harness.calls.length, calls, `${label}: nothing sent`);
+}
+
+cases.set("apply-preset-sync-start", async () => {
+  const harness = await loadScenario();
+  const callbacks = harness.callbacks;
+  callbacks.onEdit("source", "C:\\typed-before");
+  callbacks.onOption("verify_after_execute", false);
+  // A check of the typed path still running is dropped, not awaited by the start.
+  const stale = deferred();
+  harness.admitLocation = (...values) => {
+    harness.calls.push(["admit", ...values]);
+    return stale.promise;
+  };
+  callbacks.onValidate("source");
+  await turns();
+  const admissions = () => harness.calls.filter((call) => call[0] === "admit").length;
+  assert.equal(admissions(), 1);
+  const form = harness.model;
+  const revision = form.revision;
+  form.actionMessage = cause("folder_unconfirmed");
+  const renders = harness.createStates.length;
+  const application = syncApplication();
+  assert.equal(callbacks.onApplyPreset(application), true);
+  assert.equal(harness.createStates.length, renders + 1, "exactly one render shows it");
+  assert.equal(form.actionMessage, null, "an earlier folder message is cleared");
+  application.options.filters.push("late");
+  stale.resolve(choice("source", "9", "C:\\typed-before"));
+  assert.equal(form.revision, revision + 1, "one edit");
+  assert.equal(form.source.text, "S:\\preset-5");
+  assert.equal(form.target.text, "T:\\preset-target");
+  assert.equal(form.source.candidate, null, "nothing left to admit by path text");
+  assert.deepEqual(form.options, APPLIED_OPTIONS, "every option is the preset's");
+  callbacks.onStartPlan();
+  assertRefused(harness, syncApplication("8"), "a starting form");
+  await until(() => harness.calls.some((call) => call[0] === "start-plan"), "start with the applied choices");
+  const start = harness.calls.find((call) => call[0] === "start-plan");
+  assert.deepEqual(start.slice(1, 5), [TASK_A, CHOICE("5"), CHOICE("6"), APPLIED_OPTIONS]);
+  assert.equal(admissions(), 1, "no folder is admitted again");
+  assert.equal(form.source.text, "S:\\preset-5", "the dropped check changes nothing");
+});
+
+cases.set("apply-preset-inventory-start", async () => {
+  const harness = await loadScenario();
+  const callbacks = harness.callbacks;
+  callbacks.onMode("inventory");
+  callbacks.onEdit("source", "I:\\typed-before");
+  const options = structuredClone(harness.model.options);
+  assert.equal(callbacks.onApplyPreset(inventoryApplication()), true);
+  assert.equal(harness.model.source.text, "R:\\preset-root");
+  assert.deepEqual(harness.model.options, options, "an Integrity preset keeps the options");
+  callbacks.onStartInventory();
+  await until(() => harness.calls.some((call) => call[0] === "start-inventory"), "start with the applied root");
+  const start = harness.calls.find((call) => call[0] === "start-inventory");
+  assert.deepEqual(start.slice(1, 3), [TASK_A, CHOICE("7")]);
+  assert.equal(harness.calls.some((call) => call[0] === "admit"), false, "the root is not admitted again");
+});
+
+cases.set("apply-preset-frozen", async () => {
+  const harness = await loadScenario({ snapshot: {
+    setup_state: "frozen", task_kind: "sync-plan",
+    source: { display: "C:\\source", location_id: "41" },
+    target: { display: "D:\\target", location_id: "42" }, root: null,
+    options: structuredClone(DEFAULT_OPTIONS), plan_again: null,
+  } });
+  assertRefused(harness, syncApplication(), "a frozen Setup");
+});
+
+cases.set("apply-preset-batch-running", async () => {
+  const harness = await loadScenario();
+  const callbacks = harness.callbacks;
+  callbacks.onEdit("source", "C:\\queued-source");
+  callbacks.onEdit("target", "D:\\queued-target");
+  callbacks.onAddPair();
+  const admission = deferred();
+  harness.admitLocation = () => admission.promise;
+  callbacks.onStartBatch();
+  assert.equal(harness.setup.batchRunning, true);
+  assert.equal(harness.model.attempt, null, "the batch holds no form attempt");
+  assertRefused(harness, syncApplication(), "a running batch");
+});
+
+cases.set("apply-preset-close-pending", async () => {
+  const harness = await loadScenario();
+  const closing = deferred();
+  harness.closeTask = (...values) => {
+    harness.calls.push(["close", ...values]);
+    return closing.promise;
+  };
+  harness.railCallbacks.onClose(TASK_A);
+  await until(() => harness.setup.closePending, "close pending");
+  assertRefused(harness, syncApplication(), "a pending close");
+});
+
+cases.set("apply-preset-kind-mismatch", async () => {
+  const harness = await loadScenario();
+  harness.callbacks.onEdit("source", "C:\\typed");
+  assertRefused(harness, inventoryApplication(), "an Integrity preset on Sync");
+  harness.callbacks.onMode("inventory");
+  assertRefused(harness, syncApplication(), "a Sync preset on Integrity");
+});
+
+// Setup refuses while a start or close outcome is unresolved, as its other
+// edits are fenced; each fence is set alone here.
+cases.set("apply-preset-recovery-fences", async () => {
+  const harness = await loadScenario();
+  const task = harness.tasks.get(TASK_A);
+  task.attempts.start.startRecovery = fakeRecoveryHandle({ state: "fixed-unknown" });
+  assertRefused(harness, syncApplication(), "a fixed start outcome");
+  task.attempts.start.startRecovery = null;
+  task.attempts.close.closeRecovery = fakeRecoveryHandle({ canCheck: true });
+  assertRefused(harness, syncApplication(), "a checkable close outcome");
+  task.attempts.close.closeRecovery = fakeRecoveryHandle({ state: "fixed-unknown" });
+  assertRefused(harness, syncApplication(), "a fixed close outcome");
+  task.attempts.close.closeRecovery = null;
+  assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true, "it applies once they clear");
+});
+
+// A folder picker still open when a preset applies answers into nothing: the
+// applied row is a new edit, so neither its result nor its failure lands.
+cases.set("apply-preset-during-picker", async () => {
+  const harness = await loadScenario();
+  const picking = deferred();
+  harness.pickFolder = (purpose) => {
+    harness.calls.push(["pick", purpose]);
+    return picking.promise;
+  };
+  harness.callbacks.onPick("source");
+  assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true);
+  picking.reject(new Error("picker failed"));
+  await turns();
+  assert.equal(harness.model.source.location.choice_id, CHOICE("5"), "the applied folder stays");
+  assert.equal(harness.model.actionMessage, null, "and no failure is reported for it");
+});
+
+// A Sync form without options (defaults unread) cannot take a Sync preset.
+cases.set("apply-preset-no-options", async () => {
+  const harness = await loadScenario({ snapshot: { ...defaultSnapshot(), options: null } });
+  assertRefused(harness, syncApplication(), "a form without options");
+});
+
+// A failure part-way (here an application without options) leaves every
+// field as it was: nothing is half applied.
+cases.set("apply-preset-no-half-apply", async () => {
+  const harness = await loadScenario();
+  harness.callbacks.onEdit("source", "C:\\typed");
+  const form = harness.model;
+  const before = formFields(form);
+  assert.throws(() => harness.callbacks.onApplyPreset({ ...syncApplication(), options: null }), TypeError);
+  assert.deepEqual(formFields(form), before);
+
+  // A choice without a display leaves no typed text beside another folder's choice.
+  const unnamed = syncApplication();
+  unnamed.source.display = null;
+  assert.equal(harness.callbacks.onApplyPreset(unnamed), true);
+  assert.equal(form.source.text, "");
+});
+
 const scenario = process.argv[3];
 if (scenario === "--list") {
   console.log(JSON.stringify([...cases.keys()]));

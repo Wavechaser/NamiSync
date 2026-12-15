@@ -113,6 +113,16 @@ SETUP_APP_SCENARIOS = (
     "rail-full-two-facts",
     "rail-full-success-plan-again",
     "rail-full-success-batch",
+    "apply-preset-sync-start",
+    "apply-preset-inventory-start",
+    "apply-preset-frozen",
+    "apply-preset-batch-running",
+    "apply-preset-close-pending",
+    "apply-preset-kind-mismatch",
+    "apply-preset-recovery-fences",
+    "apply-preset-during-picker",
+    "apply-preset-no-options",
+    "apply-preset-no-half-apply",
 )
 
 

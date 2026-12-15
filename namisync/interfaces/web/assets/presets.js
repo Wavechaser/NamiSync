@@ -55,7 +55,8 @@ function availabilityLabel(state) {
 // alone ({ probe: false }, for Settings, which shows no availability): then a
 // preset whose kind and folders were listed before, under any name, keeps that
 // availability; any other reads Could not check and leaves the store
-// unchecked until a probing read, which Setup's card asks for when it renders.
+// unchecked until a probing read is asked for, which Setup's card does when it
+// renders.
 // Refreshes asked for while one runs coalesce into one more run, and an older
 // run's results never replace a newer request's.
 export function createPresetsStore() {
@@ -76,6 +77,9 @@ export function createPresetsStore() {
     reads.renew();
     pending = true;
     probeWanted ||= probe;
+    // A probing read asked for settles the debt now: renders while it runs ask
+    // for nothing more, and a superseded run hands its probe on (probeWanted).
+    if (probe) unchecked = false;
     if (listing === "idle" || listing === "unavailable") listing = "reading";
     if (probe) for (const preset of presets) states.set(preset.name, "checking");
     notify();
@@ -97,7 +101,6 @@ export function createPresetsStore() {
       listing = read.state;
       presets = read.presets;
       if (probing) {
-        unchecked = false;
         states = new Map(presets.map((preset) => [preset.name, "checking"]));
         raw = new Map();
       } else {
@@ -265,7 +268,8 @@ function applyRefusal(reason, name) {
 
 // The Setup card. onApplyPreset(application) receives a validated application
 // of the clicked preset whose every location is resolved, only while Setup is
-// as it was at the click; onApplied runs after it. A page showing several cards
+// as it was at the click; it returns false when it changed nothing, and
+// otherwise onApplied runs after it. A page showing several cards
 // may give each its own store and dispose() of a card it drops.
 export function createPresetsCard({ onApplyPreset, onApplied, store = presetsStore() }) {
   if (typeof onApplyPreset !== "function" || typeof onApplied !== "function") {
@@ -504,8 +508,10 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
           store.refresh();
         } else if (application.preset.kind !== token.kind || !sameContext(token)) {
           text = `${quoted(preset.name)} was not applied: Setup changed meanwhile.`;
+        } else if (onApplyPreset(application) === false) {
+          // The host refused it unchanged: Setup cannot take it now.
+          text = `${quoted(preset.name)} was not applied: Setup changed meanwhile.`;
         } else {
-          onApplyPreset(application);
           onApplied(application);
           text = application.preset.kind === "sync"
             ? `Applied ${quoted(preset.name)}. Folders and all options were replaced.`
@@ -796,7 +802,7 @@ export function installPresetsSettings(section, { store = presetsStore() } = {})
       preset, mode: editing?.name === preset.name ? editing.mode : null, enabled: listing === "ready",
     })));
     viewport.hidden = presets.length === 0;
-    const stateText = listing === "ready" && presets.length === 0 ? "No presets yet."
+    const stateText = listing === "ready" && presets.length === 0 ? "No presets yet. Save one from Setup."
       : listing === "damaged"
         ? "Saved presets could not be read. Set the damaged file aside to start a new list; it is kept, not deleted. Setup still works without presets."
         : listing === "newer-version" ? "Saved by a newer NamiSync; left untouched."

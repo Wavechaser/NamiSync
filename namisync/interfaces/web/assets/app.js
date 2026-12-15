@@ -220,6 +220,7 @@ const panel = createWorkPanel({
   onPick: pickLocation,
   onRecent: chooseRecentLocation,
   onRecentPair: chooseRecentPair,
+  onApplyPreset: applyPreset,
   onRefreshRecents: refreshRecentPairs,
   onMode: editMode,
   onOption: editOption,
@@ -4326,6 +4327,40 @@ async function chooseRecentPair(pair) {
     admitRow(task, form, "source", "source"),
     admitRow(task, form, "target", "target"),
   ]);
+}
+
+// A validated preset application (M2-B13b): its server-minted resolved choices
+// become the folders, as an admitted choice is installed, and a Sync preset's
+// options replace every option, all at once. Returns false, changing nothing,
+// when Setup cannot take it: frozen, starting, closing, a batch running, or
+// another task type.
+function applyPreset(application) {
+  const task = currentTask();
+  const form = task?.attempts.start.form;
+  const mode = application.preset.kind === "sync" ? "sync-plan" : "inventory";
+  if (
+    task === null || !formIsEditable(form) || form.mode !== mode || batchRunning()
+    || task.attempts.close.closePending || checkableOutcome(task.attempts.close.closeRecovery)
+    || fixedOutcome(task.attempts.close.closeRecovery) || fixedOutcome(task.attempts.start.startRecovery)
+    || (mode === "sync-plan" && form.options === null)
+  ) return false;
+  const options = mode === "sync-plan" ? cloneOptions(application.options) : null;
+  const choices = mode === "sync-plan"
+    ? [["source", application.source], ["target", application.target]]
+    : [["source", application.root]];
+  for (const [rowName, choice] of choices) {
+    const row = form[rowName];
+    clearLocationChoice(row);
+    row.candidate = null;
+    acceptLocation(row, choice);
+    row.text = choice.display ?? "";
+    row.revision += 1;
+  }
+  if (options !== null) form.options = options;
+  form.revision += 1;
+  form.actionMessage = null;
+  renderTasks();
+  return true;
 }
 
 function editOption(key, value) {

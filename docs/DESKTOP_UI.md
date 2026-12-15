@@ -559,6 +559,39 @@ Editing abandons it; refusal starts nothing. Picker/mount waits keep their guard
 Ambiguity requires an explicit current mount, expiring purpose-bound reference and
 fresh checks—not first-match or cached authorization.
 
+#### Presets
+
+The Presets card sits between Setup and Recent pairs and lists only the selected
+type's presets as Name, Folders and Availability, in the shared data table with
+Recent pairs' row geometry and five slots. Names and paths are marked; a volume
+root reads (volume root). Availability uses Recent pairs' labels per location
+(Online, Offline, Unavailable, Checking…, Could not check, with the reason in the
+row tooltip); every row stays visible and only an all-Online row applies, while
+an all-Checking row stays focusable but inert. A new Setup form, Refresh, or a
+Settings read that left availability unchecked reads and probes the list again.
+
+Applying is all or nothing: a Sync preset replaces both folders and every option,
+an Integrity preset the root, and More options opens to show them. The folders
+arrive as freshly checked choices, so Create starts with them without admitting
+them again or asking for a mount (the start still re-checks them). Nothing
+changes unless the answer is the clicked preset's, every folder resolves, and
+Setup is unchanged since the click (same form, no edit, same type) and can still
+take it (not frozen, starting, closing or running a batch); otherwise the status
+names why ("was not applied: it no longer exists", "presets changed meanwhile",
+"its source folder is offline", "Setup changed meanwhile", or that NamiSync could
+not confirm it), and refusals other than a changed Setup read the list again.
+
+Save as preset opens an inline Preset name row (Enter or Save, Escape or Cancel)
+that saves the checked folders and current options; unchecked folders, a taken
+name, 32 presets, an invalid name or options, an unavailable or overlapping
+folder, a damaged or newer file and an expired folder choice each refuse with
+the next step. An unconfirmed save is reconciled by the re-read list, never
+resent. States: per-type empty guidance, a damaged file (Setup still works; Set
+damaged file aside keeps it), a newer file left untouched, an unread list with
+Refresh, and Reading presets…. A control a paint hides or disables hands focus
+to Save as preset after naming or recovery, otherwise to Refresh. One action
+runs at a time, and the card is hidden while Setup is frozen.
+
 #### Recent pairs and batches
 
 Recent pairs and the batch are instances of the shared data table
@@ -1023,8 +1056,8 @@ Focus moves to a renamed row's Rename or the row after a deleted one, once, on
 the paint that settles that change and only if focus is still in the card; a
 focused control that vanishes hands focus to Refresh. A damaged file offers Set
 damaged file aside (kept, not deleted), a newer file is left untouched, an empty
-list reads "No presets yet." and an unread list offers Refresh. A taken name
-asks for another.
+list reads "No presets yet. Save one from Setup." and an unread list offers
+Refresh. A taken name asks for another.
 
 Theme uses the appearance contract above. About shows version/nickname, License and
 Open source acknowledgements, no resting underline; shared neutral hover/press with

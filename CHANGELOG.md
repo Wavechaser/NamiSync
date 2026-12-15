@@ -29,6 +29,14 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
 
 #### Presets file and commands (2026-12-15)
 
+- Setup gains a Presets card between Setup and Recent pairs (M2-B13b). It
+  lists the selected task type's presets with their folders and availability;
+  only a preset whose folders are all online can be applied, and applying
+  replaces Setup's folders and, for Sync, every option at once, or changes
+  nothing and says why. Save as preset names the current folders and options.
+  Settings gains a Presets card to rename and delete presets of both types. A
+  damaged presets file shows its recovery in both cards while Recent pairs and
+  Create keep working.
 - `presets.json` beside `settings.json` keeps up to 32 named sync and
   inventory setups (M2-B13a). Folders are stored by volume identity (serial
   and file system) and relative path, never by drive letter, and applying a
@@ -38,7 +46,7 @@ owns checkpoint scope and gates. Segment B started on 2026-12-13.
   file, hostile JSON included, refuses saves until it is explicitly set
   aside, and a newer version is left untouched. The desktop bridge gains
   `read_presets`, `probe_presets`, `apply_preset`, `save_preset`,
-  `rename_preset`, `delete_preset` and `recover_presets`; no UI or CLI yet.
+  `rename_preset`, `delete_preset` and `recover_presets`; no CLI yet.
 
 #### Settings file replace under readers (2026-12-15)
 
