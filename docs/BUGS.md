@@ -3021,6 +3021,19 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Database artifact ownership and rollback
 
+<a id="bug-0378"></a>
+
+- MINOR - OPEN (2026-12-15). Settings integer limit misclassification. A
+  `settings.json` holding an integer of more than 4,300 digits raises a bare
+  `ValueError` from `SemanticSettingsStore.read` instead of
+  `SettingsFormatError`, so `namisync settings show` exits `4` "Settings could
+  not be read ... check that it can be read" rather than naming the file
+  malformed and how to set it aside; nothing is changed. Deep nesting within
+  the byte limit is already reported as malformed. Cause: `db/settings.py`
+  catches `JSONDecodeError` but not Python's integer-string limit, a
+  `ValueError`. Found at M2-B13a's review, where the presets store had the
+  same gap and fixed it.
+
 <a id="bug-0377"></a>
 
 - MINOR - FIXED (2026-12-15). Settings replacement sharing violation. Two
