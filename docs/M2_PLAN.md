@@ -1322,6 +1322,37 @@ Checkpoints:
     the production probe reports a removed folder as not Online; a misplaced
     `presets.json` reaches the card as a catchable command error; a slot's
     30-minute lifetime and 32-entry table suffice for an applied preset.
+  - **Checkpoint review** (2026-12-15, black-box, real app). No always-stop.
+    The last assumption broke: each apply mints two folder-choice slots, so
+    about 16 applies evict another task's checked folders and its Create fails
+    with "Review the setup and try again" while they still look checked
+    (M2-B19). Card corrections before close: its status line outlived the
+    task, form and file state it was made for; an applied preset was checked
+    by name only; a name-taken refusal echoed the typed spelling although
+    names ignore case; an unreadable `presets.json` read as "Use Refresh" and
+    left Save enabled. Unrecorded assumptions it found: the card is shared by
+    every task, and applies have a single writer.
+  - **Visual review** (user, 2026-12-15): approved from the journey
+    screenshots and headed runs; the gallery could not be opened from this
+    branch because `gui.ps1` launches the main checkout's environment. GUI
+    tweaks (button placement, column widths) come later and do not block.
+    Path truncation at the end of long folder paths is a known, accepted
+    limitation; the user prefers it fixed in both Presets and Recent pairs,
+    not blocking.
+- **M2-B19 Folder choice table under applies** (accepted 2026-12-15, by user
+  decision at M2-B13's checkpoint review; before B13 closes). The desktop's
+  folder-choice slot table (`interfaces/web/slots.py`, 32 entries, 30-minute
+  lifetime, least recently used evicted) predates B13, but presets made
+  eviction routine: each apply mints two slots. The outcome: an apply of a
+  location already held reuses its live slot instead of minting another; the
+  table is sized for realistic use (about 128, within BRIDGE's bounds); and a
+  Create whose choice expired or was evicted marks that folder unchecked and
+  says to choose it again, instead of "Review the setup and try again".
+  Closes on: 18 applies in one task leaving another task's Create working; an
+  expired or evicted choice at Create guiding to the folder; slots still
+  server-minted, bounded and never granting authority. Any `app.js` change is
+  the smallest hook, as M2-B15 owns that file. Non-goals: persisting slots,
+  per-task slot ownership, presets UI changes.
 - **M2-B14 High contrast pass** (proposed). High contrast is unreviewed. One
   pass after the window rows, which change it again. Depends on B1 and B4.
   Closes on: the user's review under a real Windows contrast theme.
