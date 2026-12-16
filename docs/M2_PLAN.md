@@ -1560,13 +1560,17 @@ the gaps accepted at B13 closeout.
   | Responsibility | Owns | Permitted direction |
   | --- | --- | --- |
   | Host | Admission, committed selection, session and effect identity, terminal evidence, bounded projections and revisions | Publish facts through the existing task port and bridge. The browser cannot infer authority from a label or the visible pane. |
-  | Bridge | Native access, wire checks, request identity, delivery, original-result observation and transport failures | Only browser layer touching pywebview. Returns validated observations or handles. No page or task policy. |
+  | Command bridge | Wire checks, request identity, delivery, original-result observation and transport failures | Only `bridge.js` calls pywebview. It also receives command completions on `chrome.webview`. Returns validated observations or handles. No page or task policy. |
+  | Host notifications | `readiness.js` receives and buffers readiness. `appearance.js` validates and applies appearance revisions. | `app.js` passes `window.chrome.webview` to these two receivers at bootstrap. Each accepts only its own messages. Neither issues commands or owns task state. |
   | Task state | One accepted observation per task and relevant session, replacement and retirement, derived rail and pane facts | Private writes through adoption transitions. Accept host facts, expose read-only views. No I/O, component or command dependency. |
   | Commands | User intent, attempt lifetime, conflict and hold rules, settlement and recovery across navigation | Call the bridge and state transitions. Derive availability from observations and live attempts. Never consult rendered status. |
   | Review state | Publication, view, window and detail freshness, reads still needed, highlight and selection receipts | Accept results against the owning task and publication. Return data or read demand to commands. No transport, DOM or independent task lifecycle. |
   | Components | Render projections and emit intent. Keep local focus, scroll, editors and other disposable interaction state | Receive views and callbacks. No native calls, writable task records or independent effect decisions. |
-  | `app.js` | Bootstrap, wiring and routing through B4 navigation | Compose owners and choose the displayed surface. No domain branching on replies, pending flags, retries or per-page workflows. Nothing imports it. |
+  | `app.js` | Bootstrap, wiring and routing through B4 navigation | Install receivers and choose the displayed surface. No message decoding, domain branching on replies, pending flags, retries or per-page workflows. Nothing imports it. |
 
+  Check both global channels alongside imports. Exercise early readiness,
+  out-of-order appearance and command completion on the shared message
+  channel. Each message reaches only its intended handler's state.
   Keep plain ES modules. Dependencies flow from composition to components
   and commands, from commands to bridge and state, with pure values and
   selectors shared below them. Pass identities and results across boundaries.
@@ -1575,12 +1579,16 @@ the gaps accepted at B13 closeout.
 #### Foundation changes
 
 - **M2-S3 Execution admission and settlement** (proposed, after S2).
-  First consumer is today's Execute. Give the application lifecycle one
-  commitment decision for the reviewed selection. The service coordinates
-  it and the review displays it. Eliminate competing decisions in
-  `start_task_execution`, `_start_execution_once` and the adapter's
-  `mark_selection_committed`. Keep dispatcher custody
-  and adapter delivery separate. Project the original execution identity
+  Keep the selection phase in the service's existing `_PlanSelectionState`.
+  Both `start_task_execution` and `_start_execution_once` use one service
+  function to check and freeze the reviewed selection under the same lock
+  and one settlement path to commit it or reopen it on failed admission.
+  Preserve the direct route's pristine-selection and commit-token rules
+  and the task route's preflight refusal and delivery attachment. Keep
+  submission outside the selection lock. The lifecycle binds the admitted
+  session, the dispatcher owns custody and the adapter delivers the result.
+  The review projects commitment instead of deciding it again through
+  `mark_selection_committed`. Project the original execution identity
   alongside the current session where needed, through task port, host and
   browser admission, even after Verify or release.
   - **First outcome, its own commit.** Repair [BUG-0399](BUGS.md#bug-0399)
@@ -1594,19 +1602,15 @@ the gaps accepted at B13 closeout.
     attach rejection before prior delivery capture, and concurrent Setup
     starts meeting retryable cleanup. Every opened start response completes,
     every transition ends or has explicit recovery, and commitment agrees
-    with the actual admission. Gate on real service/registry races,
-    duplicate intent and rollback, direct CLI start and bounded bridge
-    round trips. Never turn lost delivery into a second start.
+    with the actual admission. Race both routes on one reviewed plan in
+    the same service. At most one execution may start. Test stale
+    revisions, confirmation, token refusal, duplicate intent, rollback,
+    direct CLI start and bounded bridge round trips. Never turn lost
+    delivery into a second start.
 - **M2-S4 Task observations and command attempts** (proposed, after S3).
-  Route task list, drain, start replies, control, release and Close through
-  one adoption path and the appropriate command owner. Keep transport
-  recovery in the bridge. An original-result handle answers what happened
-  to one submission. A current-state read answers what is true now. Remove
-  page-side reconstructions of either protocol. Replace the writable
-  record behind A13b's accessors, scattered identity checks and mirrored
-  Close flags. Switching tasks can discard a paint while the command
-  continues. Derive holds for both reviews from the live attempt.
-  Drive Check and Reload from facts, never a cause code or prose.
+  Keep one checkpoint and size report. After the harness, land observations
+  and attempts as separately verified changes in that order. S5, S7 and the
+  exit target decision wait for both.
   - **First outcome: the probe harness.** The shell, flow matrix, Plan,
     Inventory and Setup probes rewrite `app.js` source or export its
     internals by name, and several write task records directly, so moving
@@ -1615,10 +1619,25 @@ the gaps accepted at B13 closeout.
     observes calls and rendered results. Move the cases S4 affects to it
     before moving product code, passing on the unchanged product. S5 to S8
     move theirs as they land. No product hook exists only for tests.
-  - Gate on the waived A13b Verify move from B9. Lose Execute's reply,
-    advance to Verify while the Plan read is busy or fails, deliver the
-    old reply last. The original execution settles once without a forced
-    Plan read, the dialog retires and Close follows real custody. Also
+  - **Observations.** Adopt host facts from task lists, drain, start and
+    control replies through one private writer. Replace the writable
+    snapshot behind A13b's accessors and scattered freshness checks.
+    Existing attempt handlers consume the accepted facts directly.
+    Verify that an older list or drain cannot undo a session change,
+    overwrite terminal evidence or resurrect a removed task. Rail and
+    pane agree on the original execution after a move to Verify.
+  - **Command attempts.** Move intent, holds and settlement for starts,
+    controls, release and Close to the command owner. Both reviews derive
+    holds from the same live attempt. Remove mirrored Close flags. Keep
+    transport recovery in the bridge. Observing an original result answers
+    what happened to a submission. A current-state read answers what is
+    true now. Drive Check and Reload from these facts. Switching tasks
+    can retire a paint while the command continues.
+  - Gate the integrated row on the waived A13b Verify move from B9.
+    Lose Execute's reply, advance to Verify while the Plan read is busy
+    or fails, then deliver the old reply last. The original execution
+    settles once without a forced Plan read, the dialog retires and
+    Close follows real custody. Also
     cover replacement, lost observation, terminal release, failed Close
     and a late reply after removal in the production shell and bridge probes.
 - **M2-S5 Review reads and actions** (proposed, after S4). Migrate Plan
@@ -1665,7 +1684,9 @@ the gaps accepted at B13 closeout.
   history. No B20 Update.
   - Gate on B13's [BUG-0400](BUGS.md#bug-0400),
     [BUG-0403](BUGS.md#bug-0403) and live [BUG-0404](BUGS.md#bug-0404)
-    cases. Switch tasks while saving, check a folder during editing,
+    cases. [EV-0061](../evidence/EV-0061/README.md) separates the
+    reproduced listener failure from the retired Settings card and
+    hypothetical edits. Switch tasks while saving, check a folder during editing,
     delay Apply across an edit and fail refresh after success. No lost
     draft, wrong focus transfer, false failure or repeated write. Keep
     fresh folder admission and the headed save/apply journey.

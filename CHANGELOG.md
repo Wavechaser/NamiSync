@@ -42,6 +42,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   import direction is tested from S2, BUG-0399 is repaired before S3's other
   work and a shared probe harness comes before S4's. S6 keeps B15's travel
   rule. Each row reports its size change, with an exit target agreed after S4.
+- Kept selection admission in the service in S3's design, separated S4's
+  observations and attempts, and named the WebView2 message receivers in
+  S2. Preserved and replayed the B13b preset cases for S7 in
+  [EV-0061](evidence/EV-0061/README.md).
 
 ### M2 Segment B
 

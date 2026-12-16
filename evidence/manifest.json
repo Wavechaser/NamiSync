@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 61,
+  "next_id": 62,
   "records": [
     {
       "id": "EV-0001",
@@ -2129,6 +2129,39 @@
           "path": "screens/presets-listed.png",
           "bytes": 122865,
           "sha256": "20e0a238b04cf407ca57745fef82ac9d4eec5ec21c5ed31aa5f141ba4e31306a"
+        }
+      ]
+    },
+    {
+      "id": "EV-0061",
+      "title": "BUG-0404 presets runner review reproducers",
+      "date": "2026-12-16",
+      "origin": "M2-B13b review-runner scratch at the action runner review, before the move to Setup edit mode",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 2291,
+          "sha256": "484e02fa243b4de43db74d440f956840e1e1cfa28f1dfa59215ee9846023a2fa"
+        },
+        {
+          "path": "mutant_demo.mjs",
+          "bytes": 6501,
+          "sha256": "a938555a5a573a3c94a7548ce153b196b5cff86a05970f484132f1e7093806fe"
+        },
+        {
+          "path": "mutate.py",
+          "bytes": 6913,
+          "sha256": "f038f4f226bbf22c48c2af1cdb419f37a4992e7790f7b66bbf792b23fccda229"
+        },
+        {
+          "path": "replay.py",
+          "bytes": 2946,
+          "sha256": "adb5b0770282762bbab96623c23c7d6acb71fe9528438c6b672c7fce77907aa6"
+        },
+        {
+          "path": "review_probe.mjs",
+          "bytes": 10688,
+          "sha256": "d506d8fdb5c1d9c2b809a8d9447ae1b19aab562af86632b7829d3b87ccdfb15c"
         }
       ]
     }

@@ -1427,20 +1427,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0404"></a>
 
-- MINOR - OPEN (2026-12-16). Presets status runner gaps. The action runner
-  (M2-B13b) owns the Presets card's status line, context and texts, but a
-  further instance can still be written without touching it: a second
-  status-bearing element (`aria-live` or `role="alert"`) written in an action's
-  settle effect shows in another task; a local check thrown inside an action's
-  send reads as "unsent", whose save text guesses a filter cause; a new surface
-  can give the runner a constant context. The static scan knows status writers
-  by name only. Also: a store listener that throws during a change's re-read
-  turns a completed save into the "cannot be saved" text and skips the re-read,
-  and a rename refused as taken and answered after a task switch leaves the row
-  in rename mode with no explanation. Recorded under the user's fallback rule
-  when the runner's review found these; reworded when outcome 8 removed
-  Settings' card. Reproducers in the review's
-  `review_probe.mjs` and `mutate.py` (session scratch).
+- MINOR - OPEN (2026-12-16). Presets status runner gaps. After the desktop
+  reports a successful save, a throwing store listener can skip the reread
+  and turn the result into “These options cannot be saved.” The runner
+  treats a refresh failure as a failure of the change. Reproduced with an
+  injected listener fault at `52417c47`. The unexplained rename refusal
+  was observed on reopening the former Settings card and did not reproduce
+  on switching tasks in Setup. The B13b review also demonstrated hypothetical
+  status writers outside the runner, misleading local refusals and a
+  constant context on edited copies. Original reproducers and replay under
+  [EV-0061](../evidence/EV-0061/README.md), retained from the B13b fallback.
 
 <a id="bug-0402"></a>
 
