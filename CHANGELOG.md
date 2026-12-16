@@ -56,6 +56,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   replay stays blocked. Refused Close resumes the latest review request
   and preserves typed search. Initial table timing now starts before
   the read on both surfaces.
+- S6 keeps Space on the intended selection when an arrow reply arrives
+  late. If the highlight changed, both lists ask for a fresh highlight.
+  Paging in a disabled checkbox leaves Follow and scroll alone.
 
 #### Project pages tool (2026-12-16)
 

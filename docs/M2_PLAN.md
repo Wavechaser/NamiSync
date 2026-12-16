@@ -18,7 +18,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S5 are complete. Continue through S5–S9 in dependency order
+ids. S1–S6 are complete. Continue through S7–S9 in dependency order
 under the user's Segment S direction. Expand each row at entry.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1575,64 +1575,45 @@ the gaps accepted at B13 closeout.
   headed deselections. All 13 import contracts held. Independent review
   passed 199 checks. The headed run passed 36, with 19 deferred to S9
   by the user. Product/tests/tools Δ −66/+128/−1 against `d58037e9`.
-- **M2-S6 Table intent and reviewed selection** (accepted, 2026-12-16,
-  product base `c10d5064`).
-  - **Known instances and boundaries.** Two commits. First fix disabled
-    Space after paging without changing travel. Then bind checkbox
-    gestures and paging to the committed selection scope. Rechecked the
-    `d89adbf2` survey against S5's read and action guards. In `data_table.js` check the paged-in
-    checkbox before reveal. Capture row or range intent once from the
-    admitted paint for both review pages. Check Inventory summary adoption
-    against the controller accepting the window. Challenge Plan paging
-    with both orders of the highlight receipt and scroll read before
-    changing it. Preserve header scope and Plan's explicit row menu.
-    Trace the callbacks through `app.js`, bridge and both native review
-    owners. Use the tree, page, shell and Inventory probes, B15 writer
-    checks and headed journeys. Exercise real checkbox changes and
-    check membership at the authority after focus moves.
-  Decide once which scope a selection gesture acts on. The gesture names
-  the row or highlighted scope the user saw. Review state knows which
-  accepted revision was painted. The host checks and applies that scope
-  atomically. Remove decisions split between DOM highlight flags, queued
-  steps and page-specific selection handlers. A changed target requires a
-  fresh, intelligible choice.
-  - **Kept from B15.** The single active row and travel origin are
-    delivered, with [EV-0059](../evidence/EV-0059/README.md) and static
-    checks on their writers. S6 consumes that rule and does not redesign
-    it. If a case below cannot close without changing it, stop and bring
-    that to the user.
-  - Use B15's held-arrow Space case (moderate, 201 items deselected on
-    following the old advice), Space paging in a disabled row and turning
-    Follow off, and Plan paging after a late highlight (unverified).
-    Gate on both tables with delayed replies, range and folder actions,
-    view changes and Follow. One gesture changes the intended scope at
-    most once or visibly declines. Never turn a retry into a folder toggle.
-    Keep bounded windows and keyboard access in headed use.
-- **M2-S7 Setup and preset actions** (after S4). Use the new
-  command boundary for choices, Create and presets. Share one listing,
-  bind the draft to its task and editor to its context. Apply to the
-  originating draft only while still current. Separate the result of a
-  save, rename or delete from listing refresh, notification and focus.
-  Remove stale guidance on context change instead of preserving its
-  history. No B20 Update.
-  - **Design survey at `d89adbf2`.** Serialize edits to the shell,
-    command wiring and wheel checks with S5 and S6. First separate the
-    shared preset listing and write results from card rendering. Retire
-    the presets bridge exception. Then bind choices, Create, Apply and
-    editor effects to the live Setup draft. Check task switches including
-    return to the same task and reopening an editor. A folder check may
-    change the choice without changing the input revision. Keep picker
-    and mount guards, admission and batch behavior. Exercise the store,
-    Setup, bridge, gallery and installed save/apply consumers. Exclude
-    retired Settings behavior and hypothetical changes from EV-0061.
-  - Gate on B13's [BUG-0400](BUGS.md#bug-0400),
-    [BUG-0403](BUGS.md#bug-0403) and live [BUG-0404](BUGS.md#bug-0404)
-    cases. [EV-0061](../evidence/EV-0061/README.md) separates the
-    reproduced listener failure from the retired Settings card and
-    hypothetical edits. Switch tasks while saving, check a folder during editing,
-    delay Apply across an edit and fail refresh after success. No lost
-    draft, wrong focus transfer, false failure or repeated write. Keep
-    fresh folder admission and the headed save/apply journey.
+- **M2-S6 Table intent and reviewed selection** (complete, 2026-12-16,
+  `68c7f0ab`, `40e18266`). Disabled or absent checkboxes keep scroll and
+  Follow. Both pages use the admitted row and matching summary. A range
+  conflict asks for a fresh highlight. Review found one combined case,
+  a detached folder paged back in with a changed highlight. Space now
+  declines before the click. Plan paging reconciles the pending receipt
+  in either reply order. B15 travel, header and menu scope, native
+  membership and bounded reads remain unchanged. See
+  [BUG-0416](BUGS.md#bug-0416)–[0418](BUGS.md#bug-0418).
+  Focused checks passed 1,042 with one deselected. Headed checks passed
+  36 with the same 19 deferred at S9. Product/tests/tools Δ +15/+133/0.
+- **M2-S7 Setup and preset actions** (accepted, 2026-12-16, after S4,
+  rechecked against S6 `40e18266`). No S6 changes to the Setup, choice or
+  preset routes surveyed at `d89adbf2`. Two atomic outcomes.
+  - Give one preset command owner custody of the shared listing, probe
+    and write results. Inject it into Setup via composition. Remove the
+    preset card's bridge exception, singleton and duplicate refresh paths.
+    Settle save, rename and delete independently of refresh, notification
+    and focus. Preserve one command per gesture, coalescing and reply
+    classification.
+    For [BUG-0404](BUGS.md#bug-0404) throw from a subscriber, fail the
+    reread after a successful write, and check both the reported result
+    and write count. [EV-0061](../evidence/EV-0061/README.md) separates
+    the live case from retired Settings behavior and hypothetical edits.
+  - Move remaining folder choice and Apply commands out of `app.js`
+    alongside Create in `setup_commands.js`. Bind Apply and editor effects
+    to the originating Setup draft and current editing context. The card
+    retains a task's name draft and clears stale guidance on context change.
+    For [BUG-0400](BUGS.md#bug-0400) switch tasks during save and back,
+    reopen an editor and delay Apply across an edit. For
+    [BUG-0403](BUGS.md#bug-0403) check a folder without editing its text.
+    Check the choice itself. Changing the form revision on admission would
+    invalidate the picker and mount guards. Keep fresh admission, batch
+    and Create behavior. No B20 Update or native contract change.
+  - Gate both outcomes on the Setup, preset store, bridge and shell
+    probes, import and wheel checks, gallery and headed save/apply journey.
+    Challenge late focus transfer, lost drafts, repeated writes and false
+    failures before closure. Update Architecture, Interfaces, Bugs and
+    the B13 test authority with the cutover.
 - **M2-S8 Shell cutover** (proposed, after S5–S7). Finish the remaining
   routes, including startup, bulk controls, Settings and theme. Separate
   their command calls from rendering. Delete temporary adapters and
