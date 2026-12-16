@@ -176,8 +176,12 @@ rail and panel callbacks, and check calls and rendered results. A held
 background start can trigger a list without adding a refresh API. Keep
 synthetic task records local to isolated component fixtures. Review
 read, window and startup probes still have their own focused triggers.
-The review ownership checks require getter-only pending and recovery
-projections on both publications. The flow matrix and shell probes
+Check getter-only pending, recovery and outcome action on real Plan and
+Inventory publications. Exercise admission with a cleared or replaced
+notice. Use token fault cases and actual command counts for supersession.
+For presets, exercise the card's status, late effects and failure handling
+through the editor and command probes. Keep wire and capacity bounds.
+The flow matrix and shell probes
 exercise retirement, replacement and fixed outcomes. Adding a control
 name no longer requires classifying its lifetime in a table.
 The matrix challenges load replacement on both surfaces with late

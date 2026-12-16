@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
-import { bridgeDouble, taskProbe } from "./task_probe.mjs";
+import { bridgeDouble, assertReviewProjection, taskProbe } from "./task_probe.mjs";
 import { assertSameNode } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
@@ -375,6 +375,7 @@ assert.equal(executionExists(task), false);
 assert.ok(task.review.inventoryReview);
 assert.deepEqual(calls[1], ["window", taskId, 0, 0, 256]);
 let review = task.review.inventoryReview;
+assertReviewProjection(review);
 const cleanOpenCount = calls.filter(([name]) => name === "open").length;
 const cleanWindowCount = calls.filter(([name]) => name === "window").length;
 probe.select(taskId); await tick();

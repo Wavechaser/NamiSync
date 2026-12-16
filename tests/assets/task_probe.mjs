@@ -1,7 +1,16 @@
 // Capture the shell's public component boundaries. Each app instance has
 // its own callbacks and last paint, even when it shares the module graph.
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+export function assertReviewProjection(review) {
+  for (const field of ["pending", "recovery", "outcomeAction"]) {
+    const descriptor = Object.getOwnPropertyDescriptor(review, field);
+    assert.equal(typeof descriptor?.get, "function", field);
+    assert.equal(descriptor.set, undefined, field);
+  }
+}
 
 export function taskProbe() {
   let actions;

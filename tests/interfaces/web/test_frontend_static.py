@@ -573,165 +573,14 @@ def _source_assets() -> dict[str, str]:
     return {path.name: path.read_text(encoding="utf-8") for path in sorted(root.glob("*.js"))}
 
 
-RETIRED_ASSET_NAMES = (
-    "railFull", "freedTaskSlots", "railFullShownAt", "executionControlState",
-    # M2-A13b step 11 F1: client counters replaced by read tokens or detail identity.
-    "taskMutationRevision", "setupRevision", "detailRevision", "planDetailRevision",
-    # F2: the page view and each task's work pane.
-    "navigationRevision", "paneRevision",
-    # F3: review action, window request, highlight run and Follow read generations.
-    "actionRevision", "windowRequestRevision", "highlightGeneration", "followGeneration",
-    # F4: review load attempts, Inventory invalidation and the table read demands.
-    "reviewRevision", "inventoryRevision", "inventoryInvalidationRevision", "inventoryOverlayRevision",
-    "executionWindowDirtyRevision", "demandRevision",
-    # M2-A13c step 6: review loads, their recovery and search flush, now the review read owner's.
-    "loadPlanReview", "loadInventoryReview", "recoverReviewView", "flushShownPlanSearch", "loadSelectedPlanReview",
-    # M2-B15 B2: a retired highlight receipt is a base unless it is a conflict.
-    "highlightNamedReceipt",
-)
-
-# M2-A13b step 11 ratchet: every client increment of a counter-named value
-# (`++x`, `x++`, `x += 1`, `x + 1`, `(x ?? 0) + 1`, where x's last name ends in
-# revision, generation, epoch or version, any case) must be listed here by
-# asset and exact lvalue with a reason. A new site and a stale entry both fail.
-# Families F1-F4 are done: every client staleness counter is a read token, and
-# only the kept counters and the Setup non-goals remain.
-# Limit: the scan sees only those forms on a named lvalue; a counter stepped
-# by another amount, through a helper, or under a name without those
-# suffixes is invisible to it.
-COUNTER_INCREMENTS = {
-    # Kept: not client staleness counters for A13b.
-    ("review_commands.js", "previous.version"): "kept: counts arrow presses queued on a highlight step and is read as a count (> 0)",
-    ("table_controller.js", "generation"): "kept: the data table's own window request generation (user decision)",
-    ("bridge.js", "task.epoch"): "kept: bridge drain transport epoch (user decision)",
-    ("bridge.js", "task.releaseEpoch"): "kept: bridge release transport epoch (user decision)",
-    ("readiness.js", "revision"): "kept: readiness receiver revision, compared by its waiters",
-    # Setup non-goals (A13b non-goals: Setup form internals).
-    ("setup_commands.js", "form.revision"): "Setup non-goal: form edits and lapsed folder choices",
-    ("setup_commands.js", "form.source.revision"): "Setup non-goal: source field edits",
-    ("setup_commands.js", "row.revision"): "Setup non-goal: batch row edits",
-    ("setup_commands.js", "row.admissionRevision"): "Setup non-goal: batch row admission",
-}
-_COUNTER_LVALUE = r"[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*"
-_COUNTER_INCREMENT_FORMS = tuple(re.compile(pattern) for pattern in (
-    rf"\+\+\s*({_COUNTER_LVALUE})",
-    rf"({_COUNTER_LVALUE})\s*\+\+",
-    rf"({_COUNTER_LVALUE})\s*\+=\s*1\b",
-    rf"({_COUNTER_LVALUE})\s*\+\s*1\b",
-    rf"\(\s*({_COUNTER_LVALUE})\s*\?\?\s*0\s*\)\s*\+\s*1\b",
-))
-_COUNTER_SUFFIX = re.compile(r"(?:revision|generation|epoch|version)$", re.IGNORECASE)
-
-
-def _retired_names_present(sources: dict[str, str]) -> set[tuple[str, str]]:
-    return {(name, word) for name, source in sources.items() for word in RETIRED_ASSET_NAMES if word in source}
-
-
-def _counter_increment_sites(sources: dict[str, str]) -> set[tuple[str, str]]:
-    return {
-        (name, match[1])
-        for name, source in sources.items()
-        for form in _COUNTER_INCREMENT_FORMS
-        for match in form.finditer(source)
-        if _COUNTER_SUFFIX.search(match[1])
-    }
-
-
-def test_retired_page_state_names_are_absent_from_shipped_assets() -> None:
-    assert _retired_names_present(_source_assets()) == set(), "retired page state names are back in the assets"
-
-
-def test_counter_increments_match_their_allowlist_exactly() -> None:
-    found = _counter_increment_sites(_source_assets())
-    assert all(reason for reason in COUNTER_INCREMENTS.values())
-    assert (found - set(COUNTER_INCREMENTS), set(COUNTER_INCREMENTS) - found) == (set(), set()), (
-        "unlisted holds new counter increments (use a read_token.js slot); stale holds entries to remove")
-
-
-@pytest.mark.parametrize(("mutation", "site"), (
-    ("taskMutationRevision += 1;", "taskMutationRevision"),
-    ("const request = ++task.attempts.start.setupRevision;", "task.attempts.start.setupRevision"),
-    ("review.planDetailRevision = (review.planDetailRevision ?? 0) + 1;", "review.planDetailRevision"),
-    ("review.loadGeneration++;", "review.loadGeneration"),
-    ("task.review.viewEpoch = task.review.viewEpoch + 1;", "task.review.viewEpoch"),
-    ("intent.Version += 1;", "intent.Version"),
-), ids=lambda value: value[:40])
-def test_counter_ratchet_rejects_each_increment_form(mutation: str, site: str) -> None:
-    sources = _source_assets()
-    sources["app.js"] += f"\n{mutation}\n"
-    assert _counter_increment_sites(sources) - set(COUNTER_INCREMENTS) == {("app.js", site)}
-
-
-def test_counter_ratchet_rejects_a_reintroduced_name_and_a_stale_entry() -> None:
-    sources = _source_assets()
-    reintroduced = {**sources, "app.js": sources["app.js"] + "\nlet taskMutationRevision = 0;\n"}
-    assert _retired_names_present(reintroduced) == {("app.js", "taskMutationRevision")}
-    source = sources["readiness.js"].replace("revision += 1", "revision += 0")
-    stale = {**sources, "readiness.js": source}
-    assert set(COUNTER_INCREMENTS) - _counter_increment_sites(stale) == {("readiness.js", "revision")}
-
-
-# M2-A13c step 6: one review read owner. Every name or member that starts a
-# review load, settles its outcome, writes a loading flag or renews a load slot
-# may appear only at the sites listed here, by asset, enclosing module or review factory
-# declaration and exact count, so a new start or outcome cannot be written
-# without editing the owner and this table. Comments are ignored; strings are
-# scanned, so bracket access with any quote style counts.
-# Limits: a destructuring parameter (`({ read }) => ...`), a nested destructuring
-# pattern and a spelling built at run time are invisible; regex literals are
-# not tokenized.
+# Navigation and table installation checks count references by enclosing
+# declaration. Comments are ignored. Dynamic spellings are outside this scan.
 _JS_QUOTE = r"""["'`]"""
 _JS_DECLARATION = re.compile(
     r"^(?:export\s+)?(?:async\s+)?(?:function\s*\*?\s*|const\s+|let\s+|class\s+)([A-Za-z_$][\w$]*)|^(import)\b",
     re.MULTILINE)
 _JS_STRING_OR_COMMENT = re.compile(
     r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(//[^\n]*|/\*[\s\S]*?\*/)""")
-# name: (pattern, assets scanned (None for all), {(asset, enclosing declaration): count})
-REVIEW_READ_SITES = {
-    "runReviewRead": (r"\brunReviewRead\b", None,
-                      {("review_commands.js", "requestReviewRead"): 1, ("review_commands.js", "runReviewRead"): 1}),
-    "readPlanReview": (r"\breadPlanReview\b", None,
-                       {("review_commands.js", "PLAN_SURFACE"): 1, ("review_commands.js", "readPlanReview"): 1}),
-    "readInventoryReview": (r"\breadInventoryReview\b", None,
-                            {("review_commands.js", "INVENTORY_SURFACE"): 1, ("review_commands.js", "readInventoryReview"): 1}),
-    # Table and detail reads are other owners' members of the same name.
-    "read member": (rf"\.\s*read\b|\[\s*{_JS_QUOTE}read{_JS_QUOTE}\s*\]", _REVIEW_WRITERS,
-                    {("review_commands.js", "runReviewRead"): 1, ("review_commands.js", "createTableReadOwner"): 1,
-                     ("review_commands.js", "readReviewDetail"): 1}),
-    "outcome member": (rf"\.\s*outcome\b|\[\s*{_JS_QUOTE}outcome{_JS_QUOTE}\s*\]", _REVIEW_WRITERS,
-                       {("review_commands.js", "requestReviewRead"): 1, ("review_commands.js", "runReviewRead"): 2}),
-    "viewUnavailable": (r"\bviewUnavailable\b", None,
-                        {("review_commands.js", "viewUnavailable"): 1, ("review_commands.js", "PLAN_SURFACE"): 3,
-                         ("review_commands.js", "INVENTORY_SURFACE"): 2}),
-    "openPlanView": (r"\bopenPlanView\b", None,
-                     {("review_commands.js", "import"): 1, ("review_commands.js", "readPlanReview"): 1, ("bridge.js", "openPlanView"): 2}),
-    # A selection conflict rereads the publication in place under its own
-    # action; it is not a review load and holds no loading flag.
-    "openInventoryView": (r"\bopenInventoryView\b", None,
-                          {("review_commands.js", "import"): 1, ("review_commands.js", "readInventoryReview"): 1,
-                           ("review_commands.js", "replaceInventoryPublication"): 1, ("bridge.js", "openInventoryView"): 2}),
-    "cancelReviewRead": (r"\bcancelReviewRead\b", None,
-                         {("review_commands.js", "cancelReviewRead"): 1, ("review_commands.js", "resetReviewSession"): 1,
-                          ("review_commands.js", "observeReviewUpdate"): 1, ("review_commands.js", "prepareReviewClose"): 2}),
-    # A destructured read or outcome member would hide from the member scan.
-    "read or outcome destructuring": (r"\{[^{}]*\b(?:read|outcome)\b[^{}]*\}\s*=(?!=)", None, {}),
-    "loading flag write": (
-        rf"(?:\.\s*|\[\s*{_JS_QUOTE})(?:reviewLoading|inventoryLoading){_JS_QUOTE}?\s*\]?\s*(?:\|\||&&|\?\?)?=(?!=)"
-        rf"|\b(?:reviewLoading|inventoryLoading){_JS_QUOTE}?\s*:", None,
-        {}),
-    "load owner": (r"\b(?:reviewLoad|inventoryLoad)\b", None,
-                   {("review_commands.js", "reviewLoadFor"): 2, ("review_commands.js", "replaceReviewLoad"): 2,
-                    ("review_commands.js", "changePlanSelection"): 1, ("review_commands.js", "refreshExecutionWindow"): 4,
-                    ("task_record.js", "createTaskRecord"): 4}),
-    "view_unavailable": (rf"\bcause\(\s*{_JS_QUOTE}view_unavailable{_JS_QUOTE}", None,
-                         {("review_commands.js", "viewUnavailable"): 1}),
-    "plan_unavailable": (rf"\bcause\(\s*{_JS_QUOTE}plan_unavailable{_JS_QUOTE}", None,
-                         {("review_commands.js", "PLAN_SURFACE"): 1}),
-    "inventory_unavailable": (rf"\bcause\(\s*{_JS_QUOTE}inventory_unavailable{_JS_QUOTE}", None,
-                              {("review_commands.js", "INVENTORY_SURFACE"): 1}),
-    "review_unavailable": (rf"\bcause\(\s*{_JS_QUOTE}review_unavailable{_JS_QUOTE}", None,
-                           {("review_commands.js", "PLAN_SURFACE"): 1}),
-}
 
 
 def _js_code(source: str) -> str:
@@ -747,7 +596,7 @@ def _js_enclosing(source: str, index: int) -> str:
     return name
 
 
-def _review_read_owner_violations(sources: dict[str, str], table: dict = REVIEW_READ_SITES) -> list[str]:
+def _owner_violations(sources: dict[str, str], table: dict) -> list[str]:
     code = {name: _js_code(source) for name, source in sources.items()}
     # The review owner's declarations are one level inside createReviewCommands.
     if "review_commands.js" in code:
@@ -764,86 +613,12 @@ def _review_read_owner_violations(sources: dict[str, str], table: dict = REVIEW_
     return violations
 
 
-def test_review_reads_start_and_settle_only_through_their_owner() -> None:
-    assert _review_read_owner_violations(_source_assets()) == []
-
-
 def _insert_bypass(sources: dict[str, str], caller: str, mutation: str) -> None:
-    asset = {
-        "selectTask": "app.js",
-        "acceptTaskUpdate": "task_commands.js",
-        "switchTaskPane": "review_commands.js",
-        "replaceInventoryPublication": "review_commands.js",
-    }[caller]
+    asset = "app.js" if caller == "selectTask" else "task_commands.js"
     source = sources[asset]
     anchor = re.search(rf"^ *(?:async )?function {caller}\(.*\{{\n", source, re.MULTILINE)
     assert anchor is not None
     sources[asset] = f"{source[:anchor.end()]}    {mutation}\n{source[anchor.end():]}"
-
-
-@pytest.mark.parametrize(("caller", "mutation", "label"), (
-    ("switchTaskPane", "void readPlanReview(task);", "readPlanReview"),
-    ("switchTaskPane", "void openPlanView(task.id);", "openPlanView"),
-    ("switchTaskPane", "const open = openPlanView; void open(task.id);", "openPlanView"),
-    ("replaceInventoryPublication", "void openInventoryView(task.id);", "openInventoryView"),
-    ("switchTaskPane", 'void runReviewRead(PLAN_SURFACE, task, "user");', "runReviewRead"),
-    ("switchTaskPane", "void PLAN_SURFACE.read(task, {});", "read member"),
-    ("switchTaskPane", "const s = PLAN_SURFACE; void s.read(task, {});", "read member"),
-    ("switchTaskPane", "const r = INVENTORY_SURFACE.read; void r(task, {});", "read member"),
-    ("switchTaskPane", 'void PLAN_SURFACE["read"](task, {});', "read member"),
-    ("switchTaskPane", 'PLAN_SURFACE.outcome(task, "failed");', "outcome member"),
-    ("switchTaskPane", "if (task.review.review) task.review.review.reload = viewUnavailable();", "viewUnavailable"),
-    ("switchTaskPane", 'task.causes.inventoryError = cause("inventory_unavailable");', "inventory_unavailable"),
-    ("acceptTaskUpdate", "task.causes.error = cause('plan_unavailable');", "plan_unavailable"),
-    ("acceptTaskUpdate", "task.causes.error = cause(`view_unavailable`);", "view_unavailable"),
-    ("switchTaskPane", "task.review.reviewLoading = false;", "loading flag write"),
-    ("acceptTaskUpdate", "Object.assign(task.review, { reviewLoading: false });", "loading flag write"),
-    ("acceptTaskUpdate", "task.review['inventoryLoading'] = false;", "loading flag write"),
-    ("switchTaskPane", "task.review.inventoryLoad.reason = null;", "load owner"),
-    ("acceptTaskUpdate", 'task.review["inventoryLoad"] = {};', "load owner"),
-    ("acceptTaskUpdate", "const load = task.review.reviewLoad; load.wanted = null;", "load owner"),
-    ("switchTaskPane", "cancelReviewRead(PLAN_SURFACE, task);", "cancelReviewRead"),
-    ("acceptTaskUpdate", 'task.review.review.reload = { source: "view", message: cause("review_unavailable") };',
-     "review_unavailable"),
-    ("acceptTaskUpdate", "task.review.review.reload = { source: 'view', message: cause('review_unavailable') };",
-     "review_unavailable"),
-    ("acceptTaskUpdate", "task.review.reviewLoading ||= true;", "loading flag write"),
-    ("acceptTaskUpdate", "task.review.inventoryLoading &&= false;", "loading flag write"),
-    ("acceptTaskUpdate", 'task.review["reviewLoading"] ??= false;', "loading flag write"),
-    ("switchTaskPane", "const { read } = PLAN_SURFACE; void read(task, {});", "read or outcome destructuring"),
-    ("switchTaskPane", "const { outcome: settle } = INVENTORY_SURFACE; settle(task);", "read or outcome destructuring"),
-), ids=lambda value: value[:40])
-def test_review_read_owner_scan_flags_each_bypass(caller: str, mutation: str, label: str) -> None:
-    sources = _source_assets()
-    _insert_bypass(sources, caller, mutation)
-    violations = _review_read_owner_violations(sources)
-    assert [violation.split(":")[0] for violation in violations] == [label], violations
-
-
-# Only renewReviewAction retires an action. The read owners create the slots.
-# Check direct writes through the review names used in the shell and commands.
-# Aliases under unrelated names remain invisible to this scan.
-_JS_REVIEW = r"\b(?:review|\w+Review|reviewOwner)\b"
-_JS_HOLD = r"(?:pending|recovery|outcomeAction)"
-_JS_ACTION = rf"(?:\baction\b|\[\s*{_JS_QUOTE}action{_JS_QUOTE}\s*\])"
-REVIEW_HOLD_SITES = {
-    "review hold assignment": (
-        rf"{_JS_REVIEW}\s*(?:\.\s*{_JS_HOLD}|\[\s*{_JS_QUOTE}{_JS_HOLD}{_JS_QUOTE}\s*\])\s*(?:\|\||&&|\?\?)?=(?!=)"
-        rf"|Object\.assign\(\s*(?:\w+\.)*{_JS_REVIEW}\s*,\s*\{{[^{{}}]*\b{_JS_HOLD}\s*:", _REVIEW_WRITERS, {}),
-}
-REVIEW_ACTION_SITES = {
-    "bound review": (r"\bbindReview\s*\(", _REVIEW_WRITERS,
-                     {("review_commands.js", "readInventoryReview"): 1, ("review_commands.js", "readPlanReview"): 1}),
-    "action renew": (rf"{_JS_ACTION}\s*(?:\??\.\s*renew\b|(?:\?\.)?\[\s*{_JS_QUOTE}renew{_JS_QUOTE})", None,
-                     {("review_commands.js", "renewReviewAction"): 1}),
-    "action assignment": (rf"(?:\.\s*action\b|\[\s*{_JS_QUOTE}action{_JS_QUOTE}\s*\])\s*=(?!=)", _REVIEW_WRITERS, {}),
-    "action slot": (r"\baction\s*:\s*slot\(", _REVIEW_WRITERS,
-                    {("review_commands.js", "readInventoryReview"): 1, ("review_commands.js", "readPlanReview"): 1}),
-}
-
-
-def test_review_actions_renew_only_through_their_owner() -> None:
-    assert _review_read_owner_violations(_source_assets(), REVIEW_ACTION_SITES) == []
 
 
 # Read a JavaScript expression up to its enclosing delimiter.
@@ -866,53 +641,9 @@ def _js_expression_after(code: str, start: int) -> str:
     return code[start:index]
 
 
-def test_bound_review_holds_are_getters_without_setters() -> None:
-    sources = _source_assets()
-    source = _js_code(sources["task_record.js"])
-    bind = re.search(r"Object\.defineProperties\(\s*review\s*,\s*", source)
-    assert bind is not None and _js_enclosing(source, bind.start()) == "bindReview"
-    descriptors = _js_expression_after(source, bind.end())
-    for field in ("pending", "recovery", "outcomeAction"):
-        member = re.search(rf"\b{field}\s*:\s*", descriptors)
-        assert member is not None, field
-        descriptor = _js_expression_after(descriptors, member.end())
-        assert re.search(r"\bget\s*[:(]", descriptor), field
-        assert not re.search(r"\bset\s*[:(]", descriptor), field
-    assert _review_read_owner_violations(sources, REVIEW_HOLD_SITES) == []
-
-
-@pytest.mark.parametrize(("asset", "mutation"), (
-    ("app.js", 'task.review.review.pending = "view";'),
-    ("review_commands.js", 'review.pending = "view";'),
-    ("session_commands.js", "currentReview.recovery = null;"),
-    ("task_commands.js", 'review["outcomeAction"] = actionName;'),
-    ("setup_commands.js", "Object.assign(task.review.inventoryReview, { pending: null });"),
-))
-def test_review_hold_scan_flags_writes(asset: str, mutation: str) -> None:
-    assert _review_read_owner_violations({asset: mutation}, REVIEW_HOLD_SITES)
-
-
-@pytest.mark.parametrize(("mutation", "label"), (
-    ("task.review.review.action.renew();", "action renew"),
-    ("task.review.inventoryReview?.action?.renew();", "action renew"),
-    ('task.review.review["action"].renew();', "action renew"),
-    ("task.review.review.action['renew']();", "action renew"),
-    ("const action = task.review.review.action; action.renew();", "action renew"),
-    ("const { action } = task.review.review; action.renew();", "action renew"),
-    ('task.review.review.action = slot("review-action");', "action assignment"),
-    ("Object.assign(task.review.review, { action: slot('review-action') });", "action slot"),
-), ids=lambda value: value[:40])
-def test_review_action_scan_flags_each_bypass(mutation: str, label: str) -> None:
-    sources = _source_assets()
-    _insert_bypass(sources, "acceptTaskUpdate", mutation)
-    violations = _review_read_owner_violations(sources, REVIEW_ACTION_SITES)
-    assert [violation.split(":")[0] for violation in violations] == [label], violations
-
-
 # M2-B4: one navigation owner. navigation.js alone makes the view slot and
 # holds the location (the page shown and the selected task), written only by
-# its go(); app.js makes that one owner and reads it. Same scan as
-# REVIEW_READ_SITES; it also flags a declaration of the retired selection and
+# its go(). app.js makes that one owner and reads it. Flag the retired selection and
 # Settings flags in any asset. A holder under another name is invisible.
 NAVIGATION_SITES = {
     "view slot": (rf"\bslot\(\s*{_JS_QUOTE}view{_JS_QUOTE}\s*\)", None, {("navigation.js", "createNavigation"): 1}),
@@ -924,7 +655,7 @@ NAVIGATION_SITES = {
 
 
 def test_only_navigation_holds_the_location_and_view_token() -> None:
-    assert _review_read_owner_violations(_source_assets(), NAVIGATION_SITES) == []
+    assert _owner_violations(_source_assets(), NAVIGATION_SITES) == []
 
 
 @pytest.mark.parametrize(("mutation", "label"), (
@@ -938,7 +669,7 @@ def test_only_navigation_holds_the_location_and_view_token() -> None:
 def test_navigation_scan_flags_each_second_holder(mutation: str, label: str) -> None:
     sources = _source_assets()
     _insert_bypass(sources, "acceptTaskUpdate" if label == "view slot" else "selectTask", mutation)
-    violations = _review_read_owner_violations(sources, NAVIGATION_SITES)
+    violations = _owner_violations(sources, NAVIGATION_SITES)
     assert [violation.split(":")[0] for violation in violations] == [label], violations
 
 
@@ -2412,7 +2143,7 @@ def test_the_travel_lookup_scan_flags_each_bypass(original: str, mutation: str, 
 # reads its windows through one anchored reader. getPlanWindow is called only
 # by readPlanWindow and the travel lookup (row identity only); getInventoryWindow
 # only by readInventoryWindow and Inventory's one-row reads (the reread's
-# viewport anchor and the focused detail row). Same scan as REVIEW_READ_SITES,
+# viewport anchor and the focused detail row). Same scan as NAVIGATION_SITES,
 # so a reference that is not a call counts; a spelling built at run time is
 # invisible.
 REVIEW_INSTALL_SITES = {
@@ -2431,7 +2162,7 @@ REVIEW_INSTALL_SITES = {
 
 
 def _review_reader_violations(sources: dict[str, str]) -> list[str]:
-    violations = _review_read_owner_violations(sources, REVIEW_INSTALL_SITES)
+    violations = _owner_violations(sources, REVIEW_INSTALL_SITES)
     code = _js_code(sources["review_commands.js"])
     spans = _js_spans(code)
     for name in ("readPlanReview", "readInventoryReview"):

@@ -7,7 +7,7 @@ import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
 import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 import { liveSnapshot, taskFixture, taskWith } from "./task_fixture.mjs";
-import { taskProbe } from "./task_probe.mjs";
+import { assertReviewProjection, taskProbe } from "./task_probe.mjs";
 
 const probe = globalThis.probe = taskProbe();
 
@@ -1142,6 +1142,7 @@ function readsFor(review) {
   return [...reviewRenders].reverse().find((task) => task.id === review.summary.task_id).review.planReads;
 }
 const firstReview = reviewRenders.at(-1).review.review;
+assertReviewProjection(firstReview);
 assert.match(wording(firstReview.message), /Plan failed review/, "actionable warnings remain");
 assert.equal(reviewRenders.at(-1).causes.error, null, "a successful selection retry clears the rail error");
 assert.equal(reviewViews.at(-1).canPlanAgain, false, "Plan again waits for task setup readiness");
@@ -1535,6 +1536,7 @@ planWindows.at(-1).resolve(planWindow(replacementSummaryForCheck));
 await until(() => probe.task(TASK_G).review.review !== firstReview);
 const replacementReview = probe.task(TASK_G).review.review;
 assert.equal(replacementReview.summary, replacementSummaryForCheck);
+planExecutions[1].recovery.message = null; // Check uses the original handle without its notice.
 globalThis.planReviewHarness.callbacks.onExecute(replacementReview, executeInvoker);
 await until(() => executionOutcomeChecks === 1);
 assert.equal(planExecutions.length, 2,
@@ -5441,6 +5443,15 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     // which settles the admission before its Plan read; a lost reply's read is
     // committed, an uncertain start's read fails and offers Reload view.
     const admission = await unresolvedAdmission(outcome);
+    // A notice may disappear or be replaced while the original admission is unresolved.
+    admission.task.review.review.message = null;
+    const attempt = admission.task.attempts.executionAttempt;
+    attempt.recovery.message = outcome === "lost reply" ? null : cause("view_delayed");
+    const closeBase = closes.length;
+    probe.close(admission.taskId);
+    assert.equal(closes.length, closeBase, "notice wording cannot release Close");
+    assert.equal(admission.task.attempts.executionAttempt, attempt);
+    assert.equal(taskAdmissionUnresolved(admission.task), true);
     const readBase = planOpens.length;
     const windowBase = planWindows.length;
     await relist(admission);
