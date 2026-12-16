@@ -447,6 +447,16 @@ connection, delivery-generation, terminal-delivery, and presentation state.
 Its process-live task binds at most one current session and keeps a published
 H2 plan immutable without inventing domain lifecycle or volume locks.
 
+An attachment rejected before execution delivery capture releases its
+reservation. After capture the adapter restores the prior delivery only
+when the original receipt is absent. If reading or publishing that receipt
+fails, complete the response for all participants as uncertain and retain
+its identity in the same bounded response slot. Task listing retries only
+that receipt read outside the registry lock. On reconciliation, preserve
+queued evidence for an admitted session or restore the released Plan.
+Neither path submits work. Close cannot consume the prior Plan while an
+execution delivery is unresolved.
+
 The lifecycle owns task existence and its capacity slot; the adapter attaches
 delivery state to a slot holder through the delivery factory. This paragraph
 owns the task drop order. Shell close and task close retire the task in the

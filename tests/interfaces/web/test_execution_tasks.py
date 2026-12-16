@@ -1460,6 +1460,138 @@ def test_m1_7_execution_failure_before_attach_stays_raw_and_releases_the_plan() 
     assert "5" * 32 not in registry._start_responses
 
 
+@pytest.mark.parametrize("fault", ["attach", "read", "publish", "absent"])
+def test_execution_rollback_completes_joiners_and_reconciles_original(monkeypatch, fault):
+    joined = Event()
+    opened = Event()
+    calls = []
+
+    class Service(_Service):
+        def start_task_execution(self, task_id, request_id, **kwargs):
+            calls.append(task_id)
+            sink = kwargs["delivery_factory"](task_id)
+            if fault != "absent":
+                sink(replace(_event(1), session_id="b" * 32))
+            opened.set()
+            assert joined.wait(3)
+            raise RuntimeError("lost start reply")
+
+        def recover_task_execution(self, task_id, request_id, **kwargs):
+            assert kwargs["command_id"] == "5" * 32
+            if fault in {"read", "absent"} and not allow_recovery.is_set():
+                raise RuntimeError("receipt read failed")
+            if fault in {"attach", "absent"}:
+                return None
+            return TaskStartView(task_id, "c" * 32, "b" * 32)
+
+    registry, _ = _registry(Service())
+    plan = _start(registry)
+    _mark_terminal_drained(registry, plan)
+    registry.release_terminal_session(plan.task_id, plan.session_id)
+    task = registry._tasks[plan.task_id]
+    allow_recovery = Event()
+    wait = registry._await_start_response
+
+    def observe_join(entry):
+        joined.set()
+        return wait(entry)
+
+    monkeypatch.setattr(registry, "_await_start_response", observe_join)
+    if fault == "attach":
+        def reject(*args, **kwargs):
+            opened.set()
+            assert joined.wait(3)
+            raise ValueError("capture failed")
+        monkeypatch.setattr(registry, "_capture_delivery", reject)
+    if fault == "publish":
+        publish = registry._publish_execution_start
+
+        def interrupt(*args):
+            if not allow_recovery.is_set():
+                raise RuntimeError("publication unavailable")
+            publish(*args)
+        monkeypatch.setattr(registry, "_publish_execution_start", interrupt)
+
+    def execute():
+        return registry.start_execution(
+            plan.task_id, request_id=plan.request_id, expected_revision=0,
+            destructive_acknowledged=False, command_id="5" * 32, wire_intent=("execute",),
+        )
+
+    errors = []
+
+    def caller():
+        try:
+            execute()
+        except Exception as error:
+            errors.append(error)
+
+    owner = Thread(target=caller, daemon=True)
+    joiner = Thread(target=caller, daemon=True)
+    owner.start()
+    assert opened.wait(3)
+    joiner.start()
+    owner.join(4)
+    joiner.join(4)
+    assert not owner.is_alive() and not joiner.is_alive()
+    assert len(errors) == 2
+    assert all(type(error) is RuntimeError and str(error) == "task start failed" for error in errors)
+    assert errors[0] is not errors[1]
+    allow_recovery.set()
+    summary = registry.list_tasks().tasks[0]
+    assert not task.transition
+    if fault in {"attach", "absent"}:
+        assert summary.session_id == plan.session_id and summary.session_released
+        assert "5" * 32 not in registry._start_responses
+    else:
+        assert summary.session_id == "b" * 32
+        assert execute().session_id == summary.session_id
+        assert task.queue[0].session_id == summary.session_id
+    assert calls == [plan.task_id]
+
+
+@pytest.mark.parametrize("action", ["release_terminal_session", "close_task"])
+def test_prior_session_waiter_leaves_when_execution_recovery_is_pending(action, monkeypatch):
+    waiting = Event()
+    refused = Event()
+
+    class Service(_Service):
+        def start_task_execution(self, task_id, request_id, **kwargs):
+            worker.start()
+            assert waiting.wait(3)
+            kwargs["delivery_factory"](task_id)
+            raise RuntimeError("lost reply")
+
+        def recover_task_execution(self, *args, **kwargs):
+            raise RuntimeError("receipt unavailable")
+
+    registry, _ = _registry(Service())
+    plan = _start(registry)
+    _mark_terminal_drained(registry, plan)
+    registry.release_terminal_session(plan.task_id, plan.session_id)
+    condition = registry._tasks[plan.task_id].condition
+    wait = condition.wait
+
+    def observe(timeout=None):
+        waiting.set()
+        return wait(timeout)
+
+    def prior_session():
+        with pytest.raises(TaskUnavailableError):
+            getattr(registry, action)(plan.task_id, plan.session_id)
+        refused.set()
+
+    monkeypatch.setattr(condition, "wait", observe)
+    worker = Thread(target=prior_session, daemon=True)
+    with pytest.raises(RuntimeError, match="task start failed"):
+        registry.start_execution(
+            plan.task_id, request_id=plan.request_id, expected_revision=0,
+            destructive_acknowledged=False, command_id="5" * 32, wire_intent=("execute",),
+        )
+    worker.join(3)
+    assert refused.is_set()
+
+
 def test_m1_7_execution_response_failure_recovers_admitted_receipt() -> None:
     class Service(_Service):
         admitted: TaskStartView | None = None

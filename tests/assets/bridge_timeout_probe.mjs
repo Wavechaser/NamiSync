@@ -800,59 +800,36 @@ for (const code of ["internal_error", "response_too_large"]) {
     "captured final error acknowledges its exact completion");
 }
 
-// A received maintenance refusal is definitive and starts no recovery observation.
-let maintenanceExchange;
-delivery = (exchange) => {
-  maintenanceExchange = exchange;
-  exchange.message.response = {
-    schema_version: 1, request_id: exchange.request.request_id, ok: false,
-    error: {
-      code: "maintenance_pending",
-      message: "Renderer maintenance is still pending. Retry or restart NamiSync.",
-    },
+// A received admission refusal is definitive and starts no recovery observation.
+for (const [code, message] of [
+  ["maintenance_pending", "Renderer maintenance is still pending. Retry or restart NamiSync."],
+  ["database_maintenance", "Database maintenance is in progress. Wait for it to end, then start this again."],
+  ["admission_busy", "NamiSync is busy starting or cleaning up a session. Try again in a moment."],
+]) {
+  let captured;
+  delivery = (exchange) => {
+    captured = exchange;
+    exchange.message.response = {
+      schema_version: 1, request_id: exchange.request.request_id, ok: false,
+      error: { code, message },
+    };
+    return immediate(exchange);
   };
-  return immediate(exchange);
-};
-const maintenanceRequests = asyncRequests.length;
-const maintenanceObservations = asyncObservations.length;
-const maintenanceUpdates = [];
-await assert.rejects(asyncBridge.startPlan(taskId, sourceId, targetId, options,
-  (handle) => maintenanceUpdates.push(handle)), {
-  name: "BridgeCommandError", code: "maintenance_pending",
-  message: "Renderer maintenance is still pending. Retry or restart NamiSync.",
-});
-assert.equal(asyncRequests.length, maintenanceRequests + 1);
-assert.equal(asyncObservations.length, maintenanceObservations);
-assert.equal(maintenanceUpdates.at(-1).state, "settled");
-assert.equal(maintenanceUpdates.at(-1).canCheck, false);
-await maintenanceUpdates.at(-1).check();
-assert.equal(asyncObservations.length, maintenanceObservations);
-assert.equal(asyncRequests.length, maintenanceRequests + 1);
-assert.ok(cleanup.includes(`ack:completion:${hostGeneration}:${maintenanceExchange.request.request_id}`
-  + `:${maintenanceExchange.message.completion_token}`));
-
-// A database-maintenance admission refusal is equally definitive, never an uncertain start.
-const databaseMaintenanceMessage =
-  "Database maintenance is in progress. Wait for it to end, then start this again.";
-delivery = (exchange) => {
-  maintenanceExchange = exchange;
-  exchange.message.response = {
-    schema_version: 1, request_id: exchange.request.request_id, ok: false,
-    error: { code: "database_maintenance", message: databaseMaintenanceMessage },
-  };
-  return immediate(exchange);
-};
-const databaseRequests = asyncRequests.length;
-const databaseObservations = asyncObservations.length;
-const databaseUpdates = [];
-await assert.rejects(asyncBridge.startPlan(taskId, sourceId, targetId, options,
-  (handle) => databaseUpdates.push(handle)), {
-  name: "BridgeCommandError", code: "database_maintenance", message: databaseMaintenanceMessage,
-});
-assert.equal(asyncRequests.length, databaseRequests + 1);
-assert.equal(asyncObservations.length, databaseObservations);
-assert.equal(databaseUpdates.at(-1).state, "settled");
-assert.equal(databaseUpdates.at(-1).canCheck, false);
+  const requests = asyncRequests.length;
+  const observations = asyncObservations.length;
+  const updates = [];
+  await assert.rejects(asyncBridge.startPlan(taskId, sourceId, targetId, options,
+    (handle) => updates.push(handle)), { name: "BridgeCommandError", code, message });
+  assert.equal(asyncRequests.length, requests + 1);
+  assert.equal(asyncObservations.length, observations);
+  assert.equal(updates.at(-1).state, "settled");
+  assert.equal(updates.at(-1).canCheck, false);
+  await updates.at(-1).check();
+  assert.equal(asyncObservations.length, observations);
+  assert.equal(asyncRequests.length, requests + 1);
+  assert.ok(cleanup.includes(`ack:completion:${hostGeneration}:${captured.request.request_id}`
+    + `:${captured.message.completion_token}`));
+}
 
 // Only unresolved delivery-loss attempts own observation slots. All 64 slots
 // fill before the next mutation or mixed async read is refused.

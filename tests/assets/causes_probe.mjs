@@ -156,6 +156,7 @@ const GOLDEN = [
   ["planning_refused", {}, null, "NamiSync could not start a plan for those folders. Review both folders and try again."],
   ["task_unavailable", {}, null, "That desktop task is no longer available."],
   ["task_capacity", {}, null, "All 128 task slots are in use. Close a finished task, then try again."],
+  ["admission_busy", {}, null, "NamiSync is busy starting or cleaning up a session. Try again in a moment."],
   ["maintenance_pending", {}, null, "Renderer maintenance is still pending. Retry or restart NamiSync."],
   ["database_maintenance", {}, null, "Database maintenance is in progress. Wait for it to end, then start this again."],
   ["inventory_capacity", {}, null, "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore."],

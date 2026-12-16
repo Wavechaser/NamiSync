@@ -28,6 +28,7 @@ from namisync.core.session import OperationResult, SessionId, SessionState
 from namisync.dispatcher import (
     Dispatcher,
     PreparedSession,
+    SessionCleanupPending,
     SessionNotFound,
     WorkflowRegistration,
 )
@@ -49,6 +50,7 @@ from namisync.interfaces.web.drain import (
 )
 from namisync.interfaces.task_port import (
     TASK_EFFECT_CAPACITY,
+    TaskAdmissionBusyError,
     TaskCapacityError,
     TaskCloseRequestView,
     TaskDatabaseMaintenanceError,
@@ -3960,6 +3962,69 @@ def test_terminal_event_alone_does_not_earn_release_receipt() -> None:
     with pytest.raises(TaskUnavailableError):
         registry.release_terminal_session(start.task_id, SESSION)
     assert service.lifecycle_calls == []
+
+
+@pytest.mark.parametrize("kind", [PLAN_KIND, INVENTORY_KIND])
+def test_concurrent_setup_refusal_leaves_shell_ready_for_explicit_retry(tmp_path, monkeypatch, kind):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        shell = registry.create_task_shell("1" * 32)
+        options = registry.read_setup_options()
+        entered, release = Event(), Event()
+        claim = service._dispatcher._claim_admission_liability
+
+        def hold_first_claim():
+            claimed = claim()
+            if claimed and not entered.is_set():
+                entered.set()
+                assert release.wait(5)
+            return claimed
+
+        monkeypatch.setattr(service._dispatcher, "_claim_admission_liability", hold_first_claim)
+        starts = []
+
+        def plan():
+            starts.append(_start(
+                registry, "2" * 32, source=str(source), target=str(target), options=options,
+            ))
+
+        def competing_start(command_id):
+            root = LocationCandidate.literal(str(source))
+            if kind == PLAN_KIND:
+                return registry.start_setup_plan(
+                    shell.task_id, root, LocationCandidate.literal(str(target)), options,
+                    command_id=command_id, wire_intent=_start_wire_intent(str(source), str(target), options),
+                )
+            return registry.start_setup_inventory(
+                shell.task_id, root, command_id=command_id, wire_intent=("inventory", str(source)),
+            )
+
+        worker = Thread(target=plan, daemon=True)
+        worker.start()
+        try:
+            assert entered.wait(2)
+            with pytest.raises(SessionCleanupPending):
+                service.start_inventory(root_path=str(source))
+            with pytest.raises(TaskAdmissionBusyError, match="^session admission is busy$"):
+                competing_start("3" * 32)
+            task = registry._tasks[shell.task_id]
+            assert task.session_id is None and not task.transition
+            assert "3" * 32 not in registry._start_responses
+        finally:
+            release.set()
+            worker.join(5)
+        assert not worker.is_alive()
+        first, = starts
+        _wait_terminal(service._dispatcher, first.session_id)
+        assert not service._lifecycle._admissions
+        retry = competing_start("4" * 32)
+        assert retry.task_id == shell.task_id and retry.session_id != first.session_id
+        _wait_terminal(service._dispatcher, retry.session_id)
+        registry.begin_close()
 
 
 def test_database_maintenance_refuses_task_starts_definitively(tmp_path):

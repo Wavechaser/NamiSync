@@ -79,7 +79,7 @@ const titleSelector = document.querySelector("#title-selector");
 const UNKNOWN_OUTCOME_GUIDANCE = cause("outcome_unconfirmed");
 
 // Fixed bridge refusals before session admission carry their own guidance.
-const START_ADMISSION_REFUSALS = new Set(["maintenance_pending", "database_maintenance", "inventory_capacity", "task_capacity"]);
+const START_ADMISSION_REFUSALS = new Set(["admission_busy", "maintenance_pending", "database_maintenance", "inventory_capacity", "task_capacity"]);
 
 function taskStartFailureMessage(error, fallback) {
   return cause(START_ADMISSION_REFUSALS.has(error?.code) ? error.code : fallback);

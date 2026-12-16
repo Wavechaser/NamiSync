@@ -80,6 +80,10 @@ class TaskCapacityError(TaskUnavailableError):
     """No task slot was free for a create or a start that needs a new task."""
 
 
+class TaskAdmissionBusyError(RuntimeError):
+    """The dispatcher refused a task start before admission. The user can retry."""
+
+
 class TaskMaintenancePendingError(TimeoutError):
     """No session was admitted because idle maintenance has not settled."""
 

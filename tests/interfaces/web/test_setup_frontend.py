@@ -83,6 +83,8 @@ SETUP_APP_SCENARIOS = (
     "abandoned-batch-admission-remove",
     "abandoned-batch-admission-close",
     "stale-picker-option-edit",
+    "maintenance-refusal-inventory-admission_busy",
+    "maintenance-refusal-sync-plan-admission_busy",
     "maintenance-refusal-inventory-maintenance_pending",
     "maintenance-refusal-sync-plan-maintenance_pending",
     "maintenance-refusal-plan-again-maintenance_pending",

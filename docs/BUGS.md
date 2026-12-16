@@ -2194,6 +2194,26 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0407"></a>
+
+- MODERATE - FIXED (2026-12-16). Concurrent start refusal mapping omission.
+  A Setup start racing another admission could report a generic start
+  failure even though the dispatcher definitively refused it before
+  preparation. The service maps that task-only refusal at submission.
+  The registry gives callers a fresh busy error and the bridge preserves
+  actionable retry guidance. Direct callers keep the dispatcher exception.
+
+<a id="bug-0406"></a>
+
+- SEVERE - FIXED (2026-12-16). Execution response completion gap.
+  A receipt read or publication exception during rollback could leave
+  joined callers waiting indefinitely. A rejected attachment before
+  delivery capture also left the Plan reserved. The registry completes
+  every opened response and releases uncaptured reservations. After
+  capture it preserves uncertain delivery for reconciliation by task
+  listing against the original receipt. Tests cover both an admitted
+  session with queued evidence and a failed admission.
+
 <a id="bug-0405"></a>
 
 - MODERATE - FIXED (2026-12-16). Execution admission settlement gap.

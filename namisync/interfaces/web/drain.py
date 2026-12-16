@@ -36,6 +36,7 @@ from namisync.interfaces.task_port import (
     TaskSummaryView,
     TaskTerminalDelivery,
     TaskUnavailableError,
+    TaskAdmissionBusyError,
     TaskDatabaseMaintenanceError,
     TaskMaintenancePendingError,
     TaskUpdateView,
@@ -96,6 +97,7 @@ class InventoryCommandCapacityError(RuntimeError):
 
 _START_FAILURE_OBSERVATION_CONFLICT = "observation_conflict"
 _START_FAILURE_TASK_UNAVAILABLE = "task_unavailable"
+_START_FAILURE_ADMISSION_BUSY = "admission_busy"
 _START_FAILURE_MAINTENANCE_PENDING = "maintenance_pending"
 _START_FAILURE_DATABASE_MAINTENANCE = "database_maintenance"
 _START_FAILURE_INTERRUPTED = "interrupted"
@@ -113,6 +115,10 @@ _START_FAILURES = MappingProxyType(
         _START_FAILURE_MAINTENANCE_PENDING: (
             TaskMaintenancePendingError,
             "idle maintenance is pending",
+        ),
+        _START_FAILURE_ADMISSION_BUSY: (
+            TaskAdmissionBusyError,
+            "session admission is busy",
         ),
         _START_FAILURE_DATABASE_MAINTENANCE: (
             TaskDatabaseMaintenanceError,
@@ -153,6 +159,8 @@ _RECOVERY_FAILURES = MappingProxyType(
 
 
 def _classify_start_failure(error: BaseException) -> str:
+    if isinstance(error, TaskAdmissionBusyError):
+        return _START_FAILURE_ADMISSION_BUSY
     if isinstance(error, TaskMaintenancePendingError):
         return _START_FAILURE_MAINTENANCE_PENDING
     if isinstance(error, SessionAdmissionRefused):
@@ -531,6 +539,14 @@ class _TaskState:
         self.execution_revision = next_revision
 
 
+@dataclass(frozen=True, slots=True)
+class _ExecutionRecovery:
+    task_id: str
+    request_id: str
+    revision: int
+    acknowledged: bool
+
+
 @dataclass(slots=True)
 class _StartResponse:
     command_id: str
@@ -542,6 +558,7 @@ class _StartResponse:
     failure_code: str | None = None
     retain_failure: bool = False
     inventory_command: bool = False
+    execution_recovery: _ExecutionRecovery | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -732,6 +749,15 @@ class TaskRegistry:
         with self._condition:
             if self._closing:
                 raise TaskUnavailableError("task registry is closing")
+            pending = [
+                (entry, entry.execution_recovery) for entry in self._start_responses.values()
+                if entry.complete and entry.execution_recovery is not None
+            ]
+        for entry, recovery in pending:
+            self._resolve_execution(entry, recovery)
+        with self._condition:
+            if self._closing:
+                raise TaskUnavailableError("task registry is closing")
             tasks = tuple(self._task_summary(task) for task in self._tasks.values())
         return TaskListView(tasks)
 
@@ -897,7 +923,14 @@ class TaskRegistry:
             _retire_exception_graph(error)
             candidate = None
             # A recovered result wins: every reader consults result first.
-            result = flavour.rollback(True)
+            try:
+                result = flavour.rollback(True)
+            except BaseException as cleanup_error:
+                # Never strand a joined caller or report a definitive refusal
+                # when the original effect could not be reconciled.
+                failure_code = (_START_FAILURE_GENERIC if isinstance(cleanup_error, Exception)
+                                else _START_FAILURE_INTERRUPTED)
+                _retire_exception_graph(cleanup_error)
         if response is None:
             return result
         with self._condition:
@@ -2158,6 +2191,7 @@ class TaskRegistry:
         _require_opaque_id(command_id, "task command id")
         task: _TaskState | None = None
         execution_membership = None
+        response = None
 
         def reserve(_open_response) -> None:
             nonlocal task, execution_membership
@@ -2190,12 +2224,13 @@ class TaskRegistry:
                 task.condition.notify_all()
 
         def attach(delivered_task_id: str, open_response):
+            nonlocal response
             if delivered_task_id != task_id:
                 raise ObservationConflictError("task lifecycle changed its task")
             with self._condition:
                 if self._closing or self._tasks.get(task_id) is not task:
                     raise TaskUnavailableError("task is unavailable")
-                open_response()
+                response = open_response()
             with task.condition:
                 if (
                     task.task_kind != "sync-plan"
@@ -2212,7 +2247,6 @@ class TaskRegistry:
                 next_execution_revision = _next_execution_revision(
                     task.execution_revision
                 )
-                task.prior_session_id = task.session_id
                 task.prior_delivery = self._capture_delivery(
                     task,
                     execution_operation_results={
@@ -2224,6 +2258,7 @@ class TaskRegistry:
                         for key, value in task.execution_integrity_results.items()
                     },
                 )
+                task.prior_session_id = task.session_id
                 task.generation += 1
                 task.session_id = None
                 task.queue.clear()
@@ -2253,29 +2288,27 @@ class TaskRegistry:
                 # A declined start never attached; release its reservation.
                 self._abandon_execution_transition(task)
                 return candidate
-            candidate.__post_init__()
-            self._publish_execution_start(task, task_id, command_id, candidate)
             with self._condition:
-                plan_view = self._plan_views.get(task_id)
-                if plan_view is not None:
-                    plan_view.mark_selection_committed()
+                self._publish_execution_start(task, task_id, command_id, candidate)
             return candidate
 
         def rollback(opened: bool) -> object | None:
-            if not opened:
+            with task.condition:
+                attached = task.prior_delivery is not None or task.start_command_id == command_id
+            if not opened or not attached:
                 self._abandon_execution_transition(task)
                 return None
-            recovered = self._lifecycle.recover_task_execution(
-                task_id,
-                request_id,
-                expected_revision=expected_revision,
-                destructive_acknowledged=destructive_acknowledged,
-                command_id=command_id,
-            )
-            if recovered is None:
-                self._restore_plan_delivery(task)
-                return None
-            return publish(recovered)
+            assert response is not None
+            recovery = _ExecutionRecovery(task_id, request_id, expected_revision, destructive_acknowledged)
+            try:
+                return self._resolve_execution(response, recovery)
+            except BaseException:
+                with self._condition:
+                    response.execution_recovery = recovery
+                    response.retain_failure = True
+                with task.condition:
+                    task.condition.notify_all()
+                raise
 
         return self._start(command_id, wire_intent, _StartFlavour(
             reserve,
@@ -2291,6 +2324,31 @@ class TaskRegistry:
             publish,
             rollback,
         ))
+
+    def _resolve_execution(self, entry: _StartResponse, recovery: _ExecutionRecovery) -> TaskStartView | None:
+        # Read only the original receipt outside the registry and delivery locks.
+        recovered = self._lifecycle.recover_task_execution(
+            recovery.task_id, recovery.request_id, expected_revision=recovery.revision,
+            destructive_acknowledged=recovery.acknowledged, command_id=entry.command_id,
+        )
+        with self._condition:
+            if self._start_responses.get(entry.command_id) is not entry:
+                return None
+            task = self._tasks[recovery.task_id]
+            if recovered is None:
+                self._restore_plan_delivery(task)
+            else:
+                self._publish_execution_start(task, recovery.task_id, entry.command_id, recovered)
+            if entry.complete:
+                # Original participants keep their completed failure. Later
+                # replays and Close need the reconciled delivery identity.
+                if recovered is None:
+                    del self._start_responses[entry.command_id]
+                else:
+                    self._start_responses[entry.command_id] = _StartResponse(
+                        entry.command_id, entry.wire_intent, complete=True, result=recovered,
+                    )
+            return recovered
 
     def control_integrity(self, task_id: str, session_id: str, action: str) -> object:
         task = self._require_task(task_id, session_id)
@@ -2408,13 +2466,14 @@ class TaskRegistry:
             task.transition = False
             task.condition.notify_all()
 
-    @staticmethod
     def _publish_execution_start(
+        self,
         task: _TaskState,
         task_id: str,
         command_id: str,
         candidate: TaskStartView,
     ) -> None:
+        candidate.__post_init__()
         with task.condition:
             if not task.transition:
                 return
@@ -2427,6 +2486,9 @@ class TaskRegistry:
                 raise ObservationConflictError(
                     "task observation does not match execution"
                 )
+            view = self._plan_views.get(task_id)
+            if view is not None:
+                view.mark_selection_committed()
             task.session_id = candidate.session_id
             task.request_id = candidate.request_id
             task.execution_session_id = candidate.session_id
@@ -3029,7 +3091,7 @@ class TaskRegistry:
             if task.active_drain is not None:
                 task.active_drain.superseded = True
             task.condition.notify_all()
-            while task.transition:
+            while task.transition and task.session_id == session_id:
                 task.condition.wait()
             if task.session_id != session_id:
                 raise TaskUnavailableError("task is unavailable")
@@ -3220,7 +3282,7 @@ class TaskRegistry:
             raise TaskUnavailableError("task is unavailable")
         with task.condition:
             task.require_no_response_capture_reentry()
-            while task.transition:
+            while task.transition and task.session_id == session_id:
                 task.condition.wait()
             if task.session_id != session_id:
                 raise TaskUnavailableError("task is unavailable")

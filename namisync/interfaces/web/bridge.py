@@ -25,6 +25,7 @@ from namisync.workflows.views import (
 
 from namisync.interfaces.task_port import (
     TaskDrainView, TaskEventUpdateView, TaskRecordUpdateView,
+    TaskAdmissionBusyError,
     TaskCapacityError, TaskUnavailableError, TaskMaintenancePendingError,
     TaskDatabaseMaintenanceError, validate_task_drain_view, validate_task_update_view,
 )
@@ -117,6 +118,7 @@ _ERROR_MESSAGES = {
         f"All {TASK_EFFECT_CAPACITY} task slots are in use. "
         "Close a finished task, then try again."
     ),
+    "admission_busy": "NamiSync is busy starting or cleaning up a session. Try again in a moment.",
     "maintenance_pending": "Renderer maintenance is still pending. Retry or restart NamiSync.",
     "database_maintenance": (
         "Database maintenance is in progress. Wait for it to end, then start this again."
@@ -1065,6 +1067,9 @@ class BridgeDispatcher:
         except TaskUnavailableError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "task_unavailable")
+        except TaskAdmissionBusyError as error:
+            retire_exception_graph(error)
+            return self._failure(request_id, name, "admission_busy")
         except TaskMaintenancePendingError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "maintenance_pending")

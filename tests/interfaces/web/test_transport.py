@@ -26,6 +26,7 @@ from namisync.interfaces.task_lifecycle import (
     TASK_EFFECT_CAPACITY,
 )
 from namisync.interfaces.task_port import (
+    TaskAdmissionBusyError,
     TaskCapacityError,
     TaskDatabaseMaintenanceError,
     TaskIntentConflictError,
@@ -147,6 +148,7 @@ ERRORS = {
     "task_capacity": (
         "All 128 task slots are in use. Close a finished task, then try again."
     ),
+    "admission_busy": "NamiSync is busy starting or cleaning up a session. Try again in a moment.",
     "maintenance_pending": "Renderer maintenance is still pending. Retry or restart NamiSync.",
     "database_maintenance": (
         "Database maintenance is in progress. Wait for it to end, then start this again."
@@ -1693,6 +1695,7 @@ def test_br_g_32_picker_failure_uses_its_fixed_public_error() -> None:
         (PlanningRefusedError("C:\\private\\root"), "planning_refused"),
         (TaskUnavailableError("private task"), "task_unavailable"),
         (TaskCapacityError("task capacity is exhausted"), "task_capacity"),
+        (TaskAdmissionBusyError("private admission"), "admission_busy"),
         (TaskMaintenancePendingError("private maintenance"), "maintenance_pending"),
         (TaskDatabaseMaintenanceError("C:\\private\\history.db"), "database_maintenance"),
         (DrainBusyError("private drain"), "drain_busy"),

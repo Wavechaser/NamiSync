@@ -577,6 +577,11 @@ wrappers retain their existing uncertainty recovery. Retry policy belongs to
 immutable command rows and the wrapper, never handler data. No private detail
 is appended to errors.
 
+`admission_busy` is a definitive task start refusal when the dispatcher
+cannot accept another admission while starting or cleaning up a session.
+Keep Setup edits and offer a manual retry. Never resubmit automatically.
+This refusal is distinct from a lost reply after admission.
+
 `maintenance_pending` is a definitive refusal before session admission when
 the five-second idle-maintenance wait budget expires. No task session starts,
 and the refusal triggers no automatic resubmission or uncertain-result recovery.

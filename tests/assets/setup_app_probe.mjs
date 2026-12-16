@@ -1363,6 +1363,7 @@ cases.set("stale-picker-option-edit", async () => {
 });
 
 for (const [kind, code] of [
+  ["inventory", "admission_busy"], ["sync-plan", "admission_busy"],
   ["inventory", "maintenance_pending"], ["sync-plan", "maintenance_pending"],
   ["plan-again", "maintenance_pending"], ["inventory", "database_maintenance"],
   ["plan-again", "task_capacity"],

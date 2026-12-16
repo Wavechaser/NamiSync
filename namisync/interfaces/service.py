@@ -20,6 +20,7 @@ from namisync.dispatcher import (
     PreparedSession,
     retire_exception_graph,
     SessionAdmissionRefused,
+    SessionCleanupPending,
     SessionNotFound,
     WorkflowRegistration,
 )
@@ -164,6 +165,7 @@ from namisync.interfaces.task_port import (
     TaskTerminalDelivery,
     TaskCapacityError,
     TaskUnavailableError,
+    TaskAdmissionBusyError,
     TaskMaintenancePendingError,
 )
 
@@ -2777,11 +2779,13 @@ class NamiSyncService:
                 request,
                 attach=AdmissionAttachment(attach, rollback),
             )
-        except BaseException:
+        except BaseException as error:
             try:
                 rollback()
             except BaseException as cleanup_error:
                 retire_exception_graph(cleanup_error)
+            if task_id is not None and isinstance(error, SessionCleanupPending):
+                raise TaskAdmissionBusyError("session admission is busy") from None
             raise
         if execution is not None:
             execution.session = ExecutionSession(request_id, str(session_id))

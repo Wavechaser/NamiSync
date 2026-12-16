@@ -34,6 +34,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   and checked installed asset restoration on success and child failure.
 - Direct and desktop execution now freeze and settle one reviewed selection.
   Losing the lifecycle publication reply leaves an admitted plan committed.
+- Joined Execute callers now finish even if recovery fails. Task listing
+  reconciles the original receipt. Concurrent Setup starts explain when
+  admission is busy and a manual retry is safe.
 
 #### Project pages tool (2026-12-16)
 
