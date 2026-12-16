@@ -18,7 +18,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S3 are complete. S4 is accepted and in progress. The order and the
+ids. S1–S4 are complete. S5 and S7 await acceptance. The order and the
 requirement to shrink are decided. Individual S rows follow the usual
 acceptance rule.
 
@@ -541,7 +541,7 @@ record before condensing, under
 | 2026-12-02 | A9 | A fact kept in several places, each copy outliving it | desktop page | [BUG-0341](BUGS.md#bug-0341) | not yet in force |
 | 2026-12-03 | A9 | The same | desktop page | [BUG-0342](BUGS.md#bug-0342) | not yet in force |
 | 2026-12-03 | A9e | Review trusting scan evidence the scanner does not record | scanner, preflight | [BUG-0358](BUGS.md#bug-0358), [BUG-0359](BUGS.md#bug-0359) | met |
-| 2026-12-04 | A13b | A fact kept in several places (execution existence after a Verify move) | desktop page | B9's inherited item, now S4 | waived by the user; open |
+| 2026-12-04 | A13b | A fact kept in several places (execution existence after a Verify move) | desktop page | B9's inherited item | previously waived, verified in S4 |
 | 2026-12-05 | A13c | A fact kept in several places (who starts a review read and settles it) | desktop page | [BUG-0337](BUGS.md#bug-0337) | met |
 | 2026-12-06 | A13c | A fact kept in several places (a pending marker another flow retires) | desktop page | [BUG-0336](BUGS.md#bug-0336) | met; pending values are classified by name |
 
@@ -577,7 +577,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
-| carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: Verify move and review actions classified by name, now proposed for S3–S5 |
+| carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | Verify move closed in S4. Review actions classified by name remain open for S5 |
 | 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B16's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
 | 2026-12-14 | B5 | The row a list marks current and the row its next key acts from are decided apart, so they can differ | shared table | B5 checkpoint review F1, F2; the item 4 review finding | not met: the one rule held (no settled origin mismatch found), but its named travel broke held-arrow painting and the repair's second review found two more instances (a Shift key after a held arrow refused as a conflict; Space after a held arrow leaving the highlight behind); parked on `claude/m2-b5-active` as M2-B15 (user, 2026-12-14); F1's narrow fix landed (`590d5af1`); akin to the carried line. Reorganized under M2-B15 (user, 2026-12-15): one travel origin in the table, the active row moved only by a painted reply. Outcome B1's first review found the retained active index stale after a passive commit of another view; its fix's second review found the index dropped on any view revision bump, including selection-only bumps; parked on `claude/wip-20261215-1409-b15b1` (2026-12-15). The user chose (2026-12-15): the page tells the table when a commit may have moved rows, and the table forgets the position only then; one build and one final review; if that review finds another case, B1 keeps the old position after a view change instead, filed as an open bug, without asking again. That review found Plan's sort, search, filter and collapse moving rows unsignalled, so Space could toggle an unmarked row's selection. The user then directed (2026-12-15) that Plan inherit Inventory's behaviour: after a view change the active row follows its node's new position and stays active, or, when the node is gone, the next key starts from the first row; the page-signal design is withdrawn. Met for keyboard travel and view changes (2026-12-15, `60338fb7`): the final review found no further instance; a window of a new view that does not place the active row leaves no position, and row keys act only on the row holding the active node. Met for every scroll (2026-12-15, `00a11ce0`, outcome D): the active row is a node that only the user's input, a painted reply or a view change's anchor changes; a static check names its writers and keeps geometry out of the commit and re-mark paths |
 | 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | met for the committed CLI by M2-B17 (`128f88a1`): a new error class or a broad handler that skips the table fails its drift guard; B12e's instances join on resumption |
@@ -1511,7 +1511,7 @@ the gaps accepted at B13 closeout.
 
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
-| carried through B | A13b, A13c | Copies of the same fact expire independently | execution and review | A's Verify waiver and pending-action residual | open pending S3–S5 |
+| carried through B | A13b, A13c | Copies of the same fact expire independently | execution and review | A's Verify waiver and pending-action residual | A13b closed in S4. A13c remains open for S5 |
 
 #### Documentation and procedures
 
@@ -1523,8 +1523,8 @@ the gaps accepted at B13 closeout.
   ledger siblings. Gates and parking retained. Product/tests/tools Δ 0/0/0.
 - **M2-S2 Desktop responsibilities and import law** (complete, 2026-12-16).
   [Architecture §1.3](ARCHITECTURE.md#13-desktop-module-direction) owns
-  direction and the five temporary edges. Remove each exception with its
-  last consumer in S4, S7 or S8. [Ownership traces](INTERFACES.md#desktop-ownership-traces)
+  direction. S4 removed one of the five temporary edges. Retire the
+  rest with their last consumers in S7 or S8. [Ownership traces](INTERFACES.md#desktop-ownership-traces)
   distinguish the Execute → Verify, Close during read and late save targets
   from current behavior. No production cutover. Frontend static and presets
   passed (318 tests), including shared-channel delivery. Adding a rail
@@ -1540,79 +1540,31 @@ the gaps accepted at B13 closeout.
   starts, preserved receipt recovery and distinguished retryable Setup
   refusal (BUG-0406–0407). `4e7938fd` projected the service phase and
   original execution ID through Verify and release. The browser accepts
-  that ID. S4 owns adoption, attempt recovery and retirement of forced
-  Plan reads. A direct winner takes no task custody.
+  that ID. A direct winner takes no task custody.
   - Independent review exercised both race winners, admission refusal,
     lost replies, recovery faults and copied-file Verify. The bridge
     round trip covered 128 tasks. Serial pytest passed 9,161 tests,
     with four Windows link privilege skips and 55 headed deselections.
     All 13 import contracts held.
     Product/tests/tools Δ +39/+385/0 against `8136c0bc`.
-- **M2-S4 Task observations and command attempts** (accepted by user,
-  2026-12-16, in progress from `34250375`).
-  - **Known instances at entry.** Overlapping lists and lists overtaken
-    by Refresh, release or removal, stale drains and controls after
-    replacement, terminal regression, duplicate execution facts from
-    start, Plan and list, and A13b's forced read on Verify (already busy,
-    failed, terminal unreleased). Include the surviving confirmation,
-    stale Check and Close fences, and committed selection without a task
-    execution ID after a direct winner. Exercise delayed, unavailable
-    and late replies across task switches, lost observation, release
-    retry, failed and uncertain Close on both reviews and late removal.
-  - **Boundary.** Three dependent commits below. Cover the shell, flow,
-    Plan, Inventory and Setup Node probes and their fixtures, then the
-    browser task record, status, confirmation and app routes for Setup
-    and batch starts, Plan again, Execute, Refresh, integrity starts and
-    session controls, drains, release and Close. Carry their bridge,
-    import, installed asset, gallery, Plan again trace and table timing
-    consumers. Retire the status → render exception. Preserve S3's host
-    contract. Review reads and selection stay in S5, windows in S6,
-    drafts and Create in S7, startup and bulk commands in S8.
-  - **Acceptance.** Challenge list authority by reversing deliveries
-    around an intervening mutation. Challenge original identity with
-    distinct Plan, Execute and Verify IDs, including a direct winner
-    without custody. Check actual command counts and both rendered
-    surfaces across navigation and recovery. Require unchanged-product
-    probe parity first, then the integrated gate below, affected web,
-    bridge and tooling tests, ordinary suite, import law and independent
-    adversarial review. Update INTERFACES, ARCHITECTURE, TESTS and
-    defect records with their owners. Segment stops apply.
-  In S4 and S5 move the `tools/performance/table_loading.py` hooks for
-  `app.js` and `bridge.js` with the code they instrument.
-  Keep one checkpoint and size report. After the harness, land observations
-  and attempts as separately verified changes in that order. S5, S7 and the
-  exit target decision wait for both.
-  - **First outcome: the probe harness.** The shell, flow matrix, Plan,
-    Inventory and Setup probes rewrite `app.js` source or export its
-    internals by name, and several write task records directly, so moving
-    its code breaks them together. Build one small shared harness that
-    drives the shipped modules through bridge replies and user actions and
-    observes calls and rendered results. Move the cases S4 affects to it
-    before moving product code, passing on the unchanged product. S5 to S8
-    move theirs as they land. No product hook exists only for tests.
-  - **Observations.** Adopt host facts from task lists, drain, start and
-    control replies through one private writer. Replace the writable
-    snapshot behind A13b's accessors and scattered freshness checks.
-    Existing attempt handlers consume the accepted facts directly.
-    Verify that an older list or drain cannot undo a session change,
-    overwrite terminal evidence or resurrect a removed task. Rail and
-    pane agree on the original execution after a move to Verify.
-  - **Command attempts.** Move intent, holds and settlement for starts,
-    controls, release and Close to the command owner. Both reviews derive
-    holds from the same live attempt. Remove mirrored Close flags. Keep
-    transport recovery in the bridge. Observing an original result answers
-    what happened to a submission. A current-state read answers what is
-    true now. Drive Check and Reload from these facts. Switching tasks
-    can retire a paint while the command continues.
-  - Gate the integrated row on the waived A13b Verify move from B9.
-    Lose Execute's reply, advance to Verify while the Plan read is busy
-    or fails, then deliver the old reply last. The original execution
-    settles once without a forced Plan read, the dialog retires and
-    Close follows real custody. Also
-    cover replacement, lost observation, terminal release, failed Close
-    and a late reply after removal in the production shell and bridge probes.
+- **M2-S4 Task observations and command attempts** (complete, 2026-12-16).
+  `e7b35034` moved affected probes to shell callbacks on unchanged
+  product. `d5264a81` made task observations read-only, retired the
+  status → render exception and closed A13b. Losing Execute's reply
+  then moving to Verify settles the original attempt even with a busy
+  or failed Plan read. The dialog retires without a forced read and
+  Close follows current custody. A direct winner locks selection only.
+  `4b0a309a` bound starts, controls, release recovery and Close to the task.
+  Both reviews derive the Close hold. Reload preserves Pause and Plan
+  again, and late replies cannot restore a removed child (BUG-0408–0411).
+  - The browser and tooling gate passed 509 tests. Independent integrated
+    review passed 539 overlapping checks across the shell and bridge. Serial
+    pytest passed 9,163 tests with four Windows link privilege skips
+    and 55 headed deselections. All 13 import contracts held.
+    Product/tests/tools Δ +13/+300/+1 against `34250375`.
 - **M2-S5 Review reads and actions** (proposed, after S4). Migrate Plan
-  and Inventory together. Replace independent writes to `pending`, action
+  and Inventory together. Move table-loading hooks with their owners
+  in `app.js` and `bridge.js`. Replace independent writes to `pending`, action
   names as lifetime rules and per-callback token checks with transitions
   for a publication, an outstanding read or action, and a superseding
   result. Keep distinct host operations where their effects differ.
@@ -1704,9 +1656,17 @@ the gaps accepted at B13 closeout.
     product below 101,052 and total below **364,839**. That is the floor:
     one deleted line would meet it, while product grew by about 8,600
     lines during B (92,477 at `075540c4`). Each row records its change in
-    the same three counts at close, so a miss shows before S9. After S4,
-    propose an exit target from the measured result for the user to
-    decide. No per-row quota.
+    the same three counts at close, so a miss shows before S9.
+
+    **Exit proposal for user decision after S4.** At `4b0a309a` the
+    counts are 101,104 / 241,177 / 25,585 (367,866 total). Aim for
+    at most **100,000 product and 362,000 total**, reductions of 1,104
+    and 5,866. The shell and two review pages still contain 5,928
+    lines. The shell, two review and flow probes plus frontend static
+    and flow tests contain 17,338. Check these for overlapping decisions
+    and evidence. The amount removable remains unknown. The floor
+    remains binding. No per-row quota.
+
     Include any new implementation language or relocated code on the same
     basis. No minification, formatting compression, unrelated cuts or
     trading away coverage. If only cosmetic cuts remain, keep B paused

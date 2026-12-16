@@ -5,27 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## S3 execution admission and settlement — 2026-12-16, against `4e7938fd`
+## S4 task observations and command attempts — 2026-12-16, against `4b0a309a`
 
-**Next** — [S4](M2_PLAN.md#foundation-changes) awaits acceptance. List
-known instances first. Start with the browser harness on unchanged product,
-then observations, then command attempts. B remains paused.
+**Next** — Decide the [proposed exit target](M2_PLAN.md#test-simplification-and-exit).
+S5 and S7 are eligible and await user acceptance. List known instances
+before implementation. B remains paused.
 
-**Done** — S3 repaired the table timing hooks, unified service admission,
-completed joined starts on recovery failures and exposed the original
-execution ID through task listing. The bridge validates the ID. S4 still
-owns browser adoption and removal of forced Plan reads. Keep the table
-probe working as shell and bridge code moves.
+**Done** — The shell uses S3's execution identity across Verify. Task
+commands own their attempts across navigation and replacement reads.
+The [register](M2_PLAN.md#foundation-changes) records commits and size.
+S5 retains review reads, action lifetimes and the fixed-unknown selection
+case. Keep the table timing hooks working as those owners move.
 
-**Verified** — Serial pytest passed 9,161 tests. All 13 import contracts
-held. Independent integrated review passed 201 focused checks. The
-[register](M2_PLAN.md#foundation-changes) has the outcome commits and size
-change.
+**Verified** — Serial pytest passed 9,163 tests. All 13 import contracts
+held. Independent integrated review passed 539 checks, overlapping the
+509 focused tests.
 
-**In flight** — No task work left. The pre-existing B12/B13 worktree and
-branch `claude/m2-b12-b13-checkpoints-1350ee` remain untouched. Nothing pushed.
+**In flight** — No S4 work outstanding. The pre-existing B12/B13 worktree
+and branch `claude/m2-b12-b13-checkpoints-1350ee` remain untouched.
+Nothing pushed.
 
 **Not verified** — Four Windows link tests skipped for missing privileges.
-The ordinary suite deselected 55 headed tests. No headed timing run.
-Lost-reply tests interrupted publication after the receipt existed. They
-do not simulate an arbitrary interruption inside lifecycle publication.
+The ordinary suite deselected 55 headed tests. The shell used simulated
+DOM and controlled replies, with production bridge checks separately.
+No headed WebView2 or timing run.

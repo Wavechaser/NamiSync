@@ -39,6 +39,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   admission is busy and a manual retry is safe.
 - Plan review reads commitment from the service. Task lists preserve the
   original execution session through Verify and release.
+- S4 uses that identity to settle a lost Execute reply and dismiss its
+  confirmation even if the Plan view is unavailable. Old lists and drains
+  can no longer undo terminal progress, release or task replacement.
+- Plan and Inventory now follow one Close attempt. Reload preserves Pause
+  and Plan again recovery, and a delayed Plan again reply cannot reopen
+  a closed tab. Shared browser probes exercise these command paths.
 
 #### Project pages tool (2026-12-16)
 
