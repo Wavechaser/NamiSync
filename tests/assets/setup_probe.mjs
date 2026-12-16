@@ -119,7 +119,8 @@ function createHarness(extraCallbacks = {}) {
       mountIndex: null, location: { state: "ambiguous", detail: "Choose a mount.", candidates: ["M:\\"] },
     },
     target: { text: "D:\\target", continuationId: null, mountIndex: null, location: null },
-    batch: [], batchRunning: false, editable: true, artifactReady: false,
+    batch: [], batchRunning: false, batchUnknown: false, batchFull: false,
+    canCheckBatch: false, originPending: false, editable: true, artifactReady: false,
     attempt: null, actionMessage: null,
     canPlanAgain: false, planAgainMounts: { source: null, target: null },
   };
