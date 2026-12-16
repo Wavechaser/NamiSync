@@ -75,6 +75,7 @@ SETUP_APP_SCENARIOS = (
     "frozen-plan",
     "frozen-plan-session-active",
     "frozen-plan-session-failed",
+    "mixed-batch-recovery",
     "serial-batch",
     "form-owner",
     "batch-owner",

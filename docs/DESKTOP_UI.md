@@ -714,7 +714,9 @@ One batch gesture serially prepares/admits its selected rows, not a global queue
 for independent forms. Preparation refusal affects one row; removal before
 submission prevents it and late admission replies cannot revive it. Submitted
 Create/Start cannot be removed. Delay keeps original payload/promise and read-only
-Check, never replacement/replay. Created tasks are not rolled back.
+Check, never replacement/replay. A fixed unknown blocks new batches from
+that origin but leaves Check available for a later submission in the running
+batch. Created tasks are not rolled back.
 
 Add pair precedes single Create, which remains visible but disabled for queued/
 unresolved batch work. Conditional table sits near actions; right-aligned Create

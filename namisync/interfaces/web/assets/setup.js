@@ -776,13 +776,10 @@ export function createSetupPanel(callbacks) {
       || view.batchUnknown
       || (!model.source.text && !model.target.text)
       || view.batchFull;
-    const checkableBatch = view.batch.find((row) => row.state === "submitting"
-      && row.recovery?.canCheck && !row.recovery.checking);
-    renderText(startBatch, checkableBatch ? "Check outcome" : "Create batch");
-    startBatch.disabled = !editable || selectedMode !== "sync-plan" || view.closePending
-      || (view.batchRunning && checkableBatch === undefined) || locked
-      || view.batchUnknown
-      || (checkableBatch === undefined && view.batch.every((row) => row.state !== "queued"));
+    renderText(startBatch, view.canCheckBatch ? "Check outcome" : "Create batch");
+    startBatch.disabled = !editable || selectedMode !== "sync-plan" || view.closePending || locked
+      || (!view.canCheckBatch && (view.batchRunning || view.batchUnknown
+        || view.batch.every((row) => row.state !== "queued")));
     planAgain.hidden = !model.canPlanAgain;
     const unresolved = setup.plan_again !== null && [
       [setup.plan_again.source_state, model.planAgainMounts.source],

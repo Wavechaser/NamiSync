@@ -1089,6 +1089,37 @@ for (const sessionState of ["active", "failed"]) {
   });
 }
 
+cases.set("mixed-batch-recovery", async () => {
+  const harness = await loadScenario();
+  const { callbacks } = harness;
+  callbacks.onEdit("source", "C:\\source");
+  callbacks.onEdit("target", "D:\\target");
+  callbacks.onAddPair();
+  callbacks.onAddPair();
+  let creates = 0;
+  let checks = 0;
+  harness.createTask = onDelayed => {
+    if (++creates === 1) {
+      onDelayed(fakeRecoveryHandle({ state: "fixed-unknown", message: CREATE_FIXED_SENTINEL }));
+      return Promise.reject(new harness.TaskCreateUncertainError());
+    }
+    return delayedOriginal(onDelayed, () => {
+      checks += 1;
+      return { task_id: TASK_B };
+    });
+  };
+  callbacks.onStartBatch();
+  await until(() => harness.setup.canCheckBatch, "second create can be observed");
+  assert.equal(harness.setup.batchUnknown, true);
+  callbacks.onStartBatch();
+  await until(() => !harness.setup.batchRunning, "second create settled");
+  assert.equal(harness.setup.canCheckBatch, false);
+  assert.deepEqual(harness.setup.batch.map(row => row.state), ["unknown", "created"]);
+  callbacks.onStartBatch();
+  await turns();
+  assert.deepEqual([creates, checks], [2, 1], "no replay or new batch");
+});
+
 cases.set("serial-batch", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;

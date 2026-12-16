@@ -38,6 +38,12 @@ export function createSetupCommands({
   const batchFull = () => batch.rows.length >= 48;
   const batchUnknown = id => batch.rows.some(row => row.originTaskId === id && row.state === "unknown");
 
+  function batchCheck(id) {
+    const row = batch.running?.originTaskId === id ? batch.running.row : null;
+    return row?.state === "submitting" && checkableOutcome(row.recovery) && !row.recovery.checking
+      ? row.recovery : null;
+  }
+
   function setupView(task) {
     const syncBatchOwner = task.attempts.start.form.editable && task.attempts.start.form.mode === "sync-plan";
     const originPending = syncBatchOwner && originHasPendingBatch(task.id);
@@ -47,6 +53,7 @@ export function createSetupCommands({
       startRecovery: startRecovery(task),
       recentPairAvailability,
       batchRunning: batchRunning(),
+      canCheckBatch: syncBatchOwner && batchCheck(task.id) !== null,
       batch: syncBatchOwner
         ? batch.rows.filter((row) => row.originTaskId === task.id)
         : [],
@@ -405,17 +412,13 @@ export function createSetupCommands({
   async function startPairBatch() {
     const task = currentTask();
     const form = currentForm();
-    if (task !== null && batch.running?.originTaskId === task.id) {
-      const row = batch.running.row;
-      if (checkableOutcome(row?.recovery) && !row.recovery.checking) {
-        await row.recovery.check();
-      }
+    if (batchRunning()) {
+      if (task !== null) await batchCheck(task.id)?.check();
       return;
     }
     if (
       task === null || closeHoldsReview(task)
       || fixedOutcome(startRecovery(task)) || !formIsEditable(form) || form.mode !== "sync-plan"
-      || batchRunning()
     ) return;
     if (batchUnknown(task.id)) return;
     const rows = batch.rows.filter((row) => row.originTaskId === task.id

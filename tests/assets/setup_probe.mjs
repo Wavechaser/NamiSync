@@ -468,6 +468,7 @@ function batchControls(harness) {
   assert.equal(byClass(panel.element, "nami-setup__clear-batch").disabled, true,
     "unknown rows cannot be cleared as terminal results");
   model.batchUnknown = false;
+  model.canCheckBatch = true;
   model.batchRunning = true;
   model.batch = [{ ...queuedBatchRow, state: "submitting",
     recovery: fakeRecoveryHandle({ canCheck: true, message: cause("outcome_pending") }), message: cause("batch_creating_task") }];
@@ -475,6 +476,12 @@ function batchControls(harness) {
   assert.equal(startBatch.textContent, "Check outcome");
   assert.equal(startBatch.disabled, false, "a submitting row exposes read-only original checks");
   assert.equal(byClass(panel.element, "nami-setup__batch-status").textContent, "Outcome unavailable");
+  model.batchUnknown = true;
+  model.batch.unshift({ ...queuedBatchRow, state: "unknown" });
+  panel.render(model);
+  assert.equal(startBatch.disabled, false, "an earlier unknown cannot hide a later original check");
+  model.batch.shift();
+  model.batchUnknown = false;
   model.mode = "inventory";
   panel.render(model);
   assert.equal(startBatch.hidden, false);
@@ -487,6 +494,7 @@ function batchControls(harness) {
   model.editable = true;
   model.batchRunning = false;
   model.batch = [queuedBatchRow];
+  model.canCheckBatch = false;
   model.batchFull = true;
   panel.render(model);
   assert.equal(addPair.disabled, true, "the page-wide batch cap disables Add pair");

@@ -1423,6 +1423,15 @@ entries to fit a batch; use explicit record offsets/limits.
   remain retryable and saved blocked plans remain reviewable. Private-desktop
   witness: [EV-0031](../evidence/EV-0031/README.md).
 
+### Setup batch recovery
+
+<a id="bug-0420"></a>
+
+- MODERATE - FIXED (2026-12-16). A fixed unknown for an earlier pair disabled
+  Check outcome on a later Create or Start. The serial batch could stall and
+  block other starts. Setup now derives Check from the running row, keeping
+  earlier unknowns held and observing only the submitted request.
+
 ### Setup defaults
 
 <a id="bug-0419"></a>
