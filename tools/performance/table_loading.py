@@ -63,8 +63,10 @@ def transform_asset(name: str, source: str) -> str:
             ("    settleAttemptResponse(attempt, native.response);", "    settleAttemptResponse(attempt, native.response);\n    globalThis.__tableLoading.validated(attempt, native.response);"),
         ),
         "data_table.js": (
-            ("      const total = window.total;", "      const loadingStarted = performance.now();\n      const total = window.total;"),
-            ("    }, reveal);", "      globalThis.__tableLoading.dom(window, loadingStarted, {generation});\n    }, reveal);"),
+            ("      const entries = paintRows(window);",
+             "      const loadingStarted = performance.now();\n"
+             "      const entries = paintRows(window);\n"
+             "      globalThis.__tableLoading.dom(window, loadingStarted, {generation});"),
         ),
     }
     for old, new in hooks[name]:

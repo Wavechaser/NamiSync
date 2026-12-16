@@ -451,6 +451,10 @@ python -m tools performance table-loading inventory-base --installed-root SITE_P
 Reports and raw child/asset evidence use fresh paths under ignored `build/`.
 `tests/tools/test_table_loading_performance.py` supplies independent fixture/action,
 encoding/budget and failure/restoration controls without timing acceptance.
+Its tree probe checks that DOM timing starts before the admitted window
+paints rows and ends with those rows attached on ordinary and preferred-row
+commits. The hook precedes scroll and focus restoration. Stale generations and
+standalone progress repaints do not start this interval.
 Keep baseline and candidate inputs explicit when remeasuring. Historical
 coalescing/prefetch results below do not prescribe another product change.
 

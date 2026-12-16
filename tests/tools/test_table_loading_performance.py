@@ -22,6 +22,30 @@ def _installed(tmp_path):
     return root, assets
 
 
+@pytest.mark.parametrize("focus", ("ordinary", "preferred"))
+def test_table_loading_times_the_admitted_tree_paint(tmp_path, focus):
+    from _frontend_test_support import _node_executable, run_node_probe
+    from _tree_window_fixture import write_tree_window_fixture
+
+    node = _node_executable()
+    assert node is not None
+    root, assets = _installed(tmp_path)
+    for path in ASSETS.glob("*.js"):
+        if not (assets / path.name).exists():
+            (assets / path.name).write_bytes(path.read_bytes())
+    fixture = write_tree_window_fixture(tmp_path)
+    probe = Path(__file__).parents[1] / "assets/tree_probe.mjs"
+    with loading.instrumented_assets(root, tmp_path / "evidence") as hashes:
+        completed = run_node_probe([
+            str(node), str(probe), str(assets / "data_table.js"), str(assets / "render.js"),
+            str(fixture.path), fixture.sha256, "--table-loading", focus,
+        ], timeout=10)
+        assert completed.returncode == 0, completed.stderr
+        assert completed.stdout.strip() == "paint observed"
+    for name in hashes:
+        assert (assets / name).read_bytes() == (ASSETS / name).read_bytes()
+
+
 def test_table_loading_restores_after_child_failure(tmp_path):
     root, assets = _installed(tmp_path)
     originals = {path.name: path.read_bytes() for path in assets.iterdir()}

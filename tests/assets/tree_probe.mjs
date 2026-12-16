@@ -395,8 +395,25 @@ const unreadableWindow = new Proxy({}, {
     throw new Error("stale window was enumerated");
   },
 });
+const measuring = process.argv[6] === "--table-loading";
+const paintEvents = [];
+if (measuring) {
+  globalThis.performance = { now() {
+    paintEvents.push("start");
+    assert.equal(treeItems(root).length, 0);
+    return 123;
+  } };
+  globalThis.__tableLoading = { dom(value, started, {generation}) {
+    assert.equal(value, firstWindow);
+    assert.equal(started, 123);
+    assert.equal(generation, secondGeneration);
+    assert.deepEqual(treeItems(root).map(item => item.dataset.nodeId), value.rows.map(row => row.node_id));
+    paintEvents.push("end");
+  } };
+}
 assert.equal(tree.commitWindow(firstGeneration, unreadableWindow), false);
 assert.equal(staleReads, 0);
+assert.deepEqual(paintEvents, []);
 
 const layoutCodePoints = [
   ...Array.from({length: 0x20}, (_, index) => index),
@@ -433,6 +450,7 @@ const trackedContainer = new Proxy(
   {
     get(target, property, receiver) {
       if (typeof property === "string") {
+        if (measuring && property === "display") assert.deepEqual(paintEvents, ["start"]);
         accessedFields.set(property, (accessedFields.get(property) ?? 0) + 1);
       }
       return Reflect.get(target, property, receiver);
@@ -447,7 +465,14 @@ const firstWindow = Object.freeze({
     ...fixtureViews.head.rows.slice(2),
   ]),
 });
-assert.equal(tree.commitWindow(secondGeneration, firstWindow), true);
+const preferred = process.argv[7] === "preferred" ? firstWindow.rows[0].node_id : null;
+assert.equal(tree.commitWindow(secondGeneration, firstWindow, preferred), true);
+if (measuring) {
+  assert.ok(accessedFields.has("display"));
+  assert.deepEqual(paintEvents, ["start", "end"]);
+  console.log("paint observed");
+  process.exit(0);
+}
 assert.deepEqual(
   [...accessedFields.keys()].sort(),
   [

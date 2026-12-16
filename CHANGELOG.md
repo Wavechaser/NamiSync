@@ -30,6 +30,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - S2 documented desktop ownership and the three pending cutovers. Added
   wheel import direction and native access checks and exercised readiness,
   appearance and a held preset command on the same message channel.
+- S3 restored table-loading instrumentation around admitted tree paints
+  and checked installed asset restoration on success and child failure.
 
 #### Project pages tool (2026-12-16)
 
