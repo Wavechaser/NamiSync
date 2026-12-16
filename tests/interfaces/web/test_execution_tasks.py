@@ -119,6 +119,7 @@ class _ExecutionOverlayService(_Service):
         self.execution_sink = kwargs["delivery_factory"](task_id)
         session_id = "b" * 32
         self.execution_sink(replace(_event(1), session_id=session_id))
+        self.committed_plans.add(request_id)
         return TaskStartView(task_id, "c" * 32, session_id)
 
     def read_task_execution_summary(self, task_id):
@@ -909,6 +910,52 @@ def test_m1_8_retained_window_rejects_foreign_returned_operation() -> None:
             offset=0,
             limit=1,
         )
+
+
+def test_exhausted_plan_view_refuses_before_execution_attachment():
+    registry, service = _registry()
+    plan = _start(registry)
+    _mark_terminal_drained(registry, plan)
+    registry.release_terminal_session(plan.task_id, plan.session_id)
+    registry.open_plan_view(plan.task_id)
+    view = registry._plan_views[plan.task_id]
+    view.view_revision = drain_module.MAX_JAVASCRIPT_SAFE_INTEGER
+    before = view.summary()
+    window = view.window(expected_revision=view.view_revision, offset=0, limit=256)
+    with pytest.raises(RuntimeError, match="task start failed"):
+        registry.start_execution(
+            plan.task_id, request_id=plan.request_id, expected_revision=0,
+            destructive_acknowledged=False, command_id="5" * 32, wire_intent=("execute",),
+        )
+    assert not registry._tasks[plan.task_id].transition
+    assert view.summary() == before
+    assert view.window(expected_revision=view.view_revision, offset=0, limit=256) == window
+    assert registry.open_plan_view(plan.task_id)["selection_state"] == "reviewing"
+    assert registry.list_tasks().tasks[0].session_id == plan.session_id
+
+
+def test_cached_plan_projects_direct_execution_without_task_custody(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "one.txt").write_text("copy")
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        service.initialize_database_contracts()
+        registry = _make_registry(service, drain_wait=0.1)
+        ids = iter(f"{index:032x}" for index in range(100, 400))
+        plan = _start(registry, next(ids), source=str(source), target=str(target),
+                      options=service.read_setup_options())
+        _wait_terminal(service._dispatcher, plan.session_id)
+        _drain_until_record(registry, plan.task_id, plan.session_id, ids)
+        registry.release_terminal_session(plan.task_id, plan.session_id)
+        assert registry.open_plan_view(plan.task_id)["selection_state"] == "reviewing"
+        direct = service.start_execution(plan.request_id)
+        _wait_terminal(service._dispatcher, direct.session_id)
+        summary = registry.open_plan_view(plan.task_id)
+        assert summary["selection_state"] == "committed"
+        assert summary["execution"]["session_id"] is None
+        retained = registry.list_tasks().tasks[0]
+        assert retained.session_id == plan.session_id and retained.execution_session_id is None
 
 
 def test_m1_7_reopen_retains_view_identity_and_execution_commit_revision() -> None:

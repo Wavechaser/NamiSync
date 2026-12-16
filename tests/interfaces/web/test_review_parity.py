@@ -36,13 +36,13 @@ def _plan_views() -> dict[str, object]:
     empty = SimpleNamespace(files=(), directories=(), unsupported=(), warnings=())
     artifact = PlanArtifact(request, source, empty, value, Verdict(True, (), SimpleNamespace()))
     view = PlanReviewState("task-" + "1" * 32, request.request_id,
-        build_plan_projection(request.request_id, artifact), 0, "reviewing", r"C:\root", r"D:\target")
-    views = {"default": {"summary": view.summary(),
+        build_plan_projection(request.request_id, artifact), 0, r"C:\root", r"D:\target")
+    views = {"default": {"summary": {**view.summary(), "selection_state": "reviewing"},
                          "window": view.window(expected_revision=0, offset=0, limit=256)}}
     view.update(expected_revision=0, search_query="no matching path", filters=frozenset(),
                 sort_column=PlanSortColumn.PATH, sort_direction=SortDirection.ASCENDING,
                 collapse_node_id=None, collapsed=None)
-    views["empty"] = {"summary": view.summary(),
+    views["empty"] = {"summary": {**view.summary(), "selection_state": "reviewing"},
                       "window": view.window(expected_revision=view.view_revision, offset=0, limit=256)}
     return views
 

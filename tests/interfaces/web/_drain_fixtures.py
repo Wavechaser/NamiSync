@@ -188,6 +188,7 @@ class _Service:
     ) -> None:
         self.sink = None
         self.start_calls = []
+        self.committed_plans = set()
         self.reobserve_calls = []
         self.lifecycle_calls = []
         self.shells: dict[str, str] = {}
@@ -305,10 +306,14 @@ class _Service:
         sink = delivery_factory(task_id)
         session_id = "b" * 32
         sink(replace(_event(1), session_id=session_id))
+        self.committed_plans.add(request_id)
         return TaskStartView(task_id, "c" * 32, session_id)
 
     def recover_task_execution(self, *args, **kwargs):
         return None
+
+    def get_plan_selection_phase(self, request_id, expected_revision):
+        return "committed" if request_id in self.committed_plans else "reviewing"
 
     def get_plan_projection(self, request_id):
         self.projection_calls += 1

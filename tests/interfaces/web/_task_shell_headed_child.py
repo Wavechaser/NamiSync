@@ -1686,7 +1686,9 @@ class _Control:
                     })
                     current_session_id = session_id
         if view is not None:
-            result["authoritative_selection_state"] = view.summary()["selection_state"]
+            result["authoritative_selection_state"] = self._service().get_plan_selection_phase(
+                view.request_id, view.selection_revision,
+            )
         if current_session_id is not None:
             try:
                 result["service_session_state"] = self._service().get_session(

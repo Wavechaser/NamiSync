@@ -1188,6 +1188,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                 "request_id": None,
                 "plan_request_id": None,
                 "session_kind": None,
+                "execution_session_id": None,
             },
         ),
     ),
@@ -1206,6 +1207,7 @@ PUBLIC_VIEW_WITNESSES: dict[
                         "request_id": None,
                         "plan_request_id": None,
                         "session_kind": None,
+                        "execution_session_id": None,
                     }
                 ]
             },

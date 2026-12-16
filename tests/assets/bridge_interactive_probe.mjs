@@ -534,6 +534,28 @@ for (const snapshot of inconsistentSetups) {
   );
 }
 
+const fullList = JSON.parse(await readFile(process.argv[4], "utf8"));
+testWindow.queueResults("list_tasks", fullList);
+assert.deepEqual(await bridge.listTasks(), fullList);
+const releasedVerify = fullList.tasks[0];
+const standalone = { ...releasedVerify, task_kind: "inventory", plan_request_id: null };
+const validInventory = { tasks: [{ ...standalone, execution_session_id: null }] };
+testWindow.queueResults("list_tasks", validInventory);
+assert.deepEqual(await bridge.listTasks(), validInventory);
+for (const invalidTask of [
+  { ...releasedVerify, execution_session_id: undefined },
+  { ...releasedVerify, execution_session_id: null },
+  { ...releasedVerify, execution_session_id: "invalid" },
+  { ...releasedVerify, execution_session_id: releasedVerify.session_id },
+  { ...releasedVerify, session_kind: "sync-execution" },
+  { ...releasedVerify, session_kind: "sync-plan" },
+  standalone,
+]) {
+  const invalid = { tasks: [invalidTask] };
+  testWindow.queueResults("list_tasks", invalid, invalid);
+  await assert.rejects(bridge.listTasks(), { name: "BridgeTransportError" });
+}
+
 const inconsistentTaskList = {
   tasks: [{
     task_id: taskId,
@@ -544,6 +566,7 @@ const inconsistentTaskList = {
     request_id: null,
     plan_request_id: null,
     session_kind: null,
+    execution_session_id: null,
   }],
 };
 testWindow.queueResults("list_tasks", inconsistentTaskList, inconsistentTaskList);

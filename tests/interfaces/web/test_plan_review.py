@@ -89,7 +89,7 @@ def _file_fact_state(operations, *, complete=True) -> PlanReviewState:
     return PlanReviewState(
         "task-" + "1" * 32, "a" * 32,
         build_plan_projection(request.request_id, artifact),
-        0, "reviewing", "source", "target",
+        0, "source", "target",
     )
 
 
@@ -110,7 +110,7 @@ def test_recall_filter_overlaps_actions_retains_directory_and_excludes_prior_cou
     projection = build_plan_projection(request.request_id, artifact)
     prior = [node for node in projection.nodes if node.row_kind in {"prior-operation", "prior-folder"}]
     assert prior and all(node.recall for node in prior)
-    state = PlanReviewState("task-" + "1" * 32, request.request_id, projection, 0, "reviewing", "source", "target")
+    state = PlanReviewState("task-" + "1" * 32, request.request_id, projection, 0, "source", "target")
     original = state.summary()
     expected_count = sum(node.recall for node in projection.nodes if not node.row_kind.startswith("prior-"))
     assert original["filter_counts"]["recall"] == expected_count
@@ -180,7 +180,7 @@ def test_window_scan_notice_keeps_side_code_and_complete_detail():
     artifact = PlanArtifact(request, SimpleNamespace(warnings=(warning,), directories=(), files=(), unsupported=()),
         SimpleNamespace(warnings=(), directories=(), files=(), unsupported=()), value, Verdict(True, (), SimpleNamespace()))
     state = PlanReviewState("task-" + "1" * 32, "a" * 32,
-        build_plan_projection(request.request_id, artifact), 0, "reviewing", "source", "target")
+        build_plan_projection(request.request_id, artifact), 0, "source", "target")
     row = state.window(expected_revision=0, offset=0, limit=256)["rows"][0]
     assert row["display"] == row["notice"]
     assert row["notice"].startswith("source: …") and " — scalar_unrepresentable — " in row["notice"]
@@ -335,7 +335,7 @@ def test_folder_size_ignores_selection_query_collapse_and_window() -> None:
     assert len(state.window(expected_revision=0, offset=256, limit=256)["rows"]) == 46
     state.replace_selection(
         selected_operation_ids=frozenset(), exclusion_reasons={},
-        selection_revision=1, selection_state="reviewing",
+        selection_revision=1,
         requires_destructive_confirmation=False, irreversible_update_count=0,
         destructive_operation_count=0, irreversible_operation_count=0,
         destructive_operation_counts={"update": 0, "move_update": 0, "trash": 0, "delete": 0},
@@ -464,7 +464,6 @@ def test_plan_review_state_derives_revisioned_filters_windows_and_anchor() -> No
         "a" * 32,
         _projection(),
         0,
-        "reviewing",
         r"C:\source",
         r"D:\target",
     )
@@ -515,11 +514,12 @@ def test_plan_sort_receipts_drive_real_panel_header_effects(tmp_path: Path) -> N
         {node.operation_id: node.node_id for node in nodes[1:]},
         frozenset(node.operation_id for node in nodes[1:]))
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, projection,
-        0, "reviewing", r"C:\source", r"D:\target")
+        0, r"C:\source", r"D:\target")
     task = _TaskState(state.task_id, "2" * 32, lambda: 0.0)
 
     def receipt(summary):
-        return {"summary": TaskRegistry._decorate_plan_summary_locked(task, summary),
+        return {"summary": {**summary, "selection_state": "reviewing",
+                            "execution": TaskRegistry._execution_summary_locked(task)},
             "window": _decorate_execution_window(
                 state.window(expected_revision=state.view_revision, offset=0, limit=256),
                 TaskRegistry._execution_summary_locked(task),
@@ -574,7 +574,7 @@ def test_plan_summary_filter_counts_are_complete_direct_categories() -> None:
         frozenset({"1" * 32}),
     )
     state = PlanReviewState(
-        "task-" + "1" * 32, "a" * 32, projection, 0, "reviewing", "source", "target"
+        "task-" + "1" * 32, "a" * 32, projection, 0, "source", "target"
     )
     expected = {
         "all": 3,
@@ -634,7 +634,7 @@ def test_plan_selection_scope_follows_query_not_collapse_sort_or_navigation() ->
                        selected_operation_count=1, operation_count=1)
     state = PlanReviewState("task-" + "1" * 32, "a" * 32,
                             replace(projection, nodes=tuple(nodes)), 0,
-                            "reviewing", "source", "target")
+                            "source", "target")
     initial = state.summary()
     assert initial["scope_selectable_operation_count"] == 2
     assert initial["scope_selected_operation_count"] == 2
@@ -652,7 +652,7 @@ def test_plan_selection_scope_follows_query_not_collapse_sort_or_navigation() ->
     state.replace_selection(
         selected_operation_ids=frozenset({"2" * 32}),
         exclusion_reasons={"1" * 32: "user-deselected"},
-        selection_revision=1, selection_state="reviewing",
+        selection_revision=1,
         requires_destructive_confirmation=True, irreversible_update_count=0,
         destructive_operation_count=1, irreversible_operation_count=1,
         destructive_operation_counts={"update": 0, "move_update": 0,
@@ -688,7 +688,7 @@ def test_plan_selection_scope_includes_off_window_matches() -> None:
                                 {node.operation_id: node.node_id for node in leaves},
                                 frozenset(node.operation_id for node in leaves))
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, projection,
-                            0, "reviewing", "source", "target")
+                            0, "source", "target")
     assert len(state.window(expected_revision=0, offset=0, limit=256)["rows"]) == 256
     scope = state.selection_scope(expected_view_revision=0, expected_selection_revision=0)
     assert len(scope) == total
@@ -697,7 +697,7 @@ def test_plan_selection_scope_includes_off_window_matches() -> None:
 
 def test_operation_anchor_resolves_collapsed_sorted_and_excluded_views() -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(),
-                            0, "reviewing", "source", "target")
+                            0, "source", "target")
     assert state.operation_anchor(expected_revision=0, operation_id="1" * 32) == {
         "disposition": "current", "view_revision": 0, "node_id": "copy", "index": 2,
     }
@@ -724,7 +724,7 @@ def test_operation_anchor_resolves_collapsed_sorted_and_excluded_views() -> None
 
 def test_plan_rootless_window_offsets_and_anchor_preserve_children() -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(),
-                            0, "reviewing", "source", "target")
+                            0, "source", "target")
     window = state.window(expected_revision=0, offset=0, limit=256)
     assert window["total"] == 3
     assert [row["node_id"] for row in window["rows"]] == ["delete", "folder", "copy"]
@@ -745,7 +745,7 @@ def test_plan_rootless_window_offsets_and_anchor_preserve_children() -> None:
 
 def test_plan_highlights_are_independent_revisioned_ranges_and_window_flags() -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(),
-                            0, "reviewing", "source", "target")
+                            0, "source", "target")
     summary = state.summary()
     assert summary["highlight_revision"] == 0
     assert summary["highlighted_count"] == 0
@@ -783,7 +783,7 @@ def test_plan_highlights_are_independent_revisioned_ranges_and_window_flags() ->
 
 def test_plan_highlights_persist_through_collapse_and_clear_on_query_or_filter() -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(),
-                            0, "reviewing", "source", "target")
+                            0, "source", "target")
     state.mutate_highlight(expected_view_revision=0, expected_highlight_revision=0,
                            gesture="replace", node_id="copy")
     collapsed = state.update(
@@ -807,7 +807,7 @@ def test_plan_highlights_persist_through_collapse_and_clear_on_query_or_filter()
 
 def test_highlighted_selection_scope_deduplicates_overlapping_folder_and_operation() -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(),
-                            0, "reviewing", "source", "target")
+                            0, "source", "target")
     state.mutate_highlight(expected_view_revision=0, expected_highlight_revision=0,
                            gesture="replace", node_id="folder")
     state.mutate_highlight(expected_view_revision=0, expected_highlight_revision=1,
@@ -821,7 +821,7 @@ def test_highlighted_selection_scope_deduplicates_overlapping_folder_and_operati
 
 def test_highlighted_selection_scope_keeps_collapsed_off_window_descendants() -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(),
-                            0, "reviewing", "source", "target",
+                            0, "source", "target",
                             search_query="beta", filters=frozenset({"copy"}))
     state.mutate_highlight(expected_view_revision=0, expected_highlight_revision=0,
                            gesture="replace", node_id="copy")
@@ -839,7 +839,7 @@ def test_highlighted_selection_scope_keeps_collapsed_off_window_descendants() ->
 
 def test_highlighted_selection_scope_rejects_stale_revisions_and_empty_is_noop() -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(),
-                            0, "reviewing", "source", "target")
+                            0, "source", "target")
     assert state.highlighted_selection_scope(
         expected_view_revision=0,
         expected_highlight_revision=0,
@@ -882,7 +882,7 @@ def test_multi_highlight_contributes_only_direct_operations(folder_operation):
     projection = PlanProjection("a" * 32, nodes,
         {node.node_id: node.position for node in nodes}, operations, frozenset(operations))
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, projection,
-                           0, "reviewing", "source", "target")
+                           0, "source", "target")
     for gesture, node_id in (("replace", "folder"), ("toggle", "file-299")):
         state.mutate_highlight(expected_view_revision=state.view_revision,
             expected_highlight_revision=state.highlight_revision, gesture=gesture, node_id=node_id)
@@ -903,7 +903,7 @@ def test_multi_highlight_contributes_only_direct_operations(folder_operation):
 
 def test_plan_highlight_arrow_gestures_seed_and_preserve_range() -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(),
-                            0, "reviewing", "source", "target")
+                            0, "source", "target")
     first = state.mutate_highlight(
         expected_view_revision=0, expected_highlight_revision=0,
         gesture="move_down",
@@ -946,7 +946,7 @@ def test_scoped_counts_use_container_own_operation_not_mixed_rollup() -> None:
                                 {"1" * 32: "parent", "2" * 32: "child"},
                                 frozenset({"1" * 32}))
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, projection,
-                            0, "reviewing", "source", "target")
+                            0, "source", "target")
     summary = state.update(
         expected_revision=0, search_query="", filters=frozenset({"copy"}),
         sort_column=PlanSortColumn.PATH, sort_direction=SortDirection.ASCENDING,
@@ -968,7 +968,6 @@ def test_plan_review_state_refreshes_selection_without_resetting_view_gestures()
         "a" * 32,
         _projection(),
         0,
-        "reviewing",
         "source",
         "target",
     )
@@ -985,7 +984,6 @@ def test_plan_review_state_refreshes_selection_without_resetting_view_gestures()
         selected_operation_ids=frozenset({"1" * 32}),
         exclusion_reasons={"2" * 32: "user-deselected"},
         selection_revision=1,
-        selection_state="reviewing",
         requires_destructive_confirmation=False,
         irreversible_update_count=0,
         destructive_operation_count=0,
@@ -1014,7 +1012,6 @@ def test_plan_review_state_replaces_authoritative_execution_facts() -> None:
         "a" * 32,
         _projection(),
         0,
-        "reviewing",
         "source",
         "target",
         destructive_operation_count=1,
@@ -1033,7 +1030,6 @@ def test_plan_review_state_replaces_authoritative_execution_facts() -> None:
         selected_operation_ids=frozenset({"1" * 32}),
         exclusion_reasons={"2" * 32: "user-deselected"},
         selection_revision=1,
-        selection_state="reviewing",
         destructive_operation_count=0,
         irreversible_operation_count=0,
         destructive_operation_counts={
@@ -1065,7 +1061,6 @@ def test_plan_review_state_replaces_authoritative_execution_facts() -> None:
             selected_operation_ids=frozenset({"1" * 32}),
             exclusion_reasons={"2" * 32: "user-deselected"},
             selection_revision=2,
-            selection_state="reviewing",
             destructive_operation_count=1,
             irreversible_operation_count=0,
             destructive_operation_counts={
@@ -1089,7 +1084,6 @@ def test_plan_review_state_retains_complete_view_when_update_rebuild_fails(
         "a" * 32,
         _projection(),
         0,
-        "reviewing",
         "source",
         "target",
     )
@@ -1130,7 +1124,7 @@ def test_plan_review_validates_projection_structure_at_acquisition(changes) -> N
     )
     with pytest.raises((TypeError, ValueError)):
         PlanReviewState("task-" + "1" * 32, "a" * 32, malformed, 0,
-                        "reviewing", "source", "target")
+                        "source", "target")
 
 
 def test_plan_review_uses_the_private_validated_visible_path(monkeypatch) -> None:
@@ -1148,7 +1142,6 @@ def test_plan_review_uses_the_private_validated_visible_path(monkeypatch) -> Non
         "a" * 32,
         _projection(),
         0,
-        "reviewing",
         "source",
         "target",
     )
@@ -1174,7 +1167,6 @@ def test_plan_review_passes_filters_as_a_positional_byte_mask(monkeypatch) -> No
         "a" * 32,
         _projection(),
         0,
-        "reviewing",
         "source",
         "target",
     )
@@ -1222,7 +1214,6 @@ def test_plan_review_validates_structure_once_then_reuses_it_for_view_changes(
         "a" * 32,
         _projection(),
         0,
-        "reviewing",
         "source",
         "target",
     )
@@ -1240,7 +1231,7 @@ def test_plan_review_validates_structure_once_then_reuses_it_for_view_changes(
 
 
 def test_plan_review_reuses_order_for_search_filter_and_collapse(monkeypatch) -> None:
-    state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "reviewing", "source", "target")
+    state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "source", "target")
     current = state.current_order
 
     def fail_sort(*_args, **_kwargs):
@@ -1262,7 +1253,7 @@ def test_plan_review_reuses_order_for_search_filter_and_collapse(monkeypatch) ->
 
 def test_plan_review_sort_and_collapse_reuse_complete_matching_scope(monkeypatch) -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0,
-                            "reviewing", "source", "target")
+                            "source", "target")
     scope = state._view.scope
     before = state.selection_scope(expected_view_revision=0, expected_selection_revision=0)
 
@@ -1281,7 +1272,7 @@ def test_plan_review_sort_and_collapse_reuse_complete_matching_scope(monkeypatch
 @pytest.mark.parametrize("failure", ["scope", "highlight_revision"])
 def test_plan_review_failed_query_preserves_complete_highlighted_view(monkeypatch, failure) -> None:
     state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0,
-                            "reviewing", "source", "target")
+                            "source", "target")
     state.mutate_highlight(expected_view_revision=0, expected_highlight_revision=0,
                            gesture="replace", node_id="folder")
     if failure == "highlight_revision":
@@ -1310,7 +1301,6 @@ def test_plan_review_privately_publishes_sort_from_validated_canonical_order(
         "a" * 32,
         _projection(),
         0,
-        "reviewing",
         "source",
         "target",
     )
@@ -1337,7 +1327,7 @@ def test_plan_review_privately_publishes_sort_from_validated_canonical_order(
 
 
 def test_plan_review_selection_rebinds_cached_orders_with_one_projection_clone(monkeypatch) -> None:
-    state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "reviewing", "source", "target")
+    state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "source", "target")
     original = plan_review_module.apply_plan_projection_selection
     calls = 0
 
@@ -1359,7 +1349,7 @@ def test_plan_review_selection_rebinds_cached_orders_with_one_projection_clone(m
     )
     state.replace_selection(
         selected_operation_ids=frozenset({"1" * 32}), exclusion_reasons={"2" * 32: "user-deselected"},
-        selection_revision=1, selection_state="reviewing", requires_destructive_confirmation=False,
+        selection_revision=1, requires_destructive_confirmation=False,
         irreversible_update_count=0, destructive_operation_count=0, irreversible_operation_count=0,
         destructive_operation_counts={"update": 0, "move_update": 0, "trash": 0, "delete": 0}, required_bytes="3",
     )
@@ -1371,7 +1361,7 @@ def test_plan_review_selection_rebinds_cached_orders_with_one_projection_clone(m
 
 
 def test_plan_review_selection_transform_failure_preserves_complete_view(monkeypatch) -> None:
-    state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "reviewing", "source", "target")
+    state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "source", "target")
     before = state.summary()
     before_window = state.window(expected_revision=0, offset=0, limit=256)
 
@@ -1384,7 +1374,6 @@ def test_plan_review_selection_transform_failure_preserves_complete_view(monkeyp
             selected_operation_ids=frozenset({"1" * 32}),
             exclusion_reasons={"2" * 32: "user-deselected"},
             selection_revision=1,
-            selection_state="reviewing",
             requires_destructive_confirmation=False,
             irreversible_update_count=0,
             destructive_operation_count=0,
@@ -1398,8 +1387,8 @@ def test_plan_review_selection_transform_failure_preserves_complete_view(monkeyp
 
 
 def test_plan_review_fresh_acquisition_has_independent_orders() -> None:
-    first = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "reviewing", "source", "target")
-    second = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "reviewing", "source", "target")
+    first = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "source", "target")
+    second = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(), 0, "source", "target")
 
     assert second.canonical_order is not first.canonical_order
     assert second.current_order is not first.current_order
@@ -1413,7 +1402,6 @@ def test_plan_review_state_refuses_revision_exhaustion_before_selection() -> Non
         "a" * 32,
         _projection(),
         0,
-        "reviewing",
         "source",
         "target",
         view_revision=MAX_JAVASCRIPT_SAFE_INTEGER,
@@ -1426,7 +1414,6 @@ def test_plan_review_state_refuses_revision_exhaustion_before_selection() -> Non
             selected_operation_ids=frozenset({"1" * 32}),
             exclusion_reasons={"2" * 32: "user-deselected"},
             selection_revision=1,
-            selection_state="reviewing",
             requires_destructive_confirmation=False,
             irreversible_update_count=0,
             destructive_operation_count=0,
@@ -1439,10 +1426,10 @@ def test_plan_review_state_refuses_revision_exhaustion_before_selection() -> Non
     assert state.window(expected_revision=MAX_JAVASCRIPT_SAFE_INTEGER, offset=0, limit=256) == before_window
 
 
-def test_plan_review_state_refuses_revision_exhaustion_before_view_or_commit() -> None:
+def test_plan_review_state_refuses_revision_exhaustion_before_view_update() -> None:
     state = PlanReviewState(
         "task-" + "1" * 32, "a" * 32, _projection(), 0,
-        "reviewing", "source", "target",
+        "source", "target",
         view_revision=MAX_JAVASCRIPT_SAFE_INTEGER,
     )
     before = state.summary()
@@ -1458,10 +1445,5 @@ def test_plan_review_state_refuses_revision_exhaustion_before_view_or_commit() -
             collapse_node_id="folder",
             collapsed=True,
         )
-    assert state.summary() == before
-    assert state.window(expected_revision=MAX_JAVASCRIPT_SAFE_INTEGER, offset=0, limit=256) == before_window
-
-    with pytest.raises(OverflowError, match="revision is exhausted"):
-        state.mark_selection_committed()
     assert state.summary() == before
     assert state.window(expected_revision=MAX_JAVASCRIPT_SAFE_INTEGER, offset=0, limit=256) == before_window

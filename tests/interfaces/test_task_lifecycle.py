@@ -1382,6 +1382,7 @@ def test_task_lifecycle_port_surface_is_exact() -> None:
         "get_task_execution_inventory",
         "read_inventory_detail",
         "get_plan_selection_membership",
+        "get_plan_selection_phase",
         "reobserve_task",
         "release_task_session",
         "close_task",

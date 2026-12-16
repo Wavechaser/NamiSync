@@ -278,7 +278,6 @@ def make_plan_review_state(
         request_id=artifact.request.request_id,
         projection=projection,
         selection_revision=0,
-        selection_state="reviewing",
         source_path=artifact.plan.source_root.path,
         target_path=artifact.plan.target_root.path,
         requires_destructive_confirmation=(
@@ -888,7 +887,6 @@ def _state_from_projection(
         request_id=artifact.request.request_id,
         projection=projection,
         selection_revision=0,
-        selection_state="reviewing",
         source_path=artifact.plan.source_root.path,
         target_path=artifact.plan.target_root.path,
         requires_destructive_confirmation=(

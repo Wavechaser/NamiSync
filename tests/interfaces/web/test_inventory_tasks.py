@@ -1483,7 +1483,13 @@ def test_execution_copied_verify_uses_ordinary_current_state_and_repeats(tmp_pat
                 accept_current_evidence=False, command_id=command_id,
                 wire_intent=("copied", index))
             prior_revision = view["view_revision"]
+            live = registry.list_tasks().tasks[0]
+            assert live.session_id == started.session_id
+            assert live.execution_session_id == execution.session_id
             view = finish(started)
+            assert registry.list_tasks().tasks[0] == replace(
+                live, session_state="completed", session_released=True,
+            )
             assert registry.start_inventory_integrity(planned.task_id, current_request,
                 expected_revision=prior_revision, mode="verify", scope="copied",
                 accept_current_evidence=False, command_id=command_id,

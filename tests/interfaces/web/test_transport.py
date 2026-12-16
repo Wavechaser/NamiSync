@@ -900,11 +900,32 @@ def test_br_g_36_node_drain_validates_transport_before_batch_delivery(
     )
 
 
-def test_required_node_interactive_wrapper_is_bounded_single_attempt() -> None:
+def test_required_node_interactive_wrapper_is_bounded_single_attempt(tmp_path: Path) -> None:
     webview_spec = find_spec("webview")
     assert webview_spec is not None and webview_spec.origin is not None
     native_api = Path(webview_spec.origin).parent / "js" / "api.js"
-    _run_required_bridge_probe("bridge_interactive_probe.mjs", native_api)
+    tasks = TaskListView(tuple(
+        TaskSummaryView(
+            f"task-{index:032x}", f"{index + 1000:032x}", "completed", True,
+            PLAN_KIND, f"{index + 2000:032x}", f"{index + 3000:032x}",
+            "verify", f"{index + 4000:032x}",
+        )
+        for index in range(TASK_EFFECT_CAPACITY)
+    ))
+    commands = production_command_specs(
+        picker=lambda: None,
+        slots=SimpleNamespace(),
+        registry=SimpleNamespace(list_tasks=lambda: tasks),
+        cosmetics=object(),
+        shell_ready=lambda _generation: None,
+        readiness_echo=lambda _generation, _challenge: False,
+    )
+    dispatcher = _bridge_dispatcher(document=_Document(), commands=commands)
+    response = dispatcher.dispatch(_request(command="list_tasks"))
+    assert response["ok"] and len(response["result"]["tasks"]) == TASK_EFFECT_CAPACITY
+    task_list = tmp_path / "task-list.json"
+    task_list.write_text(json.dumps(response["result"]), encoding="utf-8")
+    _run_required_bridge_probe("bridge_interactive_probe.mjs", native_api, task_list)
 
 
 def test_br_g_32_neutral_wrapper_cannot_authorize_a_test_command() -> None:

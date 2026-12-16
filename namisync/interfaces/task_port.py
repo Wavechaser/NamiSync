@@ -223,6 +223,7 @@ class TaskSummaryView:
     request_id: str | None = None
     plan_request_id: str | None = None
     session_kind: str | None = None
+    execution_session_id: str | None = None
 
     def __post_init__(self) -> None:
         _require_task_id(self.task_id)
@@ -260,6 +261,14 @@ class TaskSummaryView:
             raise ValueError("task summary session kind is invalid")
         if (self.session_id is None) != (self.session_kind is None):
             raise ValueError("task summary session kind is inconsistent")
+        if self.execution_session_id is not None:
+            _require_opaque_id(self.execution_session_id, "original execution session id")
+        has_execution = self.task_kind == PLAN_KIND and self.session_kind not in (None, PLAN_KIND)
+        if has_execution != (self.execution_session_id is not None) or (
+            (self.session_kind == EXECUTION_KIND)
+            != (self.execution_session_id is not None and self.execution_session_id == self.session_id)
+        ):
+            raise ValueError("task summary execution identity is inconsistent")
 
 
 @dataclass(frozen=True, slots=True)
@@ -514,6 +523,8 @@ class TaskLifecyclePort(Protocol):
     def get_plan_projection(
         self, request_id: str
     ) -> tuple[PlanProjection, _PlanSelectionSummary, str, str]: ...
+
+    def get_plan_selection_phase(self, request_id: str, expected_revision: int) -> str: ...
 
     def get_plan_selection_membership(
         self,

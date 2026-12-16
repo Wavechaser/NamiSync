@@ -171,7 +171,7 @@ def _build_review(kind: NodeTreeKind) -> PlanReviewState | InventoryReviewState:
         return PlanReviewState(
             "task-" + request_id, request_id,
             build_plan_projection(request_id, artifact),
-            0, "reviewing", "source", "target",
+            0, "source", "target",
         )
     rows = tuple(
         InventorySnapshot(

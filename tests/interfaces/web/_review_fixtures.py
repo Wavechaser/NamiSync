@@ -103,7 +103,7 @@ def recall_gallery_fixture() -> dict[str, object]:
     empty = SimpleNamespace(files=(), directories=(), unsupported=(), warnings=())
     artifact = PlanArtifact(request, source, empty, value, Verdict(True, (), SimpleNamespace()))
     plan_view = PlanReviewState("task-" + "8" * 32, request.request_id,
-        build_plan_projection(request.request_id, artifact), 0, "reviewing", "source", "target")
+        build_plan_projection(request.request_id, artifact), 0, "source", "target")
     rows = tuple(InventorySnapshot(str(index), 1, path, normalize_relative_path(path), EntryKind.FILE,
         InventoryPresence.PRESENT, stat, None, NOW, None, "scope", None, None, None, None, None)
         for index, (path, stat) in enumerate(facts, 1))
@@ -113,10 +113,11 @@ def recall_gallery_fixture() -> dict[str, object]:
         selected_row_ids=frozenset(row.row_id for row in rows))
     result = {}
     for name, view in (("plan", plan_view), ("inventory", inventory_view)):
-        default = {"summary": view.summary(), "window": view.window(expected_revision=0, offset=0, limit=256)}
+        phase = {"selection_state": "reviewing"} if name == "plan" else {}
+        default = {"summary": {**view.summary(), **phase}, "window": view.window(expected_revision=0, offset=0, limit=256)}
         view.update(expected_revision=0, search_query="", filters=frozenset({"recall"}),
                     sort_column=PlanSortColumn.PATH, sort_direction=SortDirection.ASCENDING,
                     collapse_node_id=None, collapsed=None)
-        result[name] = {"default": default, "filtered": {"summary": view.summary(),
+        result[name] = {"default": default, "filtered": {"summary": {**view.summary(), **phase},
             "window": view.window(expected_revision=view.view_revision, offset=0, limit=256)}}
     return result

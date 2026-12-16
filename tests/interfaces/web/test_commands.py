@@ -3522,13 +3522,13 @@ def test_br_g_32_public_view_enum_manifest_matches_manual_witnesses() -> None:
 
 
 def test_task_summary_accepts_complete_task_and_session_kind_domains() -> None:
-    for session_kind in (
-        PLAN_KIND,
-        INVENTORY_KIND,
-        EXECUTION_KIND,
-        BASELINE_KIND,
-        VERIFY_KIND,
-        REBASELINE_KIND,
+    for session_kind, original in (
+        (PLAN_KIND, None),
+        (INVENTORY_KIND, "9" * 32),
+        (EXECUTION_KIND, SESSION_ID),
+        (BASELINE_KIND, "9" * 32),
+        (VERIFY_KIND, "9" * 32),
+        (REBASELINE_KIND, "9" * 32),
     ):
         TaskSummaryView(
             TASK_ID,
@@ -3539,6 +3539,7 @@ def test_task_summary_accepts_complete_task_and_session_kind_domains() -> None:
             "6" * 32,
             "7" * 32,
             session_kind,
+            original,
         )
     TaskSummaryView(
         TASK_ID,
@@ -3571,6 +3572,23 @@ def test_task_summary_accepts_complete_task_and_session_kind_domains() -> None:
             "6" * 32,
             "7" * 32,
             "invented",
+        )
+
+
+@pytest.mark.parametrize("task_kind,session_kind,original", [
+    (PLAN_KIND, PLAN_KIND, SESSION_ID),
+    (PLAN_KIND, EXECUTION_KIND, None),
+    (PLAN_KIND, EXECUTION_KIND, "9" * 32),
+    (PLAN_KIND, VERIFY_KIND, None),
+    (PLAN_KIND, VERIFY_KIND, SESSION_ID),
+    (INVENTORY_KIND, VERIFY_KIND, "9" * 32),
+    (INVENTORY_KIND, EXECUTION_KIND, None),
+])
+def test_task_summary_rejects_mismatched_execution_identity(task_kind, session_kind, original):
+    with pytest.raises(ValueError, match="execution identity"):
+        TaskSummaryView(
+            TASK_ID, SESSION_ID, "completed", True, task_kind, "6" * 32,
+            "7" * 32 if task_kind == PLAN_KIND else None, session_kind, original,
         )
 
 

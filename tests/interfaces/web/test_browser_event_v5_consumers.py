@@ -27,7 +27,7 @@ from namisync.core.session import (
 )
 from namisync.interfaces.task_port import _TASK_RECORD_PAUSE_SUPPORT
 from namisync.interfaces.web import bridge as bridge_module
-from namisync.workflows import INVENTORY_KIND, PLAN_KIND, VERIFY_KIND
+from namisync.workflows import EXECUTION_KIND, INVENTORY_KIND, PLAN_KIND, VERIFY_KIND
 from namisync.workflows.views import (
     SessionRecordView,
     operation_result_view,
@@ -266,11 +266,14 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
         "request_id": REQUEST_ID,
         "plan_request_id": PLAN_REQUEST_ID,
         "session_kind": PLAN_KIND,
+        "execution_session_id": None,
     }
     cases = []
     for session_kind in _TASK_RECORD_PAUSE_SUPPORT:
         value = deepcopy(summary)
         value["session_kind"] = session_kind
+        if session_kind != PLAN_KIND:
+            value["execution_session_id"] = SESSION_ID if session_kind == EXECUTION_KIND else "9" * 32
         cases.append({
             "name": f"{session_kind}-summary-session-kind",
             "kind": "task-summary",
@@ -302,6 +305,7 @@ def test_required_node_task_summary_keeps_complete_kind_catalogs() -> None:
             "request_id": None,
             "plan_request_id": None,
             "session_kind": None,
+            "execution_session_id": None,
         },
     })
     for field, invalid in (

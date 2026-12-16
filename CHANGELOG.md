@@ -37,6 +37,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - Joined Execute callers now finish even if recovery fails. Task listing
   reconciles the original receipt. Concurrent Setup starts explain when
   admission is busy and a manual retry is safe.
+- Plan review reads commitment from the service. Task lists preserve the
+  original execution session through Verify and release.
 
 #### Project pages tool (2026-12-16)
 

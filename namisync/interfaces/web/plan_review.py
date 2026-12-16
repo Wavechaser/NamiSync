@@ -81,7 +81,6 @@ class PlanReviewState:
     request_id: str
     projection: PlanProjection
     selection_revision: int
-    selection_state: str
     source_path: str
     target_path: str
     requires_destructive_confirmation: bool = False
@@ -167,7 +166,6 @@ class PlanReviewState:
             "request_id": self.request_id,
             "view_revision": self.view_revision,
             "selection_revision": self.selection_revision,
-            "selection_state": self.selection_state,
             "highlight_revision": self.highlight_revision,
             "highlight_anchor_node_id": self.highlight_anchor_node_id,
             "highlight_focus_node_id": self.highlight_focus_node_id,
@@ -338,7 +336,6 @@ class PlanReviewState:
         selected_operation_ids: frozenset[str],
         exclusion_reasons: dict[str, str | None],
         selection_revision: int,
-        selection_state: str,
         requires_destructive_confirmation: bool,
         irreversible_update_count: int,
         destructive_operation_count: int,
@@ -378,7 +375,6 @@ class PlanReviewState:
             view = ReviewView(order, visible, scope)
             self.projection = projection
             self.selection_revision = selection_revision
-            self.selection_state = selection_state
             self.requires_destructive_confirmation = (
                 requires_destructive_confirmation
             )
@@ -389,14 +385,6 @@ class PlanReviewState:
             self.required_bytes = required_bytes
             self._canonical_order = canonical_order
             self._view = view
-            self.view_revision = next_revision
-
-    def mark_selection_committed(self) -> None:
-        with self._lock:
-            if self.selection_state == "committed":
-                return
-            next_revision = _next_revision(self.view_revision)
-            self.selection_state = "committed"
             self.view_revision = next_revision
 
     def window(self, *, expected_revision: int, offset: int, limit: int) -> dict[str, object]:

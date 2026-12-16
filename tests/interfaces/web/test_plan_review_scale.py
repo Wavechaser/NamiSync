@@ -90,7 +90,7 @@ def test_scoped_selection_120k_server_mutation_cost(plan_fixtures: PlanFixtures)
     )
     state.replace_selection(
         selected_operation_ids=frozenset(str(identifier) for identifier in decision.selection),
-        exclusion_reasons={}, selection_revision=1, selection_state="reviewing",
+        exclusion_reasons={}, selection_revision=1,
         requires_destructive_confirmation=decision.requires_destructive_confirmation,
         irreversible_update_count=decision.irreversible_update_count,
         destructive_operation_count=decision.destructive_operation_count,
@@ -136,7 +136,7 @@ def test_highlighted_selection_120k_server_mutation_cost(plan_fixtures: PlanFixt
     )
     state.replace_selection(
         selected_operation_ids=frozenset(str(identifier) for identifier in decision.selection),
-        exclusion_reasons={}, selection_revision=1, selection_state="reviewing",
+        exclusion_reasons={}, selection_revision=1,
         requires_destructive_confirmation=decision.requires_destructive_confirmation,
         irreversible_update_count=decision.irreversible_update_count,
         destructive_operation_count=decision.destructive_operation_count,
@@ -718,7 +718,7 @@ def test_plan_review_fixture_folder_sizes_match_independent_path_facts_and_survi
     }
     state.replace_selection(
         selected_operation_ids=frozenset(), exclusion_reasons={},
-        selection_revision=1, selection_state="reviewing",
+        selection_revision=1,
         requires_destructive_confirmation=False, irreversible_update_count=0,
         destructive_operation_count=0, irreversible_operation_count=0,
         destructive_operation_counts={"update": 0, "move_update": 0, "trash": 0, "delete": 0},

@@ -148,7 +148,7 @@ def test_real_planner_source_paths_require_observed_source_and_keep_spelling() -
     artifact = PlanArtifact(PlanRequest(REQUEST_ID, source.root.path, target.root.path),
                             source, target, reviewed, Verdict(True, (), SimpleNamespace()))
     projection = build_plan_projection(REQUEST_ID, artifact)
-    state = PlanReviewState("task-" + "2" * 32, REQUEST_ID, projection, 0, "reviewing",
+    state = PlanReviewState("task-" + "2" * 32, REQUEST_ID, projection, 0,
                             source.root.path, target.root.path)
     expected = {"keep.txt": "KEEP.txt", "old.bin": None, "cloud.bin": None}
     for operation in reviewed.operations:

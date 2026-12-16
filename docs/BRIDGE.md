@@ -494,8 +494,9 @@ guards and lifecycle settlement remain with their existing owners.
 The [desktop traces](INTERFACES.md#desktop-ownership-traces) target no new
 retry authority. The bridge binds delivery and any permitted observation
 to the original request. For Execute and Close, distinguish evidence of
-that request from a later task read. Project original execution identity
-alongside the current session at cutover so Verify cannot redirect a late
+that request from a later task read. The task list now projects original
+execution identity alongside the current session. At browser cutover use
+that binding so Verify cannot redirect a late
 reply. A preset save has no original-result observation. Preserve uncertainty
 on lost delivery. Listing refresh cannot prove that save, reverse its
 validated result or authorize replay.
@@ -561,6 +562,7 @@ service shutdown retryable.
 | `planning_refused` | NamiSync could not start a plan for those folders. Review both folders and try again. |
 | `task_unavailable` | That desktop task is no longer available. |
 | `task_capacity` | All 128 task slots are in use. Close a finished task, then try again. |
+| `admission_busy` | NamiSync is busy starting or cleaning up a session. Try again in a moment. |
 | `maintenance_pending` | Renderer maintenance is still pending. Retry or restart NamiSync. |
 | `database_maintenance` | Database maintenance is in progress. Wait for it to end, then start this again. |
 | `drain_busy` | That desktop task already has an event request in progress. |
@@ -626,7 +628,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `delete_preset` | `{name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `recover_presets` | `{}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `create_task` | `{command_id:HexId}` | `{task_id:TaskId}` | observed original result; 5 s feedback; no mutation replay |
-| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean}]}` | 5 s; one identical-payload retry |
+| `list_tasks` | `{}` | `{tasks:[{task_id:TaskId,task_kind:null\|"sync-plan"\|"inventory",request_id:null\|HexId,plan_request_id:null\|HexId,execution_session_id:null\|HexId,session_id:null\|HexId,session_kind:null\|TaskSessionKind,session_state:null\|"active"\|"completed"\|"failed"\|"canceled"\|"refused",session_released:boolean}]}` | 5 s; one identical-payload retry |
 | `start_plan` | `{task_id:TaskId,command_id:HexId,source_id:SlotId,target_id:SlotId,options:SetupOptions}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `start_inventory` | `{task_id:TaskId,command_id:HexId,root_id:SlotId}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `plan_again` | `{task_id:TaskId,command_id:HexId,source_mount:null\|string,target_mount:null\|string}` | `{task_id:TaskId,request_id:HexId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
@@ -797,6 +799,12 @@ precedes current-publication checks. Fresh admission requires nonempty complete
 server scope and shares the 48-entry inventory command capacity. Changed
 original intent conflicts. `control_integrity` is an observed direct mutation
 with exact task/session/action (pause, resume or cancel).
+
+The required `execution_session_id` is null on blank, standalone Inventory
+and planning tasks. On an executing Sync task it equals the current session
+ID. A later auxiliary session has its own distinct ID and keeps the original
+execution ID, including after release. The native and browser validators
+enforce this association. The field grants no control over another session.
 
 Sync tasks retain their original `plan_request_id` while `request_id`,
 `session_id` and `session_kind` describe current activity. `TaskSessionKind` is

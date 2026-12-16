@@ -66,6 +66,7 @@ from namisync.workflows import (
 
 from ._exception_graph import retire_exception_graph as _retire_exception_graph
 from .plan_review import PlanReviewState
+from .review_view import next_revision
 from .inventory_review import InventoryReviewState, inventory_scan_scope
 from .task_snapshot import TaskPresentationState, TaskSnapshotStage
 
@@ -769,33 +770,23 @@ class TaskRegistry:
                 if task.transition and task.prior_session_id is not None
                 else task.session_id
             )
-            prior_record = (
-                task.prior_delivery.delivered_terminal_record
-                if task.transition and task.prior_delivery is not None
-                else None
-            )
+            delivery = task.prior_delivery if task.transition and task.prior_delivery else task
             if session_id is None:
                 session_state = None
-            elif prior_record is not None:
-                session_state = prior_record.state
-            elif task.delivered_terminal_record is not None:
-                session_state = task.delivered_terminal_record.state
+            elif delivery.delivered_terminal_record is not None:
+                session_state = delivery.delivered_terminal_record.state
             else:
                 session_state = "active"
             return TaskSummaryView(
                 task.task_id,
                 session_id,
                 session_state,
-                (
-                    bool(task.prior_delivery.session_released)
-                    if task.transition and task.prior_delivery is not None
-                    else task.session_released
-                ),
+                delivery.session_released,
                 task.task_kind,
                 task.request_id,
                 task.plan_request_id,
-                (task.prior_delivery.session_kind if task.transition and task.prior_delivery is not None
-                 else task.session_kind),
+                delivery.session_kind,
+                delivery.execution_session_id,
             )
 
     @staticmethod
@@ -837,15 +828,17 @@ class TaskRegistry:
             },
         }
 
-    @classmethod
     def _decorate_plan_summary_locked(
-        cls,
+        self,
         task: _TaskState,
         summary: dict[str, object],
     ) -> dict[str, object]:
         return {
             **summary,
-            "execution": cls._execution_summary_locked(task),
+            "selection_state": self._lifecycle.get_plan_selection_phase(
+                summary["request_id"], summary["selection_revision"],
+            ),
+            "execution": self._execution_summary_locked(task),
         }
 
     def replay_start(
@@ -1586,7 +1579,6 @@ class TaskRegistry:
             request_id=request_id,
             projection=projection,
             selection_revision=selection.revision,
-            selection_state=selection.state,
             source_path=source_path,
             target_path=target_path,
             requires_destructive_confirmation=(
@@ -1984,7 +1976,6 @@ class TaskRegistry:
                     for operation in preview.operations
                 },
                 selection_revision=preview.revision,
-                selection_state=preview.state,
                 requires_destructive_confirmation=(
                     preview.requires_destructive_confirmation
                 ),
@@ -2077,7 +2068,6 @@ class TaskRegistry:
                     for operation in preview.operations
                 },
                 selection_revision=preview.revision,
-                selection_state=preview.state,
                 requires_destructive_confirmation=(
                     preview.requires_destructive_confirmation
                 ),
@@ -2247,6 +2237,8 @@ class TaskRegistry:
                 next_execution_revision = _next_execution_revision(
                     task.execution_revision
                 )
+                # The reservation excludes view changes through publication.
+                next_revision(self._plan_views[task_id].view_revision)
                 task.prior_delivery = self._capture_delivery(
                     task,
                     execution_operation_results={
@@ -2488,7 +2480,7 @@ class TaskRegistry:
                 )
             view = self._plan_views.get(task_id)
             if view is not None:
-                view.mark_selection_committed()
+                view.view_revision = next_revision(view.view_revision)
             task.session_id = candidate.session_id
             task.request_id = candidate.request_id
             task.execution_session_id = candidate.session_id

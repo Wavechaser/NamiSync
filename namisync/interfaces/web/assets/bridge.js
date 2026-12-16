@@ -2201,7 +2201,7 @@ function validateTaskSummary(value) {
   return (
     isExactObject(value, [
       "task_id", "session_id", "session_state", "session_released", "task_kind", "request_id",
-      "plan_request_id", "session_kind",
+      "plan_request_id", "session_kind", "execution_session_id",
     ]) &&
     typeof value.task_id === "string" &&
     TASK_PATTERN.test(value.task_id) &&
@@ -2221,6 +2221,12 @@ function validateTaskSummary(value) {
         TASK_SESSION_PAUSE_SUPPORT, value.session_kind,
       ))) &&
     ((value.session_id === null) === (value.session_kind === null)) &&
+    (value.execution_session_id === null ||
+      (typeof value.execution_session_id === "string" && ID_PATTERN.test(value.execution_session_id))) &&
+    ((value.task_kind === "sync-plan" && ![null, "sync-plan"].includes(value.session_kind))
+      === (value.execution_session_id !== null)) &&
+    ((value.session_kind === "sync-execution")
+      === (value.execution_session_id !== null && value.execution_session_id === value.session_id)) &&
     ((value.session_state === null) === (value.session_id === null)) &&
     !(value.session_released && [null, "active"].includes(value.session_state))
   );

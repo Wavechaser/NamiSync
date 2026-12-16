@@ -762,6 +762,9 @@ def test_plan_projection_reuses_complete_retained_decision_at_each_revision(
         )
 
     assert projected_summary.revision == changed.revision
+    with pytest.raises(service_module.TaskUnavailableError):
+        service.get_plan_selection_phase(REQUEST_ID, initial_summary.revision)
+    assert service.get_plan_selection_phase(REQUEST_ID, changed.revision) == projected_summary.state
     assert changed_projection.selected_operation_ids is changed_decision.selection
     assert changed_decision.selection == frozenset({selected.op_id})
     assert tuple(
@@ -809,7 +812,7 @@ def test_service_rename_projection_preserves_selection_and_operation_truth() -> 
     service = _service(runtime)
     projection, summary, source, target = service.get_plan_projection(REQUEST_ID)
     view = PlanReviewState("task-" + "1" * 32, REQUEST_ID, projection,
-                           summary.revision, summary.state, source, target)
+                           summary.revision, source, target)
     filtered = view.update(expected_revision=0, search_query="",
                            filters=frozenset({"rename"}),
                            sort_column=PlanSortColumn.PATH,

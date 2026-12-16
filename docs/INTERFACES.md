@@ -1274,10 +1274,12 @@ Task preflight precedes the freeze. Direct token validation in `commit_plan`
 and submission run outside the lock. `_settle_execution`
 reopens the same selection on failed admission and commits it once the
 dispatcher returns a session, even if the publication reply is lost.
-A direct winner does not transfer its session to a desktop task. Remove
-drain's second decision through `mark_selection_committed`.
-`TaskLifecycle.publish_start` binds the original execution session. Publish
-it with current custody through the task port. Verify replaces the current
+A direct winner does not transfer its session to a desktop task. Each
+Plan summary reads the service phase for its exact selection revision.
+Attachment checks view revision capacity before submission. Successful
+task publication invalidates the old view once.
+`TaskLifecycle.publish_start` binds the original execution session. The
+task summary publishes it with current custody. Verify replaces the current
 session and release ends custody. Neither erases the execution's identity
 for the retained plan. Retire it with that plan or task. Replace the forced
 `adoptTask` evidence read and competing Plan and start reply writes through

@@ -1699,6 +1699,14 @@ class NamiSyncService:
             artifact.request.target_path,
         )
 
+    def get_plan_selection_phase(self, request_id: str, expected_revision: int) -> str:
+        """Project the phase of a cached review without rebuilding its selection."""
+        with self._lock:
+            state = self._plan_selections.get(request_id)
+            if state is None or state.revision != expected_revision:
+                raise TaskUnavailableError("reviewed selection is no longer current")
+            return state.phase
+
     def get_plan_selection_membership(
         self,
         request_id: str,
