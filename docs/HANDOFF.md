@@ -5,23 +5,27 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment S consolidation — 2026-12-16, against `6d520b16`
+## S3 execution admission and settlement — 2026-12-16, against `4e7938fd`
 
-**Next** — [S3](M2_PLAN.md#foundation-changes) awaits acceptance. List
-known instances at acceptance and start with the separate
-[BUG-0399](BUGS.md#bug-0399) measurement repair. B stays paused.
+**Next** — [S4](M2_PLAN.md#foundation-changes) awaits acceptance. List
+known instances first. Start with the browser harness on unchanged product,
+then observations, then command attempts. B remains paused.
 
-**Done** — S1 aligned recurrence review and evidence. S2 checked desktop
-imports and both native channels. Follow the [three ownership traces](INTERFACES.md#desktop-ownership-traces)
-and retire [temporary edges](ARCHITECTURE.md#13-desktop-module-direction)
-with their last consumers. Production behavior is unchanged.
+**Done** — S3 repaired the table timing hooks, unified service admission,
+completed joined starts on recovery failures and exposed the original
+execution ID through task listing. The bridge validates the ID. S4 still
+owns browser adoption and removal of forced Plan reads. Keep the table
+probe working as shell and bridge code moves.
 
-**Verified** — Independent procedure review, 318 passing frontend static
-and preset tests, new and stale import controls, native access controls,
-links and diff checks.
+**Verified** — Serial pytest passed 9,161 tests. All 13 import contracts
+held. Independent integrated review passed 201 focused checks. The
+[register](M2_PLAN.md#foundation-changes) has the outcome commits and size
+change.
 
-**In flight** — The pre-existing merged B12/B13 worktree and branch
-`claude/m2-b12-b13-checkpoints-1350ee` remain untouched. Nothing pushed.
+**In flight** — No task work left. The pre-existing B12/B13 worktree and
+branch `claude/m2-b12-b13-checkpoints-1350ee` remain untouched. Nothing pushed.
 
-**Not verified** — No full suite or headed run. Shared-channel delivery
-used production JS receivers in Node. The product cutovers remain planned.
+**Not verified** — Four Windows link tests skipped for missing privileges.
+The ordinary suite deselected 55 headed tests. No headed timing run.
+Lost-reply tests interrupted publication after the receipt existed. They
+do not simulate an arbitrary interruption inside lifecycle publication.

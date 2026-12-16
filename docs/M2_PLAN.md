@@ -18,7 +18,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1 and S2 are complete. S3 is active. The order and the
+ids. S1–S3 are complete. S4 is next for acceptance. The order and the
 requirement to shrink are decided. Individual S rows follow the usual
 acceptance rule.
 
@@ -1533,63 +1533,24 @@ the gaps accepted at B13 closeout.
 
 #### Foundation changes
 
-- **M2-S3 Execution admission and settlement** (active, accepted 2026-12-16).
-  Known instances at acceptance are BUG-0399, the two service paths
-  deciding the selection phase, the review's separate commitment decision,
-  loss of original execution identity in current-session projections after
-  Verify or release, and the inherited rollback, attach and Setup cases
-  below. Keep browser adoption and attempt ownership in S4.
-  - **Admission commit.** In `service.py` share freeze and settlement.
-    Challenge both winners under contention in `test_bridge_service.py`.
-    A direct winner owns no task custody. Check the service, CLI token
-    and task start cases, including post-submit failure.
-  - **Delivery commit.** In `web/drain.py` complete joined responses
-    even on rollback failure. Recover only the original binding. Exercise
-    both sides of prior delivery capture in the execution and drain tests.
-    Keep cleanup refusal distinct from uncertainty across the dispatcher
-    submit boundary, service, task port, registry, bridge and browser
-    refusal handling. Verify Setup concurrency and exact error consumers.
-  - **Projection commit.** Check cached Plan phase against service authority
-    even after a direct win. Update Plan review, task summary, drain,
-    bridge validators, wire witnesses and their browser probes together.
-    Challenge stale revisions and maximum list size, retained identity after
-    Verify and release, without transferring custody. Keep dispatcher
-    and workflow policy unchanged. Update INTERFACES, BRIDGE and presentation
-    contracts with their outcomes. Gate the integrated row on the cases
-    below, ordinary suite, import law and independent adversarial review.
-  Keep the selection phase in the service's existing `_PlanSelectionState`.
-  Both `start_task_execution` and `_start_execution_once` use one service
-  function to check and freeze the reviewed selection under the same lock
-  and one settlement path to commit it or reopen it on failed admission.
-  Preserve the direct route's pristine-selection and commit-token rules
-  and the task route's preflight refusal and delivery attachment. Keep
-  submission outside the selection lock. The lifecycle binds the admitted
-  session, the dispatcher owns custody and the adapter delivers the result.
-  The review projects commitment instead of deciding it again through
-  `mark_selection_committed`. Project the original execution identity
-  alongside the current session where needed, through task port, host and
-  browser admission, even after Verify or release.
-  - **First outcome, its own commit.** Repair [BUG-0399](BUGS.md#bug-0399)
-    in `tools/performance/table_loading.py`. Exercise the instrumented
-    installed copy with `tests/assets/tree_probe.mjs` and the production
-    tree fixture. Challenge the boundary with a stale generation and check
-    the clock against row access and attached rows. No timing claims.
-    Restore the measurement so S3 to S5 run without its two known failures. Verify
-    the tool times the actual paint and restores the installed assets with
-    `test_table_loading_performance.py`. A matching string proves neither.
-    The tool also hooks `app.js` and `bridge.js`. S4 and S5 move those
-    hooks in the same outcome as the code they instrument.
-  - Inherited from A13a and B9 (2026-12-03 and 2026-12-13, full cases in
-    B9 at `4bbb395f`). Exercise joiners when recovery or publication raises,
-    attach rejection before prior delivery capture, and concurrent Setup
-    starts meeting retryable cleanup. Every opened start response completes,
-    every transition ends or has explicit recovery, and commitment agrees
-    with the actual admission. Race both routes on one reviewed plan in
-    the same service. At most one execution may start. Test stale
-    revisions, confirmation, token refusal, duplicate intent, rollback,
-    direct CLI start and bounded bridge round trips. Never turn lost
-    delivery into a second start.
+- **M2-S3 Execution admission and settlement** (complete, 2026-12-16).
+  `371696a1` repaired the table paint measurement (BUG-0399).
+  `3637bed0` unified direct
+  and desktop selection admission (BUG-0405). `4231a095` completed joined
+  starts, preserved receipt recovery and distinguished retryable Setup
+  refusal (BUG-0406–0407). `4e7938fd` projected the service phase and
+  original execution ID through Verify and release. The browser accepts
+  that ID. S4 owns adoption, attempt recovery and retirement of forced
+  Plan reads. A direct winner takes no task custody.
+  - Independent review exercised both race winners, admission refusal,
+    lost replies, recovery faults and copied-file Verify. The bridge
+    round trip covered 128 tasks. Serial pytest passed 9,161 tests,
+    with four Windows link privilege skips and 55 headed deselections.
+    All 13 import contracts held.
+    Product/tests/tools Δ +39/+385/0 against `8136c0bc`.
 - **M2-S4 Task observations and command attempts** (proposed, after S3).
+  In S4 and S5 move the `tools/performance/table_loading.py` hooks for
+  `app.js` and `bridge.js` with the code they instrument.
   Keep one checkpoint and size report. After the harness, land observations
   and attempts as separately verified changes in that order. S5, S7 and the
   exit target decision wait for both.
