@@ -32,6 +32,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   appearance and a held preset command on the same message channel.
 - S3 restored table-loading instrumentation around admitted tree paints
   and checked installed asset restoration on success and child failure.
+- Direct and desktop execution now freeze and settle one reviewed selection.
+  Losing the lifecycle publication reply leaves an admitted plan committed.
 
 #### Project pages tool (2026-12-16)
 

@@ -429,6 +429,14 @@ class _PlanSelectionState:
     selection_decision: ExecutionSelection | None = None
 
 
+@dataclass(slots=True)
+class _ExecutionAdmission:
+    """Call-local freeze and dispatcher result, independent of response delivery."""
+
+    selection: _PlanSelectionState | None = None
+    session: ExecutionSession | None = None
+
+
 class NamiSyncService:
     """Compose the local runtime, dispatcher, and session observer."""
 
@@ -634,7 +642,7 @@ class NamiSyncService:
         replay: bool = False,
         task_id: str | None = None,
         prepare: Callable[[], object] | None = None,
-        settle: Callable[[], None] | None = None,
+        execution: _ExecutionAdmission | None = None,
     ) -> object:
         """Run one task start: guard, receipt replay, prepare, claim, build,
         admit and publish, with one cleanup for every failure after the claim.
@@ -684,16 +692,18 @@ class NamiSyncService:
                     detail_owner=built.detail_owner,
                     observation_sink=built.sink,
                     task_id=started.task_id,
+                    execution=execution,
                 )
                 return built.publish(receipt, session_id)
             except BaseException as error:
-                self._lifecycle.abort_task_start(started.task_id)
+                if execution is None or execution.session is None:
+                    self._lifecycle.abort_task_start(started.task_id)
                 if type(error) is _DeclinedTaskStart:
                     return error.view
                 raise
             finally:
-                if settle is not None:
-                    settle()
+                if execution is not None:
+                    self._settle_execution(execution)
 
     def start_task_setup_plan(
         self,
@@ -1589,70 +1599,29 @@ class NamiSyncService:
             destructive_acknowledged,
         )
 
-        # Set once preflight flips the selection to committing. Only then does
-        # settle seal it: committed with the session on success, else reviewing.
-        committing: _PlanSelectionState | None = None
-        result: ExecutionSession | None = None
+        execution = _ExecutionAdmission()
 
         def build(claimed_task_id, attach, _prepared):
-            nonlocal committing, result
-            state, artifact = self._selection_state(request_id)
-            with self._lock:
-                if state.phase == "committing":
-                    return ExecutionAdmissionView(
-                        "in-flight", state.revision, state.phase
-                    )
-                if state.phase == "committed":
-                    return ExecutionAdmissionView(
-                        "frozen",
-                        state.revision,
-                        state.phase,
-                        state.execution_session,
-                    )
-                if expected_revision != state.revision:
-                    return ExecutionAdmissionView(
-                        "conflict", state.revision, state.phase
-                    )
-                if not artifact.verdict.ok:
-                    return ExecutionAdmissionView(
-                        "preflight-refused", state.revision, state.phase,
-                        refusal=ExecutionRefusalView("preflight", tuple(dict.fromkeys(
-                            refusal.code.value for refusal in artifact.verdict.refusals
-                        ))),
-                    )
-                decision = self._selection_decision_locked(
-                    state,
-                    artifact,
-                )
-                if not decision.selection:
-                    raise ValueError(
-                        "Nothing is selected to synchronize"
-                    )
-                if (
-                    decision.requires_destructive_confirmation
-                    and not destructive_acknowledged
-                ):
-                    return ExecutionAdmissionView(
-                        "confirmation-required",
-                        state.revision,
-                        state.phase,
-                    )
-                user_deselected = state.user_deselected
-                state.phase = "committing"
-                committing = state
+            decision = self._freeze_execution(
+                execution, request_id, expected_revision, destructive_acknowledged,
+                task=True,
+            )
+            if isinstance(decision, ExecutionAdmissionView):
+                return decision
+            state = execution.selection
+            assert state is not None
+            artifact = state.artifact
             sink = attach()
             request = self._runtime.commit_plan(
                 request_id,
                 verify_after_execute=artifact.request.verify_after_execute,
-                user_deselected=user_deselected,
+                user_deselected=state.user_deselected,
                 expected_artifact=artifact,
                 selection_decision=decision,
             )
             run_id = str(request.execution_set.run_id)
 
             def publish(receipt, session_id):
-                nonlocal result
-                result = ExecutionSession(run_id, str(session_id))
                 return TaskStartView(
                     claimed_task_id, receipt.request_id, receipt.session_id
                 )
@@ -1661,16 +1630,6 @@ class NamiSyncService:
                 EXECUTION_KIND, request, run_id, sink, publish,
                 ("execution", run_id),
             )
-
-        def settle():
-            if committing is None:
-                return
-            succeeded = result is not None
-            with self._lock:
-                current = self._plan_selections.get(request_id)
-                if current is committing:
-                    committing.phase = "committed" if succeeded else "reviewing"
-                    committing.execution_session = result if succeeded else None
 
         return self._start_task_session(
             command_id,
@@ -1683,7 +1642,7 @@ class NamiSyncService:
             ),
             build=build,
             delivery_factory=delivery_factory,
-            settle=settle,
+            execution=execution,
         )
 
     def get_plan_projection(
@@ -1816,67 +1775,25 @@ class NamiSyncService:
         if replay is not None:
             return ExecutionSession(replay.request_id, replay.session_id)
 
-        state, artifact = self._selection_state(request_id)
-        with self._lock:
-            if state.phase == "committing":
-                return ExecutionAdmissionView(
-                    "in-flight",
-                    state.revision,
-                    state.phase,
-                )
-            if state.phase == "committed":
-                return ExecutionAdmissionView(
-                    "frozen",
-                    state.revision,
-                    state.phase,
-                    state.execution_session,
-                )
-            pristine = (
-                state.revision == 0
-                and not state.user_deselected
-                and state.phase == "reviewing"
-            )
-            if expected_revision is None:
-                if not pristine:
-                    return ExecutionAdmissionView(
-                        "conflict",
-                        state.revision,
-                        state.phase,
-                    )
-            elif expected_revision != state.revision:
-                return ExecutionAdmissionView(
-                    "conflict",
-                    state.revision,
-                    state.phase,
-                )
-            decision = self._selection_decision_locked(state, artifact)
-            # A token is compared first, so an emptied plan names its change.
-            if not decision.selection and expected_token is None:
-                raise ValueError("Nothing is selected to synchronize")
-            if (
-                decision.requires_destructive_confirmation
-                and not destructive_acknowledged
-            ):
-                return ExecutionAdmissionView(
-                    "confirmation-required",
-                    state.revision,
-                    state.phase,
-                )
-            user_deselected = state.user_deselected
-            state.phase = "committing"
-
-        succeeded = False
-        result: ExecutionSession | None = None
+        execution = _ExecutionAdmission()
+        decision = self._freeze_execution(
+            execution, request_id, expected_revision, destructive_acknowledged,
+            task=False, expected_token=expected_token,
+        )
+        if isinstance(decision, ExecutionAdmissionView):
+            return decision
         try:
+            state = execution.selection
+            assert state is not None
             request = self._runtime.commit_plan(
                 request_id,
                 verify_after_execute=verify_after_execute,
-                user_deselected=user_deselected,
-                expected_artifact=artifact,
+                user_deselected=state.user_deselected,
+                expected_artifact=state.artifact,
                 selection_decision=decision,
                 expected_token=expected_token,
             )
-            session_id, _receipt = self._submit_session(
+            self._submit_session(
                 EXECUTION_KIND,
                 request,
                 effect_kind="execution",
@@ -1887,19 +1804,66 @@ class NamiSyncService:
                     "execution",
                     str(request.execution_set.run_id),
                 ),
+                execution=execution,
             )
-            result = ExecutionSession(
-                str(request.execution_set.run_id),
-                str(session_id),
-            )
-            succeeded = True
-            return result
+            assert execution.session is not None
+            return execution.session
         finally:
-            with self._lock:
-                current = self._plan_selections.get(request_id)
-                if current is state:
-                    state.phase = "committed" if succeeded else "reviewing"
-                    state.execution_session = result if succeeded else None
+            self._settle_execution(execution)
+
+    def _freeze_execution(
+        self,
+        execution: _ExecutionAdmission,
+        request_id: str,
+        expected_revision: int | None,
+        destructive_acknowledged: bool,
+        *,
+        task: bool,
+        expected_token: CommitToken | None = None,
+    ) -> ExecutionSelection | ExecutionAdmissionView:
+        state, artifact = self._selection_state(request_id)
+        with self._lock:
+            if self._plan_selections.get(request_id) is not state:
+                raise ValueError("plan changed before execution")
+            if state.phase == "committing":
+                return ExecutionAdmissionView("in-flight", state.revision, state.phase)
+            if state.phase == "committed":
+                return ExecutionAdmissionView(
+                    "frozen", state.revision, state.phase, state.execution_session
+                )
+            if expected_revision is None:
+                conflict = state.revision != 0 or bool(state.user_deselected)
+            else:
+                conflict = expected_revision != state.revision
+            if conflict:
+                return ExecutionAdmissionView("conflict", state.revision, state.phase)
+            if task and not artifact.verdict.ok:
+                return ExecutionAdmissionView(
+                    "preflight-refused", state.revision, state.phase,
+                    refusal=ExecutionRefusalView("preflight", tuple(dict.fromkeys(
+                        refusal.code.value for refusal in artifact.verdict.refusals
+                    ))),
+                )
+            decision = self._selection_decision_locked(state, artifact)
+            # A token is compared first, so an emptied plan names its change.
+            if not decision.selection and expected_token is None:
+                raise ValueError("Nothing is selected to synchronize")
+            if decision.requires_destructive_confirmation and not destructive_acknowledged:
+                return ExecutionAdmissionView(
+                    "confirmation-required", state.revision, state.phase
+                )
+            execution.selection = state
+            state.phase = "committing"
+            return decision
+
+    def _settle_execution(self, execution: _ExecutionAdmission) -> None:
+        state = execution.selection
+        if state is None:
+            return
+        with self._lock:
+            if self._plan_selections.get(state.plan_token.request_id) is state:
+                state.execution_session = execution.session
+                state.phase = "committed" if execution.session is not None else "reviewing"
 
     def start_inventory(
         self,
@@ -2749,6 +2713,7 @@ class NamiSyncService:
         detail_owner: tuple[str, str] | None = None,
         observation_sink: SessionSink | None = None,
         task_id: str | None = None,
+        execution: _ExecutionAdmission | None = None,
     ) -> tuple[SessionId, StartReceipt]:
         self._require_open()
         try:
@@ -2818,6 +2783,8 @@ class NamiSyncService:
             except BaseException as cleanup_error:
                 retire_exception_graph(cleanup_error)
             raise
+        if execution is not None:
+            execution.session = ExecutionSession(request_id, str(session_id))
         try:
             _association, receipt = self._lifecycle.publish_start(
                 admission,

@@ -1257,11 +1257,14 @@ commands. See [delivery evidence](BRIDGE.md#desktop-result-ownership),
 [projection freshness](PRESENTATION.md#desktop-projection-lifetimes) and
 [user behavior](DESKTOP_UI.md#desktop-consolidation-targets).
 
-**Execute through Verify (S3–S4).** Today `start_task_execution` and
-`_start_execution_once` each manage selection admission. Move both to one
-service transition on the reviewed plan under the selection lock. Check
-revision, confirmation and route-specific authority before freezing, submit
-outside the lock, reopen on failed admission and commit on admission. Remove
+**Execute through Verify (S3–S4).** `start_task_execution` and
+`_start_execution_once` share the service's `_freeze_execution` under the
+selection lock. Both check revision and confirmation before freezing.
+Task preflight precedes the freeze. Direct token validation in `commit_plan`
+and submission run outside the lock. `_settle_execution`
+reopens the same selection on failed admission and commits it once the
+dispatcher returns a session, even if the publication reply is lost.
+A direct winner does not transfer its session to a desktop task. Remove
 drain's second decision through `mark_selection_committed`.
 `TaskLifecycle.publish_start` binds the original execution session. Publish
 it with current custody through the task port. Verify replaces the current

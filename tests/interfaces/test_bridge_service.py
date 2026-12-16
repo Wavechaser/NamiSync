@@ -1047,6 +1047,94 @@ def test_task_execution_declined_preflight_releases_followup_claim() -> None:
     assert service._plan_selections[REQUEST_ID].phase == "reviewing"
 
 
+@pytest.mark.parametrize("task_wins", [True, False])
+def test_execution_routes_contend_for_one_reviewed_selection(task_wins) -> None:
+    noop = operation(OperationKind.NOOP, reason=OperationReason.METADATA_MATCH)
+    runtime = _PlanRuntime(_artifact(plan((noop,))))
+    entered, release = Event(), Event()
+
+    class BlockingDispatcher(_Dispatcher):
+        def submit(self, kind, request, *, attach=None):
+            session_id = super().submit(kind, request, attach=attach)
+            entered.set()
+            assert release.wait(5)
+            return session_id
+
+    dispatcher = BlockingDispatcher()
+    service, task_id, *_ = _released_task_plan_service(runtime, dispatcher)
+    attached = []
+
+    def task():
+        return service.start_task_execution(
+            task_id, REQUEST_ID, expected_revision=0, destructive_acknowledged=False,
+            command_id=_opaque_id(90_014),
+            delivery_factory=lambda owner: attached.append(owner) or (lambda update: None),
+        )
+
+    def direct():
+        return service.start_execution(REQUEST_ID, command_id=_opaque_id(90_015))
+
+    winner, loser = (task, direct) if task_wins else (direct, task)
+    results = []
+    thread = Thread(target=lambda: results.append(winner()))
+    thread.start()
+    try:
+        assert entered.wait(2)
+        assert loser().disposition == "in-flight"
+        assert service.mutate_selection(REQUEST_ID, 0).disposition == "in-flight"
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive()
+    assert winner() == results[0]
+    declined = loser()
+    assert declined.disposition == "frozen"
+    assert declined.session.session_id == results[0].session_id
+    assert attached == ([task_id] if task_wins else [])
+    retained = service._lifecycle._tasks[task_id]
+    assert retained.execution_session_id == (results[0].session_id if task_wins else None)
+    assert retained.session_id == (results[0].session_id if task_wins else PLAN_SESSION_ID)
+    assert len(runtime.commits) == len(dispatcher.submissions) == 1
+
+
+@pytest.mark.parametrize("task_route", [True, False])
+def test_execution_admission_survives_lost_publication_reply(monkeypatch, task_route) -> None:
+    noop = operation(OperationKind.NOOP, reason=OperationReason.METADATA_MATCH)
+    dispatcher = _Dispatcher()
+    service, task_id, *_ = _released_task_plan_service(
+        _PlanRuntime(_artifact(plan((noop,)))), dispatcher
+    )
+    publish = service._lifecycle.publish_start
+
+    def interrupted(*args):
+        publish(*args)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(service._lifecycle, "publish_start", interrupted)
+    command = _opaque_id(90_016)
+    with pytest.raises(KeyboardInterrupt):
+        if task_route:
+            service.start_task_execution(
+                task_id, REQUEST_ID, expected_revision=0, destructive_acknowledged=False,
+                command_id=command, delivery_factory=lambda owner: lambda update: None,
+            )
+        else:
+            service.start_execution(REQUEST_ID, command_id=command)
+
+    assert service.preview_selection(REQUEST_ID).state == "committed"
+    frozen = service.start_execution(REQUEST_ID)
+    assert frozen.disposition == "frozen"
+    if task_route:
+        recovered = service.recover_task_execution(
+            task_id, REQUEST_ID, expected_revision=0, destructive_acknowledged=False,
+            command_id=command,
+        )
+        assert recovered.session_id == frozen.session.session_id
+    else:
+        assert service.start_execution(REQUEST_ID, command_id=command) == frozen.session
+    assert len(dispatcher.submissions) == 1
+
+
 def test_br_g_21_commitment_states_are_named_and_always_resolve() -> None:
     noop = operation(
         OperationKind.NOOP,

@@ -2194,6 +2194,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0405"></a>
+
+- MODERATE - FIXED (2026-12-16). Execution admission settlement gap.
+  Interrupting a lifecycle publication reply after dispatch could return
+  a reviewed selection to editing even though a session had started.
+  Both service routes inferred admission from completion of later work.
+  They now freeze the same selection under one lock and settle it from
+  the dispatch result. Tests interrupt both replies after receipt publication
+  and race each route against the other on one reviewed plan.
+
 <a id="bug-0363"></a>
 
 - MINOR - OPEN (2026-12-14). Create recovery status retention. When a New task
