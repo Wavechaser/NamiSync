@@ -1562,6 +1562,9 @@ the gaps accepted at B13 closeout.
     pytest passed 9,163 tests with four Windows link privilege skips
     and 55 headed deselections. All 13 import contracts held.
     Product/tests/tools Δ +13/+300/+1 against `34250375`.
+  - **After close** (user direction, 2026-12-16). `e3ee8c47` makes an
+    unconfirmed Execute read the task list and settle from it (BUG-0412).
+    Δ +21/+77/0 against `2c0baab8`.
 - **M2-S5 Review reads and actions** (proposed, after S4). Migrate Plan
   and Inventory together. Move table-loading hooks with their owners
   in `app.js` and `bridge.js`. Replace independent writes to `pending`, action

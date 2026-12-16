@@ -5,27 +5,29 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## S4 task observations and command attempts — 2026-12-16, against `4b0a309a`
+## Unconfirmed Execute after S4 — 2026-12-16, against `e3ee8c47`
 
 **Next** — Decide the [proposed exit target](M2_PLAN.md#test-simplification-and-exit).
 S5 and S7 are eligible and await user acceptance. List known instances
 before implementation. B remains paused.
 
-**Done** — The shell uses S3's execution identity across Verify. Task
-commands own their attempts across navigation and replacement reads.
-The [register](M2_PLAN.md#foundation-changes) records commits and size.
-S5 retains review reads, action lifetimes and the fixed-unknown selection
-case. Keep the table timing hooks working as those owners move.
+**Done** — A review of S1–S4 found that an Execute ending unconfirmed
+stayed blocked until something else read the task list. `e3ee8c47` fixes
+it ([BUG-0412](BUGS.md#bug-0412)). S1–S4 otherwise held up. S5 retains
+review reads, action lifetimes and the fixed-unknown selection case.
+`session_commands.js` still copies Execute and control holds into
+`review.pending`, so S5 covers that file too. Keep the table timing hooks
+working as those owners move.
 
-**Verified** — Serial pytest passed 9,163 tests. All 13 import contracts
-held. Independent integrated review passed 539 checks, overlapping the
-509 focused tests.
+**Verified** — Interface and tooling tests passed (3,922), then the
+frontend static, flow and tooling tests again (958) after one added probe
+case. All 13 import contracts held. Independent review found no defects.
+Patched copies missing parts of the fix failed the shell probe.
 
-**In flight** — No S4 work outstanding. The pre-existing B12/B13 worktree
+**In flight** — None from this task. The pre-existing B12/B13 worktree
 and branch `claude/m2-b12-b13-checkpoints-1350ee` remain untouched.
 Nothing pushed.
 
-**Not verified** — Four Windows link tests skipped for missing privileges.
-The ordinary suite deselected 55 headed tests. The shell used simulated
-DOM and controlled replies, with production bridge checks separately.
-No headed WebView2 or timing run.
+**Not verified** — No full suite since S4's 9,163 passes. Three tests
+skipped and 55 headed tests were deselected. The shell probe uses a
+simulated DOM and controlled replies. No headed WebView2 or timing run.
