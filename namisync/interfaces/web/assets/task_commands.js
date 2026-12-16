@@ -5,12 +5,12 @@ import {
 } from "./bridge.js";
 import {
   controlState as taskControlState, createTaskRecord, observeSession, observeExecution, observeDrain,
-  sessionState as taskSessionState, closePending, closeManualReady, closeRecovery, startRecovery,
+  sessionState as taskSessionState, closeHoldsReview, closePending, closeManualReady, closeRecovery, startRecovery,
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease,
 } from "./task_record.js";
 import { isTerminalState, taskRecoveryActions } from "./task_status.js";
-import { cause, causeCodes } from "./causes.js";
+import { cause, causeCodes, TASK_CAPACITY } from "./causes.js";
 import { slot } from "./read_token.js";
 
 const UNKNOWN_OUTCOME_GUIDANCE = cause("outcome_unconfirmed");
@@ -239,16 +239,40 @@ export function createTaskCommands(commands) {
     return true;
   }
 
+  // A list can reveal a new task before Create or Plan again returns its ID.
+  // Track removals only while waiting. After a full rail of churn use a fresh list.
+  const pendingCreations = new Set();
+
+  function watchCreation() {
+    const removed = new Set();
+    pendingCreations.add(removed);
+    return {
+      closed: id => removed.has(id),
+      needsList: () => removed.size === TASK_CAPACITY,
+      finish: () => pendingCreations.delete(removed),
+    };
+  }
+
   async function createTaskShell(onDelayed) {
+    const pending = watchCreation();
     let result;
     try {
       result = await createTask(onDelayed);
     } catch (error) {
       if (!(error instanceof TaskCreateUncertainError) && error?.code !== "task_capacity") freeTaskSlot();
       throw error;
+    } finally {
+      pending.finish();
     }
     taskMutation.renew();
     clearFullRail();
+    const id = result.task_id;
+    if (pending.closed(id)) return null;
+    if (tasks.has(id)) return tasks.get(id);
+    if (pending.needsList()) {
+      try { await refreshTasks(true); } catch { return null; }
+      return tasks.get(id) ?? null;
+    }
     return adoptTask({
       task_id: result.task_id,
       session_id: null,
@@ -257,6 +281,11 @@ export function createTaskCommands(commands) {
       task_kind: null,
       request_id: null,
     });
+  }
+
+  function currentBlankTask(task) {
+    return task !== null && tasks.get(task.id) === task && task.snapshot.sessionId === null
+      && !closeHoldsReview(task);
   }
 
   async function createBlankTask() {
@@ -281,6 +310,7 @@ export function createTaskCommands(commands) {
           renderTasks();
         }
       });
+      if (!currentBlankTask(task)) return;
       if (nav.userMove === selectionBaseline) nav.go({ page: "task", taskId: task.id });
       void commands.setup.loadTaskSetup(task);
       void commands.setup.loadDefaultSetup();
@@ -341,7 +371,9 @@ export function createTaskCommands(commands) {
     commands.session.retireSessionCommands(task);
     cancelAutomaticReview(task);
     task.attempts.drain.stopDrain?.();
-    commands.setup.forgetPlan(task);
+    for (const removed of pendingCreations) {
+      if (removed.size < TASK_CAPACITY) removed.add(task.id);
+    }
     tasks.delete(task.id);
     freeTaskSlot();
   }
@@ -580,8 +612,10 @@ export function createTaskCommands(commands) {
     openTasks, taskArray, createBlankTask, controlAllRailTasks, refreshTasks,
     closeRetainedTask, retryTaskUpdates, taskCloseBlockReason, readListedSession,
     adoptTaskStart, readUncertainExecution, observeOriginalExecution,
-    setupActions: { createTaskShell, listedSessionStale, capacity: () => capacityToken,
-      capacityRefusal, clearFullRail, freeTaskSlot },
+    setupActions: {
+      createTaskShell, currentBlankTask, watchCreation, listedSessionStale,
+      capacity: () => capacityToken, capacityRefusal, clearFullRail, freeTaskSlot,
+    },
     get createAttempt() { return createAttempt; },
     get bulkControl() { return bulkControl; },
   };

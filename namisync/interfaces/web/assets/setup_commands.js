@@ -2,7 +2,7 @@ import {
   admitLocation, BridgeTransportError, pickFolder, planAgain, prepareSetup, probeRecentPairs,
   readSetup, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
 } from "./bridge.js";
-import { cause, TASK_CAPACITY } from "./causes.js";
+import { cause } from "./causes.js";
 import { closeHoldsReview, startRecovery, sessionState as taskSessionState } from "./task_record.js";
 import { checkableOutcome, fixedOutcome, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
 
@@ -23,7 +23,8 @@ function lapsedChoiceCause(rowNames, kind) {
 }
 
 export function createSetupCommands({
-  tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart, createTaskShell,
+  tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart,
+  createTaskShell, currentBlankTask, watchCreation,
   currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale,
   capacity, capacityRefusal, clearFullRail, freeTaskSlot,
 }) {
@@ -384,6 +385,12 @@ export function createSetupCommands({
         }
       });
       row.recovery = null;
+      const form = task?.attempts.start.form;
+      if (!currentBlankTask(task) || (form && (!formIsEditable(form) || form.revision !== 0))) {
+        row.state = "stopped";
+        row.message = cause("batch_child_changed");
+        return;
+      }
       installBatchForm(task, row);
       if (!context.canSubmit()) {
         row.state = "stopped";
@@ -767,19 +774,6 @@ export function createSetupCommands({
     renderTasks();
   }
 
-  // Plan again learns the child's identity only when the reply arrives.
-  // Remember removals only during that wait. After a full rail of churn
-  // rely on the current list instead of retaining more identities.
-  function forgetPlan(task) {
-    if (task.snapshot.taskKind !== "sync-plan") return;
-    for (const origin of tasks.values()) {
-      const attempt = origin.attempts.start.form?.attempt;
-      if (!attempt?.running || !attempt.removedPlans) continue;
-      if (attempt.removedPlans.size === TASK_CAPACITY) attempt.removedPlans = null;
-      else attempt.removedPlans.add(task.id);
-    }
-  }
-
   function blocked(task, kind) {
     return closeHoldsReview(task) || fixedOutcome(startRecovery(task)) || batchRunning()
       || (kind !== "inventory" && originHasPendingBatch(task.id)) || batchTaskBlockReason(task.id) !== null;
@@ -818,7 +812,7 @@ export function createSetupCommands({
     const navigation = nav.view.token;
     const requestToken = capacity();
     const again = attempt.kind === "plan-again";
-    if (again) attempt.removedPlans = new Set();
+    const pending = again ? watchCreation() : null;
     attempt.dispatched = true;
     renderTasks();
     let result;
@@ -848,6 +842,8 @@ export function createSetupCommands({
       renderTasks();
       if (!START_ADMISSION_REFUSALS.has(error?.code)) void loadTaskSetup(task);
       return;
+    } finally {
+      pending?.finish();
     }
     if (!currentFormAttempt(task, form, attempt)) return;
     form.attempt = null;
@@ -855,11 +851,11 @@ export function createSetupCommands({
       clearFullRail();
       // A list may have shown this child already, even after Execute or Verify.
       const child = tasks.get(result.task_id);
-      if (attempt.removedPlans?.has(result.task_id)) {
+      if (pending.closed(result.task_id)) {
         renderTasks();
         return;
       }
-      const needsList = !child && attempt.removedPlans === null;
+      const needsList = !child && pending.needsList();
       if (needsList) {
         renderTasks();
         try { await refreshTasks(true); } catch (_error) { return; }
@@ -1013,7 +1009,7 @@ export function createSetupCommands({
 
   return {
     setupView, loadDefaultSetup, loadTaskSetup, prepareBatchClose, removeBatchOrigin,
-    batchTaskBlockReason, canStartPlanAgain, planAgainFromReview, forgetPlan,
+    batchTaskBlockReason, canStartPlanAgain, planAgainFromReview,
     setupCallbacks: {
       onEdit: editLocation,
       onValidate: validateLocation,

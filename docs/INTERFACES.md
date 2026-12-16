@@ -1286,6 +1286,12 @@ drain updates, bulk controls, Close and release recovery. Close and an
 authoritative list omission share task removal. Only confirmed Close
 discards the origin's batch rows. `startup_commands.js` confirms the
 buffered readiness challenge before the first task list.
+
+A Create or Plan again receipt identifies the child. It cannot reopen a
+removed task or replace a later session. While waiting, task commands
+remember up to one rail of removed IDs per request. At the bound, confirm
+an otherwise unseen child by listing again. A batch may start its plan
+only on a still-blank child with no intervening edit or Close hold.
 `settings_commands.js` owns the defaults patch, read and save recovery.
 `theme_commands.js` reconciles appearance revisions and outstanding writes.
 The controls own input, focus and rendering. See

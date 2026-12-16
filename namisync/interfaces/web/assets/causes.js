@@ -263,6 +263,7 @@ const CAUSES = Object.freeze({
   mount_unconfirmed: { text: "Folder choice could not be confirmed. Choose a mount again." },
   batch_ready: { text: "Ready to create." },
   batch_checking: { text: "Checking folders…" },
+  batch_child_changed: { text: "Could not confirm an unchanged blank task. Plan not submitted." },
   batch_stopped: { text: "Not submitted because the batch changed." },
   batch_creating_task: { text: "Creating task…" },
   batch_blank_retained: { text: "The blank task was retained; its plan was not submitted because the batch changed." },

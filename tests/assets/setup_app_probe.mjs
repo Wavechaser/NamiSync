@@ -1553,6 +1553,60 @@ cases.set("plan-again", async () => {
   assert.equal(shell.review.executionWindowDirty, true);
 });
 
+for (const state of ["closed", "active", "batch-draft"]) {
+  cases.set("late-create-" + state, async () => {
+    const harness = await loadScenario({ extra: [observer] });
+    const publish = await holdList(harness);
+    const batch = state === "batch-draft";
+    const { callbacks, railCallbacks, probe } = harness;
+    let checks = 0;
+    harness.createTask = delayed => delayedOriginal(delayed, () => {
+      checks += 1;
+      return { task_id: TASK_B };
+    });
+    if (batch) {
+      callbacks.onEdit("source", "C:\\batch");
+      callbacks.onEdit("target", "D:\\target");
+      callbacks.onAddPair();
+      callbacks.onStartBatch();
+      await until(() => harness.setup.canCheckBatch, "pending batch child");
+    } else railCallbacks.onCreate();
+    const child = state === "active" ? {
+      ...summary(TASK_B), task_kind: "inventory", session_kind: "inventory", session_state: "active",
+      session_id: "7".repeat(32), request_id: "8".repeat(32),
+    } : summary(TASK_B);
+    await publish([summary(), child]);
+    const listed = probe.task(TASK_B);
+    assert.ok(listed);
+    const drain = harness.drains.find(({ args }) => args[0] === TASK_B);
+    if (state === "closed") {
+      railCallbacks.onClose(TASK_B);
+      await until(() => !probe.task(TASK_B), "closed before Check");
+    }
+    if (batch) {
+      probe.select(TASK_B);
+      await until(() => harness.model !== null, "listed child form");
+      callbacks.onEdit("source", "E:\\my-draft");
+      probe.select(TASK_A);
+      harness.listTasks = async () => ({ tasks: [observer, summary(), child] });
+      callbacks.onStartBatch();
+      await until(() => !harness.setup.batchRunning, "batch settled");
+      assert.equal(harness.setup.batch[0].message.code, "batch_child_changed");
+      assert.equal(listed.attempts.start.form.source.text, "E:\\my-draft");
+      assert.equal(harness.calls.some(call => call[0] === "start-plan"), false);
+    } else {
+      railCallbacks.onCreate();
+      await until(() => harness.createStates.at(-1) === null, "Check settled");
+      if (state === "closed") assert.ok(!probe.task(TASK_B), "Check cannot reopen a closed tab");
+      else {
+        assert.equal(listed.snapshot.sessionId, child.session_id);
+        assert.equal(drain.stopped, false);
+      }
+    }
+    assert.equal(checks, 1);
+  });
+}
+
 cases.set("delayed-plan-again-closed", async () => {
   const origin = completedPlan(TASK_A);
   const harness = await loadScenario({ snapshot: frozenPlan, initialSummary: origin, extra: [observer] });

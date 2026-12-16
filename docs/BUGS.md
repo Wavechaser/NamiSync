@@ -1427,8 +1427,8 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0420"></a>
 
-- MODERATE - FIXED (2026-12-16). A fixed unknown for an earlier pair disabled
-  Check outcome on a later Create or Start. The serial batch could stall and
+- MODERATE - FIXED (2026-12-16). Batch recovery shadowing. A fixed unknown for an
+  earlier pair disabled Check outcome on a later Create or Start. The serial batch could stall and
   block other starts. Setup now derives Check from the running row, keeping
   earlier unknowns held and observing only the submitted request.
 
@@ -2298,6 +2298,15 @@ entries to fit a batch; use explicit record offsets/limits.
   ignored the originating form. Replacements now retain ordinary control
   identity and derive Plan again from the live attempt. Shell tests
   interleave both replies with Reload and check settlement and call counts.
+
+<a id="bug-0421"></a>
+
+- MODERATE - FIXED (2026-12-16). Late Create observation race. A receipt replaced
+  newer evidence with an empty task. List the child before Check, then close it,
+  start a session or edit its batch draft. Check could reopen the tab,
+  stop the newer drain or overwrite the draft. Create and Plan again now
+  share bounded removal tracking. A receipt preserves a listed task and
+  batch submission needs the unchanged blank child.
 
 <a id="bug-0410"></a>
 

@@ -107,6 +107,7 @@ const GOLDEN = [
   ["mount_unconfirmed", {}, null, "Folder choice could not be confirmed. Choose a mount again."],
   ["batch_ready", {}, null, "Ready to create."],
   ["batch_checking", {}, null, "Checking folders…"],
+  ["batch_child_changed", {}, null, "Could not confirm an unchanged blank task. Plan not submitted."],
   ["batch_stopped", {}, null, "Not submitted because the batch changed."],
   ["batch_creating_task", {}, null, "Creating task…"],
   ["batch_blank_retained", {}, null, "The blank task was retained; its plan was not submitted because the batch changed."],
