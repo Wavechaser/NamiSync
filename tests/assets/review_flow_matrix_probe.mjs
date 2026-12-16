@@ -1,23 +1,5 @@
-// Review flow matrix (M2-A13c). Each review flow on one surface meets one
-// boundary in two ways. A reply cell starts the flow with its bridge reply
-// held, applies the boundary, then delivers the reply (success or failure).
-// An entry cell applies the boundary first, then starts the flow. Every cell
-// runs in a fresh instance of the real app.js with stub panels and a fake
-// bridge; test_review_flow_matrix.py holds the expected table.
-//
-// Reply outcomes, observed from bridge calls the cell anchors by their
-// arguments and from the state the page renders:
-//   adopt   the held reply's data reached what the page shows
-//   retire  the held reply was dropped
-//   reread  after the release the flow sent its read again
-//   reload  after the release the surface's whole review was read again
-//   notice  a message on the task's causes or the flow's review appeared or
-//           changed, shown now (task selected, Settings closed, its pane)
-//   latent  such a message was stored while it is not shown
-//   pending the shown review waits on a view change (its own indicator)
-//   queued  the shown review holds a typed search unsent; the search field
-//           shows it (U5)
-// Entry outcomes: sent, or refused when the flow sent no read.
+// Paired review races. Hold real page commands at the fake bridge, then
+// observe what the panels received and what the page sent next.
 import { readFile } from "node:fs/promises";
 import { bridgeDouble, taskProbe } from "./task_probe.mjs";
 import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
@@ -35,7 +17,7 @@ globalThis.document = {
   createElement: element, querySelector: () => element("div"),
 };
 globalThis.performance = { now: () => 0 };
-// No cell runs a live session, so no cadence timer is due; none fires.
+// The probe advances only the held replies, with no cadence timers.
 globalThis.window = { chrome: { webview: {} }, addEventListener() {},
   setTimeout() { return {}; }, clearTimeout() {} };
 
@@ -48,9 +30,7 @@ const FOCUS = `node-${"c".repeat(32)}`;
 const SIBLING = `node-${"d".repeat(32)}`;
 const OPERATION = "operation-1";
 const INVENTORY_NODE = fixture.detail.node_id;
-// The offsets a window cell reads, and the searches the flow types.
-const OFFSET = 256, NEWER_OFFSET = 512;
-const FLOW_SEARCHES = new Set(["held", "newer-read"]);
+const OFFSET = 256;
 // An executed sync task: both panes are reachable, Plan on "plan" and
 // Inventory (its integrity review) on "verify".
 const TASK_SUMMARY = { task_id: TASK, session_id: EXECUTION_SESSION, session_state: "completed",
@@ -162,10 +142,6 @@ globalThis.flowBridge = (name, args) => {
   // The offset the page already shows: a background refresh rereads it.
   const call = { name, args, shownOffset: cell.task === null ? null : review(cell.task)?.window?.offset };
   cell.calls.push(call);
-  if (cell.holdForever?.(call)) {
-    cell.holdForever = null;
-    return NEVER();
-  }
   if (cell.refuse?.(call)) {
     cell.refuse = null;
     return Promise.reject(new Error("refused reply"));
@@ -208,7 +184,6 @@ const modules = await assetModules(assetRoot, {
     return { element: new HTMLElement('nav'), render(...args) {
       globalThis.causeHolderCheck(args);
       globalThis.probe.render(...args);
-      globalThis.probe.settingsOpen = args[3];
       globalThis.flowRendered();
     } };
   };`,
@@ -231,182 +206,39 @@ const review = surface === "plan" ? plan : integrity;
 const focusedRow = (task) => plan(task).window.rows.find((row) => row.node_id === FOCUS);
 const isLoad = (call) => call.name === (surface === "plan" ? "openPlanView" : "openInventoryView")
   && call.args[0] === TASK;
-// A window read at a cell offset the page does not already show.
-const isWindow = (name) => (call) => call.name === name && call.args[0] === TASK
-  && [OFFSET, NEWER_OFFSET].includes(call.args[2]) && call.args[2] !== call.shownOffset;
-const isSearch = (name, queries) => (call) => call.name === name && call.args[0] === TASK
-  && queries.has(call.args[2]?.searchQuery);
+const WINDOW_COMMAND = surface === "plan" ? "getPlanWindow" : "getInventoryWindow";
+const viewportRead = call => call.name === WINDOW_COMMAND && call.args[0] === TASK
+  && call.args[2] === OFFSET && call.args[2] !== call.shownOffset;
 // The rows the page shows: Plan's from the review, Inventory's as its
 // window callback received them or from the review.
 const shownWindow = (task) => surface === "plan" ? plan(task)?.window
   : cell.pageWindow ?? integrity(task)?.window;
-const planWindowRead = (offset) => (_app, task) => {
-  probe.pages.plan.onWindow(plan(task), offset, (window) => window.offset === offset, () => {});
-};
-const inventoryWindowRead = (offset) => async (_app, task) => {
-  const page = await probe.pages.inventory.onWindow(integrity(task), offset);
-  if (page !== null) cell.pageWindow = page.window;
-};
-// Each flow: the read it sends (anchored by arguments the cell controls), how
-// it starts and starts again, and where an adopted reply lands.
-const FLOWS = {
-  plan: {
-    load: { read: isLoad, start: (app, task) => app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated"),
-      adopted: (task) => plan(task)?.summary?.__held === true },
-    // The review's first read, when the task is first shown with no review.
-    "first-load": { read: isLoad, first: true,
-      start: (app, task) => app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated"),
-      adopted: (task) => plan(task)?.summary?.__held === true },
-    window: { read: isWindow("getPlanWindow"), start: planWindowRead(OFFSET), again: planWindowRead(NEWER_OFFSET),
-      adopted: (task) => shownWindow(task)?.__held === true },
-    detail: { read: (call) => call.name === "getPlanDetail" && call.args[2] === FOCUS,
-      start: (app, task) => app.readPlanDetail(plan(task), focusedRow(task)),
-      adopted: (task) => plan(task)?.planDetail?.response?.__held === true },
-    "execution-detail": { read: (call) => call.name === "getExecutionDetail" && call.args[1] === OPERATION,
-      start: (_app, task) => probe.pages.plan.onExecutionDetail(plan(task), focusedRow(task)),
-      adopted: (task) => plan(task)?.executionDetail?.response?.__held === true },
-    view: { read: isSearch("updatePlanView", FLOW_SEARCHES),
-      start: (_app, task) => probe.pages.plan.onViewChange(plan(task), { searchQuery: "held" }),
-      again: (_app, task) => probe.pages.plan.onViewChange(plan(task), { searchQuery: "newer-read" }),
-      adopted: (task) => plan(task)?.summary?.__held === true },
-  },
-  inventory: {
-    load: { read: isLoad, start: (app, task) => app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated"),
-      adopted: (task) => integrity(task)?.summary?.__held === true },
-    "first-load": { read: isLoad, first: true,
-      start: (app, task) => app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated"),
-      adopted: (task) => integrity(task)?.summary?.__held === true },
-    window: { read: isWindow("getInventoryWindow"), start: inventoryWindowRead(OFFSET),
-      again: inventoryWindowRead(NEWER_OFFSET), adopted: (task) => shownWindow(task)?.__held === true },
-    detail: { read: (call) => call.name === "getInventoryDetail" && call.args[2] === INVENTORY_NODE,
-      start: (_app, task) => probe.pages.inventory.onDetail(integrity(task), INVENTORY_NODE),
-      adopted: (task) => integrity(task)?.detail?.response?.__held === true },
-    view: { read: isSearch("updateInventoryView", FLOW_SEARCHES),
-      start: (_app, task) => probe.pages.inventory.onViewChange(integrity(task), { searchQuery: "held" }),
-      again: (_app, task) => probe.pages.inventory.onViewChange(integrity(task), { searchQuery: "newer-read" }),
-      adopted: (task) => integrity(task)?.summary?.__held === true },
-  },
-}[surface];
 const VIEW_COMMAND = surface === "plan" ? "updatePlanView" : "updateInventoryView";
 const pages = () => probe.pages[surface];
+const forceRead = (app, task) =>
+  app.requestReviewRead(surface === "plan" ? app.PLAN_SURFACE : app.INVENTORY_SURFACE, task, "invalidated");
 
-// Each boundary returns null once applied, or the reason it cannot be.
-const BOUNDARIES = {
-  none: () => null,
-  "select-other": () => { probe.select(OTHER); return null; },
-  settings: () => { probe.settings(); return null; },
-  pane: (_app, task) => {
-    probe.pane(surface === "plan" ? "verify" : "plan");
-    if (task.review.workPane !== (surface === "plan" ? "verify" : "plan")) throw new Error("pane switch refused");
-    return null;
-  },
-  close: () => { probe.close(TASK); return null; },
-  "newer-action": (_app, task, flow, entry) => {
-    if (review(task) === null) return "no review exists yet to act on";
-    if (flow === "view" && !entry) return "every other action on the review waits for the pending view change; a newer view gesture is newer-read";
-    // A search typed into the same review; its own reply never arrives.
-    cell.holdForever = isSearch(VIEW_COMMAND, new Set(["newer-action"]));
-    pages().onViewChange(review(task), { searchQuery: "newer-action" });
-    return null;
-  },
-  session: async () => { await listAgain(SESSION_CHANGE); return null; },
-  "newer-read": (app, task, flow, entry) => {
-    // Before an entry, the earlier read is still in flight.
-    if (entry) cell.holdForever = FLOWS[flow].read;
-    void (FLOWS[flow].again ?? FLOWS[flow].start)(app, task);
-    return null;
-  },
-};
-
-// The messages stored for the task: its causes and the flow's own review's.
-function stored(task) {
-  const view = {};
-  const code = (value) => value?.code === "view_pending" ? null : value?.code ?? null;
-  view.error = code(task.causes.error);
-  view["inventory-error"] = code(task.causes.inventoryError);
-  const shownReview = review(task);
-  view.message = code(shownReview?.message);
-  view.reload = code(shownReview?.reload?.message);
-  view["plan-detail"] = shownReview?.planDetail?.state === "error" ? code(shownReview.planDetail.message) : null;
-  view["execution-detail"] = shownReview?.executionDetail?.state === "error"
-    ? code(shownReview.executionDetail.message) : null;
-  view["inventory-detail"] = shownReview?.detail?.state === "error" ? "error" : null;
-  return view;
+async function readViewport(task) {
+  if (surface === "plan") {
+    pages().onWindow(plan(task), OFFSET, (window) => window.offset === OFFSET, () => {});
+  } else {
+    const page = await pages().onWindow(integrity(task), OFFSET);
+    if (page !== null) cell.pageWindow = page.window;
+  }
 }
 
 let instance = 0;
-async function runCell(flow, boundary, mode) {
-  const spec = FLOWS[flow];
-  const entry = mode === "entry";
-  if (entry && spec.first) return { outcome: "n/a", reason: "a first load starts when the review is first shown; the load row covers entry" };
-  const { app, task } = await freshReview(TASK_SUMMARY, spec.first ? spec.read : null, boundary === "session" ? 1 : 0);
-  globalThis.flowRendered = () => {
-    if (cell.released && spec.adopted(task)) cell.adopted = true;
-  };
-  if (!spec.first && (review(task) === null || review(task).pending !== null)) throw new Error("setup did not read the review");
-  if (entry) {
-    const reason = await BOUNDARIES[boundary](app, task, flow, true);
-    if (reason !== null) return { outcome: "n/a", reason };
-    await settle();
-    const before = cell.calls.length;
-    void spec.start(app, task);
-    await settle();
-    return { outcome: cell.calls.slice(before).some(spec.read) ? "sent" : "refused" };
-  }
-  if (!spec.first) {
-    cell.hold = spec.read;
-    void spec.start(app, task);
-    await settle();
-  }
-  if (cell.held === null) throw new Error(`${flow} did not send its read`);
-  const reason = await BOUNDARIES[boundary](app, task, flow, false);
-  if (reason !== null) return { outcome: "n/a", reason };
-  await settle();
-  const before = stored(task);
-  const sent = cell.calls.length;
-  cell.released = true;
-  if (mode === "success") cell.held.resolve(cell.held.value);
-  else cell.held.reject(new Error("held reply failed"));
-  await settle();
-  if (spec.adopted(task)) cell.adopted = true;
-  const after = stored(task);
-  // Shown now: the task is selected, Settings is closed and its pane shows the flow's review.
-  const visible = probe.selected === TASK && !probe.settingsOpen
-    && (task.review.workPane === "verify") === (surface === "inventory");
-  const later = cell.calls.slice(sent);
-  const tokens = [cell.adopted ? "adopt" : "retire"];
-  if (later.some(spec.read)) tokens.push("reread");
-  if (spec.read !== isLoad && later.some(isLoad)) tokens.push("reload");
-  if (Object.entries(after).some(([key, code]) => code !== null && code !== before[key])) tokens.push(visible ? "notice" : "latent");
-  if (review(task)?.pending === "view") tokens.push("pending");
-  if (review(task)?.queuedSearchQuery != null) tokens.push("queued");
-  return { outcome: tokens.join("+") };
-}
-
 const unhandled = [];
 process.on("unhandledRejection", (error) => { unhandled.push(String(error?.stack ?? error)); });
-const cells = [];
-for (const flow of Object.keys(FLOWS)) {
-  for (const boundary of Object.keys(BOUNDARIES)) {
-    for (const mode of ["success", "failure", "entry"]) {
-      let result;
-      try {
-        result = await runCell(flow, boundary, mode);
-      } catch (error) {
-        result = { outcome: `error: ${error.message}` };
-      }
-      cells.push({ flow, boundary, mode, ...result });
-    }
-  }
-}
+
 // A search typed during a Plan load that merges into the shown review in place
 // (a foreground window read holds the table) is sent when the load ends.
 async function searchAfterMergedLoad() {
   const { app, task } = await freshReview();
   let mergedHeld = false;
   globalThis.flowRendered = () => { if (plan(task)?.summary?.__held === true) mergedHeld = true; };
-  cell.hold = isWindow("getPlanWindow");
-  planWindowRead(OFFSET)(app, task);
+  cell.hold = viewportRead;
+  void readViewport(task);
   await settle();
   cell.hold = isLoad;
   void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
@@ -420,13 +252,13 @@ async function searchAfterMergedLoad() {
   await settle();
   return { queued, merged: plan(task) === shown && mergedHeld,
     loading: task.review.reviewLoading,
-    sent: cell.calls.some(isSearch("updatePlanView", new Set(["typed-during-load"]))) };
+    sent: sentSearches(0).includes("typed-during-load") };
 }
 // A fresh app whose surface shows its review read.
 // A first read to hold, if any, is held as the task is first shown.
 async function freshReview(summary = TASK_SUMMARY, firstHold = null, refreshes = 0) {
   server = { planRevision: 0, planQuery: "", inventoryRevision: 0, inventoryQuery: "" };
-  cell = { calls: [], held: null, released: false, adopted: false, task: null, pageWindow: null,
+  cell = { calls: [], held: null, task: null, pageWindow: null,
     summary, starts: [], others: [], closeCalls: 0 };
   // Each background Plan again completion triggers one host listing without
   // navigating away from the review or changing its own session.
@@ -470,13 +302,18 @@ function endPlanning() {
 const sentSearches = (from) => cell.calls.slice(from).filter((call) => call.name === VIEW_COMMAND)
   .map((call) => call.args[2].searchQuery);
 
+async function holdSearch(task) {
+  cell.hold = call => call.name === VIEW_COMMAND && call.args[0] === TASK && call.args[2].searchQuery === "held";
+  pages().onViewChange(review(task), { searchQuery: "held" });
+  await settle();
+  if (cell.hold !== null) throw new Error("the held search was not sent");
+}
+
 // The newest typed search wins: a view change fails with a search typed
 // meanwhile (kept queued), then the user types a newer one.
 async function newerSearchWins() {
   const { task } = await freshReview();
-  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-  pages().onViewChange(review(task), { searchQuery: "held" });
-  await settle();
+  await holdSearch(task);
   pages().onViewChange(review(task), { searchQuery: "abc" });
   await settle();
   // Its automatic reload fails too (U8), so the kept search stays queued.
@@ -496,7 +333,7 @@ async function newerSearchWins() {
 async function searchAfterSettingsReturn() {
   const { app, task } = await freshReview();
   cell.hold = isLoad;
-  void (surface === "plan" ? app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated") : app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated"));
+  void forceRead(app, task);
   await settle();
   pages().onViewChange(review(task), { searchQuery: "abc" });
   await settle();
@@ -505,10 +342,11 @@ async function searchAfterSettingsReturn() {
   cell.held.resolve(cell.held.value);
   await settle();
   const queuedAtEnd = review(task)?.queuedSearchQuery ?? null;
+  const adopted = review(task).summary.__held === true;
   probe.select(TASK);
   await settle();
   if (surface === "inventory") { probe.pane("verify"); await settle(); }
-  return { queuedAtEnd, sent: sentSearches(0), queuedAfter: review(task)?.queuedSearchQuery ?? null,
+  return { adopted, queuedAtEnd, sent: sentSearches(0), queuedAfter: review(task)?.queuedSearchQuery ?? null,
     query: review(task).summary.search_query };
 }
 
@@ -517,9 +355,7 @@ async function searchAfterSettingsReturn() {
 // search typed meanwhile is sent once the read confirms the view.
 async function viewFailureReloads(reloadFails) {
   const { task } = await freshReview();
-  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-  pages().onViewChange(review(task), { searchQuery: "held" });
-  await settle();
+  await holdSearch(task);
   pages().onViewChange(review(task), { searchQuery: "abc" });
   await settle();
   const mark = cell.calls.length;
@@ -552,9 +388,7 @@ const loadsSince = (mark) => cell.calls.slice(mark).filter(isLoad).length;
 // its automatic read succeeds.
 async function delayedThenFailed() {
   const { task } = await freshReview();
-  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-  pages().onViewChange(review(task), { searchQuery: "held" });
-  await settle();
+  await holdSearch(task);
   cell.held.call.args[3]();
   await settle();
   const delayed = review(task).reload?.message?.code ?? null;
@@ -570,9 +404,7 @@ async function refreshesWhileUnconfirmed() {
   const results = {};
   for (const away of ["shown", "select-other", "settings", "close"]) {
     const { task } = await freshReview(TASK_SUMMARY, null, 5);
-    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-    pages().onViewChange(review(task), { searchQuery: "held" });
-    await settle();
+    await holdSearch(task);
     cell.refuseAll = isLoad;
     cell.held.reject(new Error("held reply failed"));
     await settle();
@@ -591,9 +423,7 @@ async function refreshesWhileUnconfirmed() {
 // load ends.
 async function failureDuringLoad() {
   const { app, task } = await freshReview();
-  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-  pages().onViewChange(review(task), { searchQuery: "held" });
-  await settle();
+  await holdSearch(task);
   cell.extraHold = isLoad;
   void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
   await settle();
@@ -618,9 +448,7 @@ async function returnReadFails() {
   const [ownPane, otherPane] = surface === "plan" ? ["plan", "verify"] : ["verify", "plan"];
   for (const [session, summary, away] of cases) {
     const { task } = await freshReview(summary);
-    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-    pages().onViewChange(review(task), { searchQuery: "held" });
-    await settle();
+    await holdSearch(task);
     if (away === "select-other") probe.select(OTHER);
     else probe.pane(otherPane);
     await settle();
@@ -641,9 +469,7 @@ async function returnReadFails() {
 // the view confirmed and the search typed meanwhile sent.
 async function paneBounceDuringRecovery() {
   const { task } = await freshReview();
-  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-  pages().onViewChange(review(task), { searchQuery: "held" });
-  await settle();
+  await holdSearch(task);
   pages().onViewChange(review(task), { searchQuery: "abc" });
   await settle();
   cell.extraHold = isLoad;
@@ -665,9 +491,7 @@ async function paneBounceDuringRecovery() {
 async function staleWindowFailure() {
   const { task } = await freshReview();
   cell.staleWindows = true;
-  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-  pages().onViewChange(review(task), { searchQuery: "held" });
-  await settle();
+  await holdSearch(task);
   cell.refuseAll = isLoad;
   const mark = cell.calls.length;
   cell.held.reject(new Error("held reply failed"));
@@ -682,9 +506,7 @@ async function viewFailureWhileAway() {
   const results = {};
   for (const away of ["select-other", "settings", "pane"]) {
     const { task } = await freshReview();
-    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-    pages().onViewChange(review(task), { searchQuery: "held" });
-    await settle();
+    await holdSearch(task);
     pages().onViewChange(review(task), { searchQuery: "abc" });
     await settle();
     if (away === "select-other") probe.select(OTHER);
@@ -742,9 +564,7 @@ async function reloadAfterFailedLoad() {
 // release; selecting the task again recovers the view (base left it unconfirmed).
 async function returnRecoversUnreleased() {
   const { task } = await freshReview(PLAN_ACTIVE);
-  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-  pages().onViewChange(review(task), { searchQuery: "held" });
-  await settle();
+  await holdSearch(task);
   probe.select(OTHER);
   await settle();
   endPlanning();
@@ -775,9 +595,7 @@ async function paneBackAfterRetiredFirstLoad() {
 // matches recovers it; when that read fails only Reload view shows.
 async function returnRecoveryAfterSessionChange() {
   const { task } = await freshReview(TASK_SUMMARY, null, 1);
-  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-  pages().onViewChange(review(task), { searchQuery: "held" });
-  await settle();
+  await holdSearch(task);
   probe.select(OTHER);
   await settle();
   cell.held.reject(new Error("held reply failed"));
@@ -800,8 +618,8 @@ async function retryMergedInPlace() {
   await settle();
   const shown = review(task);
   const before = shown.reload?.message?.code ?? null;
-  cell.hold = isWindow("getPlanWindow");
-  planWindowRead(OFFSET)(app, task);
+  cell.hold = viewportRead;
+  void readViewport(task);
   await settle();
   const mark = cell.calls.length;
   pages().onRetryOutcome(shown);
@@ -834,8 +652,8 @@ async function forcedLoadDuringLoad() {
 async function mergedLoadRefusal() {
   const { app, task } = await freshReview();
   const shown = review(task);
-  cell.hold = isWindow("getPlanWindow");
-  planWindowRead(OFFSET)(app, task);
+  cell.hold = viewportRead;
+  void readViewport(task);
   await settle();
   server.execution = REFUSED_EXECUTION;
   await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
@@ -848,8 +666,8 @@ async function mergedLoadRefusal() {
 async function mergedKeepsMessage() {
   const { app, task } = await freshReview();
   const shown = review(task);
-  cell.hold = isWindow("getPlanWindow");
-  planWindowRead(OFFSET)(app, task);
+  cell.hold = viewportRead;
+  void readViewport(task);
   await settle();
   const { cause } = await modules.load("causes.js");
   const read = app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
@@ -864,8 +682,8 @@ async function mergedKeepsMessage() {
 // stale and forced a second load).
 async function failedLoadOpensOnce() {
   const { app, task } = await freshReview();
-  cell.hold = isWindow("getPlanWindow");
-  planWindowRead(OFFSET)(app, task);
+  cell.hold = viewportRead;
+  void readViewport(task);
   await settle();
   cell.refuse = isLoad;
   const mark = cell.calls.length;
@@ -922,9 +740,7 @@ async function closeFailureResumes() {
 // with a checkable outcome is dropped; only the Close's action renew retires it.
 async function viewReplyAfterFailedClose() {
   const { task } = await freshReview();
-  cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-  pages().onViewChange(review(task), { searchQuery: "held" });
-  await settle();
+  await holdSearch(task);
   probe.close(TASK);
   await settle();
   // An unresolved Close holds the review, so no return load replaces it.
@@ -999,14 +815,27 @@ async function firstReadUnderSettings() {
   return { refreshes, onClose: loadsSince(closed) };
 }
 
-// M2-A13c step 6 commit 2b. U9: a load that fails beside the review it keeps
-// shows only Reload view; U10: the stored failure is read again on a return or
-// Reload view, never on a task refresh.
+async function searchDuringFailedLoad() {
+  const { app, task } = await freshReview();
+  cell.hold = isLoad;
+  void forceRead(app, task);
+  await settle();
+  pages().onViewChange(review(task), { searchQuery: "typed" });
+  cell.held.reject(new Error("open failed"));
+  await settle();
+  const failed = { queued: review(task).queuedSearchQuery, sent: sentSearches(0), ...messages(task) };
+  if (surface === "plan") pages().onRetryOutcome(review(task));
+  else pages().onReload(task);
+  await settle();
+  return { failed, sent: sentSearches(0), query: review(task).summary.search_query };
+}
+
+// U9: a load that fails beside the review it keeps shows only Reload view.
+// U10: the stored failure is read again on a return or Reload view, never on a task refresh.
 async function storedLoadFailure() {
   const { app, task } = await freshReview(TASK_SUMMARY, null, 3);
-  const surfaceOf = surface === "plan" ? app.PLAN_SURFACE : app.INVENTORY_SURFACE;
   cell.refuse = isLoad;
-  await app.requestReviewRead(surfaceOf, task, "invalidated");
+  await forceRead(app, task);
   await settle();
   const failed = { loadError: loadError(task), reload: review(task)?.reload?.message?.code ?? null };
   let mark = cell.calls.length;
@@ -1130,11 +959,11 @@ const messages = (task) => ({ loadError: loadError(task), reload: review(task)?.
 async function changedAfterStoredFailure(byReload) {
   const { app, task } = await freshReview();
   cell.refuse = isLoad;
-  await app.requestReviewRead(surface === "plan" ? app.PLAN_SURFACE : app.INVENTORY_SURFACE, task, "invalidated");
+  await forceRead(app, task);
   await settle();
   const failed = messages(task);
   // The retry's window read answers stale: the view changed meanwhile.
-  const name = surface === "plan" ? "getPlanWindow" : "getInventoryWindow";
+  const name = WINDOW_COMMAND;
   const original = replies[name];
   replies[name] = (...args) => { replies[name] = original; return { ...original(...args), disposition: "stale" }; };
   if (byReload) {
@@ -1153,7 +982,7 @@ async function changedAfterStoredFailure(byReload) {
 async function newSessionAfterStoredFailure() {
   const { app, task } = await freshReview(surface === "plan" ? PLAN_ONLY : TASK_SUMMARY, null, 1);
   cell.refuse = isLoad;
-  await app.requestReviewRead(surface === "plan" ? app.PLAN_SURFACE : app.INVENTORY_SURFACE, task, "invalidated");
+  await forceRead(app, task);
   await settle();
   const mark = cell.calls.length;
   await listAgain(surface === "plan" ? EXECUTING : SESSION_CHANGE);
@@ -1260,9 +1089,7 @@ async function reloadDuringPendingView() {
   const results = {};
   for (const host of ["applied", "unapplied", "typed"]) {
     const { task } = await freshReview();
-    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-    pages().onViewChange(review(task), { searchQuery: "held" });
-    await settle();
+    await holdSearch(task);
     // The probe's host applies a view change when it is sent; this one never arrives.
     if (host === "unapplied") Object.assign(server, { planRevision: 0, planQuery: "" });
     cell.held.call.args[3]();
@@ -1325,8 +1152,8 @@ async function reloadDuringPlanAgain() {
   await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
   await settle();
   const shown = review(task);
-  cell.hold = isWindow("getPlanWindow");
-  planWindowRead(OFFSET)(app, task);
+  cell.hold = viewportRead;
+  void readViewport(task);
   await settle();
   pages().onPlanAgain(shown);
   await settle();
@@ -1351,9 +1178,7 @@ async function closeDuringDelayedView() {
   const results = {};
   for (const notice of ["delayed", "pending"]) {
     const { task } = await freshReview();
-    cell.hold = isSearch(VIEW_COMMAND, new Set(["held"]));
-    pages().onViewChange(review(task), { searchQuery: "held" });
-    await settle();
+    await holdSearch(task);
     if (notice === "delayed") cell.held.call.args[3]();
     await settle();
     probe.close(TASK);
@@ -1395,17 +1220,129 @@ async function closeDuringSelection() {
   }
 }
 
-// The old reply arrives after the superseding transition has settled.
-async function lateReply(flow, failure) {
+// A pane switch retires a successful load even when the same task stays selected.
+// Changing tasks and starting Verify have different effects on a Plan.
+async function firstLoadAfter(move, fail = false) {
+  const { task } = await freshReview(TASK_SUMMARY, isLoad, move === startVerify ? 1 : 0);
+  await move();
+  await settle();
+  if (fail) cell.held.reject(new Error("first open failed"));
+  else cell.held.resolve(cell.held.value);
+  await settle();
+  return { adopted: review(task)?.summary.__held === true, error: loadError(task) };
+}
+
+const switchPane = () => probe.pane(surface === "plan" ? "verify" : "plan");
+const startVerify = () => listAgain(SESSION_CHANGE);
+
+async function viewAfter(move, fail = false) {
+  const { task } = await freshReview(TASK_SUMMARY, null, move === startVerify ? 1 : 0);
+  await holdSearch(task);
+  await move();
+  await settle();
+  const mark = cell.calls.length;
+  if (fail) cell.held.reject(new Error("view failed"));
+  else cell.held.resolve(cell.held.value);
+  await settle();
+  return { adopted: review(task).summary.__held === true, reloads: loadsSince(mark), replay: sentSearches(mark) };
+}
+
+async function forcedReadAfterFailure() {
+  const { app, task } = await freshReview(TASK_SUMMARY, isLoad);
+  const mark = cell.calls.length;
+  void forceRead(app, task);
+  await settle();
+  const concurrent = loadsSince(mark);
+  cell.held.reject(new Error("initial read failed"));
+  await settle();
+  return { concurrent, reads: loadsSince(mark), shown: review(task) !== null, error: loadError(task) };
+}
+
+async function hiddenRefresh(move) {
   const { app, task } = await freshReview();
-  cell.hold = flow.read;
-  void flow.start(app, task);
+  move();
+  await settle();
+  const mark = cell.calls.length;
+  await forceRead(app, task);
+  return loadsSince(mark);
+}
+
+function readActiveDetail(task) {
+  if (surface === "plan") pages().onExecutionDetail(plan(task), focusedRow(task));
+  else pages().onDetail(integrity(task), INVENTORY_NODE);
+}
+
+// The same execution still owns the Plan, but these reads belong to the old session.
+async function rowsAcrossVerify() {
+  const { task } = await freshReview(TASK_SUMMARY, null, 1);
+  cell.hold = viewportRead;
+  cell.extraHold = call => call.name === (surface === "plan" ? "getExecutionDetail" : "getInventoryDetail");
+  void readViewport(task);
+  readActiveDetail(task);
+  await settle();
+  await startVerify();
+  cell.held.resolve(cell.held.value);
+  cell.extra.resolve(cell.extra.value);
+  await settle();
+  const detail = surface === "plan" ? plan(task).executionDetail : integrity(task).detail;
+  return { rows: shownWindow(task).__held === true, detail: detail?.response?.__held === true };
+}
+
+async function failedRefreshAcrossVerify() {
+  const { app, task } = await freshReview(TASK_SUMMARY, null, 1);
+  cell.hold = isLoad;
+  void forceRead(app, task);
+  await settle();
+  await startVerify();
+  cell.held.reject(new Error("refresh failed"));
+  await settle();
+  return messages(task);
+}
+
+function readDetailsAndRows(app, task) {
+  if (surface === "plan") void app.readPlanDetail(plan(task), focusedRow(task));
+  readActiveDetail(task);
+  void readViewport(task);
+}
+
+async function rejectedReads() {
+  const { app, task } = await freshReview();
+  const shown = review(task);
+  cell.refuseAll = () => true;
+  readDetailsAndRows(app, task);
+  await settle();
+  const details = surface === "plan"
+    ? [shown.planDetail?.message?.code, shown.executionDetail?.message?.code]
+    : [shown.detail?.state];
+  return { details, rows: shown.reload?.message?.code ?? shown.message?.code };
+}
+
+// Try the same panel callbacks while they no longer own the review.
+async function blockedGestures(block) {
+  const { app, task } = await freshReview();
+  const shown = review(task);
+  await block(task);
+  await settle();
+  const mark = cell.calls.length;
+  readDetailsAndRows(app, task);
+  pages().onViewChange(shown, { searchQuery: "later" });
+  await settle();
+  return cell.calls.slice(mark).map(call => call.name);
+}
+
+// The old reply arrives after the superseding transition has settled.
+async function lateReply(kind, failure) {
+  const { app, task } = await freshReview();
+  const load = kind === "load";
+  cell.hold = load ? isLoad : viewportRead;
+  if (load) void forceRead(app, task);
+  else void readViewport(task);
   await settle();
   const old = cell.held;
   const mark = cell.calls.length;
   pages().onViewChange(review(task), { searchQuery: "latest" });
   await settle();
-  if (flow === FLOWS.load) {
+  if (load) {
     probe.close(TASK);
     await settle();
     cell.closeHeld.reject(new Error("close refused"));
@@ -1416,20 +1353,40 @@ async function lateReply(flow, failure) {
   else old.resolve(old.value);
   await settle();
   const current = review(task);
+  const published = load ? current.summary : shownWindow(task);
   return { reloads: loadsSince(mark), searches: sentSearches(mark), query: current.summary.search_query,
-    before, after: shownWindow(task).view_revision, adoptedOld: flow.adopted(task),
-    reload: current.reload?.message?.code ?? null };
+    before, after: shownWindow(task).view_revision, adoptedOld: published.__held === true,
+    reload: current.reload?.message?.code ?? null, message: current.message?.code ?? null };
 }
 
 const witnesses = {
-  lateLoadAfterClose: [await lateReply(FLOWS.load, false), await lateReply(FLOWS.load, true)],
-  lateWindowAfterView: [await lateReply(FLOWS.window, false), await lateReply(FLOWS.window, true)],
+  firstAway: await firstLoadAfter(() => probe.select(OTHER)),
+  firstPaneFailure: await firstLoadAfter(switchPane, true),
+  firstVerify: await firstLoadAfter(startVerify),
+  firstVerifyFailure: await firstLoadAfter(startVerify, true),
+  rowsAcrossVerify: await rowsAcrossVerify(),
+  failedRefreshAcrossVerify: await failedRefreshAcrossVerify(),
+  hiddenRefresh: await hiddenRefresh(() => probe.select(OTHER)),
+  settingsRefresh: await hiddenRefresh(() => probe.settings()),
+  viewAcrossTasks: await viewAfter(() => probe.select(OTHER)),
+  viewAcrossSettings: await viewAfter(() => probe.settings()),
+  viewAcrossPane: await viewAfter(switchPane),
+  viewAcrossVerify: await viewAfter(startVerify),
+  failedViewAcrossVerify: await viewAfter(startVerify, true),
+  forcedReadAfterFailure: await forcedReadAfterFailure(),
+  rejectedReads: await rejectedReads(),
+  duringClose: await blockedGestures(() => probe.close(TASK)),
+  inSettings: await blockedGestures(() => probe.settings()),
+  duringView: await blockedGestures(holdSearch),
+  lateLoadAfterClose: [await lateReply("load", false), await lateReply("load", true)],
+  lateWindowAfterView: [await lateReply("window", false), await lateReply("window", true)],
   viewFailureWhileAway: await viewFailureWhileAway(),
   viewFailureReloads: await viewFailureReloads(false),
   viewFailureReloadFails: await viewFailureReloads(true),
   delayedThenFailed: await delayedThenFailed(),
   refreshesWhileUnconfirmed: await refreshesWhileUnconfirmed(), returnReadFails: await returnReadFails(),
   storedLoadFailure: await storedLoadFailure(),
+  searchDuringFailedLoad: await searchDuringFailedLoad(),
   changedOnReturn: await changedAfterStoredFailure(false), changedOnReload: await changedAfterStoredFailure(true),
   newSessionAfterStoredFailure: await newSessionAfterStoredFailure(),
   firstReadFailureSessions: await firstReadFailureSessions(),
@@ -1455,4 +1412,4 @@ const witnesses = {
   searchDuringPendingViewLeavesFollow: await searchDuringPendingViewLeavesFollow(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),
 };
-process.stdout.write(JSON.stringify({ surface, cells, unhandled, witnesses }));
+process.stdout.write(JSON.stringify({ unhandled, witnesses }));

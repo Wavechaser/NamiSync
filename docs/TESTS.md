@@ -181,14 +181,15 @@ Inventory publications. Exercise admission with a cleared or replaced
 notice. Use token fault cases and actual command counts for supersession.
 For presets, exercise the card's status, late effects and failure handling
 through the editor and command probes. Keep wire and capacity bounds.
-The flow matrix and shell probes
-exercise retirement, replacement and fixed outcomes. Adding a control
-name no longer requires classifying its lifetime in a table.
-The matrix challenges load replacement on both surfaces with late
-success and failure after refused Close. These cases and the existing
-session-change and refusal probes cover load identity directly after
-retiring the two review-load token slots. The initial table timing
-controls exercise the recorder before admission on both surfaces.
+Use paired Plan and Inventory races in `test_review_flow_matrix.py`
+for shared read behavior and intended differences. Assert the calls and
+published results directly. A retained Plan can still adopt execution
+evidence across Verify while a window or detail tied to the old session
+must retire. Challenge hidden reads, newer demand, reply order, and
+late success and failure after refused Close. Keep the explicit recovery
+and no-replay cases, including the lost mutation that invalidates an
+Inventory load. The initial table timing controls exercise the recorder
+before admission on both surfaces.
 
 ```powershell
 $env:NAMISYNC_TEST_NODE = 'C:\path\to\node.exe'

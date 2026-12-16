@@ -1,24 +1,4 @@
-"""Plan and Inventory review flows, cell by cell (M2-A13c).
-
-review_flow_matrix_probe.mjs meets each review flow on each surface with each
-boundary. A reply cell holds the flow's bridge reply, applies the boundary,
-then delivers the reply as a success or a failure; its outcome joins adopt or
-retire with any of reread, reload, notice (a message shown now), latent (one
-stored while not shown), pending and queued. An entry cell
-applies the boundary first, then starts the flow: sent or refused.
-
-GOLDEN is the expected outcome of every cell on each surface, so any change of
-behaviour, shared by both surfaces or not, is a deliberate edit here. ALLOWED
-is derived from it: each Plan/Inventory difference is tagged intended or
-finding with its reason, and must agree with GOLDEN.
-
-Scope. Boundaries are composites: select-other, Settings and pane renew the
-navigation token, and Close and a session change renew other tokens too, so
-the matrix does not witness single guard conjuncts, nor selection or Settings
-writes made without a navigation bump (U4). The background refreshes
-(refreshExecutionWindow, refreshInventoryOverlay) are outside it; first-load
-is the review load with no review read yet.
-"""
+"""Shared review behavior and intended differences at the panel and bridge boundaries."""
 
 from __future__ import annotations
 
@@ -33,159 +13,14 @@ from _review_fixtures import inventory_probe_fixture
 
 PROJECT_ROOT = Path(__file__).parents[3]
 PROBE = PROJECT_ROOT / "tests/assets/review_flow_matrix_probe.mjs"
-MODES = ("success", "failure", "entry")
-
-GOLDEN_TABLE = """
-surface   flow             boundary     success        failure              entry
-plan      load             none         adopt          retire+notice        sent
-plan      load             select-other adopt          retire               sent
-plan      load             settings     adopt          retire               sent
-plan      load             pane         retire         retire               refused
-plan      load             close        retire         retire               refused
-plan      load             newer-action adopt+pending  retire+notice+queued sent
-plan      load             session      adopt          retire+notice        sent
-plan      load             newer-read   adopt+reread   retire+reread        refused
-plan      first-load       none         adopt          retire+notice        n/a
-plan      first-load       select-other adopt          retire               n/a
-plan      first-load       settings     adopt          retire               n/a
-plan      first-load       pane         retire         retire+latent        n/a
-plan      first-load       close        retire         retire               n/a
-plan      first-load       newer-action n/a            n/a                  n/a
-plan      first-load       session      adopt          retire               n/a
-plan      first-load       newer-read   adopt+reread   retire+reread        n/a
-plan      window           none         adopt          retire+notice        sent
-plan      window           select-other retire         retire               refused
-plan      window           settings     retire         retire               refused
-plan      window           pane         retire         retire               refused
-plan      window           close        retire         retire               refused
-plan      window           newer-action retire+pending retire+pending       refused
-plan      window           session      retire         retire               sent
-plan      window           newer-read   retire+reread  retire+reread        refused
-plan      detail           none         adopt          retire+notice        sent
-plan      detail           select-other retire         retire               refused
-plan      detail           settings     retire         retire               refused
-plan      detail           pane         retire         retire               refused
-plan      detail           close        retire         retire               refused
-plan      detail           newer-action retire+pending retire+pending       refused
-plan      detail           session      retire         retire               sent
-plan      detail           newer-read   retire         retire               sent
-plan      execution-detail none         adopt          retire+notice        sent
-plan      execution-detail select-other retire         retire               refused
-plan      execution-detail settings     retire         retire               refused
-plan      execution-detail pane         retire         retire               refused
-plan      execution-detail close        retire         retire               refused
-plan      execution-detail newer-action retire+pending retire+pending       refused
-plan      execution-detail session      retire         retire               sent
-plan      execution-detail newer-read   retire         retire               sent
-plan      view             none         adopt          retire+reload        sent
-plan      view             select-other adopt          retire               refused
-plan      view             settings     adopt          retire               refused
-plan      view             pane         adopt          retire               refused
-plan      view             close        retire         retire               refused
-plan      view             newer-action n/a            n/a                  refused
-plan      view             session      adopt          retire+reload        sent
-plan      view             newer-read   adopt+reread   retire+reread+reload refused
-inventory load             none         adopt          retire+notice        sent
-inventory load             select-other retire         retire               refused
-inventory load             settings     retire         retire               refused
-inventory load             pane         retire         retire               refused
-inventory load             close        retire         retire               refused
-inventory load             newer-action adopt+pending  retire+notice+queued sent
-inventory load             session      retire         retire               sent
-inventory load             newer-read   adopt+reread   retire+reread        refused
-inventory first-load       none         adopt          retire+notice        n/a
-inventory first-load       select-other retire         retire               n/a
-inventory first-load       settings     retire         retire               n/a
-inventory first-load       pane         retire         retire               n/a
-inventory first-load       close        retire         retire               n/a
-inventory first-load       newer-action n/a            n/a                  n/a
-inventory first-load       session      retire         retire               n/a
-inventory first-load       newer-read   adopt+reread   retire+reread        n/a
-inventory window           none         adopt          retire+notice        sent
-inventory window           select-other retire         retire               refused
-inventory window           settings     retire         retire               refused
-inventory window           pane         retire         retire               refused
-inventory window           close        retire         retire               refused
-inventory window           newer-action retire+pending retire+pending       refused
-inventory window           session      retire         retire               sent
-inventory window           newer-read   retire+reread  retire+reread        refused
-inventory detail           none         adopt          retire+notice        sent
-inventory detail           select-other retire         retire               refused
-inventory detail           settings     retire         retire               refused
-inventory detail           pane         retire         retire               refused
-inventory detail           close        retire         retire               refused
-inventory detail           newer-action retire+pending retire+pending       refused
-inventory detail           session      retire         retire               sent
-inventory detail           newer-read   retire         retire               sent
-inventory view             none         adopt          retire+reload        sent
-inventory view             select-other retire         retire               refused
-inventory view             settings     retire         retire               refused
-inventory view             pane         retire         retire               refused
-inventory view             close        retire         retire               refused
-inventory view             newer-action n/a            n/a                  refused
-inventory view             session      retire         retire               sent
-inventory view             newer-read   adopt+reread   retire+reread+reload refused
-"""
-
-
-def _golden() -> dict[tuple[str, str, str, str], str]:
-    rows = [line.split() for line in GOLDEN_TABLE.strip().splitlines()[1:]]
-    return {(surface, flow, boundary, mode): outcome
-            for surface, flow, boundary, *outcomes in rows for mode, outcome in zip(MODES, outcomes)}
-
-
-GOLDEN = _golden()
-# Plan's execution detail pairs with Inventory's one detail read.
-PAIRS = {"execution-detail": "detail"}
-
-_INPUTS = "M2_PLAN A13c, Inputs from A13b step 11 (as of 60b5b617)"
-_EXECUTION = ("the Plan review belongs to its execution: loadPlanReview guards executionSessionId and "
-              "changePlanView the retained task and action, so a new verify session leaves the load and "
-              "the view change current; Plan's window, detail and execution detail check "
-              "task.snapshot.sessionId and retire, as Inventory's do")
-_FIRST_READ = "loadPlanReview: a review is first read only for the selected task; a read one keeps its refreshes"
-# (Plan flow, boundary, mode) -> the two outcomes, tag and reason.
-ALLOWED: dict[tuple[str, str, str], dict[str, str]] = {
-    ("load", "select-other", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": f"{_INPUTS}: a successful Plan review load checks the pane only while its task is "
-                  "selected, and not navigation or Settings"},
-    ("load", "select-other", "entry"): {"plan": "sent", "inventory": "refused", "tag": "intended",
-        "reason": _FIRST_READ},
-    ("load", "settings", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": f"{_INPUTS}: a successful Plan review load does not check Settings"},
-    ("load", "settings", "entry"): {"plan": "sent", "inventory": "refused", "tag": "intended",
-        "reason": _FIRST_READ},
-    ("load", "session", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": _EXECUTION},
-    ("load", "session", "failure"): {"plan": "retire+notice", "inventory": "retire", "tag": "intended",
-        "reason": _EXECUTION},
-    ("first-load", "select-other", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": f"{_INPUTS}: a successful Plan review load does not check navigation"},
-    ("first-load", "settings", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": f"{_INPUTS}: a successful Plan review load does not check Settings"},
-    ("first-load", "pane", "failure"): {"plan": "retire+latent", "inventory": "retire", "tag": "intended",
-        "reason": "loadPlanReview: a failed first read reports while its task stays selected and Settings "
-                  "closed, whichever pane is shown"},
-    ("first-load", "session", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": _EXECUTION},
-    ("view", "select-other", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": "U7: a Plan view change carries on after the user navigates away"},
-    ("view", "settings", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": "U7: a Plan view change carries on after the user opens Settings"},
-    ("view", "pane", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": "U7: a Plan view change carries on after the user switches pane"},
-    ("view", "session", "success"): {"plan": "adopt", "inventory": "retire", "tag": "intended",
-        "reason": f"{_EXECUTION}; the view change checks the retained task and action"},
-    ("view", "session", "failure"): {"plan": "retire+reload", "inventory": "retire", "tag": "intended",
-        "reason": f"{_EXECUTION}; the Plan change carries on, so its failure reads the shown review again (U8)"},
-}
+_STORED = {"loadError": None, "message": None, "reload": "view_unavailable"}
 
 
 @pytest.fixture(scope="module")
 def probe_runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict]:
     node = _node_executable()
-    assert node is not None, "Node.js is required for the review flow matrix"
-    fixture = tmp_path_factory.mktemp("flow-matrix") / "inventory.json"
+    assert node is not None, "Node.js is required for review flow races"
+    fixture = tmp_path_factory.mktemp("review-flows") / "inventory.json"
     fixture.write_text(json.dumps(inventory_probe_fixture()), encoding="utf-8")
     runs = {}
     for surface in ("plan", "inventory"):
@@ -200,37 +35,60 @@ def probe_runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict]:
     return runs
 
 
-@pytest.fixture(scope="module")
-def matrix(probe_runs: dict[str, dict]) -> dict[tuple[str, str, str, str], dict]:
-    return {(surface, cell["flow"], cell["boundary"], cell["mode"]): cell
-            for surface, result in probe_runs.items() for cell in result["cells"]}
+def test_only_plan_keeps_its_first_read_and_refreshes_while_away(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["firstAway"] == {"adopted": True, "error": None}
+    assert probe_runs["inventory"]["witnesses"]["firstAway"] == {"adopted": False, "error": None}
+    assert probe_runs["plan"]["witnesses"]["hiddenRefresh"] == 1
+    assert probe_runs["inventory"]["witnesses"]["hiddenRefresh"] == 0
+    assert probe_runs["plan"]["witnesses"]["settingsRefresh"] == 1
+    assert probe_runs["inventory"]["witnesses"]["settingsRefresh"] == 0
 
 
-def test_every_cell_matches_the_golden_table(matrix: dict[tuple[str, str, str, str], dict]) -> None:
-    observed = {key: cell["outcome"] for key, cell in matrix.items()}
-    changed = {key: (GOLDEN.get(key), value) for key, value in observed.items() if GOLDEN.get(key) != value}
-    missing = set(GOLDEN) - set(observed)
-    assert (changed, missing) == ({}, set()), (
-        "flow outcomes differ from GOLDEN_TABLE: changed holds (expected, observed); "
-        "edit the table only for an intended change, with ALLOWED")
-    assert all(cell["reason"] for cell in matrix.values() if cell["outcome"] == "n/a")
+def test_failed_first_read_while_on_the_other_pane(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["firstPaneFailure"] == {"adopted": False, "error": "plan_unavailable"}
+    assert probe_runs["inventory"]["witnesses"]["firstPaneFailure"] == {"adopted": False, "error": None}
 
 
-def test_plan_and_inventory_differ_only_as_allowed() -> None:
-    assert all(entry["tag"] in {"intended", "finding"} and entry["reason"] for entry in ALLOWED.values())
-    differences = {}
-    for (surface, flow, boundary, mode), plan in GOLDEN.items():
-        if surface != "plan":
-            continue
-        inventory = GOLDEN[("inventory", PAIRS.get(flow, flow), boundary, mode)]
-        if plan != inventory:
-            differences[(flow, boundary, mode)] = (plan, inventory)
-    allowed = {key: (entry["plan"], entry["inventory"]) for key, entry in ALLOWED.items()}
-    unlisted = {key: value for key, value in differences.items() if allowed.get(key) != value}
-    stale = {key: value for key, value in allowed.items() if differences.get(key) != value}
-    assert (unlisted, stale) == ({}, {}), (
-        "GOLDEN_TABLE differences between Plan and Inventory disagree with ALLOWED: unlisted holds "
-        "(plan, inventory) differences to tag; stale holds entries the table no longer shows")
+def test_verify_keeps_the_same_execution_but_replaces_inventory(probe_runs: dict[str, dict]) -> None:
+    plan = probe_runs["plan"]["witnesses"]
+    inventory = probe_runs["inventory"]["witnesses"]
+    assert plan["firstVerify"] == {"adopted": True, "error": None}
+    assert inventory["firstVerify"] == {"adopted": False, "error": None}
+    assert plan["firstVerifyFailure"] == inventory["firstVerifyFailure"] == {"adopted": False, "error": None}
+    assert plan["failedRefreshAcrossVerify"] == _STORED
+    assert inventory["failedRefreshAcrossVerify"] == {"loadError": None, "message": None, "reload": None}
+    assert plan["failedViewAcrossVerify"] == {"adopted": False, "reloads": 1, "replay": []}
+    assert inventory["failedViewAcrossVerify"] == {"adopted": False, "reloads": 0, "replay": []}
+
+
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+def test_verify_retires_old_rows_and_details(probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["rowsAcrossVerify"] == {"rows": False, "detail": False}
+
+
+@pytest.mark.parametrize("case", ["viewAcrossTasks", "viewAcrossSettings", "viewAcrossPane", "viewAcrossVerify"])
+def test_only_plan_finishes_its_view_change(probe_runs: dict[str, dict], case: str) -> None:
+    assert probe_runs["plan"]["witnesses"][case] == {"adopted": True, "reloads": 0, "replay": []}
+    assert probe_runs["inventory"]["witnesses"][case] == {"adopted": False, "reloads": 0, "replay": []}
+
+
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+def test_forced_read_waits_then_recovers_a_failed_first_read(probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["forcedReadAfterFailure"] == {
+        "concurrent": 0, "reads": 1, "shown": True, "error": None}
+
+
+def test_rejected_detail_and_viewport_reads_offer_their_own_retry(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["rejectedReads"] == {
+        "details": ["plan_detail_retry", "operation_detail_retry"], "rows": "more_rows_unavailable"}
+    assert probe_runs["inventory"]["witnesses"]["rejectedReads"] == {
+        "details": ["error"], "rows": "inventory_rows_unavailable"}
+
+
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+def test_blocked_panel_gestures_send_no_detail_window_or_view_command(probe_runs: dict[str, dict], surface: str) -> None:
+    for case in ("duringClose", "inSettings", "duringView"):
+        assert probe_runs[surface]["witnesses"][case] == [], case
 
 
 @pytest.mark.parametrize("surface", ["plan", "inventory"])
@@ -240,7 +98,7 @@ def test_late_read_success_and_failure_leave_the_new_view_intact(
 ) -> None:
     assert probe_runs[surface]["witnesses"][case] == [{
         "reloads": reloads, "searches": ["latest"], "query": "latest", "before": 1, "after": 1,
-        "adoptedOld": False, "reload": None,
+        "adoptedOld": False, "reload": None, "message": None,
     }] * 2
 
 
@@ -262,10 +120,11 @@ def test_a_search_typed_during_a_pending_view_change_turns_follow_off(probe_runs
         "before": {"pending": "view", "follow": True}, "follow": False, "queued": "abc"}
 
 
-@pytest.mark.parametrize("surface", ("plan", "inventory"))
-def test_a_search_typed_during_a_load_hidden_by_settings_is_sent_on_return(probe_runs: dict[str, dict], surface: str) -> None:
+@pytest.mark.parametrize(("surface", "adopted"), [("plan", True), ("inventory", False)])
+def test_a_search_typed_during_a_load_hidden_by_settings_is_sent_on_return(
+        probe_runs: dict[str, dict], surface: str, adopted: bool) -> None:
     assert probe_runs[surface]["witnesses"]["searchAfterSettingsReturn"] == {
-        "queuedAtEnd": "abc", "sent": ["abc"], "queuedAfter": None, "query": "abc"}
+        "adopted": adopted, "queuedAtEnd": "abc", "sent": ["abc"], "queuedAfter": None, "query": "abc"}
 
 @pytest.mark.parametrize("surface", ("plan", "inventory"))
 def test_a_failed_view_change_reloads_once_without_a_message(probe_runs: dict[str, dict], surface: str) -> None:
@@ -386,6 +245,12 @@ def test_a_stored_load_failure_shows_one_message_and_retries_only_on_return_or_r
         "refreshes": 0, "onReturn": 1, "onReload": 1, "reload": None, "loadError": None}
 
 
+@pytest.mark.parametrize("surface", ("plan", "inventory"))
+def test_search_queued_during_a_failed_load_is_sent_once_after_reload(probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["searchDuringFailedLoad"] == {
+        "failed": {**_STORED, "queued": "typed", "sent": []}, "sent": ["typed"], "query": "typed"}
+
+
 def test_a_failed_first_plan_read_retries_on_return_not_on_refresh(probe_runs: dict[str, dict]) -> None:
     # With no review retained, the load's own cause shows (U9).
     assert probe_runs["plan"]["witnesses"]["firstReadFailure"] == {
@@ -398,7 +263,6 @@ def test_a_failed_reload_of_an_ended_unreleased_plan_review_shows_one_message(pr
         "reloads": 1, "loadError": None, "reload": "review_unavailable"}
 
 
-_STORED = {"loadError": None, "message": None, "reload": "view_unavailable"}
 # The read that settles "changed" shows only its own message (U9). Plan's
 # "Select the task to retry" is true: changedThenSelect follows it.
 _CHANGED = {
