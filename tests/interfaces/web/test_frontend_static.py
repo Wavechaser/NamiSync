@@ -30,6 +30,7 @@ from _tree_window_fixture import (
 from namisync.core.evidence import RecordingStatus
 from namisync.core.execution import TaskRecordingIssueReason
 from namisync.core.session import Disposition, PhaseStatus, TERMINAL_STATES
+from namisync.interfaces.web import bridge
 from namisync.interfaces.web.commands import production_command_specs
 from namisync.workflows.views import ResultCategory
 
@@ -536,38 +537,6 @@ def test_review_page_chrome_check_rejects_each_forbidden_kind(page: str, mutatio
     assert _page_chrome_violations(page, f"{source}\n{mutation}\n", owned) != []
 
 
-# M2-A13b gate, static layer: shipped assets decide nothing by comparing text.
-# text_gate_allowed.json lists every current site: "ratchet" entries carry a
-# design class (A text decides state, D DOM text read back, E render
-# memoization), and "exceptions" names the one wire-envelope exception with its
-# sites. The list must equal the scan, so a new site and a stale entry both
-# fail. Entries name a file, a rule and a normalized source anchor with its
-# count, not a line number. Holder presence and copies are the runtime layer's
-# (step 7).
-_TEXT_GATE_ALLOWED = PROJECT_ROOT / "tests" / "assets" / "text_gate_allowed.json"
-_TEXT_GATE_CLASSES = frozenset({"A", "D", "E"})
-
-
-def _text_gate_allowed() -> Counter[tuple[str, str, str]]:
-    document = json.loads(_TEXT_GATE_ALLOWED.read_text(encoding="utf-8"))
-    assert set(document) == {"exceptions", "ratchet"}, document.keys()
-    sites = []
-    for exception in document["exceptions"]:
-        assert set(exception) == {"name", "file", "reason", "sites"} and exception["reason"], exception
-        sites += [{**site, "file": exception["file"]} for site in exception["sites"]]
-    for entry in document["ratchet"]:
-        assert set(entry) == {"file", "rule", "anchor", "count", "class", "reason"}, entry
-        assert entry["class"] in _TEXT_GATE_CLASSES and entry["reason"], entry
-        sites.append(entry)
-    allowed: Counter[tuple[str, str, str]] = Counter()
-    for site in sites:
-        assert site["rule"] in text_gate.RULES and isinstance(site["count"], int) and site["count"] > 0, site
-        key = (site["file"], site["rule"], site["anchor"])
-        assert key not in allowed, f"duplicate text gate entry {key}"
-        allowed[key] = site["count"]
-    return allowed
-
-
 def _source_assets() -> dict[str, str]:
     root = PROJECT_ROOT / ASSET_ROOT
     return {path.name: path.read_text(encoding="utf-8") for path in sorted(root.glob("*.js"))}
@@ -728,14 +697,11 @@ def test_each_read_token_kind_has_a_probe_that_fails_when_it_never_renews(kind: 
 
 
 def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: BuiltWheel) -> None:
-    found = text_gate.scan_assets(_wheel_assets(built_wheel))
-    allowed = _text_gate_allowed()
-    unlisted = {key: count for key, count in found.items() if allowed[key] != count}
-    stale = {key: count for key, count in allowed.items() if found[key] != count}
-    assert (unlisted, stale) == ({}, {}), (
-        "text comparison sites differ from text_gate_allowed.json: "
-        "unlisted holds sites to fix (or, only for a reviewed reason, list); stale holds entries to remove"
-    )
+    # Only the two bridge error-envelope checks may compare wording.
+    assert text_gate.scan_assets(_wheel_assets(built_wheel)) == Counter({
+        ("bridge.js", "compare", "ERROR_MESSAGES[value.error.code] === value.error.message"): 1,
+        ("bridge.js", "compare", "response.error.message !== expectedMessage"): 1,
+    })
 
 
 @pytest.mark.parametrize(("rule", "mutation"), (
@@ -810,13 +776,13 @@ def test_text_gate_confines_dom_text_comparison_to_render_and_wording_to_causes(
         {("rail.js", "causes-literal", '"Plan unavailable."'): 1})
 
 
-def test_cause_wording_keeps_every_golden_text() -> None:
+def test_cause_wording_covers_recovery_parameters_and_wire_errors() -> None:
     node = _node_executable()
     assert node is not None, "Node.js is required for the cause wording witness"
     completed = run_node_probe([str(node), str(PROJECT_ROOT / "tests/assets/causes_probe.mjs"),
                                 str(PROJECT_ROOT / ASSET_ROOT / "causes.js")], timeout=10)
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert completed.stdout.startswith("ok "), completed.stdout
+    assert json.loads(completed.stdout) == bridge._ERROR_MESSAGES
     assert completed.stderr == ""
 
 

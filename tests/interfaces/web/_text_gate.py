@@ -50,7 +50,6 @@ import re
 from collections import Counter
 from collections.abc import Mapping
 
-RULES = frozenset({"compare", "membership", "switch", "set", "causes-literal"})
 DOM_TEXT = frozenset({"textContent", "innerText"})
 MEMBERSHIP = frozenset({"has", "includes", "indexOf", "lastIndexOf", "startsWith", "endsWith",
                         "test", "match", "search"})
