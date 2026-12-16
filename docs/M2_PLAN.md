@@ -18,7 +18,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S4 are complete. Continue through S5–S9 in dependency order
+ids. S1–S5 are complete. Continue through S5–S9 in dependency order
 under the user's Segment S direction. Expand each row at entry.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -576,7 +576,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
-| carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | Verify move closed in S4. Review actions classified by name remain open for S5 |
+| carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | Verify move closed in S4. S5 removed the action-name lifetime rules |
 | 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B16's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
 | 2026-12-14 | B5 | The row a list marks current and the row its next key acts from are decided apart, so they can differ | shared table | B5 checkpoint review F1, F2; the item 4 review finding | not met: the one rule held (no settled origin mismatch found), but its named travel broke held-arrow painting and the repair's second review found two more instances (a Shift key after a held arrow refused as a conflict; Space after a held arrow leaving the highlight behind); parked on `claude/m2-b5-active` as M2-B15 (user, 2026-12-14); F1's narrow fix landed (`590d5af1`); akin to the carried line. Reorganized under M2-B15 (user, 2026-12-15): one travel origin in the table, the active row moved only by a painted reply. Outcome B1's first review found the retained active index stale after a passive commit of another view; its fix's second review found the index dropped on any view revision bump, including selection-only bumps; parked on `claude/wip-20261215-1409-b15b1` (2026-12-15). The user chose (2026-12-15): the page tells the table when a commit may have moved rows, and the table forgets the position only then; one build and one final review; if that review finds another case, B1 keeps the old position after a view change instead, filed as an open bug, without asking again. That review found Plan's sort, search, filter and collapse moving rows unsignalled, so Space could toggle an unmarked row's selection. The user then directed (2026-12-15) that Plan inherit Inventory's behaviour: after a view change the active row follows its node's new position and stays active, or, when the node is gone, the next key starts from the first row; the page-signal design is withdrawn. Met for keyboard travel and view changes (2026-12-15, `60338fb7`): the final review found no further instance; a window of a new view that does not place the active row leaves no position, and row keys act only on the row holding the active node. Met for every scroll (2026-12-15, `00a11ce0`, outcome D): the active row is a node that only the user's input, a painted reply or a view change's anchor changes; a static check names its writers and keeps geometry out of the commit and re-mark paths |
 | 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | met for the committed CLI by M2-B17 (`128f88a1`): a new error class or a broad handler that skips the table fails its drift guard; B12e's instances join on resumption |
@@ -1511,7 +1511,7 @@ the gaps accepted at B13 closeout.
 
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
-| carried through B | A13b, A13c | Copies of the same fact expire independently | execution and review | A's Verify waiver and pending-action residual | A13b closed in S4. A13c remains open for S5 |
+| carried through B | A13b, A13c | Copies of the same fact expire independently | execution and review | A's Verify waiver and pending-action residual | A13b closed in S4. A13c closed in S5 |
 
 #### Documentation and procedures
 
@@ -1565,45 +1565,31 @@ the gaps accepted at B13 closeout.
   - **After close** (user direction, 2026-12-16). `e3ee8c47` makes an
     unconfirmed Execute read the task list and settle from it (BUG-0412).
     Δ +21/+77/0 against `2c0baab8`.
-- **M2-S5 Review reads and actions** (accepted, 2026-12-16, from `d58037e9`).
-  - **Known instances.** A13c's action-name lifetime tables and parallel
-    loading flags, generation slots and deferred demand. Duplicate Execute
-    and control holds across Reload. Fixed selection after Reload compares
-    an execution ID with the Plan session and blocks Close. Include fixed
-    review/control cleanup, independent Cancel, delayed and refused Close,
-    navigation during view changes and selection, stale windows, publication
-    replacement, failures and queued search across both reviews.
-  - **Two commits.** First derive review holds from commands and owned
-    actions, preserving the original session through refusal and Reload.
-    Then consolidate read demand, ownership and settlement. Cover
-    `app.js`, task state, task/session/Setup commands and review consumers,
-    browser fixtures, shell, flow, component, static and timing checks.
-    Update INTERFACES, PRESENTATION, TESTS and affected defect records.
-    Preserve A13c U1–U3 and U5–U10, BUG-0412, native custody and bounded
-    windows. Gesture scope stays in S6. No new transport or host operation.
-  - **Verification.** Reverse replies and replace the publication during
-    a pending command. Require one submission, no stale paint and exact
-    session cleanup. Run the matrix, shell, both reviews, bridge, timing
-    hooks, ordinary suite, import checks and independent integrated review.
-
-  Migrate Plan
-  and Inventory together. Move table-loading hooks with their owners
-  in `app.js` and `bridge.js`. Replace independent writes to `pending`, action
-  names as lifetime rules and per-callback token checks with transitions
-  for a publication, an outstanding read or action, and a superseding
-  result. Keep distinct host operations where their effects differ.
-  Reconcile outstanding reads on return or explicit refresh. Remove any
-  background obligation that serves only a transient paint.
-  - Use A13c's recorded flow cases and B9's "Close blocked after a
-    fixed-unknown selection" at `4bbb395f` (a Plan reload leaves the
-    fence in place and no Close control). Gate on a late window after a
-    view change, navigation during search, Close during load and recovery
-    after refusal on both surfaces.
-    Unknown selection cannot enable Execute or strand a user with no safe
-    way out. A current-state read cannot prove an earlier mutation settled.
-    Preserve deliberate search input. No requirement for identical notices
-    at every intermediate step.
-- **M2-S6 Table intent and reviewed selection** (proposed, after S5).
+- **M2-S5 Review reads and actions** (complete, 2026-12-16).
+  `d89adbf2` derives review holds from command attempts and operations
+  and permits exact cleanup after a fixed review result (BUG-0413).
+  `c10d5064` retired the load slots and flags, preserved demand and
+  search through refused Close, and restored initial measurement on
+  both surfaces (BUG-0414–0415). A13c's lifetime tables are gone.
+  Serial pytest passed 9,166 with four link privilege skips and 55
+  headed deselections. All 13 import contracts held. Independent review
+  passed 199 checks. The headed run passed 36, with 19 deferred to S9
+  by the user. Product/tests/tools Δ −66/+128/−1 against `d58037e9`.
+- **M2-S6 Table intent and reviewed selection** (accepted, 2026-12-16,
+  product base `c10d5064`).
+  - **Known instances and boundaries.** Two commits. First fix disabled
+    Space after paging without changing travel. Then bind checkbox
+    gestures and paging to the committed selection scope. Rechecked the
+    `d89adbf2` survey against S5's read and action guards. In `data_table.js` check the paged-in
+    checkbox before reveal. Capture row or range intent once from the
+    admitted paint for both review pages. Check Inventory summary adoption
+    against the controller accepting the window. Challenge Plan paging
+    with both orders of the highlight receipt and scroll read before
+    changing it. Preserve header scope and Plan's explicit row menu.
+    Trace the callbacks through `app.js`, bridge and both native review
+    owners. Use the tree, page, shell and Inventory probes, B15 writer
+    checks and headed journeys. Exercise real checkbox changes and
+    check membership at the authority after focus moves.
   Decide once which scope a selection gesture acts on. The gesture names
   the row or highlighted scope the user saw. Review state knows which
   accepted revision was painted. The host checks and applies that scope
@@ -1622,13 +1608,23 @@ the gaps accepted at B13 closeout.
     view changes and Follow. One gesture changes the intended scope at
     most once or visibly declines. Never turn a retry into a folder toggle.
     Keep bounded windows and keyboard access in headed use.
-- **M2-S7 Setup and preset actions** (proposed, after S4). Use the new
+- **M2-S7 Setup and preset actions** (after S4). Use the new
   command boundary for choices, Create and presets. Share one listing,
   bind the draft to its task and editor to its context. Apply to the
   originating draft only while still current. Separate the result of a
   save, rename or delete from listing refresh, notification and focus.
   Remove stale guidance on context change instead of preserving its
   history. No B20 Update.
+  - **Design survey at `d89adbf2`.** Serialize edits to the shell,
+    command wiring and wheel checks with S5 and S6. First separate the
+    shared preset listing and write results from card rendering. Retire
+    the presets bridge exception. Then bind choices, Create, Apply and
+    editor effects to the live Setup draft. Check task switches including
+    return to the same task and reopening an editor. A folder check may
+    change the choice without changing the input revision. Keep picker
+    and mount guards, admission and batch behavior. Exercise the store,
+    Setup, bridge, gallery and installed save/apply consumers. Exclude
+    retired Settings behavior and hypothetical changes from EV-0061.
   - Gate on B13's [BUG-0400](BUGS.md#bug-0400),
     [BUG-0403](BUGS.md#bug-0403) and live [BUG-0404](BUGS.md#bug-0404)
     cases. [EV-0061](../evidence/EV-0061/README.md) separates the
@@ -1660,6 +1656,10 @@ the gaps accepted at B13 closeout.
   plus the small import, installed asset and real interaction checks.
   Update test authority with each replacement. Never delete a unique
   guarantee for the count.
+  - **Outstanding desktop checks** (user decision, 2026-12-16).
+    Continue S without the 18 frame cases and SH-G-2 data-root isolation
+    until the user reports the desktop is available. Rerun them then.
+    Keep them separate from accepted results. All other gates remain.
   - **Architecture first.** Revisit S2's three traces in production.
     Verify that removing or changing a notice cannot affect recovery,
     neither review has to be told that Close ended, and a late save cannot

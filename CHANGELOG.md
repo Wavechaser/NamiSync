@@ -51,6 +51,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - Segment S now requires product and total code size to shrink from the
   post-S4 Execute fix. Lower targets are advisory. Useful tests and
   readability remain protected.
+- S5 keeps review commands bound across Reload. An unreadable final
+  selection or control reply permits Close on the original session while
+  replay stays blocked. Refused Close resumes the latest review request
+  and preserves typed search. Initial table timing now starts before
+  the read on both surfaces.
 
 #### Project pages tool (2026-12-16)
 
