@@ -1,0 +1,437 @@
+{
+ "text": {
+  "lede": "A PySide6 prototype ran from 10 to 16 July 2026. On 17 July it was set aside for a documented redesign, and everything since is one repository: M0's headless core in four days, M1's long climb to the v0.1.0 \"Gertrud\" tester build on 11 November, and M2's segments: A's foundations, B's first pages and CLI parity, and now S, a simplification of the desktop. The band below is commits per day; each lane under it is a changelog phase, the Claude Code sessions that planned it, or a Git event.",
+  "modTitle": "Four in five commits touched the plans; the domain modules went quiet from October until M2's planner work"
+ },
+ "proto": {
+  "days": 7,
+  "commits": 20,
+  "perDay": {
+   "2026-07-10": 6,
+   "2026-07-11": 5,
+   "2026-07-12": 2,
+   "2026-07-13": 3,
+   "2026-07-14": 2,
+   "2026-07-15": 1,
+   "2026-07-16": 1
+  }
+ },
+ "decisions": [
+  {
+   "d": "2026-07-17",
+   "t": "Rewrite from specs instead of evolving the prototype",
+   "s": "NamiSync redesign",
+   "b": [
+    "The prototype worked, but in the user's words it was built too agile and quickly became unserviceable: modules were written to different standards and stitched together.",
+    "The copier reported everything it did while the verifier spoke only at the end or on error; their lifecycles and terminal results differed at the root.",
+    "Pause was never provisioned, so paused tasks kept disks locked and the session busy, and filtered execution was blocked by coupling between planner, preflight and executor.",
+    "PySide6 with Fusion QSS worked but rendered frames and edges inconsistently; a web UI was wanted.",
+    "Outcome: a ground-up rewrite, specs first, around a central domain-blind dispatcher with typed modules that exchange only typed data. The prototype's DATABASE, HISTORY, BUGS and EXECUTOR documents were imported as reference.",
+    "M0 scope fixed: executor, verifier, preflight, dispatcher, a minimal recorder and the store protocol; durable dispatcher persistence deferred to M2."
+   ]
+  },
+  {
+   "d": "2026-07-18",
+   "t": "Architecture review: two sessions never share a disk",
+   "s": "NamiSync architecture review",
+   "b": [
+    "An external design review raised 23 legitimate findings, six of them documentation fixes.",
+    "Queue rule: a paused session goes behind one that takes over its disk, because two sessions never share a disk. M2-A8 delivered the physical-disk form of this in November.",
+    "Folder create, rename, move and delete became distinct executor operations; preflight stayed a separate module despite the executor's own guards.",
+    "`ReplaceFileW` was rejected because it merges attributes, ACLs and streams; a consequence-class map became the contract for what a racing writer can lose."
+   ]
+  },
+  {
+   "d": "2026-07-19",
+   "t": "Promote the GUI: WebView2 and Fluent 2 instead of Qt",
+   "s": "NamiSync desktop GUI with WebView2",
+   "b": [
+    "With the M0 backend done, the desktop app moved forward from M3.",
+    "Stack: a WebView2 shell styled after Fluent 2, Mica applied through a DWM attribute, CSS animation.",
+    "HTTP and WebSocket bridges were rejected for direct JavaScript calls, which meant an in-process pywebview host and owning the threading and ordering semantics."
+   ]
+  },
+  {
+   "d": "2026-07-20",
+   "t": "M1 plan: fingerprinted plans, an allowlisted bridge, no migration",
+   "s": "NamiSync M1 planning and GUI support",
+   "b": [
+    "Interfaces became sibling adapters, with workflows split out of the CLI; settings and databases live under `db`.",
+    "A committed plan binds everything that affects its filesystem effects through a plan fingerprint, and the selection through its own digest; tuning and presentation do not invalidate it.",
+    "Bridge commands go through an allowlist with schema validation; there is no generic host object.",
+    "No migration in M1, because the databases held nothing worth keeping yet. Real migration from v0.1.0 arrived as M2-A3."
+   ]
+  },
+  {
+   "d": "2026-07-23",
+   "t": "Fluent 2 mockup for the WebView2 shell",
+   "s": "Fluent 2 UI redesign with WebView2",
+   "b": [
+    "The UI mockup was reworked for Fluent 2: Mica on the title bar and task column only, the main pane as a floating card.",
+    "Tasks drop square cards for hairline separators, with the active task as a card; 4 px control radius, 8 px containers.",
+    "Setup collapses to a summary card once a task has a source."
+   ]
+  },
+  {
+   "d": "2026-07-24",
+   "t": "XXH3-128 replaces SHA-256",
+   "s": "NamiSync hash algorithm performance",
+   "b": [
+    "Benchmarks showed hash-on-copy and verification were CPU-bound with SHA-256.",
+    "Rather than carry several algorithms, the ledger supports only XXH3-128; SHA-256 was dropped and a database reset accepted.",
+    "A pipelined attested copy counts progress only after both writer and hasher acknowledge a chunk.",
+    "Unbuffered direct I/O was rejected at this point after benching five drives; bounded direct target writes for large files arrived later, in late September.",
+    "Measured M0 to M1: 0.55 to 1.61 MiB/s for 4 KiB files and 897 to 2,034 MiB/s for 4 GiB."
+   ]
+  },
+  {
+   "d": "2026-07-27",
+   "t": "Stage 6: the UI shows what the server decides",
+   "s": "Stage 6 planning and GUI design",
+   "b": [
+    "The UI never computes authority. Checkbox filters are real and fingerprinted; chips and search are cosmetic.",
+    "Filtering and search moved server side, since filtering a window yields an arbitrary slice; one canonical tree per session; selection gets a revision check.",
+    "Dead scaffolding went: persisted mapping filters and their helpers. A rename is a kind of move.",
+    "The typed confirmation before execution was removed; only truly destructive cases get a dialog, and closing a running task asks first."
+   ]
+  },
+  {
+   "d": "2026-08-15",
+   "t": "Threat model: detection always, prevention rarely",
+   "s": "Threat model and security policy",
+   "b": [
+    "Prompted by a run of TOCTOU fixes and the new WebView shell; the result is DEFENSE.md.",
+    "A pre-placed trap is fixed whatever its window; a real-time racer may be accepted with a register entry. False evidence and out-of-root effects are never acceptable.",
+    "The USN journal and a privileged service were rejected for now: cache invalidation, path mapping, a privilege boundary and a second database writer."
+   ]
+  },
+  {
+   "d": "2026-09-04",
+   "t": "One lifecycle authority instead of three",
+   "s": "M1 complexity audit and simplification",
+   "b": [
+    "An adversarial reading of a reduction run found little truly dead code.",
+    "The work pivoted to decoupling: the task lifecycle grew by about a thousand lines, accepted because one authority replaced three implicit ones.",
+    "A headed test failure traced to the bridge allocating response custody before refusing an untrusted document."
+   ]
+  },
+  {
+   "d": "2026-09-08",
+   "t": "Validate once, then trust",
+   "s": "Codebase ablation study",
+   "b": [
+    "A read-only study put pure slack at 3 to 5 percent of 57,900 product lines.",
+    "About 70 percent of it was one pattern: revalidating first-party frozen values a constructor had already proved.",
+    "Those repeats sat on hot paths too; one plan run paid the 120,000-item check about 28 times. Conclusion: bulk reduction was at diminishing returns, mechanism reduction was not."
+   ]
+  },
+  {
+   "d": "2026-11-13",
+   "t": "M1 closed: what the estimate missed",
+   "s": "M1 closure review and learnings",
+   "b": [
+    "First-scope M1 was finished by 25 July; everything after was the promoted desktop app.",
+    "The unestimated cost was the application session layer (lifecycles, journeys, several tasks, closing while busy), not the GUI itself.",
+    "Lessons: specify intermediate layers by what consumers observe; set the threat model before auditing; measure before budgets; size checkpoints to one context; spike, then plan.",
+    "The biggest stalls, M1-4 and M1-7, waited on acceptance rules for implementations that did not yet exist."
+   ]
+  },
+  {
+   "d": "2026-11-16",
+   "t": "M2 features: the GUI owns the queue",
+   "s": "M2 features discussion",
+   "b": [
+    "Stop all pauses first, then cancels only on confirmation; otherwise everything stays paused and resumable.",
+    "The GUI owns the queue; CLI runs stay outside it, protected by volume locks.",
+    "Scheduled and recurring tasks moved beyond M2; toasts became an M2 investigation.",
+    "Browse and storage sensing share one page."
+   ]
+  },
+  {
+   "d": "2026-11-22",
+   "t": "M2 theme: lasting and legible",
+   "s": "M2 design review",
+   "b": [
+    "M2 makes what NamiSync did, knows and was doing survive restarts, crashes, restores, retries and schema changes, and shows it honestly.",
+    "Segments: database maintenance and backend first, then ledger and history pages, then Browse. Performance ranks high but does not block.",
+    "Nothing runs automatically at launch; batch pause is best effort.",
+    "The CLI commit binds both the plan fingerprint and the selection digest; every table sorts."
+   ]
+  },
+  {
+   "d": "2026-11-27",
+   "t": "Held is paused with no start time",
+   "s": "Build M2-A5 and A8 checkpoints",
+   "b": [
+    "A session waiting its turn is PAUSED with no start time: no HELD state and no format change, reached by one new edge from PENDING.",
+    "The hold reason's type waits for M2-B5, where the predecessor exists, so Segment A's exit condition is met only in this revised form.",
+    "Pause all is a point-in-time action, not a mode; sessions on one spinning disk run one at a time inside one process."
+   ]
+  },
+  {
+   "d": "2026-12-02",
+   "t": "128 tasks, reviews load on selection",
+   "s": "Build M2-A9 planner optimizations",
+   "b": [
+    "Profiling for a larger rail led first to planner rows A9a and A9b: planning 100k source files fell from 194 to 12 s with byte-identical plans.",
+    "The task bound rose from 48 to 128 with a bridge handler ceiling of 144 and exactly 304 start-response entries (2 × 128 + 48).",
+    "A Plan review is read only when its task is selected, and one owner states the full-rail fact.",
+    "Path keys moved to NTFS's own upcase table (format 2), amending the unreleased ledger v5 in place."
+   ]
+  },
+  {
+   "d": "2026-12-03",
+   "t": "Review observation is not a safety gate",
+   "s": "Build M2-A9 planner optimizations",
+   "b": [
+    "Plan review judges files from the scans it was built from and freshly checks only roots, free space and trash.",
+    "Execution preflight and the executor's per-operation guards still re-observe everything, so drift is refused before any target change.",
+    "Scan-to-review on 100k/30k files fell from 80 to 32 s; DEFENSE states the smaller charge review now carries."
+   ]
+  },
+  {
+   "d": "2026-12-03",
+   "t": "One owner per fact",
+   "s": "M2 segment A closure and consolidation",
+   "b": [
+    "Segment A's recurrence pauses shared one mechanism: a fact kept in several places, each copy outliving it.",
+    "M2-A13 gave each fact one owner: the desktop adapter's task existence and slot (A13a), the page's task record and message causes (A13b), and the shared review read flows (A13c).",
+    "Client revision counters became identity tokens, and every message became a cause from one closed table; visible texts stayed byte-identical."
+   ]
+  },
+  {
+   "d": "2026-12-13",
+   "t": "Window and navigation rows first",
+   "s": "M2 segment A closure and consolidation",
+   "b": [
+    "After the Segment A review the user reorganized Segment B before any row was accepted: rows renumbered to the proposed work order.",
+    "Window framing and page navigation come first, so the History and Data pages are built on the final header; the Data page splits into B3a to B3c.",
+    "Records written before this date keep the old ids (old B1 History is now B6)."
+   ]
+  },
+  {
+   "d": "2026-12-14",
+   "t": "Identity, not spelling",
+   "s": "Build M2-B1, B4, B5 checkpoints",
+   "b": [
+    "Two B12 rows broke the same way: whether two paths name one file was decided by comparing their spellings.",
+    "M2-B16 made one core owner decide it from volume and file identity, so `\\\\?\\`, admin-share, 8.3 and case spellings can no longer place a database inside a root or write over settings.",
+    "A drift guard names where direct spelling comparison is banned, with a counted allowlist of sites left for later."
+   ]
+  },
+  {
+   "d": "2026-12-14",
+   "t": "The CLI becomes a full peer",
+   "s": "Build M2-B1, B4, B5 checkpoints",
+   "b": [
+    "CLI parity split into B12a to B12e: commit tokens, run-scoped verify, `--json` on every command, per-run selection and options, and ledger commands.",
+    "`sync --plan-only` prints a token; `sync --commit` runs only when the ledger instance, plan fingerprint and selection digest still match.",
+    "Typed errors from below end every command through one table (M2-B17)."
+   ]
+  },
+  {
+   "d": "2026-12-16",
+   "t": "Simplify the desktop before more features",
+   "s": "Consolidation plan review",
+   "b": [
+    "Segment B paused after B12/B13. Segment S comes first: decide each fact once, remove competing decisions and the work that keeps copies in step.",
+    "Procedures and an import law for the desktop first, then execution, task and review state, table actions, Setup and shell routing.",
+    "Exit needs simpler ownership and a net reduction in code; splitting app.js into files with the same writable records would fail it.",
+    "Baseline at 4bbb395f: 101,052 product lines."
+   ]
+  }
+ ],
+ "eras": [
+  {
+   "id": "proto",
+   "name": "Prototype",
+   "s": "2026-07-10",
+   "e": "2026-07-16",
+   "col": "var(--proto)",
+   "text": "A PySide6 app built at speed in its own repository: an MVP sync core and Qt GUI on the first day, then history, SHA-256 integrity, a location inventory and a UI mockup within the week.",
+   "points": [
+    "It worked, but each module had its own standard and lifecycle.",
+    "Pause was never designed in, so paused work held disks locked.",
+    "Abandoned on 17 July; its documents and mockup became reference for the redesign."
+   ],
+   "tasks": [
+    {
+     "t": "Spec, MVP sync core and Qt GUI",
+     "s": "2026-07-10",
+     "e": "2026-07-10",
+     "b": [
+      "Initial spec and MVP plan, then the MVP sync core and GUI in one day.",
+      "Hardened MVP sync behaviour and polished the GUI."
+     ]
+    },
+    {
+     "t": "Durable history and integrity workflows",
+     "s": "2026-07-10",
+     "e": "2026-07-11",
+     "b": [
+      "Integrity workflows and history design; durable sync history.",
+      "Hardened history and verification workflows; first project handoff."
+     ]
+    },
+    {
+     "t": "Tabbed dark GUI and phase 1 integrity",
+     "s": "2026-07-11",
+     "e": "2026-07-11",
+     "b": [
+      "Tabbed dark GUI surfacing phase 1 integrity workflows.",
+      "Task page reworked: left tab cards, nested plan, a single unified page.",
+      "Optional queued-plan regeneration documented; verification workflow refined."
+     ]
+    },
+    {
+     "t": "Phase 2 location inventory",
+     "s": "2026-07-12",
+     "e": "2026-07-13",
+     "b": [
+      "Sync workflows defragmented and the Phase 2 plan revised and hardened; README rewritten.",
+      "Location inventory cutover completed, with inventory review and scoped verification."
+     ]
+    },
+    {
+     "t": "UI overhaul and Qt worker lifecycle",
+     "s": "2026-07-13",
+     "e": "2026-07-14",
+     "b": [
+      "Complete UI overhaul and related debugging.",
+      "Qt worker session lifecycle centralized."
+     ]
+    },
+    {
+     "t": "Phase 3 mockup and feature inventory",
+     "s": "2026-07-14",
+     "e": "2026-07-16",
+     "b": [
+      "UI mockup, Phase 3 feature inventory and a history-annotation design.",
+      "Mockup spacing and terminology swept; this mockup was imported into the new repository on 16 July."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "redesign",
+   "name": "Redesign",
+   "s": "2026-07-15",
+   "e": "2026-07-17",
+   "col": "var(--plan)",
+   "text": "Specs before code. The new repository took the prototype's documents as reference, wrote a feature list and architecture, and put them through review.",
+   "points": [
+    "A domain-blind dispatcher and typed modules that exchange only typed data.",
+    "Adversarial review rounds settled UTC events, volume-relative paths and one settings file beside the databases.",
+    "Four rounds of design hardening landed on 18 July, the morning M0 began."
+   ]
+  },
+  {
+   "id": "m0",
+   "name": "M0",
+   "s": "2026-07-18",
+   "e": "2026-07-21",
+   "col": "var(--m0)",
+   "text": "The headless reviewed-sync baseline in four days: scanner, planner, preflight, guarded Windows executor, verifier, dispatcher, ledger and history, composed into a two-session `sync` CLI.",
+   "points": [
+    "Safe-subset execution: blocked work is quarantined, the rest proceeds.",
+    "Filename-form differences (case, NFC/NFD) made visible rather than blocking.",
+    "Merged to main through PRs #1 and #2."
+   ]
+  },
+  {
+   "id": "m1",
+   "name": "M1",
+   "s": "2026-07-22",
+   "e": "2026-11-17",
+   "col": "var(--m1)",
+   "text": "The long climb. M1's first scope (XXH3 integrity, service facade, typed CLI) was done by 25 July; the rest was the desktop app promoted from M3, then the hardening, consolidation and measurement that made it releasable.",
+   "points": [
+    "A secured WebView2 host and bounded bridge, then Setup, Plan review, execution, Inventory and Verify.",
+    "DEFENSE.md set the threat model in mid-August, the busiest stretch of the project.",
+    "Two parallel branches merged back in September.",
+    "Portable v0.1.0 \"Gertrud\" tagged 11 November with 6,575 tests passing; merged to main the next day."
+   ]
+  },
+  {
+   "id": "m2",
+   "name": "M2",
+   "s": "2026-11-18",
+   "e": "2026-12-16",
+   "col": "var(--m2)",
+   "text": "Lasting and legible: what NamiSync did, knows and was doing should survive restarts, crashes, restores and schema changes. Segment A laid the guards and foundations before the first schema change; Segment B began on what the user can see and do, then paused on 16 December for Segment S, a simplification of the desktop.",
+   "points": [
+    "Segment A (closed 6 Dec): live data guarded, v0.1.0 databases migrate with a verified backup, one review surface, 128 open tasks, planning 100k files in 12 s.",
+    "Segment B (13–16 Dec): the page extends into the window caption, one owner for page moves, table keyboard travel, presets in Setup and presets.json.",
+    "The CLI caught up: commit tokens, run-scoped verify, --json on every command, per-run selection and ledger commands, with one error table and one path identity owner.",
+    "Segment S, proposed: decide each fact once and shrink the code before B resumes with the History page."
+   ]
+  },
+  {
+   "id": "git",
+   "tasks": [
+    {
+     "t": "Repository created",
+     "s": "2026-07-15",
+     "b": [
+      "Initial commit of the rebuild repository."
+     ]
+    },
+    {
+     "t": "PR #1: M0 backend foundation",
+     "s": "2026-07-20",
+     "l": "PR #1–2",
+     "b": [
+      "`codex/m0-backend-foundation` merged to main."
+     ]
+    },
+    {
+     "t": "PR #2: non-blocking name advisories",
+     "s": "2026-07-21",
+     "b": [
+      "`codex/nonblocking-name-advisories` merged to main."
+     ]
+    },
+    {
+     "t": "milestone1-anthony merged into milestone1",
+     "s": "2026-09-09",
+     "l": "anthony",
+     "b": [
+      "A parallel M1 branch folded back into `milestone1`."
+     ]
+    },
+    {
+     "t": "PR #4: milestone1-adelbert",
+     "s": "2026-09-30",
+     "l": "PR #4",
+     "b": [
+      "The second parallel M1 branch merged."
+     ]
+    },
+    {
+     "t": "Tag v0.1.0 \"Gertrud\"",
+     "s": "2026-11-11",
+     "tag": true,
+     "l": "v0.1.0 · PR #5",
+     "b": [
+      "Unsigned Windows x64 tester build: app and source ZIPs, wheel, notices and checksums.",
+      "No signing, upload or external delivery."
+     ]
+    },
+    {
+     "t": "PR #5: milestone1 to main",
+     "s": "2026-11-12",
+     "b": [
+      "M1 merged to main after hosted CI needed more terminal-settlement time."
+     ]
+    },
+    {
+     "t": "milestone2 branch begins",
+     "s": "2026-11-23",
+     "b": [
+      "First M2 commit on 23 November; the branch carries M2 from Segment A onward."
+     ]
+    }
+   ]
+  }
+ ]
+}

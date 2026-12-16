@@ -13,6 +13,7 @@ output remains subject to the authority rules below.
 | `tools/repo/` | [Bug log](#bug-log-access), [evidence](#evidence-records) and [icon](#icon-maintenance) upkeep |
 | `tools/desktop/` | The [editable GUI launcher](#editable-gui-launcher) and the [background headed runner](#headed-gui-test-harness) |
 | `tools/fixtures/` | [Producers](#released-database-fixture) of tracked test fixtures that only an external program can write |
+| `tools/pages/` | [Project pages](#project-pages): standalone HTML views of the history, the architecture and the M2 plan |
 
 ## Released database fixture
 
@@ -51,6 +52,34 @@ child containment with a stub executable; it never runs the release.
 ```powershell
 .\.venv\Scripts\python.exe -m tools.fixtures.v0_1_0_pair dist\v0.1.0\NamiSync-0.1.0-windows-x64.zip build\fixture-run
 ```
+
+## Project pages
+
+`python -m tools.pages` builds three standalone HTML pages into `build/pages/`,
+replacing earlier copies. Name pages to build fewer, and use `--output` for
+another folder. The pages are reading aids; they are not evidence and never
+gate a change. A page's statements are only as current as its curated input,
+so review that input when the history or architecture changes.
+
+| Page | Generated from the checkout | Curated in `tools/pages/` |
+| --- | --- | --- |
+| `namisync-history.html` | CHANGELOG tasks, commits per day, line growth every four days, commit activity by owning area | `history.json`: prototype commits, key decisions, era summaries, Git events and the lede |
+| `namisync-architecture.html` | Line counts per block, format versions, import-contract and test counts | `architecture.py`: blocks, wires, contracts, states, traces and the status line |
+| `namisync-m2-plan.html` | All of [M2_PLAN](M2_PLAN.md), with a checkpoint overview and contents | Segment names in `plan.py` |
+
+- The history page's session lane reads Claude Code session titles from this
+  machine's transcripts for the checkout, leaving out side chats. Only the
+  sessions that key decisions name are kept in `history.json`. Use
+  `--transcripts DIR` for another folder or `--no-sessions` for none.
+- The architecture page's test figure comes from a `pytest --collect-only` run
+  of the default suite, which adds a few seconds. `--no-test-count` leaves it
+  out. The page says the figure is a collection count, not a run.
+- The architecture build warns about any `namisync/` source file that no block
+  owns, and about any format version it can no longer read. The page still
+  builds; add the file to a block or update `_common.py`.
+- Templates are `history.html` and `architecture.html`, each with one
+  `/*DATA*/null` slot that the builder fills with JSON. The pages load their font
+  from Google Fonts and fall back to system fonts offline.
 
 ## Headed GUI test harness
 

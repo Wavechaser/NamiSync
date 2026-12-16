@@ -166,6 +166,7 @@ forbidden_modules = [
     "namisync.interfaces",
     "namisync.workflows",
     "tools.desktop",
+    "tools.pages",
     "tools.performance",
     "tools.repo",
     "tools.settlement",

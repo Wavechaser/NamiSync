@@ -23,6 +23,14 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Project pages tool (2026-12-16)
+
+- Added `python -m tools.pages`, which builds standalone HTML pages of the
+  project's history, its architecture and the M2 plan from the checkout.
+  Curated decisions, eras and the architecture model live beside the
+  builders; counts, dates, format versions and line totals are read at build
+  time. [TOOLS](docs/TOOLS.md#project-pages) describes each page's inputs.
+
 #### Schedule desktop simplification before the rest of B (2026-12-16)
 
 - Paused Segment B after B12/B13. [M2_PLAN](docs/M2_PLAN.md#segment-s--simplify-the-desktop)

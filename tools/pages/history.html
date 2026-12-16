@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NamiSync History</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;750&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a project retrospective, read by its owner, calm and exact
+   IDEA a tide chart: "nami" is a wave, so the project's history is a swell of commits at true time scale
+   PICTURE one wide tide band of daily commits, coloured by era, above aligned lanes of every changelog task, session and release
+   COLOUR white ground, the app icon's blues from sky to deep, one coral accent for decisions and selection
+   TYPE Hanken Grotesk throughout, weight contrast for titles
+   LAYOUT title and key figures across the top, the timeline full width beneath, detail panel under it; chapters and growth below; phone scrolls the timeline sideways */
+:root{color-scheme:dark;
+--bg:light-dark(#ffffff,#18191b);--panel:light-dark(#f2f7fc,#222326);--ink:light-dark(#0b1a30,#ececec);--mut:light-dark(#55657d,#a4a7ac);--rule:light-dark(#dbe4ee,#34363a);
+--proto:light-dark(#9db7d0,#5b7896);--m0:light-dark(#33aaee,#52c6f4);--m1:light-dark(#2370d4,#3f8ff0);--m2:light-dark(#0b3d8c,#93a6ff);--plan:light-dark(#99ccff,#3a6ea8);
+--acc:light-dark(#d9432a,#ff7b5f);--tide1:light-dark(#ddf3ff,#26272a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(4vw,16px)}
+.wrap{max-width:1320px;margin:0 auto}
+header.band{padding-bottom:12px}
+.head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center}
+.head svg{width:64px;height:64px}
+h1{font-size:clamp(30px,4.2vw,48px);line-height:1.05;letter-spacing:-.02em;font-weight:750;margin:0;text-wrap:balance}
+.lede{max-width:70ch;color:var(--mut);margin:14px 0 0}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:4px 24px;margin:22px 0 0;padding:14px 0 0;border-top:1px solid var(--rule)}
+.figs b{display:block;font-size:clamp(24px,2.6vw,32px);font-weight:750;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums}
+.figs span{color:var(--mut);font-size:14px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 10px}
+.ctl button{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+.ctl button i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.ctl button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ctl button:hover{border-color:var(--mut)}
+button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ctl input{font:inherit;font-size:16px;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);flex:1 1 220px;max-width:340px}
+.ctl .n{color:var(--mut);font-size:14px}
+.tl{display:grid;grid-template-columns:148px minmax(0,1fr);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.labels{position:relative;border-right:1px solid var(--rule)}
+.labels div{position:absolute;left:0;right:8px;font-size:13px;line-height:1.2;color:var(--mut);display:flex;align-items:center}
+.labels div b{color:var(--ink);font-weight:600}
+.sc{overflow-x:auto;overflow-y:hidden;position:relative;overscroll-behavior-x:contain}
+.sc svg{display:block}
+svg text{font-family:inherit;font-size:13px;fill:var(--mut);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.bar{cursor:pointer}
+.bar rect{transition:opacity .15s}
+.bar:hover rect,.bar:focus rect{stroke:var(--ink);stroke-width:1.5}
+.dim{opacity:.18}
+.sel rect,.sel circle,.sel path{stroke:var(--acc)!important;stroke-width:2.5!important}
+.tip{position:fixed;pointer-events:none;z-index:9;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.4;padding:8px 10px;border-radius:6px;max-width:300px;opacity:0;transition:opacity .1s}
+.tip b{font-weight:600}
+.detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr);gap:8px 40px;padding:22px 0 6px;min-height:240px}
+.detail .crumb{color:var(--mut);font-size:14px}
+.detail h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:4px 0 8px;font-weight:700}
+.detail .meta{font-size:14px;color:var(--mut)}
+.detail .meta b{color:var(--ink);font-weight:600;white-space:nowrap}
+.detail .ctx{font-size:14px;color:var(--mut);margin-top:12px;border-left:3px solid var(--rule);padding-left:10px}
+.detail ul{margin:0;padding-left:18px}
+.detail li{margin:0 0 8px;max-width:78ch}
+.detail li.sub{list-style:circle;margin-left:18px}
+.detail .nav{display:flex;gap:8px;margin-top:14px}
+.detail .nav button{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;overflow-wrap:anywhere;background:var(--panel);padding:0 3px;border-radius:3px}
+h3{font-size:30px;line-height:1.1;letter-spacing:-.02em;margin:0 0 6px;font-weight:750}
+.sub-h{color:var(--mut);margin:0 0 22px;max-width:70ch}
+.alt{background:var(--panel)}
+.eras{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15em),1fr));gap:28px}
+.era{border-top:6px solid var(--c);padding-top:12px}
+.era h4{font-size:20px;margin:0;line-height:1.2}
+.era .when{font-size:14px;color:var(--mut);margin:2px 0 10px}
+.era p{margin:0 0 10px;font-size:15px}
+.era ul{margin:0;padding-left:18px;font-size:15px}
+.era li{margin-bottom:6px}
+.era button{font:inherit;font-size:14px;background:none;border:0;color:var(--m1);padding:6px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px;min-height:36px}
+.gw{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,19em);gap:32px;align-items:start}
+.fig{position:relative;min-height:320px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.gnote p{margin:0 0 12px;font-size:15px}
+.src{font-size:14px;color:var(--mut);max-width:90ch}
+@media(max-width:760px){.detail{grid-template-columns:minmax(0,1fr)}.gw{grid-template-columns:minmax(0,1fr)}.tl{grid-template-columns:100px minmax(0,1fr)}.labels div{font-size:12px}}
+@media(max-width:600px){.head{grid-template-columns:minmax(0,1fr)}.head svg{width:48px;height:48px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div class="head">
+    <svg viewBox="0 0 256 256" aria-hidden="true"><defs><mask id="im"><rect width="256" height="256" fill="#fff"/><path d="M122 76H188A46 46 0 0 1 234 122V188A46 46 0 0 1 188 234H122A46 46 0 0 1 76 188V122A46 46 0 0 1 122 76Z" fill="#000"/></mask><clipPath id="ic"><path d="M122 90H188A32 32 0 0 1 220 122V188A32 32 0 0 1 188 220H122A32 32 0 0 1 90 188V122A32 32 0 0 1 122 90Z"/></clipPath><linearGradient id="ig1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#99CCFF"/><stop offset="1" stop-color="#5AAEEC"/></linearGradient></defs><g mask="url(#im)"><path d="M68 38H136A30 30 0 0 1 166 68V136A30 30 0 0 1 136 166H68A30 30 0 0 1 38 136V68A30 30 0 0 1 68 38Z" fill="none" stroke="url(#ig1)" stroke-width="16"/></g><g clip-path="url(#ic)"><rect x="80" y="80" width="160" height="160" fill="#DDF3FF"/><path d="M80 132C84 130 96 122 104 120 112 118 120 116 128 118 136 120 145 126 154 130 163 134 171 141 184 144 197 147 224 149 232 150V240H80Z" fill="#33AAEE"/><path d="M80 170C85 171 99 178 110 178 121 178 135 173 146 168 157 163 168 152 178 146 188 140 194 135 204 132 214 129 234 129 240 128V240H80Z" fill="#0B4FA8"/></g></svg>
+    <div><h1 id="title"></h1></div>
+  </div>
+  <p class="lede" id="lede"></p>
+  <div class="figs" id="figs"></div>
+</div></header>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="ctl" id="eraBtns" role="group" aria-label="Zoom to an era"></div>
+  <div class="ctl"><input id="q" type="search" placeholder="Find in the changelog, e.g. WebView2, migration, XXH3" aria-label="Find in changelog"><span class="n" id="qn"></span></div>
+  <div class="tl">
+    <div class="labels" id="labels"></div>
+    <div class="sc" id="sc"><svg id="tl" role="img" aria-label="Timeline of NamiSync commits, changelog tasks, sessions and releases"></svg></div>
+  </div>
+  <div class="detail" id="detail" aria-live="polite"></div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h3 id="modTitle"></h3>
+  <p class="sub-h">Where the work went. Each row is an owning area of the repository; each cell is a day on which commits touched it, brighter for more. Rows share the timeline's scale and scroll with it.</p>
+  <div class="ctl" id="metric" role="group" aria-label="Measure"><button data-m="c" aria-pressed="true">Commits</button><button data-m="l" aria-pressed="false">Lines changed</button></div>
+  <div class="tl">
+    <div class="labels" id="labels2"></div>
+    <div class="sc" id="sc2"><svg id="tl2" role="img" aria-label="Commit activity per module over time"></svg></div>
+  </div>
+  <div class="detail" id="detail2" aria-live="polite"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h3>Five eras</h3>
+  <p class="sub-h">How the project changed shape, drawn from the changelog, Git, the prototype's own history and the planning sessions in Claude Code.</p>
+  <div class="eras" id="eras"></div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h3>Tests grew faster than the product</h3>
+  <p class="sub-h">Lines in tracked files at each four-day mark on the current branch's history.</p>
+  <div class="gw">
+    <div class="fig" id="gfig"><svg id="g"></svg></div>
+    <div class="gnote" id="gnote"></div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap src">
+  <p id="sources"></p>
+</div></footer>
+
+<div class="tip" id="tip"></div>
+
+<script>
+{
+const DATA = /*DATA*/null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const md = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const DAY = 864e5, D0 = Date.UTC(2026,6,8), D1 = Date.parse(Object.keys(DATA.commits).concat(DATA.tasks.map(t => t.e)).sort().pop() + 'T00:00:00Z') + 3 * DAY;
+const dn = s => (Date.parse(s + 'T00:00:00Z') - D0) / DAY;
+const ND = (D1 - D0) / DAY;
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fmt = s => { const d = new Date(s + 'T00:00:00Z'); return d.getUTCDate() + ' ' + MON[d.getUTCMonth()]; };
+const span = (a, b) => a === b ? fmt(a) : fmt(a) + ' – ' + fmt(b);
+const iso = n => new Date(D0 + n * DAY).toISOString().slice(0, 10);
+const mcol = m => m === 'Prototype' ? 'var(--proto)' : m === 'M0' ? 'var(--m0)' : m === 'M1' ? 'var(--m1)' : m === 'M2' ? 'var(--m2)' : 'var(--plan)';
+
+// commits per day index
+const daily = new Array(Math.ceil(ND) + 1).fill(0), pdaily = daily.slice();
+for (const [d, c] of Object.entries(DATA.commits)) { const i = dn(d); if (i >= 0 && i < daily.length) daily[i] += c; }
+for (const [d, c] of Object.entries(DATA.proto)) pdaily[dn(d)] += c;
+const totalCommits = Object.values(DATA.commits).reduce((a, b) => a + b, 0);
+const commitsIn = (a, b) => { let n = 0; for (let i = Math.max(0, dn(a)); i <= dn(b); i++) n += daily[i] || 0; return n; };
+
+// lanes
+const PH = [...new Set(DATA.tasks.slice().reverse().map(t => t.p))];
+const protoTasks = DATA.eras.find(e => e.id === 'proto').tasks.map(t => ({...t, m: 'Prototype', p: 'Prototype (PySide6)'}));
+const lanes = [
+  {k:'dec', n:'Key decisions', items: DATA.dec},
+  {k:'sess', n:'Claude Code sessions', items: DATA.sessions},
+  {k:'git', n:'Git', items: DATA.eras.find(e => e.id === 'git').tasks},
+  {k:'proto', n:'Prototype', m:'Prototype', items: protoTasks},
+  ...PH.map(p => ({k: p, n: p.replace(/^M\d /, ''), m: p.slice(0, 2), items: DATA.tasks.filter(t => t.m + ' ' + (t.p || '').replace(/^M\d /, '') === p || t.p === p)}))
+];
+// pack bars into sub-rows
+for (const L of lanes) {
+  if (L.k === 'dec' || L.k === 'sess' || L.k === 'git') { L.rows = 1; continue; }
+  const ends = [];
+  L.items.slice().sort((a, b) => a.s < b.s ? -1 : 1).forEach(t => {
+    let r = ends.findIndex(e => e < dn(t.s) - 1.5);
+    if (r < 0) { r = ends.length; ends.push(0); }
+    ends[r] = dn(t.e) + 1; t.row = r;
+  });
+  L.rows = Math.max(1, ends.length);
+}
+const RH = 15, TIDE = 150, AX = 28;
+let y = TIDE + AX;
+for (const L of lanes) { L.y = y; L.h = L.k === 'dec' ? 42 : L.k === 'sess' ? 26 : L.k === 'git' ? 30 : 10 + L.rows * RH; y += L.h; }
+const H = y + 8;
+
+// figures
+$('#title').textContent = DATA.text.title;
+$('#lede').textContent = DATA.text.lede;
+$('#modTitle').textContent = DATA.text.modTitle;
+$('#sources').innerHTML = md(DATA.text.sources);
+const v1 = DATA.tasks.length;
+$('#figs').innerHTML = [
+  [DATA.text.protoDays + ' days', DATA.text.protoCommits + '-commit PySide6 prototype'],
+  [totalCommits.toLocaleString('en'), 'commits in the rebuild, ' + span(Object.keys(DATA.commits).sort()[0], Object.keys(DATA.commits).sort().pop())],
+  [v1, 'dated changelog tasks in M0, M1 and M2'],
+  [DATA.sessions.length, 'top-level Claude Code sessions'],
+  ['v0.1.0', '"Gertrud" tagged 11 Nov'],
+].map(([b, s]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+
+// era buttons
+const ERAS = DATA.eras.filter(e => e.s);
+let zoom = 1, focus = null, sel = null, q = '';
+$('#eraBtns').innerHTML = `<button data-z="all" aria-pressed="true">Whole history</button>` +
+  ERAS.map(e => `<button data-z="${esc(e.id)}" aria-pressed="false"><i style="background:${e.col}"></i>${esc(e.name)}</button>`).join('');
+
+const sc = $('#sc'), svg = $('#tl');
+let W = 0, x = () => 0;
+function draw() {
+  const base = Math.max(sc.clientWidth, 720);
+  W = Math.round(base * zoom);
+  const pad = 12;
+  x = n => pad + n / ND * (W - 2 * pad);
+  svg.setAttribute('width', W); svg.setAttribute('height', H);
+  let o = '';
+  // month grid
+  for (let m = 6; m <= 11; m++) {
+    const n = (Date.UTC(2026, m, 1) - D0) / DAY;
+    if (n < 0 || n > ND) continue;
+    o += `<line x1="${x(n)}" x2="${x(n)}" y1="0" y2="${H}" stroke="var(--rule)"/>`;
+    o += `<text x="${x(n) + 5}" y="${TIDE + 19}" style="fill:var(--ink);font-weight:600">${MON[m]}</text>`;
+  }
+  if (zoom >= 2) for (let n = 0; n <= ND; n += 7) { const d = iso(n); if (d.slice(8) !== '01') o += `<text x="${x(n) + 3}" y="${TIDE + 19}">${new Date(D0 + n * DAY).getUTCDate()}</text>`; }
+  // era tint behind tide
+  for (const e of ERAS) o += `<rect x="${x(dn(e.s))}" y="0" width="${Math.max(1, x(dn(e.e) + 1) - x(dn(e.s)))}" height="${TIDE}" fill="${e.col}" opacity=".07"/>`;
+  // tide: smoothed, one-sided from a baseline
+  const k = [1, 3, 5, 3, 1], ks = 13;
+  const sm = arr => arr.map((_, i) => k.reduce((a, w, j) => a + w * (arr[i + j - 2] || 0), 0) / ks);
+  const sa = sm(daily), sp = sm(pdaily);
+  const mx = Math.max(...sa.map((v, i) => v + sp[i]));
+  const cy = TIDE - 2, amp = (TIDE - 30) / mx;
+  const area = (lo, hi) => { let t = '', b = ''; for (let i = 0; i < sa.length; i++) { const X = x(i + .5); t += (i ? 'L' : 'M') + X.toFixed(1) + ',' + (cy - hi(i) * amp).toFixed(1); } for (let i = sa.length - 1; i >= 0; i--) { b += 'L' + x(i + .5).toFixed(1) + ',' + cy; } return t + b + 'Z'; };
+  o += `<defs>${ERAS.filter(e => e.id !== 'proto').map(e => `<clipPath id="cp-${e.id}"><rect x="${x(dn(e.s))}" y="0" width="${x(dn(e.e) + 1) - x(dn(e.s))}" height="${TIDE}"/></clipPath>`).join('')}</defs>`;
+  const main = area(null, i => sa[i] + sp[i]);
+  for (const e of ERAS) if (e.id !== 'proto') o += `<path d="${main}" fill="${e.col}" clip-path="url(#cp-${e.id})"/>`;
+  o += `<path d="${area(null, i => sp[i])}" fill="var(--proto)"/>`;
+  o += `<line x1="${x(0)}" x2="${x(ND)}" y1="${cy}" y2="${cy}" stroke="var(--bg)" stroke-width="1" opacity=".6"/>`;
+  // peak annotation
+  const pk = daily.indexOf(Math.max(...daily));
+  const pkEnd = pk > ND - 30;
+  o += `<text x="${x(pk) + (pkEnd ? -8 : 8)}" y="16" text-anchor="${pkEnd ? 'end' : 'start'}" style="fill:var(--ink)">${daily[pk]} commits on ${fmt(iso(pk))}, the busiest day</text>`;
+  o += `<line x1="${x(pk + .5)}" x2="${x(pk + .5)}" y1="20" y2="${cy - sa[pk] * amp}" stroke="var(--ink)" stroke-width="1"/>`;
+  // lanes
+  for (const L of lanes) {
+    o += `<line x1="0" x2="${W}" y1="${L.y}" y2="${L.y}" stroke="var(--rule)"/>`;
+    if (L.k === 'dec') {
+      let px = -99, pr = 1;
+      L.items.forEach((d, i) => { const X = x(dn(d.d) + .5); pr = X - px < 18 ? 1 - pr : 0; px = X; const Y = L.y + 12 + pr * 17;
+        o += `<g class="bar" tabindex="0" role="button" data-k="dec" data-i="${i}" aria-label="${esc(d.t)}"><path d="M${X},${Y - 8}L${X + 8},${Y}L${X},${Y + 8}L${X - 8},${Y}Z" fill="var(--acc)" stroke="var(--bg)" stroke-width="1.5"/></g>`; });
+    } else if (L.k === 'sess') {
+      L.items.forEach((s, i) => { const X = x(dn(s.d) + .5);
+        o += `<g class="bar" data-k="sess" data-i="${i}"><rect x="${X - 2}" y="${L.y + 6}" width="4" height="14" rx="2" fill="var(--mut)" opacity=".65"/></g>`; });
+    } else if (L.k === 'git') {
+      const gx = L.items.map(g => x(dn(g.s) + .5));
+      L.items.forEach((g, i) => { const X = gx[i], Y = L.y + 15, nx = gx.slice(i + 1).find(v => v > X + 12) ?? W;
+        const cl = gx.slice(i + 1).some(v => v <= X + 12), tx = X + (cl ? 18 : 10);
+        const lab = g.l && (nx - tx - 8) >= g.l.length * 7;
+        o += `<g class="bar" tabindex="0" role="button" data-k="git" data-i="${i}" aria-label="${esc(g.t)}"><circle cx="${X}" cy="${Y}" r="${g.tag ? 7 : 5}" fill="${g.tag ? 'var(--ink)' : 'var(--bg)'}" stroke="var(--ink)" stroke-width="2"/>${lab ? `<text x="${tx}" y="${Y + 4}" style="fill:var(--ink)">${esc(g.l)}</text>` : ''}</g>`; });
+    } else {
+      L.items.forEach(t => { const i = L.k === 'proto' ? protoTasks.indexOf(t) : DATA.tasks.indexOf(t);
+        const X = x(dn(t.s)), Xe = x(dn(t.e) + 1), w = Math.max(5, Xe - X - 1), Y = L.y + 6 + t.row * RH;
+        const hit = !q || (t.t + ' ' + t.b.join(' ')).toLowerCase().includes(q);
+        o += `<g class="bar${hit ? '' : ' dim'}" tabindex="0" role="button" data-k="${L.k === 'proto' ? 'proto' : 'task'}" data-i="${i}" aria-label="${esc(t.t)}, ${esc(span(t.s, t.e))}"><rect x="${X}" y="${Y}" width="${w}" height="${RH - 4}" rx="3" fill="${mcol(L.m)}"/></g>`; });
+    }
+  }
+  o += `<line id="cur" x1="0" x2="0" y1="0" y2="${H}" stroke="var(--ink)" stroke-dasharray="3 3" opacity="0"/>`;
+  svg.innerHTML = o;
+  // labels
+  $('#labels').style.height = H + 'px';
+  $('#labels').innerHTML = `<div style="top:0;height:${TIDE}px"><span><b>Commits per day</b><br>smoothed</span></div>` +
+    lanes.map(L => `<div style="top:${L.y}px;height:${L.h}px">${L.m ? `<span><b>${esc(L.m === 'Prototype' ? '' : L.m)}</b> ${esc(L.n)}</span>` : `<b>${esc(L.n)}</b>`}</div>`).join('');
+  markSel();
+  draw2();
+}
+
+// module activity
+const MOD = DATA.mod, NPROD = 13, RH2 = 28, HDR = 26, AX2 = 26;
+const act = {};
+MOD.lanes.forEach(([k]) => act[k] = {c: new Map(), l: new Map(), ids: new Map(), tc: 0, tl: 0});
+MOD.commits.forEach((c, ci) => { const n = Math.floor(dn(c[1]));
+  for (const [k, v] of Object.entries(c[3])) { const a = act[k];
+    a.c.set(n, (a.c.get(n) || 0) + 1); a.l.set(n, (a.l.get(n) || 0) + v); a.tc++; a.tl += v;
+    if (!a.ids.has(n)) a.ids.set(n, []); a.ids.get(n).push(ci); } });
+const mx = {c: 0, l: 0};
+for (const a of Object.values(act)) { for (const v of a.c.values()) mx.c = Math.max(mx.c, v); for (const v of a.l.values()) mx.l = Math.max(mx.l, v); }
+let metric = 'c', sel2 = null;
+const rows2 = [];
+{ let yy = AX2; MOD.lanes.forEach(([k, n], i) => {
+    if (i === 0 || i === NPROD) { rows2.push({hdr: i ? 'Around the product' : 'Product', y: yy}); yy += HDR; }
+    rows2.push({k, n, y: yy}); yy += RH2; }); rows2.H = yy + 6; }
+const sc2 = $('#sc2'), svg2 = $('#tl2');
+function draw2() {
+  const H2 = rows2.H, dw = x(1) - x(0);
+  svg2.setAttribute('width', W); svg2.setAttribute('height', H2);
+  let o = '';
+  for (const e of ERAS) o += `<rect x="${x(dn(e.s))}" y="0" width="${Math.max(1, x(dn(e.e) + 1) - x(dn(e.s)))}" height="${H2}" fill="${e.col}" opacity=".06"/>`;
+  for (let m = 6; m <= 11; m++) { const n = (Date.UTC(2026, m, 1) - D0) / DAY; if (n < 0 || n > ND) continue;
+    o += `<line x1="${x(n)}" x2="${x(n)}" y1="0" y2="${H2}" stroke="var(--rule)"/><text x="${x(n) + 5}" y="17" style="fill:var(--ink);font-weight:600">${MON[m]}</text>`; }
+  const lmax = Math.log1p(mx[metric]);
+  for (const r of rows2) {
+    o += `<line x1="0" x2="${W}" y1="${r.y}" y2="${r.y}" stroke="var(--rule)"/>`;
+    if (r.hdr) continue;
+    const mp = act[r.k][metric];
+    for (const [n, v] of mp) {
+      const op = (.18 + .82 * Math.log1p(v) / lmax).toFixed(2);
+      o += `<rect class="cell" data-k="${r.k}" data-n="${n}" x="${x(n) + .5}" y="${r.y + 4}" width="${Math.max(2, dw - 1)}" height="${RH2 - 8}" rx="1.5" fill="var(--m0)" fill-opacity="${op}"${sel2 && sel2.k === r.k && sel2.n === n ? ' stroke="var(--acc)" stroke-width="2"' : ''}/>`;
+    }
+  }
+  svg2.innerHTML = o;
+  $('#labels2').style.height = H2 + 'px';
+  $('#labels2').innerHTML = rows2.map(r => r.hdr
+    ? `<div style="top:${r.y}px;height:${HDR}px"><b style="color:var(--mut);font-weight:500">${esc(r.hdr)}</b></div>`
+    : `<div style="top:${r.y}px;height:${RH2}px;cursor:pointer" data-k="${r.k}" role="button" tabindex="0"><span><b>${esc(r.n)}</b> ${metric === 'c' ? act[r.k].tc : Math.round(act[r.k].tl / 1000) + 'k'}</span></div>`).join('');
+}
+const nf = v => v.toLocaleString('en');
+const lname = k => MOD.lanes.find(l => l[0] === k)[1];
+const crow = (ci, k) => { const c = MOD.commits[ci]; return `<li><code>${esc(c[0])}</code> ${esc(fmt(c[1]))}: ${esc(c[2])} <span class="meta">(${nf(c[3][k])} lines here)</span></li>`; };
+function laneSum(k) {
+  sel2 = {k, n: null}; draw2();
+  const a = act[k], days = [...a.c.keys()].sort((p, q) => p - q);
+  const busy = [...a.c.entries()].sort((p, q) => q[1] - p[1])[0];
+  const big = MOD.commits.map((c, i) => [i, c[3][k] || 0]).filter(z => z[1]).sort((p, q) => q[1] - p[1]).slice(0, 8);
+  $('#detail2').innerHTML = `<div><div class="crumb">Owning area</div><h2>${esc(lname(k))}</h2>
+    <div class="meta"><b>${nf(a.tc)}</b> commits · <b>${nf(a.tl)}</b> lines changed · active on <b>${days.length}</b> days, <b>${esc(span(iso(days[0]), iso(days[days.length - 1])))}</b>.
+    Busiest day <b>${esc(fmt(iso(busy[0])))}</b> with ${busy[1]} commits.</div></div>
+    <div><div class="meta" style="margin-bottom:6px">Largest commits in this area</div><ul>${big.map(([i]) => crow(i, k)).join('')}</ul></div>`;
+}
+function cellDetail(k, n) {
+  sel2 = {k, n}; draw2();
+  const ids = act[k].ids.get(n);
+  $('#detail2').innerHTML = `<div><div class="crumb">${esc(lname(k))}</div><h2>${esc(fmt(iso(n)))}</h2>
+    <div class="meta"><b>${ids.length}</b> commit${ids.length > 1 ? 's' : ''} · <b>${nf(act[k].l.get(n))}</b> lines changed in this area</div>
+    <div class="nav"><button data-lane="${k}">Whole ${esc(lname(k))} history</button></div></div>
+    <ul>${ids.map(i => crow(i, k)).join('')}</ul>`;
+}
+svg2.addEventListener('click', e => { const r = e.target.closest('.cell'); if (r) cellDetail(r.dataset.k, +r.dataset.n); });
+$('#labels2').addEventListener('click', e => { const d = e.target.closest('[data-k]'); if (d) laneSum(d.dataset.k); });
+$('#labels2').addEventListener('keydown', e => { const d = e.target.closest('[data-k]'); if (d && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); laneSum(d.dataset.k); } });
+$('#detail2').addEventListener('click', e => { const b = e.target.closest('[data-lane]'); if (b) laneSum(b.dataset.lane); });
+$('#metric').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  metric = b.dataset.m; $('#metric').querySelectorAll('button').forEach(z => z.setAttribute('aria-pressed', z === b)); draw2(); });
+svg2.addEventListener('mousemove', e => { const r = e.target.closest('.cell');
+  if (!r) { tip.style.opacity = 0; return; }
+  const k = r.dataset.k, n = +r.dataset.n;
+  tip.innerHTML = `<b>${esc(lname(k))}</b>, ${esc(fmt(iso(n)))}<br>${act[k].c.get(n)} commit${act[k].c.get(n) > 1 ? 's' : ''}, ${nf(act[k].l.get(n))} lines`;
+  tip.style.opacity = 1; tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 16) + 'px'; });
+svg2.addEventListener('mouseleave', () => tip.style.opacity = 0);
+const sync = (a, b) => a.addEventListener('scroll', () => { if (Math.abs(b.scrollLeft - a.scrollLeft) > 1) b.scrollLeft = a.scrollLeft; });
+sync(sc, sc2); sync(sc2, sc);
+
+function item(k, i) {
+  return k === 'task' ? DATA.tasks[i] : k === 'proto' ? protoTasks[i] : k === 'dec' ? DATA.dec[i] : k === 'git' ? lanes[2].items[i] : DATA.sessions[i];
+}
+function markSel() {
+  svg.querySelectorAll('.sel').forEach(g => g.classList.remove('sel'));
+  if (sel) { const g = svg.querySelector(`[data-k="${sel.k}"][data-i="${sel.i}"]`); if (g) g.classList.add('sel'); }
+}
+function show(k, i) {
+  sel = {k, i}; markSel();
+  const t = item(k, i); let h = '';
+  if (k === 'task' || k === 'proto') {
+    const days = dn(t.e) - dn(t.s) + 1, ctx = k === 'task' ? (DATA.ph[t.p] || '') : '';
+    h = `<div><div class="crumb">${esc(t.m)} › ${esc(t.p)}</div><h2>${md(t.t)}</h2>
+      <div class="meta"><b>${esc(span(t.s, t.e))}</b> · ${days} day${days > 1 ? 's' : ''}${k === 'task' ? ` · <b>${commitsIn(t.s, t.e)}</b> commits on those days across all work` : ''}</div>
+      ${ctx ? `<div class="ctx">${md(ctx)}</div>` : ''}
+      <div class="nav"><button data-step="-1">Earlier task</button><button data-step="1">Later task</button></div></div>
+      <ul>${t.b.map(b => b.startsWith('· ') ? `<li class="sub">${md(b.slice(2))}</li>` : `<li>${md(b)}</li>`).join('')}</ul>`;
+  } else if (k === 'dec') {
+    h = `<div><div class="crumb">Key decision · Claude Code session</div><h2>${md(t.t)}</h2><div class="meta"><b>${esc(fmt(t.d))}</b> · ${esc(t.s)}</div>
+      <div class="nav"><button data-step="-1">Earlier decision</button><button data-step="1">Later decision</button></div></div>
+      <ul>${t.b.map(b => `<li>${md(b)}</li>`).join('')}</ul>`;
+  } else if (k === 'git') {
+    h = `<div><div class="crumb">Git</div><h2>${md(t.t)}</h2><div class="meta"><b>${esc(fmt(t.s))}</b></div></div><ul>${t.b.map(b => `<li>${md(b)}</li>`).join('')}</ul>`;
+  } else {
+    const near = DATA.sessions.filter(s => Math.abs(dn(s.d) - dn(t.d)) <= 3);
+    h = `<div><div class="crumb">Claude Code session</div><h2>${md(t.t)}</h2><div class="meta">Last active <b>${esc(fmt(t.d))}</b></div></div>
+      <div><div class="meta" style="margin-bottom:6px">Sessions last active within three days</div><ul>${near.map(s => `<li>${esc(fmt(s.d))}: ${esc(s.t)}</li>`).join('')}</ul></div>`;
+  }
+  $('#detail').innerHTML = h;
+}
+$('#detail').addEventListener('click', e => {
+  const b = e.target.closest('[data-step]'); if (!b || !sel) return;
+  const step = +b.dataset.step;
+  if (sel.k === 'dec') { const n = sel.i + step; if (n >= 0 && n < DATA.dec.length) show('dec', n); return; }
+  const all = [...protoTasks.map((t, i) => ({k: 'proto', i, t})), ...DATA.tasks.map((t, i) => ({k: 'task', i, t}))].sort((a, b) => a.t.s < b.t.s ? -1 : a.t.s > b.t.s ? 1 : (a.t.e < b.t.e ? -1 : 1));
+  const p = all.findIndex(a => a.k === sel.k && a.i === sel.i), n = all[p + step];
+  if (n) { show(n.k, n.i); reveal(n.t.s); }
+});
+function reveal(d) { const X = x(dn(d)); if (X < sc.scrollLeft || X > sc.scrollLeft + sc.clientWidth - 40) sc.scrollLeft = X - 60; }
+
+svg.addEventListener('click', e => { const g = e.target.closest('.bar'); if (g) show(g.dataset.k, +g.dataset.i); });
+svg.addEventListener('keydown', e => { const g = e.target.closest('.bar'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(g.dataset.k, +g.dataset.i); } });
+
+// tooltip
+const tip = $('#tip');
+svg.addEventListener('mousemove', e => {
+  const r = svg.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  const n = Math.floor((px - 12) / (W - 24) * ND); if (n < 0 || n > ND) return;
+  const d = iso(n), cur = svg.querySelector('#cur');
+  cur.setAttribute('x1', x(n + .5)); cur.setAttribute('x2', x(n + .5)); cur.setAttribute('opacity', '.5');
+  const g = e.target.closest('.bar');
+  let h;
+  if (g) { const t = item(g.dataset.k, +g.dataset.i); h = `<b>${esc(t.t)}</b><br>${esc(t.s && t.e ? span(t.s, t.e) : fmt(t.d || t.s))}`; }
+  else if (py < TIDE + AX) {
+    const act = DATA.tasks.filter(t => dn(t.s) <= n && dn(t.e) >= n).map(t => t.t);
+    h = `<b>${esc(fmt(d))}</b>: ${daily[n]} commit${daily[n] === 1 ? '' : 's'}${pdaily[n] ? ` + ${pdaily[n]} in the prototype` : ''}` + (act.length ? '<br>' + act.slice(0, 4).map(esc).join('<br>') + (act.length > 4 ? `<br>+${act.length - 4} more` : '') : '');
+  } else { tip.style.opacity = 0; return; }
+  tip.innerHTML = h; tip.style.opacity = 1;
+  const tw = tip.offsetWidth;
+  tip.style.left = Math.min(innerWidth - tw - 8, e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 16) + 'px';
+});
+svg.addEventListener('mouseleave', () => { tip.style.opacity = 0; const c = svg.querySelector('#cur'); if (c) c.setAttribute('opacity', 0); });
+
+// era zoom
+$('#eraBtns').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('#eraBtns').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  const id = b.dataset.z;
+  if (id === 'all') { zoom = 1; draw(); sc.scrollLeft = 0; return; }
+  const er = ERAS.find(x => x.id === id), len = dn(er.e) - dn(er.s) + 1;
+  zoom = Math.min(10, Math.max(1, ND / (len * 1.15)));
+  draw(); sc.scrollLeft = x(dn(er.s)) - (sc.clientWidth - (x(dn(er.e) + 1) - x(dn(er.s)))) / 2;
+});
+
+// search
+$('#q').addEventListener('input', e => {
+  q = e.target.value.trim().toLowerCase();
+  const n = q ? DATA.tasks.filter(t => (t.t + ' ' + t.b.join(' ')).toLowerCase().includes(q)).length : 0;
+  $('#qn').textContent = q ? `${n} of ${DATA.tasks.length} tasks mention it` : '';
+  draw();
+});
+
+// eras section
+$('#eras').innerHTML = DATA.eras.filter(e => e.text).map(e => `<article class="era" style="--c:${e.col}"><h4>${esc(e.name)}</h4>
+  <div class="when">${esc(span(e.s, e.e))}${e.s && e.id !== 'proto' ? ` · ${commitsIn(e.s, e.e).toLocaleString('en')} commits` : e.id === 'proto' ? ' · 20 commits in its own repository' : ''}</div>
+  <p>${md(e.text)}</p><ul>${e.points.map(p => `<li>${md(p)}</li>`).join('')}</ul>
+  ${e.s ? `<button data-z="${esc(e.id)}">Show on the timeline</button>` : ''}</article>`).join('');
+$('#eras').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $(`#eraBtns [data-z="${b.dataset.z}"]`).click(); $('#eraBtns').scrollIntoView({behavior: 'smooth'}); });
+
+// growth chart
+const G = DATA.growth, gs = $('#g');
+const SER = [['namisync', 'Product', 'var(--m2)'], ['tests', 'Tests', 'var(--m1)'], ['docs', 'Docs', 'var(--m0)'], ['tools', 'Tools', 'var(--plan)']];
+function gdraw() {
+  const W = gs.clientWidth, H = gs.clientHeight, l = 44, r = W < 520 ? 92 : 100, t = 12, b = 26;
+  const top = Math.max(...G.map(g => SER.reduce((a, s) => a + g[s[0]], 0)));
+  const X = i => l + i / (G.length - 1) * (W - l - r), Y = v => t + (1 - v / top) * (H - t - b);
+  let o = '', acc = G.map(() => 0);
+  for (let v = 0; v <= top; v += 100000) o += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${v / 1000}k</text>`;
+  for (const [k, n, c] of SER) {
+    const lo = acc.slice(); acc = acc.map((a, i) => a + G[i][k]);
+    let p = G.map((_, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(acc[i]).toFixed(1)).join('');
+    for (let i = G.length - 1; i >= 0; i--) p += 'L' + X(i).toFixed(1) + ',' + Y(lo[i]).toFixed(1);
+    o += `<path d="${p}Z" fill="${c}" opacity=".9"/>`;
+    const last = G.length - 1, mid = (acc[last] + lo[last]) / 2;
+    o += `<text x="${W - r + 6}" y="${Y(mid) + 4}" style="fill:var(--ink)">${n} ${Math.round(G[last][k] / 1000)}k</text>`;
+  }
+  G.forEach((g, i) => { if (g.date.slice(8) <= '04' && g.date.slice(5, 7) !== '07' || i === 0) o += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${MON[+g.date.slice(5, 7) - 1]}</text>`; });
+  gs.innerHTML = o;
+}
+const L0 = G.find(g => g.date === '2026-07-19'), Lz = G[G.length - 1];
+const ratio = g => (g.tests / g.namisync).toFixed(1);
+$('#gnote').innerHTML = `<p>By 19 July, M0 had ${Math.round(L0.namisync / 1000)}k product lines against ${Math.round(L0.tests / 1000)}k of tests. Today the product is ${Math.round(Lz.namisync / 1000)}k and the tests ${Math.round(Lz.tests / 1000)}k, ${ratio(Lz)} lines of test for every product line.</p>
+  <p>The product line flattened through October and November as consolidation and performance work replaced new features; the one visible drop, near 1 September, is the M1 consolidation pass.</p>
+  <p>The tools jump around 12 August is almost all one file: the 62,539-line executor settlement baseline, frozen as the witness for the settlement audit, plus the 8,000-line audit itself.</p>`;
+
+const ro = new ResizeObserver(() => { draw(); gdraw(); }); ro.observe(sc); ro.observe(gs);
+draw(); gdraw();
+const first = DATA.dec.findIndex(d => /redesign/i.test(d.s));
+show('dec', first < 0 ? 0 : first);
+laneSum('executor');
+}
+</script>
+</body>
+</html>
