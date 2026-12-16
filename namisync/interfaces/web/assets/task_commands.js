@@ -28,6 +28,11 @@ export function createTaskCommands({
   prepareClose, removeClosedTask, resumeReviewReads, setTaskRecoveryError, clearTaskRecoveryError,
   stopped, recovered, released,
 }) {
+  function fixedReviewForSession(task, attempt) {
+    return fixedOutcome(attempt?.recovery) && task.snapshot.sessionId !== null
+      && attempt.sessionId === task.snapshot.sessionId;
+  }
+
   function taskCloseBlockReason(task) {
     if (closePending(task) && !closeManualReady(task)) {
       return closeRecovery(task)?.message ?? task.causes.closeMessage ?? cause("close_wait");
@@ -37,22 +42,23 @@ export function createTaskCommands({
         || taskAdmissionUncertain(task)) return UNKNOWN_OUTCOME_GUIDANCE;
     if (taskExecuteAttemptOpen(task)) return cause("close_execution_in_flight");
     if (listedSessionStale(task)) return cause(listingSession() ? "execution_refresh_delayed" : "execution_refresh_retry");
-    if (task.attempts.inventoryAction?.pending || task.attempts.inventoryAction?.accepted) return fixedOutcome(task.attempts.inventoryAction.recovery)
-      ? UNKNOWN_OUTCOME_GUIDANCE
-      : checkableOutcome(task.attempts.inventoryAction.recovery)
-        ? cause("close_check_inventory")
-        : cause("close_wait_inventory");
-    if (task.attempts.executionControlAttempt?.independent) {
-      if (fixedOutcome(task.attempts.executionControlAttempt.recovery)) return UNKNOWN_OUTCOME_GUIDANCE;
-      if (task.attempts.executionControlAttempt.pending) return checkableOutcome(task.attempts.executionControlAttempt.recovery)
+    const inventory = task.attempts.inventoryAction;
+    if ((inventory?.pending || inventory?.accepted)
+        && !(inventory.reviewCommand && fixedReviewForSession(task, inventory))) {
+      if (fixedOutcome(inventory.recovery)) return UNKNOWN_OUTCOME_GUIDANCE;
+      return cause(checkableOutcome(inventory.recovery) ? "close_check_inventory" : "close_wait_inventory");
+    }
+    const control = task.attempts.executionControlAttempt;
+    if (control?.independent) {
+      if (fixedOutcome(control.recovery) && !fixedReviewForSession(task, control)) return UNKNOWN_OUTCOME_GUIDANCE;
+      if (control.pending) return checkableOutcome(control.recovery)
         ? cause("close_check_cancel")
         : cause("close_wait_cancel");
     }
     if (!checkableOutcome(closeRecovery(task)) && !closeManualReady(task)
         && task.review.review !== null && task.review.review.pending !== null
-        && task.review.review.pending !== "view"
-        && !(fixedOutcome(task.review.review.recovery) && task.snapshot.sessionId !== null
-          && task.review.reviewSessionId === task.snapshot.sessionId)) {
+        && !task.review.review.operation?.replaceable
+        && !fixedReviewForSession(task, task.attempts.reviewOutcome)) {
       return checkableOutcome(task.review.review.recovery)
         || checkableOutcome(task.attempts.executionControlAttempt?.recovery)
         ? cause("close_check_review")

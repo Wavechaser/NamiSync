@@ -2194,6 +2194,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0413"></a>
+
+- MODERATE - FIXED (2026-12-16). Fixed review outcome blocked task cleanup.
+  A final unreadable selection reply left Close disabled even after
+  Reload. The guard compared the native Plan session with an absent
+  execution ID. Inventory also blocked cleanup after a fixed Restore.
+  Retain the original task and session for explicit Close while fencing
+  the old intent. Shell probes exercise Reload, refusal and retry without
+  Execute or repeat selection, and Inventory checks Restore without replay.
+
 <a id="bug-0412"></a>
 
 - MODERATE - FIXED (2026-12-16). Recovery-owner omission.

@@ -2415,26 +2415,20 @@ await until(() => !liveTask.review.executionWindowRefreshRunning);
 assert.equal(liveReview.window, releaseWindowBefore, "reload admission invalidates old refresh before review replacement");
 assert.equal(liveTask.snapshot.snapshot.terminal_result, releaseResultBefore);
 assert.equal(liveTask.review.reviewLoading, true);
-globalThis.planReviewHarness.callbacks.onViewChange(liveReview, { sortColumn: "path" });
-assert.equal(readsFor(liveReview).foregroundReaders, 1);
 
 // A user detail read can observe the newly retained revision during reload.
 // Its real conflict disposition adds dirty intent after reload admission.
 const releaseDetailIndex = executionDetails.length;
-// A detail read does not start while a view change is pending (M2-A13c); this
-// one witnesses a read started before the view change takes hold, so the
-// pending view is set aside for the start only.
-const heldPending = liveReview.pending;
-liveReview.pending = null;
 globalThis.planReviewHarness.callbacks.onExecutionDetail(liveReview, liveReview.window.rows[0]);
 await until(() => executionDetails.length === releaseDetailIndex + 1);
-liveReview.pending = heldPending;
 executionDetails[releaseDetailIndex].resolve({
   disposition: "conflict", execution_revision: 7, operation_id: detailRow.operation_id,
   operation: null, automatic_verification: null, evidence: null,
 });
 await until(() => liveReview.executionDetail === null);
 assert.equal(planWindows.length, controlWindowBase + 1, "dirty detail reconciliation cannot compete with reload");
+globalThis.planReviewHarness.callbacks.onViewChange(liveReview, { sortColumn: "path" });
+assert.equal(readsFor(liveReview).foregroundReaders, 1);
 retainedReload.resolve(retainedSummary);
 await until(() => planWindows.length === controlWindowBase + 2);
 planWindows.at(-1).resolve({
@@ -3048,7 +3042,9 @@ const unknownReviewTask = await showListed({
 });
 probe.select(unknownReviewTaskId);
 await until(() => planOpens.length === unknownOpenBase + 1);
-const unknownSummary = planSummary({ task_id: unknownReviewTaskId });
+const unknownSummary = planSummary({
+  task_id: unknownReviewTaskId, preflight_ready: true, preflight_refusal_count: 0, warning_count: 0,
+});
 planOpens.at(-1).resolve(unknownSummary);
 await until(() => planWindows.length === unknownWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(unknownSummary));
@@ -3080,8 +3076,12 @@ globalThis.planReviewHarness.callbacks.onHighlight(unknownReview, "replace", unk
 await turns();
 assert.equal(planSelections.length, unknownSelectionCount,
   "fixed-unknown review intent blocks a second selection effect");
-// Close stays blocked here: a recorded Unowned defect (M2_PLAN "Close blocked after a fixed-unknown
-// selection"). closeControlOrderTask covers the execution-session Close exemption.
+const unknownExecuteBase = planExecutions.length;
+globalThis.planReviewHarness.callbacks.onExecute(unknownReview, executeInvoker);
+assert.equal(planExecutions.length, unknownExecuteBase);
+const unknownClose = taskButton(unknownReviewTask.label).parentNode.children.find(
+  (element) => element.classList.values.has("nami-task-rail__close"));
+assert.equal(unknownClose.disabled, false, "a fixed selection result permits explicit task cleanup");
 const unknownReloadBase = planOpens.length;
 const unknownReloadWindowBase = planWindows.length;
 probe.pages.plan.onReloadPlan(unknownReviewTask);
@@ -3093,7 +3093,27 @@ await until(() => unknownReviewTask.review.review !== unknownReview);
 assert.equal(unknownReviewTask.review.review.pending, "outcome",
   "a read-only review replacement retains the fixed-unknown intent fence");
 assert.equal(unknownReviewTask.review.review.recovery.canCheck, false);
-(await requestList()).resolve({ tasks: [bystander] });
+for (const label of ["Close", "Retry close for"]) {
+  const review = unknownReviewTask.review.review;
+  globalThis.planReviewHarness.callbacks.onSelect(review, review.window.rows[0], false);
+  globalThis.planReviewHarness.callbacks.onExecute(review, executeInvoker);
+  await turns();
+  assert.equal(planSelections.length, unknownSelectionCount);
+  assert.equal(planExecutions.length, unknownExecuteBase, "reload and refused Close cannot authorize Execute");
+  assert.equal(unknownClose.ariaLabel, `${label} ${unknownReviewTask.label}`);
+  assert.equal(unknownClose.disabled, false);
+  const beforeClose = closes.length;
+  unknownClose.click();
+  await until(() => closes.length === beforeClose + 1);
+  assert.deepEqual(calls.at(-1), ["close", unknownReviewTaskId, unknownReviewSessionId]);
+  if (label === "Close") {
+    closes.at(-1).reject(new Error("temporary close failure"));
+    await until(() => closeFailed(unknownReviewTask));
+    assert.equal(unknownReviewTask.review.review.recovery.message, EXECUTION_FIXED_SENTINEL);
+  } else {
+    closes.at(-1).resolve({ task_id: unknownReviewTaskId, session_id: unknownReviewSessionId, disposition: "closed" });
+  }
+}
 await until(() => taskButton(unknownReviewTask.label) === undefined);
 
 async function openActiveUnknownOutcomeTask(hex) {
@@ -3280,11 +3300,10 @@ assert.equal(reloadedPauseReview.pending, "outcome");
 assertSameNode(reloadedPauseReview.recovery, pauseRecovery,
   "review replacement preserves the original Pause handle");
 assert.equal(reloadedPauseReview.recovery.message, EXECUTION_FIXED_SENTINEL);
-// With no review outcome to check, the Check Plan shows observes the independent Cancel.
-reloadedPauseReview.recovery = null;
+// Check observes the independent Cancel while the original Pause warning stays visible.
 globalThis.planReviewHarness.callbacks.onRetryOutcome(reloadedPauseReview);
 await until(() => cancelObservationCalls === 1);
-reloadedPauseReview.recovery = pauseRecovery;
+assertSameNode(reloadedPauseReview.recovery, pauseRecovery);
 globalThis.planReviewHarness.callbacks.onRetryOutcome(reloadedPauseReview);
 await until(() => cancelObservationCalls === 2);
 assert.equal(executionControls.length, pauseBase + 2, "Check observes without resubmitting Cancel");
@@ -3493,7 +3512,7 @@ for (const [moves, expected] of [[["pausing", "completed"], null], [["paused", "
     `${moves}: the last live lifecycle decides whether the reply is stated`);
   await closeControlOrderTask(task);
 }
-for (const order of ["reply-first", "lifecycle-first"]) {
+for (const order of ["reply-first", "lifecycle-first", "fixed-cancel"]) {
   const task = await openActiveUnknownOutcomeTask("6");
   const review = task.review.review;
   globalThis.planReviewHarness.callbacks.onControl(review, "pause");
@@ -3503,6 +3522,17 @@ for (const order of ["reply-first", "lifecycle-first"]) {
   assert.equal(renderedView(task).canCancelAfterFixedReviewOutcome, true, order);
   globalThis.planReviewHarness.callbacks.onControl(review, "cancel");
   assert.equal(task.attempts.executionControlAttempt.independent, true, order);
+  if (order === "fixed-cancel") {
+    const sent = executionControls.length;
+    executionControls.at(-1).notify({ state: "fixed-unknown", canCheck: false, message: ORDER_FIXED_SENTINEL });
+    executionControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
+    await until(() => !task.attempts.executionControlAttempt.pending);
+    globalThis.planReviewHarness.callbacks.onControl(review, "cancel");
+    assert.equal(executionControls.length, sent, "a fixed independent Cancel cannot be repeated");
+    assert.equal(renderedView(task).closeBlockReason, null, "both fixed controls identify the same session");
+    await closeControlOrderTask(task);
+    continue;
+  }
   // The lost Pause taking effect moves the lifecycle while Cancel stays
   // available (can_stop), so only the accepted attempt fences another Cancel.
   if (order === "lifecycle-first") moveLifecycle(task, "pausing");
@@ -4084,13 +4114,22 @@ assert.equal(planHighlights.length, heldBase + 2);
 {
   resetNavigation();
   heldBase = planHighlights.length;
-  placementReview.pending = "selection";
+  const beforeSelection = planSelections.length;
+  navigationCallbacks.onHighlightedSelect(placementReview, false);
+  await until(() => planSelections.length === beforeSelection + 1);
   navigationCallbacks.onHighlight(placementReview, "replace", placementNode(101), true, 101, 100);
   await placementReview.highlightQueue;
   assert.equal(placementReview.highlightNavigation, null, "an early return clears its pending target");
   assert.equal(navigationCallbacks.onTravelTarget?.(placementReview) ?? null, null,
     "the table reads no pending target");
-  placementReview.pending = null;
+  assert.equal(planHighlights.length, heldBase, "selection blocks navigation");
+  readBase = planWindows.length;
+  const selected = { ...placementReview.summary, disposition: "applied",
+    selection_revision: placementReview.summary.selection_revision + 1 };
+  planSelections.at(-1).resolve(selected);
+  await until(() => planWindows.length === readBase + 1);
+  planWindows.at(-1).resolve(placementWindow(selected, 96));
+  await until(() => placementReview.pending === null);
   navigationCallbacks.onHighlight(placementReview, "replace", placementNode(101), true, 101, 100);
   await until(() => planHighlights.length === heldBase + 1);
   assert.deepEqual(calls.at(-1).slice(4), ["replace", placementNode(101)], "the next step is not swallowed");
@@ -5514,8 +5553,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
 
   {
     // A forced Plan read (a stale window refresh, or Reload view) that finds
-    // no execution gives an unresolved admission a fresh review with no
-    // pending action; the open attempt alone still holds the review.
+    // no execution still projects the original attempt on the fresh review.
     const admission = await unresolvedAdmission("uncertain");
     const { task } = admission;
     const readBase = planOpens.length;
@@ -5526,7 +5564,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     await until(() => planWindows.length === windowBase + 1);
     planWindows.at(-1).resolve(planWindow(admission.ready));
     await until(() => !task.review.reviewLoading);
-    assert.equal(task.review.review.pending, null, "the fresh review has no pending action");
+    assert.equal(task.review.review.pending, "outcome", "the fresh review follows the unresolved attempt");
     assert.equal(taskAdmissionUnresolved(task), true, "a read naming no execution leaves the admission unresolved");
     const highlights = () => calls.filter((call) => call[0] === "highlight-plan").length;
     const highlightBase = highlights();

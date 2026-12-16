@@ -18,9 +18,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S4 are complete. S5 and S7 await acceptance. The order and the
-requirement to shrink are decided. Individual S rows follow the usual
-acceptance rule.
+ids. S1–S4 are complete. Continue through S5–S9 in dependency order
+under the user's Segment S direction. Expand each row at entry.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1566,7 +1565,28 @@ the gaps accepted at B13 closeout.
   - **After close** (user direction, 2026-12-16). `e3ee8c47` makes an
     unconfirmed Execute read the task list and settle from it (BUG-0412).
     Δ +21/+77/0 against `2c0baab8`.
-- **M2-S5 Review reads and actions** (proposed, after S4). Migrate Plan
+- **M2-S5 Review reads and actions** (accepted, 2026-12-16, from `d58037e9`).
+  - **Known instances.** A13c's action-name lifetime tables and parallel
+    loading flags, generation slots and deferred demand. Duplicate Execute
+    and control holds across Reload. Fixed selection after Reload compares
+    an execution ID with the Plan session and blocks Close. Include fixed
+    review/control cleanup, independent Cancel, delayed and refused Close,
+    navigation during view changes and selection, stale windows, publication
+    replacement, failures and queued search across both reviews.
+  - **Two commits.** First derive review holds from commands and owned
+    actions, preserving the original session through refusal and Reload.
+    Then consolidate read demand, ownership and settlement. Cover
+    `app.js`, task state, task/session/Setup commands and review consumers,
+    browser fixtures, shell, flow, component, static and timing checks.
+    Update INTERFACES, PRESENTATION, TESTS and affected defect records.
+    Preserve A13c U1–U3 and U5–U10, BUG-0412, native custody and bounded
+    windows. Gesture scope stays in S6. No new transport or host operation.
+  - **Verification.** Reverse replies and replace the publication during
+    a pending command. Require one submission, no stale paint and exact
+    session cleanup. Run the matrix, shell, both reviews, bridge, timing
+    hooks, ordinary suite, import checks and independent integrated review.
+
+  Migrate Plan
   and Inventory together. Move table-loading hooks with their owners
   in `app.js` and `bridge.js`. Replace independent writes to `pending`, action
   names as lifetime rules and per-callback token checks with transitions

@@ -176,6 +176,10 @@ rail and panel callbacks, and check calls and rendered results. A held
 background start can trigger a list without adding a refresh API. Keep
 synthetic task records local to isolated component fixtures. Review
 read, window and startup probes still have their own focused triggers.
+The review ownership checks require getter-only pending and recovery
+projections on both publications. The flow matrix and shell probes
+exercise retirement, replacement and fixed outcomes. Adding a control
+name no longer requires classifying its lifetime in a table.
 
 ```powershell
 $env:NAMISYNC_TEST_NODE = 'C:\path\to\node.exe'

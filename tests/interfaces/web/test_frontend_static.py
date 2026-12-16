@@ -806,15 +806,20 @@ def test_review_read_owner_scan_flags_each_bypass(caller: str, mutation: str, la
     assert [violation.split(":")[0] for violation in violations] == [label], violations
 
 
-# M2-A13c review action helper: a renew retires the flow holding a review's
-# action, and that flow clears its pending marker only under its own token, so
-# renewReviewAction, which settles the marker, is the one place a review's
-# action (or any slot named action) is renewed. A review's action slot is made
-# only with a new review, never assigned to one. Same scan as REVIEW_READ_SITES;
-# a slot aliased to another name (`const { action: a } = review; a.renew()`) is
-# invisible.
+# Only renewReviewAction retires an action. The read owners create the slots.
+# Check direct writes through the review names used in the shell and commands.
+# Aliases under unrelated names remain invisible to this scan.
+_JS_REVIEW = r"\b(?:review|\w+Review|reviewOwner)\b"
+_JS_HOLD = r"(?:pending|recovery|outcomeAction)"
 _JS_ACTION = rf"(?:\baction\b|\[\s*{_JS_QUOTE}action{_JS_QUOTE}\s*\])"
+REVIEW_HOLD_SITES = {
+    "review hold assignment": (
+        rf"{_JS_REVIEW}\s*(?:\.\s*{_JS_HOLD}|\[\s*{_JS_QUOTE}{_JS_HOLD}{_JS_QUOTE}\s*\])\s*(?:\|\||&&|\?\?)?=(?!=)"
+        rf"|Object\.assign\(\s*(?:\w+\.)*{_JS_REVIEW}\s*,\s*\{{[^{{}}]*\b{_JS_HOLD}\s*:", _REVIEW_WRITERS, {}),
+}
 REVIEW_ACTION_SITES = {
+    "bound review": (r"\bbindReview\s*\(", _REVIEW_WRITERS,
+                     {("app.js", "readInventoryReview"): 1, ("app.js", "readPlanReview"): 1}),
     "action renew": (rf"{_JS_ACTION}\s*(?:\??\.\s*renew\b|(?:\?\.)?\[\s*{_JS_QUOTE}renew{_JS_QUOTE})", None,
                      {("app.js", "renewReviewAction"): 1}),
     "action assignment": (rf"(?:\.\s*action\b|\[\s*{_JS_QUOTE}action{_JS_QUOTE}\s*\])\s*=(?!=)", _REVIEW_WRITERS, {}),
@@ -827,10 +832,7 @@ def test_review_actions_renew_only_through_their_owner() -> None:
     assert _review_read_owner_violations(_source_assets(), REVIEW_ACTION_SITES) == []
 
 
-# The helper fails closed: a pending value it neither retires nor holds keeps
-# its flow's action. Every literal written to a `pending` member, and every
-# control name (a control's pending is its action name), must still be a key
-# of its tables, so a new value is classified there before it ships.
+# Read a JavaScript expression up to its enclosing delimiter.
 def _js_expression_after(code: str, start: int) -> str:
     depth, index = 0, start
     while index < len(code):
@@ -850,57 +852,29 @@ def _js_expression_after(code: str, start: int) -> str:
     return code[start:index]
 
 
-def _unclassified_pending_values(sources: dict[str, str]) -> set[str]:
-    app = _js_code(sources["app.js"])
-    retired = re.search(r"^const RETIRED_NOTICES = \{(.*?)^\};", app, re.MULTILINE | re.DOTALL)
-    held = re.search(r"^const HELD_PENDING = \[(.*?)\];", app, re.MULTILINE | re.DOTALL)
-    assert retired is not None and held is not None
-    classified = set(re.findall(r"""^\s*(?:"([\w-]+)"|(\w+))\s*:|,\s*(?:"([\w-]+)"|(\w+))\s*:""",
-                                retired[1], re.MULTILINE))
-    known = {name for match in classified for name in match if name} | set(re.findall(r'"([\w-]+)"', held[1]))
-    written = set()
-    # The shell and commands write reviews. The pages' own pending fields are views of them.
-    for name, source in ((name, _js_code(source)) for name, source in sources.items()):
-        writes = rf"(?:\.\s*pending\b|\[\s*{_JS_QUOTE}pending{_JS_QUOTE}\s*\])\s*=(?!=)|\bpending\s*:|" \
-            if name in _REVIEW_WRITERS else ""
-        for match in re.finditer(rf"{writes}\btoggleAction\s*=(?!=)", source):
-            expression = _js_expression_after(source, match.end())
-            for literal in _JS_STRING_OR_COMMENT.finditer(expression):
-                # A literal compared in a condition is not written.
-                if literal[1] and not re.search(r"[=!]==?\s*$", expression[:literal.start()]):
-                    written.add(literal[1][1:-1])
-        written |= set(re.findall(rf"\bonControl\??\.?\(\s*{_JS_QUOTE}([^\"'`]*){_JS_QUOTE}", source))
-    return written - known
+def test_bound_review_holds_are_getters_without_setters() -> None:
+    sources = _source_assets()
+    source = _js_code(sources["task_record.js"])
+    bind = re.search(r"Object\.defineProperties\(\s*review\s*,\s*", source)
+    assert bind is not None and _js_enclosing(source, bind.start()) == "bindReview"
+    descriptors = _js_expression_after(source, bind.end())
+    for field in ("pending", "recovery", "outcomeAction"):
+        member = re.search(rf"\b{field}\s*:\s*", descriptors)
+        assert member is not None, field
+        descriptor = _js_expression_after(descriptors, member.end())
+        assert re.search(r"\bget\s*[:(]", descriptor), field
+        assert not re.search(r"\bset\s*[:(]", descriptor), field
+    assert _review_read_owner_violations(sources, REVIEW_HOLD_SITES) == []
 
 
-def test_every_review_pending_value_is_classified_by_the_action_owner() -> None:
-    assert _unclassified_pending_values(_source_assets()) == set()
-
-
-@pytest.mark.parametrize(("mutation", "value"), (
-    ('task.review.review.pending = "rename";', "rename"),
-    ("Object.assign(task.review.review, { pending: 'refresh' });", "refresh"),
-    ('task.review.review.pending = task.id ? "a" : `b`;', "a"),
+@pytest.mark.parametrize(("asset", "mutation"), (
+    ("app.js", 'task.review.review.pending = "view";'),
+    ("session_commands.js", "currentReview.recovery = null;"),
+    ("task_commands.js", 'review["outcomeAction"] = actionName;'),
+    ("setup_commands.js", "Object.assign(task.review.inventoryReview, { pending: null });"),
 ))
-def test_the_pending_classification_scan_flags_a_new_value(mutation: str, value: str) -> None:
-    sources = _source_assets()
-    anchor = re.search(r"^function selectTask\(.*\{\n", sources["app.js"], re.MULTILINE)
-    assert anchor is not None
-    sources["app.js"] = f"{sources['app.js'][:anchor.end()]}  {mutation}\n{sources['app.js'][anchor.end():]}"
-    assert value in _unclassified_pending_values(sources)
-
-
-def test_the_pending_classification_scan_follows_command_writers() -> None:
-    sources = _source_assets()
-    for name in ("task_commands", "setup_commands", "session_commands"):
-        sources[f"{name}.js"] += f'\nreview.pending = "{name}";\n'
-    assert _unclassified_pending_values(sources) == {"task_commands", "setup_commands", "session_commands"}
-
-
-def test_a_new_control_name_is_flagged() -> None:
-    sources = _source_assets()
-    sources["review_status.js"] = sources["review_status.js"].replace('onControl("cancel")', 'onControl("stop")', 1)
-    assert _unclassified_pending_values(sources) == {"stop"}
+def test_review_hold_scan_flags_writes(asset: str, mutation: str) -> None:
+    assert _review_read_owner_violations({asset: mutation}, REVIEW_HOLD_SITES)
 
 
 @pytest.mark.parametrize(("mutation", "label"), (

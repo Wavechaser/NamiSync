@@ -104,6 +104,7 @@ export function createTaskRecord(summary, label) {
       start: { form: null, setupRead: slot("setup-read") },
       executionAttempt: null,
       executionControlAttempt: null,
+      reviewOutcome: null,
       inventoryAction: null,
       close: null,
       drain: {
@@ -272,16 +273,34 @@ export const closeManualReady = (task) => task?.attempts.close?.state === "retry
 export const closeFailed = (task) => ["failed", "retry"].includes(task?.attempts.close?.state);
 export const closeHoldsReview = (task) => closePending(task) || task?.attempts.close?.state === "uncertain";
 
-// Task holds survive a read replacing the review during a command.
+// Only local presentation work belongs to a publication. Commands and
+// unconfirmed mutations survive replacement of the Plan review.
 export function bindReview(task, review) {
-  let action = review.pending;
-  return Object.defineProperty(review, "pending", {
-    get() {
+  const plan = () => task.review.review === review;
+  const control = () => {
+    const attempt = task.attempts.executionControlAttempt;
+    return attempt?.pending && !attempt.independent && attempt.sessionId === task.snapshot.sessionId
+      ? attempt : null;
+  };
+  return Object.defineProperties(review, {
+    pending: { get() {
       if (closeHoldsReview(task)) return "close";
       const start = task.attempts.start.form?.attempt;
-      return start?.kind === "plan-again" && start.running ? "plan-again" : action;
-    },
-    set(value) { action = value; },
+      if (start?.kind === "plan-again" && start.running) return "plan-again";
+      if (plan()) {
+        const execution = task.attempts.executionAttempt;
+        if (execution) return execution.state === "confirming" ? "confirmation"
+          : execution.state === "uncertain" ? "outcome" : "execute";
+        if (task.attempts.reviewOutcome) return "outcome";
+        if (control()) return control().actionName;
+      }
+      return review.operation?.kind ?? null;
+    } },
+    recovery: { get() {
+      return plan() ? task.attempts.reviewOutcome?.recovery ?? control()?.recovery
+        ?? review.operation?.recovery ?? null : null;
+    } },
+    outcomeAction: { get() { return plan() ? task.attempts.reviewOutcome?.actionName ?? null : null; } },
   });
 }
 export const drainUnavailable = (task) => task?.attempts.drain.drainUnavailable;

@@ -1307,6 +1307,13 @@ Pending waits for terminal progress, uncertainty retains recovery, refusal
 releases the hold and confirmed closure retires the task and its reads.
 Navigation alone retires no command. A replacement review preserves a
 pending control separately from a fixed outcome and independent Cancel.
+The task retains the native session that accepted a protected selection
+or control request. Before Execute this is the Plan session. A fixed
+unreadable final response permits explicit Close on that exact pair,
+including Inventory visibility and integrity control. Reload and refused
+Close preserve the warning and block replay. Cleanup says nothing about
+the original effect. Unknown starts, admission, release and Close retain
+their separate fences.
 
 **Plan again (S4).** The originating form retains its attempt across
 navigation. Check follows that attempt even when a read replaces the

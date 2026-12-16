@@ -10,7 +10,16 @@ reply cannot replace Verify. Review state admits a read only for its retained
 task, publication and applicable view, window or detail revision. Supersession
 retires the stale result. Derive Close holds from the command and reconcile
 needed reads after refusal, on return or refresh. Keep deliberate search
-input. A preset listing revision changes available choices. Only a matching
+input.
+
+A bound review projects pending state and recovery from its task attempts
+and its own current operation. Superseding a view change retires that
+operation and its notices. A selection keeps its place through a requested
+reread. An unconfirmed protected mutation stays with the task across
+publication replacement. The command name and displayed text do not
+determine when work retires.
+
+A preset listing revision changes available choices. Only a matching
 Apply may replace the originating draft at its captured revision.
 
 ## Retained execution review and evidence classification

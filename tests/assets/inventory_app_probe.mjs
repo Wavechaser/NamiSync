@@ -201,7 +201,7 @@ taskSnapshot = { task_id: taskId, session_id: sessionId, session_state: "active"
   plan_request_id: null, session_kind: "inventory" };
 // Each unrelated Plan again completion prompts the shell to list tasks without
 // moving the selected page. Hold them before starting the foreground races.
-const backgroundPlans = Array.from({ length: 51 }, (_, index) => {
+const backgroundPlans = Array.from({ length: 52 }, (_, index) => {
   const id = (1000 + index).toString(16).padStart(32, "0");
   return { task_id:"task-" + id, session_id:id, request_id:id, plan_request_id:id,
     task_kind:"sync-plan", session_kind:"sync-plan", session_state:"completed",
@@ -285,7 +285,7 @@ const { OutcomeUnavailableError } = await modules.load("bridge.js");
 // Each review owns its read-token slots, as app.js builds them.
 const reviewSlots = () => ({action:slot("review-action"), windowRequest:slot("window-request"),
   highlightRun:slot("highlight-run")});
-const { controlState, executionExists, sessionState: taskSessionState } = await modules.load("task_record.js");
+const { bindReview, controlState, executionExists, sessionState: taskSessionState } = await modules.load("task_record.js");
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await modules.load("causes.js");
 // Every render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
@@ -602,7 +602,14 @@ for (const [block, unblock] of [
     delayedRefresh.reject(new Error("Refresh refused"));
     delayedRefresh = null;
   }],
-  [() => { review.pending = "view"; }, () => { review.pending = null; }],
+  [() => {
+    delayedView = defer();
+    void app.changeInventoryView(review, {searchQuery:query});
+    assert.equal(review.pending, "view");
+  }, () => {
+    delayedView.resolve(summary());
+    delayedView = null;
+  }],
   [() => {
     globalThis.inventoryHarness.closeTask = (_id, _session, notify) => {
       notify(fakeRecoveryHandle({canCheck:true, message:ORIGINAL_RESULT_PENDING, check() {}}));
@@ -621,12 +628,13 @@ for (const [block, unblock] of [
   const queued = app.loadInventoryWindow(review, 24);
   const reads = calls.filter(([name]) => name === "window").length;
   block();
+  const priorNotice = review.message;
   delayedWindow = null;
   heldRead.resolve(Promise.reject(new Error("obsolete window rejection")));
   assert.equal(await held, null);
   assert.equal(await queued, null);
   assert.equal(calls.filter(([name]) => name === "window").length, reads);
-  assert.equal(review.message, null);
+  assert.equal(review.message, priorNotice);
   unblock(); await tick(false);
 }
 delayedWindow = defer();
@@ -1592,9 +1600,9 @@ const alignedWindow = (offset, summary = authoritativeHighlight) => ({...fixture
   view_revision:summary.view_revision, highlight_revision:summary.highlight_revision, offset,
   rows:completeRows.filter(row => row.visible_index >= offset && row.visible_index < offset + 256)
     .map(row => ({...row, highlighted:row.node_id === summary.highlight_focus_node_id}))});
-const alignedReview = {summary:authoritativeHighlight, window:alignedWindow(0), pending:null, message:null,
+const alignedReview = bindReview(alignedTask, {summary:authoritativeHighlight, window:alignedWindow(0), message:null,
   queuedSearchQuery:null, ...reviewSlots(), detailRead:slot("inventory-detail"), detail:null,
-  scrollTop:250*24, highlightQueue:Promise.resolve()};
+  scrollTop:250*24, highlightQueue:Promise.resolve()});
 alignedTask.review.inventoryReview = alignedReview;
 assert.equal(alignedTask.review.inventoryLoading, false, "the highlight fixture starts with a released published view");
 const rowMutations = [], rowReads = [], rangeSelections = [];
@@ -2535,7 +2543,7 @@ assert.ok(calls.filter(([name, taskId]) => name === "plan-open" && taskId === ra
 // the settled start and the newly confirmed view, never its stale revision.
 // "accepted-unlisted" fails the post-start task listing, so the settled start
 // itself must send the queued search.
-for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", "search-first"]) {
+for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", "search-first", "fixed-visibility"]) {
   const searchTaskId = `task-search-${outcome}`;
   let current = {...fixture.views.default.summary, task_id:searchTaskId,
     request_id:"1".repeat(32), view_revision:40, search_query:"",
@@ -2565,6 +2573,29 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   const owner = await listTask(taskSnapshot);
   probe.select(searchTaskId); await tick();
   const initialReview = owner.review.inventoryReview;
+  if (outcome === "fixed-visibility") {
+    const closed = [];
+    globalThis.inventoryHarness.closeTask = (...args) => {
+      closed.push(args.slice(0, 2));
+      return originalClose(...args);
+    };
+    delayedVisibility = defer();
+    const sent = app.runInventoryAction(initialReview, "restore", null);
+    probe.close(searchTaskId);
+    assert.deepEqual(closed, [], "pending Restore holds Close");
+    Object.assign(delayedVisibility.recovery, {state:"fixed-unknown", canCheck:false});
+    delayedVisibility.reject(new OutcomeUnavailableError("invalid Restore response"));
+    await sent;
+    delayedVisibility = null;
+    const before = calls.filter(([name]) => name === "restore").length;
+    await app.runInventoryAction(initialReview, "restore", null);
+    assert.equal(calls.filter(([name]) => name === "restore").length, before);
+    probe.close(searchTaskId);
+    await tick();
+    assert.deepEqual(closed, [[searchTaskId, taskSnapshot.session_id]], "fixed Restore permits exact cleanup");
+    globalThis.inventoryHarness.closeTask = originalClose;
+    continue;
+  }
   if (outcome === "search-first") {
     const searching = app.changeInventoryView(initialReview, {searchQuery:"first"});
     probe.pages.inventory.onStart(initialReview, "verify", trigger); await tick(false);

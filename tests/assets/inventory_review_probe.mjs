@@ -1575,9 +1575,9 @@ for (const cancel of [() => firstLiveRow().click(),
     if (ending === "view change") model.hold = true;
     const sentBefore = model.sent.length;
     down(ending === "conflict");
-    if (ending === "pending") liveReview.pending = "selection";
+    if (ending === "pending") liveReview.operation = {kind:"selection"};
     await settle();
-    if (ending === "pending") liveReview.pending = null;
+    if (ending === "pending") liveReview.operation = null;
     if (ending === "view change") {
       app.panel.renderSettings();
       model.hold = false;
@@ -1854,7 +1854,7 @@ app.panel.render(liveTask);
 assert.equal(treeViewport.scrollTop, 30 * 24, "an explicit Follow offset writes during the user's gesture");
 treeViewport.dispatch("scroll");
 while (frames.length) frames.shift()();
-liveReview.pending = "selection";
+liveReview.operation = {kind:"selection"};
 app.panel.render(liveTask);
 treeViewport.dispatch("wheel");
 treeViewport.scrollTop = 40 * 24;
@@ -1868,7 +1868,7 @@ assert.equal(liveReview.activeNodeId, blockedFollowNode);
 assert.deepEqual(liveReview.activeRefreshTarget, blockedRefreshTarget);
 assert.equal(liveReview.detail, blockedFollowDetails);
 assert.equal(liveHighlights.length, blockedFollowHighlights, "blocked row gestures remain inert");
-liveReview.pending = null;
+liveReview.operation = null;
 probe.drains.get(liveTask.id).update(null, {session_id:liveTask.snapshot.sessionId,
   session_state:"active", lifecycle_state:"running", session_progress:"continuation", phase:"verify",
   active_item:{item_id:"1:60", item_type:"integrity"}, presentation:{item_percent:25}});

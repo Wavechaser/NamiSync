@@ -65,12 +65,7 @@ export function createSessionCommands({
       task.attempts.executionAttempt = null;
       attempt.dismiss?.();
       const review = task.review.review;
-      if (review !== null) {
-        if (review.pending === { confirming: "confirmation", submitting: "execute", uncertain: "outcome" }[attempt.state]) {
-          review.pending = null;
-        }
-        review.message = null;
-      }
+      if (review !== null) review.message = null;
     }
   }
 
@@ -123,15 +118,7 @@ export function createSessionCommands({
     if (!control) return;
     if (changed || ended) {
       task.attempts.executionControlAttempt = null;
-      const review = task.review.review;
-      if (review?.pending === control.actionName) review.pending = null;
-      if (control.recovery && review?.recovery === control.recovery) {
-        review.recovery = null;
-        if (review.outcomeAction === control.actionName) {
-          review.pending = null;
-          review.outcomeAction = null;
-        }
-      }
+      if (task.attempts.reviewOutcome?.sessionId === control.sessionId) task.attempts.reviewOutcome = null;
     } else if (controlState !== null) {
       // A lifecycle may return to the state at submission. A retained
       // acceptance still fences an independent Cancel after that round trip.
@@ -167,7 +154,6 @@ export function createSessionCommands({
       state: review.summary.requires_destructive_confirmation ? "confirming" : "submitting",
     };
     task.attempts.executionAttempt = attempt;
-    review.pending = attempt.state === "confirming" ? "confirmation" : "execute";
     review.message = attempt.state === "confirming"
       ? cause("confirm_destructive")
       : cause("execution_starting");
@@ -182,7 +168,6 @@ export function createSessionCommands({
         });
       } catch (_error) {
         task.attempts.executionAttempt = null;
-        review.pending = null;
         review.message = cause("confirmation_unavailable");
         renderTasks();
       }
@@ -195,7 +180,6 @@ export function createSessionCommands({
     if (task.attempts.executionAttempt !== attempt || attempt.state !== "confirming") return;
     task.attempts.executionAttempt = null;
     if (task.review.review === attempt.review) {
-      attempt.review.pending = null;
       attempt.review.message = null;
     }
     renderTasks();
@@ -218,7 +202,6 @@ export function createSessionCommands({
     attempt.submissionStarted = true;
     attempt.state = "submitting";
     if (task.review.review !== null) {
-      task.review.review.pending = "execute";
       task.review.review.message = attempt.destructiveAcknowledged
         ? cause("execution_confirmed_starting")
         : cause("execution_starting");
@@ -245,7 +228,6 @@ export function createSessionCommands({
       if (currentReview === null) return;
       if (result.disposition === "preflight-refused") {
         currentReview.message = executionRefusalMessage(result.refusal);
-        currentReview.pending = null;
         renderTasks();
         return;
       }
@@ -254,7 +236,6 @@ export function createSessionCommands({
         : result.disposition === "conflict"
           ? cause("selection_changed_execute")
           : cause("execution_admission_running");
-      currentReview.pending = null;
       renderTasks();
       await readPlan(task);
     } catch (error) {
@@ -262,15 +243,11 @@ export function createSessionCommands({
       const currentReview = task.review.review;
       if (error instanceof StartPlanUncertainError) {
         attempt.state = "uncertain";
-        if (currentReview !== null) {
-          currentReview.pending = "outcome";
-          currentReview.message = null;
-        }
+        if (currentReview !== null) currentReview.message = null;
         readUncertainExecution(task);
       } else {
         task.attempts.executionAttempt = null;
         if (currentReview !== null) {
-          currentReview.pending = null;
           currentReview.message = taskStartFailureMessage(error, currentReview.summary.preflight_ready
             ? "execution_not_started" : "plan_refused");
         }
@@ -312,17 +289,12 @@ export function createSessionCommands({
       liveMoved: false,
     };
     task.attempts.executionControlAttempt = attempt;
-    if (!independentCancel) {
-      review.pending = actionName;
-    }
     renderTasks();
     const stillOwned = () => ownsTask(task)
       && task.snapshot.sessionId === sessionId && task.attempts.executionControlAttempt === attempt;
     try {
       const result = await controlExecution(task.id, sessionId, actionName,
-        ownedAttemptRecovery(attempt, () => stillOwned() && task.review.review !== null, (recovery) => {
-          if (!independentCancel) task.review.review.recovery = recovery;
-        }));
+        ownedAttemptRecovery(attempt, stillOwned));
       if (!stillOwned() || taskSessionState(task) !== "active" || task.attempts.drain.drainUnavailable) return;
       if (result.accepted) attempt.accepted = true;
       else if (!attempt.liveMoved) attempt.refusal = cause("control_not_accepted", { action: actionName, detail: result.detail });
@@ -335,7 +307,7 @@ export function createSessionCommands({
         if (independentCancel && error instanceof OutcomeUnavailableError) {
           attempt.refusal = null;
         } else if (!independentCancel && task.review.review !== null
-            && retainReviewOutcome(task.review.review, error, actionName)) {
+            && retainReviewOutcome(task, error, attempt)) {
           attempt.refusal = null;
         } else {
           attempt.refusal = cause("control_refused", { action: actionName });
@@ -344,7 +316,6 @@ export function createSessionCommands({
     } finally {
       if (stillOwned()) {
         attempt.pending = false;
-        if (!independentCancel && task.review.review?.pending === actionName) task.review.review.pending = null;
         renderTasks();
       }
     }
@@ -463,7 +434,7 @@ export function createSessionCommands({
         || taskSessionState(task) !== "active" || task.snapshot.sessionId === null
         || !["baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind)
         || !["pause", "resume", "cancel"].includes(actionName)) return;
-    const attempt = { kind: "integrity-control", sessionId: task.snapshot.sessionId, actionName,
+    const attempt = { kind: "integrity-control", reviewCommand: true, sessionId: task.snapshot.sessionId, actionName,
       pending: true, accepted: false, recovery: null, refusal: null };
     task.attempts.inventoryAction = attempt;
     renderTasks();
@@ -522,7 +493,7 @@ export function createSessionCommands({
     if (!inventoryActionEligible(task, review, kind, nodeId)) return;
     const attempt = {
       kind, sessionId: task.snapshot.sessionId, requestId: task.snapshot.requestId, revision: review.summary.view_revision,
-      nodeId, commandId: inventoryCommandId(), review,
+      nodeId, commandId: inventoryCommandId(), review, reviewCommand: kind !== "refresh",
       pending: true, recovery: null,
       message: kind === "refresh" ? cause("inventory_scan_starting") : cause("visibility_updating"),
     };
