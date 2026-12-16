@@ -286,7 +286,7 @@ def _run_setup_scenario(
     return initial
 
 
-_TRACE_ASSET_NAMES = ("bridge.js", "plan_review.js", "app.js")
+_TRACE_ASSET_NAMES = ("bridge.js", "plan_review.js", "setup_commands.js")
 
 
 def _copy_plan_again_trace_assets(root: Path) -> tuple[Path, dict[str, bytes]]:
@@ -340,13 +340,12 @@ def test_plan_again_trace_transforms_exact_assets_and_restores_bytes(
                     )
                 instrumented = (asset_root / name).read_bytes()
                 assert instrumented == expected.encode("utf-8")
-                if name == "app.js":
+                if name == "setup_commands.js":
                     normalized = instrumented.decode("utf-8").replace("\r\n", "\n")
                     assert 'const navigation = nav.view.token;' in normalized
-                    assert '''  if (attempt.kind === "plan-again" && nav.view.token === navigation
-      && nav.location.taskId === task.id && taskPageShown()) {
-    selectTask(startedTask.id);
-  }''' in normalized
+                    assert '''      if (nav.view.token === navigation && nav.location.taskId === task.id && nav.location.page === "task") {
+        selectTask(result.task_id);
+      }''' in normalized
                 assert hashes[name] == {
                     "original": hashlib.sha256(originals[name]).hexdigest(),
                     "instrumented": hashlib.sha256(instrumented).hexdigest(),
@@ -372,17 +371,17 @@ def test_plan_again_trace_anchor_failure_makes_no_partial_mutation(
     import _plan_again_trace as trace_helper
 
     asset_root, _originals = _copy_plan_again_trace_assets(tmp_path)
-    app_path = asset_root / "app.js"
-    anchor = trace_helper._ASSET_PATCHES["app.js"][-1][0]
-    text = app_path.read_text(encoding="utf-8")
+    commands = asset_root / "setup_commands.js"
+    anchor = trace_helper._ASSET_PATCHES["setup_commands.js"][-1][0]
+    text = commands.read_text(encoding="utf-8")
     assert text.count(anchor) == 1
-    app_path.write_text(text.replace(anchor, "// removed trace anchor\n", 1), encoding="utf-8")
+    commands.write_text(text.replace(anchor, "// removed trace anchor\n", 1), encoding="utf-8")
     before = {
         name: (asset_root / name).read_bytes()
         for name in _TRACE_ASSET_NAMES
     }
 
-    with pytest.raises(AssertionError, match="anchor drifted in app.js"):
+    with pytest.raises(AssertionError, match="anchor drifted in setup_commands.js"):
         with installed_plan_again_trace(tmp_path):
             raise AssertionError("context must not open")
 

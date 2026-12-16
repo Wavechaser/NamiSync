@@ -178,120 +178,65 @@ _PLAN_RENDER_TRACE = r'''    planAgain.disabled = (review.pending !== null && !c
     globalThis.__namiPlanAgainTrace?.record("button-projection", !planAgain.disabled ? "enabled" : review.pending !== null ? "pending" : "ineligible");
 '''
 
-_APP_CALLBACK = r'''async function planAgainFromReview(review) {
-  const task = currentReviewTask(review);
+_SETUP_CALLBACK = r'''  async function planAgainFromReview(review) {
+    const task = currentReviewTask(review);
 '''
-_APP_CALLBACK_TRACE = r'''async function planAgainFromReview(review) {
-  const task = currentReviewTask(review);
-  const retained = retainedReviewTask(review);
-  globalThis.__namiPlanAgainTrace?.record("callback-identity", task !== null ? "current" : retained !== null ? "retained-not-current" : "replaced");
-  globalThis.__namiPlanAgainTrace?.record("callback-pending", review.pending === null ? "clear" : "pending");
+_SETUP_CALLBACK_TRACE = _SETUP_CALLBACK + r'''    const retained = retainedReviewTask(review);
+    globalThis.__namiPlanAgainTrace?.record("callback-identity", task !== null ? "current" : retained !== null ? "retained-not-current" : "replaced");
+    globalThis.__namiPlanAgainTrace?.record("callback-pending", review.pending === null ? "clear" : "pending");
 '''
 
-_APP_ELIGIBILITY = r'''function canStartPlanAgain(task) {
+_SETUP_ELIGIBILITY = r'''  function canStartPlanAgain(task) {
 '''
-_APP_ELIGIBILITY_TRACE = r'''function canStartPlanAgain(task) {
-  const eligible = canStartPlanAgainUntraced(task);
-  globalThis.__namiPlanAgainTrace?.record("eligibility", eligible ? "enabled" : "ineligible");
-  return eligible;
-}
+_SETUP_ELIGIBILITY_TRACE = _SETUP_ELIGIBILITY + r'''    const eligible = canStartPlanAgainUntraced(task);
+    globalThis.__namiPlanAgainTrace?.record("eligibility", eligible ? "enabled" : "ineligible");
+    return eligible;
+  }
 
-function canStartPlanAgainUntraced(task) {
-'''
-
-_APP_START = r'''  if (!canStartPlanAgain(task)) return false;
-  if (form.attempt !== null) {
-    return retryFormAttempt(task, form, "plan-again");
-  }
-'''
-_APP_START_TRACE = r'''  if (!canStartPlanAgain(task)) {
-    globalThis.__namiPlanAgainTrace?.record("attempt-route", "blocked");
-    return false;
-  }
-  if (form.attempt !== null) {
-    globalThis.__namiPlanAgainTrace?.record("attempt-route", "retry");
-    return retryFormAttempt(task, form, "plan-again");
-  }
-  globalThis.__namiPlanAgainTrace?.record("attempt-route", "fresh");
+  function canStartPlanAgainUntraced(task) {
 '''
 
-_APP_BEGIN = r'''  const attempt = beginFormAttempt(task, form, "plan-again");
-  if (attempt === null || !freshFormAttempt(task, form, attempt, revision)) return false;
+_SETUP_START = r'''    if (!canStartPlanAgain(task)) return false;
+    if (form.attempt !== null) return retryFormAttempt(form, "plan-again");
 '''
-_APP_BEGIN_TRACE = r'''  const attempt = beginFormAttempt(task, form, "plan-again");
-  const fresh = attempt !== null && freshFormAttempt(task, form, attempt, revision);
-  globalThis.__namiPlanAgainTrace?.record("attempt-created", attempt === null ? "none" : fresh ? "fresh" : "stale");
-  if (!fresh) return false;
-'''
-
-_APP_DISPATCH_START = r'''async function dispatchFormAttempt(task, form, attempt, submit) {
-  const navigation = nav.view.token;
-  const requestToken = capacityToken;
-  let startedTask = null;
-  attempt.dispatched = true;
-  renderTasks();
-  try {
-    const result = await submit();
-    startedTask = adoptTaskStart(result, attempt.kind === "inventory" ? "inventory" : "sync-plan");
-'''
-_APP_DISPATCH_START_TRACE = r'''async function dispatchFormAttempt(task, form, attempt, submit) {
-  const navigation = nav.view.token;
-  const requestToken = capacityToken;
-  let startedTask = null;
-  attempt.dispatched = true;
-  renderTasks();
-  const countBeforeRefresh = attempt.kind === "plan-again" ? tasks.size : null;
-  if (attempt.kind === "plan-again") globalThis.__namiPlanAgainTrace?.record("dispatch", "submitted");
-  try {
-    const result = await submit();
-    startedTask = adoptTaskStart(result, attempt.kind === "inventory" ? "inventory" : "sync-plan");
-    if (attempt.kind === "plan-again") globalThis.__namiPlanAgainTrace?.record("dispatch-settle", "success");
+_SETUP_START_TRACE = r'''    if (!canStartPlanAgain(task)) {
+      globalThis.__namiPlanAgainTrace?.record("attempt-route", "blocked");
+      return false;
+    }
+    globalThis.__namiPlanAgainTrace?.record("attempt-route", form.attempt !== null ? "retry" : "fresh");
+    if (form.attempt !== null) return retryFormAttempt(form, "plan-again");
 '''
 
-_APP_DISPATCH_CATCH = r'''  } catch (error) {
-    // Any other definitive Plan again refusal released a slot it may have held.
-    if (attempt.kind === "plan-again" && !(error instanceof StartPlanUncertainError)
-        && error?.code !== "task_capacity") freeTaskSlot();
-    if (!currentFormAttempt(task, form, attempt)) return;
-    if (error instanceof StartPlanUncertainError) {
+_SETUP_BEGIN = r'''    const attempt = beginFormAttempt(task, form, "plan-again");
+    if (attempt === null || !freshFormAttempt(task, form, attempt, revision)) return false;
 '''
-_APP_DISPATCH_CATCH_TRACE = r'''  } catch (error) {
-    if (attempt.kind === "plan-again") globalThis.__namiPlanAgainTrace?.record("dispatch-settle", error instanceof StartPlanUncertainError ? "uncertain" : "error");
-    // Any other definitive Plan again refusal released a slot it may have held.
-    if (attempt.kind === "plan-again" && !(error instanceof StartPlanUncertainError)
-        && error?.code !== "task_capacity") freeTaskSlot();
-    if (!currentFormAttempt(task, form, attempt)) return;
-    if (error instanceof StartPlanUncertainError) {
+_SETUP_BEGIN_TRACE = r'''    const attempt = beginFormAttempt(task, form, "plan-again");
+    const fresh = attempt !== null && freshFormAttempt(task, form, attempt, revision);
+    globalThis.__namiPlanAgainTrace?.record("attempt-created", attempt === null ? "none" : fresh ? "fresh" : "stale");
+    if (!fresh) return false;
 '''
 
-_APP_REFRESH = r'''  if (currentFormAttempt(task, form, attempt)) {
-    form.attempt = null;
-    task.attempts.start.startRecovery = null;
-  }
-  if (attempt.kind === "plan-again" && nav.view.token === navigation
-      && nav.location.taskId === task.id && taskPageShown()) {
-    selectTask(startedTask.id);
-  }
-  renderTasks();
-  try { await refreshTasks(); } catch (_error) {
-    // The admitted identity and its live drain already own current task status.
-  }
-}
+_SETUP_DISPATCH = r'''    let result;
+    try {
+      result = await submit((recovery) => {
 '''
-_APP_REFRESH_TRACE = r'''  if (currentFormAttempt(task, form, attempt)) {
-    form.attempt = null;
-    task.attempts.start.startRecovery = null;
-  }
-  if (attempt.kind === "plan-again" && nav.view.token === navigation
-      && nav.location.taskId === task.id && taskPageShown()) {
-    selectTask(startedTask.id);
-  }
-  renderTasks();
-  try { await refreshTasks(); } catch (_error) {
-    // The admitted identity and its live drain already own current task status.
-  }
-  if (attempt.kind === "plan-again") globalThis.__namiPlanAgainTrace?.record("task-refresh", tasks.size > countBeforeRefresh ? "added" : "unchanged");
-}
+_SETUP_DISPATCH_TRACE = r'''    const countBeforeRefresh = again ? tasks.size : null;
+    if (again) globalThis.__namiPlanAgainTrace?.record("dispatch", "submitted");
+''' + _SETUP_DISPATCH
+
+_SETUP_SETTLE = r'''    } catch (error) {
+      if (again && !(error instanceof StartPlanUncertainError) && error?.code !== "task_capacity") freeTaskSlot();
+'''
+_SETUP_SETTLE_TRACE = r'''      if (again) globalThis.__namiPlanAgainTrace?.record("dispatch-settle", "success");
+    } catch (error) {
+      if (again) globalThis.__namiPlanAgainTrace?.record("dispatch-settle", error instanceof StartPlanUncertainError ? "uncertain" : "error");
+      if (again && !(error instanceof StartPlanUncertainError) && error?.code !== "task_capacity") freeTaskSlot();
+'''
+
+_SETUP_REFRESH = r'''      if (!again && currentTask() === task) void loadTaskSetup(task);
+    }
+'''
+_SETUP_REFRESH_TRACE = _SETUP_REFRESH + r'''    if (again) globalThis.__namiPlanAgainTrace?.record("task-refresh", tasks.size > countBeforeRefresh ? "added" : "unchanged");
 '''
 
 
@@ -308,14 +253,14 @@ _ASSET_PATCHES = {
         (_BRIDGE_COMPLETION, _BRIDGE_COMPLETION_TRACE),
     ),
     "plan_review.js": ((_PLAN_CLICK, _PLAN_CLICK_TRACE), (_PLAN_RENDER, _PLAN_RENDER_TRACE)),
-    "app.js": (
-        (_APP_CALLBACK, _APP_CALLBACK_TRACE),
-        (_APP_ELIGIBILITY, _APP_ELIGIBILITY_TRACE),
-        (_APP_START, _APP_START_TRACE),
-        (_APP_BEGIN, _APP_BEGIN_TRACE),
-        (_APP_DISPATCH_START, _APP_DISPATCH_START_TRACE),
-        (_APP_DISPATCH_CATCH, _APP_DISPATCH_CATCH_TRACE),
-        (_APP_REFRESH, _APP_REFRESH_TRACE),
+    "setup_commands.js": (
+        (_SETUP_CALLBACK, _SETUP_CALLBACK_TRACE),
+        (_SETUP_ELIGIBILITY, _SETUP_ELIGIBILITY_TRACE),
+        (_SETUP_START, _SETUP_START_TRACE),
+        (_SETUP_BEGIN, _SETUP_BEGIN_TRACE),
+        (_SETUP_DISPATCH, _SETUP_DISPATCH_TRACE),
+        (_SETUP_SETTLE, _SETUP_SETTLE_TRACE),
+        (_SETUP_REFRESH, _SETUP_REFRESH_TRACE),
     ),
 }
 

@@ -484,8 +484,10 @@ Details button, or to the status title when no review remains. A static check
 (`test_frontend_static.py`) limits page imports to the surface, the page's cell
 module, the neutral `render.js`, `format.js` (bytes and dates), `icons.js`,
 `causes.js` (cause wording), `task_status.js` and
-`task_record.js` (the task record's constructor and read accessors), and the
-shared data table (`data_table.js`). In page source it forbids roles, keydown
+`task_record.js` (the task record's read accessors), and the
+shared data table (`data_table.js`). The shell connects page actions to
+`task_commands.js`, `setup_commands.js` and `session_commands.js`.
+In page source the check forbids roles, keydown
 listeners, `ResizeObserver` and classes owned by the shared parts, including
 the row and filter menus; it catches every access path, `\u`/`\x` escapes and
 same-quote string concatenation, not deliberate obfuscation. The row-substrate
@@ -495,7 +497,7 @@ renders both pages in paired states and compares each shared part's role,
 label, classes, text, hidden and disabled state and child order; every
 difference must be a recorded page option or a recorded departure. It does not
 witness timing, click behavior or missing-value text. Its scenario messages
-are the causes `app.js` stores and the causes `bridge.js`'s recovery getter
+are the causes the shell and command modules store and the causes `bridge.js`'s recovery getter
 builds afresh, frozen, on each read; the reload cause names the page's reload
 control, read from the page. `joinDistinctText` in `render.js` is the one
 sanctioned display-only dedupe of rendered text; the text-gate ratchet does not

@@ -567,7 +567,7 @@ cases.set("close-fixed-unknown", async () => {
   };
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.setup.closePending && harness.railTasks.find(
-    (task) => task.id === TASK_A)?.attempts.close.closeRecovery?.message === CLOSE_FIXED_SENTINEL,
+    (task) => task.id === TASK_A)?.attempts.close?.recovery?.message === CLOSE_FIXED_SENTINEL,
   "fixed-unknown Close keeps its form fence");
   callbacks.onStartPlan();
   callbacks.onStartInventory();
@@ -1509,6 +1509,25 @@ cases.set("plan-again", async () => {
   assert.equal(shell.review.executionWindowDirty, true);
 });
 
+cases.set("delayed-plan-again-closed", async () => {
+  const origin = completedPlan(TASK_A);
+  const harness = await loadScenario({ snapshot: frozenPlan, initialSummary: origin, extra: [observer] });
+  const admission = deferred();
+  harness.planAgain = () => admission.promise;
+  harness.callbacks.onPlanAgain();
+  const child = { ...completedPlan(TASK_B), session_id: "9".repeat(32),
+    request_id: "8".repeat(32), plan_request_id: "8".repeat(32) };
+  const publish = await holdList(harness);
+  await publish([origin, child]);
+  assert.ok(harness.probe.task(TASK_B));
+  harness.railCallbacks.onClose(TASK_B);
+  await until(() => !harness.probe.task(TASK_B), "listed child closed");
+  harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
+  admission.resolve({ task_id: TASK_B, request_id: child.request_id, session_id: child.session_id });
+  await turns();
+  assert.ok(!harness.probe.task(TASK_B), "late admission cannot reopen a closed child");
+});
+
 for (const destination of ["settings", "task"]) {
   cases.set(`delayed-plan-again-${destination}`, async () => {
   const snapshot = {
@@ -1526,9 +1545,13 @@ for (const destination of ["settings", "task"]) {
   const admission = deferred();
   harness.planAgain = () => admission.promise;
   harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
+  const retained = harness.model;
   harness.callbacks.onPlanAgain();
   harness.railCallbacks.onSettings();
   if (destination === "task") harness.railCallbacks.onSelect(TASK_A);
+  await turns();
+  assert.equal(harness.probe.task(TASK_A).attempts.start.form, retained,
+    "returning to Setup cannot detach the original attempt");
   admission.resolve({ task_id: TASK_B, request_id: "8".repeat(32), session_id: "9".repeat(32) });
   await until(() => harness.probe.task(TASK_B), "admitted background task");
   assert.equal(harness.settingsVisible, destination === "settings");

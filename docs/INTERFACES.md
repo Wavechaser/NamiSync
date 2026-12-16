@@ -1262,7 +1262,10 @@ Only `assets/bridge.js` may reference `window.pywebview`; the host exposes only 
 
 The [module direction](ARCHITECTURE.md#13-desktop-module-direction) applies
 now. `task_record.js` publishes read-only task observations. The shell
-still coordinates commands and review reads. See
+wires commands and still coordinates review reads. `setup_commands.js`
+owns Plan and Inventory starts, batch child starts and Plan again.
+`session_commands.js` owns Execute, controls, Refresh and integrity
+actions. `task_commands.js` coordinates Close and release recovery. See
 [delivery evidence](BRIDGE.md#desktop-result-ownership),
 [projection freshness](PRESENTATION.md#desktop-projection-lifetimes) and
 [user behavior](DESKTOP_UI.md#desktop-consolidation-targets).
@@ -1290,13 +1293,21 @@ forcing a Plan read. An intervening mutation or accepted list invalidates
 outstanding list reads. Drain updates must match the retained task and
 session. Terminal and release evidence survive older progress.
 
-**Close during a review read (S4–S5).** Today `closeRetainedTask` copies
-Close into both reviews' pending fields and loads reconstruct the hold via
-`closeHoldsReview`. Replace those decisions with one command attempt for
-the task and current session. Host Close checks the binding and custody.
+**Close during a review read (S4–S5).** One attempt binds Close to
+the task and current session. Both reviews derive their hold from it,
+even across a replacement read. Host Close checks binding and custody.
 Pending waits for terminal progress, uncertainty retains recovery, refusal
 releases the hold and confirmed closure retires the task and its reads.
-Navigation alone retires no command.
+Navigation alone retires no command. A replacement review preserves a
+pending control separately from a fixed outcome and independent Cancel.
+
+**Plan again (S4).** The originating form retains its attempt across
+navigation. Check follows that attempt even when a read replaces the
+review. A list can show the child before the start reply names it. Reuse
+a matching child, including one already executing or verifying. Remember
+removed plan IDs during the wait up to task capacity. Beyond that, require
+a fresh listing before showing an absent child. A late receipt alone
+cannot reopen a closed task.
 
 **Late preset save (S7).** The workflow admits folders and the preset
 store decides the write. Bind the command to the originating task, draft

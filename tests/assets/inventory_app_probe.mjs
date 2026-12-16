@@ -609,7 +609,7 @@ for (const [block, unblock] of [
       return heldClose.promise;
     };
     probe.close(taskId);
-    assert.ok(task.attempts.close.closeRecovery?.canCheck);
+    assert.ok(task.attempts.close?.recovery?.canCheck);
   }, () => {
     heldClose.reject(new Error("Close refused"));
     globalThis.inventoryHarness.closeTask = originalClose;

@@ -183,7 +183,7 @@ const review = { ...fixture.views.default, pending: null, message: null, detail:
 const permanentPointerListeners = (documentListeners.get("pointerdown") ?? []).length;
 const task = taskFixture({ taskId: "inventory", taskKind: "inventory", sessionState: "completed", inventoryReview: review,
   requestId: fixture.views.default.summary.request_id,
-  inventoryLoading: false, closePending: false, inventoryError: null, sessionReleased: true,
+  inventoryLoading: false, close: null, inventoryError: null, sessionReleased: true,
   inventoryViewUnconfirmed: false, inventoryAction: null });
 // Controls follow the live snapshot's capabilities and wording its lifecycle.
 const setControl = (value, state) => {
@@ -1898,7 +1898,7 @@ const menuRows = fixture.views.default.window.rows.map((row) => row.row_id === "
 const menuReview = { ...fixture.views.default, pending: null, detail: null,
   window: { ...fixture.views.default.window, rows: menuRows }, action: slot("review-action") };
 const menuTask = taskWith(task, { inventoryReview: menuReview, inventoryLoading: false,
-  closePending: false, closeRecovery: null, inventoryAction: null,
+  close: null, inventoryAction: null,
   sessionState: "completed", sessionReleased: true,
   requestId: menuReview.summary.request_id, inventoryViewUnconfirmed: false });
 menuPane.render(menuTask);
@@ -2013,10 +2013,10 @@ menuTask.review.inventoryViewUnconfirmed = true;
 menuPane.render(menuTask);
 menuPointer(missingRow);
 assert.deepEqual(menuPopup.children.map((item) => item.textContent), ["Show details", "Refresh selected"]);
-menuTask.attempts.close.closePending = true;
+menuTask.attempts.close = {state:"sending"};
 menuPane.render(menuTask);
 assert.equal(menuPopup.hidden, true);
-menuTask.attempts.close.closePending = false;
+menuTask.attempts.close = null;
 menuTask.review.inventoryViewUnconfirmed = false;
 menuPane.render(menuTask);
 menuPointer(missingRow);
@@ -2611,7 +2611,7 @@ const alignedReview = {...fixture.views.maximum, pending:null, message:null, det
   queuedSearchQuery:null, scrollTop:0, action:slot("review-action")};
 const alignedTask = taskWith(task, { taskKind:"inventory", requestId:alignedReview.summary.request_id,
   sessionState:"completed", sessionReleased:true, inventoryReview:alignedReview,
-  closePending:false, inventoryLoading:false, inventoryAction:null});
+  close: null, inventoryLoading:false, inventoryAction:null});
 const alignedPane = createInventoryReviewPanel({
   onHighlight:(...args) => highlightCalls.push(args),
   onHighlightedSelect:(...args) => highlightedSelections.push(args),
@@ -2827,7 +2827,7 @@ for (const actionState of [{pending:true}, {accepted:true}]) {
 }
 alignedTask.attempts.inventoryAction = null;
 for (const reason of ["close", "loading", "view"]) {
-  alignedTask.attempts.close.closePending = reason === "close";
+  alignedTask.attempts.close = reason === "close" ? {state:"sending"} : null;
   alignedTask.review.inventoryLoading = reason === "loading";
   alignedReview.pending = reason === "view" ? "view" : null;
   alignedPane.render(alignedTask);
@@ -2838,7 +2838,7 @@ for (const reason of ["close", "loading", "view"]) {
   assert.equal(alignedAction("toggle-item-follow").disabled, true);
   assert.equal(followCalls.length, beforeBlocked, `${reason} keeps navigation fenced`);
 }
-alignedTask.attempts.close.closePending = false;
+alignedTask.attempts.close = null;
 alignedTask.review.inventoryLoading = false;
 alignedReview.pending = null;
 alignedReview.follow.enabled = true;
@@ -2966,7 +2966,7 @@ alignedPane.dispose();
     window:highlightAt(first, 1)};
   const stepTask = taskWith(task, { taskKind:"inventory", requestId:stepReview.summary.request_id,
     sessionState:"completed", sessionReleased:true, inventoryReview:stepReview,
-    closePending:false, inventoryLoading:false, inventoryAction:null});
+    close: null, inventoryLoading:false, inventoryAction:null});
   const stepPane = createInventoryReviewPanel({onHighlight() {}, onDetail() {}, onWindow:async () => null,
     onSelect:(...args) => stepSelections.push(args), onHighlightedSelect:(...args) => stepHighlighted.push(args)});
   stepPane.render(stepTask);
@@ -3179,7 +3179,7 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
     onWindow: (...args) => { leftPages.push(args); return new Promise(() => {}); },
   });
   const leftTask = (taskId) => taskFixture({ taskId, taskKind: "inventory", sessionState: "completed",
-    requestId: fixture.views.maximum.summary.request_id, inventoryLoading: false, closePending: false,
+    requestId: fixture.views.maximum.summary.request_id, inventoryLoading: false, close: null,
     inventoryError: null, sessionReleased: true, inventoryViewUnconfirmed: false, inventoryAction: null,
     inventoryReview: { ...fixture.views.maximum, pending: null, message: null, detail: null, queuedSearchQuery: null,
       scrollTop: 0, action: slot("review-action") } });

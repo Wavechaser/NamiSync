@@ -66,7 +66,7 @@ const { createTaskRecord, lifecycleControlState } = await import(taskRecordUrl);
 // each grouped part holds exactly the fields the factory lists for it.
 const built = createTaskRecord({ task_id: "t", session_kind: "inventory" }, "Task 1");
 const parts = { snapshot: built.snapshot, review: built.review, "review.cadence": built.review.cadence,
-  attempts: built.attempts, "attempts.start": built.attempts.start, "attempts.close": built.attempts.close,
+  attempts: built.attempts, "attempts.start": built.attempts.start,
   "attempts.drain": built.attempts.drain, causes: built.causes };
 for (const [group, part] of Object.entries(parts)) {
   const fields = Object.keys(part).filter((field) => !Object.hasOwn(parts, `${group}.${field}`));
@@ -95,12 +95,12 @@ const lostTask = taskFixture({sessionId:digestSession, drainUnavailable:true, re
 for (const [patch, retryVisible, expected] of [
   [{}, true, /Select Retry updates/],
   [{recoveryRunning:true}, true, /Retrying task updates/],
-  [{closePending:true}, false, /Canceling and closing/],
-  [{closePending:true, closeRecovery:{canCheck:true}}, false, /Use Close to check outcome/],
-  [{closePending:true, closeRecovery:{canCheck:true, checking:true}}, false, /Checking Close outcome/],
-  [{closeRecovery:{state:"fixed-unknown", message:cause("outcome_invalid_result")}}, false, /failed validation/],
-  [{closePending:true, closeAwaitingTerminal:true}, true, /Canceling and closing/],
-  [{closePending:true, closeAwaitingTerminal:true, closeManualReady:true}, true, /Retry close/],
+  [{close:{state:"sending"}}, false, /Canceling and closing/],
+  [{close:{state:"sending", recovery:{canCheck:true}}}, false, /Use Close to check outcome/],
+  [{close:{state:"sending", recovery:{canCheck:true, checking:true}}}, false, /Checking Close outcome/],
+  [{close:{state:"uncertain", recovery:{state:"fixed-unknown", message:cause("outcome_invalid_result")}}}, false, /failed validation/],
+  [{close:{state:"waiting"}}, true, /Canceling and closing/],
+  [{close:{state:"retry"}}, true, /Retry close/],
   [{releaseRecovery:{canCheck:true, message:cause("outcome_pending")}}, true, /Use Check outcome/],
   [{releaseRecovery:{canCheck:true, checking:true, message:cause("outcome_pending")}}, true, /Checking outcome/],
   [{releaseRecovery:{canCheck:false, message:cause("outcome_unconfirmed")}}, true, /cannot be confirmed/],

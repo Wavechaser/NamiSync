@@ -310,9 +310,14 @@ def test_about_notices_keep_reviewed_text_and_modal_lifecycle(built_wheel: Built
     assert all(record["sha256"] == expected[record["name"]] and record["version"] and record["source"].startswith("https://") for record in records)
 
 
+_COMMAND_MODULES = "task_commands setup_commands session_commands"
+_REVIEW_WRITERS = {"app.js", *(f"{name}.js" for name in _COMMAND_MODULES.split())}
+
+
 def _direction_exceptions(imports: dict[str, list[str]]) -> set[tuple[str, str]]:
     roles = {
         "composition": "app navigation",
+        "command": _COMMAND_MODULES,
         "receiver": "appearance readiness",
         "bridge": "bridge",
         "state": "task_record task_status",
@@ -383,6 +388,9 @@ def test_modules_use_only_local_explicit_js_imports(
             "./navigation.js",
             "./render.js",
             "./causes.js",
+            "./task_commands.js",
+            "./setup_commands.js",
+            "./session_commands.js",
         ],
         "appearance.js": [],
         "about.js": ["./legal_content.js", "./render.js"],
@@ -405,6 +413,9 @@ def test_modules_use_only_local_explicit_js_imports(
         "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./causes.js", "./task_status.js"],
         "task_status.js": ["./task_record.js", "./format.js", "./causes.js"],
         "task_record.js": ["./read_token.js"],
+        "task_commands.js": ["./bridge.js", "./task_record.js", "./task_status.js", "./causes.js"],
+        "setup_commands.js": ["./bridge.js", "./causes.js", "./task_record.js", "./task_commands.js"],
+        "session_commands.js": ["./bridge.js", "./task_record.js", "./task_status.js", "./task_commands.js", "./causes.js"],
         "navigation.js": ["./read_token.js"],
         "read_token.js": [],
         "readiness.js": [],
@@ -593,6 +604,7 @@ COUNTER_INCREMENTS = {
     ("readiness.js", "revision"): "kept: readiness receiver revision, compared by its waiters",
     # Setup non-goals (A13b non-goals: Setup form internals).
     ("app.js", "form.revision"): "Setup non-goal: form edits",
+    ("setup_commands.js", "form.revision"): "Setup non-goal: clearing a lapsed folder choice on refusal",
     ("app.js", "form.source.revision"): "Setup non-goal: source field edits",
     ("app.js", "row.revision"): "Setup non-goal: batch row edits",
     ("app.js", "row.admissionRevision"): "Setup non-goal: batch row admission",
@@ -682,10 +694,10 @@ REVIEW_READ_SITES = {
     "readInventoryReview": (r"\breadInventoryReview\b", None,
                             {("app.js", "INVENTORY_SURFACE"): 1, ("app.js", "readInventoryReview"): 1}),
     # Table and detail reads are other owners' members of the same name.
-    "read member": (rf"\.\s*read\b|\[\s*{_JS_QUOTE}read{_JS_QUOTE}\s*\]", {"app.js"},
+    "read member": (rf"\.\s*read\b|\[\s*{_JS_QUOTE}read{_JS_QUOTE}\s*\]", _REVIEW_WRITERS,
                     {("app.js", "runReviewRead"): 1, ("app.js", "createTableReadOwner"): 1,
                      ("app.js", "readReviewDetail"): 1}),
-    "outcome member": (rf"\.\s*outcome\b|\[\s*{_JS_QUOTE}outcome{_JS_QUOTE}\s*\]", {"app.js"},
+    "outcome member": (rf"\.\s*outcome\b|\[\s*{_JS_QUOTE}outcome{_JS_QUOTE}\s*\]", _REVIEW_WRITERS,
                        {("app.js", "requestReviewRead"): 1, ("app.js", "runReviewRead"): 2}),
     "viewUnavailable": (r"\bviewUnavailable\b", None,
                         {("app.js", "viewUnavailable"): 1, ("app.js", "PLAN_SURFACE"): 3,
@@ -699,7 +711,7 @@ REVIEW_READ_SITES = {
                            ("app.js", "replaceInventoryPublication"): 1, ("bridge.js", "openInventoryView"): 2}),
     "cancelReviewRead": (r"\bcancelReviewRead\b", None,
                          {("app.js", "cancelReviewRead"): 1, ("app.js", "adoptTask"): 1,
-                          ("app.js", "acceptTaskUpdate"): 1, ("app.js", "closeRetainedTask"): 1}),
+                          ("app.js", "acceptTaskUpdate"): 1, ("app.js", "prepareClose"): 1}),
     # A destructured read or outcome member would hide from the member scan.
     "read or outcome destructuring": (r"\{[^{}]*\b(?:read|outcome)\b[^{}]*\}\s*=(?!=)", None, {}),
     "loading flag write": (
@@ -805,8 +817,8 @@ _JS_ACTION = rf"(?:\baction\b|\[\s*{_JS_QUOTE}action{_JS_QUOTE}\s*\])"
 REVIEW_ACTION_SITES = {
     "action renew": (rf"{_JS_ACTION}\s*(?:\??\.\s*renew\b|(?:\?\.)?\[\s*{_JS_QUOTE}renew{_JS_QUOTE})", None,
                      {("app.js", "renewReviewAction"): 1}),
-    "action assignment": (rf"(?:\.\s*action\b|\[\s*{_JS_QUOTE}action{_JS_QUOTE}\s*\])\s*=(?!=)", {"app.js"}, {}),
-    "action slot": (r"\baction\s*:\s*slot\(", {"app.js"},
+    "action assignment": (rf"(?:\.\s*action\b|\[\s*{_JS_QUOTE}action{_JS_QUOTE}\s*\])\s*=(?!=)", _REVIEW_WRITERS, {}),
+    "action slot": (r"\baction\s*:\s*slot\(", _REVIEW_WRITERS,
                     {("app.js", "readInventoryReview"): 1, ("app.js", "readPlanReview"): 1}),
 }
 
@@ -847,10 +859,10 @@ def _unclassified_pending_values(sources: dict[str, str]) -> set[str]:
                                 retired[1], re.MULTILINE))
     known = {name for match in classified for name in match if name} | set(re.findall(r'"([\w-]+)"', held[1]))
     written = set()
-    # Reviews are written only in app.js; the pages' own `pending` fields are views of them.
+    # The shell and commands write reviews. The pages' own pending fields are views of them.
     for name, source in ((name, _js_code(source)) for name, source in sources.items()):
         writes = rf"(?:\.\s*pending\b|\[\s*{_JS_QUOTE}pending{_JS_QUOTE}\s*\])\s*=(?!=)|\bpending\s*:|" \
-            if name == "app.js" else ""
+            if name in _REVIEW_WRITERS else ""
         for match in re.finditer(rf"{writes}\btoggleAction\s*=(?!=)", source):
             expression = _js_expression_after(source, match.end())
             for literal in _JS_STRING_OR_COMMENT.finditer(expression):
@@ -876,6 +888,13 @@ def test_the_pending_classification_scan_flags_a_new_value(mutation: str, value:
     assert anchor is not None
     sources["app.js"] = f"{sources['app.js'][:anchor.end()]}  {mutation}\n{sources['app.js'][anchor.end():]}"
     assert value in _unclassified_pending_values(sources)
+
+
+def test_the_pending_classification_scan_follows_command_writers() -> None:
+    sources = _source_assets()
+    for name in ("task_commands", "setup_commands", "session_commands"):
+        sources[f"{name}.js"] += f'\nreview.pending = "{name}";\n'
+    assert _unclassified_pending_values(sources) == {"task_commands", "setup_commands", "session_commands"}
 
 
 def test_a_new_control_name_is_flagged() -> None:
@@ -2433,7 +2452,7 @@ def _review_reader_violations(source: str) -> list[str]:
     for name in ("readPlanReview", "readInventoryReview"):
         start, end = spans.get(name, (0, 0))
         body = code[start:end]
-        install = re.search(r"\.\s*(?:review|inventoryReview)\s*=\s*\{", body)
+        install = re.search(r"\.\s*(?:review|inventoryReview)\s*=\s*bindReview\(task,\s*\{", body)
         literal = "" if install is None else _js_expression_after(body, install.end() - 1)
         # The new review states the active node and position it carries.
         for key in ("activeNodeId", "scrollTop"):

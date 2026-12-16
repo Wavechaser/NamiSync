@@ -2194,6 +2194,25 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0411"></a>
+
+- MODERATE - FIXED (2026-12-16). Review replacement lost command ownership.
+  Reload during delayed Pause could leave Resume and Close blocked after
+  settlement. Reload during Plan again lost the Check label and hold.
+  Reconstruction treated a checkable control as a fixed outcome and
+  ignored the originating form. Replacements now retain ordinary control
+  identity and derive Plan again from the live attempt. Shell tests
+  interleave both replies with Reload and check settlement and call counts.
+
+<a id="bug-0410"></a>
+
+- MODERATE - FIXED (2026-12-16). Late Plan again reopened a closed task.
+  List the new child, close it, then deliver the start reply with the next
+  list unavailable. Unconditional adoption recreated the tab. The form
+  now retains the original attempt across navigation and tracks removed
+  plans while awaiting identity. Setup probes cover return to the origin,
+  background admission and closure before delivery.
+
 <a id="bug-0409"></a>
 
 - MODERATE - FIXED (2026-12-16). Task observation regression.

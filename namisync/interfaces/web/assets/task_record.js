@@ -100,22 +100,12 @@ export function createTaskRecord(summary, label) {
     id: summary.task_id,
     label,
     get snapshot() { return observations.get(this); },
-    // What the page has asked of the host for this task. start is the Setup
-    // form being composed; its startRecovery repeats form.attempt.recovery.
     attempts: {
-      start: { form: null, startRecovery: null, setupRead: slot("setup-read") },
+      start: { form: null, setupRead: slot("setup-read") },
       executionAttempt: null,
       executionControlAttempt: null,
       inventoryAction: null,
-      close: {
-        closePending: false,
-        closeRecovery: null,
-        closeAwaitingTerminal: false,
-        closeTerminalSeen: false,
-        closeAutoConsumed: false,
-        closeManualReady: false,
-        closeFailed: false,
-      },
+      close: null,
       drain: {
         stopDrain: null,
         drainUnavailable: false,
@@ -274,11 +264,26 @@ export const form = (task) => task?.attempts.start.form;
 export const executionAttempt = (task) => task?.attempts.executionAttempt;
 export const executionControlAttempt = (task) => task?.attempts.executionControlAttempt;
 export const inventoryAction = (task) => task?.attempts.inventoryAction;
-export const closePending = (task) => task?.attempts.close.closePending;
-export const closeRecovery = (task) => task?.attempts.close.closeRecovery;
-export const closeAwaitingTerminal = (task) => task?.attempts.close.closeAwaitingTerminal;
-export const closeManualReady = (task) => task?.attempts.close.closeManualReady;
-export const closeFailed = (task) => task?.attempts.close.closeFailed;
+export const startRecovery = (task) => task?.attempts.start.form?.attempt?.recovery ?? null;
+export const closePending = (task) => ["sending", "waiting", "retry"].includes(task?.attempts.close?.state);
+export const closeRecovery = (task) => task?.attempts.close?.recovery ?? null;
+export const closeAwaitingTerminal = (task) => task?.attempts.close?.state === "waiting";
+export const closeManualReady = (task) => task?.attempts.close?.state === "retry";
+export const closeFailed = (task) => ["failed", "retry"].includes(task?.attempts.close?.state);
+export const closeHoldsReview = (task) => closePending(task) || task?.attempts.close?.state === "uncertain";
+
+// Task holds survive a read replacing the review during a command.
+export function bindReview(task, review) {
+  let action = review.pending;
+  return Object.defineProperty(review, "pending", {
+    get() {
+      if (closeHoldsReview(task)) return "close";
+      const start = task.attempts.start.form?.attempt;
+      return start?.kind === "plan-again" && start.running ? "plan-again" : action;
+    },
+    set(value) { action = value; },
+  });
+}
 export const drainUnavailable = (task) => task?.attempts.drain.drainUnavailable;
 export const recoveryRetry = (task) => task?.attempts.drain.recoveryRetry;
 export const recoveryRunning = (task) => task?.attempts.drain.recoveryRunning;

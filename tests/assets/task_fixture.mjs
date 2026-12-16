@@ -22,10 +22,8 @@ export function taskFieldGroups() {
     snapshot: ["sessionId", "sessionKind", "taskKind", "requestId", "planRequestId", "sessionReleased",
       "sessionState", "snapshot", "progressPresentation", "executionSessionId",
       "executionSnapshot", "executionPresentation", "originalExecutionFact", "linkedVerificationStarted"],
-    attempts: ["executionAttempt", "executionControlAttempt", "inventoryAction"],
-    "attempts.start": ["form", "startRecovery", "setupRead"],
-    "attempts.close": ["closePending", "closeRecovery", "closeAwaitingTerminal", "closeTerminalSeen",
-      "closeAutoConsumed", "closeManualReady", "closeFailed"],
+    attempts: ["close", "executionAttempt", "executionControlAttempt", "inventoryAction"],
+    "attempts.start": ["form", "setupRead"],
     "attempts.drain": ["stopDrain", "drainUnavailable", "recoveryRetry", "recoverySessionId",
       "recoveryRunning", "releaseRecovery"],
   };
@@ -70,7 +68,7 @@ export function taskAssign(task, fields = {}) {
 
 // A task record holding exactly the given fields.
 export function taskFixture(fields = {}) {
-  return taskAssign({ snapshot: {}, review: { cadence: {} }, attempts: { start: {}, close: {}, drain: {} },
+  return taskAssign({ snapshot: {}, review: { cadence: {} }, attempts: { start: {}, close: null, drain: {} },
     causes: {} }, fields);
 }
 
@@ -81,7 +79,7 @@ export function taskWith(task, fields = {}) {
     ...task,
     snapshot: { ...task.snapshot },
     review: { ...review, cadence: { ...review.cadence } },
-    attempts: { ...attempts, start: { ...attempts.start }, close: { ...attempts.close }, drain: { ...attempts.drain } },
+    attempts: { ...attempts, start: { ...attempts.start }, drain: { ...attempts.drain } },
     causes: { ...task.causes },
   }, fields);
 }

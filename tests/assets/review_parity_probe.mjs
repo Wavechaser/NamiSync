@@ -309,14 +309,14 @@ const planTask = (patch = {}) => taskFixture({
   taskId: "task-plan", label: "Plan", taskKind: "sync-plan", sessionKind: "sync-plan", sessionState: "completed",
   sessionId: "a".repeat(32), sessionReleased: true, review: planReview(), reviewLoading: false, error: null,
   form: { source: { text: "C:\\root" }, target: { text: "D:\\target" }, options: null },
-  executionExists: false, executionAttempt: null, closePending: false,
+  executionExists: false, executionAttempt: null, close: null,
   workPane: "plan", executionSessionId: null, reviewSessionId: null, snapshot: null, ...patch,
 });
 const inventoryTask = (patch = {}) => taskFixture({
   taskId: "task-inventory", label: "Inventory", taskKind: "inventory", sessionKind: "inventory",
   sessionState: "completed", sessionId: "b".repeat(32), sessionReleased: true, requestId: inventoryRequest,
   inventoryReview: inventoryReview(), inventoryLoading: false, inventoryError: null, inventoryViewUnconfirmed: false,
-  inventoryAction: null, closePending: false, form: null, snapshot: null, ...patch,
+  inventoryAction: null, close: null, form: null, snapshot: null, ...patch,
 });
 // Task snapshot wire v5, shaped as task_snapshot.py emits it: lifecycle_state
 // words the session and capabilities follow it. phase and progress come only

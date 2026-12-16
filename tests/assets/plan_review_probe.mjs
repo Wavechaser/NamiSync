@@ -363,7 +363,7 @@ const task = taskFixture({
   error: null,
   executionExists: false,
   sessionState: "completed",
-  closePending: false,
+  close: null,
   executionAttempt: null,
 });
 
@@ -574,7 +574,7 @@ assert.equal(findAction(panel.element, "plan-reload").hidden, true, "only a fail
   assert.doesNotMatch(findByClass(reloadPanel.element, "nami-plan-review__status").textContent, /Select the task/);
   reload.dispatch("click");
   assert.deepEqual(reloads, [unread], "Reload view reads the shown task's Plan");
-  const closing = taskWith(unread, { closePending: true });
+  const closing = taskWith(unread, { close: {state:"sending"} });
   reloadPanel.render(closing);
   assert.equal(reload.disabled, true, "Close fences Reload view");
   assert.equal(findByClass(reloadPanel.element, "nami-plan-review__status").textContent, "Plan view unavailable.");
@@ -1586,7 +1586,7 @@ assert.ok(followToggle().classList.contains("nami-button--secondary"));
 assert.deepEqual(followGlyph(), ["nami-icon--location-arrow"], "neutral while on shows Regular artwork");
 for (const reason of ["close", "loading", "view"]) {
   review.pending = reason === "view" ? "view" : null;
-  panel.render(taskWith(task, { closePending:reason === "close", reviewLoading:reason === "loading"}));
+  panel.render(taskWith(task, { close:reason === "close" ? {state:"sending"} : null, reviewLoading:reason === "loading"}));
   const beforeBlocked = calls.filter(([name]) => name === "onNavigateCurrent").length;
   const control = findAction(panel.element, "go-current-operation");
   assert.equal(control.disabled, true);
@@ -3211,7 +3211,7 @@ const contextPanel = createPlanReviewPanel({ ...Object.fromEntries(Object.keys(c
 const contextReview = { ...review, pending: null,
   summary: { ...summary, selection_state: "reviewing", highlight_focus_node_id: null },
   window: { ...review.window, rows: [row, notice] } };
-const contextTask = taskWith(task, { review: contextReview, executionAttempt: null, closePending: false, closeRecovery: null });
+const contextTask = taskWith(task, { review: contextReview, executionAttempt: null, close: null });
 contextPanel.render(contextTask);
 const contextRow = () => findByDataset(contextPanel.element, "nodeId", row.node_id);
 const contextRoot = findByClass(contextPanel.element, "nami-plan-review__rows");
@@ -3254,7 +3254,7 @@ assert.equal(trappedTab, false, "Tab closes the menu without trapping navigation
 assert.equal(contextPopup.hidden, true);
 pointerMenu();
 const staleSelect = contextPopup.children[1];
-contextTask.attempts.close.closePending = true;
+contextTask.attempts.close = {state:"sending"};
 contextPanel.render(contextTask);
 const beforeStale = contextCalls.length;
 pointerMenu();
@@ -3263,7 +3263,7 @@ assert.equal(contextPopup.hidden, true);
 staleSelect.dispatch("click");
 assert.equal(contextCalls.length, beforeStale, "retired menu buttons cannot dispatch");
 assert.equal(contextPopup.hidden, true);
-contextTask.attempts.close.closePending = false;
+contextTask.attempts.close = null;
 const contextExecutionSessionId = contextTask.snapshot.executionSessionId;
 contextPanel.render(contextTask);
 pointerMenu();
@@ -4104,7 +4104,7 @@ if (process.argv[5] === "--sort-fixture") {
   const sortReview = { ...receipts[0], pending: null, message: null };
   const sortTask = taskFixture({ review: sortReview, error: null,
     executionExists: false, sessionState: "completed",
-    closePending: false, executionAttempt: null });
+    close: null, executionAttempt: null });
   const sortCalls = [];
   const sortPanel = createPlanReviewPanel({ ...callbacks,
     onViewChange: (owner, patch) => sortCalls.push([owner, patch]),
@@ -4150,7 +4150,7 @@ const recallRequests = [];
 const recallPanel = createPlanReviewPanel({ ...callbacks,
   onViewChange: (_owner, patch) => recallRequests.push(patch),
 });
-const recallTask = taskWith(task, { executionExists: false, executionAttempt: null, closePending: false,
+const recallTask = taskWith(task, { executionExists: false, executionAttempt: null, close: null,
   review: { ...review, pending: null, summary: { ...summary, filters: [], selection_state: "reviewing",
     filter_counts: { ...summary.filter_counts, recall: 1 } },
     window: { ...review.window, offset: 0, total: 1, rows: [{ ...row, recall: true, visible_index: 0 }] } },
@@ -4203,7 +4203,7 @@ recallPanel.dispose();
   const leftWindow = (offset, count, total, highlight) => ({ ...review.window, highlight_revision: 1,
     offset, total, rows: rowsFrom(offset, count, highlight) });
   const leftTask = (taskId, window, highlight) => taskFixture({ taskId, taskKind: "sync-plan", error: null,
-    executionExists: false, sessionState: "completed", closePending: false, executionAttempt: null,
+    executionExists: false, sessionState: "completed", close: null, executionAttempt: null,
     review: { ...review, pending: null, message: null, action: slot("review-action"),
       summary: { ...summary, ...highlightAt(highlight) }, window } });
   const rowAt = (index) => findByDataset(work.element, "nodeId", nodeAt(index));

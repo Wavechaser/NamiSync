@@ -286,6 +286,7 @@ const taskStatusUrl = realModules.url("task_status.js");
 const { selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await realModules.load("causes.js");
 const { admissionUnresolved: taskAdmissionUnresolved, controlState, executionExists: taskExecutionExists,
+  closeFailed, closeManualReady, closePending, closeRecovery,
   originalExecutionFact, selectionCommitted, sessionState: taskSessionState } = await realModules.load("task_record.js");
 // Every render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
@@ -472,13 +473,13 @@ for (const [patch, expected] of [
   [{taskKind:"inventory", inventoryError:cause("inventory_unavailable")}, "attention"],
   [{workPane:"verify", inventoryError:cause("inventory_unavailable")}, "attention"],
   [{sessionKind:"verify", sessionState:"completed"}, "completed"],
-  [{closeRecovery:{state:"fixed-unknown"}}, "unavailable"],
+  [{close:{state:"uncertain", recovery:{state:"fixed-unknown"}}}, "unavailable"],
 ]) {
   const value = taskWith(headlineTask, patch);
   headlineRail.render([value], value.id, null);
   const card = walk(headlineRail.element).find(element => element.dataset?.taskLabel === "Headline");
   assert.equal(card.dataset.headlineStatus, expected);
-  assert.equal(card.dataset.status, patch.closeRecovery ? "unavailable" : taskStatusDigest(value).state,
+  assert.equal(card.dataset.status, patch.close ? "unavailable" : taskStatusDigest(value).state,
     "headline color never changes progress/lifecycle ownership");
 }
 // A long cause: a preflight refusal naming many codes.
@@ -490,9 +491,9 @@ for (const [patch, expected, view = {}] of [
   [{releaseRecovery:{message:longCause}}, longError],
   [{releaseRecovery:{message:longCause, canCheck:true}}, "Use Check outcome."],
   [{releaseRecovery:{message:longCause, canCheck:true}, inventoryError:cause("inventory_unavailable")}, "Use Check outcome."],
-  [{closePending:true, closeRecovery:{message:longCause, canCheck:true}}, "Use Close to check outcome."],
-  [{closePending:true, closeManualReady:true, closeMessage:longCause}, "Use Retry close to check cleanup."],
-  [{closePending:true, closeRecovery:{message:longCause, state:"fixed-unknown"}}, longError],
+  [{close:{state:"sending", recovery:{message:longCause, canCheck:true}}}, "Use Close to check outcome."],
+  [{close:{state:"retry"}, closeMessage:longCause}, "Use Retry close to check cleanup."],
+  [{close:{state:"sending", recovery:{message:longCause, state:"fixed-unknown"}}}, longError],
   [{}, longError, {closeBlockReason:longCause}],
   [{review:{window:{execution:{session_id:headlineTask.snapshot.sessionId,
     result:{headline:"refused", disposition:"unrun", error:longError}}}}}, "Plan again to retry."],
@@ -505,7 +506,7 @@ for (const [patch, expected, view = {}] of [
   assert.equal(status.textContent, expected);
   assert.equal(status.title, expected === "Plan again to retry."
     ? "Execution did not start. Plan again is available." : longError);
-  assert.equal(wording(value.attempts.close.closeRecovery?.message ?? value.causes.closeMessage ?? view.closeBlockReason
+  assert.equal(wording(closeRecovery(value)?.message ?? value.causes.closeMessage ?? view.closeBlockReason
     ?? value.attempts.drain.releaseRecovery?.message ?? value.causes.error ?? value.causes.inventoryError)
     ?? value.review.review.window.execution.result.error, longError,
     "compact rail text preserves the task's full explanatory state");
@@ -2530,9 +2531,24 @@ for (const retired of [false, true]) {
   }
 }
 
+const againOpens = planOpens.length;
+const againWindows = planWindows.length;
+probe.pages.plan.onReloadPlan(liveTask);
+await until(() => planOpens.length === againOpens + 1);
 globalThis.planReviewHarness.callbacks.onPlanAgain(postTerminalReview);
 await until(() => planAgainStarts.length === 1);
 assert.deepEqual(calls.at(-1), ["plan-again", TASK_G, null, null]);
+let againChecks = 0;
+planAgainStarts[0].notify({ canCheck: true, checking: false, check: async () => { againChecks++; } });
+planOpens.at(-1).resolve(postTerminalReview.summary);
+await until(() => planWindows.length === againWindows + 1);
+planWindows.at(-1).resolve(executionWindow(postTerminalReview.summary, 0, 7, failedResult));
+await until(() => liveTask.review.review !== postTerminalReview);
+postTerminalReview = liveTask.review.review;
+assert.equal(postTerminalReview.pending, "plan-again", "Reload keeps the original Check action");
+globalThis.planReviewHarness.callbacks.onPlanAgain(postTerminalReview);
+await until(() => againChecks === 1);
+assert.equal(planAgainStarts.length, 1);
 planAgainStarts[0].reject(new Error("simulated Plan-again refusal"));
 await until(() => postTerminalReview.pending === null);
 const retainedExecution = {
@@ -2833,7 +2849,7 @@ const stoppedRetryButton = walk(app).find((element) =>
 assert.ok(stoppedRetryButton);
 assert.equal(typeof stoppedTask.attempts.drain.recoveryRetry, "function");
 assert.equal(stoppedTask.attempts.drain.recoverySessionId, stoppedTask.snapshot.sessionId);
-assert.equal(stoppedTask.attempts.close.closeRecovery, null);
+assert.equal(closeRecovery(stoppedTask), null);
 assert.equal(stoppedRetryButton.disabled, false);
 stoppedRetryButton.click();
 assert.equal(stoppedRecoveryCalls, 1);
@@ -2867,7 +2883,7 @@ const checkExactClose = () => {
 };
 closes.at(-1).notify({ state: "unavailable", canCheck: true,
   message: EXECUTION_CHECK_SENTINEL, check: checkExactClose });
-await until(() => stoppedTask.attempts.close.closeRecovery?.canCheck === true);
+await until(() => closeRecovery(stoppedTask)?.canCheck === true);
 assert.equal(walk(app).find((element) =>
   element.ariaLabel === `Retry updates for ${stoppedTask.label}`).hidden, true,
   "uncertain Close fences observation retry");
@@ -2923,7 +2939,7 @@ const failedCloseIndex = closes.length;
 walk(app).find((element) => element.ariaLabel === `Close ${earlyStoppedTask.label}`).click();
 await until(() => closes.length === failedCloseIndex + 1);
 closes.at(-1).reject(new Error("temporary close failure"));
-await until(() => earlyStoppedTask.attempts.close.closeFailed);
+await until(() => closeFailed(earlyStoppedTask));
 const independentCloseError = earlyStoppedTask.causes.error;
 assert.equal(wording(independentCloseError), "Close was refused. Retry close.");
 walk(app).find((element) =>
@@ -2942,14 +2958,14 @@ closes.at(-1).resolve({
   task_id: earlyStoppedTaskId, session_id: earlyStoppedSessionId, disposition: "pending",
 });
 await turns();
-assert.equal(earlyStoppedTask.attempts.close.closePending, true);
+assert.equal(closePending(earlyStoppedTask), true);
 const pendingRetry = walk(app).find((element) =>
   element.ariaLabel === `Retry updates for ${earlyStoppedTask.label}`);
 assert.ok(pendingRetry && !pendingRetry.disabled && !pendingRetry.hidden,
   "pending Close leaves the task-level recovery action available");
 pendingRetry.click();
 earlyStoppedDrain.acceptRecovered(earlyStoppedTaskId, earlyStoppedSessionId);
-assert.equal(earlyStoppedTask.attempts.close.closePending, true,
+assert.equal(closePending(earlyStoppedTask), true,
   "empty recovery alone cannot claim terminal Close");
 earlyStoppedDrain.acceptUpdate({ update_type: "record", record: { state: "canceled" } },
   pageSnapshot(earlyStoppedTaskId, earlyStoppedSessionId, { session_state: "canceled" }));
@@ -3306,7 +3322,7 @@ assert.equal(pendingViewReview.pending, "view");
 const viewCloseBase = closes.length;
 walk(app).find((element) => element.ariaLabel === `Close ${pendingViewTask.label}`).click();
 await until(() => closes.length === viewCloseBase + 1);
-assert.equal(pendingViewTask.attempts.close.closePending, true, "presentation work does not fence Close");
+assert.equal(closePending(pendingViewTask), true, "presentation work does not fence Close");
 const closingFollowAnchors = planAnchors.length;
 drains.get(pendingViewTask.id).acceptUpdate(stateUpdate("running"),
   pageSnapshot(pendingViewTask.id, pendingViewTask.snapshot.sessionId, {
@@ -3317,7 +3333,7 @@ assert.equal(planAnchors.length, closingFollowAnchors, "Close custody refuses a 
 planViewUpdates.at(-1).resolve(planSummary({ ...pendingViewReview.summary,
   view_revision: pendingViewReview.summary.view_revision + 1 }));
 await turns();
-assert.equal(pendingViewTask.attempts.close.closePending, true, "late view result cannot clear Close ownership");
+assert.equal(closePending(pendingViewTask), true, "late view result cannot clear Close ownership");
 assert.equal(pendingViewReview.pending, "close");
 closes.at(-1).resolve({ task_id: pendingViewTask.id,
   session_id: pendingViewTask.snapshot.sessionId, disposition: "closed" });
@@ -3351,13 +3367,22 @@ assert.equal(pendingReleaseTask.snapshot.sessionReleased, true);
 // A pending lost control reply keeps Resume refused, so the lifecycle copy
 // that replaces its messages names no Resume.
 const lostReplyTask = await openActiveUnknownOutcomeTask("6");
-const lostReplyReview = lostReplyTask.review.review;
+let lostReplyReview = lostReplyTask.review.review;
+const reloadBase = planOpens.length;
+const lostWindowBase = planWindows.length;
+probe.pages.plan.onReloadPlan(lostReplyTask);
+await until(() => planOpens.length === reloadBase + 1);
 const lostReplyBase = executionControls.length;
 globalThis.planReviewHarness.callbacks.onControl(lostReplyReview, "pause");
 await until(() => executionControls.length === lostReplyBase + 1);
 executionControls.at(-1).notify({ state: "unavailable", canCheck: true,
   message: LOST_REPLY_SENTINEL, check: () => Promise.resolve(null) });
 await until(() => lostReplyReview.recovery?.canCheck === true);
+planOpens.at(-1).resolve(lostReplyReview.summary);
+await until(() => planWindows.length === lostWindowBase + 1);
+planWindows.at(-1).resolve(planWindow(lostReplyReview.summary));
+await until(() => lostReplyTask.review.review !== lostReplyReview);
+lostReplyReview = lostReplyTask.review.review;
 drains.get(lostReplyTask.id).acceptUpdate(stateUpdate("paused"),
   pageSnapshot(lostReplyTask.id, lostReplyTask.snapshot.sessionId, { lifecycle_state: "paused" }));
 assert.equal(controlState(lostReplyTask), "paused");
@@ -3516,7 +3541,7 @@ closes[closeRaceBase].resolve({
   task_id: closeRaceTaskId, session_id: closeRaceSessionId, disposition: "pending",
 });
 await until(() => closes.length === closeRaceBase + 2);
-assert.equal(closeRaceTask.attempts.close.closePending, true,
+assert.equal(closePending(closeRaceTask), true,
   "the known pending receipt and terminal state admit one Close continuation");
 closes[closeRaceBase + 1].resolve({
   task_id: closeRaceTaskId, session_id: closeRaceSessionId, disposition: "pending",
@@ -3527,9 +3552,9 @@ drains.get(closeRaceTaskId).acceptUpdate({ update_type: "record", record: { stat
 await turns();
 assert.equal(closes.length, closeRaceBase + 2,
   "a pending continuation cannot create an automatic Close loop");
-assert.equal(closeRaceTask.attempts.close.closePending, true,
+assert.equal(closePending(closeRaceTask), true,
   "continued pending Close remains visible for explicit resolution");
-assert.equal(closeRaceTask.attempts.close.closeManualReady, true);
+assert.equal(closeManualReady(closeRaceTask), true);
 assert.match(wording(closeRaceTask.causes.closeMessage), /Select Retry close/);
 probe.close(closeRaceTaskId);
 await until(() => closes.length === closeRaceBase + 3);

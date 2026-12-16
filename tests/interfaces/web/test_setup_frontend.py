@@ -95,6 +95,7 @@ SETUP_APP_SCENARIOS = (
     "admitted-start-sync-plan-failed",
     "admitted-start-sync-plan-stale",
     "plan-again",
+    "delayed-plan-again-closed",
     "delayed-plan-again-settings",
     "delayed-plan-again-task",
     "batch-start-failed",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-
+import { dirname } from "node:path";
+import { assetModules } from "./asset_modules.mjs";
+import { bridgeDouble } from "./task_probe.mjs";
 
 class HTMLElementFake {
   constructor(textContent = "") {
@@ -15,6 +16,7 @@ class HTMLElementFake {
 
 class HTMLSelectElementFake extends HTMLElementFake {}
 
+globalThis.Element = HTMLElementFake;
 globalThis.HTMLElement = HTMLElementFake;
 globalThis.HTMLSelectElement = HTMLSelectElementFake;
 const app = new HTMLElementFake();
@@ -108,12 +110,26 @@ globalThis.startupHarness = {
     rawApiReady = true;
     resolveRawApiReadiness();
   },
-  acknowledgeShell() {
+  acknowledgeShellReady() {
     return pendingAttempt(shellAcknowledgements);
   },
-  echo(challenge) {
+  echoReadiness(challenge) {
     return pendingAttempt(echoAttempts, challenge);
   },
+  markBridgeOperational() { operationalMarks += 1; },
+  listTasks: async () => ({ tasks: [] }),
+  probeRecentPairs: async () => ({ pairs: [] }),
+  readSetup: async (task_id = null) => ({
+    task_id,
+    snapshot: {
+      setup_state: "default", task_kind: null, source: null, target: null, root: null,
+      options: { filters: [], deletion_policy: "trash", trash_on_update: false,
+        preservation: { preserve_ads: false, preserve_created: true, preserve_acl: false },
+        propagate_source_casing: false, verify_after_execute: false },
+      plan_again: null,
+    },
+    recents: task_id === null ? { sources: [], targets: [], pairs: [] } : null,
+  }),
   readiness: Object.freeze({
     revision: () => readinessRevision,
     whenReceivedAfter(baseline) {
@@ -125,135 +141,33 @@ globalThis.startupHarness = {
   }),
 };
 
-function moduleUrl(source) {
-  return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-}
-
-const bridgeStub = moduleUrl(`
-  export class BridgeTransportError extends Error {}
-  export class OutcomeUnavailableError extends BridgeTransportError {}
-  export class StartPlanUncertainError extends BridgeTransportError {}
-  export class TaskCreateUncertainError extends BridgeTransportError {}
-  export class TaskCloseUncertainError extends BridgeTransportError {}
-  globalThis.startupHarness.BridgeTransportError = BridgeTransportError;
-  export const whenBridgeApiReady = () => globalThis.startupHarness.whenBridgeApiReady();
-  export const acknowledgeShellReady = () => globalThis.startupHarness.acknowledgeShell();
-  export const echoReadiness = (challenge) => globalThis.startupHarness.echo(challenge);
-  export const markBridgeOperational = () => { globalThis.startupHarness.markOperational(); };
-  export const createTask = () => globalThis.startupHarness.createTask();
-  export const closeTask = () => Promise.reject(new Error("unused"));
-  export const listTasks = () => Promise.resolve({ tasks: [] });
-  export const getExecutionDetail = () => Promise.reject(new Error("unused"));
-  export const openInventoryView = () => Promise.reject(new Error("unused inventory read"));
-  export const updateInventoryView = () => Promise.reject(new Error("unused inventory read"));
-  export const getInventoryWindow = () => Promise.reject(new Error("unused inventory read"));
-  export const getInventoryDetail = () => Promise.reject(new Error("unused inventory read"));
-  export const getInventoryItemAnchor = () => Promise.reject(new Error("unused inventory read"));
-  export const getPlanOperationAnchor = () => Promise.reject(new Error("unused plan read"));
-  export const getPlanWindow = () => Promise.reject(new Error("unused plan read"));
-  export const updatePlanView = () => Promise.reject(new Error("unused plan read"));
-  export const refreshInventory = () => Promise.reject(new Error("unused inventory action"));
-  export const acknowledgeInventory = () => Promise.reject(new Error("unused inventory action"));
-  export const restoreInventory = () => Promise.reject(new Error("unused inventory action"));
-  export const readSetup = () => Promise.resolve({
-    task_id: null,
-    snapshot: {
-      setup_state: "default", task_kind: null, source: null, target: null, root: null,
-      options: { filters: [], deletion_policy: "trash", trash_on_update: false,
-        preservation: { preserve_ads: false, preserve_created: true, preserve_acl: false },
-        propagate_source_casing: false, verify_after_execute: false },
-      plan_again: null,
-    },
-    recents: { sources: [], targets: [], pairs: [] },
-  });
-  export const admitLocation = () => Promise.reject(new Error("unused"));
-  export const probeRecentPairs = () => Promise.resolve({ pairs: [] });
-  export const pickFolder = () => Promise.reject(new Error("unused"));
-  export const planAgain = () => Promise.reject(new Error("unused"));
-  export const prepareSetup = () => Promise.reject(new Error("unused"));
-  export const startInventory = () => Promise.reject(new Error("unused"));
-  export const startPlan = () => Promise.reject(new Error("unused"));
-  export const startTaskDrain = () => () => {};
-`);
-globalThis.startupHarness.markOperational = () => {
-  operationalMarks += 1;
-};
-const readinessStub = moduleUrl(`
-  export const installReadinessReceiver = () => globalThis.startupHarness.readiness;
-`);
-const appearanceStub = moduleUrl(`
-  export const installAppearanceReceiver = (_webview, _root, onApplied) => {
-    onApplied();
-    return Object.freeze({});
-  };
-`);
-const themeStub = moduleUrl(`
-  export const installThemeCombobox = (root) => root;
-  export const installThemeSelector = () => Object.freeze({
-    invalidate() { globalThis.startupHarness.invalidateTheme(); },
-    open() { return globalThis.startupHarness.openTheme(); },
-    refresh() { return globalThis.startupHarness.refreshTheme(); },
-  });
-`);
-const railStub = moduleUrl(`
-  export const createTaskRail = () => ({ element: {}, render() {} });
-`);
-const viewSelectorStub = moduleUrl(`
-  export const createViewSelector = () => ({ element: {}, render() {} });
-`);
-const panelsStub = moduleUrl(`
-  export const createWorkPanel = () => ({ element: {}, render() {} });
-`);
-const renderStub = moduleUrl(`
-  export const renderText = (element, value) => { element.textContent = value; };
-  export const formatByteCount = (value) => String(value);
-`);
-const executionConfirmationStub = moduleUrl(`
-  export const createExecutionConfirmation = () => ({ element: {}, show() {} });
-`);
-
-let source = await readFile(process.argv[2], "utf8");
-let taskStatusSource = await readFile(
-  process.argv[2].replace(/app\.js$/, "task_status.js"),
-  "utf8",
-);
-const taskStatusRender = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "render.js"), "utf8"));
-const readTokenUrl = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "read_token.js"), "utf8"));
-const taskRecordUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "task_record.js"), "utf8"))
-  .replace("./read_token.js", readTokenUrl));
-const navigationUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "navigation.js"), "utf8"))
-  .replace("./read_token.js", readTokenUrl));
-const causesUrl = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "causes.js"), "utf8"));
-const formatUrl = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "format.js"), "utf8"));
-taskStatusSource = taskStatusSource.replace("./format.js", formatUrl).replace("./task_record.js", taskRecordUrl)
-  .replace("./causes.js", causesUrl);
-const taskStatusStub = moduleUrl(taskStatusSource);
-const reviewStatusUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "review_status.js"), "utf8"))
-  .replaceAll("./task_status.js", taskStatusStub)
-  .replace("./task_record.js", taskRecordUrl)
-  .replace("./icons.js", moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "icons.js"), "utf8")))
-  .replace("./render.js", taskStatusRender).replace("./causes.js", causesUrl));
-source = source.replace(
-  /import \{[\s\S]*?\} from "\.\/bridge\.js";/,
-  `import { acknowledgeShellReady, acknowledgeInventory, admitLocation, BridgeTransportError, closeTask, createTask, echoReadiness, getExecutionDetail, getInventoryDetail, getInventoryItemAnchor, getInventoryWindow, getPlanOperationAnchor, getPlanWindow, openInventoryView, refreshInventory, restoreInventory, updateInventoryView, updatePlanView, listTasks, markBridgeOperational, OutcomeUnavailableError, pickFolder, planAgain, prepareSetup, probeRecentPairs, readSetup, StartPlanUncertainError, startInventory, startPlan, startTaskDrain, TaskCloseUncertainError, TaskCreateUncertainError, whenBridgeApiReady } from "${bridgeStub}";`,
-);
-source = source
-  .replace("./readiness.js", readinessStub)
-  .replace("./appearance.js", appearanceStub)
-  .replace("./theme.js", themeStub)
-  .replace("./settings.js", `data:text/javascript,${encodeURIComponent("export const installSetupDefaults = () => ({ open() {} });")}`)
-  .replace("./about.js", `data:text/javascript,${encodeURIComponent("export const installAboutNotices = () => ({ element: {} });")}`)
-  .replace("./execution_confirmation.js", executionConfirmationStub)
-  .replace("./panels.js", panelsStub)
-  .replace("./view_selector.js", viewSelectorStub)
-  .replace("./rail.js", railStub)
-  .replace("./render.js", renderStub)
-  .replace("./task_status.js", taskStatusStub)
-  .replace("./task_record.js", taskRecordUrl)
-  .replace("./read_token.js", readTokenUrl)
-  .replace("./navigation.js", navigationUrl)
-  .replace("./review_status.js", reviewStatusUrl)
-  .replace("./causes.js", causesUrl);
+globalThis.startupCall = (name, args) => globalThis.startupHarness[name](...args);
+const assetRoot = dirname(process.argv[2]);
+const modules = await assetModules(assetRoot, {
+  "bridge.js": bridgeDouble("globalThis.startupCall", assetRoot),
+  "readiness.js": "export const installReadinessReceiver = () => globalThis.startupHarness.readiness;",
+  "appearance.js": `
+    export const installAppearanceReceiver = (_webview, _root, onApplied) => {
+      onApplied();
+      return Object.freeze({});
+    };
+  `,
+  "theme.js": `
+    export const installThemeCombobox = (root) => root;
+    export const installThemeSelector = () => Object.freeze({
+      invalidate() {},
+      open() { return globalThis.startupHarness.openTheme(); },
+      refresh() { return globalThis.startupHarness.refreshTheme(); },
+    });
+  `,
+  "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
+  "about.js": "export const installAboutNotices = () => ({ element: {} });",
+  "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: {}, show() {} });",
+  "panels.js": "export const createWorkPanel = () => ({ element: {}, render() {} });",
+  "view_selector.js": "export const createViewSelector = () => ({ element: {}, render() {} });",
+  "rail.js": "export const createTaskRail = () => ({ element: {}, render() {} });",
+});
+const { BridgeTransportError } = await modules.load("bridge.js");
 
 window.addEventListener("pywebviewready", () => {
   globalThis.startupHarness.signalBridgeApiReady();
@@ -266,7 +180,7 @@ globalThis.startupHarness.refreshTheme = () => {
   themeRefreshes += 1;
   return Promise.resolve(false);
 };
-await import(moduleUrl(source));
+await modules.load("app.js");
 for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
 assert.equal(themeRefreshes, 1, "early appearance refresh is readiness-neutral");
 assert.equal(
@@ -285,7 +199,7 @@ assert.equal(
 );
 assert.equal(echoAttempts.length, 0);
 shellAcknowledgements[0].reject(
-  new globalThis.startupHarness.BridgeTransportError("lost shell response"),
+  new BridgeTransportError("lost shell response"),
 );
 for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
 assert.equal(status.textContent, "Starting...");
