@@ -1,10 +1,17 @@
-// Task custody and observation recovery. The bridge owns delivery and Check.
-import { closeTask, TaskCloseUncertainError, TerminalPresentationError, TerminalSessionReleaseError } from "./bridge.js";
-import { sessionState as taskSessionState, closePending, closeManualReady, closeRecovery,
-  startRecovery, admissionUncertain as taskAdmissionUncertain, executeAttemptOpen as taskExecuteAttemptOpen,
-  observeRelease } from "./task_record.js";
+// Task list, starts, drain and custody. The bridge owns delivery and Check.
+import {
+  closeTask, controlAllTasks, createTask, listTasks, OutcomeUnavailableError, startTaskDrain,
+  TaskCloseUncertainError, TaskCreateUncertainError, TerminalPresentationError, TerminalSessionReleaseError,
+} from "./bridge.js";
+import {
+  controlState as taskControlState, createTaskRecord, observeSession, observeExecution, observeDrain,
+  sessionState as taskSessionState, closePending, closeManualReady, closeRecovery, startRecovery,
+  admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
+  executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease,
+} from "./task_record.js";
 import { isTerminalState, taskRecoveryActions } from "./task_status.js";
-import { cause } from "./causes.js";
+import { cause, causeCodes } from "./causes.js";
+import { slot } from "./read_token.js";
 
 const UNKNOWN_OUTCOME_GUIDANCE = cause("outcome_unconfirmed");
 
@@ -23,11 +30,342 @@ export function checkableOutcome(recovery) {
   return recovery?.canCheck === true;
 }
 
-export function createTaskCommands({
-  tasks, renderTasks, listedSessionStale, listingSession, batchTaskBlockReason,
-  prepareClose, removeClosedTask, resumeReviewReads, setTaskRecoveryError, clearTaskRecoveryError,
-  stopped, recovered, released,
-}) {
+export function createTaskCommands(commands) {
+  const {
+    tasks, nav, currentTask, renderTasks, renderHostCause, clearCapacityNotice,
+    resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
+    cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
+    readPlan, readInventory, resumeReviewReads,
+  } = commands;
+  // The full-rail text states a fact, so one state owns it: a task_capacity
+  // refusal sets it, and a freed slot or a successful start clears it. A place
+  // that reports the refusal holds a cause carrying the fact's live isHeld read
+  // and the place's lasting cause, so it shows the full-rail text only while the
+  // fact holds. clearFullRail turns the host status idle if it shows the text. A
+  // refusal that lands after a slot freed since its request went out, which the
+  // capacity token shows, is stale and holds the lasting cause.
+  let fullRail = null;
+  let capacityToken = {};
+
+  function capacityRefusal(error, requestToken, fallback) {
+    if (error?.code !== "task_capacity" || capacityToken !== requestToken) return fallback;
+    fullRail ??= {};
+    const fact = fullRail;
+    return cause("task_capacity_held", { isHeld: () => fullRail === fact, fallback });
+  }
+
+  function clearFullRail() {
+    if (fullRail === null) return;
+    clearCapacityNotice();
+    fullRail = null;
+  }
+
+  function freeTaskSlot() {
+    capacityToken = {};
+    clearFullRail();
+  }
+
+  const taskMutation = slot("task-mutation");
+  let createAttempt = null;
+  let bulkControl = null;
+  let nextTaskNumber = 1;
+  const TASK_RECOVERY_CODES = new Set(causeCodes("task-recovery"));
+
+  function clearTaskRecoveryError(task) {
+    if (TASK_RECOVERY_CODES.has(task.causes.error?.code)) task.causes.error = null;
+  }
+
+  function setTaskRecoveryError(task, value) {
+    if (task.causes.error === null || TASK_RECOVERY_CODES.has(task.causes.error.code)) {
+      task.causes.error = value;
+    }
+  }
+
+  function taskArray() {
+    return Array.from(tasks.values()).reverse();
+  }
+
+  // A task still listed on the Plan session it left for its execution: the host
+  // refuses Close and Plan again on that session, so both wait while the page
+  // reads the task list, which moves the task.
+  let listedSessionRead = null;
+
+  function listedSessionStale(task) {
+    return taskExecutionExists(task) && task.snapshot.sessionKind === "sync-plan";
+  }
+
+  function readListedSession(task) {
+    if (listedSessionRead !== null || tasks.get(task.id) !== task
+        || (!listedSessionStale(task) && !taskAdmissionUncertain(task))) return;
+    listedSessionRead = refreshTasks(true).catch(() => {}).finally(() => {
+      listedSessionRead = null;
+      renderTasks();
+    });
+    renderTasks();
+  }
+
+  // The host reconciles an uncertain Execute when the task list is read. A list
+  // requested before the attempt became uncertain cannot answer for it.
+  function readUncertainExecution(task) {
+    taskMutation.renew();
+    readListedSession(task);
+  }
+
+  function observeOriginalExecution(task, planRequestId, execution) {
+    if (tasks.get(task.id) !== task || !observeExecution(task, planRequestId, execution)) return;
+    commands.session.settleExecutionAdmission(task);
+    if (listedSessionStale(task)) queueMicrotask(() => readListedSession(task));
+  }
+
+  function adoptTask(summary) {
+    let task = tasks.get(summary.task_id);
+    const refreshExecution = task !== undefined && summary.session_kind === "sync-execution"
+      && task.snapshot.sessionId !== summary.session_id && taskAdmissionUnresolved(task);
+    if (task === undefined) {
+      task = createTaskRecord(summary, `Task ${nextTaskNumber}`);
+      nextTaskNumber += 1;
+      tasks.set(task.id, task);
+    } else {
+      if (task.snapshot.sessionId !== summary.session_id) {
+        task.attempts.drain.stopDrain?.();
+        task.attempts.drain.stopDrain = null;
+        resetReviewSession(task);
+      }
+      const before = task.snapshot;
+      observeSession(task, summary);
+      commands.session.observeSessionCommands(task, before);
+      observeCustody(task, before);
+      adoptReviewSession(task, before);
+    }
+    if (
+      task.snapshot.sessionId !== null &&
+      task.attempts.drain.stopDrain === null
+    ) {
+      attachTaskDrain(task);
+    }
+    readAdoptedReview(task, refreshExecution);
+    return task;
+  }
+
+  function adoptTaskStart(result, sessionKind, taskKind = sessionKind) {
+    taskMutation.renew();
+    const observed = tasks.get(result.task_id);
+    if (observed?.snapshot.sessionId === result.session_id) return observed;
+    const retainedPlanRequestId = observed?.snapshot.taskKind === "sync-plan" ? observed.snapshot.planRequestId : null;
+    return adoptTask({
+      task_id: result.task_id,
+      request_id: result.request_id,
+      plan_request_id: retainedPlanRequestId ?? (taskKind === "sync-plan" ? result.request_id : null),
+      session_id: result.session_id,
+      session_kind: sessionKind,
+      session_state: "active",
+      session_released: false,
+      task_kind: retainedPlanRequestId === null ? taskKind : "sync-plan",
+    });
+  }
+
+  function attachTaskDrain(task) {
+    const sessionId = task.snapshot.sessionId;
+    task.attempts.drain.stopDrain = startTaskDrain(
+      task.id,
+      sessionId,
+      (update, snapshot) => acceptTaskUpdate(task, sessionId, update, snapshot),
+      (error, retry) => acceptTaskRefusal(task, sessionId, error, retry),
+      {
+        terminal: taskSessionState(task) !== "active",
+        sessionReleased: task.snapshot.sessionReleased,
+      },
+      (_taskId, sessionId) => acceptTaskRelease(task, sessionId),
+      (_taskId, sessionId) => acceptTaskRecovery(task, sessionId),
+      (_taskId, sessionId, feedback) => acceptTaskReleaseDelay(task, sessionId, feedback),
+    );
+    task.attempts.drain.drainUnavailable = false;
+  }
+
+  function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
+    const before = task.snapshot;
+    const previousControl = taskControlState(task);
+    if (tasks.get(task.id) !== task || !observeDrain(task, sessionId, update, snapshot)) return;
+    const paint = observeReviewUpdate(task, before, previousControl, update, snapshot);
+    if (paint === "scheduled") return;
+    if (update?.update_type === "record") {
+      clearRecovery(task);
+      taskMutation.renew();
+      commands.session.observeSessionCommands(task, before);
+      continuePendingClose(task);
+      renderTasks();
+      if (isTerminalState(taskSessionState(task))) {
+        void commands.setup.loadTaskSetup(task);
+      }
+    } else if (paint === "rail") {
+      renderTasks();
+    }
+    if (paint === "review") paintAutomaticReview(task);
+  }
+
+  // A list read that a task mutation overtook reads again; a caller that waits
+  // for the read that lands passes awaitRestart.
+  async function refreshTasks(awaitRestart = false) {
+    const mutationBaseline = taskMutation.token;
+    const result = await listTasks();
+    if (mutationBaseline !== taskMutation.token) {
+      const restart = refreshTasks(awaitRestart);
+      if (awaitRestart) await restart;
+      else void restart.catch(() => {});
+      return;
+    }
+    // An accepted list also overtakes any other outstanding list.
+    taskMutation.renew();
+    const retainedIds = new Set();
+    for (const summary of result.tasks) {
+      retainedIds.add(summary.task_id);
+      void commands.session.settleUnlistedExecution(adoptTask(summary));
+    }
+    for (const [taskId, task] of tasks) {
+      if (!retainedIds.has(taskId)) {
+        removeTask(task);
+      }
+    }
+    // A dropped selection falls back to the newest task, as an automatic move.
+    const selected = nav.location.taskId;
+    const shown = selected !== null && tasks.has(selected) ? selected : tasks.size > 0 ? taskArray()[0].id : null;
+    if (shown !== selected) nav.go({ taskId: shown, automatic: true });
+    renderTasks();
+    if (shown !== null) void commands.setup.loadTaskSetup(tasks.get(shown));
+    // Adoption reads a Plan review only for the selected task, so a selection made
+    // without selectTask reads the newly selected task's review here.
+    void readInventory(currentTask(), "refresh");
+    void readPlan(currentTask(), "refresh");
+    return true;
+  }
+
+  async function createTaskShell(onDelayed) {
+    let result;
+    try {
+      result = await createTask(onDelayed);
+    } catch (error) {
+      if (!(error instanceof TaskCreateUncertainError) && error?.code !== "task_capacity") freeTaskSlot();
+      throw error;
+    }
+    taskMutation.renew();
+    clearFullRail();
+    return adoptTask({
+      task_id: result.task_id,
+      session_id: null,
+      session_state: null,
+      session_released: false,
+      task_kind: null,
+      request_id: null,
+    });
+  }
+
+  async function createBlankTask() {
+    if (createAttempt?.running) {
+      if (checkableOutcome(createAttempt.recovery)) await createAttempt.recovery.check();
+      return;
+    }
+    if (fixedOutcome(createAttempt?.recovery)) return;
+    const selectionBaseline = nav.userMove;
+    const attempt = {
+      running: true,
+      recovery: null,
+      capacityToken,
+    };
+    createAttempt = attempt;
+    renderTasks();
+    try {
+      const task = await createTaskShell((recovery) => {
+        if (createAttempt === attempt) {
+          attempt.recovery = recovery;
+          if (recovery.message !== null) renderHostCause(recovery.message);
+          renderTasks();
+        }
+      });
+      if (nav.userMove === selectionBaseline) nav.go({ page: "task", taskId: task.id });
+      void commands.setup.loadTaskSetup(task);
+      void commands.setup.loadDefaultSetup();
+      if (createAttempt === attempt) createAttempt = null;
+    } catch (error) {
+      if (createAttempt !== attempt) return;
+      if (error instanceof TaskCreateUncertainError) {
+        attempt.running = false;
+        renderHostCause(attempt.recovery?.message ?? UNKNOWN_OUTCOME_GUIDANCE);
+        return;
+      }
+      createAttempt = null;
+      renderHostCause(capacityRefusal(error, attempt.capacityToken, cause("task_create_refused")));
+    } finally {
+      if (createAttempt === attempt && !fixedOutcome(attempt.recovery)) createAttempt = null;
+      renderTasks();
+    }
+  }
+
+  // One bulk request at a time: the rail disables both buttons while it is in
+  // flight, except to check a delayed outcome of the same request.
+  async function controlAllRailTasks(action) {
+    if (bulkControl?.running) {
+      if (bulkControl.action === action && checkableOutcome(bulkControl.recovery)
+          && !bulkControl.recovery.checking) await bulkControl.recovery.check();
+      return;
+    }
+    const name = action === "pause" ? "Pause all" : "Resume all";
+    const attempt = { action, running: true, recovery: null, message: null };
+    bulkControl = attempt;
+    renderTasks();
+    try {
+      const counts = await controlAllTasks(action, (recovery) => {
+        if (bulkControl !== attempt) return;
+        attempt.recovery = recovery;
+        renderTasks();
+      });
+      attempt.message = cause("bulk_result", { action, counts });
+    } catch (error) {
+      // Bulk control is safe to repeat: a second request acts only on sessions
+      // that still need it, so an unconfirmed outcome guides a retry, not a reopen.
+      attempt.message = error instanceof OutcomeUnavailableError
+        ? cause("bulk_unconfirmed", { name })
+        : cause("bulk_not_run", { name });
+    } finally {
+      attempt.running = false;
+      attempt.recovery = null;
+      if (bulkControl === attempt) renderTasks();
+    }
+  }
+
+  function prepareClose(task) {
+    commands.setup.prepareBatchClose(task.id);
+    prepareReviewClose(task);
+  }
+
+  function removeTask(task) {
+    commands.session.retireSessionCommands(task);
+    cancelAutomaticReview(task);
+    task.attempts.drain.stopDrain?.();
+    commands.setup.forgetPlan(task);
+    tasks.delete(task.id);
+    freeTaskSlot();
+  }
+
+  function removeClosedTask(task) {
+    const taskId = task.id;
+    taskMutation.renew();
+    commands.setup.removeBatchOrigin(taskId);
+    removeTask(task);
+    if (nav.location.taskId === taskId) {
+      nav.go({ taskId: tasks.size === 0 ? null : taskArray()[0].id });
+      void readPlan(currentTask(), "refresh");
+      if (currentTask()?.snapshot.taskKind === null) void commands.setup.loadDefaultSetup();
+    }
+  }
+
+  async function openTasks() {
+    if (await refreshTasks()
+        && tasks.size === 0 && createAttempt === null) {
+      void createBlankTask();
+    }
+    void commands.setup.loadDefaultSetup();
+  }
+
   function fixedReviewForSession(task, attempt) {
     return fixedOutcome(attempt?.recovery) && task.snapshot.sessionId !== null
       && attempt.sessionId === task.snapshot.sessionId;
@@ -41,7 +379,7 @@ export function createTaskCommands({
         || fixedOutcome(task.attempts.drain.releaseRecovery)
         || taskAdmissionUncertain(task)) return UNKNOWN_OUTCOME_GUIDANCE;
     if (taskExecuteAttemptOpen(task)) return cause("close_execution_in_flight");
-    if (listedSessionStale(task)) return cause(listingSession() ? "execution_refresh_delayed" : "execution_refresh_retry");
+    if (listedSessionStale(task)) return cause(listedSessionRead !== null ? "execution_refresh_delayed" : "execution_refresh_retry");
     const inventory = task.attempts.inventoryAction;
     if ((inventory?.pending || inventory?.accepted)
         && !(inventory.reviewCommand && fixedReviewForSession(task, inventory))) {
@@ -64,7 +402,7 @@ export function createTaskCommands({
         ? cause("close_check_review")
         : cause("close_wait_review");
     }
-    return batchTaskBlockReason(task.id);
+    return commands.setup.batchTaskBlockReason(task.id);
   }
 
   function current(task, id) {
@@ -163,7 +501,8 @@ export function createTaskCommands({
       && !(error instanceof TerminalSessionReleaseError);
     if (drainStopped) {
       task.attempts.drain.drainUnavailable = true;
-      stopped(task);
+      cancelAutomaticReview(task);
+      void readInventory(task, "invalidated");
     }
     if (error instanceof TerminalSessionReleaseError && error.checkable) {
       task.attempts.drain.releaseRecovery = null;
@@ -189,7 +528,7 @@ export function createTaskCommands({
     if (!current(task, sessionId)) return;
     clearRecovery(task);
     renderTasks();
-    if (task.review.executionWindowDirty || task.review.inventoryOverlayDirty) recovered(task);
+    if (task.review.executionWindowDirty || task.review.inventoryOverlayDirty) scheduleAutomaticReview(task, true);
   }
 
   function retryTaskUpdates(taskId) {
@@ -226,7 +565,8 @@ export function createTaskCommands({
     if (!current(task, sessionId) || !observeRelease(task, sessionId)) return;
     task.attempts.drain.releaseRecovery = null;
     clearRecovery(task);
-    released(task);
+    taskMutation.renew();
+    refreshAfterRelease(task);
   }
 
   function acceptTaskReleaseDelay(task, sessionId, recovery) {
@@ -236,6 +576,13 @@ export function createTaskCommands({
     renderTasks();
   }
 
-  return { closeRetainedTask, taskCloseBlockReason, observeCustody, clearRecovery, continuePendingClose,
-    acceptTaskRelease, acceptTaskReleaseDelay, acceptTaskRefusal, acceptTaskRecovery, retryTaskUpdates };
+  return {
+    openTasks, taskArray, createBlankTask, controlAllRailTasks, refreshTasks,
+    closeRetainedTask, retryTaskUpdates, taskCloseBlockReason, readListedSession,
+    adoptTaskStart, readUncertainExecution, observeOriginalExecution,
+    setupActions: { createTaskShell, listedSessionStale, capacity: () => capacityToken,
+      capacityRefusal, clearFullRail, freeTaskSlot },
+    get createAttempt() { return createAttempt; },
+    get bulkControl() { return bulkControl; },
+  };
 }

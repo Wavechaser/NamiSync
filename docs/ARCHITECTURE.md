@@ -97,8 +97,8 @@ and `appearance.js` to apply increasing appearance revisions. Each receiver
 accepts only its channel's messages. Neither issues commands or owns tasks.
 
 `test_frontend_static.py` checks the wheel's exact map and independently
-compares disallowed edges with the temporary list below. Remove an entry
-with its last consumer. The global checks cover direct source references.
+rejects every import outside the directions below. The global checks
+cover direct source references.
 
 | Importer | Allowed dependencies (also shared values and pure helpers) |
 | --- | --- |
@@ -108,19 +108,15 @@ with its last consumer. The global checks cover direct source references.
 | Components | Components and state read interfaces |
 | Bridge, notification receivers, shared helpers | Shared values and pure helpers only |
 
-| Temporary edge | Last consumer to move |
-| --- | --- |
-| `app.js` → `bridge.js` | Startup and bulk commands after task, review and Setup migration (S8) |
-
-**Target responsibilities, pending cutover.** The host admits effects and
+**Responsibilities.** The host admits effects and
 owns committed scope, task, session and effect identity, terminal evidence and bounded
 revisions. Publish through the task port and bridge. The bridge validates
 wire values and returns observations or recovery handles. Commands own
 intent, attempts, conflict rules, holds and settlement across navigation. Derive availability
 from accepted facts and live attempts. One private writer adopts and retires
-task observations. Review state owns publication freshness, read demand,
-highlight and selection receipts. It returns data or read demand to commands and owns
-no task lifecycle. Neither state owner performs I/O. Components receive
+task observations. Review commands arbitrate publication freshness, read
+demand, highlight and selection receipts using each task's review state.
+Task and review state perform no I/O. Components receive
 read-only projections and callbacks, keep disposable interaction state and
 emit intent. Composition wires these owners and routes the displayed surface.
 Keep message decoding, reply decisions, retries, pending flags and page

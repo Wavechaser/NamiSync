@@ -1281,7 +1281,11 @@ Folder checks can change a
 choice without incrementing the form revision. A picker or mount also
 checks the originating form revision before it installs the result.
 `session_commands.js` owns Execute, controls, Refresh and integrity
-actions. `task_commands.js` coordinates Close and release recovery.
+actions. `task_commands.js` owns listing, shell creation, capacity,
+drain updates, bulk controls, Close and release recovery. Close and an
+authoritative list omission share task removal. Only confirmed Close
+discards the origin's batch rows. `startup_commands.js` confirms the
+buffered readiness challenge before the first task list.
 `settings_commands.js` owns the defaults patch, read and save recovery.
 `theme_commands.js` reconciles appearance revisions and outstanding writes.
 The controls own input, focus and rendering. See

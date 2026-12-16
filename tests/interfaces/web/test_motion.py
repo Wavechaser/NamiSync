@@ -91,7 +91,7 @@ def test_sh_g_13_no_motion_is_bound_to_virtualized_row_lifecycle() -> None:
             assert "animation" not in body
             assert "transition" not in body
 
-    for module in ("app.js", "review_commands.js"):
+    for module in ("app.js", "review_commands.js", "task_commands.js", "startup_commands.js"):
         source = (ASSET_ROOT / module).read_text(encoding="utf-8")
         assert not re.search(r"(?:animate|transition|animation)", source, re.IGNORECASE)
     assert not re.search(r"(?<![-\w])[0-9.]+m?s\b", components)

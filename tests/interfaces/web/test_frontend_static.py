@@ -311,7 +311,8 @@ def test_about_notices_keep_reviewed_text_and_modal_lifecycle(built_wheel: Built
 
 
 _COMMAND_MODULES = (
-    "task_commands setup_commands preset_commands session_commands review_commands settings_commands theme_commands"
+    "task_commands setup_commands preset_commands session_commands review_commands "
+    "settings_commands theme_commands startup_commands"
 )
 _REVIEW_WRITERS = {"app.js", *(f"{name}.js" for name in _COMMAND_MODULES.split())}
 
@@ -366,12 +367,9 @@ def test_modules_use_only_local_explicit_js_imports(
         for name, text in modules.items()
     }
     assert all(not re.search(r"\bimport\s*\(", text) for text in modules.values())
-    assert _direction_exceptions(imports) == {
-        ("app.js", "bridge.js"),  # S8 startup and bulk controls
-    }
+    assert _direction_exceptions(imports) == set()
     assert imports == {
         "app.js": [
-            "./bridge.js",
             "./readiness.js",
             "./appearance.js",
             "./theme.js",
@@ -384,8 +382,6 @@ def test_modules_use_only_local_explicit_js_imports(
             "./rail.js",
             "./view_selector.js",
             "./task_status.js",
-            "./task_record.js",
-            "./read_token.js",
             "./navigation.js",
             "./render.js",
             "./causes.js",
@@ -394,6 +390,7 @@ def test_modules_use_only_local_explicit_js_imports(
             "./preset_commands.js",
             "./session_commands.js",
             "./review_commands.js",
+            "./startup_commands.js",
         ],
         "appearance.js": [],
         "about.js": ["./legal_content.js", "./render.js"],
@@ -416,7 +413,8 @@ def test_modules_use_only_local_explicit_js_imports(
         "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./causes.js", "./task_status.js"],
         "task_status.js": ["./task_record.js", "./format.js", "./causes.js"],
         "task_record.js": ["./read_token.js"],
-        "task_commands.js": ["./bridge.js", "./task_record.js", "./task_status.js", "./causes.js"],
+        "task_commands.js": ["./bridge.js", "./task_record.js", "./task_status.js", "./causes.js", "./read_token.js"],
+        "startup_commands.js": ["./bridge.js"],
         "setup_commands.js": ["./bridge.js", "./causes.js", "./task_record.js", "./task_commands.js"],
         "session_commands.js": ["./bridge.js", "./task_record.js", "./task_status.js", "./task_commands.js", "./causes.js"],
         "review_commands.js": ["./bridge.js", "./task_status.js", "./task_record.js", "./read_token.js", "./causes.js", "./task_commands.js"],
@@ -770,6 +768,19 @@ def test_review_reads_start_and_settle_only_through_their_owner() -> None:
     assert _review_read_owner_violations(_source_assets()) == []
 
 
+def _insert_bypass(sources: dict[str, str], caller: str, mutation: str) -> None:
+    asset = {
+        "selectTask": "app.js",
+        "acceptTaskUpdate": "task_commands.js",
+        "switchTaskPane": "review_commands.js",
+        "replaceInventoryPublication": "review_commands.js",
+    }[caller]
+    source = sources[asset]
+    anchor = re.search(rf"^ *(?:async )?function {caller}\(.*\{{\n", source, re.MULTILINE)
+    assert anchor is not None
+    sources[asset] = f"{source[:anchor.end()]}    {mutation}\n{source[anchor.end():]}"
+
+
 @pytest.mark.parametrize(("caller", "mutation", "label"), (
     ("switchTaskPane", "void readPlanReview(task);", "readPlanReview"),
     ("switchTaskPane", "void openPlanView(task.id);", "openPlanView"),
@@ -804,11 +815,7 @@ def test_review_reads_start_and_settle_only_through_their_owner() -> None:
 ), ids=lambda value: value[:40])
 def test_review_read_owner_scan_flags_each_bypass(caller: str, mutation: str, label: str) -> None:
     sources = _source_assets()
-    asset = "app.js" if caller == "acceptTaskUpdate" else "review_commands.js"
-    source = sources[asset]
-    anchor = re.search(rf"^ *(?:async )?function {caller}\(.*\{{\n", source, re.MULTILINE)
-    assert anchor is not None
-    sources[asset] = f"{source[:anchor.end()]}    {mutation}\n{source[anchor.end():]}"
+    _insert_bypass(sources, caller, mutation)
     violations = _review_read_owner_violations(sources)
     assert [violation.split(":")[0] for violation in violations] == [label], violations
 
@@ -897,9 +904,7 @@ def test_review_hold_scan_flags_writes(asset: str, mutation: str) -> None:
 ), ids=lambda value: value[:40])
 def test_review_action_scan_flags_each_bypass(mutation: str, label: str) -> None:
     sources = _source_assets()
-    anchor = re.search(r"^function acceptTaskUpdate\(.*\{\n", sources["app.js"], re.MULTILINE)
-    assert anchor is not None
-    sources["app.js"] = f"{sources['app.js'][:anchor.end()]}  {mutation}\n{sources['app.js'][anchor.end():]}"
+    _insert_bypass(sources, "acceptTaskUpdate", mutation)
     violations = _review_read_owner_violations(sources, REVIEW_ACTION_SITES)
     assert [violation.split(":")[0] for violation in violations] == [label], violations
 
@@ -932,9 +937,7 @@ def test_only_navigation_holds_the_location_and_view_token() -> None:
 ), ids=lambda value: value[:40])
 def test_navigation_scan_flags_each_second_holder(mutation: str, label: str) -> None:
     sources = _source_assets()
-    anchor = re.search(r"^function selectTask\(.*\{\n", sources["app.js"], re.MULTILINE)
-    assert anchor is not None
-    sources["app.js"] = f"{sources['app.js'][:anchor.end()]}  {mutation}\n{sources['app.js'][anchor.end():]}"
+    _insert_bypass(sources, "acceptTaskUpdate" if label == "view slot" else "selectTask", mutation)
     violations = _review_read_owner_violations(sources, NAVIGATION_SITES)
     assert [violation.split(":")[0] for violation in violations] == [label], violations
 
@@ -1459,13 +1462,14 @@ def test_native_asset_imports_preserve_real_app_collaboration(
     assets = PROJECT_ROOT / ASSET_ROOT
     for asset in assets.glob("*.js"):
         (tmp_path / asset.name).write_bytes(asset.read_bytes())
-    original = (tmp_path / "app.js").read_text(encoding="utf-8")
+    commands = tmp_path / "task_commands.js"
+    original = commands.read_text(encoding="utf-8")
     changed = (
         original.replace('from "./bridge.js"', "from './bridge.js'")
         if variation == "quotes" else original.replace(" controlAllTasks,", "")
     )
     assert changed != original
-    (tmp_path / "app.js").write_text(changed, encoding="utf-8")
+    commands.write_text(changed, encoding="utf-8")
     completed = run_node_probe([
         str(node), str(PROJECT_ROOT / "tests/assets/bulk_controls_probe.mjs"),
         str(tmp_path), "app",
@@ -2638,13 +2642,15 @@ def test_browser_command_policy_is_an_exact_mirror_of_the_native_table() -> None
 def test_ready_transition_cannot_overwrite_a_native_close_status(
     built_wheel: BuiltWheel,
 ) -> None:
-    app = _wheel_assets(built_wheel)["app.js"]
+    assets = _wheel_assets(built_wheel)
+    app = assets["app.js"]
+    commands = assets["startup_commands.js"]
 
-    assert "acknowledgeShellReady," in app
-    assert "BridgeTransportError," in app
-    assert "echoReadiness," in app
-    assert "markBridgeOperational," in app
-    assert "whenBridgeApiReady," in app
+    assert "acknowledgeShellReady," in commands
+    assert "BridgeTransportError," in commands
+    assert "echoReadiness," in commands
+    assert "markBridgeOperational," in commands
+    assert "whenBridgeApiReady," in commands
     assert app.index("installReadinessReceiver(") < app.index(
         "installAppearanceReceiver("
     )
@@ -2654,7 +2660,8 @@ def test_ready_transition_cannot_overwrite_a_native_close_status(
     assert app.index("installAppearanceReceiver(") < app.index(
         "app.append(rail.element, panel.element);"
     )
-    startup = app.split("async function finishStartup(", 1)[1]
+    startup = commands.split("async function startBridge(readiness)", 1)[1]
+    assert startup.index("const readinessBaseline = readiness.revision();") < startup.index("whenBridgeApiReady()")
     assert startup.index("whenBridgeApiReady()") < startup.index(
         "acknowledgeShellReady()"
     )
@@ -2672,21 +2679,17 @@ def test_ready_transition_cannot_overwrite_a_native_close_status(
     assert "error instanceof BridgeTransportError" in startup
     assert "attempt > 0" in startup
     assert "if (!acknowledged)" in startup
-    assert "appearance.whenAppliedAfter" not in startup
-    assert startup.index("markBridgeOperational()") < startup.index(
-        "void theme.open(appliedPresentationRevision);"
-    )
-    assert startup.index(
-        "void theme.open(appliedPresentationRevision);"
-    ) < startup.index("renderHostCause(HOST_IDLE);")
-    assert "await theme.open()" not in startup
+    finish = app.split("async function finishStartup(", 1)[1]
+    assert finish.index("await startBridge(readiness);") < finish.index("await openTasks();")
+    assert finish.index("await openTasks();") < finish.index("void theme.open(appliedPresentationRevision);")
+    assert finish.index("void theme.open(appliedPresentationRevision);") < finish.index("renderHostCause(HOST_IDLE);")
+    assert "appearance.whenAppliedAfter" not in startup + finish
+    assert "await theme.open()" not in startup + finish
     assert "void theme.refresh(revision);" in app
-    assert 'window.addEventListener("pywebviewready"' not in app
-    assert "const readinessBaseline = readiness.revision();" in startup
-    assert "StartupSupersededError" not in app
-    assert "error instanceof BridgeTransportError" in app
-    assert 'status.dataset.state === "starting"' in startup
-    assert startup.count("renderHostCause(HOST_IDLE)") == 1
+    assert 'window.addEventListener("pywebviewready"' not in app + commands
+    assert "StartupSupersededError" not in app + commands
+    assert 'status.dataset.state === "starting"' in finish
+    assert (startup + finish).count("renderHostCause(HOST_IDLE)") == 1
 
 
 def test_sh_g_7_packaged_shell_has_accessible_process_live_blank_tasks(

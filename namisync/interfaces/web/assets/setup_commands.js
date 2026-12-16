@@ -398,8 +398,6 @@ export function createSetupCommands({
         row.message = null;
       } else {
         const fallback = cause("batch_pair_refused");
-        // Any other definitive create refusal released a slot it may have held.
-        if (row.stage === "creating" && error?.code !== "task_capacity") freeTaskSlot();
         row.state = "refused";
         row.recovery = null;
         row.message = error?.code === "task_capacity"

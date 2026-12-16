@@ -70,6 +70,8 @@ _ASSETS = (
     "app.css",
     "app.js",
     "review_commands.js",
+    "task_commands.js",
+    "startup_commands.js",
     "appearance.js",
     "components.css",
     "index.html",
