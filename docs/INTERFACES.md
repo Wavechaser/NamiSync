@@ -457,6 +457,13 @@ queued evidence for an admitted session or restore the released Plan.
 Neither path submits work. Close cannot consume the prior Plan while an
 execution delivery is unresolved.
 
+The page requests that listing itself when Execute ends uncertain. The host
+has finished the original command by then, so a list requested afterwards is
+conclusive. One requested earlier is read again. A listed execution settles
+the attempt. Without one, the attempt ends and the Plan is read again, and
+only a selection that is still editable says that Execution did not start. A
+failed list leaves the attempt held, and selecting the task reads it again.
+
 The lifecycle owns task existence and its capacity slot; the adapter attaches
 delivery state to a slot holder through the delivery factory. This paragraph
 owns the task drop order. Shell close and task close retire the task in the

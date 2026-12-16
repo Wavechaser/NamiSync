@@ -2194,6 +2194,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0412"></a>
+
+- MODERATE - FIXED (2026-12-16). Recovery-owner omission.
+  Execute ending with an unconfirmed outcome left Execute and Close blocked
+  until an unrelated action read the task list. If the run had started, its
+  progress, Pause and Cancel were missing. The host reconciles only on a
+  listing (BUG-0406), but no page owner requested one, and a listing without
+  an execution never settled the attempt. The session command owner now
+  requests a fresh list and settles either answer. Shell tests cover both
+  outcomes, a commitment without a task session, an overtaken earlier list
+  and a failed list retried by selecting the task.
+
 <a id="bug-0411"></a>
 
 - MODERATE - FIXED (2026-12-16). Review replacement lost command ownership.

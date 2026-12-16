@@ -5,7 +5,8 @@ import {
   refreshInventory, restoreInventory, startExecution, startInventoryIntegrity, StartPlanUncertainError,
 } from "./bridge.js";
 import {
-  admissionUnresolved as taskAdmissionUnresolved, closeHoldsReview, controlState as taskControlState,
+  admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
+  closeHoldsReview, controlState as taskControlState,
   executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists,
   originalExecution, selectionCommitted, sessionState as taskSessionState, startRecovery,
 } from "./task_record.js";
@@ -32,7 +33,7 @@ export function createSessionCommands({
   executionConfirmation, rebaselineConfirmation, adoptTaskStart, refreshTasks,
   followEligible, executionRefusalMessage, renewReviewAction, retainReviewOutcome,
   cancelReviewWindow, retireInventoryDetail, invalidateInventoryReview,
-  readInventory, readPlan, flushInventorySearch,
+  readInventory, readPlan, readUncertainExecution, flushInventorySearch,
 }) {
   function ownedAttemptRecovery(attempt, stillOwned, present = null) {
     return (recovery) => {
@@ -71,6 +72,19 @@ export function createSessionCommands({
         review.message = null;
       }
     }
+  }
+
+  // The host finished the original command before its start became uncertain, so
+  // a later list that names no execution ends the attempt. The Plan read then
+  // says whether the selection is editable: a session can exist without the task.
+  async function settleUnlistedExecution(task) {
+    if (!taskAdmissionUncertain(task)) return;
+    settleExecutionAdmission(task);
+    if (await readPlan(task) !== "adopted" || !ownsTask(task)) return;
+    const review = task.review.review;
+    if (selectionCommitted(task) || taskExecuteAttemptOpen(task) || review.pending !== null) return;
+    review.message = cause("execution_not_started");
+    renderTasks();
   }
 
   function retireSessionCommands(task) {
@@ -252,6 +266,7 @@ export function createSessionCommands({
           currentReview.pending = "outcome";
           currentReview.message = null;
         }
+        readUncertainExecution(task);
       } else {
         task.attempts.executionAttempt = null;
         if (currentReview !== null) {
@@ -565,8 +580,8 @@ export function createSessionCommands({
 
   return {
     executeReviewedPlan, controlReviewedExecution, retryIndependentCancelOutcome,
-    canCancelAfterFixedReviewOutcome, settleExecutionAdmission, startInventoryIntegrityAction,
-    controlInventoryIntegrity, checkInventoryOutcome, runInventoryAction,
+    canCancelAfterFixedReviewOutcome, settleExecutionAdmission, settleUnlistedExecution,
+    startInventoryIntegrityAction, controlInventoryIntegrity, checkInventoryOutcome, runInventoryAction,
     observeSessionCommands, retireSessionCommands,
   };
 }

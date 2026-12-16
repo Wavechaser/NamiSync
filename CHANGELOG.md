@@ -45,6 +45,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - Plan and Inventory now follow one Close attempt. Reload preserves Pause
   and Plan again recovery, and a delayed Plan again reply cannot reopen
   a closed tab. Shared browser probes exercise these command paths.
+- An Execute whose outcome cannot be confirmed now checks the task list at
+  once. The task follows a run that started, or becomes editable again if
+  none did, instead of staying blocked (BUG-0412).
 
 #### Project pages tool (2026-12-16)
 

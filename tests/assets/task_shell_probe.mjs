@@ -3602,8 +3602,12 @@ assert.equal(uncertainExecutionTask.attempts.executionAttempt.recovery, original
 originalRecovery.state = "fixed-unknown";
 originalRecovery.canCheck = false;
 originalRecovery.message = OWNER_SENTINEL;
+const uncertainListBase = lists.length;
 uncertainExecution.reject(new StartPlanUncertainErrorType());
 await until(() => uncertainExecutionTask.attempts.executionAttempt?.state === "uncertain");
+assert.equal(lists.length, uncertainListBase + 1, "an uncertain start reads the task list");
+lists.at(-1).reject(new Error("list read failed"));
+await turns();
 assert.equal(uncertainExecutionTask.attempts.executionAttempt.recovery, originalRecovery);
 assert.equal(uncertainExecutionReview.pending, "outcome");
 assert.equal(taskExecutionExists(uncertainExecutionTask), false, "an uncertain start is not an accepted execution");
@@ -5214,8 +5218,11 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
       recovery.state = "fixed-unknown";
       recovery.canCheck = false;
       recovery.message = cause("outcome_unconfirmed");
+      const listBase = lists.length;
       execution.reject(new StartPlanUncertainErrorType());
       await until(() => task.attempts.executionAttempt?.state === "uncertain");
+      assert.equal(lists.length, listBase + 1, "an uncertain start reads the task list");
+      lists.at(-1).reject(new Error("list read failed"));
     }
     await turns();
     assert.equal(taskAdmissionUnresolved(task), true, `${outcome}: the admission is unresolved before any evidence`);
@@ -5251,8 +5258,15 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     session_released: false, task_kind: "sync-plan", request_id: sessionId, plan_request_id: admission.id,
     session_kind: kind, execution_session_id: admission.executionSession,
   });
-  const relist = (admission, kind = "sync-execution", sessionId = admission.executionSession) =>
-    showListed(listedSession(admission, kind, sessionId, "active"));
+  async function relist(admission, kind = "sync-execution", sessionId = admission.executionSession) {
+    const summary = listedSession(admission, kind, sessionId, "active");
+    if (admission.task.attempts.executionAttempt?.state !== "uncertain") return showListed(summary);
+    const base = lists.length;
+    probe.select(admission.taskId);
+    assert.equal(lists.length, base + 1, "selecting an uncertain task reads the task list");
+    lists.at(-1).resolve({ tasks: [bystander, summary] });
+    await turns();
+  }
 
   {
     // pathB2: the Plan session's release forces a Plan read that names the
@@ -5529,10 +5543,74 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     assert.equal(renderedView(task).closeBlockReason?.code, "outcome_unconfirmed");
   }
 
+  // The host answered the original Execute before the page calls it uncertain,
+  // so only a list requested after that answer says whether a session exists.
+  for (const outcome of ["started", "not started", "committed elsewhere", "unread"]) {
+    const admission = await openAdmissionPlan();
+    const { task, taskId, id } = admission;
+    const early = await requestList(taskId);
+    const executionBase = planExecutions.length;
+    probe.pages.plan.onExecute(task.review.review, executeInvoker);
+    await until(() => planExecutions.length === executionBase + 1);
+    const listBase = lists.length;
+    const readBase = planOpens.length;
+    const windowBase = planWindows.length;
+    planExecutions.at(-1).reject(new StartPlanUncertainErrorType());
+    await until(() => task.attempts.executionAttempt?.state === "uncertain");
+    assert.equal(lists.length, listBase + 1, `${outcome}: an uncertain start reads the task list unasked`);
+    const planListed = { task_id: taskId, session_id: id, session_state: "completed", session_released: true,
+      task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan", execution_session_id: null };
+    early.resolve({ tasks: [bystander, planListed] });
+    await until(() => lists.length === listBase + 2);
+    assert.equal(task.attempts.executionAttempt?.state, "uncertain", `${outcome}: an earlier list settles nothing`);
+    lists[listBase].reject(new Error("list read failed"));
+    await turns();
+    lists.at(-1).reject(new Error("list read failed"));
+    await turns();
+    assert.equal(renderedView(task).closeBlockReason?.code, "outcome_unconfirmed", `${outcome}: a failed list settles nothing`);
+    assert.equal(planOpens.length, readBase);
+    probe.select(taskId);
+    assert.equal(lists.length, listBase + 3, `${outcome}: selecting the task reads the list again`);
+    lists.at(-1).resolve({ tasks: [bystander, outcome === "started"
+      ? listedSession(admission, "sync-execution", admission.executionSession, "active") : planListed] });
+    await until(() => planOpens.length === readBase + 1);
+    assert.equal(task.attempts.executionAttempt, null, `${outcome}: the list settles the attempt`);
+    if (outcome === "started") {
+      assert.equal(task.snapshot.sessionId, admission.executionSession, "the task follows its execution");
+      assert.equal(taskButton(task.label).children[0].textContent, "Execution in progress");
+    }
+    if (outcome === "unread") {
+      planOpens.at(-1).reject(new Error("plan read failed"));
+      await until(() => !task.review.reviewLoading);
+      await turns();
+      assert.notEqual(task.review.review.message?.code, "execution_not_started",
+        "a failed Plan read cannot say Execution did not start");
+      continue;
+    }
+    const read = outcome === "not started" ? { ...admission.ready } : outcome === "started" ? committedFor(admission)
+      : { ...admission.ready, selection_state: "committed" };
+    planOpens.at(-1).resolve(read);
+    await until(() => planWindows.length === windowBase + 1);
+    assert.equal(task.review.review.message, null, `${outcome}: nothing is claimed before the Plan read lands`);
+    planWindows.at(-1).resolve(planWindow(read));
+    await until(() => task.review.review.summary === read && !task.review.reviewLoading);
+    await turns();
+    assert.equal(renderedView(task).closeBlockReason, null, `${outcome}: Close is offered again`);
+    assert.equal(task.review.review.pending, null);
+    assert.equal(task.review.review.message?.code ?? null, outcome === "not started" ? "execution_not_started" : null,
+      `${outcome}: only an editable selection says Execution did not start`);
+    probe.pages.plan.onExecute(task.review.review, executeInvoker);
+    await turns();
+    assert.equal(planExecutions.length, executionBase + (outcome === "not started" ? 2 : 1),
+      `${outcome}: Execute returns only when nothing started`);
+    if (outcome === "not started") planExecutions.at(-1).resolve({ disposition: "conflict" });
+    await turns();
+  }
+
   {
     // r3-reviewing-names: a Plan read whose summary still says reviewing but
     // already names a finished execution; the page treats it as executed.
-    const id = "6f".repeat(16);
+    const id = "5d".repeat(16);
     const taskId = `task-${id}`;
     const openBase = planOpens.length;
     const windowBase = planWindows.length;
@@ -5543,7 +5621,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     const named = planSummary({ task_id: taskId, request_id: id, preflight_ready: true, preflight_refusal_count: 0,
       warning_count: 0, view_revision: 1 });
     const reviewingNames = { ...named, execution: { ...named.execution, execution_revision: 1,
-      session_id: "6f6c".repeat(8), result: okResult, failed_operation_count: 0, disk_capacity_failure_count: 0,
+      session_id: "5d6c".repeat(8), result: okResult, failed_operation_count: 0, disk_capacity_failure_count: 0,
       has_successful_copied_files: true } };
     planOpens.at(-1).resolve(reviewingNames);
     await until(() => planWindows.length === windowBase + 1);

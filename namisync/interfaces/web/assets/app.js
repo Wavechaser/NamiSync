@@ -46,7 +46,7 @@ import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { createViewSelector } from "./view_selector.js";
 import { bulkControlAvailability, isTerminalState, planReviewRefusal } from "./task_status.js";
-import { controlState as taskControlState, createTaskRecord, observeSession, observeExecution, observeDrain, bindReview, closeHoldsReview, closePending, startRecovery, admissionUnresolved as taskAdmissionUnresolved, executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists, lifecycleControlState, linkedRun, originalExecution, selectionCommitted, sessionState as taskSessionState, shownFunction } from "./task_record.js";
+import { controlState as taskControlState, createTaskRecord, observeSession, observeExecution, observeDrain, bindReview, closeHoldsReview, closePending, startRecovery, admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved, executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists, lifecycleControlState, linkedRun, originalExecution, selectionCommitted, sessionState as taskSessionState, shownFunction } from "./task_record.js";
 import { lease as leaseOf, slot } from "./read_token.js";
 import { createNavigation } from "./navigation.js";
 import { renderText } from "./render.js";
@@ -377,7 +377,8 @@ function listedSessionStale(task) {
 }
 
 function readListedSession(task) {
-  if (listedSessionRead !== null || tasks.get(task.id) !== task || !listedSessionStale(task)) return;
+  if (listedSessionRead !== null || tasks.get(task.id) !== task
+      || (!listedSessionStale(task) && !taskAdmissionUncertain(task))) return;
   listedSessionRead = refreshTasks(true).catch(() => {}).finally(() => {
     listedSessionRead = null;
     renderTasks();
@@ -385,6 +386,13 @@ function readListedSession(task) {
   renderTasks();
 }
 
+
+// The host reconciles an uncertain Execute when the task list is read. A list
+// requested before the attempt became uncertain cannot answer for it.
+function readUncertainExecution(task) {
+  taskMutation.renew();
+  readListedSession(task);
+}
 
 function observeOriginalExecution(task, planRequestId, execution) {
   if (tasks.get(task.id) !== task || !observeExecution(task, planRequestId, execution)) return;
@@ -825,15 +833,15 @@ const {
 
 const {
   executeReviewedPlan, controlReviewedExecution, retryIndependentCancelOutcome, canCancelAfterFixedReviewOutcome,
-  settleExecutionAdmission, startInventoryIntegrityAction, controlInventoryIntegrity, checkInventoryOutcome,
-  runInventoryAction, observeSessionCommands, retireSessionCommands,
+  settleExecutionAdmission, settleUnlistedExecution, startInventoryIntegrityAction, controlInventoryIntegrity,
+  checkInventoryOutcome, runInventoryAction, observeSessionCommands, retireSessionCommands,
 } = createSessionCommands({
   ownsTask: task => tasks.get(task.id) === task, renderTasks, currentReviewTask, currentInventoryTask,
   executionConfirmation, rebaselineConfirmation, adoptTaskStart, refreshTasks, followEligible,
   executionRefusalMessage, renewReviewAction, retainReviewOutcome, cancelReviewWindow, retireInventoryDetail,
   invalidateInventoryReview, taskShown: task => currentTask() === task && taskPageShown(),
   readInventory: (task, reason) => requestReviewRead(INVENTORY_SURFACE, task, reason),
-  readPlan: task => requestReviewRead(PLAN_SURFACE, task, "invalidated"),
+  readPlan: task => requestReviewRead(PLAN_SURFACE, task, "invalidated"), readUncertainExecution,
   flushInventorySearch: task => flushReviewSearch(INVENTORY_SURFACE, task),
 });
 
@@ -1290,7 +1298,7 @@ async function refreshTasks(awaitRestart = false) {
   const retainedIds = new Set();
   for (const summary of result.tasks) {
     retainedIds.add(summary.task_id);
-    adoptTask(summary);
+    void settleUnlistedExecution(adoptTask(summary));
   }
   for (const [taskId, task] of tasks) {
     if (!retainedIds.has(taskId)) {
