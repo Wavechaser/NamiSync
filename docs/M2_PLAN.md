@@ -1479,6 +1479,10 @@ Checkpoints:
   tests as it lands. S9 checks what remains across owners. If a proposed
   simplification requires weakening a preserved guarantee, stop that
   outcome for redesign under [SCOPE](procedures/SCOPE.md).
+- **Amended** (user direction, 2026-12-16, after a plan review). S1 settles
+  how known instances count, S2 enforces import direction, S3 starts with
+  BUG-0399, S4 starts with the probe harness, S6 keeps B15's travel rule,
+  and size is reported per row with a target agreed after S4.
 - **Preserve** reviewed scope and confirmation, bounded work and ingress,
   atomic publication and recording, exact task/session and effect identity,
   custody, truthful terminal and uncertain outcomes, recovery without
@@ -1528,6 +1532,13 @@ the gaps accepted at B13 closeout.
   adding state or a guard. Check that the procedures agree on the level
   of proof for lost Execute delivery, Space changing the wrong scope and
   an obsolete preset hint. No new worksheet or change to a product gate.
+  - **Known instances.** S3–S7 exist to fix mechanisms already in a ledger,
+    and SCOPE parks a design that matches an earlier ledger line. State in
+    SCOPE that the instances an accepted row lists are planned work: they
+    do not count toward a recurrence pause, and their ledger line alone
+    does not park the row. An instance the row did not list still counts
+    and follows the existing rules. Each of S3–S7 lists its known instances
+    at acceptance.
 - **M2-S2 Desktop responsibilities and import law** (proposed, after S1).
   Put the dependency rules below in [ARCHITECTURE](ARCHITECTURE.md).
   [INTERFACES](INTERFACES.md) owns lifecycle and browser composition,
@@ -1539,6 +1550,12 @@ the gaps accepted at B13 closeout.
   fact, what expires it, and which existing decision disappears. Check
   actual imports, including Settings and theme, and name the last consumer
   for each temporary exception. No production scaffolding.
+  - **Enforced from this row.** `test_frontend_static.py` already pins the
+    exact local import map
+    (`test_modules_use_only_local_explicit_js_imports`). Add the direction
+    rules beside it, with today's violations as a named exception list that
+    fails on a new or stale entry. Each later row removes the exceptions
+    it retires.
 
   | Responsibility | Owns | Permitted direction |
   | --- | --- | --- |
@@ -1566,6 +1583,12 @@ the gaps accepted at B13 closeout.
   and adapter delivery separate. Project the original execution identity
   alongside the current session where needed, through task port, host and
   browser admission, even after Verify or release.
+  - **First outcome, its own commit.** Repair [BUG-0399](BUGS.md#bug-0399)
+    so S3 to S5 run against a suite without its two known failures. Verify
+    the tool times the actual paint and restores the installed assets with
+    `test_table_loading_performance.py`. A matching string proves neither.
+    The tool also hooks `app.js` and `bridge.js`. S4 and S5 move those
+    hooks in the same outcome as the code they instrument.
   - Inherited from A13a and B9 (2026-12-03 and 2026-12-13, full cases in
     B9 at `4bbb395f`). Exercise joiners when recovery or publication raises,
     attach rejection before prior delivery capture, and concurrent Setup
@@ -1584,6 +1607,14 @@ the gaps accepted at B13 closeout.
   Close flags. Switching tasks can discard a paint while the command
   continues. Derive holds for both reviews from the live attempt.
   Drive Check and Reload from facts, never a cause code or prose.
+  - **First outcome: the probe harness.** The shell, flow matrix, Plan,
+    Inventory and Setup probes rewrite `app.js` source or export its
+    internals by name, and several write task records directly, so moving
+    its code breaks them together. Build one small shared harness that
+    drives the shipped modules through bridge replies and user actions and
+    observes calls and rendered results. Move the cases S4 affects to it
+    before moving product code, passing on the unchanged product. S5 to S8
+    move theirs as they land. No product hook exists only for tests.
   - Gate on the waived A13b Verify move from B9. Lose Execute's reply,
     advance to Verify while the Plan read is busy or fails, deliver the
     old reply last. The original execution settles once without a forced
@@ -1607,12 +1638,17 @@ the gaps accepted at B13 closeout.
     Preserve deliberate search input. No requirement for identical notices
     at every intermediate step.
 - **M2-S6 Table intent and reviewed selection** (proposed, after S5).
-  Give the table one active node and travel origin. A gesture names the
-  row or highlighted scope the user saw. Review state knows which accepted
-  revision was painted. The host checks and applies that scope atomically.
-  Remove decisions split between DOM highlight flags, queued steps and
-  page-specific selection handlers. Supersede disposable travel freely.
-  A changed target requires a fresh, intelligible choice.
+  Decide once which scope a selection gesture acts on. The gesture names
+  the row or highlighted scope the user saw. Review state knows which
+  accepted revision was painted. The host checks and applies that scope
+  atomically. Remove decisions split between DOM highlight flags, queued
+  steps and page-specific selection handlers. A changed target requires a
+  fresh, intelligible choice.
+  - **Kept from B15.** The single active row and travel origin are
+    delivered, with [EV-0059](../evidence/EV-0059/README.md) and static
+    checks on their writers. S6 consumes that rule and does not redesign
+    it. If a case below cannot close without changing it, stop and bring
+    that to the user.
   - Use B15's held-arrow Space case (moderate, 201 items deselected on
     following the old advice), Space paging in a disabled row and turning
     Follow off, and Plan paging after a late highlight (unverified).
@@ -1620,11 +1656,6 @@ the gaps accepted at B13 closeout.
     view changes and Follow. One gesture changes the intended scope at
     most once or visibly declines. Never turn a retry into a folder toggle.
     Keep bounded windows and keyboard access in headed use.
-  - Repair [BUG-0399](BUGS.md#bug-0399) at the measurement seam before
-    relying on it. The tool also instruments `app.js` and `bridge.js`.
-    Migrate those hooks with their consumers. Verify the tool times the
-    actual paint and restores the installed assets with
-    `test_table_loading_performance.py`. A matching string proves neither.
 - **M2-S7 Setup and preset actions** (proposed, after S4). Use the new
   command boundary for choices, Create and presets. Share one listing,
   bind the draft to its task and editor to its context. Apply to the
@@ -1641,8 +1672,8 @@ the gaps accepted at B13 closeout.
 - **M2-S8 Shell cutover** (proposed, after S5–S7). Finish the remaining
   routes, including startup, bulk controls, Settings and theme. Separate
   their command calls from rendering. Delete temporary adapters and
-  obsolete exports. Check the actual local module graph against S2 with
-  the installed asset checks. Trace one task from creation through
+  obsolete exports. Empty S2's import exception list and check the final
+  graph with the installed asset checks. Trace one task from creation through
   review, Execute, Verify and Close, and one Settings round trip. The
   router wires these journeys without deciding how any reply settles.
   No catch-all module may inherit the old router's decisions.
@@ -1652,7 +1683,7 @@ the gaps accepted at B13 closeout.
 - **M2-S9 Test simplification and segment close** (proposed, after S8).
   Keep one behavioral test at the owner for each distinct decision and a
   direct consumer test where crossing the boundary can change the outcome.
-  Consolidate duplicate shell fixtures and probe setup. Replace A13's
+  Consolidate what remains outside S4's harness. Replace A13's
   source-site inventories, exhaustive flow matrix, incidental golden text
   and B13's writer scans where the new boundaries and representative races
   cover their purpose.
@@ -1670,15 +1701,20 @@ the gaps accepted at B13 closeout.
   - **Verification.** Ordinary suite, `lint-imports`, affected bridge and
     presentation gates, installed desktop SH-G-6/7 and affected headed
     journeys under [TESTS](TESTS.md). Reuse unchanged evidence under
-    [CLOSEOUT](procedures/CLOSEOUT.md). Resolve the two known BUG-0399
-    failures in S6. No new failures or silent skips. Record changed
+    [CLOSEOUT](procedures/CLOSEOUT.md). S3 clears the two known BUG-0399
+    failures. No new failures or silent skips. Record changed
     incidental behavior and remaining limitations in their owners.
   - **Size second, required at exit.** At `4bbb395f` and the final
     integrated commit, sum nonblank tracked lines from
     `git grep -c -I -E '[^[:space:]]' <rev> -- '*.py' '*.js' '*.mjs' '*.css' '*.html' '*.ps1' '*.spec' ':!evidence' ':!docs'`.
     Report product (`namisync/` **101,052**), tests plus root
     `conftest.py` (**240,259**) and tools (**23,528**). Require **both**
-    product below 101,052 and total below **364,839**. No per-row quota.
+    product below 101,052 and total below **364,839**. That is the floor:
+    one deleted line would meet it, while product grew by about 8,600
+    lines during B (92,477 at `075540c4`). Each row records its change in
+    the same three counts at close, so a miss shows before S9. After S4,
+    propose an exit target from the measured result for the user to
+    decide. No per-row quota.
     Include any new implementation language or relocated code on the same
     basis. No minification, formatting compression, unrelated cuts or
     trading away coverage. If only cosmetic cuts remain, keep B paused

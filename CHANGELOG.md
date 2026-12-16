@@ -30,6 +30,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   execution, task and review state, table actions, Setup and shell routing.
   Exit requires simpler ownership and a net reduction in code, with
   redundant tests retired as their replacements land.
+- Amended the plan after a review. Known instances count as planned work,
+  import direction is tested from S2, BUG-0399 is repaired before S3's other
+  work and a shared probe harness comes before S4's. S6 keeps B15's travel
+  rule. Each row reports its size change, with an exit target agreed after S4.
 
 ### M2 Segment B
 
