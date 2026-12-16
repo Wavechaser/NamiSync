@@ -1290,8 +1290,11 @@ buffered readiness challenge before the first task list.
 A Create or Plan again receipt identifies the child. It cannot reopen a
 removed task or replace a later session. While waiting, task commands
 remember up to one rail of removed IDs per request. At the bound, confirm
-an otherwise unseen child by listing again. A batch may start its plan
-only on a still-blank child with no intervening edit or Close hold.
+an otherwise unseen child by listing again. If that read fails, the child
+can remain absent without a new diagnostic until a successful list.
+The page neither guesses that the task is open nor resubmits the request.
+A batch may start its plan only on a still-blank child with no intervening
+edit or Close hold.
 
 `settings_commands.js` owns the defaults patch, read and save recovery.
 `theme_commands.js` reconciles appearance revisions and outstanding writes.

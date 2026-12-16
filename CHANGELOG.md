@@ -67,6 +67,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   Settings retains filter edits across reopening. An unknown batch row
   leaves later Check actions available. A late Create reply cannot reopen
   a closed task, reset a newer session or overwrite a batch child's draft.
+- S9 checks command recovery with notices removed or replaced. Paired
+  Plan and Inventory tests exercise late replies and intentional differences.
+  Browser tests compare wire errors with Python and retain exact examples
+  for recovery, confirmations and parameterized results.
 
 #### Project pages tool (2026-12-16)
 

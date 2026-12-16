@@ -18,8 +18,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S7 are complete. Continue through S8–S9 in dependency order
-under the user's Segment S direction. Expand each row at entry.
+ids. S1–S8 are complete. S9 implementation is in place. Its [desktop
+checks](#test-simplification-and-exit) remain open until the user returns.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -498,14 +498,13 @@ Checkpoints:
     view changes (`changeReviewView`). `requestReviewRead` is the one review
     read owner, which starts, defers, remembers or refuses a read and settles
     one outcome; `renewReviewAction` is the only renewer of a review action
-    and settles the pending state it retires. Static checks pin both
-    (`REVIEW_READ_SITES` and `REVIEW_ACTION_SITES` in
-    `test_frontend_static.py`), and the flow matrix
-    (`test_review_flow_matrix.py`) pins every flow, boundary and outcome per
-    surface, its `ALLOWED` list holding only intended differences. CHANGELOG
+    and settles the pending state it retires. At A13c close, static checks pinned
+    both and the matrix classified every difference. S9 replaced the
+    inventories and the matrix with [behavioral checks](TESTS.md).
+    The behavioral decisions below still apply. CHANGELOG
     "Desktop review flows".
-    - User decisions (2026-12-05 and 2026-12-06): the flow matrix is the
-      parity close condition (U1); the review-load pair shares only a load
+    - User decisions (2026-12-05 and 2026-12-06): the flow matrix was the
+      A13c parity close condition (U1); the review-load pair shares only a load
       frame (U2); Plan reads stop while a Close is pending (U3); a search
       typed during a pending view change turns Follow off on both surfaces
       (U5); a forced load requested during a load is remembered and the
@@ -1523,10 +1522,10 @@ the gaps accepted at B13 closeout.
   ledger siblings. Gates and parking retained. Product/tests/tools Δ 0/0/0.
 - **M2-S2 Desktop responsibilities and import law** (complete, 2026-12-16).
   [Architecture §1.3](ARCHITECTURE.md#13-desktop-module-direction) owns
-  direction. S4 removed one of the five temporary edges. Retire the
-  rest with their last consumers in S7 or S8. [Ownership traces](INTERFACES.md#desktop-ownership-traces)
-  distinguish the Execute → Verify, Close during read and late save targets
-  from current behavior. No production cutover. Frontend static and presets
+  direction. S4 removed one of the five temporary edges. S7 and S8
+  retired the rest. [Ownership traces](INTERFACES.md#desktop-ownership-traces)
+  now describe Execute → Verify, Close during read and late save
+  in production. S2 itself made no production cutover. Frontend static and presets
   passed (318 tests), including shared-channel delivery. Adding a rail
   bridge import and removing the Settings edge each failed the direction
   assertion. Product/tests/tools Δ 0/+96/0.
@@ -1615,50 +1614,34 @@ the gaps accepted at B13 closeout.
 
 #### Test simplification and exit
 
-- **M2-S9 Test simplification and segment close** (accepted, 2026-12-16).
-  Keep one behavioral test at the owner for each distinct decision and a
-  direct consumer test where crossing the boundary can change the outcome.
-  Consolidate what remains outside S4's harness. Replace A13's
-  source-site inventories, exhaustive flow matrix, incidental golden text
-  and B13's writer scans where the new boundaries and representative races
-  cover their purpose.
-  Retire temporary migration checks. Keep independent negative tests for
-  scope, replay, boundedness, stale authority, terminal truth and recovery,
-  plus the small import, installed asset and real interaction checks.
-  Update test authority with each replacement. Never delete a unique
-  guarantee for the count.
-  - **Population and commit boundaries.** Rechecked the survey at
-    `4394bc09` against `963fa1b3`. No production changes planned.
-    First replace A13's counter, read and action inventories in
-    `test_frontend_static.py` with checks on real Plan and Inventory
-    publications and retained token fault tests. Retire B13's preset
-    source scanner with its seeded examples, retaining the command,
-    draft, status and failure scenarios. Keep B4 and B15 negative controls.
-    Next, replace A13c's Cartesian outcomes and difference matcher with
-    paired races in the flow probes. Protect hidden reads, first load,
-    Verify, supersession, refusal and recovery in both reply orders.
-    A13c's accepted behavioral differences remain. Finally trim incidental
-    copy fixtures in the cause probe. Keep wire parity, parameters,
-    actionable recovery and both comparison sites of the sole bridge
-    error-envelope exception.
-    Check the three ownership traces and close against the gates below.
-    Record test authority in [TESTS](TESTS.md) as each replacement lands.
+- **M2-S9 Test simplification and segment close** (desktop checks pending,
+  2026-12-16). `0c2a5e64` replaced A13 and B13 source inventories with
+  live review holds, notice changes and preset effects. Retained token
+  fault tests, B4 and B15 controls and the independent checks for scope,
+  replay, bounds, stale authority, terminal truth and recovery.
+  `de721f06` paired Plan and Inventory races, including hidden reads,
+  Verify, supersession and recovery in both reply orders. The A13c
+  behavior stands. `8d71512b` retained exact recovery and parameter
+  examples, checked wire errors against Python and pinned the two
+  bridge comparisons directly. See [TESTS](TESTS.md#browser-witnesses).
+  Product/tests/tools Δ 0/−579/0 against `25bb7d61`.
   - **Outstanding desktop checks** (user decision, 2026-12-16).
     Continue S without the 18 frame cases and SH-G-2 data-root isolation
     until the user reports the desktop is available. Rerun them then.
     Keep them separate from accepted results. All other gates remain.
-  - **Architecture first.** Revisit S2's three traces in production.
-    Verify that removing or changing a notice cannot affect recovery,
-    neither review has to be told that Close ended, and a late save cannot
-    edit a different draft. Trace Execute to a single commitment decision.
-    Reject a mere file move, a facade over two writers or a second
-    implementation in the tests.
-  - **Verification.** Ordinary suite, `lint-imports`, affected bridge and
-    presentation gates, installed desktop SH-G-6/7 and affected headed
-    journeys under [TESTS](TESTS.md). Reuse unchanged evidence under
-    [CLOSEOUT](procedures/CLOSEOUT.md). S3 clears the two known BUG-0399
-    failures. No new failures or silent skips. Record changed
-    incidental behavior and remaining limitations in their owners.
+  - **Architecture first.** Rechecked the [three traces](INTERFACES.md#desktop-ownership-traces).
+    Both Execute paths share `_freeze_execution` and `_settle_execution`.
+    Check follows the attempt's recovery handle after notice replacement
+    or removal. Both reviews derive Close from the task through
+    `bindReview`. Neither requires a separate release notification.
+    Preset installation checks the originating visit, revision and
+    folders. Save confirmation survives a folder recheck in the same draft.
+  - **Verification.** The serial suite passed 9,119 checks. Four link tests
+    skipped for Windows privileges and 55 headed cases were deselected.
+    All 13 import contracts passed. Independent integrated review
+    passed 162 checks. Reused the 36 headed passes
+    including installed SH-G-6/7 at `963fa1b3`. S9 changed no product,
+    installed asset or headed driver. The remaining 19 still gate exit.
   - **Size second** (user decision, 2026-12-16). At S9 exit require
     **both product below 101,125 and total below 367,964**. These are
     the counts at `f928dbc2`, including the Execute fix. Aim for
@@ -1676,6 +1659,12 @@ the gaps accepted at B13 closeout.
     | --- | ---: | ---: | ---: | ---: |
     | Segment entry `4bbb395f` (comparison only) | 101,052 | 240,259 | 23,528 | 364,839 |
     | After S4 and BUG-0412 `f928dbc2` (required baseline) | 101,125 | 241,254 | 25,585 | 367,964 |
+    | S9 `8d71512b` | 101,005 | 241,281 | 25,586 | 367,872 |
+    | Change since segment entry | −47 | +1,022 | +2,058 | +3,033 |
+    | Change since required baseline | −120 | +27 | +1 | −92 |
+
+    Both required counts fell. The advisory goals were missed by
+    1,005 product lines and 5,872 overall.
 
     Remove duplicated decisions and evidence. Preserve useful tests and
     readable code. No minification, compressed formatting, unrelated

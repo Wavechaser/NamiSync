@@ -327,9 +327,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 ### M2 Segment S
 
 Segment B is paused for [desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop).
-The plan starts with review procedures and architecture, then consolidates
-how the desktop handles tasks, commands and reviews. Both the design and
-the codebase must be smaller before B resumes.
+Plan and Inventory now share review commands. The desktop follows each
+original request through delayed replies and keeps preset edits with
+their original draft. The size requirements are met. The window frame and
+data isolation checks remain open.
 
 ### M2 Segment B
 
