@@ -2357,7 +2357,7 @@ def _travel_lookup_violations(source: str) -> list[str]:
         violations.append("readTravelRow bypasses the table read owner")
     start, end = spans.get("queueRowHighlight", (0, 0))
     run = re.sub(r"\s+", " ", code[start:end])
-    calls = [len(re.findall(rf"(?<![.\w$]){name}\s*\(", run)) for name in ("readTravelRow", "readWindow")]
+    calls = [len(re.findall(rf"(?<![.\w$]){name}\s*\(", run)) for name in ("readTravelRow", "readNavigationWindow")]
     if calls != [1, 1]:
         violations.append("queueRowHighlight looks up a row apart from readTravelRow")
     for site in _RUN_HIGHLIGHT_REVISION_SITES:
@@ -2376,7 +2376,7 @@ def test_a_highlight_runs_row_lookup_reads_only_row_identity() -> None:
      "  if (window === null || !current() || window.highlight_revision !== 0) return null;\n  return {row:",
      "readTravelRow compares a highlight revision"),
     ("await readTravelRow(task, inventory, latest, viewRevision, target)",
-     "await readWindow(review, latest, task.id, viewRevision, Math.max(0, target - 32), 256)",
+     "await readNavigationWindow(task, inventory, latest, viewRevision, Math.max(0, target - 32))",
      "queueRowHighlight looks up a row apart from readTravelRow"),
     ("            row = lookedUp = lookup.row;\n",
      "            if (lookup.highlight_revision !== summary.highlight_revision) return;\n"
@@ -2445,7 +2445,8 @@ def test_a_reread_carries_the_users_place_through_one_helper_and_anchored_reader
     ("        const window = await readPlanWindow(task.id, viewRevision, offset, 256);",
      "        const window = await getPlanWindow(task.id, viewRevision, offset, 256);", "getPlanWindow"),
     ("window: readPlanWindow,", "window: getPlanWindow,", "getPlanWindow"),
-    ("() => readPlanWindow(...args)).promise;", "() => (0, getPlanWindow)(...args)).promise;", "getPlanWindow"),
+    ("() => kind.fetch(task, revision, offset)).promise;",
+     "() => (0, getPlanWindow)(task.id, revision, offset, 256)).promise;", "getPlanWindow"),
     ("  return readPlanWindow(task.id, summary.view_revision, offset, 256);",
      "  const read = getPlanWindow;\n  return read(task.id, summary.view_revision, offset, 256);", "getPlanWindow"),
     ("  fetch: (task, revision, offset) => readInventoryWindow(task.id, revision, offset, 256),",

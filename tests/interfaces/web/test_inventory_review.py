@@ -266,8 +266,12 @@ def test_inventory_multi_highlight_does_not_expand_folder_but_single_folder_does
     view.set_highlighted_selection(request_id=view.request_id, expected_revision=view.view_revision,
         expected_highlight_revision=view.highlight_revision, selected=False)
     assert view.selected_row_ids == frozenset({"1"}), "unchecking the range preserves other descendants"
+    range_revision = view.highlight_revision
     view.mutate_highlight(expected_view_revision=view.view_revision,
-        expected_highlight_revision=view.highlight_revision, gesture="replace", node_id=folder.node_id)
+        expected_highlight_revision=range_revision, gesture="replace", node_id=folder.node_id)
+    stale = view.set_highlighted_selection(request_id=view.request_id, expected_revision=view.view_revision,
+        expected_highlight_revision=range_revision, selected=False)
+    assert stale["disposition"] == "conflict" and view.selected_row_ids == frozenset({"1"})
     for selected, expected in ((True, frozenset({"1", "2"})), (False, frozenset())):
         view.set_highlighted_selection(request_id=view.request_id, expected_revision=view.view_revision,
             expected_highlight_revision=view.highlight_revision, selected=selected)

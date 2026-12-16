@@ -194,9 +194,7 @@ const CAUSES = Object.freeze({
   updating_selection: { text: "Updating selection…" },
   updating_selected_files: { text: "Updating selected files…" },
   selection_changed_elsewhere: { text: "Selection changed elsewhere. Current selection shown." },
-  highlight_changed_select: { text: "Highlight changed. Review the current highlight, then select again." },
-  highlight_changed_navigation_select: {
-    text: "Highlight changed while navigation finished. Review the current highlight, then select again." },
+  highlight_changed_select: { text: "Highlight changed. Highlight the intended items again before changing selection." },
   selection_changed_reload: { text: "Selection changed. Select Reload view to continue." },
   selection_unavailable_shown: { text: "Selection response unavailable. Current authoritative selection shown." },
   selection_unavailable_reload: { text: "Selection response unavailable. Select Reload view to continue." },

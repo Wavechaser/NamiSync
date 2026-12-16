@@ -245,8 +245,8 @@ const planWindowRead = (offset) => (_app, task) => {
   probe.pages.plan.onWindow(plan(task), offset, (window) => window.offset === offset, () => {});
 };
 const inventoryWindowRead = (offset) => async (_app, task) => {
-  const window = await probe.pages.inventory.onWindow(integrity(task), offset);
-  if (window !== null) cell.pageWindow = window;
+  const page = await probe.pages.inventory.onWindow(integrity(task), offset);
+  if (page !== null) cell.pageWindow = page.window;
 };
 // Each flow: the read it sends (anchored by arguments the cell controls), how
 // it starts and starts again, and where an adopted reply lands.

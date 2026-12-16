@@ -11,7 +11,7 @@ process.env.TZ = "UTC";
 const formatUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "format.js"), "utf8"));
 const renderUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "render.js"), "utf8"));
 const planUrl = moduleUrl("export const decoratePlanRow = () => {}; export const updatePlanRowExecution = () => {};");
-const dataTableUrl = moduleUrl("export const createTableHeader = () => ({}); export const createTree = () => ({});");
+const dataTableUrl = moduleUrl("export const createTableHeader = () => ({}); export const createTree = () => ({}); export const selectPaintedRow = null;");
 const iconsUrl = moduleUrl("export const createIcon = () => ({});");
 const readTokenUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "read_token.js"), "utf8"));
 const taskRecordUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "task_record.js"), "utf8"))

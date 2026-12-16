@@ -250,7 +250,7 @@ const source = await readFile(join(process.argv[2], "app.js"), "utf8");
 const modules = await assetModules(process.argv[2], {
   "app.js": source + `
 export { requestReviewRead, INVENTORY_SURFACE,
-  changeInventoryView, loadInventoryWindow, readInventoryNavigationWindow, readInventoryDetail,
+  changeInventoryView, loadInventoryWindow, readNavigationWindow, readInventoryDetail,
   readPlanDetail, readExecutionDetail, runInventoryAction, changeInventorySelection,
   queueRowHighlight, refreshInventoryOverlay,
   planFollowTarget, refreshExecutionWindow, createBlankTask, scheduleAutomaticReview };
@@ -569,7 +569,7 @@ probe.pages.inventory.onWindowCancelled(staleReview);
 assert.equal(calls.filter(([name]) => name === "window").length, replacementCalls);
 priorPublicationRead.resolve(windowResponse(0, 12));
 assert.equal(await priorPublicationWindow, null);
-assert.equal((await replacementWindow).offset, 48);
+assert.equal((await replacementWindow).window.offset, 48);
 assert.equal(calls.filter(([name]) => name === "window").length, replacementCalls + 1);
 
 // Renderer retirement cancels its exact viewport job, not a same-review
@@ -578,9 +578,9 @@ delayedWindow = defer();
 const viewportRead = delayedWindow;
 const retiredViewport = app.loadInventoryWindow(review, 12);
 const navigationRevision = review.summary.view_revision;
-const endpointRead = app.readInventoryNavigationWindow(review,
+const endpointRead = app.readNavigationWindow(task, true,
   () => task.review.inventoryReview === review && review.summary.view_revision === navigationRevision,
-  taskId, navigationRevision, 48, 256);
+  navigationRevision, 48);
 const endpointCalls = calls.filter(([name]) => name === "window").length;
 probe.pages.inventory.onWindowCancelled(review);
 delayedWindow = null;
@@ -654,7 +654,7 @@ assert.match(wording(review.reload?.message), /Inventory rows unavailable.*Reloa
 assert.equal(Boolean(review.reload), true);
 delayedWindow = null;
 const recoveryRenderCount = renders.length;
-assert.equal((await app.loadInventoryWindow(review, 24)).offset, 24, "a rejected read releases viewport custody");
+assert.equal((await app.loadInventoryWindow(review, 24)).window.offset, 24, "a rejected read releases viewport custody");
 assert.equal(Boolean(review.reload), false);
 assert.equal(review.message, null, "successful viewport retry retires its recovery message");
 assert.ok(renders.length > recoveryRenderCount, "successful viewport retry immediately updates the action row");
@@ -691,7 +691,7 @@ const latestAfterFailure = app.loadInventoryWindow(review, 24);
 delayedWindow = null;
 failedSupersededRead.resolve(Promise.reject(new Error("superseded window rejection")));
 assert.equal(await supersededWindow, null);
-assert.equal((await latestAfterFailure).offset, 24, "obsolete rejection still dispatches the latest eligible intent");
+assert.equal((await latestAfterFailure).window.offset, 24, "obsolete rejection still dispatches the latest eligible intent");
 assert.equal(review.message, null);
 
 delayedWindow = defer();
@@ -1678,7 +1678,8 @@ assert.equal(alignedReview.summary.highlight_revision, 2, "retired keyboard rece
 assert.equal(alignedReview.highlightReceipt.highlight_revision, 3, "admitted mutation retains custody");
 assert.equal(alignedReview.keyboardRevealWindow, null);
 const reconciled = await app.loadInventoryWindow(alignedReview, 239);
-alignedReview.window = reconciled;
+assert.equal(alignedReview.summary.highlight_revision, 2, "an uncommitted page cannot change checkbox scope");
+Object.assign(alignedReview, reconciled);
 assert.equal(alignedReview.summary.highlight_revision, 3, "fresh scroll reconciles the retained receipt");
 assert.equal(alignedReview.keyboardRevealWindow, null, "receipt reconciliation cannot reclaim keyboard focus");
 
@@ -1691,7 +1692,7 @@ heldHighlight.resolve(heldHighlight.receipt); heldHighlight = null;
 await highlightWork; await rangeWork;
 assert.equal(rangeSelections.at(-1).highlight, selectedAt, "range checkbox retains its displayed highlight revision");
 assert.equal(alignedReview.summary.selected_file_count, 0);
-assert.match(wording(alignedReview.message), /Review the current highlight, then select again/);
+assert.match(wording(alignedReview.message), /Highlight the intended items again/);
 
 await listTask({...taskSnapshot, session_id:"ba".repeat(16), session_kind:"verify", session_state:"active", session_released:false});
 retained.push(taskSnapshot);
@@ -1715,7 +1716,7 @@ heldOverlay = defer();
 const oldOffsetReceipt = heldOverlay;
 const oldOffsetWork = app.refreshInventoryOverlay(alignedTask);
 await tick();
-alignedReview.window = await app.loadInventoryWindow(alignedReview, 239);
+Object.assign(alignedReview, await app.loadInventoryWindow(alignedReview, 239));
 oldOffsetReceipt.resolve(alignedWindow(0));
 await oldOffsetWork;
 assert.equal(alignedReview.window.offset, 239, "a held overlay cannot roll the foreground viewport back");
@@ -1786,7 +1787,7 @@ for (const [kind, failReread] of [["window", false], ["detail", false], ["window
   }
   const rejectedWork = app.refreshInventoryOverlay(alignedTask);
   await tick();
-  alignedReview.window = await app.loadInventoryWindow(alignedReview, 239);
+  Object.assign(alignedReview, await app.loadInventoryWindow(alignedReview, 239));
   const settledReads = rowReads.length;
   overlayFactRevision += 1;
   failNextWindow = failReread;
@@ -1820,7 +1821,7 @@ rejectedWindow = defer();
 const retiredOverlayRead = rejectedWindow;
 const retiredOverlayWork = app.refreshInventoryOverlay(alignedTask);
 await tick();
-alignedReview.window = await app.loadInventoryWindow(alignedReview, 239);
+Object.assign(alignedReview, await app.loadInventoryWindow(alignedReview, 239));
 const retiredOverlayReads = rowReads.length;
 const retiredOverlayRevision = alignedReview.window.integrity.revision;
 probe.settings();

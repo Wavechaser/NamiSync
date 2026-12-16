@@ -1,7 +1,7 @@
 import * as record from "./task_record.js";
 import { taskControls, taskStatusDigest } from "./task_status.js";
 import { createIcon } from "./icons.js";
-import { createTableHeader, createTree } from "./data_table.js";
+import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
 import { createAvailabilityGlyph, createIntegrityCell } from "./integrity.js";
 import {
   cellText, controlNotice, recoveryNotice, createReviewSurface, detailText, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
@@ -159,6 +159,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   let committedPublication = null;
   let reuseRows = false;
   let reuseHighlight = false;
+  let highlightedCount = 0;
   let activeNodeId = null;
   let activeRefreshTarget = null;
   let rowOrdinaryItems = new Map();
@@ -312,7 +313,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   function paintHighlight(rowElement, checkbox, row) {
     rowElement.dataset.highlighted = String(row.highlighted === true);
     rowElement.ariaSelected = String(row.highlighted === true);
-    checkbox.ariaLabel = row.highlighted && current.summary.highlighted_count > 1
+    checkbox.ariaLabel = row.highlighted && highlightedCount > 1
       ? "Select highlighted files only"
       : row.is_container
       ? `Select matching files in folder ${row.display}, including collapsed and off-window files`
@@ -344,11 +345,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     }
     // A keyboard step may repaint this row's highlight in place.
     checkbox.addEventListener("change", () => {
-      if (current !== null && !checkbox.disabled) {
-        if (rowElement.dataset.highlighted === "true" && callbacks.onHighlightedSelect !== undefined) {
-          callbacks.onHighlightedSelect(current, checkbox.checked);
-        }
-        else callbacks.onSelect?.(current, row.node_id, checkbox.checked);
+      if (current !== null && !checkbox.disabled && selectionControls.get(row.node_id) === checkbox) {
+        selectPaintedRow(callbacks, current, committedWindow, row.node_id, checkbox.checked);
       }
     });
     selectionControls.set(row.node_id, checkbox);
@@ -471,6 +469,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       highlight: typeof callbacks.onHighlight !== "function" ? undefined : (...gesture) => {
         if (current !== null && !blocked()) callbacks.onHighlight(current, ...gesture);
       },
+      selectionConflict: () => callbacks.onSelectionConflict(current),
       pendingTravelTarget: () => current === null ? null : callbacks.onTravelTarget?.(current) ?? null,
       activate: (nodeId) => {
         if (current === null || blocked()) return;
@@ -483,15 +482,17 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
           controller.finishWindowRequest(generation);
           return;
         }
-        const window = await callbacks.onWindow(owner, offset);
+        const page = await callbacks.onWindow(owner, offset);
         if (current !== owner || tree !== controller) return;
-        if (window === null) {
+        if (page === null) {
           controller.finishWindowRequest(generation);
           return;
         }
+        const {window, summary} = page;
         const focusedCheckbox = [...selectionControls.values()].includes(document.activeElement);
-        if (commitTreeWindow(controller, generation, window)) {
+        if (commitTreeWindow(controller, generation, window, {summary})) {
           owner.window = window;
+          owner.summary = summary;
           // A focused checkbox whose row left the window returns focus to the list.
           if (focusedCheckbox && !rows.contains(document.activeElement)) rows.focus({preventScroll: true});
         }
@@ -499,7 +500,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     }, ROW_HEIGHT, list, ROW_HEIGHT);
   }
 
-  function commitTreeWindow(controller, generation, window, preferredNodeId = null, reveal = true, passive = false) {
+  function commitTreeWindow(controller, generation, window, {
+    preferredNodeId = null, reveal = true, passive = false, summary = current.summary,
+  } = {}) {
+    highlightedCount = summary.highlighted_count;
     reuseRows = committedReview === current && committedPublication === current.summary.request_id
       && committedSessionId === record.sessionId(task) && record.sessionId(task) != null && record.sessionState(task) === "active"
       && ["baseline", "verify", "rebaseline"].includes(record.sessionKind(task))
@@ -899,9 +903,10 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       const reopening = committedWindow === null && !keyboard;
       tree.setScrollTop(scrollTop);
       const generation = tree.beginWindowRequest();
-      commitTreeWindow(tree, generation, review.window,
-        keyboard ? review.summary.highlight_focus_node_id : null, keyboard,
-        review.passiveRevealWindow === review.window);
+      commitTreeWindow(tree, generation, review.window, {
+        preferredNodeId: keyboard ? review.summary.highlight_focus_node_id : null,
+        reveal: keyboard, passive: review.passiveRevealWindow === review.window,
+      });
       review.passiveRevealWindow = null;
       if (reopening) tree.restoreViewport(scrollTop, review.summary.highlight_focus_visible_index);
       else if (!keyboard) tree.setScrollTop(scrollTop);

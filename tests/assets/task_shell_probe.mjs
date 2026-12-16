@@ -3917,6 +3917,39 @@ await until(() => placementReview.window === freshNavigationWindow);
 assert.equal(placementReview.summary, latestNavigation, "a fresh scroll reconciles an admitted highlight receipt");
 assert.equal(placementReview.keyboardRevealWindow, null);
 
+// Scrolling retires Down while its mutation is still in flight. The server
+// has already applied it when it reads the page, whichever reply arrives first.
+for (const first of ["receipt", "window"]) {
+  resetNavigation();
+  const previousActive = placementReview.activeNodeId;
+  placementReview.activeNodeId = placementNode(100);
+  const base = planHighlights.length;
+  const reads = planWindows.length;
+  pressArrow();
+  await until(() => planHighlights.length === base + 1);
+  navigationCallbacks.onNavigationInterrupt(placementReview);
+  navigationCallbacks.onWindow(placementReview, 400);
+  await until(() => planWindows.length === reads + 1);
+  const receipt = navigationSummary(101);
+  const page = placementWindow(receipt, 400);
+  if (first === "window") {
+    planWindows[reads].resolve(page);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(placementReview.window.offset, 96, "a page cannot paint under a different highlight");
+  }
+  planHighlights[base].resolve(receipt);
+  await placementReview.highlightQueue;
+  if (first === "receipt") planWindows[reads].resolve(page);
+  await until(() => placementReview.viewportRead == null);
+  assert.equal(placementReview.window.offset, 400, `${first} first: scrolling reaches the requested page`);
+  assert.equal(placementReview.window, page);
+  assert.equal(placementReview.summary, receipt);
+  assert.equal(placementReview.activeNodeId, placementNode(100));
+  assert.equal(navigationCallbacks.onTravelTarget(placementReview), null);
+  assert.equal(placementReview.keyboardRevealWindow, null);
+  placementReview.activeNodeId = previousActive;
+}
+
 // Highlight-dependent selection keeps exactly the revision displayed at click.
 // Endpoint lookup and refresh share scroll's read lane, and newer input retires both.
 resetNavigation();
@@ -3972,7 +4005,7 @@ planSelections.at(-1).resolve(conflict);
 await until(() => planWindows.length === readBase + 1);
 planWindows.at(-1).resolve(placementWindow(conflict, 96));
 await until(() => placementReview.pending === null);
-assert.match(wording(placementReview.message), /Review the current highlight, then select again/);
+assert.match(wording(placementReview.message), /Highlight the intended items again/);
 assert.equal(planSelections.length, selectionBase + 1, "conflict never replays selection");
 
 // Individually admitted gestures retain order between navigation pumps.

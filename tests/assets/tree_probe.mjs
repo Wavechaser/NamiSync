@@ -3561,14 +3561,16 @@ for (const nested of [false, true]) {
 // nothing: it is consumed, and neither reveals the row, highlights, nor reads.
 // A detached row cannot be inspected, so it pages in (the only read) and then
 // toggles only if its checkbox is toggleable. A toggleable row still toggles.
-for (const variant of ["disabled", "no checkbox", "toggleable"]) {
+for (const variant of ["disabled", "no checkbox", "toggleable", "changed highlight"]) {
   const cDocument = new TestDocument();
   const cRoot = cDocument.createElement("div");
   cRoot.clientHeight = 6 * ROW_H;
   const cClicks = [], cHighlights = [], cRequests = [], cOverrides = [];
-  const cWindow = (offset) => ({offset, total: 300, rows: Array.from({length: 64}, (_, index) =>
+  let conflicts = 0;
+  const cWindow = (offset, highlight_revision = 1) => ({offset, total: 300, highlight_revision, rows: Array.from({length: 64}, (_, index) =>
     localRow(offset + index, `c-${offset + index}`, `Row ${offset + index}`, {}))});
   const cTree = createTree(cRoot, {
+    selectionConflict: () => { conflicts += 1; },
     requestIndex: (index, generation, start) => cRequests.push({index, generation, start}),
     highlight: (...args) => cHighlights.push(args),
     manualScroll: (...bounds) => cOverrides.push(bounds),
@@ -3592,7 +3594,7 @@ for (const variant of ["disabled", "no checkbox", "toggleable"]) {
   treeItems(cRoot)[5].dispatch("click", {});
   cDocument.defaultView.flushAnimationFrame();
   cHighlights.length = 0;
-  const toggles = variant === "toggleable";
+  const toggles = variant === "toggleable" || variant === "changed highlight";
   // Rendered and in view.
   assert.equal(space(), true, `${variant}: Space is consumed with a row active`);
   assert.deepEqual([cClicks.length, cHighlights.length, cRequests.length, cRoot.scrollTop],
@@ -3622,14 +3624,16 @@ for (const variant of ["disabled", "no checkbox", "toggleable"]) {
   assert.equal(cRequests.at(-1).index, 5);
   const pageIn = cRequests.at(-1);
   const detachedOverrides = cOverrides.length;
-  cTree.commitWindow(pageIn.generation, cWindow(pageIn.start));
+  const changed = variant === "changed highlight";
+  cTree.commitWindow(pageIn.generation, cWindow(pageIn.start, changed ? 2 : 1));
   await Promise.resolve();
   if (cRoot.scrollTop !== 200 * ROW_H) cRoot.dispatch("scroll");
   cDocument.defaultView.flushAnimationFrame();
   assert.deepEqual([cRoot.scrollTop, cOverrides.length - detachedOverrides],
     toggles ? [5 * ROW_H, 1] : [200 * ROW_H, 0], `${variant}: only a toggle reveals and overrides Follow`);
   assert.deepEqual(cTree.activePlace(), {nodeId: "c-5", visibleIndex: 5});
-  assert.deepEqual([cClicks, cHighlights.length], [toggles ? ["c-5"] : [], 0], `${variant}: detached`);
+  assert.deepEqual([cClicks, cHighlights.length, conflicts],
+    [toggles && !changed ? ["c-5"] : [], 0, changed ? 1 : 0], `${variant}: detached`);
   cTree.dispose();
 }
 

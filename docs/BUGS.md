@@ -1626,6 +1626,27 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review table keyboard
 
+<a id="bug-0417"></a>
+
+- MODERATE - FIXED (2026-12-16). Space while Down was in flight could
+  refuse a highlighted selection and suggest trying again on what had
+  become an unhighlighted folder. Following that advice deselected 201
+  items in the B15 case. Both tables target the committed row or highlight,
+  keep the clicked revisions and ask for a fresh highlight after conflict.
+  The held-arrow probe exercises the real checkbox and checks one range
+  request, no fallback and the authoritative repaint. If the folder was
+  detached and paging it back in changed the highlight, decline Space
+  before clicking the newly attached checkbox.
+
+<a id="bug-0418"></a>
+
+- MINOR - FIXED (2026-12-16). Plan discarded a scroll page reflecting a
+  retired keyboard step when the page arrived before the step's receipt.
+  The shell probe stayed at offset 96 instead of 400. Wait for the pending
+  receipt and recheck read ownership. Inventory also keeps a candidate
+  summary with its window until the controller admits the pair. Tests
+  reverse reply order and challenge an obsolete generation.
+
 <a id="bug-0416"></a>
 
 - MINOR - FIXED (2026-12-16). Space paged in a detached active row and

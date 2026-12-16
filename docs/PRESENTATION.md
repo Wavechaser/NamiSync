@@ -240,7 +240,15 @@ keyboard-only ring. Checkboxes change membership without changing
 highlighting, and a checkbox inside a highlighted range applies to that range. Highlight-driven selection also
 carries Plan's execution-selection revision before one atomic workflow mutation.
 Inventory instead fences its file membership with the publication/view and
-highlight revisions; it creates no workflow operation. Home/End in Plan and
+highlight revisions. It creates no workflow operation. Both tables use
+the admitted window's row and matching summary for checkbox intent.
+The header keeps its full scope and Plan's row menu names its own target.
+If a pending step changed the highlight, show the host's current membership
+and ask the user to highlight the intended items again. Never retry the
+gesture on the folder now under the active row. A scroll page reflecting a
+pending step can await its receipt while the read still belongs to that
+view. Only an accepted page publishes its matching summary.
+Home/End in Plan and
 Inventory resolve the first/last visible row through the same bounded read and
 highlight queue.
 
@@ -263,9 +271,9 @@ keyboard, search, view, task or lifecycle input retires pending navigation and
 its authority to paint, focus or report feedback. Already submitted highlight
 mutations still settle and are never replayed. A subsequent fresh window may
 reconcile their matching authoritative receipt without moving keyboard focus.
-Highlighted selection preserves the revisions displayed at the gesture; a
-conflict asks the user to review the current highlight and select again instead
-of silently applying selection to a changed range. Passive row replacement
+Space on a detached row preserves the highlight revision at keydown.
+If paging it in changes that revision, decline before clicking.
+Passive row replacement
 restores the actually focused row; only an accepted keyboard navigation result
 uses the server highlight as a new focus target.
 Input interruption retires keyboard/highlight intent separately from compatible

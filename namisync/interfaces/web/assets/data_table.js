@@ -6,6 +6,15 @@ import { createTableController } from "./table_controller.js";
 
 let nextTreeId = 1;
 
+// Dispatch synchronously so the command captures the same revisions as the
+// painted row. A recycled element's original row and DOM flags can be stale.
+export function selectPaintedRow(callbacks, review, window, nodeId, checked) {
+  if (window === null || window !== review.window) return;
+  const row = window.rows.find(value => value.node_id === nodeId);
+  if (row?.highlighted) callbacks.onHighlightedSelect?.(review, checked);
+  else if (row !== undefined) callbacks.onSelect?.(review, row, checked);
+}
+
 // The header row: one cell per column, given as {name, label, minimum} plus
 // either sort (the server's sort key) or control (a page element, such as a
 // select-all checkbox). One column is flexible; the last donates width. A sort
@@ -318,7 +327,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       if (next !== entry.element) root.insertBefore(entry.element, next);
     }
     renderedByIndex = nextByIndex;
-    painted = {offset, total};
+    painted = {offset, total, highlightRevision: window.highlight_revision};
     return entries;
   }
 
@@ -375,7 +384,11 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
         pendingRowAction = null;
         const current = renderedByIndex.get(activeVisibleIndex);
         if (current?.element === activeElement && current.row.node_id === pending.nodeId) {
-          actOnActiveRow(pending.event, true);
+          // Paging a folder back in can reconcile a late arrow. Its new
+          // checkbox scope was never the target of the original Space.
+          if (pending.event.key === " " && pending.highlightRevision !== painted.highlightRevision) {
+            callbacks.selectionConflict?.();
+          } else actOnActiveRow(pending.event, true);
         }
       });
     }
@@ -633,7 +646,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     if (renderedByIndex.has(activeVisibleIndex) || activeVisibleIndex < 0 || activeVisibleIndex >= table.total) return "act";
     event.preventDefault();
     table.resetTravel();
-    pendingRowKey = {event, nodeId: activeNodeId};
+    pendingRowKey = {event, nodeId: activeNodeId, highlightRevision: painted.highlightRevision};
     table.requestKeyboard(activeVisibleIndex);
     return "wait";
   }

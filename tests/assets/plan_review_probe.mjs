@@ -830,7 +830,11 @@ assert.deepEqual(calls.at(-1), ["onHighlight", review, "clear", null]);
   assert.equal(planTabStops().filter(([, index]) => index === 0).length > 0, true);
 }
 
-const checkbox = findByClass(renderedRow, "nami-checkbox");
+const retiredBox = findByClass(renderedRow, "nami-checkbox");
+const beforeRetiredBox = calls.length;
+retiredBox.dispatch("change");
+assert.equal(calls.length, beforeRetiredBox, "a replaced checkbox no longer targets the review");
+const checkbox = findByClass(findByDataset(planRows, "nodeId", row.node_id), "nami-checkbox");
 checkbox.checked = false;
 checkbox.dispatch("change");
 assert.deepEqual(calls.at(-1), ["onSelect", review, row, false]);
@@ -855,6 +859,8 @@ assert.deepEqual(calls.at(-1), ["onSelect", review, row, false]);
     value.node_id === row.node_id ? { ...value, highlighted: true } : value) };
   panel.render(task);
   assert.equal(findByDataset(planRows, "nodeId", row.node_id).dataset.highlighted, "true");
+  // A stale visual flag cannot redirect a range to a recursive folder change.
+  findByDataset(planRows, "nodeId", row.node_id).dataset.highlighted = "false";
   nativeClick(activeCheckbox());
   activeCheckbox().checked = true;
   assert.equal(space(), true);

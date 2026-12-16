@@ -110,7 +110,13 @@ class ElementFake {
       if (event.stopped) return;
     }
   }
-  click() { if (!this.disabled) this.dispatch("click"); }
+  click() {
+    if (this.disabled) return;
+    const checkbox = this.tagName === "INPUT" && this.type === "checkbox";
+    if (checkbox) this.checked = !this.checked;
+    this.dispatch("click");
+    if (checkbox) this.dispatch("change");
+  }
 }
 const frames = [];
 const observers = [];
@@ -268,7 +274,7 @@ const selectableCheckbox = rowSelection(selectableRow.node_id);
 const detailCount = details.length;
 selectableCheckbox.checked = false;
 selectableCheckbox.dispatch("change");
-assert.deepEqual(selections.at(-1), [review, selectableRow.node_id, false]);
+assert.deepEqual(selections.at(-1), [review, selectableRow, false]);
 assert.equal(details.length, detailCount, "checkbox change cannot activate the tree row");
 assert.deepEqual([viewChanges.length, details.length, refreshes.length, visibility.length], beforeSelectionClick);
 assert.match(action("inventory-select-location").ariaLabel, /matching files.*collapsed and off-window/i);
@@ -886,7 +892,7 @@ assert.equal(pages[0][1], 268, "downward placement retains 32 rows behind");
 assert.equal(review.activeNodeId, notice.node_id, "a scroll past the window keeps the clicked row's node (M2-B15 D)");
 const oldCount = rowElements().length;
 pane.dispose();
-pendingPage(fixture.tail);
+pendingPage({window:fixture.tail, summary:review.summary});
 await tick();
 assert.equal(rowElements().length, oldCount, "retired page reply cannot mutate tree");
 assert.equal(observers.at(-1).disconnected, true);
@@ -1057,6 +1063,7 @@ document.documentElement = document.createElement("html");
 globalThis.window = { ...document.defaultView, chrome: { webview: {} }, addEventListener() {} };
 let viewportReply = null;
 let liveReview = null;
+let spaceModel = null;
 const viewportCalls = [];
 const viewportPromises = [];
 const assertProjectedWindow = (actual, expected, message) => {
@@ -1071,9 +1078,28 @@ globalThis.inventoryViewportHarness = {
   admitLocation: () => new Promise((resolve) => { admitInitial = resolve; }),
   startInventoryIntegrity: async (task_id, request_id) => ({task_id, request_id, session_id: "7".repeat(32)}),
   startInventory: (...args) => { delayInitial = args.at(-1); initialStarts += 1; return new Promise((resolve) => { startInitial = resolve; }); },
-  openInventoryView: () => Promise.resolve(fixture.views.maximum.summary),
+  openInventoryView: () => Promise.resolve(spaceModel?.server ?? fixture.views.maximum.summary),
+  setInventorySelection: async (...args) => {
+    spaceModel.selections.push(["row", ...args]);
+    return spaceModel.server;
+  },
+  setInventoryHighlightedSelection: async (...args) => {
+    spaceModel.selections.push(["highlight", ...args]);
+    const server = spaceModel.server;
+    return args[3] === server.highlight_revision ? server : {...server, disposition:"conflict"};
+  },
   getInventoryWindow: (...args) => {
     viewportCalls.push(args);
+    if (spaceModel !== null) {
+      const {server, indexOf} = spaceModel;
+      if (args[2] >= 240) return Promise.resolve({...fixture.tail,
+        highlight_revision:server.highlight_revision, anchor_node_id:args[4], anchor_visible_index:0});
+      const anchor = indexOf(server.highlight_anchor_node_id);
+      const focus = server.highlight_focus_visible_index;
+      return Promise.resolve({...fixture.views.maximum.window, highlight_revision:server.highlight_revision,
+        rows:fixture.views.maximum.window.rows.map(row => ({...row,
+          highlighted:row.visible_index >= Math.min(anchor, focus) && row.visible_index <= Math.max(anchor, focus)}))});
+    }
     const capturedHighlight = liveReview?.highlightReceipt?.highlight_revision
       ?? liveReview?.summary.highlight_revision ?? 0;
     return (viewportReply?.promise ?? Promise.resolve(args[2] >= 240 ? fixture.tail
@@ -1212,7 +1238,7 @@ assert.equal(viewportPromises.length, burstPromises + 1);
 assert.equal(liveReview.pending, null, "viewport reads do not enter action-pending state");
 assert.equal(liveTask.attempts.inventoryAction, null);
 burstRead.resolve(fixture.tail); await settle();
-assertProjectedWindow(await viewportPromises[burstPromises], fixture.tail);
+assertProjectedWindow((await viewportPromises[burstPromises]).window, fixture.tail);
 assertProjectedWindow(liveReview.window, fixture.tail);
 assert.equal(treeViewport.scrollTop, 288 * 24);
 assert.equal(viewportCalls.length, burstCalls + 1, "the first covering reply needs no replacement RPC");
@@ -1493,20 +1519,55 @@ for (const cancel of [() => firstLiveRow().click(),
     model.indexOf = indexOf;
     return model;
   };
-  const clickRow = async (index) => {
-    liveItems().find((value) => value.dataset.nodeId === liveReview.window.rows[index].node_id).dispatch("click");
+  const clickRow = async (index, modifiers) => {
+    liveItems().find((value) => value.dataset.nodeId === liveReview.window.rows[index].node_id).dispatch("click", modifiers);
     await settle(); await liveReview.highlightQueue; await settle();
   };
   const down = (shiftKey = false) => treeRoot.dispatch("keydown", {key:"ArrowDown", shiftKey});
 
+  // Down can land while Space is paging the active folder back in.
+  {
+    resetNavigation();
+    const model = spaceModel = modelServer();
+    model.selections = [];
+    await clickRow(5);
+    await clickRow(0, {shiftKey:true});
+    treeRoot.dispatch("wheel");
+    treeViewport.scrollTop = 288 * 24;
+    treeViewport.dispatch("scroll");
+    while (frames.length) frames.shift()();
+    await settle();
+    assert.equal(activeIndex(), -1);
+    assert.equal(liveReview.activeNodeId, model.rowAt(0).node_id);
+    model.hold = true;
+    down();
+    await settle();
+    assert.equal(model.held.length, 1);
+    assert.equal(liveReview.summary.highlighted_count, 6);
+    interruptWith("keydown", {target:treeRoot, key:" "});
+    treeRoot.dispatch("keydown", {key:" "});
+    await settle();
+    model.hold = false;
+    await model.release();
+    await liveReview.highlightQueue; await settle();
+    assert.deepEqual(model.selections, [], "detached Space cannot retarget a range to the folder");
+    assert.equal(liveReview.summary.highlight_revision, model.server.highlight_revision);
+    assert.match(app.panel.element.querySelector(".nami-plan-review__status").textContent,
+      /Highlight the intended items again/);
+    spaceModel = null;
+  }
+
   // EV-0058 round 2, Space: held Down x5 with slow replies, then Space, after
-  // the first step's reply or before any. Space toggles the row marked active
-  // at its keydown, and once the replies settle the painted highlight is that
-  // row: the active row is the last painted step.
+  // the first step's reply or before any. Start on a folder in a range:
+  // a fallback to the folder would change every file below it.
   for (const repliesBeforeSpace of [1, 0]) {
     resetNavigation();
     const model = modelServer();
+    spaceModel = model;
+    model.selections = [];
     await clickRow(5);
+    await clickRow(0, {shiftKey:true});
+    assert.ok(model.rowAt(0).is_container && liveReview.summary.highlighted_count === 6);
     model.hold = true;
     const activeBefore = treeRoot.getAttribute("aria-activedescendant");
     down();
@@ -1518,21 +1579,33 @@ for (const cancel of [() => firstLiveRow().click(),
     for (let index = 0; index < repliesBeforeSpace; index += 1) await model.release();
     await settle();
     assert.equal(model.held.length, 1, "Space sequence: a step is pending at Space");
-    const toggled = [];
-    for (const item of liveItems()) {
-      const box = walk(item).find((value) => value.tagName === "INPUT" && value.type === "checkbox");
-      if (box !== undefined) box.click = () => toggled.push(item.dataset.nodeId);
-    }
-    const activeAtSpace = liveItems()[activeIndex()]?.dataset.nodeId;
+    assert.equal(activeIndex(), repliesBeforeSpace, "only the painted Down step moves the active row");
+    const activeAtSpace = liveItems()[activeIndex()];
+    const painted = liveReview.summary;
+    assert.equal(activeAtSpace.dataset.nodeId, painted.highlight_focus_node_id);
+    assert.equal(activeAtSpace.dataset.highlighted, "true");
+    assert.notEqual(painted.highlight_revision, model.server.highlight_revision);
+    const box = activeAtSpace.querySelector(".nami-checkbox");
+    const selected = !box.checked;
+    let changes = 0;
+    box.addEventListener("change", () => { changes += 1; });
     interruptWith("keydown", {target:treeRoot, key:" "});
     treeRoot.dispatch("keydown", {key:" "});
     model.hold = false;
     while (model.held.length > 0) await model.release();
     await liveReview.highlightQueue; await settle();
-    assert.deepEqual(toggled, [activeAtSpace], "Space sequence: Space toggles the row marked active at its keydown");
-    assert.equal(liveReview.summary.highlight_focus_node_id, liveItems()[activeIndex()]?.dataset.nodeId,
-      `Space sequence (${repliesBeforeSpace} replies first): once replies settle, the painted highlight is on the active row`);
-    assert.equal(liveReview.message, null, "Space sequence: no highlight_changed_retry");
+    assert.equal(changes, 1, "Space clicks the active row's checkbox once");
+    assert.deepEqual(model.selections, [["highlight", painted.task_id, painted.request_id,
+      painted.view_revision, painted.highlight_revision, selected]], "no replay or fallback to the folder");
+    assert.equal(liveItems()[activeIndex()].dataset.nodeId, activeAtSpace.dataset.nodeId,
+      "a retired arrow reply cannot move the active row");
+    assert.equal(liveReview.summary.highlight_focus_node_id, model.server.highlight_focus_node_id);
+    assert.deepEqual(liveItems().filter(item => item.dataset.highlighted === "true").map(item => item.dataset.nodeId),
+      [model.server.highlight_focus_node_id], "the conflict shows the newer highlight");
+    assert.equal(liveItems()[activeIndex()].querySelector(".nami-checkbox").checked, !selected);
+    assert.match(app.panel.element.querySelector(".nami-plan-review__status").textContent,
+      /Highlight the intended items again/);
+    spaceModel = null;
   }
 
   // EV-0058 round 2, Shift: Down, Down, then Shift and Shift+Down inside one
@@ -2569,7 +2642,7 @@ const tailTask = taskWith(presentationTask, { inventoryReview:tailReview, taskKi
   snapshot:{session_id:"current-tail", session_state:"active", presentation:{value:99}},
   progressPresentation:{itemPercent:99, activeItem:{item_type:"integrity",
     item_id:`${tailReview.summary.location_id}:${settledTailRow.row_id}`}}});
-let nextTailWindow = Promise.resolve(settledTail);
+let nextTailWindow = Promise.resolve({window:settledTail, summary:tailReview.summary});
 let tailWindowRequests = 0;
 const tailPane = createInventoryReviewPanel({onWindow:()=>{ tailWindowRequests += 1; return nextTailWindow; }});
 tailPane.render(tailTask);
@@ -2594,10 +2667,13 @@ await tick();
 assert.equal(tailWindowRequests, 2, "the retired candidate reached the viewport read seam");
 tailReview.window = {...settledTail};
 tailPane.render(tailTask);
-retireTailWindow({...fixture.views.maximum.window, integrity:{...settledTail.integrity,
-  revision:settledTail.integrity.revision + 1, items:[]}});
+const staleSummary = {...tailReview.summary, highlight_revision:tailReview.summary.highlight_revision + 1};
+retireTailWindow({summary:staleSummary, window:{...fixture.views.maximum.window,
+  highlight_revision:staleSummary.highlight_revision,
+  integrity:{...settledTail.integrity, revision:settledTail.integrity.revision + 1, items:[]}}});
 await tick();
 assert.equal(tailReview.window.offset, settledTail.offset, "retired viewport cannot replace the accepted window");
+assert.equal(tailReview.summary, fixture.views.maximum.summary, "retired viewport cannot replace the accepted summary");
 tailTask.snapshot.progressPresentation = {...tailTask.snapshot.progressPresentation, itemPercent:98};
 tailPane.render(tailTask);
 assert.equal(settledPresence.querySelector(".nami-file-state-label").textContent, "Verified",
@@ -2609,6 +2685,12 @@ const highlightCalls = [], highlightedSelections = [], followCalls = [], followO
 const alignedDetails = [], alignedSelections = [], alignedRefreshes = [];
 const alignedReview = {...fixture.views.maximum, pending:null, message:null, detail:null,
   queuedSearchQuery:null, scrollTop:0, action:slot("review-action")};
+const alignedTail = {
+  window:{...fixture.tail, highlight_revision:1, rows:fixture.tail.rows.map(row => ({...row, highlighted:true}))},
+  summary:{...alignedReview.summary, highlight_revision:1, highlighted_count:fixture.tail.rows.length,
+    highlight_anchor_node_id:fixture.tail.rows[0].node_id, highlight_focus_node_id:fixture.tail.rows.at(-1).node_id,
+    highlight_focus_visible_index:fixture.tail.rows.at(-1).visible_index},
+};
 const alignedTask = taskWith(task, { taskKind:"inventory", requestId:alignedReview.summary.request_id,
   sessionState:"completed", sessionReleased:true, inventoryReview:alignedReview,
   close: null, inventoryLoading:false, inventoryAction:null});
@@ -2618,7 +2700,7 @@ const alignedPane = createInventoryReviewPanel({
   onNavigateCurrent:(...args) => followCalls.push(args),
   onFollowOverride:(...args) => followOverrides.push(args),
   onGestureEnd:(...args) => gestureEnds.push(args),
-  onDetail:(...args) => alignedDetails.push(args), onWindow:async () => fixture.tail,
+  onDetail:(...args) => alignedDetails.push(args), onWindow:async () => alignedTail,
   onSelect:(...args) => alignedSelections.push(args),
   onRefresh:(...args) => alignedRefreshes.push(args),
 });
@@ -2712,7 +2794,8 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
   wheel(280 * 24);
   for (let index = 0; index < 4; index += 1) await tick();
   while (frames.length) frames.shift()();
-  assert.equal(alignedReview.window, fixture.tail);
+  assert.equal(alignedReview.window, alignedTail.window);
+  assert.equal(alignedReview.summary, alignedTail.summary, "an accepted page adopts its highlight with its rows");
   assert.equal(alignedTree.contains(box), false);
   assert.equal(alignedTree.getAttribute("aria-activedescendant"), null,
     "Inventory's active row outside the rendered window is detached");
@@ -2721,9 +2804,6 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
 }
 alignedViewport.scrollTop = 280 * 24;
 alignedViewport.dispatch("scroll");
-alignedReview.window = {...fixture.tail, rows:fixture.tail.rows.map(row => ({...row, highlighted:true}))};
-alignedReview.summary = {...alignedReview.summary, highlighted_count:fixture.tail.rows.length};
-alignedPane.render(alignedTask);
 const alignedCheckbox = alignedRows()[5].querySelector(".nami-checkbox");
 assert.equal(alignedCheckbox.ariaLabel, "Select highlighted files only");
 alignedCheckbox.focus();
@@ -2787,6 +2867,7 @@ const maximumRows = fixture.views.maximum.window.rows;
 const costItems = maximumRows.filter(row => row.row_id !== null).map(row => ({...overlayItem, row_id:row.row_id}));
 taskAssign(alignedTask, {taskKind: "sync-plan", executionExists: true});
 alignedTask.review.workPane = "verify";
+alignedReview.summary = fixture.views.maximum.summary;
 alignedReview.window = {...fixture.views.maximum.window,
   integrity:{...overlay, request_id:alignedTask.snapshot.requestId, session_id:alignedTask.snapshot.sessionId,
     location_id:alignedReview.summary.location_id, items:costItems}};
@@ -2998,6 +3079,9 @@ alignedPane.dispose();
   const rightBox = right.querySelector(".nami-checkbox");
   assert.deepEqual([left.querySelector(".nami-checkbox").tabIndex, rightBox.tabIndex], [-1, 0],
     "the Tab stop moves with the active row on reused rows");
+  // Stale DOM flags cannot redirect selection away from the committed rows.
+  right.dataset.highlighted = "false";
+  left.dataset.highlighted = "true";
   rightBox.checked = true;
   rightBox.dispatch("change");
   assert.deepEqual([stepHighlighted.length, stepSelections.length], [1, 0],
@@ -3009,7 +3093,9 @@ alignedPane.dispose();
   assert.deepEqual([stepHighlighted.length, stepSelections.length], [1, 1],
     "a reused formerly highlighted row selects only itself");
   assert.ok(stepSelections[0][0] === stepReview);
-  assert.deepEqual(stepSelections[0].slice(1), [source.window.rows[first].node_id, true]);
+  assert.deepEqual(stepSelections[0].slice(1), [stepReview.window.rows[first], true]);
+  right.dataset.highlighted = "true";
+  left.dataset.highlighted = "false";
   stepReview.summary = {...stepReview.summary, highlighted_count:2};
   const changed = source.window.rows[first + 2].node_id;
   const changedBefore = stepRow(first + 2);
@@ -3022,21 +3108,17 @@ alignedPane.dispose();
   {
     // Plain Space on the list clicks the active row's checkbox as a click on
     // it does: the highlighted files from a highlighted row, else the row.
-    // As HTMLElement.click() on a checkbox: it toggles and fires change.
-    const nativeClick = (box) => { box.click = () => { box.checked = !box.checked; box.dispatch("change"); }; };
     const space = () => {
       let prevented = false;
       stepTree.dispatch("keydown", {key:" ", preventDefault() { prevented = true; }});
       return prevented;
     };
     assert.equal(stepTree.getAttribute("aria-activedescendant"), left.id);
-    nativeClick(leftBox);
     leftBox.checked = false;
     assert.equal(space(), true, "Space on Inventory's list is the active row's");
     assert.deepEqual([stepHighlighted.length, stepSelections.length], [2, 1],
       "Space on a highlighted active row selects the highlighted files");
     assert.ok(stepHighlighted[1][0] === stepReview && stepHighlighted[1][1] === true);
-    nativeClick(rightBox);
     rightBox.checked = false;
     rightBox.focus();
     rightBox.dispatch("focusin");
@@ -3045,7 +3127,7 @@ alignedPane.dispose();
     assert.equal(space(), true);
     assert.deepEqual([stepHighlighted.length, stepSelections.length], [2, 2],
       "Space on a plain active row selects only that row");
-    assert.deepEqual(stepSelections[1].slice(1), [source.window.rows[first + 1].node_id, true]);
+    assert.deepEqual(stepSelections[1].slice(1), [stepReview.window.rows[first + 1], true]);
   }
   stepPane.dispose();
 }
@@ -3109,7 +3191,7 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
       terminal_result:null}});
   const selectedNodes = [];
   const reusedPane = createInventoryReviewPanel({onDetail() {}, onWindow() {},
-    onSelect:(_review, nodeId) => selectedNodes.push(nodeId), onViewChange() {}});
+    onSelect:(_review, row) => selectedNodes.push(row.node_id), onViewChange() {}});
   const viewport = reusedPane.element.querySelector(".nami-inventory-review__list");
   viewport.clientHeight = 4 * 24 + 24;
   const rowsForReuse = () => walk(reusedPane.element).filter(value => value.getAttribute("role") === "treeitem");
@@ -3149,7 +3231,7 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
   reusedReview.window = {...reusedReview.window, offset:0, rows:sourceRows.slice(0, 8)};
   reusedPane.render(reusedTask);
   assert.notEqual(rowsForReuse()[0], original[0], "returning departed rows are rebuilt without an off-window DOM cache");
-  const changedRow = {...target, display:"updated name", highlighted:true, selection:"none"};
+  const changedRow = {...target, display:"updated name", selection:"none"};
   reusedReview.window = {...reusedReview.window,
     rows:reusedReview.window.rows.map(row => row.node_id === target.node_id ? changedRow : row)};
   reusedPane.render(reusedTask);

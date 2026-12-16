@@ -1,5 +1,5 @@
 import * as record from "./task_record.js";
-import { createTableHeader, createTree } from "./data_table.js";
+import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
 import { decoratePlanRow, updatePlanRowExecution } from "./plan.js";
 import { createIcon } from "./icons.js";
 import {
@@ -421,10 +421,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     setRowHighlight(rowElement, row, review);
     control.checkbox.hidden = rowState.verificationView;
     control.checkbox.addEventListener("change", (event) => {
-      if (rowElement.dataset.highlighted === "true") {
-        callbacks.onHighlightedSelect(review, event.currentTarget.checked);
-      } else {
-        callbacks.onSelect(review, binding.row, event.currentTarget.checked);
+      if (!event.currentTarget.disabled && rowElement.parentElement !== null) {
+        selectPaintedRow(callbacks, review, committedWindow, binding.row.node_id, event.currentTarget.checked);
       }
     });
     if (row.prior_name !== null || (row.operation_id !== null
@@ -531,6 +529,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       highlight: (...gesture) => {
         if (current === review) callbacks.onHighlight(review, ...gesture);
       },
+      selectionConflict: () => callbacks.onSelectionConflict(review),
       pendingTravelTarget: () => current === review ? callbacks.onTravelTarget?.(review) ?? null : null,
       // Enter reveals a move group's destination, as its pill does; a click
       // on the row (with its event) only highlights it.

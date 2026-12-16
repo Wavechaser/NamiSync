@@ -2074,7 +2074,7 @@ window.addEventListener("unhandledrejection", (event) => {
       sessionState: "completed", sessionReleased: true, taskKind: "inventory", inventoryReview: review });
     const requests = [];
     const panel = createInventoryReviewPanel({
-      onWindow: async (_owner, offset) => { requests.push(offset); return windowAt(offset); },
+      onWindow: async (_owner, offset) => { requests.push(offset); return {window:windowAt(offset), summary:review.summary}; },
       onDetail() {}, onViewChange() {}, onRefresh() {}, onReload() {}, onCheckOutcome() {}, onVisibility() {},
       onSelect() {}, onStart() {}, onControl() {},
     }, galleryDetailsState);
