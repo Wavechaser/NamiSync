@@ -23,7 +23,7 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
-#### Desktop consolidation (2026-12-16)
+#### Desktop consolidation (2026-12-16 – 2026-12-17)
 
 - S1 aligned recurrence review with the consequence of a failure and
   distinguished explicitly planned instances from new discoveries.
@@ -71,6 +71,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   Plan and Inventory tests exercise late replies and intentional differences.
   Browser tests compare wire errors with Python and retain exact examples
   for recovery, confirmations and parameterized results.
+- A confirmed preset save closes its name row and says so even if Setup was
+  edited while it was pending, and a folder recheck no longer hides why a
+  save was refused (BUG-0422).
 
 #### Project pages tool (2026-12-16)
 

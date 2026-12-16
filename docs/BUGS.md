@@ -1457,6 +1457,21 @@ entries to fit a batch; use explicit record offsets/limits.
   actual folder choices as well as the form revision. The card probe
   replaces the choice with no edit and checks that stale guidance clears.
 
+<a id="bug-0422"></a>
+
+- MINOR - FIXED (2026-12-17). Presets save answer over-scoping. A preset
+  save confirmed after an option or folder text was edited left the name row
+  open with no message, so a saved preset looked unsaved and a second Save was
+  refused as a taken name. A refused or unconfirmed save said nothing if blur
+  rechecked a folder meanwhile. No preset was lost or duplicated. Cause: the
+  BUG-0400 and BUG-0403 repairs bound every save answer to the form revision
+  and folder choices, though only an expired choice is about the choices and a
+  confirmed write holds whatever is edited since. Fixed in the runner's
+  outcome table (`presets.js`), which now names both exceptions; Apply, rename,
+  delete and recovery keep their scopes. The card probe edits the form and
+  rechecks a folder during a pending save. A refusal after an edit of the form
+  is still dropped, as before Segment S.
+
 <a id="bug-0404"></a>
 
 - MINOR - FIXED (2026-12-16). Presets status runner gaps. After the desktop

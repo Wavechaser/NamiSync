@@ -1272,10 +1272,11 @@ const cases = {
     assert.equal(line.textContent, both, "a delay after the answer says nothing");
 
     // Rename, delete and recover are about the list alone (scope "task"): an
-    // edit of the form keeps their messages, another task drops them; a save
-    // or apply is about the form as edited at its start.
+    // edit of the form keeps their messages, another task drops them. A save is
+    // about the draft at its start (scope "draft"), except that a confirmed one
+    // is said for the form as it is then; an apply is about the form at its start.
     assert.deepEqual(["save", "rename", "delete", "recover", "apply"].map((name) => OUTCOMES[name].scope),
-      [undefined, "task", "task", "task", undefined]);
+      ["draft", "task", "task", "task", undefined]);
     const renaming = deferred();
     const renamed = runner.run("rename", { name: "N", kind: "sync" }, () => renaming.promise);
     form = 2;
@@ -1297,7 +1298,16 @@ const cases = {
     form = 4;
     saved.resolve({ disposition: "saved", reason: null, name: "S", set_aside: null });
     await saving;
-    assert.equal(line.textContent, "", "a save's answer is not said for the edited form");
+    assert.equal(line.textContent, "Saved 'S'.", "a confirmed save is said past an edit of the form");
+    form = 5;
+    runner.show();
+    assert.equal(line.textContent, "", "a later edit drops it");
+    const refusing = deferred();
+    const refused = runner.run("save", { name: "S", kind: "sync" }, () => refusing.promise);
+    form = 6;
+    refusing.resolve({ disposition: "refused", reason: "options-invalid", name: null, set_aside: null });
+    await refused;
+    assert.equal(line.textContent, "", "a refused one is not: the edit may have answered it");
 
     store.refresh();
     await answer("read", ready([]));
@@ -1567,6 +1577,27 @@ const cases = {
     view.view.render(view.context);
     assert.equal(view.status(), "", "an edit after the save drops its answer");
 
+    // Such a check says nothing about the name: a refusal of the save stays
+    // said, and so does its progress. Only an expired choice is about folders.
+    for (const [answered, text] of [
+      [(call) => call.resolve(refused("name-taken")), NAME_TAKEN],
+      [(call) => call.reject(new BridgeTransportError("lost")), "Could not confirm; the list shows what is saved."],
+      [(call) => call.reject(new BridgeCommandError("slot_unavailable", "expired")), ""],
+    ]) {
+      view = await card();
+      await answer("read", ready([]));
+      view.part("save-as").click();
+      view.part("name").value = "Home";
+      view.part("name-save").click();
+      const pending = take("saveSync");
+      view.view.render({ ...view.context, source: choice("source", "4") });
+      assert.equal(view.status(), "Saving 'Home'…", "a folder check keeps the progress");
+      answered(pending);
+      await flush();
+      assert.ok(text === "" ? view.status() === "" : view.status().startsWith(text), `${text}: ${view.status()}`);
+      assert.equal(view.part("name-row").hidden, false, "an unsaved name stays editable");
+    }
+
     // The host changes the form on purpose, as Setup does: it bumps the
     // revision and renders Setup again before it returns.
     view = await card();
@@ -1663,9 +1694,9 @@ const cases = {
     context.model.revision += 1;
     view.render(context);
     await answer("saveSync", changed("saved", "First"));
-    assert.equal(part("name-row").hidden, false, "editing the form retires the old save's effects");
-    assert.equal(active(), field);
-    assert.equal(status(), "");
+    assert.equal(part("name-row").hidden, true, "a confirmed save closes its editor past an edit of the form");
+    assert.equal(status(), "Saved 'First'.");
+    assert.equal(active(), part("save-as"), "focus in the closed editor goes to Save as preset");
     await settle([sync("First")]);
     assert.deepEqual(names(), []);
   },

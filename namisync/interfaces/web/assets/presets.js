@@ -139,12 +139,18 @@ const NOT_CONFIRMED = "Could not confirm; the list shows what is saved.";
 // the action started in), reread (outcomes after which the list is read
 // again; save, rename, delete and recover read it again in the store) and
 // scope ("task" for an action about the list alone, whose messages a form edit
-// keeps; otherwise they are about the form as edited at the start). Texts
+// keeps; "draft" for one about the form as edited at the start, whose messages
+// a folder recheck keeps, but for the outcomes in folders; otherwise they are
+// about that form and its folder choices). Texts
 // take (detail, reply): detail is what the action was about ({ name, kind } or
 // the preset), reply the desktop's answer, if any. Each change attempt reads
 // the list again, so the texts point at the list.
 export const OUTCOMES = Object.freeze({
   save: Object.freeze({
+    scope: "draft",
+    folders: Object.freeze(["expired"]),
+    // The write is done, whatever was edited since.
+    current: Object.freeze(["saved"]),
     declined: ({ kind }) => kind === "sync" ? "Choose and check both folders first."
       : "Choose and check the root folder first.",
     progress: ({ name }) => `Saving ${quoted(name)}…`,
@@ -230,7 +236,7 @@ export const OUTCOMES = Object.freeze({
 });
 
 // The runner owns status and editor effects for the visit that sent the
-// command. Save and Apply additionally depend on the form and its choices.
+// command. Save additionally depends on the form, Apply on its choices too.
 // A message survives its action's own reread, then drops on the next listing.
 export function createActionRunner({ store, paint, task, form }) {
   const line = document.createElement("p");
@@ -244,7 +250,7 @@ export function createActionRunner({ store, paint, task, form }) {
   const now = (key) => context(key.scope);
   const equal = (one, other) => one.length === other.length && one.every((value, index) => value === other[index]);
   const same = (one, other) => equal(one.task, other.task) && one.revision === other.revision
-    && (one.scope === "saved" || (one.source === other.source && one.target === other.target));
+    && (one.scope === "draft" || (one.source === other.source && one.target === other.target));
 
   function say(text, key) {
     message = text;
@@ -301,9 +307,7 @@ export function createActionRunner({ store, paint, task, form }) {
       const fallback = action.install?.[outcome];
       if (fallback !== undefined && (!same(key, now(key)) || effects.install(reply) === false)) outcome = fallback;
       if (action.current?.includes(outcome) && equal(key.task, task())) key = now(key);
-      // Blur may recheck a folder while Save is pending. A confirmed
-      // write belongs to the submitted draft even if its slots refreshed.
-      if (outcome === "saved") key.scope = "saved";
+      if (action.folders?.includes(outcome)) key.scope = undefined;
       if (same(key, now(key))) effects.settle?.(outcome, reply);
       if (action.reread?.includes(outcome)) store.refresh();
       running = null;
@@ -321,7 +325,7 @@ export function createActionRunner({ store, paint, task, form }) {
     clear,
     // A local precondition the action's inputs failed, said for now.
     decline(name, detail) {
-      if (running === null) say(OUTCOMES[name].declined(detail), context(OUTCOMES[name].scope));
+      if (running === null) say(OUTCOMES[name].declined(detail), context());
     },
     run,
     get busy() { return running !== null; },

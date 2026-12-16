@@ -636,8 +636,9 @@ frozen. The card serves every task, so its status line belongs to the Setup an
 action started in (its task, type and, for a save or apply, form as edited
 then) and the listing beside it. A different task, type, edit or later
 listing clears it. A folder recheck also clears choice guidance and
-invalidates a pending Apply. A confirmed save still reports success on
-the unedited draft if blur rechecked its folders. Rename, delete and recovery are about the
+invalidates a pending Apply, but keeps a save's progress and any refusal not
+about the folder choices. A confirmed save closes the name row and reports
+success even if the form was edited while it was pending. Rename, delete and recovery are about the
 list alone, so an edit of the form keeps their messages. Apply's own
 change to the form keeps its answer, and "Setup changed meanwhile" is said for
 the form as edited. An error in Setup while applying is not reported as the

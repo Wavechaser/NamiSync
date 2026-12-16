@@ -1353,10 +1353,11 @@ revision, kind and editor context at submission. The shell gives Setup one
 retires superseded probes and reconciles writes by rereading. A failed
 read changes availability. A failing listener cannot suppress the other
 listeners, prevent the reread or change the write result. Switching tasks
-ends permission to paint in the old editor. The card binds Save and
-Apply to the current visit, draft revision and folder choices. Once a
-save is confirmed, its success depends only on the same visit and draft
-revision. A folder recheck does not undo the write. Leaving Setup,
+ends permission to paint in the old editor. The card binds Apply to the
+current visit, draft revision and folder choices, and Save to the visit and
+draft revision. A folder recheck clears only a save's expired-choice
+answer. A confirmed save depends on the visit alone, so a later edit still
+closes its editor and reports it. Leaving Setup,
 including for Settings, retires that visit. Installation checks
 that the originating form is still the selected task's visible draft.
 
