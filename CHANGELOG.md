@@ -48,6 +48,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - An Execute whose outcome cannot be confirmed now checks the task list at
   once. The task follows a run that started, or becomes editable again if
   none did, instead of staying blocked (BUG-0412).
+- Segment S now requires product and total code size to shrink from the
+  post-S4 Execute fix. Lower targets are advisory. Useful tests and
+  readability remain protected.
 
 #### Project pages tool (2026-12-16)
 

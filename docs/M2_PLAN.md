@@ -1483,7 +1483,8 @@ Checkpoints:
 - **Amended** (user direction, 2026-12-16, after a plan review). S1 settles
   how known instances count, S2 enforces import direction, S3 starts with
   BUG-0399, S4 starts with the probe harness, S6 keeps B15's travel rule,
-  and size is reported per row with a target agreed after S4.
+  and each row reports its size change. The [exit criteria](#test-simplification-and-exit)
+  use the post-S4 Execute fix as the baseline for required reductions.
 - **Preserve** reviewed scope and confirmation, bounded work and ingress,
   atomic publication and recording, exact task/session and effect identity,
   custody, truthful terminal and uncertain outcomes, recovery without
@@ -1651,29 +1652,28 @@ the gaps accepted at B13 closeout.
     [CLOSEOUT](procedures/CLOSEOUT.md). S3 clears the two known BUG-0399
     failures. No new failures or silent skips. Record changed
     incidental behavior and remaining limitations in their owners.
-  - **Size second, required at exit.** At `4bbb395f` and the final
-    integrated commit, sum nonblank tracked lines from
+  - **Size second** (user decision, 2026-12-16). At S9 exit require
+    **both product below 101,125 and total below 367,964**. These are
+    the counts at `f928dbc2`, including the Execute fix. Aim for
+    **100,000 product and 362,000 total**. Both goals are advisory
+    and may be missed without blocking exit. Each row reports its change without a quota.
+
+    Count nonblank tracked lines at each revision with
     `git grep -c -I -E '[^[:space:]]' <rev> -- '*.py' '*.js' '*.mjs' '*.css' '*.html' '*.ps1' '*.spec' ':!evidence' ':!docs'`.
-    Report product (`namisync/` **101,052**), tests plus root
-    `conftest.py` (**240,259**) and tools (**23,528**). Require **both**
-    product below 101,052 and total below **364,839**. That is the floor:
-    one deleted line would meet it, while product grew by about 8,600
-    lines during B (92,477 at `075540c4`). Each row records its change in
-    the same three counts at close, so a miss shows before S9.
+    Sum `namisync/`, `tests/` plus root `conftest.py`, and `tools/`.
+    Include new implementation languages and relocated code on the
+    same basis. Report the final integrated counts against both revisions
+    so the full segment change remains visible.
 
-    **Exit proposal for user decision after S4.** At `4b0a309a` the
-    counts are 101,104 / 241,177 / 25,585 (367,866 total). Aim for
-    at most **100,000 product and 362,000 total**, reductions of 1,104
-    and 5,866. The shell and two review pages still contain 5,928
-    lines. The shell, two review and flow probes plus frontend static
-    and flow tests contain 17,338. Check these for overlapping decisions
-    and evidence. The amount removable remains unknown. The floor
-    remains binding. No per-row quota.
+    | Revision | Product | Tests | Tools | Total |
+    | --- | ---: | ---: | ---: | ---: |
+    | Segment entry `4bbb395f` (comparison only) | 101,052 | 240,259 | 23,528 | 364,839 |
+    | After S4 and BUG-0412 `f928dbc2` (required baseline) | 101,125 | 241,254 | 25,585 | 367,964 |
 
-    Include any new implementation language or relocated code on the same
-    basis. No minification, formatting compression, unrelated cuts or
-    trading away coverage. If only cosmetic cuts remain, keep B paused
-    and bring the unresolved design back for decision.
+    Remove duplicated decisions and evidence. Preserve useful tests and
+    readable code. No minification, compressed formatting, unrelated
+    cuts or loss of coverage. If meeting the required reductions would
+    take such cuts, keep B paused and bring the design back for decision.
 
 ### Segment C — Work Survives The App
 

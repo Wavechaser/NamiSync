@@ -5,29 +5,23 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Unconfirmed Execute after S4 — 2026-12-16, against `e3ee8c47`
+## Segment S exit criteria — 2026-12-16, against `f928dbc2`
 
-**Next** — Decide the [proposed exit target](M2_PLAN.md#test-simplification-and-exit).
-S5 and S7 are eligible and await user acceptance. List known instances
-before implementation. B remains paused.
+**Next** — S5 and S7 await user acceptance. List known instances before
+implementation. B remains paused. S5 includes Execute and control holds
+copied into `review.pending` by `session_commands.js`, the fixed-unknown
+selection case and the table timing hooks as their owners move.
 
-**Done** — A review of S1–S4 found that an Execute ending unconfirmed
-stayed blocked until something else read the task list. `e3ee8c47` fixes
-it ([BUG-0412](BUGS.md#bug-0412)). S1–S4 otherwise held up. S5 retains
-review reads, action lifetimes and the fixed-unknown selection case.
-`session_commands.js` still copies Execute and control holds into
-`review.pending`, so S5 covers that file too. Keep the table timing hooks
-working as those owners move.
+**Done** — The [exit criteria](M2_PLAN.md#test-simplification-and-exit)
+require both counts to shrink from the post-S4 baseline. The lower goals
+are advisory. Preserve the unconfirmed Execute recovery in `e3ee8c47`
+([BUG-0412](BUGS.md#bug-0412)).
 
-**Verified** — Interface and tooling tests passed (3,922), then the
-frontend static, flow and tooling tests again (958) after one added probe
-case. All 13 import contracts held. Independent review found no defects.
-Patched copies missing parts of the fix failed the shell probe.
+**Verified** — Recounted both revisions using the register method and
+checked document links and the diff.
 
-**In flight** — None from this task. The pre-existing B12/B13 worktree
-and branch `claude/m2-b12-b13-checkpoints-1350ee` remain untouched.
-Nothing pushed.
+**In flight** — None. The pre-existing B12/B13 worktree and branch
+`claude/m2-b12-b13-checkpoints-1350ee` remain untouched. Nothing pushed.
 
-**Not verified** — No full suite since S4's 9,163 passes. Three tests
-skipped and 55 headed tests were deselected. The shell probe uses a
-simulated DOM and controlled replies. No headed WebView2 or timing run.
+**Not verified** — Documentation only. No product tests rerun. The last
+full suite predates BUG-0412. See `f928dbc2` for its focused checks.
