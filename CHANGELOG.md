@@ -21,6 +21,16 @@ versioning begins, headings use the version and codename, such as
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment S
+
+#### Schedule desktop simplification before the rest of B (2026-12-16)
+
+- Paused Segment B after B12/B13. [M2_PLAN](docs/M2_PLAN.md#segment-s--simplify-the-desktop)
+  proposes procedures and an import law first, then consolidation of
+  execution, task and review state, table actions, Setup and shell routing.
+  Exit requires simpler ownership and a net reduction in code, with
+  redundant tests retired as their replacements land.
+
 ### M2 Segment B
 
 See-and-act-on-what-happened work: window framing and navigation, History and

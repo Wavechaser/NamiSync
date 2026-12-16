@@ -15,6 +15,12 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
+**Work order (user direction, 2026-12-16).** Pause Segment B after the
+B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
+before **any** further B work, including B6 and B20. Keep the existing row
+ids. S1 is next for acceptance. The order and the requirement to shrink are
+decided. Individual S rows follow the usual acceptance rule.
+
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
 crashes, restores, retries and schema changes) without anything acting on stale
@@ -534,7 +540,7 @@ record before condensing, under
 | 2026-12-02 | A9 | A fact kept in several places, each copy outliving it | desktop page | [BUG-0341](BUGS.md#bug-0341) | not yet in force |
 | 2026-12-03 | A9 | The same | desktop page | [BUG-0342](BUGS.md#bug-0342) | not yet in force |
 | 2026-12-03 | A9e | Review trusting scan evidence the scanner does not record | scanner, preflight | [BUG-0358](BUGS.md#bug-0358), [BUG-0359](BUGS.md#bug-0359) | met |
-| 2026-12-04 | A13b | A fact kept in several places (execution existence after a Verify move) | desktop page | M2-B9's inherited item | waived by the user; open |
+| 2026-12-04 | A13b | A fact kept in several places (execution existence after a Verify move) | desktop page | B9's inherited item, now S4 | waived by the user; open |
 | 2026-12-05 | A13c | A fact kept in several places (who starts a review read and settles it) | desktop page | [BUG-0337](BUGS.md#bug-0337) | met |
 | 2026-12-06 | A13c | A fact kept in several places (a pending marker another flow retires) | desktop page | [BUG-0336](BUGS.md#bug-0336) | met; pending values are classified by name |
 
@@ -543,6 +549,9 @@ copied-fact mechanism too.
 
 ### Segment B — See And Act On What Happened
 
+- **Paused** for [Segment S](#segment-s--simplify-the-desktop). Resume
+  with B6 after S closes. Recheck pending designs against the new owners
+  before accepting them, including B20's runner and estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
   or change a task in place, and act on many tasks at once.
 - **Entry:** A3 and A4 for anything that reads or changes the databases in a new
@@ -567,7 +576,7 @@ Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)):
 
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
-| carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: the Verify move under M2-B9; review actions classified by name |
+| carried from A | A6a, A9, A13b, A13c | A fact kept in several places, each copy outliving it | desktop page and adapter | six pauses in Segment A's ledger | open: Verify move and review actions classified by name, now proposed for S3–S5 |
 | 2026-12-14 | B12b, B12c | Whether two paths name the same file or place is decided by comparing their spellings, not by the owner of that identity | CLI path admission, database placement | B12b's target bound by History's path text (fixed before `1bed0da7`); B12c's operations file replacing History, its claim and `settings.json` through a `\\?\` spelling, and writing inside a root through an admin share (recovery branch `claude/wip-20261214-b12c`, `1de3e38d`); the admin-share database placement at base | met at the migrated sites by delegation to M2-B16's owner (`96ca249d`); elsewhere a drift guard, with named residuals |
 | 2026-12-14 | B5 | The row a list marks current and the row its next key acts from are decided apart, so they can differ | shared table | B5 checkpoint review F1, F2; the item 4 review finding | not met: the one rule held (no settled origin mismatch found), but its named travel broke held-arrow painting and the repair's second review found two more instances (a Shift key after a held arrow refused as a conflict; Space after a held arrow leaving the highlight behind); parked on `claude/m2-b5-active` as M2-B15 (user, 2026-12-14); F1's narrow fix landed (`590d5af1`); akin to the carried line. Reorganized under M2-B15 (user, 2026-12-15): one travel origin in the table, the active row moved only by a painted reply. Outcome B1's first review found the retained active index stale after a passive commit of another view; its fix's second review found the index dropped on any view revision bump, including selection-only bumps; parked on `claude/wip-20261215-1409-b15b1` (2026-12-15). The user chose (2026-12-15): the page tells the table when a commit may have moved rows, and the table forgets the position only then; one build and one final review; if that review finds another case, B1 keeps the old position after a view change instead, filed as an open bug, without asking again. That review found Plan's sort, search, filter and collapse moving rows unsignalled, so Space could toggle an unmarked row's selection. The user then directed (2026-12-15) that Plan inherit Inventory's behaviour: after a view change the active row follows its node's new position and stays active, or, when the node is gone, the next key starts from the first row; the page-signal design is withdrawn. Met for keyboard travel and view changes (2026-12-15, `60338fb7`): the final review found no further instance; a window of a new view that does not place the active row leaves no position, and row keys act only on the row holding the active node. Met for every scroll (2026-12-15, `00a11ce0`, outcome D): the active row is a node that only the user's input, a painted reply or a view change's anchor changes; a static check names its writers and keeps geometry out of the commit and re-mark paths |
 | 2026-12-15 | B12d, B12e | A typed refusal or limit from a lower layer reaches the command line through a broad or mismatched handler, so the printed reason, exit or guidance misdescribes what happened, up to claiming changes may have been made when none were | CLI error presentation | B12e's inherited settings-format item; B12d's merged-filters guidance; B12e review F1 (a population limit on `missing acknowledge` ends as an unexpected error) and F4 (a settings read failure reported as a save failure) | met for the committed CLI by M2-B17 (`128f88a1`): a new error class or a broad handler that skips the table fails its drift guard; B12e's instances join on resumption |
@@ -712,10 +721,11 @@ Checkpoints:
   Reconciles FEATURES' Restorable Task Setup. Depends on B4 and B5.
   Closes on: [INTERFACES](INTERFACES.md) SH-G-9, and pruned or degraded runs
   shown as what History holds.
-  - **Inherited from the Segment A consolidation review** (user direction,
-    2026-12-03; design input): the run list has no cursor or filter
-    (`HistoryRepository.list_summaries`). The staged migration design moved
-    to M2-B3c, B's first schema change.
+  - **First consumer after S.** B12e supplied the cursor and filters
+    ([HISTORY](HISTORY.md), `list_history_page`). Use bounded reads keyed
+    to the selected run and filter. Share B12b's eligibility decisions
+    without materializing the verify file set to display a page. The staged
+    migration design stays with M2-B3c, B's first schema change.
 - **M2-B7 Integrity run status** (proposed; the user wants it soon). The
   integrity page and the task rail show a run's status as sync's review
   already does: degraded recording or audit from the terminal result,
@@ -759,6 +769,9 @@ Checkpoints:
   purge of acknowledged-missing rows, and forget. Depends on B4 and B6.
   Closes on: counted confirmations, and History showing forgotten locations
   as forgotten.
+  - Before purge or forget, resolve B3b's ledger-instance question for
+    ids read before a restore. Recheck the existing consumers named there
+    first. A stale confirmation must never act on a replacement ledger.
   - **From M2-B12** (user decision, 2026-12-14): the CLI's purge and forget
     ship with their workflows here.
 - **M2-B3b Maintenance in the desktop** (proposed). The A4 maintenance
@@ -806,60 +819,12 @@ Checkpoints:
   split off as B9b. Reconciles FEATURES' Plan Again. Depends on A5 and B6. Closes
   on: routing tests for unrun, ran, degraded and unknown attempts, retry on a full
   rail, and two tasks never running together.
-  - **Inherited from M2-A13a** (user decision, 2026-12-03; no consequence
-    accepted beyond today's behavior): review commitment has three holders,
-    the service's selection phase, the lifecycle's execution binding and the
-    review view's `selection_state`. B9's in-place retry gives it one owner.
+  - **Moved forward to S3–S5.** Reuse the existing task's admission,
+    settlement and review owners for replacement. B9 still owns the new
+    predecessor and retry policy.
   - **Inherited from M2-A5** (user decision, 2026-11-27): the hold reason gets
     its type when B9 adds the predecessor wait, and B9 narrows the one release
     predicate that single resume and Resume all share.
-  - **From Unowned** (user direction, 2026-12-13). Four gaps in who owns an
-    execution's admission and its settlement; review them as one mechanism
-    with the review commitment above:
-    - **Concurrent Setup plan starts** (A9 checkpoint review, pre-existing;
-      user decision 2026-12-02: recorded). They can fail with a generic
-      "task start failed" while the cause, `SessionCleanupPending`, is
-      retryable (7 of 15 in a 3-thread race).
-    - **Execution start cleanup gaps** (found 2026-12-03 at the M2-A13a registry
-      start review; pre-existing, awaiting the user). If `recover_task_execution`
-      or publishing its recovered start raises inside the registry cleanup
-      (`drain.py` execution rollback), the start response is never completed, so
-      joiners wait forever and the task's transition stays set. If the execution
-      attach rejects after its response is opened but before the prior delivery
-      is captured, `_restore_plan_delivery` returns early and the plan task stays
-      in transition.
-    - **Close blocked after a fixed-unknown selection** (found 2026-12-04 at
-      the M2-A13b step 9 build; pre-existing, awaiting the user). Under a Plan
-      session, a selection whose outcome is fixed unknown leaves Close blocked.
-      The fence survives the read-only review reload, and the task renders no
-      Close control. The Close exemption (`app.js`
-      `reviewSessionId === sessionId`) applies only under an execution session.
-      Not established: whether a reload or restart clears it. Possible user dead
-      end (inferred).
-    - **Unsettled Execute admission after a Verify move** (found 2026-12-04 at
-      the M2-A13b step 9 reviews; the same at base, awaiting the user). A list
-      move to a Verify session while an Execute admission is unresolved never
-      settles it when the Verify session is terminal and not yet released, when
-      the forced Plan read fails and is never retried, or when a Plan read
-      already in flight swallows the forced one. The page then shows "Plan
-      ready" with Check outcome, or blocks Close as `outcome_unconfirmed`.
-      Related residuals: the destructive confirmation dialog stays open after
-      evidence settles its attempt (base sent a duplicate `execute-plan` from
-      it; the candidate sends nothing); and a committed summary counts as an
-      existing execution without its session id. That rests on `drain.py`
-      publishing the execution start before it marks the selection committed
-      (`_publish_execution_start`, then `plan_view.mark_selection_committed()`).
-      A committed summary without a session id would reach no writer: the
-      Execute attempt lingers, so a later refusal is still processed (the review
-      message becomes `maintenance_pending` under "Execution in progress"), and
-      Close shows `execution_refresh_retry` with no list read started until the
-      task is selected. Inferred unreachable from the host. New in the
-      candidate, not at base: during the forced read the card shows "Planning /
-      Planning in progress." (`task_status.js` `planning`) where base showed
-      "Plan ready"; it is accepted under the waiver. The user waived the
-      acceptance test for this mechanism on 2026-12-04. Fix direction the
-      reviewers named: existence as a session fact (any non-Plan session of this
-      Plan), and an owed evidence read kept until a read lands.
 - **M2-B10 Rail actions** (proposed). Stop all, batch Close, the rail filter, the
   batch runner's pause, and Stop while checking, scanning or planning, with a
   stoppable planner (user decision, 2026-11-24). Depends on A5, B8 and B9.
@@ -1498,11 +1463,226 @@ Checkpoints:
   - **Non-goals.** Paging travel through the table; PageUp and PageDown
     travel; removing the server's relative commands; restyling; when Follow
     resumes; selection actions, the bridge and Python.
-  - **Deferred** (user, 2026-12-15): Space refused during a held arrow, raised
-    to moderate with the checkpoint review's wrong deselection; Space during a
-    run on an unloaded active row; Plan paging after a late highlight reply
-    (unverified); Inventory's restore index unchecked (all Unowned); the
-    forced-colors highlight text (M2-B14).
+  - **Deferred** (user, 2026-12-15). S6 takes the two Space cases and
+    late highlight paging. Inventory's unchecked restore index remains
+    Unowned and forced-colors highlight text stays with B14.
+
+### Segment S — Simplify The Desktop
+
+- **Aim** (user direction, 2026-12-16). Decide each fact once. Remove
+  competing decisions, redundant copies and the work needed to keep them
+  in step. Splitting `app.js` into files with the same writable records
+  would fail this segment.
+- **Entry.** The integrated A and B foundations at `4bbb395f`. B stays paused.
+  Start with documentation and procedures, then migrate one real consumer
+  with each owner. Delete the old route in the same outcome. Simplify its
+  tests as it lands. S9 checks what remains across owners. If a proposed
+  simplification requires weakening a preserved guarantee, stop that
+  outcome for redesign under [SCOPE](procedures/SCOPE.md).
+- **Preserve** reviewed scope and confirmation, bounded work and ingress,
+  atomic publication and recording, exact task/session and effect identity,
+  custody, truthful terminal and uncertain outcomes, recovery without
+  replay, usable keyboard access and the user's deliberate edits. Existing
+  hard walls, required gates and stop rules apply.
+- **May change** (user direction). Incidental wording, transient notices,
+  intermediate paints, refresh timing and equivalent focus or navigation
+  details can change. Prefer dropping a stale hint or rereading on return
+  over tracking every intermediate state. A difference that changes what
+  the user approves, what happens, what they believe happened or how they
+  can recover needs an explicit contract. Losing input or acting on a
+  different target is substantive.
+- **Non-goals.** No B features, new frontend stack, general state framework,
+  wire redesign for its own sake, sync engine rewrite, CLI-wide conversion
+  or sweep of BUGS or Set Aside. The existing B16 identity and B17 CLI
+  owners stay. Use specific typed outcomes for affected operations where
+  adapters need to distinguish effect, refusal and uncertainty.
+- **Exit.** S1–S9 close, with the architectural and size checks below.
+  Recheck open mechanisms against the B ledger on return. B6 is the first
+  new page to use this design and remains a separate proposal.
+
+Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
+Compare against A and the paused B ledger, including B5/B15 travel and
+the gaps accepted at B13 closeout.
+
+| Pause | Row | Mechanism | Area | Record | Acceptance test |
+| --- | --- | --- | --- | --- | --- |
+| carried through B | A13b, A13c | Copies of the same fact expire independently | execution and review | A's Verify waiver and pending-action residual | open pending S3–S5 |
+
+#### Documentation and procedures
+
+- **M2-S1 Proportionate review** (proposed, first). Reconcile the
+  verification rule in [AGENTS](../AGENTS.md) at `4bbb395f` with the
+  recurrence test in [SCOPE](procedures/SCOPE.md), the review guidance
+  in [CLOSEOUT](procedures/CLOSEOUT.md),
+  [DEFENSE](DEFENSE.md) §§2.5–2.6 and [TESTS](TESTS.md). Keep the recurrence
+  triggers, two rounds, required gates and parking rules. Change what proves
+  a reorganization sufficient. First ask whether the behavior or state can
+  go away. For an irreversible effect require enforcement at its owner. For
+  reviewed scope, outcome truth and recoverability require the transition
+  and a failing case across its real boundary. For interaction mistakes use
+  the consequential gesture or race. For fleeting display use a convention
+  and a focused example where useful. A hypothetical future writer alone
+  does not warrant another control. Require a named missed consequence for
+  extra scans, mutants or evidence. For future rows, identify the existing
+  owner and the smallest consequential failure its tests could miss before
+  adding state or a guard. Check that the procedures agree on the level
+  of proof for lost Execute delivery, Space changing the wrong scope and
+  an obsolete preset hint. No new worksheet or change to a product gate.
+- **M2-S2 Desktop responsibilities and import law** (proposed, after S1).
+  Put the dependency rules below in [ARCHITECTURE](ARCHITECTURE.md).
+  [INTERFACES](INTERFACES.md) owns lifecycle and browser composition,
+  [BRIDGE](BRIDGE.md) wire and recovery, [PRESENTATION](PRESENTATION.md)
+  projections and interaction, [DESKTOP_UI](DESKTOP_UI.md) user behavior.
+  Mark targets separately from implemented rules until each cutover. Trace
+  Execute through Verify, Close during a review read and a late preset
+  save through these owners. Each trace must identify who can write each
+  fact, what expires it, and which existing decision disappears. Check
+  actual imports, including Settings and theme, and name the last consumer
+  for each temporary exception. No production scaffolding.
+
+  | Responsibility | Owns | Permitted direction |
+  | --- | --- | --- |
+  | Host | Admission, committed selection, session and effect identity, terminal evidence, bounded projections and revisions | Publish facts through the existing task port and bridge. The browser cannot infer authority from a label or the visible pane. |
+  | Bridge | Native access, wire checks, request identity, delivery, original-result observation and transport failures | Only browser layer touching pywebview. Returns validated observations or handles. No page or task policy. |
+  | Task state | One accepted observation per task and relevant session, replacement and retirement, derived rail and pane facts | Private writes through adoption transitions. Accept host facts, expose read-only views. No I/O, component or command dependency. |
+  | Commands | User intent, attempt lifetime, conflict and hold rules, settlement and recovery across navigation | Call the bridge and state transitions. Derive availability from observations and live attempts. Never consult rendered status. |
+  | Review state | Publication, view, window and detail freshness, reads still needed, highlight and selection receipts | Accept results against the owning task and publication. Return data or read demand to commands. No transport, DOM or independent task lifecycle. |
+  | Components | Render projections and emit intent. Keep local focus, scroll, editors and other disposable interaction state | Receive views and callbacks. No native calls, writable task records or independent effect decisions. |
+  | `app.js` | Bootstrap, wiring and routing through B4 navigation | Compose owners and choose the displayed surface. No domain branching on replies, pending flags, retries or per-page workflows. Nothing imports it. |
+
+  Keep plain ES modules. Dependencies flow from composition to components
+  and commands, from commands to bridge and state, with pure values and
+  selectors shared below them. Pass identities and results across boundaries.
+  Avoid cycles, a second mutable store or a universal command interpreter.
+
+#### Foundation changes
+
+- **M2-S3 Execution admission and settlement** (proposed, after S2).
+  First consumer is today's Execute. Give the application lifecycle one
+  commitment decision for the reviewed selection. The service coordinates
+  it and the review displays it. Eliminate competing decisions in
+  `start_task_execution`, `_start_execution_once` and the adapter's
+  `mark_selection_committed`. Keep dispatcher custody
+  and adapter delivery separate. Project the original execution identity
+  alongside the current session where needed, through task port, host and
+  browser admission, even after Verify or release.
+  - Inherited from A13a and B9 (2026-12-03 and 2026-12-13, full cases in
+    B9 at `4bbb395f`). Exercise joiners when recovery or publication raises,
+    attach rejection before prior delivery capture, and concurrent Setup
+    starts meeting retryable cleanup. Every opened start response completes,
+    every transition ends or has explicit recovery, and commitment agrees
+    with the actual admission. Gate on real service/registry races,
+    duplicate intent and rollback, direct CLI start and bounded bridge
+    round trips. Never turn lost delivery into a second start.
+- **M2-S4 Task observations and command attempts** (proposed, after S3).
+  Route task list, drain, start replies, control, release and Close through
+  one adoption path and the appropriate command owner. Keep transport
+  recovery in the bridge. An original-result handle answers what happened
+  to one submission. A current-state read answers what is true now. Remove
+  page-side reconstructions of either protocol. Replace the writable
+  record behind A13b's accessors, scattered identity checks and mirrored
+  Close flags. Switching tasks can discard a paint while the command
+  continues. Derive holds for both reviews from the live attempt.
+  Drive Check and Reload from facts, never a cause code or prose.
+  - Gate on the waived A13b Verify move from B9. Lose Execute's reply,
+    advance to Verify while the Plan read is busy or fails, deliver the
+    old reply last. The original execution settles once without a forced
+    Plan read, the dialog retires and Close follows real custody. Also
+    cover replacement, lost observation, terminal release, failed Close
+    and a late reply after removal in the production shell and bridge probes.
+- **M2-S5 Review reads and actions** (proposed, after S4). Migrate Plan
+  and Inventory together. Replace independent writes to `pending`, action
+  names as lifetime rules and per-callback token checks with transitions
+  for a publication, an outstanding read or action, and a superseding
+  result. Keep distinct host operations where their effects differ.
+  Reconcile outstanding reads on return or explicit refresh. Remove any
+  background obligation that serves only a transient paint.
+  - Use A13c's recorded flow cases and B9's "Close blocked after a
+    fixed-unknown selection" at `4bbb395f` (a Plan reload leaves the
+    fence in place and no Close control). Gate on a late window after a
+    view change, navigation during search, Close during load and recovery
+    after refusal on both surfaces.
+    Unknown selection cannot enable Execute or strand a user with no safe
+    way out. A current-state read cannot prove an earlier mutation settled.
+    Preserve deliberate search input. No requirement for identical notices
+    at every intermediate step.
+- **M2-S6 Table intent and reviewed selection** (proposed, after S5).
+  Give the table one active node and travel origin. A gesture names the
+  row or highlighted scope the user saw. Review state knows which accepted
+  revision was painted. The host checks and applies that scope atomically.
+  Remove decisions split between DOM highlight flags, queued steps and
+  page-specific selection handlers. Supersede disposable travel freely.
+  A changed target requires a fresh, intelligible choice.
+  - Use B15's held-arrow Space case (moderate, 201 items deselected on
+    following the old advice), Space paging in a disabled row and turning
+    Follow off, and Plan paging after a late highlight (unverified).
+    Gate on both tables with delayed replies, range and folder actions,
+    view changes and Follow. One gesture changes the intended scope at
+    most once or visibly declines. Never turn a retry into a folder toggle.
+    Keep bounded windows and keyboard access in headed use.
+  - Repair [BUG-0399](BUGS.md#bug-0399) at the measurement seam before
+    relying on it. The tool also instruments `app.js` and `bridge.js`.
+    Migrate those hooks with their consumers. Verify the tool times the
+    actual paint and restores the installed assets with
+    `test_table_loading_performance.py`. A matching string proves neither.
+- **M2-S7 Setup and preset actions** (proposed, after S4). Use the new
+  command boundary for choices, Create and presets. Share one listing,
+  bind the draft to its task and editor to its context. Apply to the
+  originating draft only while still current. Separate the result of a
+  save, rename or delete from listing refresh, notification and focus.
+  Remove stale guidance on context change instead of preserving its
+  history. No B20 Update.
+  - Gate on B13's [BUG-0400](BUGS.md#bug-0400),
+    [BUG-0403](BUGS.md#bug-0403) and live [BUG-0404](BUGS.md#bug-0404)
+    cases. Switch tasks while saving, check a folder during editing,
+    delay Apply across an edit and fail refresh after success. No lost
+    draft, wrong focus transfer, false failure or repeated write. Keep
+    fresh folder admission and the headed save/apply journey.
+- **M2-S8 Shell cutover** (proposed, after S5–S7). Finish the remaining
+  routes, including startup, bulk controls, Settings and theme. Separate
+  their command calls from rendering. Delete temporary adapters and
+  obsolete exports. Check the actual local module graph against S2 with
+  the installed asset checks. Trace one task from creation through
+  review, Execute, Verify and Close, and one Settings round trip. The
+  router wires these journeys without deciding how any reply settles.
+  No catch-all module may inherit the old router's decisions.
+
+#### Test simplification and exit
+
+- **M2-S9 Test simplification and segment close** (proposed, after S8).
+  Keep one behavioral test at the owner for each distinct decision and a
+  direct consumer test where crossing the boundary can change the outcome.
+  Consolidate duplicate shell fixtures and probe setup. Replace A13's
+  source-site inventories, exhaustive flow matrix, incidental golden text
+  and B13's writer scans where the new boundaries and representative races
+  cover their purpose.
+  Retire temporary migration checks. Keep independent negative tests for
+  scope, replay, boundedness, stale authority, terminal truth and recovery,
+  plus the small import, installed asset and real interaction checks.
+  Update test authority with each replacement. Never delete a unique
+  guarantee for the count.
+  - **Architecture first.** Revisit S2's three traces in production.
+    Verify that removing or changing a notice cannot affect recovery,
+    neither review has to be told that Close ended, and a late save cannot
+    edit a different draft. Trace Execute to a single commitment decision.
+    Reject a mere file move, a facade over two writers or a second
+    implementation in the tests.
+  - **Verification.** Ordinary suite, `lint-imports`, affected bridge and
+    presentation gates, installed desktop SH-G-6/7 and affected headed
+    journeys under [TESTS](TESTS.md). Reuse unchanged evidence under
+    [CLOSEOUT](procedures/CLOSEOUT.md). Resolve the two known BUG-0399
+    failures in S6. No new failures or silent skips. Record changed
+    incidental behavior and remaining limitations in their owners.
+  - **Size second, required at exit.** At `4bbb395f` and the final
+    integrated commit, sum nonblank tracked lines from
+    `git grep -c -I -E '[^[:space:]]' <rev> -- '*.py' '*.js' '*.mjs' '*.css' '*.html' '*.ps1' '*.spec' ':!evidence' ':!docs'`.
+    Report product (`namisync/` **101,052**), tests plus root
+    `conftest.py` (**240,259**) and tools (**23,528**). Require **both**
+    product below 101,052 and total below **364,839**. No per-row quota.
+    Include any new implementation language or relocated code on the same
+    basis. No minification, formatting compression, unrelated cuts or
+    trading away coverage. If only cosmetic cuts remain, keep B paused
+    and bring the unresolved design back for decision.
 
 ### Segment C — Work Survives The App
 
@@ -1635,24 +1815,6 @@ user chose not to pursue moved to [Set Aside](#set-aside).
   the rerun passed. The Setup headed journey once reported
   `table_gallery_style` false, plausibly a pointer resting over a table row,
   and passed twice on rerun.
-- **Space refused during a held arrow** (M2-B15 B1 review, user decision
-  2026-12-15: recorded, fix later). Space on a painted highlighted row while
-  an arrow step is still in flight is refused as "Highlight changed while
-  navigation finished…": the retired step was accepted, so the highlighted
-  selection's revision is stale. Nothing is selected and the highlight moves
-  one row on. Pre-existing and asserted as intended; a fix changes the
-  selection actions (`changePlanSelection`, `changeInventorySelection`).
-  Moderate (M2-B15 checkpoint review F3, user 2026-12-15): following the
-  message's "select again" toggles the unhighlighted active folder row, which
-  deselected 201 items in the reproducer; reword the message with the fix.
-- **Space during a run on an unloaded active row** (M2-B15 checkpoint review
-  F5, user 2026-12-15: recorded). With row checkboxes disabled, Space pages
-  the row in, scrolls and turns Follow off, then toggles nothing, per the
-  detached-row exception; the page could skip the page-in while nothing can
-  toggle.
-- **Plan paging after a late highlight reply** (M2-B15 design consult,
-  unverified). Plan page reads may page in nothing, with no message, after a
-  timed-out highlight lands late; Inventory shows its changed message.
 - **Inventory restore index unchecked** (M2-B15 D review, 2026-12-15).
   `inventory_review.js`'s `initialActive` takes the window's
   `anchor_visible_index` without checking that `anchor_node_id` is the

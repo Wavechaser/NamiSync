@@ -324,6 +324,13 @@ README intentionally stops at milestone and phase summaries.
 M2 makes NamiSync lasting and legible: what it did, knows and was doing survives
 restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
+### M2 Segment S
+
+Segment B is paused for [desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop).
+The plan starts with review procedures and architecture, then consolidates
+how the desktop handles tasks, commands and reviews. Both the design and
+the codebase must be smaller before B resumes.
+
 ### M2 Segment B
 
 Segment B started on 2026-12-13. While the window shows Mica, the page now
@@ -359,8 +366,8 @@ are organized by primary department. Segment A closed on 2026-12-06.
 ### M2 Planning
 
 The M1 register is archived and the M2 plan is active. Its checkpoint register
-proposes segments A to D and a closing release; implementation starts when the
-user accepts a row.
+covers segments A to D, the simplification segment within B's schedule and a
+closing release. Implementation starts when the user accepts a row.
 
 ## M1
 
