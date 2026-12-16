@@ -51,16 +51,17 @@ expand authority or relax repository gates.
 - Only the user may change active scope. Suspend dependent work when an outcome,
   architectural ownership, safety/effect model or mechanism/verification boundary
   changes; do not split off a non-atomic commit to evade that boundary. Before a
-  scope-only full stop, investigate a finite corpus covering cause, owners,
+  scope-only stop or proposal, investigate a finite corpus covering cause, owners,
   dependencies and consumers (including external test helpers), preserved
   guarantees and verification. Present one coherent proposal, not successive
   first-failure additions. Investigation does not authorize implementation.
 - A narrow understood extension preserving outcome and ownership/safety may seek
   an explicit in-turn decision. Larger architectural changes, unresolved
-  boundaries or changed safety/effects require a full stop and reviewable redesign.
-  Existing approval persists. While a decision is pending, only independent
-  authorized work may continue. No answer within a bounded response window means
-  stop and recover, never consent. Always-stop rules override investigation/waiting.
+  boundaries or changed safety/effects require a reviewable redesign: park the
+  affected outcome until the user decides. Existing approval persists. While a
+  decision is pending, only independent authorized work may continue; stop and
+  recover once none remains and no answer has come. Silence is never consent.
+  Always-stop rules override parking, investigation and waiting.
 
 ## Deferred work
 

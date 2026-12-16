@@ -146,6 +146,12 @@ Use the relevant route, not a mandatory full-document reading sequence:
    scope/decisions, HANDOFF owns resumption context, and evidence owns
    chronology. Update those owners; do not add parallel checklists or
    stop/resume transcripts.
+6. **Scale verification to consequence.** Review effort follows the consequence
+   of a plausible failure, not the mechanism or layer it comes from. Before
+   requesting additional review, tests, controls or evidence, identify the
+   failure existing verification could miss and why its consequence warrants the
+   work. Judge consequence by what the failure could lead the user or product to
+   do. This never waives a required gate.
 
 ## Stops
 
