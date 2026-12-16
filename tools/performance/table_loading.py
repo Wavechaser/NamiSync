@@ -47,10 +47,12 @@ def _replace_once(text: str, old: str, new: str) -> str:
 
 def transform_asset(name: str, source: str) -> str:
     hooks = {
+        "review_commands.js": (
+            ("    const load = { reason, wanted: null };", "    globalThis.__tableLoading.initialRead(surface.inventory ? 'inventory' : 'plan', task);\n    const load = { reason, wanted: null };"),
+            ("      onWindow: (review, offset, overlapsViewport, settled) => { void loadPlanWindow(review, offset, overlapsViewport, settled); },", "      onWindow: (review, offset, overlapsViewport, settled) => {\n        globalThis.__tableLoading.intent('plan', offset);\n        void loadPlanWindow(review, offset, overlapsViewport, settled);\n      },"),
+            ("  async function loadInventoryWindow(review, offset) {", "  async function loadInventoryWindow(review, offset) {\n    globalThis.__tableLoading.intent('inventory', offset);"),
+        ),
         "app.js": (
-            ("  const load = { reason, wanted: null };", "  globalThis.__tableLoading.initialRead(surface.inventory ? 'inventory' : 'plan', task);\n  const load = { reason, wanted: null };"),
-            ("  onWindow: (review, offset, overlapsViewport, settled) => { void loadPlanWindow(review, offset, overlapsViewport, settled); },", "  onWindow: (review, offset, overlapsViewport, settled) => {\n    globalThis.__tableLoading.intent('plan', offset);\n    void loadPlanWindow(review, offset, overlapsViewport, settled);\n  },"),
-            ("async function loadInventoryWindow(review, offset) {", "async function loadInventoryWindow(review, offset) {\n  globalThis.__tableLoading.intent('inventory', offset);"),
             ("void finishStartup().catch(() => {", "const viewIds = new Map();\nconst readIds = new Map();\nconst readId = (token) => token === undefined ? null : readIds.get(token) ?? (readIds.set(token, readIds.size + 1), readIds.size);\nglobalThis.__tableLoadingApp = Object.freeze({currentTask, selectTask, snapshot(taskId, component) {\n  const task = tasks.get(taskId);\n  const review = component === 'plan' ? task?.review.review : task?.review.inventoryReview;\n  return {task_id: task?.id ?? null, session_id: task?.snapshot.sessionId ?? null,\n    publication_request_id: review?.summary.request_id ?? task?.snapshot.requestId ?? null,\n    navigation_revision: viewIds.get(nav.view.token) ?? (viewIds.set(nav.view.token, viewIds.size + 1), viewIds.size), view_revision: review?.summary.view_revision ?? null,\n    action_revision: readId(review?.action.token), window_request_revision: readId(review?.windowRequest.token),\n    initial_load_revision: readId(component === 'plan' ? task?.review.reviewLoad : task?.review.inventoryLoad),\n    follow_generation: readId(review?.follow?.reads.token)};\n}});\nvoid finishStartup().catch(() => {"),
         ),
         "bridge.js": (
@@ -82,7 +84,7 @@ def instrumented_assets(installed_root: Path, evidence_root: Path):
     assets = installed_root / "namisync/interfaces/web/assets"
     evidence_root.mkdir()
     originals, transformed, hashes = {}, {}, {}
-    for name in ("app.js", "bridge.js", "data_table.js"):
+    for name in ("app.js", "review_commands.js", "bridge.js", "data_table.js"):
         path = assets / name
         original = path.read_bytes()
         replacement = transform_asset(name, original.decode("utf-8")).encode("utf-8")

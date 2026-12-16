@@ -19,7 +19,9 @@ reread. An unconfirmed protected mutation stays with the task across
 publication replacement. The command name and displayed text do not
 determine when work retires.
 
-Each surface retains one load identity with its reason, strongest queued
+Both pages send gestures to `review_commands.js`. It also handles session
+changes and navigation, so user and automatic reads share the same admission
+and publication checks. Each surface retains one load identity with its reason, strongest queued
 request and failed session. Close retires both reads immediately. Refusal
 rechecks outstanding demand without waiting for obsolete replies. A retry
 retired by navigation preserves the previous failure. Returning or

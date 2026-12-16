@@ -49,7 +49,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("page", "Desktop page", "Plain ES modules in WebView2 under a strict CSP; renders only what the host projects.", area="page", col="if", path="interfaces/web/assets",
          desc="The front end: no framework, no network (connect-src 'none'). It treats every server projection as authoritative and holds only presentation state.")
     node("page.app", "App controller", "Wires rail, work panel and settings; one owner for page and task moves.", [A + "app.js", A + "panels.js", A + "navigation.js"], "page", A + "app.js")
-    node("page.commands", "Task commands", "Tracks starts, presets, session controls, release and Close through their outcomes.", [A + "task_commands.js", A + "setup_commands.js", A + "preset_commands.js", A + "session_commands.js"], "page", A + "task_commands.js")
+    node("page.commands", "Task commands", "Coordinates starts, presets, review reads, session controls, release and Close.", [A + "task_commands.js", A + "setup_commands.js", A + "preset_commands.js", A + "session_commands.js", A + "review_commands.js"], "page", A + "task_commands.js")
     node("page.bridge", "Bridge client", "One wrapper per command, policy table, drain loop.", [A + "bridge.js"], "page", A + "bridge.js",
          desc="Client side of the command bridge. COMMAND_POLICY_CONTRACT mirrors each command's response policy; startTaskDrain pulls next_events and replays from a Gap.")
     node("page.rail", "Task rail and status", "Task list, progress digest, Pause all and Resume all; up to 128 tasks.", [A + "rail.js", A + "task_status.js"], "page")

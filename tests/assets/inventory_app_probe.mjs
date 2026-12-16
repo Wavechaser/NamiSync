@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { assetModules } from "./asset_modules.mjs";
+import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
 import { bridgeDouble, taskProbe } from "./task_probe.mjs";
 import { assertSameNode } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
@@ -246,15 +245,13 @@ globalThis.inventoryCall = (name, args) => {
 globalThis.inventoryRenders = renders;
 globalThis.inventoryConfirmations = [];
 // Review, navigation and window internals remain for the S5 and S6 cases.
-const source = await readFile(join(process.argv[2], "app.js"), "utf8");
 const modules = await assetModules(process.argv[2], {
-  "app.js": source + `
-export { requestReviewRead, INVENTORY_SURFACE,
-  changeInventoryView, loadInventoryWindow, readNavigationWindow, readInventoryDetail,
-  readPlanDetail, readExecutionDetail, runInventoryAction, changeInventorySelection,
-  queueRowHighlight, refreshInventoryOverlay,
-  planFollowTarget, refreshExecutionWindow, createBlankTask, scheduleAutomaticReview };
-`,
+  ...await reviewProbeAssets(process.argv[2], `
+    requestReviewRead, INVENTORY_SURFACE,
+    changeInventoryView, loadInventoryWindow, readNavigationWindow, readInventoryDetail,
+    readPlanDetail, readExecutionDetail, changeInventorySelection, queueRowHighlight,
+    refreshInventoryOverlay, planFollowTarget, refreshExecutionWindow, scheduleAutomaticReview
+  `, "runInventoryAction, createBlankTask"),
   "bridge.js": bridgeDouble("globalThis.inventoryCall"),
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter() {} });",
   "appearance.js": "export const installAppearanceReceiver = () => {};",
@@ -282,7 +279,7 @@ export { requestReviewRead, INVENTORY_SURFACE,
 });
 const { slot } = await modules.load("read_token.js");
 const { OutcomeUnavailableError } = await modules.load("bridge.js");
-// Each review owns its read-token slots, as app.js builds them.
+// Each review owns its read-token slots, as review_commands.js builds them.
 const reviewSlots = () => ({action:slot("review-action"), windowRequest:slot("window-request"),
   highlightRun:slot("highlight-run")});
 const { bindReview, controlState, executionExists, sessionState: taskSessionState } = await modules.load("task_record.js");
@@ -299,7 +296,7 @@ const WHOLE_REVIEW_RELOAD_SENTINEL = cause("review_unavailable");
 const ORIGINAL_RESULT_PENDING = cause("outcome_pending");
 const { taskStatusDigest } = await modules.load("task_status.js");
 const reviewStatus = await modules.load("review_status.js");
-const app = await modules.load("app.js");
+const { reviewProbe: app } = await modules.load("app.js");
 const drain = (owner, session) => drains.findLast(([id, sessionId]) => id === owner.id && sessionId === session);
 const update = (owner, session, ...args) => drain(owner, session)[2](...args);
 const release = (owner, session) => drain(owner, session)[5](owner.id, session);
@@ -2401,7 +2398,7 @@ await finalRead; heldRestore = null;
 assertSameNode(restoreTask.review.inventoryReview, finalReadReview, "late final-window restoration cannot publish after leaving the pane");
 // M2-B15 F: an integrity run publishes the same location's inventory under a
 // new request; its reread keeps the viewport and the active row, through the
-// helper Plan's reread shares (app.js carriedPresentation).
+// helper Plan's reread shares (review_commands.js carriedPresentation).
 {
   probe.select(restoreTask.id); probe.switchPane("verify"); await tick();
   seedViewport(); anchorIndex = 320; restoredTotal = 600; viewportReads.length = 0;

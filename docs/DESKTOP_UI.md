@@ -1174,7 +1174,7 @@ switches the task's function. The shell renders one selector
 after the title, leaving room for the development badge between them, and
 shows it only while a task review page shows; Setup, Settings and an empty work
 area hide it. It is a radiogroup named "Task function" always holding Sync then
-Integrity, from app.js's `taskFunctionOptions`: each option's availability,
+Integrity, from `taskFunctionOptions` in `review_commands.js`: each option's availability,
 current state and reason. The current option is the function the task shows,
 `shownFunction(task)` in `task_record.js`, which also picks the page: Integrity
 for an inventory task, and for a Sync task asking for it whose run is linked
@@ -1224,7 +1224,7 @@ Plan keeps its active row, as Inventory does, even when that row lies outside
 that window, so keys continue from it. A reread of the same plan, or of the
 same location's inventory across its Verify and Refresh selected runs (a run's
 end, Reload view, recovery) builds a new review that keeps the active
-row and the position, as reopening does: `carriedPresentation` (`app.js`)
+row and the position, as reopening does: `carriedPresentation` (`review_commands.js`)
 carries both from the review it replaces, and the reread's window anchors the
 active node, so a node the new view hides marks no row and keys start from the
 first fully visible row. A new review, Plan again's included, opens as before.

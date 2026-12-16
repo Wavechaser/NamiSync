@@ -1269,7 +1269,9 @@ Only `assets/bridge.js` may reference `window.pywebview`; the host exposes only 
 
 The [module direction](ARCHITECTURE.md#13-desktop-module-direction) applies
 now. `task_record.js` publishes read-only task observations. The shell
-wires commands and still coordinates review reads. `setup_commands.js`
+wires commands and routes task selection. `review_commands.js` coordinates
+reads, selection, Follow and publication for both review pages.
+`setup_commands.js`
 owns task and default reads, recent-pair probes, folder admission, form
 edits, preset installation, Plan and Inventory starts and Plan again.
 The same batch rows govern child submission, Start and Close. Close can

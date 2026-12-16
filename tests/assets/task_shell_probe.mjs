@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { assertSameNode, assertSameNodes } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 import { ElementFake } from "./task_shell_dom.mjs";
 import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
-import { assetModules } from "./asset_modules.mjs";
+import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 import { liveSnapshot, taskFixture, taskWith } from "./task_fixture.mjs";
 import { taskProbe } from "./task_probe.mjs";
@@ -642,15 +641,6 @@ const themeSource = `
     invalidate() {}, refresh() { return Promise.resolve(); }, open() {},
   });
 `;
-// Legacy review, navigation and selector cases still reach inside the shell.
-let appSource = await readFile(process.argv[2], "utf8");
-appSource += "\nglobalThis.taskHarness.planReads = (task) => tableReadOwner(task);\n"
-  + "globalThis.taskHarness.forceReview = (task) => requestReviewRead(PLAN_SURFACE, task, \"invalidated\");\n"
-  + "globalThis.taskHarness.queuePlanFollow = queuePlanFollow;\n"
-  + "globalThis.taskHarness.followInSettings = (review) => { const shown = taskPageShown; taskPageShown = () => false; try { queuePlanFollow(review); } finally { taskPageShown = shown; } };\n"
-  + "globalThis.taskHarness.viewToken = () => nav.view.token;\n"
-  + "globalThis.taskHarness.taskFunctions = taskFunctionOptions;\n";
-if (process.argv[5] !== undefined) appSource += "\nglobalThis.taskHarness.refreshTasks = refreshTasks;\n";
 // The title strip's selector (view_selector_probe owns its keyboard model):
 // records the options app.js renders and its choice callback.
 const viewSelectorSource = `
@@ -662,7 +652,16 @@ const viewSelectorSource = `
 `;
 
 const appModules = await assetModules(assetRoot, {
-  "app.js": appSource,
+  ...await reviewProbeAssets(assetRoot, `
+    planReads: (task) => tableReadOwner(task),
+    forceReview: (task) => requestReviewRead(PLAN_SURFACE, task, "invalidated"),
+    queuePlanFollow, taskFunctions: taskFunctionOptions,
+    followInSettings(review) {
+      const shown = taskPageShown;
+      taskPageShown = () => false;
+      try { queuePlanFollow(review); } finally { taskPageShown = shown; }
+    }
+  `, "viewToken: () => nav.view.token, refreshTasks"),
   "bridge.js": `export * from ${JSON.stringify(bridgeUrl)};`,
   "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
@@ -860,7 +859,7 @@ function planWindow(summary, offset = 0) {
   };
 }
 
-const imported = appModules.load("app.js");
+const imported = appModules.load("app.js").then(({ reviewProbe }) => Object.assign(globalThis.taskHarness, reviewProbe));
 await until(() => lists.length === 1);
 const startupScenario = process.argv[5];
 if (startupScenario !== undefined) {

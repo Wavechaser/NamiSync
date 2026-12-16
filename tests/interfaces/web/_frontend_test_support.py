@@ -64,6 +64,7 @@ INITIAL_ASSETS = {
     "task_commands.js",
     "setup_commands.js",
     "session_commands.js",
+    "review_commands.js",
     "read_token.js",
     "readiness.js",
     "render.js",

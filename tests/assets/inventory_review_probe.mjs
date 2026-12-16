@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { assetModules } from "./asset_modules.mjs";
+import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
 import { blank, viewportBridgeSource, viewportSetup, viewportShell } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { liveSnapshot, taskAssign, taskFixture, taskWith } from "./task_fixture.mjs";
@@ -611,7 +610,7 @@ try {
 } finally {
   performance.now = realNow;
 }
-// Each control is unavailable exactly while app.js would refuse its request;
+// Each control is unavailable exactly while its command would refuse the request;
 // Inventory actions do not hold the review request slot, but filters also wait
 // while one is pending or accepted.
 for (const [state, change, searchRefused, filtersRefused] of [
@@ -640,7 +639,7 @@ assert.deepEqual(viewChanges.slice(beforeActionSearch).map(([, change]) => chang
   [{ searchQuery: "during action" }], "search follows its admission during a pending Inventory action");
 task.attempts.inventoryAction = null;
 pane.render(task);
-// A reload that cancels the view read (app.js readInventoryReview) keeps typed text
+// A reload that cancels the view read (review_commands.js readInventoryReview) keeps typed text
 // while loading and sends it once to the replacing review.
 {
   const fire = (from) => { for (const [id, timer] of [...timers]) if (id > from) { timers.delete(id); timer.callback(); } };
@@ -667,7 +666,7 @@ pane.render(task);
   pane.render(task);
   assert.equal(search.value, review.summary.search_query);
 }
-// app.js carries an already-submitted queued draft to the confirmed review;
+// review_commands.js carries an already-submitted queued draft to the confirmed review;
 // the toolbar must not also schedule a duplicate for that same new owner.
 {
   const before = viewChanges.length;
@@ -1132,8 +1131,8 @@ globalThis.inventoryViewportHarness = {
     return Promise.reject(Object.assign(new Error("capacity"), { code: "inventory_capacity" }));
   },
 };
-let appSource = await readFile(join(assetRoot, "app.js"), "utf8");
 const appOverrides = {
+  ...await reviewProbeAssets(assetRoot, "requestReviewRead, INVENTORY_SURFACE", "panel"),
   "bridge.js": viewportBridgeSource("inventoryViewportHarness", [{
     task_id: fixture.views.maximum.summary.task_id, session_id: "3".repeat(32), session_state: "completed",
     session_released: true, task_kind: "inventory", request_id: fixture.views.maximum.summary.request_id,
@@ -1158,9 +1157,8 @@ const appOverrides = {
   "task_status.js": `export * from ${JSON.stringify(modules.url("task_status.js"))};`,
   "review_status.js": `export * from ${JSON.stringify(reviewStatusUrl)};`,
 };
-appSource += "\nexport { panel, requestReviewRead, INVENTORY_SURFACE };";
-const appModules = await assetModules(assetRoot, { ...appOverrides, "app.js": appSource });
-const app = await appModules.load("app.js");
+const appModules = await assetModules(assetRoot, appOverrides);
+const { reviewProbe: app } = await appModules.load("app.js");
 const probe = globalThis.viewport;
 await new Promise((resolve) => setImmediate(resolve));
 const initialTask = probe.task(blank.task_id);

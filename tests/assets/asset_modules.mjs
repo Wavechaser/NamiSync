@@ -1,6 +1,6 @@
 // Native ESM graphs keep production import declarations intact. The Python
 // probe runner owns this working directory, including cleanup after Job exit.
-import { copyFile, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -9,6 +9,18 @@ import { pathToFileURL } from "node:url";
 export function linkedAssetSource(source, assetPath) {
   return source.replace(/(\bfrom\s*)"\.\/([\w-]+\.js)"/g,
     (_, keyword, name) => `${keyword}${JSON.stringify(pathToFileURL(join(dirname(assetPath), name)).href)}`);
+}
+
+// Keep the test hooks on the factory instance created by this app. The flow
+// matrix loads multiple apps against one copy of the commands module.
+export async function reviewProbeAssets(assetRoot, members, shell = "") {
+  const commands = await readFile(join(assetRoot, "review_commands.js"), "utf8");
+  const app = await readFile(join(assetRoot, "app.js"), "utf8");
+  return {
+    "review_commands.js": commands.replace(/^  return \{$/m, `  return {\n    probe: { ${members} },`),
+    "app.js": app.replace("} = createReviewCommands({", "  probe: reviewHooks,\n} = createReviewCommands({")
+      + `\nexport const reviewProbe = { ...reviewHooks, ${shell} };`,
+  };
 }
 
 export async function assetModules(assetRoot, overrides = {}) {

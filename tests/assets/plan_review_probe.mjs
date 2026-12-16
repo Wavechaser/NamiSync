@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { assetModules } from "./asset_modules.mjs";
+import { dirname } from "node:path";
+import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
 import { blank, viewportBridgeSource, viewportSetup, viewportShell } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
@@ -896,7 +896,7 @@ assert.deepEqual(calls.at(-1), ["onScopeSelect", review, true]);
   assert.deepEqual(selectionControls(), [true, true],
     "an accepted execution offers no selection control, whatever summary is shown");
   // An open Execute attempt holds the rows even on a review read again with
-  // no pending action (app.js builds a fresh review on a forced Plan read).
+  // no pending action (review_commands.js builds a fresh review on a forced Plan read).
   assert.equal(review.pending, null);
   panel.render(taskWith(task, { executionAttempt: { state: "uncertain",
     recovery: { state: "fixed-unknown", canCheck: false, checking: false, message: cause("outcome_unconfirmed") } } }));
@@ -1099,7 +1099,7 @@ assert.equal(calls.length, beforeTyping, "typing waits for the debounce");
 await new Promise((resolve) => setTimeout(resolve, 175));
 assert.deepEqual(calls.slice(beforeTyping), [["onViewChange", review, { searchQuery: "typed more" }]],
   "a typing burst searches once");
-review.pending = "view"; // app.js holds the view read for the sent query
+review.pending = "view"; // review_commands.js holds the view read for the sent query
 document.activeElement = null;
 panel.render(task);
 assert.equal(search.value, "typed more", "an unconfirmed draft survives a background render");
@@ -1131,7 +1131,7 @@ panel.render(task);
 search.value = "newer";
 search.dispatch("input");
 search.dispatch("keydown", { key: "Enter" });
-review.queuedSearchQuery = "newer"; // app.js queues it behind the read
+review.queuedSearchQuery = "newer"; // review_commands.js queues it behind the read
 review.pending = null;
 review.summary = { ...summary, search_query: "older" };
 panel.render(task);
@@ -1236,7 +1236,7 @@ assert.equal(viewCalls(beforeDraft).length, 3, "the repeat guard lasts 150 ms");
 performance.now = realNow;
 panel.render(task);
 assert.equal(search.value, summary.search_query);
-// Each control is unavailable exactly while app.js would refuse its request;
+// Each control is unavailable exactly while its command would refuse the request;
 // a Plan control request holds the review request slot.
 for (const [state, change, searchRefused, filtersRefused] of [
   ["control request", { pending: "pause" }, true, true], ["outcome", { pending: "outcome" }, true, true],
@@ -2598,7 +2598,7 @@ assert.deepEqual(overlapCounts, [overlapCounts[0], overlapCounts[0], overlapCoun
 {
   // M2-B15 B1: a move reveal whose view expands rows above the active row
   // shifts every index. The panel reports the active node to the app, whose
-  // read anchors it in the new view (app.js anchorPlanActive); Down then names
+  // read anchors it in the new view (review_commands.js anchorPlanActive); Down then names
   // the row below the node's new index, not the row after its old one.
   const rows = Array.from({length:72}, (_, index) => ({...liveRow, node_id:`move-shift-${index}`,
     operation_id:(index + 1).toString(16).padStart(32, "0"), visible_index:index}));
@@ -3457,8 +3457,9 @@ globalThis.planScrollHarness = {
   },
   getPlanAnchor: (...args) => planAnchorReply(...args),
 };
-let scrollAppSource = await readFile(join(dirname(process.argv[2]), "app.js"), "utf8");
 const scrollOverrides = {
+  ...await reviewProbeAssets(assetRoot,
+    "changePlanSelection, changePlanView, requestReviewRead, PLAN_SURFACE", "panel"),
   "bridge.js": viewportBridgeSource("planScrollHarness", [
     {task_id: summary.task_id, session_id: "4".repeat(32), session_state: "completed",
       session_released: true, task_kind: "sync-plan", request_id: summary.request_id,
@@ -3479,9 +3480,8 @@ const scrollOverrides = {
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",
 };
-scrollAppSource += "\nexport { panel, changePlanSelection, changePlanView, requestReviewRead, PLAN_SURFACE };";
-const scrollModules = await assetModules(assetRoot, { ...scrollOverrides, "app.js": scrollAppSource });
-const scrollApp = await scrollModules.load("app.js");
+const scrollModules = await assetModules(assetRoot, scrollOverrides);
+const { reviewProbe: scrollApp } = await scrollModules.load("app.js");
 // Hold the real start path at setup admission, then at the original start
 // receipt. The packaged router and renderer must show the same blank shell.
 const probe = globalThis.viewport;
@@ -3655,7 +3655,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
 {
   // M2-B15 B1: after a view change Plan's active row follows its node, as
   // Inventory's does: the app's read anchors the node in the new view
-  // (app.js anchorPlanActive). Sorted, the node keeps the active row and its
+  // (review_commands.js anchorPlanActive). Sorted, the node keeps the active row and its
   // mark, Space toggles that node and Down names its new index plus one.
   // Filtered out, no row is active: Space toggles nothing and Down starts
   // from the first fully visible row.
@@ -3935,7 +3935,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
 {
   // M2-B15 F (checkpoint review F1, F2): a reread of the same plan, at a run's
   // end, on Reload view or on recovery, builds a new review that keeps the
-  // active row and the scroll position, as reopening does (app.js
+  // active row and the scroll position, as reopening does (review_commands.js
   // carriedPresentation, readPlanWindow); Plan again opens fresh. Its own task
   // keeps it apart from the travel held above.
   const keys = findByClass(scrollPane, "nami-plan-review__rows");

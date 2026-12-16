@@ -399,7 +399,7 @@ function inventoryDetails() {
   review.detail = { row, state: "current", response: clone(fixture.inventory.detail) };
   return inventoryTask({ inventoryReview: review });
 }
-// app.js changePlanView and changeInventoryView store the view causes; the
+// review_commands.js changePlanView and changeInventoryView store the view causes; the
 // reload message names the page's reload control, read from it.
 const reloadLabels = new Set();
 // app.js derives canPlanAgain beside each task; these Plan tasks can plan
@@ -523,15 +523,15 @@ for (const [entry, scenarios] of valid ? used : []) {
   const missing = scenariosOf(entry).filter((name) => !scenarios.has(name));
   if (missing.length > 0) problems.push(`stale entry (no difference in ${missing.join(", ")}): ${JSON.stringify(entry)}`);
 }
-// app.js names the shared reload control in its view-unavailable messages, and
+// review_commands.js names the shared reload control in its view-unavailable messages, and
 // causes.js in every other message that sends the user to it ("Select <label> to …");
 // Retry and Check outcome are other controls.
-const appReloadLabels = [...new Set([...((await readFile(`${assetRoot}/app.js`, "utf8"))
+const appReloadLabels = [...new Set([...((await readFile(`${assetRoot}/review_commands.js`, "utf8"))
   + (await readFile(`${assetRoot}/causes.js`, "utf8")))
   .matchAll(/cause\("view_unavailable", \{ reload: "([^"]+)" \}\)|Select (?!Retry |Check outcome )([A-Z][a-z]*(?: [a-z]+)*) to /g)]
   .map((match) => match[1] ?? match[2]))].sort();
 if (JSON.stringify(appReloadLabels) !== JSON.stringify([...reloadLabels].sort())) {
-  problems.push(`app.js reload labels ${JSON.stringify(appReloadLabels)} differ from the pages' ${JSON.stringify([...reloadLabels].sort())}`);
+  problems.push(`review command reload labels ${JSON.stringify(appReloadLabels)} differ from the pages' ${JSON.stringify([...reloadLabels].sort())}`);
 }
 const drift = allowed.filter((entry) => entry.kind === "drift");
 const owners = OWNERS.map((owner) => `${owner}=${drift.filter((entry) => entry.owner === owner).length}`).join(" ");

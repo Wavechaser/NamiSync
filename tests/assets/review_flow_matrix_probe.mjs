@@ -19,9 +19,8 @@
 //           shows it (U5)
 // Entry outcomes: sent, or refused when the flow sent no read.
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { bridgeDouble, taskProbe } from "./task_probe.mjs";
-import { assetModules } from "./asset_modules.mjs";
+import { assetModules, reviewProbeAssets } from "./asset_modules.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 import { ElementFake } from "./task_shell_dom.mjs";
 
@@ -188,11 +187,11 @@ globalThis.flowBridge = (name, args) => {
   return Promise.resolve(value);
 };
 
-const appSource = await readFile(join(assetRoot, "app.js"), "utf8");
 const modules = await assetModules(assetRoot, {
   // Only the later review and table cases still need internal read triggers.
-  "app.js": `${appSource}\nexport { requestReviewRead, PLAN_SURFACE, INVENTORY_SURFACE,
-    readPlanDetail, refreshInventoryOverlay };\n`,
+  ...await reviewProbeAssets(assetRoot, `
+    requestReviewRead, PLAN_SURFACE, INVENTORY_SURFACE, readPlanDetail, refreshInventoryOverlay
+  `),
   "bridge.js": bridgeDouble("globalThis.flowBridge", assetRoot),
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter: () => Promise.resolve('ready') });",
   "view_selector.js": `export const createViewSelector = (_name, change) => {
@@ -438,7 +437,7 @@ async function freshReview(summary = TASK_SUMMARY, firstHold = null, refreshes =
   }
   globalThis.probe = taskProbe();
   globalThis.flowRendered = () => {};
-  const app = await import(`${modules.url("app.js")}?cell=${++instance}`);
+  const { reviewProbe: app } = await import(`${modules.url("app.js")}?cell=${++instance}`);
   await settle();
   for (const other of cell.others) {
     probe.select(other.task_id);

@@ -69,6 +69,7 @@ _TREE_FIXTURE_VIEWS = {
 _ASSETS = (
     "app.css",
     "app.js",
+    "review_commands.js",
     "appearance.js",
     "components.css",
     "index.html",
