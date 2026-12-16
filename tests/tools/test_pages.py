@@ -85,28 +85,86 @@ def test_render_fills_the_one_data_slot_and_cannot_close_the_script(tmp_path: Pa
     assert '{"t":"<\\/script><b>"}' in page
 
 
-def test_plan_page_overview_links_and_contents(tmp_path: Path) -> None:
+_PLAN = """# M2 Plan
+
+## Checkpoint Register
+
+**Work order (user direction, 2026-12-16).** Pause Segment B for
+[Segment S](#segment-s--simplify). S1 is complete.
+
+### Segment B — See And Act
+
+- **Aim.** Show what happened. More text.
+- **M2-B1 Window framing** (complete, 2026-12-14; accepted
+  2026-12-13). Frames the window.
+  - **Decisions** (user, 2026-12-13). Keep the caption.
+- **M2-B6 History page** (proposed). See [the features](FEATURES.md).
+- **M2-B12 CLI parity** (accepted 2026-12-14; split into B12a and B12b).
+  - **Closed** (2026-12-15) after review.
+- **M2-B12a Commit tokens** (accepted 2026-12-14).
+  - **Delivered** in `ef35014c`.
+- **M2-B12b Run-scoped verify** (accepted 2026-12-14; rides along).
+
+### Segment S — Simplify
+
+- **M2-S1 Proportionate review** (complete, 2026-12-16).
+- **M2-S2 Import law** (accepted, after S1).
+- **M2-S3 Execution admission** (proposed, after S2).
+- **M2-S4 Task observations** (proposed, after S3).
+  - **Inherited from M2-A13** (2026-12-03). Joiners.
+
+| Row | Status |
+| --- | --- |
+| S1 | `done` |
+
+## Feature Specification
+
+- **M2-X1 Not a row** (proposed).
+"""
+
+
+def test_plan_reads_states_from_the_register_structure() -> None:
+    segments, top, order = plan.parse(_PLAN.splitlines())
+    rows = {r.id: r for r in top} | {c.id: c for r in top for c in r.children}
+
+    assert [(s["key"], s["name"], s["aim"]) for s in segments] == [
+        ("B", "See And Act", "Show what happened."), ("S", "Simplify", "")]
+    assert order.startswith("**Work order (user direction, 2026-12-16).** Pause Segment B")
+    assert "X1" not in rows
+    assert [c.id for c in rows["B12"].children] == ["B12a", "B12b"]
+    assert {i: r.state for i, r in rows.items()} == {
+        "B1": "complete", "B6": "proposed", "B12": "delivered", "B12a": "delivered",
+        "B12b": "delivered", "S1": "complete", "S2": "accepted", "S3": "proposed", "S4": "proposed"}
+    assert rows["B1"].status == "complete, 2026-12-14; accepted 2026-12-13"
+    assert rows["B1"].date == "2026-12-14"
+    assert rows["B12b"].rides
+    assert rows["S3"].after == ["S2"]
+    assert rows["S4"].labels == ["Inherited from M2-A13"]
+
+
+def test_plan_page_board_now_strip_panel_and_full_text(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     (root / "docs").mkdir(parents=True)
-    (root / "docs" / "M2_PLAN.md").write_text(
-        "# M2 Plan\n\n## Segment B\n\nSee [the features](FEATURES.md) and [this](#segment-b).\n\n"
-        "- **M2-B1 Window framing** (complete, 2026-12-14)\n"
-        "- **M2-B6 History page** (proposed)\n"
-        "- **M2-A1 Live-data guard** (complete; rides along)\n\n"
-        "| Row | Status |\n| --- | --- |\n| B1 | `done` |\n",
-        encoding="utf-8",
-    )
+    (root / "docs" / "M2_PLAN.md").write_text(_PLAN, encoding="utf-8")
 
     out, count = plan.build(root, tmp_path / "out" / "pages" / "plan.html")
 
     page = out.read_text(encoding="utf-8")
-    assert count == 3
+    now = page.split('<div class="now">', 1)[1].split("</div></div>", 1)[0]
+    assert count == 9
+    assert '<section class="seg g-paused">' in page and "<em>Paused</em>" in page
+    assert '<button class="mini s-accepted" data-row="S2"><b>S2</b> Import law' in now
+    assert '<button class="mini s-proposed" data-row="S3"><b>S3</b> Execution admission<span>waits for S2</span>' in page
+    assert 'data-row="S4"><b>S4</b>' not in now
+    assert '<div class="chip s-delivered ride small"><button class="hit" data-row="B12b"' in page
+    assert '<i class="tag">Inherited from</i>' in page
+    assert '<li id="m2-b12a">' in page
     assert '<a href="../../repo/docs/FEATURES.md">the features</a>' in page
-    assert '<a href="#segment-b">this</a>' in page
-    assert '<a class="l2" href="#segment-b">Segment B</a>' in page
-    assert '<div class="cp"><b>B1</b> Window framing' in page
-    assert '<div class="cp ride"><b>A1</b> Live-data guard' in page
+    assert '<a class="l3" href="#segment-s--simplify">Segment S — Simplify</a>' in page
     assert "<td><code>done</code></td>" in page
+    # The panel carries each row's text without repeating its title and status.
+    details = json.loads(page.split("const D=", 1)[1].split(";\nconst P=", 1)[0].replace("<\\/", "</"))
+    assert details["B1"]["html"].startswith("<p>Frames the window.</p><ul><li><strong>Decisions</strong>")
 
 
 def test_architecture_model_resolves_against_this_checkout() -> None:

@@ -65,7 +65,7 @@ so review that input when the history or architecture changes.
 | --- | --- | --- |
 | `namisync-history.html` | CHANGELOG tasks, commits per day, line growth every four days, commit activity by owning area | `history.json`: prototype commits, key decisions, era summaries, Git events and the lede |
 | `namisync-architecture.html` | Line counts per block, format versions, import-contract and test counts | `architecture.py`: blocks, wires, contracts, states, traces and the status line |
-| `namisync-m2-plan.html` | All of [M2_PLAN](M2_PLAN.md), with a checkpoint overview and contents | Segment names in `plan.py` |
+| `namisync-m2-plan.html` | [M2_PLAN](M2_PLAN.md)'s rows, segments and work order, and its full text | Nothing; the reading rules are in `plan.py` |
 
 - The history page's session lane reads Claude Code session titles from this
   machine's transcripts for the checkout, leaving out side chats. Only the
@@ -74,6 +74,13 @@ so review that input when the history or architecture changes.
 - The architecture page's test figure comes from a `pytest --collect-only` run
   of the default suite, which adds a few seconds. `--no-test-count` leaves it
   out. The page says the figure is a collection count, not a run.
+- The plan page reads each `**M2-…**` row's status parenthetical and the bold
+  labels of its sub-bullets. It never summarizes prose. A row whose status is
+  still accepted but which has a **Delivered** or **Closed** label, or whose
+  parent is closed, shows as delivered, dated from that line or the commit it
+  names. "Next" lists proposed rows in the first open segment whose `after`
+  rows are no longer proposed. A segment named in the work order's "Pause
+  Segment X" shows as paused.
 - The architecture build warns about any `namisync/` source file that no block
   owns, and about any format version it can no longer read. The page still
   builds; add the file to a block or update `_common.py`.

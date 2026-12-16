@@ -38,6 +38,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   Curated decisions, eras and the architecture model live beside the
   builders; counts, dates, format versions and line totals are read at build
   time. [TOOLS](docs/TOOLS.md#project-pages) describes each page's inputs.
+- Rebuilt the plan page as a status board. It shows rows in progress, next,
+  paused and recently finished, and every segment including S as
+  state-coloured checkpoints. The checkpoints carry their dates, dependencies
+  and section labels, and selecting one opens its row as an outline. The board
+  fills any window width.
 
 #### Schedule desktop simplification before the rest of B (2026-12-16)
 
