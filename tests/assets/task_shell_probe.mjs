@@ -569,7 +569,7 @@ for (const [patch, expected, view = {}] of [
 const setupSource = `
   export function createSetupPanel() {
     const element = new HTMLElement("div");
-    return { element, render() {} };
+    return { element, render() {}, suspend() { globalThis.setupSuspended = true; } };
   }
 `;
 const planReviewSource = `
@@ -5765,6 +5765,10 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   const work = createWorkPanel({}, { onWindow() {} }, new HTMLElement("div"), {});
   const plan = globalThis.planReviewHarness;
   const inventory = globalThis.inventoryReviewHarness;
+  work.render(taskFixture({taskId:"setup", taskKind:null, form:{}, review:null, reviewLoading:false, executionExists:false}), {setup:{}});
+  globalThis.setupSuspended = false;
+  work.renderSettings();
+  assert.ok(globalThis.setupSuspended, "Settings ends the Setup editor's visit");
   const shown = (harness) => harness.element.parentNode !== null && harness.element.hidden !== true;
   const run = { taskKind: "sync-plan", executionExists: true, executionSessionId: "1".repeat(32),
     sessionId: "1".repeat(32), sessionKind: "sync-execution", sessionState: "completed", sessionReleased: true,

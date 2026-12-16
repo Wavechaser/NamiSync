@@ -229,21 +229,10 @@ export const OUTCOMES = Object.freeze({
   }),
 });
 
-// A card's status line and the one runner of its preset actions: the only
-// writer of the line, saying only OUTCOMES' texts. A card names an action,
-// gives what it is about and its bridge call, and its non-text effects; it
-// cannot word or place a message.
-//
-// task() names what the card shows (Setup: its model and type) and form() its
-// form's revision, if any. A message is said for the context an action started
-// in (a declined one: for the context now), within its action's scope (a
-// "task" action's ignores the form), and beside the listing it was said with;
-// an action that read the list again is said beside the read it asked for,
-// once that lands. Another context, or any later listing state or list, drops
-// it, so it never shows beside a task, form or list it was not about. The
-// runner repaints the card (paint) on each message; the card's paint calls
-// show once.
-export function createActionRunner({ store, paint, task, form = () => null }) {
+// The runner owns status and editor effects for the visit that sent the
+// command. Save and Apply additionally depend on the form and its choices.
+// A message survives its action's own reread, then drops on the next listing.
+export function createActionRunner({ store, paint, task, form }) {
   const line = document.createElement("p");
   let message = "";
   let said = null;
@@ -251,14 +240,11 @@ export function createActionRunner({ store, paint, task, form = () => null }) {
   line.classList.add("nami-field__hint", "nami-presets__status");
   line.setAttribute("role", "status");
 
-  const context = (scope) => Object.freeze({
-    scope, task: Object.freeze([...task()]), form: scope === "task" ? null : form(),
-  });
-  // The context now, in a message's own scope.
+  const context = (scope) => ({ scope, task: task(), ...scope === "task" ? {} : form() });
   const now = (key) => context(key.scope);
-  const sameTask = (one, other) => one.task.length === other.task.length
-    && one.task.every((value, index) => value === other.task[index]);
-  const same = (one, other) => sameTask(one, other) && one.form === other.form;
+  const equal = (one, other) => one.length === other.length && one.every((value, index) => value === other[index]);
+  const same = (one, other) => equal(one.task, other.task) && one.revision === other.revision
+    && (one.scope === "saved" || (one.source === other.source && one.target === other.target));
 
   function say(text, key) {
     message = text;
@@ -314,8 +300,11 @@ export function createActionRunner({ store, paint, task, form = () => null }) {
       let outcome = failure ?? action.reply(reply, detail);
       const fallback = action.install?.[outcome];
       if (fallback !== undefined && (!same(key, now(key)) || effects.install(reply) === false)) outcome = fallback;
-      if (action.current?.includes(outcome) && sameTask(key, now(key))) key = now(key);
-      effects.settle?.(outcome, reply);
+      if (action.current?.includes(outcome) && equal(key.task, task())) key = now(key);
+      // Blur may recheck a folder while Save is pending. A confirmed
+      // write belongs to the submitted draft even if its slots refreshed.
+      if (outcome === "saved") key.scope = "saved";
+      if (same(key, now(key))) effects.settle?.(outcome, reply);
       if (action.reread?.includes(outcome)) store.refresh();
       running = null;
       say(action[outcome](detail, reply), key);
@@ -376,7 +365,7 @@ function iconButton(icon, classes) {
   return value;
 }
 
-// The Setup card. onApplyPreset(application) receives a validated application
+// The Setup card. onApplyPreset(application, model) receives a validated application
 // of the clicked preset whose every location is resolved, only while Setup is
 // as it was at the click; it returns false when it changed nothing, and
 // otherwise onApplied runs after it. A throw from either is the host's: the
@@ -407,10 +396,13 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   const nameCancel = button("Cancel", "nami-button nami-presets__name-cancel");
   const stateLine = document.createElement("p");
   const recover = button("Set damaged file aside", "nami-button nami-presets__recover");
-  // One card serves every task, so a message is said for the Setup it was
-  // about: its model and type, and its form's revision.
+  // A visit ends on leaving Setup, switching forms or reopening the editor.
+  // A folder check can replace a choice without editing the form.
+  let visit = {};
+  const drafts = { sync: new WeakMap(), inventory: new WeakMap() };
   const status = createActionRunner({
-    store, paint, task: () => [context?.model, context?.kind], form: () => context?.model?.revision,
+    store, paint, task: () => [visit],
+    form: () => ({ revision: context.model.revision, source: context.source, target: context.target }),
   });
   const list = presetsTable(["Name", "Folders", "Availability"]);
   const edit = presetsTable(["Name", "Folders", "Actions"]);
@@ -576,6 +568,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     retained.name.title = render.visibleFilesystemText(preset.name);
     retained.name.hidden = mode !== null;
     retained.input.hidden = mode !== "rename";
+    retained.input.readOnly = status.busy;
     retained.input.ariaLabel = `New name for ${marked}`;
     retained.folders.replaceChildren();
     appendFolders(retained.folders, preset, locations);
@@ -657,17 +650,18 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     stateLine.hidden = stateText.length === 0;
     recover.hidden = listing !== "damaged";
     recover.disabled = !enabled;
-    const savable = enabled && !editMode && listing !== "damaged" && listing !== "newer-version" && listing !== "unavailable";
+    const savable = enabled && !editMode && listing === "ready";
     saveAs.disabled = !savable;
-    saveAs.ariaExpanded = String(naming);
     editButton.disabled = !editAllowed;
     editButton.ariaPressed = String(editMode);
-    refreshButton.disabled = !editable();
-    if (naming && !savable && !status.busy) naming = false;
+    refreshButton.disabled = !enabled;
+    // A failed reread disables Save but never discards a typed draft.
+    if (editMode) naming = false;
+    saveAs.ariaExpanded = String(naming);
     nameRow.hidden = !naming;
     nameInput.disabled = !enabled;
-    nameInput.readOnly = status.busy;
-    nameSave.disabled = !enabled;
+    if (!status.busy) nameInput.readOnly = false;
+    nameSave.disabled = !savable || (status.busy && !nameInput.readOnly);
     keepFocus(focused);
   }
 
@@ -702,29 +696,37 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     if (!editable() || editMode || preset.kind !== context.kind) return;
     if (!store.locationsOf(preset).every((item) => item.availability === "online")) return;
     void status.run("apply", preset, (onDelayed) => store.apply(preset.name, onDelayed), {
-      // Only while Setup is as at the click (the runner checks its model, type
-      // and revision) and still takes input; the host may refuse it unchanged.
       install(application) {
-        if (!editable() || onApplyPreset(application) === false) return false;
+        if (!editable() || onApplyPreset(application, context.model) === false) return false;
         onApplied(application);
         return true;
       },
     });
   }
 
+  function retireVisit() {
+    visit = {};
+    nameInput.readOnly = false;
+    focusName = null;
+  }
+
   function openNaming() {
     if (saveAs.disabled) return;
-    naming = true;
-    nameInput.value = "";
-    status.clear();
+    if (!naming) {
+      retireVisit();
+      naming = true;
+      nameInput.value = "";
+      status.clear();
+    }
     nameInput.focus();
   }
 
   function closeNaming() {
     if (!naming) return;
+    retireVisit();
     naming = false;
     paint();
-    saveAs.focus();
+    (saveAs.disabled ? refreshButton : saveAs).focus();
   }
 
   function resolvedChoice(location, purpose) {
@@ -733,7 +735,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   function save() {
-    if (!editable() || !naming) return;
+    if (!editable() || !naming || nameSave.disabled || status.busy) return;
     const name = nameInput.value.trim();
     const detail = { name, kind: context.kind };
     let send;
@@ -752,6 +754,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
       status.decline("save", detail);
       return;
     }
+    nameInput.readOnly = true;
     void status.run("save", detail, send, {
       settle(outcome) {
         if (outcome === "saved") naming = false;
@@ -847,13 +850,23 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   recover.addEventListener("click", recoverFile);
   const unsubscribe = store.subscribe(paint);
 
-  // context: what Setup shows now: visible (an editable Setup), editable (its
-  // controls take input), kind (sync or inventory), model (the Setup model,
-  // whose change reads the presets again), source and target (its locations;
-  // source is the root for inventory) and options. Another model or type
-  // leaves edit mode, even while an action runs.
+  function suspend() {
+    if (context === null) return;
+    retireVisit();
+    context = { ...context, visible: false };
+    paint();
+  }
+
   function renderCard(next) {
-    if (context !== null && (next.model !== context.model || next.kind !== context.kind)) leaveEditMode();
+    if (context !== null && (next.model !== context.model || next.kind !== context.kind)) {
+      retireVisit();
+      leaveEditMode();
+      if (naming) drafts[context.kind].set(context.model, nameInput.value);
+      const saved = drafts[next.kind];
+      naming = saved.has(next.model);
+      nameInput.value = saved.get(next.model) ?? "";
+      saved.delete(next.model);
+    }
     context = next;
     if (editable() && context.model !== refreshedModel) {
       refreshedModel = context.model;
@@ -863,5 +876,5 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     paint();
   }
 
-  return Object.freeze({ element: card, render: renderCard, dispose: unsubscribe });
+  return Object.freeze({ element: card, render: renderCard, suspend, dispose: unsubscribe });
 }

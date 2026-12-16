@@ -1270,7 +1270,10 @@ Only `assets/bridge.js` may reference `window.pywebview`; the host exposes only 
 The [module direction](ARCHITECTURE.md#13-desktop-module-direction) applies
 now. `task_record.js` publishes read-only task observations. The shell
 wires commands and still coordinates review reads. `setup_commands.js`
-owns Plan and Inventory starts, batch child starts and Plan again.
+owns folder admission, form edits, preset installation, Plan and Inventory
+starts, batch child starts and Plan again. Folder checks can change a
+choice without incrementing the form revision. A picker or mount also
+checks the originating form revision before it installs the result.
 `session_commands.js` owns Execute, controls, Refresh and integrity
 actions. `task_commands.js` coordinates Close and release recovery. See
 [delivery evidence](BRIDGE.md#desktop-result-ownership),
@@ -1330,7 +1333,12 @@ revision, kind and editor context at submission. The shell gives Setup one
 retires superseded probes and reconciles writes by rereading. A failed
 read changes availability. A failing listener cannot suppress the other
 listeners, prevent the reread or change the write result. Switching tasks
-ends permission to paint in the old editor.
+ends permission to paint in the old editor. The card binds Save and
+Apply to the current visit, draft revision and folder choices. Once a
+save is confirmed, its success depends only on the same visit and draft
+revision. A folder recheck does not undo the write. Leaving Setup,
+including for Settings, retires that visit. Installation checks
+that the originating form is still the selected task's visible draft.
 
 ### SH-G release criteria
 

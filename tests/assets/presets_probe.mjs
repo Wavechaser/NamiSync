@@ -106,7 +106,7 @@ async function card(patch = {}, { refuse = false } = {}) {
   const hooks = { apply: null, applied: null };
   const view = createPresetsCard({
     store,
-    onApplyPreset: (value) => { appliedEvents.push(value); hooks.apply?.(value); return refuse ? false : undefined; },
+    onApplyPreset: (value, model) => { appliedEvents.push(value); hooks.apply?.(model); return refuse ? false : undefined; },
     onApplied: (value) => { expanded.push(value); hooks.applied?.(value); },
   });
   const context = {
@@ -294,8 +294,8 @@ const cases = {
     assert.equal(globalThis.document.activeElement, view.part("save-as"),
       "the hidden recovery button hands focus to Save as preset");
 
-    // A listing that turns damaged or newer hides the name row and disables
-    // Save as preset: focus moves to Refresh rather than into nothing.
+    // Unavailable listings disable saving. An open editor keeps focus,
+    // while a disabled trigger still hands focus to Refresh.
     for (const state of ["damaged", "newer-version", "unavailable"]) {
       for (const focus of ["name", "save-as"]) {
         view = await card();
@@ -309,8 +309,12 @@ const cases = {
         } else {
           await answer("read", { state, presets: [] });
         }
-        assert.equal(view.part("name-row").hidden, true, `${state}: the name row closes`);
-        assert.equal(globalThis.document.activeElement, view.part("refresh"), `${state}: focus moves from ${focus} to Refresh`);
+        assert.equal(view.part("name-row").hidden, false);
+        assert.equal(view.part("name-save").disabled, true);
+        assert.equal(active(), view.part(focus === "name" ? "name" : "refresh"), state);
+        view.part("name-cancel").click();
+        assert.equal(view.part("name-row").hidden, true);
+        assert.equal(active(), view.part("refresh"), state);
       }
     }
 
@@ -1206,7 +1210,7 @@ const cases = {
     let form = 0;
     let paints = 0;
     let runner = null;
-    runner = createActionRunner({ store, paint: () => { paints += 1; runner.show(); }, task: () => task, form: () => form });
+    runner = createActionRunner({ store, paint: () => { paints += 1; runner.show(); }, task: () => task, form: () => ({revision:form}) });
     const { line } = runner;
     assert.ok(Object.isFrozen(runner));
     assert.deepEqual(Object.keys(runner).sort(), ["busy", "clear", "decline", "line", "run", "show"],
@@ -1528,9 +1532,15 @@ const cases = {
     view.part("name-save").click();
     assert.equal(view.status(), "Choose and check both folders first.");
     assert.deepEqual(calls, [], "unchecked folders send nothing");
-    view.context.model.revision += 1;
-    view.view.render({ ...view.context, source: choice("source", "1") });
-    assert.equal(view.status(), "", "checking the folders drops the guidance about them");
+    const checked = { ...view.context, source: choice("source", "1") };
+    view.view.render(checked);
+    assert.equal(view.status(), "", "checking a folder without editing its text drops the guidance");
+    view.part("name-save").click();
+    take("saveSync").reject(new BridgeCommandError("slot_unavailable", "expired"));
+    await flush();
+    assert.equal(view.status(), "Folder choice expired; reselect folders.");
+    view.view.render({ ...checked, target: choice("target", "3") });
+    assert.equal(view.status(), "", "a fresh choice drops the expiry notice");
 
     view = await card({ kind: "inventory", source: choice("inventory", "5", "unchecked"), target: null });
     await answer("read", ready([]));
@@ -1542,12 +1552,13 @@ const cases = {
     view.view.render(view.context);
     assert.equal(view.status(), "", "an edit of the form drops it");
 
-    // A save's answer is about the form it saved.
+    // Enter and the blur on opening Save can check the same folder twice.
     view = await card();
     await answer("read", ready([]));
     view.part("save-as").click();
     view.part("name").value = "Home";
     view.part("name-save").click();
+    view.view.render({ ...view.context, target: choice("target", "4") });
     take("saveSync").resolve(changed("saved", "Home"));
     await flush();
     await settle([sync("Home")]);
@@ -1556,11 +1567,12 @@ const cases = {
     view.view.render(view.context);
     assert.equal(view.status(), "", "an edit after the save drops its answer");
 
-    // The host changes the form on purpose, as app.js does: it bumps the
+    // The host changes the form on purpose, as Setup does: it bumps the
     // revision and renders Setup again before it returns.
     view = await card();
     await settle([sync("Home")]);
-    view.hooks.apply = () => {
+    view.hooks.apply = (model) => {
+      assert.equal(model, view.context.model);
       view.context.model.revision += 1;
       view.view.render(view.context);
     };
@@ -1575,6 +1587,125 @@ const cases = {
     view.context.model.revision += 1;
     view.view.render(view.context);
     assert.equal(view.status(), "", "a later edit drops it");
+  },
+
+  async "name-drafts"() {
+    const { view, context, part, status } = await card();
+    const other = { ...context, model: { revision: 0 }, source: choice("source", "3") };
+    const field = part("name");
+    await settle([]);
+    part("save-as").click();
+    field.value = "First";
+    part("name-save").click();
+    const saving = take("saveSync");
+    view.render(other);
+    await settle([]);
+    assert.equal(part("name-row").hidden, true, "another task starts with its own editor");
+    part("save-as").click();
+    assert.equal(field.value, "");
+    assert.equal(field.readOnly, false);
+    field.value = "Second";
+    view.render(context);
+    await settle([]);
+    assert.equal(field.value, "First");
+    assert.equal(part("name-row").hidden, false);
+    field.focus();
+    saving.args[4]();
+    assert.equal(status(), "", "a return cannot revive a delay");
+    saving.resolve(changed("saved", "First"));
+    await flush();
+    await settle([sync("First")]);
+    assert.equal(status(), "");
+    assert.equal(active(), field);
+    assert.equal(part("name-row").hidden, false, "the old save cannot close the restored editor");
+    view.render(other);
+    await settle([sync("First")]);
+    assert.equal(field.value, "Second");
+    part("name-save").click();
+    const second = take("saveSync");
+    assert.deepEqual(second.args.slice(0, 3), ["Second", slot("3"), slot("2")]);
+    part("name-cancel").click();
+    part("save-as").click();
+    assert.equal(field.readOnly, false);
+    second.resolve(changed("saved", "Second"));
+    await flush();
+    take("read").reject(new BridgeTransportError("lost"));
+    await flush();
+    assert.equal(part("name-row").hidden, false, "the failed reread cannot close a reopened blank editor");
+    assert.equal(active(), field);
+    field.value = "Third";
+    part("refresh").click();
+    await settle([sync("First"), sync("Second")]);
+    assert.equal(status(), "");
+    assert.equal(active(), field);
+    assert.equal(field.value, "Third");
+    assert.equal(part("name-row").hidden, false);
+    part("name-save").click();
+    const third = take("saveSync");
+    view.render(context);
+    await settle([sync("First"), sync("Second")]);
+    field.focus();
+    third.resolve(changed("saved", "Third"));
+    await flush();
+    take("read").reject(new BridgeTransportError("lost"));
+    await flush();
+    assert.equal(part("name-row").hidden, false, "a failed reread preserves another editor");
+    assert.equal(field.value, "First");
+    assert.equal(active(), field);
+    assert.equal(part("name-save").disabled, true);
+    field.dispatch("keydown", { key: "Enter" });
+    assert.deepEqual(names(), []);
+    part("refresh").click();
+    await settle([sync("First"), sync("Second"), sync("Third")]);
+    assert.equal(part("name-save").disabled, false);
+    assert.equal(field.value, "First");
+    part("name-save").click();
+    context.model.revision += 1;
+    view.render(context);
+    await answer("saveSync", changed("saved", "First"));
+    assert.equal(part("name-row").hidden, false, "editing the form retires the old save's effects");
+    assert.equal(active(), field);
+    assert.equal(status(), "");
+    await settle([sync("First")]);
+    assert.deepEqual(names(), []);
+  },
+
+  async "late-effects"() {
+    const home = sync("Home");
+    const view = await card();
+    await settle([home]);
+    const select = byClass(view.rows()[0], "nami-presets__select");
+    const result = applied(home, choice("source", "3"), choice("target", "4"));
+    select.click();
+    view.view.render({ ...view.context, target: choice("target", "5") });
+    await answer("apply", result);
+    assert.deepEqual(view.applied, [], "a new folder choice alone invalidates Apply");
+    assert.equal(view.status(), "'Home' was not applied: Setup changed meanwhile.");
+    select.click();
+    view.view.render({ ...view.context, model: { revision: 0 } });
+    await settle([home]);
+    view.view.render(view.context);
+    await settle([home]);
+    await answer("apply", result);
+    assert.deepEqual(view.applied, [], "switching back cannot revive Apply");
+    assert.equal(view.status(), "");
+    assert.deepEqual(names(), []);
+
+    for (const command of ["rename", "delete"]) {
+      const editor = await edit([home, sync("Next")]);
+      editor.control("Home", command).click();
+      editor.control("Home", "new-name").value = "Trip";
+      editor.control("Home", command === "rename" ? "rename-save" : "confirm").click();
+      editor.view.suspend();
+      editor.view.render(editor.context);
+      const refresh = editor.part("refresh");
+      refresh.focus();
+      await answer(command, command === "rename" ? changed("renamed", "Trip") : changed("deleted"));
+      await settle(command === "rename" ? [sync("Trip"), sync("Next")] : [sync("Next")]);
+      assert.equal(editor.status(), "");
+      assert.equal(active(), refresh, command);
+      assert.deepEqual(names(), []);
+    }
   },
 
   // An action delayed or answered after its context changed says nothing in

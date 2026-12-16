@@ -25,6 +25,7 @@ export function createWorkPanel(setupCallbacks, planReviewCallbacks, settings, i
 
   function show(value) {
     if (content === value) return;
+    if (content === setup.element) setup.suspend();
     value.hidden = false;
     content = value;
     body.replaceChildren(value);

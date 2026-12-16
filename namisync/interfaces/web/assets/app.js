@@ -1,6 +1,5 @@
 import {
   acknowledgeShellReady,
-  admitLocation,
   BridgeTransportError,
   controlAllTasks,
   createTask,
@@ -22,7 +21,6 @@ import {
   OutcomeUnavailableError,
   openPlanView,
   openInventoryView,
-  pickFolder,
   prepareSetup,
   probeRecentPairs,
   readSetup,
@@ -170,7 +168,6 @@ let recentPairProbeRevision = 0;
 let recentPairProbeRunning = false;
 let recentPairProbePending = false;
 let pageBatch = null;
-let pickerPending = false;
 
 const TASK_RECOVERY_CODES = new Set(causeCodes("task-recovery"));
 
@@ -196,6 +193,19 @@ function planReviewMessage(task, summary) {
   }
   return summary.preflight_ready ? null : cause("plan_failed_review");
 }
+
+const batchRunning = () => pageBatch !== null && pageBatch.running !== null;
+const {
+  editLocation, validateLocation, pickLocation, chooseRecentLocation, chooseRecentPair, applyPreset,
+  editMode, editOption, addFilter, removeFilter, chooseMount, choosePlanAgainMount, admitBatchRow,
+  startCurrentPlan, startCurrentInventory, canStartPlanAgain, startPlanAgain, planAgainFromReview, startBatchChild, forgetPlan,
+} = createSetupCommands({
+  tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart, loadTaskSetup,
+  currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale, batchRunning,
+  originHasPendingBatch, batchTaskBlockReason, cloneOptions, currentForm, formIsEditable,
+  pairAvailability: id => recentPairAvailability[id],
+  capacity: () => capacityToken, capacityRefusal, clearFullRail, freeTaskSlot,
+});
 
 const panel = createWorkPanel({
   onEdit: editLocation,
@@ -307,7 +317,6 @@ function taskArray() {
   return Array.from(tasks.values()).reverse();
 }
 
-const batchRunning = () => pageBatch !== null && pageBatch.running !== null;
 
 // What the Setup form shows beside its own state: the task's session state, the
 // page batch, recent-pair probes and the task's start and close outcomes. Derived for each render.
@@ -823,15 +832,6 @@ const {
   },
   recovered: task => scheduleAutomaticReview(task, true),
   released: refreshAfterRelease,
-});
-
-const {
-  startCurrentPlan, startCurrentInventory, canStartPlanAgain, startPlanAgain, planAgainFromReview, startBatchChild, forgetPlan,
-} = createSetupCommands({
-  tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart, loadTaskSetup,
-  currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale, batchRunning,
-  originHasPendingBatch, batchTaskBlockReason, cloneOptions, resolvedChoice, admitRow,
-  clearLocationChoice, capacity: () => capacityToken, capacityRefusal, clearFullRail, freeTaskSlot,
 });
 
 const {
@@ -1662,30 +1662,6 @@ function batchTaskStartMessage(taskId) {
     return cause("batch_elsewhere", { origin: origin?.label ?? null });
   }
   return null;
-}
-
-function locationPurpose(form, rowName) {
-  return rowName === "source" && form.mode === "inventory" ? "inventory" : rowName;
-}
-
-function clearLocationChoice(row) {
-  row.location = null;
-  row.continuationId = null;
-  row.mountIndex = null;
-  row.admissionRevision += 1;
-  row.pending = false;
-  row.admissionPromise = null;
-}
-
-function editMode(mode) {
-  const form = currentForm();
-  if (!formIsEditable(form) || !["sync-plan", "inventory"].includes(mode) || form.mode === mode) return;
-  form.mode = mode;
-  form.revision += 1;
-  form.source.revision += 1;
-  clearLocationChoice(form.source);
-  form.actionMessage = null;
-  renderTasks();
 }
 
 function refreshAfterRelease(task) {
@@ -3314,317 +3290,6 @@ async function changePlanSelection(review, row, selected, highlightedScope = fal
   }
 }
 
-function editLocation(purpose, text) {
-  const form = currentForm();
-  if (!formIsEditable(form)) return;
-  const row = form[purpose];
-  row.text = text;
-  clearLocationChoice(row);
-  row.candidate = text ? { kind: "literal_path", path: text, selected_mount: null } : null;
-  row.revision += 1;
-  form.revision += 1;
-  form.actionMessage = null;
-  renderTasks();
-}
-
-function acceptLocation(row, result) {
-  row.location = result;
-  row.continuationId = result.continuation_id;
-  row.mountIndex = null;
-  if (result.display !== null) row.text = result.display;
-}
-
-function resolvedChoice(row, purpose) {
-  return row.location?.purpose === purpose && typeof row.location.choice_id === "string"
-    ? row.location
-    : null;
-}
-
-function admitRow(task, form, rowName, purpose = rowName) {
-  const row = form[rowName];
-  if (row.admissionPromise !== null) return row.admissionPromise;
-  if (!row.text || row.candidate === null || row.pending) return null;
-  const revision = row.revision;
-  const candidate = row.candidate;
-  const admissionRevision = ++row.admissionRevision;
-  row.pending = true;
-  row.admissionPromise = (async () => {
-    let result;
-    try {
-      result = await Promise.resolve().then(() => admitLocation(purpose, candidate, () => {
-        if (tasks.get(task.id) === task && task.attempts.start.form === form
-            && row.revision === revision && row.admissionRevision === admissionRevision) {
-          form.actionMessage = cause("folder_pending");
-          renderTasks();
-        }
-      }));
-    } catch (error) {
-      if (tasks.get(task.id) === task && task.attempts.start.form === form
-          && row.revision === revision && row.admissionRevision === admissionRevision) {
-        form.actionMessage = cause("folder_unconfirmed_review");
-        renderTasks();
-      }
-      throw error;
-    } finally {
-      if (tasks.get(task.id) === task && task.attempts.start.form === form
-          && row.revision === revision && row.admissionRevision === admissionRevision) {
-        row.pending = false;
-        row.admissionPromise = null;
-        renderTasks();
-      }
-    }
-    if (tasks.get(task.id) !== task || task.attempts.start.form !== form || row.revision !== revision || row.admissionRevision !== admissionRevision) return null;
-    acceptLocation(row, result);
-    renderTasks();
-    return result;
-  })();
-  renderTasks();
-  return row.admissionPromise;
-}
-
-async function validateLocation(purpose) {
-  const task = currentTask();
-  const form = task?.attempts.start.form;
-  if (task === null || !formIsEditable(form)) return;
-  try {
-    await admitRow(task, form, purpose, locationPurpose(form, purpose));
-  } catch (_error) {
-    if (tasks.get(task.id) === task && task.attempts.start.form === form) renderTasks();
-  }
-}
-
-async function pickLocation(purpose) {
-  const task = currentTask();
-  const form = task?.attempts.start.form;
-  if (task === null || !formIsEditable(form) || pickerPending) return;
-  pickerPending = true;
-  const row = form[purpose];
-  const admissionPurpose = locationPurpose(form, purpose);
-  const prior = {
-    location: row.location,
-    candidate: row.candidate,
-    continuationId: row.continuationId,
-    mountIndex: row.mountIndex,
-  };
-  const revision = ++row.revision;
-  const formRevision = ++form.revision;
-  const admissionRevision = ++row.admissionRevision;
-  row.pending = true;
-  row.admissionPromise = null;
-  row.location = null;
-  row.candidate = null;
-  row.continuationId = null;
-  row.mountIndex = null;
-  renderTasks();
-  const restore = () => {
-    if (
-      tasks.get(task.id) !== task || task.attempts.start.form !== form ||
-      form.revision !== formRevision || row.revision !== revision
-    ) return;
-    row.location = prior.location;
-    row.candidate = prior.candidate;
-    row.continuationId = prior.continuationId;
-    row.mountIndex = prior.mountIndex;
-    renderTasks();
-  };
-  try {
-    const result = await pickFolder(admissionPurpose);
-    if (result === null) {
-      restore();
-      return;
-    }
-    if (
-      tasks.get(task.id) !== task || task.attempts.start.form !== form ||
-      form.revision !== formRevision || row.revision !== revision
-    ) return;
-    row.candidate = null;
-    acceptLocation(row, result);
-    row.text = result.display ?? "";
-    form.actionMessage = null;
-    renderTasks();
-  } catch (_error) {
-    restore();
-    if (tasks.get(task.id) === task && task.attempts.start.form === form
-        && row.revision === revision) {
-      form.actionMessage = cause("folder_unconfirmed");
-      renderTasks();
-    }
-  } finally {
-    pickerPending = false;
-    if (tasks.get(task.id) === task && task.attempts.start.form === form
-        && form[purpose] === row && row.revision === revision
-        && row.admissionRevision === admissionRevision) {
-      row.pending = false;
-      renderTasks();
-    }
-  }
-}
-
-async function chooseRecentLocation(purpose, recent) {
-  const task = currentTask();
-  const form = task?.attempts.start.form;
-  if (task === null || !formIsEditable(form)) return;
-  const row = form[purpose];
-  row.text = recent.display;
-  clearLocationChoice(row);
-  row.candidate = { kind: "remembered_location", location_id: recent.location_id, selected_mount: null };
-  row.revision += 1;
-  form.revision += 1;
-  renderTasks();
-  try {
-    await admitRow(task, form, purpose, locationPurpose(form, purpose));
-  } catch (_error) {
-    if (tasks.get(task.id) === task && task.attempts.start.form === form) renderTasks();
-  }
-}
-
-async function chooseRecentPair(pair) {
-  const task = currentTask();
-  const form = task?.attempts.start.form;
-  if (task === null || !formIsEditable(form) || form.mode !== "sync-plan") return;
-  const availability = recentPairAvailability[pair.mapping_id];
-  if (batchRunning() || availability?.source !== "online" || availability?.target !== "online"
-    || !form.setup.recents.pairs.some((item) => item.mapping_id === pair.mapping_id
-      && item.source.location_id === pair.source.location_id
-      && item.target.location_id === pair.target.location_id)) return;
-  for (const [rowName, recent] of [["source", pair.source], ["target", pair.target]]) {
-    const row = form[rowName];
-    row.text = recent.display;
-    clearLocationChoice(row);
-    row.candidate = { kind: "remembered_location", location_id: recent.location_id, selected_mount: null };
-    row.revision += 1;
-  }
-  form.revision += 1;
-  renderTasks();
-  await Promise.allSettled([
-    admitRow(task, form, "source", "source"),
-    admitRow(task, form, "target", "target"),
-  ]);
-}
-
-// A validated preset application (M2-B13b): its server-minted resolved choices
-// become the folders, as an admitted choice is installed, and a Sync preset's
-// options replace every option, all at once. Returns false, changing nothing,
-// when Setup cannot take it: frozen, starting, closing, a batch running, or
-// another task type.
-function applyPreset(application) {
-  const task = currentTask();
-  const form = task?.attempts.start.form;
-  const mode = application.preset.kind === "sync" ? "sync-plan" : "inventory";
-  if (
-    task === null || !formIsEditable(form) || form.mode !== mode || batchRunning()
-    || closeHoldsReview(task) || fixedOutcome(startRecovery(task))
-    || (mode === "sync-plan" && form.options === null)
-  ) return false;
-  const options = mode === "sync-plan" ? cloneOptions(application.options) : null;
-  const choices = mode === "sync-plan"
-    ? [["source", application.source], ["target", application.target]]
-    : [["source", application.root]];
-  for (const [rowName, choice] of choices) {
-    const row = form[rowName];
-    clearLocationChoice(row);
-    row.candidate = null;
-    acceptLocation(row, choice);
-    row.text = choice.display ?? "";
-    row.revision += 1;
-  }
-  if (options !== null) form.options = options;
-  form.revision += 1;
-  form.actionMessage = null;
-  renderTasks();
-  return true;
-}
-
-function editOption(key, value) {
-  const form = currentForm();
-  if (!formIsEditable(form) || form.options === null) return;
-  if (key in form.options) form.options[key] = value;
-  else if (key in form.options.preservation) form.options.preservation[key] = value;
-  form.revision += 1;
-  renderTasks();
-}
-
-function addFilter(value) {
-  const form = currentForm();
-  if (!formIsEditable(form) || form.options === null || value.length === 0) return;
-  form.options.filters.push(value);
-  form.revision += 1;
-  renderTasks();
-}
-
-function removeFilter(index) {
-  const form = currentForm();
-  if (!formIsEditable(form) || form.options === null) return;
-  form.options.filters.splice(index, 1);
-  form.revision += 1;
-  renderTasks();
-}
-
-async function chooseMount(rowName, mountIndex) {
-  const task = currentTask();
-  const form = task?.attempts.start.form;
-  if (task === null || !formIsEditable(form)) return;
-  const row = form[rowName];
-  const purpose = locationPurpose(form, rowName);
-  if (
-    row.location?.state !== "ambiguous" ||
-    !Number.isSafeInteger(mountIndex) ||
-    mountIndex < 0 ||
-    mountIndex >= row.location.candidates.length
-  ) return;
-  const continuationId = row.continuationId;
-  const candidate = row.candidate;
-  if (typeof continuationId !== "string" && candidate === null) return;
-  const selection = typeof continuationId === "string"
-    ? { continuation_id: continuationId, mount_index: mountIndex }
-    : { ...candidate, selected_mount: row.location.candidates[mountIndex] };
-  const revision = ++row.revision;
-  const formRevision = ++form.revision;
-  const admissionRevision = ++row.admissionRevision;
-  row.mountIndex = mountIndex;
-  row.pending = true;
-  row.admissionPromise = null;
-  renderTasks();
-  try {
-    const result = await admitLocation(purpose, selection, () => {
-      if (tasks.get(task.id) === task && task.attempts.start.form === form
-          && row.revision === revision) {
-        form.actionMessage = cause("mount_pending");
-        renderTasks();
-      }
-    });
-    if (
-      tasks.get(task.id) !== task ||
-      task.attempts.start.form !== form ||
-      form.revision !== formRevision ||
-      row.revision !== revision ||
-      row.admissionRevision !== admissionRevision ||
-      row.continuationId !== continuationId ||
-      row.mountIndex !== mountIndex
-    ) return;
-    acceptLocation(row, result);
-    renderTasks();
-  } catch (_error) {
-    if (
-      tasks.get(task.id) === task &&
-      task.attempts.start.form === form &&
-      row.revision === revision &&
-      row.admissionRevision === admissionRevision
-    ) {
-      row.mountIndex = null;
-      row.pending = false;
-      form.actionMessage = cause("mount_unconfirmed");
-      renderTasks();
-    }
-  } finally {
-    if (tasks.get(task.id) === task && task.attempts.start.form === form
-        && row.revision === revision && row.admissionRevision === admissionRevision) {
-      row.pending = false;
-      renderTasks();
-    }
-  }
-}
-
 function addCurrentPair() {
   const task = currentTask();
   const form = currentForm();
@@ -3817,37 +3482,6 @@ async function startPairBatch() {
   try { await refreshTasks(); } catch (_error) {
     // Each admitted child already retains its identity and current task drain.
   }
-}
-
-async function admitBatchRow(row, purpose, batchRow) {
-  const accepted = resolvedChoice(row, purpose);
-  if (accepted !== null) return accepted;
-  if (!row.text || row.candidate === null) return null;
-  const revision = row.revision;
-  const abandoned = new Promise((resolve) => {
-    batchRow.abandonAdmission = () => resolve(null);
-  });
-  const admission = admitLocation(purpose, row.candidate, () => {
-    if (batchRow.state === "submitting") {
-      batchRow.message = cause("batch_folder_delayed");
-      renderTasks();
-    }
-  });
-  let result;
-  try { result = await Promise.race([admission, abandoned]); }
-  finally { batchRow.abandonAdmission = null; }
-  if (result === null) return null;
-  if (row.revision !== revision) return null;
-  acceptLocation(row, result);
-  return result;
-}
-
-function choosePlanAgainMount(purpose, mount) {
-  const form = currentForm();
-  if (form === null || !form.canPlanAgain || form.attempt !== null) return;
-  form.planAgainMounts[purpose] = mount;
-  form.revision += 1;
-  renderTasks();
 }
 
 async function finishStartup() {

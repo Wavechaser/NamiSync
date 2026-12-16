@@ -1427,14 +1427,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0403"></a>
 
-- MINOR - OPEN (2026-12-16). Presets guidance outlives a folder check. Setup's
+- MINOR - FIXED (2026-12-16). Presets guidance outlives a folder check. Setup's
   Presets card ties its status line to the form's revision, but checking a
   folder (Enter, blur or paste in a location field) replaces the folder's
   choice without a form revision, so "Choose and check both folders first." or
   "Folder choice expired; reselect folders." stays beside folders that are now
   checked, until the next edit or action. Bumping the revision on admission
   would cancel the picker's and mount choice's own revision guards. Found at
-  the M2-B13b action runner review; the same at its base.
+  the M2-B13b action runner review. Save and Apply now compare the
+  actual folder choices as well as the form revision. The card probe
+  replaces the choice with no edit and checks that stale guidance clears.
 
 <a id="bug-0404"></a>
 
@@ -1462,12 +1464,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0400"></a>
 
-- MINOR - OPEN (2026-12-15). Presets name row shared across tasks. Setup's
+- MINOR - FIXED (2026-12-16). Presets name row shared across tasks. Setup's
   Presets card is one element for every task, and its Save as preset name row
   belongs to the card, not the task: opened in task A, it stays open in task B
   with A's typed name, and a save answered late closes it there and focuses
   Save as preset in B. Nothing is saved for the wrong task, since a save names
-  the folders captured at its click. Found at M2-B13b's owner review.
+  the folders captured at its click. The name now follows its form and
+  task type. Leaving Setup retires editor effects. The card probe delays
+  the answer across a task switch and a return to the same task.
 
 <a id="bug-0401"></a>
 

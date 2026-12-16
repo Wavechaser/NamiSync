@@ -800,5 +800,5 @@ export function createSetupPanel(callbacks) {
     }
     renderBatch(view.batch.slice(0, MAX_BATCH_PAIRS));
   }
-  return Object.freeze({ element: root, render });
+  return Object.freeze({ element: root, render, suspend: () => presets?.suspend() });
 }

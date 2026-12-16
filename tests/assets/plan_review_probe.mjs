@@ -4188,7 +4188,7 @@ recallPanel.dispose();
 // there through the table's ordinary request.
 {
   const workModules = await assetModules(assetRoot, {
-    "setup.js": "export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });",
+    "setup.js": "export const createSetupPanel = () => ({ element: document.createElement('div'), render() {}, suspend() {} });",
     "inventory_review.js": "export const createInventoryReviewPanel = () => ({ element: document.createElement('div'), render() {}, suspend() {}, dispose() {} });",
   });
   const { createWorkPanel } = await workModules.load("panels.js");

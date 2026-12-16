@@ -605,15 +605,20 @@ arrive as freshly checked choices, so Create starts with them without admitting
 them again or asking for a mount (the start still re-checks them). Nothing
 changes unless the answer is the clicked preset's (its name and the folders its
 row showed), every folder resolves, and Setup is unchanged since the click (same
-form, no edit, same type) and can still take it (not frozen, starting, closing
+form, choices, type and uninterrupted visit, with no edit) and can still take it (not frozen, starting, closing
 or running a batch); otherwise the status
 names why ("was not applied: it no longer exists", "presets changed meanwhile",
 "its source folder is offline", "Setup changed meanwhile", that the desktop
 refused it, or that NamiSync could not confirm it). A successful apply, a failed
 one and refusals other than a changed Setup read the list again.
 
-Save as preset opens an inline Preset name row (Enter or Save, Escape or Cancel)
-that saves the checked folders and current options; unchecked folders, a taken
+Save as preset opens an inline Preset name row (Enter or Save, Escape or Cancel).
+The typed name stays with its Setup draft and task type. Switching tasks
+or leaving Setup and returning does not give a late answer permission to
+dismiss a reopened editor or take focus. A failed reread leaves even an
+empty editor open. Save is available only with a readable listing. Cancel
+returns focus to Refresh when Save as preset is disabled. Save uses the
+checked folders and current options. Unchecked folders, a taken
 name, 32 presets, an invalid name or options, an unavailable or overlapping
 folder, a damaged or newer file and an expired folder choice each refuse with
 the next step. Names match ignoring case, so a taken name is reported without
@@ -629,10 +634,10 @@ presets in edit mode, otherwise to Refresh. One action runs at a time, and
 the card is hidden while Setup is
 frozen. The card serves every task, so its status line belongs to the Setup an
 action started in (its task, type and, for a save or apply, form as edited
-then) and the listing beside it: another task or type, an edit of the form
-during a save or apply, or any later listing state or list than the read the
-action itself asked for, clears it, and an action delayed or answered after
-such a change says nothing there. Rename, delete and recovery are about the
+then) and the listing beside it. A different task, type, edit or later
+listing clears it. A folder recheck also clears choice guidance and
+invalidates a pending Apply. A confirmed save still reports success on
+the unedited draft if blur rechecked its folders. Rename, delete and recovery are about the
 list alone, so an edit of the form keeps their messages. Apply's own
 change to the form keeps its answer, and "Setup changed meanwhile" is said for
 the form as edited. An error in Setup while applying is not reported as the

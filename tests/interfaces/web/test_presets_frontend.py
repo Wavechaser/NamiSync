@@ -59,7 +59,7 @@ PRESETS_SCENARIOS = (
     "store-coalescing", "listing-states", "rows-and-availability", "apply", "save",
     "edit-listing", "flags", "edit-rename", "edit-delete", "edit-states", "status-context",
     "edit-availability", "status-owner", "edit-status",
-    "status-elsewhere", "failure-texts", "status-form", "status-late", "status-host",
+    "status-elsewhere", "failure-texts", "status-form", "name-drafts", "late-effects", "status-late", "status-host",
 )
 
 

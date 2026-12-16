@@ -1831,7 +1831,7 @@ function assertRefused(harness, application, label) {
   const before = formFields(form);
   const promises = [form.source.admissionPromise, form.target.admissionPromise];
   const calls = harness.calls.length;
-  assert.equal(harness.callbacks.onApplyPreset(application), false, `${label}: refused`);
+  assert.equal(harness.callbacks.onApplyPreset(application, harness.model), false, `${label}: refused`);
   assert.deepEqual(formFields(form), before, `${label}: no field changed`);
   assert.deepEqual([form.source.admissionPromise, form.target.admissionPromise], promises, label);
   assert.equal(harness.calls.length, calls, `${label}: nothing sent`);
@@ -1857,7 +1857,8 @@ cases.set("apply-preset-sync-start", async () => {
   form.actionMessage = cause("folder_unconfirmed");
   const renders = harness.createStates.length;
   const application = syncApplication();
-  assert.equal(callbacks.onApplyPreset(application), true);
+  assert.equal(callbacks.onApplyPreset(application, {...form}), false, "a different draft cannot install choices");
+  assert.equal(callbacks.onApplyPreset(application, harness.model), true);
   assert.equal(harness.createStates.length, renders + 1, "exactly one render shows it");
   assert.equal(form.actionMessage, null, "an earlier folder message is cleared");
   application.options.filters.push("late");
@@ -1879,10 +1880,14 @@ cases.set("apply-preset-sync-start", async () => {
 cases.set("apply-preset-inventory-start", async () => {
   const harness = await loadScenario();
   const callbacks = harness.callbacks;
+  harness.railCallbacks.onSettings();
+  assertRefused(harness, syncApplication(), "Setup is hidden");
+  harness.railCallbacks.onSelect(TASK_A);
+  await until(() => !harness.settingsVisible, "return to Setup");
   callbacks.onMode("inventory");
   callbacks.onEdit("source", "I:\\typed-before");
   const options = structuredClone(harness.model.options);
-  assert.equal(callbacks.onApplyPreset(inventoryApplication()), true);
+  assert.equal(callbacks.onApplyPreset(inventoryApplication(), harness.model), true);
   assert.equal(harness.model.source.text, "R:\\preset-root");
   assert.deepEqual(harness.model.options, options, "an Integrity preset keeps the options");
   callbacks.onStartInventory();
@@ -1961,7 +1966,7 @@ cases.set("apply-preset-recovery-fences", async () => {
     if (state === "pending") {
       receipt.reject(new Error("Close refused"));
       await turns();
-      assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true, "it applies once Close clears");
+      assert.equal(harness.callbacks.onApplyPreset(syncApplication(), harness.model), true, "it applies once Close clears");
     }
   }
 });
@@ -1976,7 +1981,7 @@ cases.set("apply-preset-during-picker", async () => {
     return picking.promise;
   };
   harness.callbacks.onPick("source");
-  assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true);
+  assert.equal(harness.callbacks.onApplyPreset(syncApplication(), harness.model), true);
   picking.reject(new Error("picker failed"));
   await turns();
   assert.equal(harness.model.source.location.choice_id, CHOICE("5"), "the applied folder stays");
@@ -1996,13 +2001,13 @@ cases.set("apply-preset-no-half-apply", async () => {
   harness.callbacks.onEdit("source", "C:\\typed");
   const form = harness.model;
   const before = formFields(form);
-  assert.throws(() => harness.callbacks.onApplyPreset({ ...syncApplication(), options: null }), TypeError);
+  assert.throws(() => harness.callbacks.onApplyPreset({ ...syncApplication(), options: null }, harness.model), TypeError);
   assert.deepEqual(formFields(form), before);
 
   // A choice without a display leaves no typed text beside another folder's choice.
   const unnamed = syncApplication();
   unnamed.source.display = null;
-  assert.equal(harness.callbacks.onApplyPreset(unnamed), true);
+  assert.equal(harness.callbacks.onApplyPreset(unnamed, harness.model), true);
   assert.equal(form.source.text, "");
 });
 
@@ -2017,7 +2022,7 @@ for (const [code, unchecked] of [
 ]) {
   cases.set(`lapsed-choice-${code}`, async () => {
     const harness = await loadScenario();
-    assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true);
+    assert.equal(harness.callbacks.onApplyPreset(syncApplication(), harness.model), true);
     harness.startPlan = (...values) => {
       harness.calls.push(["start-plan", ...values]);
       return Promise.reject(lapsed(code));
@@ -2062,7 +2067,7 @@ cases.set("lapsed-choice-typed-rechecks", async () => {
 cases.set("lapsed-choice-inventory", async () => {
   const harness = await loadScenario();
   harness.callbacks.onMode("inventory");
-  assert.equal(harness.callbacks.onApplyPreset(inventoryApplication()), true);
+  assert.equal(harness.callbacks.onApplyPreset(inventoryApplication(), harness.model), true);
   harness.startInventory = (...values) => {
     harness.calls.push(["start-inventory", ...values]);
     return Promise.reject(lapsed("slot_unavailable"));
@@ -2090,12 +2095,12 @@ for (const [origin, kind, code] of [
     const inventory = kind === "inventory";
     if (inventory) {
       callbacks.onMode("inventory");
-      assert.equal(callbacks.onApplyPreset(inventoryApplication()), true);
+      assert.equal(callbacks.onApplyPreset(inventoryApplication(), harness.model), true);
     } else if (origin === "picker") {
       callbacks.onEdit("source", "C:\\typed-source");
       await callbacks.onPick("target");
     } else {
-      assert.equal(callbacks.onApplyPreset(syncApplication()), true);
+      assert.equal(callbacks.onApplyPreset(syncApplication(), harness.model), true);
     }
     const startName = inventory ? "start-inventory" : "start-plan";
     const starts = () => harness.calls.filter((call) => call[0] === startName).length;
@@ -2125,7 +2130,7 @@ for (const [origin, kind, code] of [
     // Choosing the folder again clears the guidance; Create then starts.
     if (origin === "picker") await callbacks.onPick("target");
     else if (inventory) await callbacks.onPick("source");
-    else assert.equal(callbacks.onApplyPreset(syncApplication()), true);
+    else assert.equal(callbacks.onApplyPreset(syncApplication(), harness.model), true);
     assert.equal(harness.model.actionMessage, null, "choosing again clears the guidance");
     create();
     await until(() => starts() === 2, "Create starts after the folder is chosen again");
@@ -2135,7 +2140,7 @@ for (const [origin, kind, code] of [
 // Any other start refusal keeps the folders checked and its own guidance.
 cases.set("lapsed-choice-other-refusal", async () => {
   const harness = await loadScenario();
-  assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true);
+  assert.equal(harness.callbacks.onApplyPreset(syncApplication(), harness.model), true);
   harness.startPlan = () => Promise.reject(lapsed("planning_refused"));
   const revision = harness.model.revision;
   harness.callbacks.onStartPlan();
