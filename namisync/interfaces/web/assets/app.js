@@ -21,9 +21,6 @@ import {
   OutcomeUnavailableError,
   openPlanView,
   openInventoryView,
-  prepareSetup,
-  probeRecentPairs,
-  readSetup,
   revealPlanMove,
   startTaskDrain,
   setInventorySelection,
@@ -46,7 +43,7 @@ import { createWorkPanel } from "./panels.js";
 import { createTaskRail } from "./rail.js";
 import { createViewSelector } from "./view_selector.js";
 import { bulkControlAvailability, isTerminalState, planReviewRefusal } from "./task_status.js";
-import { controlState as taskControlState, createTaskRecord, observeSession, observeExecution, observeDrain, bindReview, closeHoldsReview, closePending, startRecovery, admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved, executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists, lifecycleControlState, linkedRun, originalExecution, selectionCommitted, sessionState as taskSessionState, shownFunction } from "./task_record.js";
+import { controlState as taskControlState, createTaskRecord, observeSession, observeExecution, observeDrain, bindReview, closeHoldsReview, closePending, admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved, executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists, lifecycleControlState, linkedRun, originalExecution, selectionCommitted, sessionState as taskSessionState, shownFunction } from "./task_record.js";
 import { lease as leaseOf, slot } from "./read_token.js";
 import { createNavigation } from "./navigation.js";
 import { renderText } from "./render.js";
@@ -164,14 +161,6 @@ const taskMutation = slot("task-mutation");
 let createAttempt = null;
 let bulkControl = null;
 let nextTaskNumber = 1;
-let defaultSetup = null;
-let defaultSetupRevision = 0;
-let recentPairAvailability = Object.create(null);
-let recentPairProbeRevision = 0;
-let recentPairProbeRunning = false;
-let recentPairProbePending = false;
-let pageBatch = null;
-
 const TASK_RECOVERY_CODES = new Set(causeCodes("task-recovery"));
 
 function clearTaskRecoveryError(task) {
@@ -197,41 +186,18 @@ function planReviewMessage(task, summary) {
   return summary.preflight_ready ? null : cause("plan_failed_review");
 }
 
-const batchRunning = () => pageBatch !== null && pageBatch.running !== null;
 const {
-  editLocation, validateLocation, pickLocation, chooseRecentLocation, chooseRecentPair, applyPreset,
-  editMode, editOption, addFilter, removeFilter, chooseMount, choosePlanAgainMount, admitBatchRow,
-  startCurrentPlan, startCurrentInventory, canStartPlanAgain, startPlanAgain, planAgainFromReview, startBatchChild, forgetPlan,
+  setupView, loadDefaultSetup, loadTaskSetup, prepareBatchClose, removeBatchOrigin,
+  batchTaskBlockReason, canStartPlanAgain, planAgainFromReview, forgetPlan, setupCallbacks,
 } = createSetupCommands({
-  tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart, loadTaskSetup,
-  currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale, batchRunning,
-  originHasPendingBatch, batchTaskBlockReason, cloneOptions, currentForm, formIsEditable,
-  pairAvailability: id => recentPairAvailability[id],
+  tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart, createTaskShell,
+  currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale,
   capacity: () => capacityToken, capacityRefusal, clearFullRail, freeTaskSlot,
 });
 
 const panel = createWorkPanel({
-  onEdit: editLocation,
-  onValidate: validateLocation,
-  onPick: pickLocation,
-  onRecent: chooseRecentLocation,
-  onRecentPair: chooseRecentPair,
+  ...setupCallbacks,
   presets: createPresetsStore(),
-  onApplyPreset: applyPreset,
-  onRefreshRecents: refreshRecentPairs,
-  onMode: editMode,
-  onOption: editOption,
-  onAddFilter: addFilter,
-  onRemoveFilter: removeFilter,
-  onMount: chooseMount,
-  onPlanAgainMount: choosePlanAgainMount,
-  onStartPlan: () => { void startCurrentPlan(); },
-  onStartInventory: () => { void startCurrentInventory(); },
-  onAddPair: addCurrentPair,
-  onRemoveBatchRow: removeBatchRow,
-  onClearBatchResults: clearBatchResults,
-  onStartBatch: () => { void startPairBatch(); },
-  onPlanAgain: () => { void startPlanAgain(); },
 }, {
   onViewChange: (review, patch) => { void changePlanView(review, patch); },
   onWindow: (review, offset, overlapsViewport, settled) => { void loadPlanWindow(review, offset, overlapsViewport, settled); },
@@ -318,31 +284,6 @@ document.body.append(aboutNotices.element);
 
 function taskArray() {
   return Array.from(tasks.values()).reverse();
-}
-
-
-// What the Setup form shows beside its own state: the task's session state, the
-// page batch, recent-pair probes and the task's start and close outcomes. Derived for each render.
-function setupView(task) {
-  const syncBatchOwner = task.attempts.start.form.editable && task.attempts.start.form.mode === "sync-plan";
-  const batchBlockReason = batchTaskBlockReason(task.id);
-  return Object.freeze({
-    sessionState: taskSessionState(task),
-    startRecovery: startRecovery(task),
-    recentPairAvailability,
-    batchRunning: batchRunning(),
-    batch: syncBatchOwner && pageBatch !== null
-      ? pageBatch.rows.filter((row) => row.originTaskId === task.id)
-      : [],
-    batchCount: syncBatchOwner ? pageBatch?.rows.length ?? 0 : 0,
-    batchPending: (syncBatchOwner && (pageBatch?.rows.some((row) => row.originTaskId === task.id
-      && ["queued", "submitting", "unknown"].includes(row.state)) ?? false)) || batchBlockReason !== null,
-    batchMessage: syncBatchOwner ? batchTaskStartMessage(task.id)
-      : batchBlockReason === null ? null
-        : batchTaskStartMessage(task.id)
-          ?? cause("batch_return_to_sync"),
-    closePending: closeHoldsReview(task) || fixedOutcome(startRecovery(task)),
-  });
 }
 
 // What the rail and the work panel show beside a task's record, derived from
@@ -1329,6 +1270,20 @@ async function refreshTasks(awaitRestart = false) {
   return true;
 }
 
+async function createTaskShell(onDelayed) {
+  const result = await createTask(onDelayed);
+  taskMutation.renew();
+  clearFullRail();
+  return adoptTask({
+    task_id: result.task_id,
+    session_id: null,
+    session_state: null,
+    session_released: false,
+    task_kind: null,
+    request_id: null,
+  });
+}
+
 async function createBlankTask() {
   if (createAttempt?.running) {
     if (checkableOutcome(createAttempt.recovery)) await createAttempt.recovery.check();
@@ -1344,22 +1299,12 @@ async function createBlankTask() {
   createAttempt = attempt;
   renderTasks();
   try {
-    const result = await createTask((recovery) => {
+    const task = await createTaskShell((recovery) => {
       if (createAttempt === attempt) {
         attempt.recovery = recovery;
         if (recovery.message !== null) renderHostCause(recovery.message);
         renderTasks();
       }
-    });
-    taskMutation.renew();
-    clearFullRail();
-    const task = adoptTask({
-      task_id: result.task_id,
-      session_id: null,
-      session_state: null,
-      session_released: false,
-      task_kind: null,
-      request_id: null,
     });
     if (nav.userMove === selectionBaseline) nav.go({ page: "task", taskId: task.id });
     void loadTaskSetup(task);
@@ -1415,15 +1360,7 @@ async function controlAllRailTasks(action) {
 }
 
 function prepareClose(task) {
-  const taskId = task.id;
-  const pendingFolderRow = pageBatch?.running?.originTaskId === taskId
-    && pageBatch.running.row?.stage?.startsWith("admitting-")
-    ? pageBatch.running.row : null;
-  if (pendingFolderRow !== null) {
-    pageBatch.rows = pageBatch.rows.filter((row) => row !== pendingFolderRow);
-    pageBatch.generation += 1;
-    pendingFolderRow.abandonAdmission?.();
-  }
+  prepareBatchClose(task.id);
   cancelAutomaticReview(task);
   cancelReviewRead(INVENTORY_SURFACE, task, true);
   cancelReviewRead(PLAN_SURFACE, task, true);
@@ -1443,9 +1380,7 @@ function removeClosedTask(task) {
   taskMutation.renew();
   freeTaskSlot();
   retireSessionCommands(task);
-  if (pageBatch !== null) {
-    pageBatch.rows = pageBatch.rows.filter((row) => row.originTaskId !== taskId);
-  }
+  removeBatchOrigin(taskId);
   task.attempts.drain.stopDrain?.();
   forgetPlan(task);
   tasks.delete(taskId);
@@ -1456,215 +1391,8 @@ function removeClosedTask(task) {
   }
 }
 
-function cloneOptions(options) {
-  return {
-    filters: [...options.filters],
-    deletion_policy: options.deletion_policy,
-    trash_on_update: options.trash_on_update,
-    preservation: { ...options.preservation },
-    propagate_source_casing: options.propagate_source_casing,
-    verify_after_execute: options.verify_after_execute,
-  };
-}
-
-function cloneCandidate(candidate) {
-  return candidate === null ? null : { ...candidate };
-}
-
-function cloneLocation(location) {
-  return location === null ? null : {
-    ...location,
-    candidates: [...location.candidates],
-  };
-}
-
-function snapshotLocationRow(row) {
-  return {
-    text: row.text,
-    location: cloneLocation(row.location),
-    candidate: cloneCandidate(row.candidate),
-    continuationId: row.continuationId,
-    mountIndex: row.mountIndex,
-    revision: row.revision,
-    admissionRevision: row.admissionRevision,
-    pending: false,
-    admissionPromise: null,
-  };
-}
-
-function createForm(snapshot, recents) {
-  const root = (value) => ({
-    text: value?.display ?? "",
-    location: value === null ? null : {
-      purpose: null,
-      state: "resolved",
-      choice_id: null,
-      continuation_id: null,
-      detail: null,
-    },
-    candidate: value?.location_id === null || value === null ? null : {
-      kind: "remembered_location", location_id: value.location_id, selected_mount: null,
-    },
-    continuationId: null,
-    mountIndex: null,
-    revision: 0,
-    admissionRevision: 0,
-    pending: false,
-    admissionPromise: null,
-  });
-  const inventory = snapshot.task_kind === "inventory";
-  return {
-    setup: { ...snapshot, recents },
-    options: snapshot.options === null ? null : cloneOptions(snapshot.options),
-    source: root(inventory ? snapshot.root : snapshot.source),
-    target: root(snapshot.target),
-    editable: snapshot.setup_state === "default" && snapshot.task_kind === null,
-    mode: inventory ? "inventory" : "sync-plan",
-    revision: 0,
-    attempt: null,
-    actionMessage: null,
-    artifactReady: snapshot.setup_state === "frozen" && snapshot.task_kind === "sync-plan"
-      && snapshot.plan_again !== null,
-    canPlanAgain: snapshot.plan_again !== null,
-    planAgainMounts: { source: null, target: null },
-  };
-}
-
-async function loadTaskSetup(task) {
-  if (task === undefined || tasks.get(task.id) !== task) return;
-  const revision = task.attempts.start.setupRead.renew();
-  try {
-    const result = await readSetup(task.id);
-    if (tasks.get(task.id) !== task || task.attempts.start.setupRead.token !== revision) return;
-    const retained = task.attempts.start.form;
-    if (retained?.attempt != null) return;
-    if (
-      retained !== null && retained.editable &&
-      result.snapshot.setup_state === "default" && result.snapshot.task_kind === null
-    ) {
-      retained.setup = { ...result.snapshot, recents: retained.setup.recents };
-      retained.canPlanAgain = result.snapshot.plan_again !== null;
-      task.attempts.start.form = retained;
-    } else {
-      task.attempts.start.form = createForm(
-        result.snapshot,
-        defaultSetup?.recents ?? { sources: [], targets: [], pairs: [] },
-      );
-    }
-    renderTasks();
-  } catch (_error) {
-    if (tasks.get(task.id) === task && task.attempts.start.setupRead.token === revision) {
-      task.causes.error = cause("setup_unreadable");
-      renderTasks();
-    }
-  }
-}
-
-async function loadDefaultSetup() {
-  const revision = ++defaultSetupRevision;
-  try {
-    const result = await readSetup();
-    if (revision !== defaultSetupRevision) return;
-    defaultSetup = result;
-    for (const task of tasks.values()) {
-      if (task.attempts.start.form === null && task.snapshot.taskKind === null) {
-        void loadTaskSetup(task);
-      } else if (task.attempts.start.form?.editable) {
-        task.attempts.start.form.setup = { ...task.attempts.start.form.setup, recents: defaultSetup.recents };
-      }
-    }
-    refreshRecentPairs();
-  } catch (_error) {
-    // Task-specific reads retain the existing action-guiding error path.
-  }
-}
-
-function refreshRecentPairs() {
-  recentPairProbeRevision += 1;
-  recentPairAvailability = Object.create(null);
-  for (const pair of defaultSetup?.recents.pairs ?? []) {
-    recentPairAvailability[pair.mapping_id] = { source: "checking", target: "checking" };
-  }
-  renderTasks();
-  recentPairProbePending = true;
-  void runRecentPairProbe();
-}
-
-async function runRecentPairProbe() {
-  if (recentPairProbeRunning || !recentPairProbePending) return;
-  recentPairProbePending = false;
-  const recents = defaultSetup?.recents;
-  if (recents === undefined || recents.pairs.length === 0) return;
-  recentPairProbeRunning = true;
-  const revision = recentPairProbeRevision;
-  const current = () => revision === recentPairProbeRevision
-    && defaultSetup?.recents === recents;
-  try {
-    const result = await probeRecentPairs();
-    if (!current()) return;
-    for (const pair of recents.pairs) {
-      const observed = result.pairs.find((item) => item.mapping_id === pair.mapping_id
-        && item.source_id === pair.source.location_id && item.target_id === pair.target.location_id);
-      const endpointState = (state) => state === "resolved" ? "online"
-        : state === "offline" || state === "missing" ? "offline"
-          : state === undefined ? "unknown" : "unavailable";
-      recentPairAvailability[pair.mapping_id] = {
-        source: endpointState(observed?.source_state),
-        target: endpointState(observed?.target_state),
-      };
-    }
-  } catch (_error) {
-    if (current()) {
-      for (const pair of recents.pairs) {
-        recentPairAvailability[pair.mapping_id] = { source: "unknown", target: "unknown" };
-      }
-    }
-  } finally {
-    recentPairProbeRunning = false;
-    if (current()) renderTasks();
-    if (recentPairProbePending) void runRecentPairProbe();
-  }
-}
-
 function currentTask() {
   return nav.location.taskId === null ? null : tasks.get(nav.location.taskId) ?? null;
-}
-
-function currentForm() {
-  return currentTask()?.attempts.start.form ?? null;
-}
-
-function formIsEditable(form) {
-  return form !== null && form.editable && form.attempt === null;
-}
-
-function originHasPendingBatch(taskId) {
-  return pageBatch?.rows.some((row) => row.originTaskId === taskId
-    && ["queued", "submitting", "unknown"].includes(row.state)) ?? false;
-}
-
-function batchTaskBlockReason(taskId) {
-  const pendingFolderRow = pageBatch?.running?.originTaskId === taskId
-    && pageBatch.running.row?.stage?.startsWith("admitting-")
-    ? pageBatch.running.row : null;
-  if (pageBatch?.running?.originTaskId === taskId && pendingFolderRow === null) {
-    return cause("close_batch_active");
-  }
-  const retained = pageBatch?.rows.find((row) => ["submitting", "unknown"].includes(row.state)
-    && row !== pendingFolderRow && (row.originTaskId === taskId || row.taskId === taskId));
-  return retained === undefined
-    ? null
-    : cause("close_batch_pair");
-}
-
-function batchTaskStartMessage(taskId) {
-  const row = pageBatch?.rows.find((value) => ["submitting", "unknown"].includes(value.state)
-    && value.taskId === taskId && value.originTaskId !== taskId);
-  if (row !== undefined) {
-    const origin = tasks.get(row.originTaskId);
-    return cause("batch_elsewhere", { origin: origin?.label ?? null });
-  }
-  return null;
 }
 
 function refreshAfterRelease(task) {
@@ -3290,200 +3018,6 @@ async function changePlanSelection(review, row, selected, highlightedScope = fal
       if (task.review.reviewLoad.wanted !== null) void requestReviewRead(PLAN_SURFACE, task, "refresh");
     }
     releaseForeground();
-  }
-}
-
-function addCurrentPair() {
-  const task = currentTask();
-  const form = currentForm();
-  if (
-    task === null || closeHoldsReview(task)
-    || fixedOutcome(startRecovery(task)) || !formIsEditable(form) || form.mode !== "sync-plan" ||
-    (form.source.pending && form.source.admissionPromise === null)
-    || (form.target.pending && form.target.admissionPromise === null) ||
-    batchRunning()
-  ) return;
-  if (pageBatch?.rows.some((row) => row.originTaskId === task.id
-      && row.state === "unknown")) return;
-  if (form.options === null) return;
-  if (pageBatch === null) pageBatch = { rows: [], generation: 0, running: null };
-  if (pageBatch.rows.length >= 48) return;
-  pageBatch.rows.push({
-    originTaskId: task.id,
-    source: snapshotLocationRow(form.source),
-    target: snapshotLocationRow(form.target),
-    state: "queued",
-    stage: null,
-    recovery: null,
-    taskId: null,
-    sourceId: null,
-    targetId: null,
-    options: cloneOptions(form.options),
-    snapshot: null,
-    recents: null,
-    message: cause("batch_ready"),
-  });
-  renderTasks();
-}
-
-function removeBatchRow(row) {
-  if (pageBatch === null || (row?.state !== "queued"
-      && !(row?.state === "submitting" && row.stage?.startsWith("admitting-")))) return;
-  const index = pageBatch.rows.indexOf(row);
-  if (index < 0 || row.originTaskId !== nav.location.taskId) return;
-  pageBatch.rows.splice(index, 1);
-  row.abandonAdmission?.();
-  renderTasks();
-}
-
-function clearBatchResults() {
-  if (pageBatch === null || nav.location.taskId === null) return;
-  pageBatch.rows = pageBatch.rows.filter((row) => row.originTaskId !== nav.location.taskId
-    || !["created", "refused", "stopped"].includes(row.state));
-  renderTasks();
-}
-
-function currentBatchRun(batch, owner, generation) {
-  return pageBatch === batch && batch.running === owner && batch.generation === generation;
-}
-
-function retainBatchUnknown(row, stage) {
-  row.state = "unknown";
-  row.stage = stage;
-  row.message = null;
-}
-
-function adoptBatchShell(shell, row) {
-  taskMutation.renew();
-  const task = adoptTask({
-    task_id: shell.task_id,
-    session_id: null,
-    session_state: null,
-    session_released: false,
-    task_kind: null,
-    request_id: null,
-  });
-  row.taskId = task.id;
-  task.attempts.start.form = createForm(row.snapshot, row.recents);
-  task.attempts.start.form.source = snapshotLocationRow(row.source);
-  task.attempts.start.form.target = snapshotLocationRow(row.target);
-  task.attempts.start.form.options = cloneOptions(row.options);
-  return task;
-}
-
-async function startBatchRow(row, context) {
-  let requestToken = null;
-  try {
-    let task = row.taskId === null ? null : tasks.get(row.taskId) ?? null;
-      const options = await prepareSetup(cloneOptions(row.options));
-      if (!context.contains(row) || row.state !== "queued" || !context.canSubmit()) return;
-      row.options = cloneOptions(options);
-      row.state = "submitting";
-      row.message = cause("batch_checking");
-      renderTasks();
-      row.stage = "admitting-source";
-      const source = await admitBatchRow(row.source, "source", row);
-      if (!context.contains(row) || !context.canSubmit()) return;
-      row.stage = "admitting-target";
-      const target = await admitBatchRow(row.target, "target", row);
-      if (!context.contains(row) || !context.canSubmit()) return;
-      if (typeof source?.choice_id !== "string" || typeof target?.choice_id !== "string") {
-        throw new BridgeTransportError();
-      }
-      row.sourceId = source.choice_id;
-      row.targetId = target.choice_id;
-      row.snapshot = context.snapshot;
-      row.recents = context.recents;
-      if (!context.canSubmit()) {
-        row.state = "stopped";
-        row.message = cause("batch_stopped");
-        return;
-      }
-      row.stage = "creating";
-      row.message = cause("batch_creating_task");
-      renderTasks();
-      requestToken = capacityToken;
-      const shell = await createTask((recovery) => {
-        if (row.state === "submitting") {
-          row.recovery = recovery;
-          renderTasks();
-        }
-      });
-      row.recovery = null;
-      clearFullRail();
-      task = adoptBatchShell(shell, row);
-    if (!context.canSubmit()) {
-      row.state = "stopped";
-      row.message = cause("batch_blank_retained");
-      void refreshTasks();
-      return;
-    }
-    await startBatchChild(task, row);
-  } catch (error) {
-    if (error instanceof TaskCreateUncertainError) {
-      retainBatchUnknown(row, "creating");
-    } else {
-      const fallback = cause("batch_pair_refused");
-      // Any other definitive create refusal released a slot it may have held.
-      if (row.stage === "creating" && error?.code !== "task_capacity") freeTaskSlot();
-      row.state = "refused";
-      row.recovery = null;
-      row.message = error?.code === "task_capacity"
-        ? capacityRefusal(error, requestToken, fallback)
-        : taskStartFailureMessage(error, "batch_pair_refused");
-    }
-  }
-}
-
-async function startPairBatch() {
-  const task = currentTask();
-  const form = currentForm();
-  const batch = pageBatch;
-  if (batch?.running?.originTaskId === task?.id) {
-    const row = batch.running.row;
-    if (checkableOutcome(row?.recovery) && !row.recovery.checking) {
-      await row.recovery.check();
-    }
-    return;
-  }
-  if (
-    task === null || closeHoldsReview(task)
-    || fixedOutcome(startRecovery(task)) || !formIsEditable(form) || form.mode !== "sync-plan" || form.attempt !== null
-    || batch === null || batch.running !== null
-  ) return;
-  if (batch.rows.some((row) => row.originTaskId === task.id
-      && row.state === "unknown")) return;
-  const rows = batch.rows.filter((row) => row.originTaskId === task.id
-    && row.state === "queued");
-  if (rows.length === 0) return;
-  const queued = rows.filter((row) => row.state === "queued");
-  if (queued.some((row) => row.options === null)) return;
-  const owner = { originTaskId: task.id };
-  const generation = batch.generation;
-  const context = {
-    snapshot: form.setup,
-    recents: defaultSetup?.recents ?? form.setup.recents,
-    contains: (row) => batch.rows.includes(row),
-    canSubmit: () => currentBatchRun(batch, owner, generation)
-      && tasks.get(task.id) === task && !closeHoldsReview(task) && !fixedOutcome(startRecovery(task)),
-  };
-  batch.running = owner;
-  renderTasks();
-  try {
-    for (const row of rows) {
-      if (!currentBatchRun(batch, owner, generation)) break;
-      if (!batch.rows.includes(row)) continue;
-      if (row.state !== "queued") continue;
-      owner.row = row;
-      await startBatchRow(row, context);
-      renderTasks();
-    }
-  } finally {
-    if (batch.running === owner) batch.running = null;
-    renderTasks();
-  }
-  try { await refreshTasks(); } catch (_error) {
-    // Each admitted child already retains its identity and current task drain.
   }
 }
 

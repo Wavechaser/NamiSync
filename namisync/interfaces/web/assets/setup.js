@@ -4,7 +4,6 @@ import { wording } from "./causes.js";
 import { createTree } from "./data_table.js";
 import { createPresetsCard } from "./presets.js";
 
-const MAX_BATCH_PAIRS = 48;
 const CALLBACKS = ["onEdit", "onValidate", "onPick", "onRecent", "onRecentPair", "onRefreshRecents", "onMode", "onOption", "onAddFilter", "onRemoveFilter", "onMount", "onPlanAgainMount", "onStartPlan", "onStartInventory", "onAddPair", "onRemoveBatchRow", "onClearBatchResults", "onStartBatch", "onPlanAgain"];
 
 function createButton(text, classes = "nami-button") {
@@ -774,15 +773,15 @@ export function createSetupPanel(callbacks) {
       : !controlsEditable || sourceChoosing || view.batchPending || !model.source.text || sourceNeedsMount;
     addPair.hidden = selectedMode !== "sync-plan" || !editable;
     addPair.disabled = !controlsEditable || view.batchRunning || sourceChoosing || targetChoosing
-      || view.batch.some((row) => row.state === "unknown")
+      || view.batchUnknown
       || (!model.source.text && !model.target.text)
-      || (view.batchCount ?? view.batch.length) >= MAX_BATCH_PAIRS;
+      || view.batchFull;
     const checkableBatch = view.batch.find((row) => row.state === "submitting"
       && row.recovery?.canCheck && !row.recovery.checking);
     renderText(startBatch, checkableBatch ? "Check outcome" : "Create batch");
     startBatch.disabled = !editable || selectedMode !== "sync-plan" || view.closePending
       || (view.batchRunning && checkableBatch === undefined) || locked
-      || view.batch.some((row) => row.state === "unknown")
+      || view.batchUnknown
       || (checkableBatch === undefined && view.batch.every((row) => row.state !== "queued"));
     planAgain.hidden = !model.canPlanAgain;
     const unresolved = setup.plan_again !== null && [
@@ -793,12 +792,11 @@ export function createSetupPanel(callbacks) {
       ? view.batchRunning || view.closePending
       : view.closePending || !model.canPlanAgain || locked || view.batchRunning || view.batchPending || unresolved;
     renderPlanAgain(setup.plan_again, model.planAgainMounts, !locked && !view.batchRunning);
-    const originBatchPending = view.batch.some((row) => ["queued", "submitting", "unknown"].includes(row.state));
-    if (originBatchPending) {
+    if (view.originPending) {
       startInventory.hidden = true;
       planAgain.hidden = true;
     }
-    renderBatch(view.batch.slice(0, MAX_BATCH_PAIRS));
+    renderBatch(view.batch);
   }
   return Object.freeze({ element: root, render, suspend: () => presets?.suspend() });
 }

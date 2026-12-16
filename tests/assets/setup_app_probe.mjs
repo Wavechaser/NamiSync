@@ -398,6 +398,18 @@ cases.set("recent-pair-probe-coalescing", async () => {
   const harness = await loadScenario({ recents: { sources: [], targets: [], pairs: [pair] } });
   await until(() => harness.setup.recentPairAvailability["91"]?.source === "online" &&
     harness.setup.recentPairAvailability["91"]?.target === "online", "initial online pair");
+  const { readSetup } = harness;
+  const earlier = deferred();
+  let defaults = 0;
+  harness.readSetup = id => id === undefined && ++defaults === 1 ? earlier.promise : readSetup(id);
+  harness.railCallbacks.onSelect(TASK_A);
+  harness.railCallbacks.onSelect(TASK_A);
+  await turns();
+  assert.equal(defaults, 2);
+  earlier.resolve({ recents: EMPTY_RECENTS });
+  await turns();
+  assert.equal(harness.model.setup.recents.pairs[0].mapping_id, "91", "older defaults cannot erase newer recents");
+  harness.readSetup = readSetup;
   const observation = (sourceState, targetState, targetId = "93") => ({ pairs: [{
     mapping_id: "91", source_id: "92", target_id: targetId,
     source_state: sourceState, target_state: targetState,
@@ -588,13 +600,14 @@ cases.set("page-wide-batch-cap", async () => {
   callbacks.onEdit("source", "C:\\capacity-source");
   callbacks.onEdit("target", "D:\\capacity-target");
   for (let index = 0; index < 48; index += 1) callbacks.onAddPair();
-  assert.equal(harness.setup.batchCount, 48);
+  assert.equal(harness.setup.batch.length, 48);
+  assert.equal(harness.setup.batchFull, true);
   harness.railCallbacks.onCreate();
   await until(() => harness.task?.id === TASK_B && harness.model !== null, "capacity second origin");
   callbacks.onEdit("source", "E:\\other-source");
   callbacks.onEdit("target", "F:\\other-target");
   callbacks.onAddPair();
-  assert.equal(harness.setup.batchCount, 48, "the 48-pair cap is page-wide across origins");
+  assert.equal(harness.setup.batchFull, true, "the 48-pair cap is page-wide across origins");
   assert.deepEqual(harness.setup.batch, []);
 });
 
@@ -629,7 +642,7 @@ cases.set("sync-batch-retained-in-inventory", async () => {
   assert.equal(harness.setup.batch.length, 1, "sync Setup owns its queued row");
   callbacks.onMode("inventory");
   assert.deepEqual(harness.setup.batch, [], "Inventory hides the sync batch rows");
-  assert.equal(harness.setup.batchCount, 0, "Inventory has no batch count");
+  assert.equal(harness.setup.batchFull, false, "Inventory has no batch cap");
   assert.equal(harness.setup.batchPending, false, "Inventory is not batch-pending");
   callbacks.onEdit("source", "I:\\inventory");
   callbacks.onStartInventory();
@@ -1798,7 +1811,7 @@ for (const starter of ["plan-again", "batch"]) {
   });
 }
 
-// Presets (M2-B13b): app.js installs a validated application's server-minted
+// Presets (M2-B13b): setup_commands.js installs a validated application's server-minted
 // choices as admitted ones, replacing a Sync preset's options too, or refuses
 // it (false) and changes nothing.
 const APPLIED_OPTIONS = Object.freeze({

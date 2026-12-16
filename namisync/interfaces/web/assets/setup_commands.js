@@ -1,6 +1,9 @@
-import { admitLocation, pickFolder, planAgain, prepareSetup, startInventory, startPlan, StartPlanUncertainError } from "./bridge.js";
+import {
+  admitLocation, BridgeTransportError, pickFolder, planAgain, prepareSetup, probeRecentPairs,
+  readSetup, startInventory, startPlan, StartPlanUncertainError, TaskCreateUncertainError,
+} from "./bridge.js";
 import { cause, TASK_CAPACITY } from "./causes.js";
-import { closeHoldsReview, startRecovery } from "./task_record.js";
+import { closeHoldsReview, startRecovery, sessionState as taskSessionState } from "./task_record.js";
 import { checkableOutcome, fixedOutcome, START_ADMISSION_REFUSALS, taskStartFailureMessage } from "./task_commands.js";
 
 const TASK_START_REFUSED = cause("task_start_refused");
@@ -20,12 +23,432 @@ function lapsedChoiceCause(rowNames, kind) {
 }
 
 export function createSetupCommands({
-  tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart, loadTaskSetup,
+  tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart, createTaskShell,
   currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale,
-  batchRunning, originHasPendingBatch, batchTaskBlockReason,
-  cloneOptions, currentForm, formIsEditable, pairAvailability,
   capacity, capacityRefusal, clearFullRail, freeTaskSlot,
 }) {
+  let defaultSetup = null;
+  let defaultRead = null;
+  let recentPairAvailability = Object.create(null);
+  let recentPairProbeRunning = false;
+  let recentPairProbePending = false;
+  const batch = { rows: [], running: null };
+  const batchRunning = () => batch.running !== null;
+
+  const batchFull = () => batch.rows.length >= 48;
+  const batchUnknown = id => batch.rows.some(row => row.originTaskId === id && row.state === "unknown");
+
+  function setupView(task) {
+    const syncBatchOwner = task.attempts.start.form.editable && task.attempts.start.form.mode === "sync-plan";
+    const originPending = syncBatchOwner && originHasPendingBatch(task.id);
+    const batchBlockReason = batchTaskBlockReason(task.id);
+    return Object.freeze({
+      sessionState: taskSessionState(task),
+      startRecovery: startRecovery(task),
+      recentPairAvailability,
+      batchRunning: batchRunning(),
+      batch: syncBatchOwner
+        ? batch.rows.filter((row) => row.originTaskId === task.id)
+        : [],
+      batchFull: syncBatchOwner && batchFull(),
+      batchUnknown: syncBatchOwner && batchUnknown(task.id),
+      originPending,
+      batchPending: originPending || batchBlockReason !== null,
+      batchMessage: syncBatchOwner ? batchTaskStartMessage(task.id)
+        : batchBlockReason === null ? null
+          : batchTaskStartMessage(task.id)
+            ?? cause("batch_return_to_sync"),
+      closePending: closeHoldsReview(task) || fixedOutcome(startRecovery(task)),
+    });
+  }
+
+  function cloneOptions(options) {
+    return {
+      filters: [...options.filters],
+      deletion_policy: options.deletion_policy,
+      trash_on_update: options.trash_on_update,
+      preservation: { ...options.preservation },
+      propagate_source_casing: options.propagate_source_casing,
+      verify_after_execute: options.verify_after_execute,
+    };
+  }
+
+  function cloneCandidate(candidate) {
+    return candidate === null ? null : { ...candidate };
+  }
+
+  function cloneLocation(location) {
+    return location === null ? null : {
+      ...location,
+      candidates: [...location.candidates],
+    };
+  }
+
+  function snapshotLocationRow(row) {
+    return {
+      text: row.text,
+      location: cloneLocation(row.location),
+      candidate: cloneCandidate(row.candidate),
+      continuationId: row.continuationId,
+      mountIndex: row.mountIndex,
+      revision: row.revision,
+      admissionRevision: row.admissionRevision,
+      pending: false,
+      admissionPromise: null,
+    };
+  }
+
+  function createForm(snapshot, recents) {
+    const root = (value) => ({
+      text: value?.display ?? "",
+      location: value === null ? null : {
+        purpose: null,
+        state: "resolved",
+        choice_id: null,
+        continuation_id: null,
+        detail: null,
+      },
+      candidate: value?.location_id === null || value === null ? null : {
+        kind: "remembered_location", location_id: value.location_id, selected_mount: null,
+      },
+      continuationId: null,
+      mountIndex: null,
+      revision: 0,
+      admissionRevision: 0,
+      pending: false,
+      admissionPromise: null,
+    });
+    const inventory = snapshot.task_kind === "inventory";
+    return {
+      setup: { ...snapshot, recents },
+      options: snapshot.options === null ? null : cloneOptions(snapshot.options),
+      source: root(inventory ? snapshot.root : snapshot.source),
+      target: root(snapshot.target),
+      editable: snapshot.setup_state === "default" && snapshot.task_kind === null,
+      mode: inventory ? "inventory" : "sync-plan",
+      revision: 0,
+      attempt: null,
+      actionMessage: null,
+      artifactReady: snapshot.setup_state === "frozen" && snapshot.task_kind === "sync-plan"
+        && snapshot.plan_again !== null,
+      canPlanAgain: snapshot.plan_again !== null,
+      planAgainMounts: { source: null, target: null },
+    };
+  }
+
+  async function loadTaskSetup(task) {
+    if (task === undefined || tasks.get(task.id) !== task) return;
+    const revision = task.attempts.start.setupRead.renew();
+    try {
+      const result = await readSetup(task.id);
+      if (tasks.get(task.id) !== task || task.attempts.start.setupRead.token !== revision) return;
+      const retained = task.attempts.start.form;
+      if (retained?.attempt != null) return;
+      if (
+        retained !== null && retained.editable &&
+        result.snapshot.setup_state === "default" && result.snapshot.task_kind === null
+      ) {
+        retained.setup = { ...result.snapshot, recents: retained.setup.recents };
+        retained.canPlanAgain = result.snapshot.plan_again !== null;
+        task.attempts.start.form = retained;
+      } else {
+        task.attempts.start.form = createForm(
+          result.snapshot,
+          defaultSetup?.recents ?? { sources: [], targets: [], pairs: [] },
+        );
+      }
+      renderTasks();
+    } catch (_error) {
+      if (tasks.get(task.id) === task && task.attempts.start.setupRead.token === revision) {
+        task.causes.error = cause("setup_unreadable");
+        renderTasks();
+      }
+    }
+  }
+
+  async function loadDefaultSetup() {
+    const read = {};
+    defaultRead = read;
+    try {
+      const result = await readSetup();
+      if (read !== defaultRead) return;
+      defaultSetup = result;
+      for (const task of tasks.values()) {
+        if (task.attempts.start.form === null && task.snapshot.taskKind === null) {
+          void loadTaskSetup(task);
+        } else if (task.attempts.start.form?.editable) {
+          task.attempts.start.form.setup = { ...task.attempts.start.form.setup, recents: defaultSetup.recents };
+        }
+      }
+      refreshRecentPairs();
+    } catch (_error) {
+      // Task-specific reads retain the existing action-guiding error path.
+    }
+  }
+
+  function refreshRecentPairs() {
+    recentPairAvailability = Object.create(null);
+    for (const pair of defaultSetup?.recents.pairs ?? []) {
+      recentPairAvailability[pair.mapping_id] = { source: "checking", target: "checking" };
+    }
+    renderTasks();
+    recentPairProbePending = true;
+    void runRecentPairProbe();
+  }
+
+  async function runRecentPairProbe() {
+    if (recentPairProbeRunning || !recentPairProbePending) return;
+    recentPairProbePending = false;
+    const recents = defaultSetup?.recents;
+    if (recents === undefined || recents.pairs.length === 0) return;
+    recentPairProbeRunning = true;
+    const availability = recentPairAvailability;
+    const current = () => availability === recentPairAvailability;
+    try {
+      const result = await probeRecentPairs();
+      if (!current()) return;
+      for (const pair of recents.pairs) {
+        const observed = result.pairs.find((item) => item.mapping_id === pair.mapping_id
+          && item.source_id === pair.source.location_id && item.target_id === pair.target.location_id);
+        const endpointState = (state) => state === "resolved" ? "online"
+          : state === "offline" || state === "missing" ? "offline"
+            : state === undefined ? "unknown" : "unavailable";
+        recentPairAvailability[pair.mapping_id] = {
+          source: endpointState(observed?.source_state),
+          target: endpointState(observed?.target_state),
+        };
+      }
+    } catch (_error) {
+      if (current()) {
+        for (const pair of recents.pairs) {
+          recentPairAvailability[pair.mapping_id] = { source: "unknown", target: "unknown" };
+        }
+      }
+    } finally {
+      recentPairProbeRunning = false;
+      if (current()) renderTasks();
+      if (recentPairProbePending) void runRecentPairProbe();
+    }
+  }
+
+  function currentForm() {
+    return currentTask()?.attempts.start.form ?? null;
+  }
+
+  function formIsEditable(form) {
+    return form !== null && form.editable && form.attempt === null;
+  }
+
+  function originHasPendingBatch(taskId) {
+    return batch.rows.some((row) => row.originTaskId === taskId
+      && ["queued", "submitting", "unknown"].includes(row.state));
+  }
+
+  function admittingRow(taskId) {
+    const run = batch.running;
+    return run?.originTaskId === taskId && run.row?.stage?.startsWith("admitting-") ? run.row : null;
+  }
+
+  function prepareBatchClose(taskId) {
+    const row = admittingRow(taskId);
+    if (row === null) return;
+    batch.rows = batch.rows.filter(value => value !== row);
+    batch.running.cancelled = true;
+    row.abandonAdmission?.();
+  }
+
+  function removeBatchOrigin(taskId) {
+    batch.rows = batch.rows.filter(row => row.originTaskId !== taskId);
+  }
+
+  function batchTaskBlockReason(taskId) {
+    const pendingFolderRow = admittingRow(taskId);
+    if (batch.running?.originTaskId === taskId && pendingFolderRow === null) {
+      return cause("close_batch_active");
+    }
+    const retained = batch.rows.find((row) => ["submitting", "unknown"].includes(row.state)
+      && row !== pendingFolderRow && (row.originTaskId === taskId || row.taskId === taskId));
+    return retained === undefined
+      ? null
+      : cause("close_batch_pair");
+  }
+
+  function batchTaskStartMessage(taskId) {
+    const row = batch.rows.find((value) => ["submitting", "unknown"].includes(value.state)
+      && value.taskId === taskId && value.originTaskId !== taskId);
+    if (row !== undefined) {
+      const origin = tasks.get(row.originTaskId);
+      return cause("batch_elsewhere", { origin: origin?.label ?? null });
+    }
+    return null;
+  }
+
+  function addCurrentPair() {
+    const task = currentTask();
+    const form = currentForm();
+    if (
+      task === null || closeHoldsReview(task)
+      || fixedOutcome(startRecovery(task)) || !formIsEditable(form) || form.mode !== "sync-plan" ||
+      (form.source.pending && form.source.admissionPromise === null)
+      || (form.target.pending && form.target.admissionPromise === null) ||
+      batchRunning()
+    ) return;
+    if (batchUnknown(task.id)) return;
+    if (form.options === null) return;
+    if (batchFull()) return;
+    batch.rows.push({
+      originTaskId: task.id,
+      source: snapshotLocationRow(form.source),
+      target: snapshotLocationRow(form.target),
+      state: "queued",
+      stage: null,
+      recovery: null,
+      taskId: null,
+      sourceId: null,
+      targetId: null,
+      options: cloneOptions(form.options),
+      snapshot: null,
+      recents: null,
+      message: cause("batch_ready"),
+    });
+    renderTasks();
+  }
+
+  function removeBatchRow(row) {
+    if ((row?.state !== "queued"
+        && !(row?.state === "submitting" && row.stage?.startsWith("admitting-")))) return;
+    const index = batch.rows.indexOf(row);
+    if (index < 0 || row.originTaskId !== nav.location.taskId) return;
+    batch.rows.splice(index, 1);
+    row.abandonAdmission?.();
+    renderTasks();
+  }
+
+  function clearBatchResults() {
+    if (nav.location.taskId === null) return;
+    batch.rows = batch.rows.filter((row) => row.originTaskId !== nav.location.taskId
+      || !["created", "refused", "stopped"].includes(row.state));
+    renderTasks();
+  }
+
+  function installBatchForm(task, row) {
+    row.taskId = task.id;
+    task.attempts.start.form = createForm(row.snapshot, row.recents);
+    task.attempts.start.form.source = snapshotLocationRow(row.source);
+    task.attempts.start.form.target = snapshotLocationRow(row.target);
+    task.attempts.start.form.options = cloneOptions(row.options);
+  }
+
+  async function startBatchRow(row, context) {
+    let requestToken = null;
+    try {
+      const options = await prepareSetup(cloneOptions(row.options));
+      if (!context.contains(row) || row.state !== "queued" || !context.canSubmit()) return;
+      row.options = cloneOptions(options);
+      row.state = "submitting";
+      row.message = cause("batch_checking");
+      renderTasks();
+      row.stage = "admitting-source";
+      const source = await admitBatchRow(row.source, "source", row);
+      if (!context.contains(row) || !context.canSubmit()) return;
+      row.stage = "admitting-target";
+      const target = await admitBatchRow(row.target, "target", row);
+      if (!context.contains(row) || !context.canSubmit()) return;
+      if (typeof source?.choice_id !== "string" || typeof target?.choice_id !== "string") {
+        throw new BridgeTransportError();
+      }
+      row.sourceId = source.choice_id;
+      row.targetId = target.choice_id;
+      row.snapshot = context.snapshot;
+      row.recents = context.recents;
+      if (!context.canSubmit()) {
+        row.state = "stopped";
+        row.message = cause("batch_stopped");
+        return;
+      }
+      row.stage = "creating";
+      row.message = cause("batch_creating_task");
+      renderTasks();
+      requestToken = capacity();
+      const task = await createTaskShell((recovery) => {
+        if (row.state === "submitting") {
+          row.recovery = recovery;
+          renderTasks();
+        }
+      });
+      row.recovery = null;
+      installBatchForm(task, row);
+      if (!context.canSubmit()) {
+        row.state = "stopped";
+        row.message = cause("batch_blank_retained");
+        void refreshTasks();
+        return;
+      }
+      await startBatchChild(task, row);
+    } catch (error) {
+      if (error instanceof TaskCreateUncertainError) {
+        row.state = "unknown";
+        row.message = null;
+      } else {
+        const fallback = cause("batch_pair_refused");
+        // Any other definitive create refusal released a slot it may have held.
+        if (row.stage === "creating" && error?.code !== "task_capacity") freeTaskSlot();
+        row.state = "refused";
+        row.recovery = null;
+        row.message = error?.code === "task_capacity"
+          ? capacityRefusal(error, requestToken, fallback)
+          : taskStartFailureMessage(error, "batch_pair_refused");
+      }
+    }
+  }
+
+  async function startPairBatch() {
+    const task = currentTask();
+    const form = currentForm();
+    if (task !== null && batch.running?.originTaskId === task.id) {
+      const row = batch.running.row;
+      if (checkableOutcome(row?.recovery) && !row.recovery.checking) {
+        await row.recovery.check();
+      }
+      return;
+    }
+    if (
+      task === null || closeHoldsReview(task)
+      || fixedOutcome(startRecovery(task)) || !formIsEditable(form) || form.mode !== "sync-plan"
+      || batchRunning()
+    ) return;
+    if (batchUnknown(task.id)) return;
+    const rows = batch.rows.filter((row) => row.originTaskId === task.id
+      && row.state === "queued");
+    if (rows.length === 0 || rows.some(row => row.options === null)) return;
+    const owner = { originTaskId: task.id, cancelled: false };
+    const context = {
+      snapshot: form.setup,
+      recents: defaultSetup?.recents ?? form.setup.recents,
+      contains: (row) => batch.rows.includes(row),
+      canSubmit: () => !owner.cancelled
+        && tasks.get(task.id) === task && !closeHoldsReview(task) && !fixedOutcome(startRecovery(task)),
+    };
+    batch.running = owner;
+    renderTasks();
+    try {
+      for (const row of rows) {
+        if (owner.cancelled) break;
+        if (!batch.rows.includes(row)) continue;
+        if (row.state !== "queued") continue;
+        owner.row = row;
+        await startBatchRow(row, context);
+        renderTasks();
+      }
+    } finally {
+      batch.running = null;
+      renderTasks();
+    }
+    try { await refreshTasks(); } catch (_error) {
+      // Each admitted child already retains its identity and current task drain.
+    }
+  }
+
   let pickerPending = false;
 
   function locationPurpose(form, rowName) {
@@ -192,7 +615,7 @@ export function createSetupCommands({
     const task = currentTask();
     const form = task?.attempts.start.form;
     if (task === null || !formIsEditable(form) || form.mode !== "sync-plan") return;
-    const availability = pairAvailability(pair.mapping_id);
+    const availability = recentPairAvailability[pair.mapping_id];
     if (batchRunning() || availability?.source !== "online" || availability?.target !== "online"
       || !form.setup.recents.pairs.some((item) => item.mapping_id === pair.mapping_id
         && item.source.location_id === pair.source.location_id
@@ -588,10 +1011,29 @@ export function createSetupCommands({
   }
 
   return {
-    editLocation, validateLocation, pickLocation, chooseRecentLocation, chooseRecentPair, applyPreset,
-    editMode, editOption, addFilter, removeFilter, chooseMount, choosePlanAgainMount, admitBatchRow,
-    startCurrentPlan: () => startCurrent("sync-plan"),
-    startCurrentInventory: () => startCurrent("inventory"),
-    canStartPlanAgain, startPlanAgain, planAgainFromReview, startBatchChild, forgetPlan,
+    setupView, loadDefaultSetup, loadTaskSetup, prepareBatchClose, removeBatchOrigin,
+    batchTaskBlockReason, canStartPlanAgain, planAgainFromReview, forgetPlan,
+    setupCallbacks: {
+      onEdit: editLocation,
+      onValidate: validateLocation,
+      onPick: pickLocation,
+      onRecent: chooseRecentLocation,
+      onRecentPair: chooseRecentPair,
+      onApplyPreset: applyPreset,
+      onRefreshRecents: refreshRecentPairs,
+      onMode: editMode,
+      onOption: editOption,
+      onAddFilter: addFilter,
+      onRemoveFilter: removeFilter,
+      onMount: chooseMount,
+      onPlanAgainMount: choosePlanAgainMount,
+      onStartPlan: () => { void startCurrent("sync-plan"); },
+      onStartInventory: () => { void startCurrent("inventory"); },
+      onAddPair: addCurrentPair,
+      onRemoveBatchRow: removeBatchRow,
+      onClearBatchResults: clearBatchResults,
+      onStartBatch: () => { void startPairBatch(); },
+      onPlanAgain: () => { void startPlanAgain(); },
+    },
   };
 }

@@ -1270,8 +1270,12 @@ Only `assets/bridge.js` may reference `window.pywebview`; the host exposes only 
 The [module direction](ARCHITECTURE.md#13-desktop-module-direction) applies
 now. `task_record.js` publishes read-only task observations. The shell
 wires commands and still coordinates review reads. `setup_commands.js`
-owns folder admission, form edits, preset installation, Plan and Inventory
-starts, batch child starts and Plan again. Folder checks can change a
+owns task and default reads, recent-pair probes, folder admission, form
+edits, preset installation, Plan and Inventory starts and Plan again.
+The same batch rows govern child submission, Start and Close. Close can
+abandon a pending folder check. Once child creation starts, the origin
+stays held through submission and any unresolved child outcome.
+Folder checks can change a
 choice without incrementing the form revision. A picker or mount also
 checks the originating form revision before it installs the result.
 `session_commands.js` owns Execute, controls, Refresh and integrity

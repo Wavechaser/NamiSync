@@ -609,9 +609,6 @@ COUNTER_INCREMENTS = {
     ("setup_commands.js", "form.source.revision"): "Setup non-goal: source field edits",
     ("setup_commands.js", "row.revision"): "Setup non-goal: batch row edits",
     ("setup_commands.js", "row.admissionRevision"): "Setup non-goal: batch row admission",
-    ("app.js", "pageBatch.generation"): "Setup non-goal: batch runs",
-    ("app.js", "defaultSetupRevision"): "Setup non-goal: default Setup reads",
-    ("app.js", "recentPairProbeRevision"): "Setup non-goal: recent pair probes",
 }
 _COUNTER_LVALUE = r"[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*"
 _COUNTER_INCREMENT_FORMS = tuple(re.compile(pattern) for pattern in (
@@ -667,8 +664,9 @@ def test_counter_ratchet_rejects_a_reintroduced_name_and_a_stale_entry() -> None
     sources = _source_assets()
     reintroduced = {**sources, "app.js": sources["app.js"] + "\nlet taskMutationRevision = 0;\n"}
     assert _retired_names_present(reintroduced) == {("app.js", "taskMutationRevision")}
-    stale = {**sources, "app.js": sources["app.js"].replace("++defaultSetupRevision", "defaultSetupRevision")}
-    assert set(COUNTER_INCREMENTS) - _counter_increment_sites(stale) == {("app.js", "defaultSetupRevision")}
+    source = sources["readiness.js"].replace("revision += 1", "revision += 0")
+    stale = {**sources, "readiness.js": source}
+    assert set(COUNTER_INCREMENTS) - _counter_increment_sites(stale) == {("readiness.js", "revision")}
 
 
 # M2-A13c step 6: one review read owner. Every name or member that starts a

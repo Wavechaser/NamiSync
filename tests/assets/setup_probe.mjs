@@ -42,7 +42,7 @@ const flush = async () => { for (let count = 0; count < 20; count += 1) await Pr
 const { createSetupPanel: createRawSetupPanel } = await modules.load("setup.js");
 const { createPresetsStore } = await modules.load("preset_commands.js");
 const { cause, wording } = await modules.load("causes.js");
-// Each fixture model also carries the facts app.js derives beside the form
+// Each fixture model also carries the facts setup_commands.js derives beside the form
 // (page batch, recent-pair probes, outcomes), so it renders as its own view.
 const createSetupPanel = (...args) => {
   const panel = createRawSetupPanel(...args);
@@ -460,12 +460,14 @@ function batchControls(harness) {
   assert.equal(startPlan.disabled, true, "active batch disables form start");
   assert.equal(startBatch.disabled, true, "active batch disables reentrant batch start");
   model.batchRunning = false;
+  model.batchUnknown = true;
   model.batch = [{ ...queuedBatchRow, state: "unknown", message: cause("batch_creating_task") }];
   panel.render(model);
   assert.equal(startBatch.hidden, false);
   assert.equal(startBatch.disabled, true, "unknown rows cannot start a batch");
   assert.equal(byClass(panel.element, "nami-setup__clear-batch").disabled, true,
     "unknown rows cannot be cleared as terminal results");
+  model.batchUnknown = false;
   model.batchRunning = true;
   model.batch = [{ ...queuedBatchRow, state: "submitting",
     recovery: fakeRecoveryHandle({ canCheck: true, message: cause("outcome_pending") }), message: cause("batch_creating_task") }];
@@ -485,10 +487,10 @@ function batchControls(harness) {
   model.editable = true;
   model.batchRunning = false;
   model.batch = [queuedBatchRow];
-  model.batchCount = 48;
+  model.batchFull = true;
   panel.render(model);
   assert.equal(addPair.disabled, true, "the page-wide batch cap disables Add pair");
-  model.batchCount = 1;
+  model.batchFull = false;
   model.closePending = true;
   panel.render(model);
   assert.equal(startBatch.disabled, true, "pending origin close disables batch start");
