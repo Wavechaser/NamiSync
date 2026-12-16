@@ -489,6 +489,17 @@ state and message; Check joins the existing bounded observation round. This
 handle owns no second result promise. Page workflow stages, task/session/revision
 guards and lifecycle settlement remain with their existing owners.
 
+### Desktop result ownership
+
+The [desktop traces](INTERFACES.md#desktop-ownership-traces) target no new
+retry authority. The bridge binds delivery and any permitted observation
+to the original request. For Execute and Close, distinguish evidence of
+that request from a later task read. Project original execution identity
+alongside the current session at cutover so Verify cannot redirect a late
+reply. A preset save has no original-result observation. Preserve uncertainty
+on lost delivery. Listing refresh cannot prove that save, reverse its
+validated result or authorize replay.
+
 ### Current-state command recovery
 
 `update_plan_view`, `update_inventory_view`, `set_inventory_selection`,

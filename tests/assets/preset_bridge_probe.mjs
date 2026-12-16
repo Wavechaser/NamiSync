@@ -24,6 +24,9 @@ globalThis.setTimeout = (callback, milliseconds) => {
 globalThis.clearTimeout = (token) => timers.delete(token);
 
 const messages = new TestEventTarget();
+function post(data) {
+  for (const { handler } of [...messages.listeners.get("message")]) handler({ data });
+}
 globalThis.chrome = { webview: messages };
 globalThis.window = { addEventListener() {}, removeEventListener() {}, pywebview: { api: null } };
 
@@ -61,11 +64,7 @@ window.pywebview.api = { async dispatch(raw) {
   }
   const completion = { phase: "completion", generation: 3, request_id: request.request_id,
     completion_token: hex() };
-  const deliver = () => {
-    for (const { handler } of [...(messages.listeners.get("message") ?? [])]) {
-      handler({ data: { kind: "namisync.command-completion.v1", ...completion, response } });
-    }
-  };
+  const deliver = () => post({ kind: "namisync.command-completion.v1", ...completion, response });
   if (holdCompletion) heldCompletion = deliver;
   else setImmediate(deliver);
   return { transport_version: 1, response_token: hex(), completion };
@@ -361,6 +360,37 @@ const firstTimer = nextTimer;
 const slow = bridge.saveInventoryPreset("Slow", slot("3"), (status) => delays.push(status));
 await flush();
 assert.equal(typeof heldCompletion, "function");
+// All three production receivers share one WebView2 message channel.
+const assets = pathToFileURL(bridgePath);
+const { installReadinessReceiver } = await import(new URL("./readiness.js", assets));
+const { installAppearanceReceiver } = await import(new URL("./appearance.js", assets));
+globalThis.HTMLElement = class {
+  dataset = {};
+  style = { setProperty() {} };
+};
+const root = new HTMLElement();
+const readiness = installReadinessReceiver(messages);
+const applied = [];
+const appearance = installAppearanceReceiver(messages, root, revision => applied.push(revision));
+let settled = false;
+slow.then(() => { settled = true; });
+const challenge = "a".repeat(32);
+post({ kind: "namisync.readiness.v1", challenge });
+assert.equal(appearance.revision(), 0);
+const palette = {
+  kind: "namisync.appearance.v3", revision: 2, theme: "dark", material: "mica",
+  highContrast: false, advancedColor: false, accentFill: "#123456",
+  accentFillHover: "#123456E6", accentFillPressed: "#123456CC",
+  accentFillForeground: "#FFFFFF", accentTextFill: "#003E92",
+};
+post(palette);
+post({ ...palette, revision: 1, theme: "light" });
+await flush();
+assert.equal(settled, false);
+assert.equal(readiness.revision(), 1);
+assert.equal(await readiness.whenReceivedAfter(0), challenge);
+assert.deepEqual(applied, [2]);
+assert.equal(root.dataset.theme, "dark");
 const pending = [...timers].filter(([token, timer]) => token >= firstTimer && timer.milliseconds === 5000);
 assert.equal(pending.length, 1, "one feedback timer waits on the change");
 const [[feedbackTimer, feedback]] = pending;
@@ -370,6 +400,10 @@ assert.deepEqual(delays, [{ state: "pending", check: null }]);
 heldCompletion();
 holdCompletion = false;
 assert.deepEqual(await slow, change("saved", "Slow"));
+assert.equal(readiness.revision(), 1);
+assert.deepEqual(applied, [2]);
+readiness.close();
+appearance.close();
 
 // Payloads are built only from valid arguments.
 for (const [label, call] of Object.entries({

@@ -27,6 +27,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 - S1 aligned recurrence review with the consequence of a failure and
   distinguished explicitly planned instances from new discoveries.
+- S2 documented desktop ownership and the three pending cutovers. Added
+  wheel import direction and native access checks and exercised readiness,
+  appearance and a held preset command on the same message channel.
 
 #### Project pages tool (2026-12-16)
 

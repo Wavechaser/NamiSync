@@ -451,6 +451,17 @@ Cancel and original diagnosis; no silent force-close or authority reopening.
 
 ## Interaction contract
 
+### Desktop consolidation targets
+
+After the [ownership cutovers](INTERFACES.md#desktop-ownership-traces),
+the Execute dialog retires on settlement even when Plan cannot reload.
+Show Verify as current and retain the execution result. Close follows
+current custody. If Close is refused during a read, restore usable review
+actions and preserve search input. Uncertain selection still blocks Execute
+and must leave a safe exit. A late preset save cannot dismiss a different
+editor, move its focus or overwrite edits. Clear stale hints when context
+changes. Report listing problems separately from a confirmed save.
+
 ### Shared review behavior
 
 Card labels/file rows are not browser-text-selectable; expanded Task/Item details

@@ -87,6 +87,51 @@ Executor `native.py` and `pipeline.py` are independent leaves. Verifier
 native leaves own Windows primitives; the executor pipeline owns only bounded
 single-file byte flow.
 
+### 1.3 Desktop module direction
+
+**Enforced today.** The installed page uses local, explicit, acyclic ES
+imports. Nothing imports `app.js`. Only `bridge.js` calls pywebview and
+receives command completions from `globalThis.chrome?.webview`. At bootstrap
+`app.js` passes `window.chrome.webview` to `readiness.js` to buffer challenges
+and `appearance.js` to apply increasing appearance revisions. Each receiver
+accepts only its channel's messages. Neither issues commands or owns tasks.
+
+`test_frontend_static.py` checks the wheel's exact map and independently
+compares disallowed edges with the temporary list below. Remove an entry
+with its last consumer. The global checks cover direct source references.
+
+| Importer | Allowed dependencies (also shared values and pure helpers) |
+| --- | --- |
+| Composition (`app.js`, navigation) | Routing, receivers, components, commands and state |
+| Commands | Other commands, bridge and state |
+| Task and review state, selectors | State and selectors |
+| Components | Components and state read interfaces |
+| Bridge, notification receivers, shared helpers | Shared values and pure helpers only |
+
+| Temporary edge | Last consumer to move |
+| --- | --- |
+| `app.js` → `bridge.js` | Startup and bulk commands after task, review and Setup migration (S8) |
+| `presets.js` → `bridge.js` | `createPresetsStore` operations and `failureClass` (S7) |
+| `settings.js` → `bridge.js` | `installSetupDefaults` read, commit and transport handling (S8) |
+| `theme.js` → `bridge.js` | `installThemeSelector` default cosmetic read and replace (S8) |
+| `task_status.js` → `render.js` | Status selectors use byte and date formatters from a module that also builds DOM (S4) |
+
+**Target responsibilities, pending cutover.** The host admits effects and
+owns committed scope, task, session and effect identity, terminal evidence and bounded
+revisions. Publish through the task port and bridge. The bridge validates
+wire values and returns observations or recovery handles. Commands own
+intent, attempts, conflict rules, holds and settlement across navigation. Derive availability
+from accepted facts and live attempts. One private writer adopts and retires
+task observations. Review state owns publication freshness, read demand,
+highlight and selection receipts. It returns data or read demand to commands and owns
+no task lifecycle. Neither state owner performs I/O. Components receive
+read-only projections and callbacks, keep disposable interaction state and
+emit intent. Composition wires these owners and routes the displayed surface.
+Keep message decoding, reply decisions, retries, pending flags and page
+workflows out of the router. Pass identities and results between owners.
+Avoid a second mutable store or universal command interpreter. A label
+or visible pane grants no authority. See the [ownership traces](INTERFACES.md#desktop-ownership-traces).
+
 ---
 
 ## 2. Coordination model

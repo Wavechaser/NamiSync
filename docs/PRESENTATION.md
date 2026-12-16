@@ -2,6 +2,17 @@
 
 This document owns the bridge-facing representation of plan and inventory facts: tree identity, view state, windows, selection presentation, search, sorting, and scale-sensitive presentation work. `BRIDGE.md` owns wire and transport; `INTERFACES.md` owns implemented task lifecycle; workflows own the authoritative domain facts. The browser renders supplied facts and never computes a plan, path policy, selection closure, or filesystem action.
 
+## Desktop projection lifetimes
+
+At [desktop cutover](INTERFACES.md#desktop-ownership-traces), rail and pane
+derive execution evidence from the same accepted observation. A late Execute
+reply cannot replace Verify. Review state admits a read only for its retained
+task, publication and applicable view, window or detail revision. Supersession
+retires the stale result. Derive Close holds from the command and reconcile
+needed reads after refusal, on return or refresh. Keep deliberate search
+input. A preset listing revision changes available choices. Only a matching
+Apply may replace the originating draft at its captured revision.
+
 ## Retained execution review and evidence classification
 
 Task presentation is reduced once in the Python desktop adapter. Its bounded,

@@ -1248,6 +1248,46 @@ The frontend is plain local ES modules: no Node, npm, framework, bundler, transp
 
 Only `assets/bridge.js` may reference `window.pywebview`; the host exposes only the function-table dispatch entry. Presentation assets and local icon provenance follow the fixed-registry rules in `AGENTS.md`. `PRESENTATION.md` owns tree/window behavior and focused scale criteria; `PERFORMANCE.md` owns measurement methods and results; `DESKTOP_UI.md` owns visual acceptance; `BRIDGE.md` owns wire protocol and transport rules.
 
+### Desktop ownership traces
+
+The [module direction](ARCHITECTURE.md#13-desktop-module-direction) applies
+now. The transitions below describe the target for each cutover. Today
+`app.js` still writes the record exposed by `task_record.js` and coordinates
+commands. See [delivery evidence](BRIDGE.md#desktop-result-ownership),
+[projection freshness](PRESENTATION.md#desktop-projection-lifetimes) and
+[user behavior](DESKTOP_UI.md#desktop-consolidation-targets).
+
+**Execute through Verify (S3–S4).** Today `start_task_execution` and
+`_start_execution_once` each manage selection admission. Move both to one
+service transition on the reviewed plan under the selection lock. Check
+revision, confirmation and route-specific authority before freezing, submit
+outside the lock, reopen on failed admission and commit on admission. Remove
+drain's second decision through `mark_selection_committed`.
+`TaskLifecycle.publish_start` binds the original execution session. Publish
+it with current custody through the task port. Verify replaces the current
+session and release ends custody. Neither erases the execution's identity
+for the retained plan. Retire it with that plan or task. Replace the forced
+`adoptTask` evidence read and competing Plan and start reply writes through
+`setOriginalExecutionSession` with one adoption transition. The command
+owner settles the matching attempt once even if Verify is already current.
+
+**Close during a review read (S4–S5).** Today `closeRetainedTask` copies
+Close into both reviews' pending fields and loads reconstruct the hold via
+`closeHoldsReview`. Replace those decisions with one command attempt for
+the task and current session. Host Close checks the binding and custody.
+Pending waits for terminal progress, uncertainty retains recovery, refusal
+releases the hold and confirmed closure retires the task and its reads.
+Navigation alone retires no command.
+
+**Late preset save (S7).** The workflow admits folders and the preset
+store decides the write. Bind the command to the originating task, draft
+revision, kind and editor context at submission. Today
+`createPresetsStore.change` refreshes in `finally`, so a listener failure
+can reach the action runner as a send failure. Settle the write independently
+and remove the card's unconditional dismissal on late success. Let the
+shared listing owner replace only the matching read and retire superseded
+probes. Switching tasks ends permission to paint in the old editor.
+
 ### SH-G release criteria
 
 | Gate | Active criterion and verification |

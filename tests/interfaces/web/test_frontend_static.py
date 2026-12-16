@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import zipfile
 from collections import Counter
+from graphlib import TopologicalSorter
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -236,6 +237,22 @@ def test_br_g_32_only_bridge_wrapper_references_pywebview(
 
     assert references == {"bridge.js"}
     assert assets["bridge.js"].count("window.pywebview") == 1
+    # Pin the shipped global access spellings, including the bootstrap handoffs.
+    for name, text in assets.items():
+        if not name.endswith(".js"):
+            continue
+        if name == "app.js":
+            for receiver in ("installReadinessReceiver", "installAppearanceReceiver"):
+                text, count = re.subn(rf"{receiver}\(\s*window\.chrome\.webview\b", "", text)
+                assert count == 1
+        if name == "bridge.js":
+            assert text.count("globalThis.chrome?.webview") == 1
+            text = text.replace("globalThis.chrome?.webview", "").replace("window.pywebview", "")
+        if name == "legal_content.js":
+            # Generated dependency notices name the runtime in JSON string values.
+            text = re.sub(r'(?m)^ +"[a-z_]+": ".*",?\r?$', "", text)
+        code = re.sub(r"(?m)^\s*//.*$", "", text)
+        assert not re.search(r"\b(?:chrome|pywebview)\b", code), name
 
 
 def test_setup_defaults_editor_preserves_dirty_fields_and_never_replays() -> None:
@@ -293,16 +310,62 @@ def test_about_notices_keep_reviewed_text_and_modal_lifecycle(built_wheel: Built
     assert all(record["sha256"] == expected[record["name"]] and record["version"] and record["source"].startswith("https://") for record in records)
 
 
+def _direction_exceptions(imports: dict[str, list[str]]) -> set[tuple[str, str]]:
+    roles = {
+        "composition": "app navigation",
+        "receiver": "appearance readiness",
+        "bridge": "bridge",
+        "state": "task_record task_status",
+        "shared": "causes read_token legal_content row_highlight",
+        "component": (
+            "about data_table execution_confirmation file_row filter_menu icons integrity "
+            "inventory_review panels plan plan_review presets rail render review_details "
+            "review_status review_surface review_toolbar row_menu settings setup "
+            "table_columns table_controller theme view_selector"
+        ),
+    }
+    role = {f"{name}.js": key for key, names in roles.items() for name in names.split()}
+    assert role.keys() == imports.keys()
+    allowed = {
+        "composition": {"receiver", "component", "command", "state", "shared", "composition"},
+        "command": {"bridge", "state", "shared", "command"},
+        "component": {"component", "state", "shared"},
+        "state": {"state", "shared"},
+        "receiver": {"shared"},
+        "bridge": {"shared"},
+        "shared": {"shared"},
+    }
+    graph = {name: [path.removeprefix("./") for path in paths] for name, paths in imports.items()}
+    TopologicalSorter(graph).prepare()
+    return {
+        (name, target)
+        for name, targets in graph.items()
+        for target in targets
+        if target == "app.js" or role[target] not in allowed[role[name]]
+    }
+
+
 def test_modules_use_only_local_explicit_js_imports(
     built_wheel: BuiltWheel,
 ) -> None:
     assets = _wheel_assets(built_wheel)
-    imports = {
-        name: re.findall(r"\bfrom\s+[\"']([^\"']+)[\"']", text)
+    modules = {
+        name: re.sub(r"/\*[\s\S]*?\*/|(?m:^\s*//.*$)", " ", text)
         for name, text in assets.items()
         if name.endswith(".js")
     }
-
+    imports = {
+        name: re.findall(r"\b(?:from|import)\s*[\"']([^\"']+)[\"']", text)
+        for name, text in modules.items()
+    }
+    assert all(not re.search(r"\bimport\s*\(", text) for text in modules.values())
+    assert _direction_exceptions(imports) == {
+        ("app.js", "bridge.js"),  # S8 startup and bulk controls
+        ("presets.js", "bridge.js"),  # S7 createPresetsStore and failure classification
+        ("settings.js", "bridge.js"),  # S8 installSetupDefaults
+        ("theme.js", "bridge.js"),  # S8 installThemeSelector
+        ("task_status.js", "render.js"),  # S4 byte and date formatters in a DOM module
+    }
     assert imports == {
         "app.js": [
             "./bridge.js",

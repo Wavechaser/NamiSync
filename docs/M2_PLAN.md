@@ -18,8 +18,9 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1 and S2 accepted on 2026-12-16. The order and the requirement to shrink are
-decided. Individual S rows follow the usual acceptance rule.
+ids. S1 and S2 are complete. S3 is next for acceptance. The order and the
+requirement to shrink are decided. Individual S rows follow the usual
+acceptance rule.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1514,48 +1515,21 @@ the gaps accepted at B13 closeout.
 
 #### Documentation and procedures
 
-- **M2-S1 Proportionate review** (complete, 2026-12-16).
+- **M2-S1 Proportionate review** (complete, 2026-12-16, `6d520b16`).
   [SCOPE](procedures/SCOPE.md#recurrence-pause) owns counting and
   consequence-based acceptance. S3–S7 must list known instances at
   acceptance. Independent procedure review checked lost Execute delivery,
   Space changing scope, stale preset guidance and listed versus unlisted
   ledger siblings. Gates and parking retained. Product/tests/tools Δ 0/0/0.
-- **M2-S2 Desktop responsibilities and import law** (accepted, after S1).
-  Put the dependency rules below in [ARCHITECTURE](ARCHITECTURE.md).
-  [INTERFACES](INTERFACES.md) owns lifecycle and browser composition,
-  [BRIDGE](BRIDGE.md) wire and recovery, [PRESENTATION](PRESENTATION.md)
-  projections and interaction, [DESKTOP_UI](DESKTOP_UI.md) user behavior.
-  Mark targets separately from implemented rules until each cutover. Trace
-  Execute through Verify, Close during a review read and a late preset
-  save through these owners. Each trace must identify who can write each
-  fact, what expires it, and which existing decision disappears. Check
-  actual imports, including Settings and theme, and name the last consumer
-  for each temporary exception. No production scaffolding.
-  - **Enforced from this row.** `test_frontend_static.py` already pins the
-    exact local import map
-    (`test_modules_use_only_local_explicit_js_imports`). Add the direction
-    rules beside it, with today's violations as a named exception list that
-    fails on a new or stale entry. Each later row removes the exceptions
-    it retires.
-
-  | Responsibility | Owns | Permitted direction |
-  | --- | --- | --- |
-  | Host | Admission, committed selection, session and effect identity, terminal evidence, bounded projections and revisions | Publish facts through the existing task port and bridge. The browser cannot infer authority from a label or the visible pane. |
-  | Command bridge | Wire checks, request identity, delivery, original-result observation and transport failures | Only `bridge.js` calls pywebview. It also receives command completions on `chrome.webview`. Returns validated observations or handles. No page or task policy. |
-  | Host notifications | `readiness.js` receives and buffers readiness. `appearance.js` validates and applies appearance revisions. | `app.js` passes `window.chrome.webview` to these two receivers at bootstrap. Each accepts only its own messages. Neither issues commands or owns task state. |
-  | Task state | One accepted observation per task and relevant session, replacement and retirement, derived rail and pane facts | Private writes through adoption transitions. Accept host facts, expose read-only views. No I/O, component or command dependency. |
-  | Commands | User intent, attempt lifetime, conflict and hold rules, settlement and recovery across navigation | Call the bridge and state transitions. Derive availability from observations and live attempts. Never consult rendered status. |
-  | Review state | Publication, view, window and detail freshness, reads still needed, highlight and selection receipts | Accept results against the owning task and publication. Return data or read demand to commands. No transport, DOM or independent task lifecycle. |
-  | Components | Render projections and emit intent. Keep local focus, scroll, editors and other disposable interaction state | Receive views and callbacks. No native calls, writable task records or independent effect decisions. |
-  | `app.js` | Bootstrap, wiring and routing through B4 navigation | Install receivers and choose the displayed surface. No message decoding, domain branching on replies, pending flags, retries or per-page workflows. Nothing imports it. |
-
-  Check both global channels alongside imports. Exercise early readiness,
-  out-of-order appearance and command completion on the shared message
-  channel. Each message reaches only its intended handler's state.
-  Keep plain ES modules. Dependencies flow from composition to components
-  and commands, from commands to bridge and state, with pure values and
-  selectors shared below them. Pass identities and results across boundaries.
-  Avoid cycles, a second mutable store or a universal command interpreter.
+- **M2-S2 Desktop responsibilities and import law** (complete, 2026-12-16).
+  [Architecture §1.3](ARCHITECTURE.md#13-desktop-module-direction) owns
+  direction and the five temporary edges. Remove each exception with its
+  last consumer in S4, S7 or S8. [Ownership traces](INTERFACES.md#desktop-ownership-traces)
+  distinguish the Execute → Verify, Close during read and late save targets
+  from current behavior. No production cutover. Frontend static and presets
+  passed (318 tests), including shared-channel delivery. Adding a rail
+  bridge import and removing the Settings edge each failed the direction
+  assertion. Product/tests/tools Δ 0/+96/0.
 
 #### Foundation changes
 
