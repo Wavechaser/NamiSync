@@ -38,6 +38,8 @@ import { installReadinessReceiver } from "./readiness.js";
 import { installAppearanceReceiver } from "./appearance.js";
 import { installThemeCombobox, installThemeSelector } from "./theme.js";
 import { installSetupDefaults } from "./settings.js";
+import { createSettingsCommands } from "./settings_commands.js";
+import { createThemeCommands } from "./theme_commands.js";
 import { installAboutNotices } from "./about.js";
 import { createExecutionConfirmation } from "./execution_confirmation.js";
 import { createWorkPanel } from "./panels.js";
@@ -137,6 +139,7 @@ function freeTaskSlot() {
 const readiness = installReadinessReceiver(window.chrome.webview);
 const themeCombobox = installThemeCombobox(themeSelector);
 const theme = installThemeSelector(themeCombobox, {
+  createThemeCommands,
   onOutcomeStatus(message, refreshAvailable) {
     renderText(themeOutcomeStatus, message ?? "");
     themeOutcomeStatus.hidden = message === null;
@@ -144,7 +147,7 @@ const theme = installThemeSelector(themeCombobox, {
   },
 });
 themeRefresh.addEventListener("click", () => { void theme.refresh(); });
-const setupDefaults = installSetupDefaults(settingsView);
+const setupDefaults = installSetupDefaults(settingsView, createSettingsCommands);
 let appliedPresentationRevision = null;
 installAppearanceReceiver(
   window.chrome.webview,

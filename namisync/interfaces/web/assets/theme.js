@@ -1,4 +1,3 @@
-import { readCosmeticSection, replaceCosmeticSection } from "./bridge.js";
 import { renderText } from "./render.js";
 
 // Each theme's label, as index.html's options show it; the trigger shows the
@@ -219,14 +218,7 @@ export function installThemeCombobox(root) {
   });
 }
 
-export function installThemeSelector(
-  select,
-  {
-    read = readCosmeticSection,
-    replace = replaceCosmeticSection,
-    onOutcomeStatus = () => {},
-  } = {},
-) {
+export function installThemeSelector(select, { createThemeCommands, onOutcomeStatus }) {
   if (
     select === null
     || typeof select !== "object"
@@ -237,180 +229,25 @@ export function installThemeSelector(
   ) {
     throw new TypeError("Theme selector must expose a control interface");
   }
-  if (typeof read !== "function" || typeof replace !== "function") {
-    throw new TypeError("Theme selector commands must be callable");
-  }
-
-  let generation = 0;
-  let current = null;
-  let renderedTheme = "system";
-  let closed = false;
-  let pendingReplacements = 0;
 
   select.disabled = true;
-
-  const isCurrent = (state) => (
-    !closed && current === state && state?.generation === generation
-  );
-
-  const renderAuthoritative = (state) => {
-    select.value = state?.authoritative?.value.theme ?? renderedTheme;
-  };
-
-  const accept = (state, snapshot) => {
-    if (!isCurrent(state)) {
-      return false;
-    }
-    if (
-      state.authoritative !== null
-      && (
-        snapshot.revision < state.authoritative.revision
-        || (
-          snapshot.revision === state.authoritative.revision
-          && snapshot.value.theme !== state.authoritative.value.theme
-        )
-      )
-    ) {
-      return false;
-    }
-    state.authoritative = snapshot;
-    renderedTheme = snapshot.value.theme;
-    renderAuthoritative(state);
-    return true;
-  };
-
-  const replaceDesiredThemes = async (state) => {
-    state.replacing = true;
-    let recoverable = true;
-    try {
-      while (isCurrent(state) && state.desiredTheme !== null) {
-        const theme = state.desiredTheme;
-        state.desiredTheme = null;
-        if (theme === state.authoritative.value.theme) {
-          continue;
-        }
-
-        let result;
-        try {
-          result = await replace(state.authoritative.revision, theme, () => {
-            if (isCurrent(state)) {
-              onOutcomeStatus("Theme change is still pending. Refresh to read the current theme.", true);
-            }
-          });
-        } catch (error) {
-          state.desiredTheme = null;
-          recoverable = false;
-          if (isCurrent(state)) {
-            onOutcomeStatus("Theme response unavailable. Refresh to read the current theme.", true);
-            await open();
-          }
-          break;
-        }
-        if (!accept(state, result)) {
-          recoverable = false;
-          state.desiredTheme = null;
-          break;
-        }
-        onOutcomeStatus(null, false);
-        if (result.disposition === "conflict") {
-          state.desiredTheme = null;
-          break;
-        }
-      }
-    } finally {
-      state.replacing = false;
-      if (isCurrent(state)) {
-        renderAuthoritative(state);
-        select.disabled = !recoverable;
-      }
-    }
-  };
-
-  const onChange = () => {
-    const state = current;
-    const requestedTheme = select.value;
-    renderAuthoritative(state);
-    if (
-      !isCurrent(state)
-      || state.authoritative === null
-      || !isTheme(requestedTheme)
-    ) {
-      if (state !== null) {
-        state.desiredTheme = null;
-      }
-      select.disabled = true;
-      return;
-    }
-    state.desiredTheme = requestedTheme;
-    select.disabled = true;
-    if (!state.replacing) {
-      pendingReplacements += 1;
-      const settlement = replaceDesiredThemes(state);
-      void settlement.then(
-        () => {
-          pendingReplacements -= 1;
-        },
-        () => {
-          pendingReplacements -= 1;
-        },
-      );
-    }
-  };
-
+  const commands = createThemeCommands({
+    onOutcomeStatus,
+    render(theme, disabled) {
+      select.value = theme;
+      select.disabled = disabled;
+    },
+  });
+  const onChange = () => commands.choose(isTheme(select.value) ? select.value : null);
   select.addEventListener("change", onChange);
 
-  const invalidate = () => {
-    generation += 1;
-    current = null;
-    renderAuthoritative(null);
-    select.disabled = true;
-  };
-
-  const open = async (appliedPresentationRevision = null) => {
-    if (closed) {
-      return false;
-    }
-    invalidate();
-    const state = {
-      authoritative: null,
-      desiredTheme: null,
-      generation,
-      replacing: false,
-    };
-    current = state;
-    try {
-      const snapshot = await read(appliedPresentationRevision);
-      if (!accept(state, snapshot)) {
-        return false;
-      }
-      select.disabled = false;
-      onOutcomeStatus(pendingReplacements > 0
-        ? "Current theme loaded. An earlier change may still finish; refresh to check again."
-        : null, pendingReplacements > 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
   return Object.freeze({
+    open: commands.open,
+    refresh: commands.refresh,
+    invalidate: commands.invalidate,
     close() {
-      if (closed) {
-        return;
-      }
-      closed = true;
-      generation += 1;
-      current = null;
-      select.disabled = true;
       select.removeEventListener("change", onChange);
-    },
-    invalidate,
-    open,
-    async refresh(appliedPresentationRevision = null) {
-      if (closed || current === null) {
-        return false;
-      }
-      return open(appliedPresentationRevision);
+      commands.close();
     },
   });
 }

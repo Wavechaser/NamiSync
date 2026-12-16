@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { assetModules } from "./asset_modules.mjs";
 
 class ElementFake {
   constructor(tagName) {
@@ -21,9 +22,8 @@ class ElementFake {
     this.listeners.get("change")?.({});
   }
 }
-globalThis.HTMLElement = ElementFake;
+globalThis.Element = globalThis.HTMLElement = ElementFake;
 globalThis.document = { createElement: (name) => new ElementFake(name) };
-const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const deferred = () => {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -40,15 +40,14 @@ globalThis.settingsProbe = {
     return value.promise;
   },
 };
-const source = (await readFile(process.argv[2], "utf8"))
-  .replace("./bridge.js", moduleUrl(`
+const graph = await assetModules(dirname(process.argv[2]), {
+  "bridge.js": `
     export const BridgeTransportError = globalThis.settingsProbe.BridgeTransportError;
     export const readSetupDefaults = () => globalThis.settingsProbe.read();
-    export const commitSetupDefaults = (...args) => globalThis.settingsProbe.commit(...args);`))
-  .replace("./render.js", moduleUrl(`
-    export const renderText = (element, value) => { element.textContent = value; };
-    export const renderFilesystemText = renderText;`));
-const { installSetupDefaults } = await import(moduleUrl(source));
+    export const commitSetupDefaults = (...args) => globalThis.settingsProbe.commit(...args);`,
+});
+const { installSetupDefaults } = await graph.load("settings.js");
+const { createSettingsCommands } = await graph.load("settings_commands.js");
 const flush = async () => { for (let count = 0; count < 5; count += 1) await Promise.resolve(); };
 const options = (patch = {}) => ({ filters: [], deletion_policy: "trash", trash_on_update: true,
   preservation: { preserve_ads: false, preserve_created: true, preserve_acl: false },
@@ -56,7 +55,7 @@ const options = (patch = {}) => ({ filters: [], deletion_policy: "trash", trash_
 const elements = Object.fromEntries(["controls", "status", "save", "refresh"].map((name) =>
   [`#setup-defaults-${name}`, new ElementFake(name === "save" || name === "refresh" ? "button" : "div")]));
 const root = { querySelector: (selector) => elements[selector] };
-const panel = installSetupDefaults(root);
+const panel = installSetupDefaults(root, createSettingsCommands);
 const walk = (element) => [element, ...element.children.flatMap(walk)];
 const controls = elements["#setup-defaults-controls"];
 const find = (predicate) => walk(controls).find(predicate);
@@ -74,8 +73,9 @@ assert.equal(reads.length, 1, "concurrent navigation shares the active read");
 reads[0].resolve(options({ filters: ["line\nbreak", "literal\\*.txt"] }));
 await initial;
 assert.ok(!verify.disabled && ads.disabled && save.disabled);
-assert.deepEqual(find((value) => value.className === "nami-settings__filter-list").children
-  .map((value) => value.children[0].textContent), ["line\nbreak", "literal\\*.txt"]);
+const shownFilters = () => find((value) => value.className === "nami-settings__filter-list").children
+  .map((value) => value.children[0].textContent);
+assert.deepEqual(shownFilters(), ["line⟦U+000A⟧break", "literal\\*.txt"]);
 
 verify.change(true);
 assert.equal(status.textContent, "Unsaved changes.");
@@ -131,4 +131,36 @@ await flush();
 assert.ok(!verify.disabled && !save.disabled);
 assert.equal(status.textContent, "Unsaved changes.");
 assert.equal(saves.length, 3);
+
+async function readDefaults(filters) {
+  const opened = panel.open();
+  reads.at(-1).resolve(options({ filters }));
+  await opened;
+}
+
+// A read matching the draft clears its patch. Subsequent clean reads must
+// leave Add and Remove independent of the server's list.
+await readDefaults(["server-only", "raw\\pattern\tvalue"]);
+assert.ok(save.disabled);
+for (const action of ["Add", "Remove"]) {
+  await readDefaults(["first", "second"]);
+  assert.ok(save.disabled);
+  if (action === "Add") {
+    filter.value = " extra ";
+    add.click();
+  } else {
+    find((value) => value.textContent === "Remove").click();
+  }
+  assert.equal(save.disabled, false, `${action} after a clean read enables Save`);
+  await readDefaults(["remote"]);
+  const expected = action === "Add" ? ["first", "second", " extra "] : ["second"];
+  assert.deepEqual(shownFilters(), expected, `${action} survives reopening`);
+  const before = saves.length;
+  save.click();
+  assert.equal(saves.length, before + 1);
+  assert.deepEqual(saves.at(-1).patch, { filters: expected });
+  saves.at(-1).resolve(options({ filters: expected }));
+  await flush();
+  assert.ok(save.disabled);
+}
 console.log("ok");

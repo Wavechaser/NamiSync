@@ -1,70 +1,39 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { getEventListeners } from "node:events";
+import { dirname } from "node:path";
+import { assetModules } from "./asset_modules.mjs";
+import { FakeElement, installFakeDom } from "./fake_dom.mjs";
 
-
-class SelectFake {
-  constructor(value = "system") {
-    this.disabled = false;
-    this.value = value;
-    this.listeners = new Map();
-  }
-
-  addEventListener(name, callback) {
-    const callbacks = this.listeners.get(name) ?? [];
-    callbacks.push(callback);
-    this.listeners.set(name, callbacks);
-  }
-
-  removeEventListener(name, callback) {
-    const callbacks = this.listeners.get(name) ?? [];
-    this.listeners.set(
-      name,
-      callbacks.filter((candidate) => candidate !== callback),
-    );
-  }
+class SelectFake extends EventTarget {
+  disabled = false;
+  value = "system";
 
   choose(value) {
     this.value = value;
-    for (const callback of this.listeners.get("change") ?? []) {
-      callback();
-    }
+    this.dispatchEvent(new Event("change"));
   }
 }
 
-globalThis.HTMLSelectElement = SelectFake;
-globalThis.window = {
-  addEventListener() {},
-};
-globalThis.document = {
-  documentElement: {
-    dataset: { theme: "native-effective-theme" },
-  },
-};
-globalThis.themeHarness = {};
+const document = installFakeDom();
+document.documentElement.dataset.theme = "native-effective-theme";
+const modules = await assetModules(dirname(process.argv[2]), {
+  "bridge.js": `
+    export class BridgeTransportError extends Error {}
+    export class BridgeCommandError extends Error {}
+    export let readCosmeticSection, replaceCosmeticSection;
+    export function configure(read, replace) {
+      readCosmeticSection = read;
+      replaceCosmeticSection = replace;
+    }`,
+});
+const { configure, BridgeTransportError, BridgeCommandError } = await modules.load("bridge.js");
+const { installThemeCombobox, installThemeSelector } = await modules.load("theme.js");
+const { createThemeCommands } = await modules.load("theme_commands.js");
 
-function moduleUrl(source) {
-  return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+function install(select, { read, replace, onOutcomeStatus }) {
+  configure(read, replace);
+  return installThemeSelector(select, { createThemeCommands, onOutcomeStatus });
 }
-
-const bridgeStub = moduleUrl(`
-  export class BridgeTransportError extends Error {}
-  export class BridgeCommandError extends Error {}
-  globalThis.themeHarness.BridgeTransportError = BridgeTransportError;
-  globalThis.themeHarness.BridgeCommandError = BridgeCommandError;
-  export const readCosmeticSection = () => { throw new Error("unexpected default read"); };
-  export const replaceCosmeticSection = () => { throw new Error("unexpected default replace"); };
-`);
-let source = await readFile(process.argv[2], "utf8");
-source = source.replace(
-  /import \{[\s\S]*?\} from "\.\/bridge\.js";/,
-  `import { readCosmeticSection, replaceCosmeticSection } from "${bridgeStub}";`,
-);
-source = source.replace(
-  'import { renderText } from "./render.js";',
-  "const renderText = (element, value) => { element.textContent = value; };",
-);
-const { installThemeSelector } = await import(moduleUrl(source));
-const BridgeTransportError = globalThis.themeHarness.BridgeTransportError;
 
 function section(theme, revision) {
   return {
@@ -112,7 +81,7 @@ async function flushTurns() {
   const select = new SelectFake();
   const shell = { status: "Ready" };
   let reads = 0;
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async () => {
       reads += 1;
       throw new Error("structured terminal failure");
@@ -137,7 +106,7 @@ async function flushTurns() {
   let server = section("system", 0);
   let reads = 0;
   const appliedRevisions = [];
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async (appliedRevision) => {
       reads += 1;
       appliedRevisions.push(appliedRevision);
@@ -163,7 +132,7 @@ async function flushTurns() {
   const second = deferred();
   let active = 0;
   let maximumActive = 0;
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async () => section("system", 0),
     replace(revision, theme) {
       attempts.push({ revision, theme });
@@ -204,7 +173,7 @@ async function flushTurns() {
 {
   const select = new SelectFake();
   const attempts = [];
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async () => section("light", 4),
     replace: async (revision, theme) => {
       attempts.push({ revision, theme });
@@ -224,7 +193,7 @@ async function flushTurns() {
   const select = new SelectFake();
   let reads = 0;
   let replacements = 0;
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async () => {
       reads += 1;
       return reads === 1 ? section("system", 0) : section("dark", 1);
@@ -242,12 +211,12 @@ async function flushTurns() {
   assert.equal(select.value, "dark");
 }
 
-// A stale result cannot regress the accepted revision or value.
-{
+// A stale or inconsistent result cannot regress the accepted revision or value.
+for (const revision of [7, 8]) {
   const select = new SelectFake();
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async () => section("dark", 8),
-    replace: async () => replacement("light", 7),
+    replace: async () => replacement("light", revision),
   });
   await controller.open();
   select.choose("light");
@@ -256,34 +225,12 @@ async function flushTurns() {
   assert.equal(select.disabled, true);
 }
 
-// A replacement refusal reads current truth without producing another mutation
-// or shell warning, then permits a fresh user choice.
-{
-  const select = new SelectFake();
-  let replacements = 0;
-  const shell = { status: "Ready" };
-  const controller = installThemeSelector(select, {
-    read: async () => section("light", 3),
-    replace: async () => {
-      replacements += 1;
-      throw new Error("terminal command refusal");
-    },
-  });
-  await controller.open();
-  select.choose("dark");
-  await flushTurns();
-  assert.equal(replacements, 1);
-  assert.equal(select.value, "light");
-  assert.equal(select.disabled, false);
-  assert.equal(shell.status, "Ready");
-}
-
 // A DOM value outside the fixed schema cannot reach the bridge and cannot
 // displace the last confirmed selection.
 {
   const select = new SelectFake();
   let replacements = 0;
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async () => section("system", 1),
     replace: async () => {
       replacements += 1;
@@ -302,7 +249,7 @@ async function flushTurns() {
 {
   const select = new SelectFake();
   let reads = 0;
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async () => {
       reads += 1;
       if (reads === 1) return section("light", 2);
@@ -320,40 +267,22 @@ async function flushTurns() {
   assert.equal(select.disabled, true);
 }
 
-// An unchanged revision is current truth, not proof of the old outcome. It can
-// enable fresh intent without automatically repeating the old replacement.
-{
-  const select = new SelectFake();
-  let reads = 0;
-  const controller = installThemeSelector(select, {
-    read: async () => {
-      reads += 1;
-      return section("light", 2);
-    },
-    replace: async () => {
-      throw new BridgeTransportError("uncertain replacement");
-    },
-  });
-  await controller.open();
-  select.choose("dark");
-  await flushTurns();
-  assert.equal(reads, 2);
-  assert.equal(select.value, "light");
-  assert.equal(select.disabled, false);
-}
-
-// A captured final failure uses current-state reconciliation, not a sticky
-// original-outcome fence or an ineffective original-response Retry.
-{
+// A refusal or lost reply reads current truth. An unchanged revision permits
+// fresh intent without repeating the old replacement or claiming its outcome.
+for (const failure of [
+  new Error("terminal command refusal"),
+  new BridgeTransportError("uncertain replacement"),
+  new BridgeCommandError("internal_error"),
+]) {
   const select = new SelectFake();
   const statuses = [];
   let replacements = 0;
   let reads = 0;
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async () => { reads += 1; return section("light", 3); },
     replace: async () => {
       replacements += 1;
-      throw new globalThis.themeHarness.BridgeCommandError("internal_error");
+      throw failure;
     },
     onOutcomeStatus: (message, canRetry) => statuses.push([message, canRetry]),
   });
@@ -364,6 +293,7 @@ async function flushTurns() {
   assert.equal(select.value, "light");
   assert.equal(replacements, 1, "reconciliation never replays the mutation");
   assert.equal(reads, 2);
+  assert.equal(statuses.at(-1)[1], true, "the user may refresh to check the earlier change");
   assert.equal(await controller.refresh(), true);
   select.choose("system");
   await flushTurns();
@@ -380,7 +310,7 @@ async function flushTurns() {
   const attempts = [];
   const statuses = [];
   let reads = 0;
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read: async () => {
       reads += 1;
       return reads === 1 ? section("system", 0) : section("dark", 1);
@@ -420,7 +350,7 @@ async function flushTurns() {
   const select = new SelectFake();
   const stale = deferred();
   let reads = 0;
-  const controller = installThemeSelector(select, {
+  const controller = install(select, {
     read() {
       reads += 1;
       return reads === 1 ? stale.promise : Promise.resolve(section("light", 2));
@@ -436,6 +366,72 @@ async function flushTurns() {
   assert.equal(await oldOpen, false);
   assert.equal(select.value, "light");
   assert.equal(select.disabled, false);
+}
+
+// Closing revokes the current replacement and all further reads, including
+// recovery when the original reply is lost.
+{
+  const select = new SelectFake();
+  const pending = deferred();
+  const statuses = [];
+  let reads = 0;
+  const controller = install(select, {
+    read: async () => section("light", ++reads),
+    replace: () => pending.promise,
+    onOutcomeStatus: (message) => statuses.push(message),
+  });
+  await controller.open();
+  select.choose("dark");
+  controller.close();
+  pending.reject(new BridgeTransportError("late failure"));
+  await flushTurns();
+  assert.equal(await controller.open(), false);
+  assert.equal(await controller.refresh(), false);
+  assert.equal(reads, 1);
+  assert.deepEqual(statuses, [null]);
+  assert.equal(select.disabled, true);
+  assert.equal(select.value, "light");
+  assert.equal(getEventListeners(select, "change").length, 0);
+}
+
+// Escape cancels keyboard travel. Enter sends one revision-bound choice and
+// the combobox displays the confirmed value until the response arrives.
+{
+  globalThis.HTMLButtonElement = FakeElement;
+  const root = document.createElement("div");
+  const trigger = document.createElement("button");
+  const label = document.createElement("span");
+  const popup = document.createElement("div");
+  trigger.setAttribute("aria-controls", "theme-options");
+  document.getElementById = (id) => id === "theme-options" ? popup : null;
+  root.querySelector = () => trigger;
+  trigger.querySelector = () => label;
+  root.dispatchEvent = (event) => root.dispatch(event.type);
+  popup.querySelectorAll = () => ["system", "light", "dark"].map((value) => {
+    const option = document.createElement("div");
+    option.id = option.dataset.value = value;
+    return option;
+  });
+  const attempts = [];
+  const select = installThemeCombobox(root);
+  const controller = install(select, {
+    read: async () => section("system", 4),
+    replace: async (revision, theme) => {
+      attempts.push([revision, theme]);
+      return replacement(theme, revision + 1);
+    },
+  });
+  const key = (key) => trigger.dispatch("keydown", { key });
+  await controller.open();
+  key("Enter"); key("ArrowDown"); key("Escape");
+  assert.equal(popup.hidden, true);
+  assert.deepEqual(attempts, []);
+  key(" "); key("ArrowUp"); key("Enter");
+  assert.deepEqual(attempts, [[4, "dark"]]);
+  assert.equal(label.textContent, "System");
+  assert.equal(trigger.disabled, true);
+  await flushUntil(() => !trigger.disabled);
+  assert.equal(label.textContent, "Dark");
 }
 
 assert.equal(

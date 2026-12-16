@@ -111,8 +111,6 @@ with its last consumer. The global checks cover direct source references.
 | Temporary edge | Last consumer to move |
 | --- | --- |
 | `app.js` → `bridge.js` | Startup and bulk commands after task, review and Setup migration (S8) |
-| `settings.js` → `bridge.js` | `installSetupDefaults` read, commit and transport handling (S8) |
-| `theme.js` → `bridge.js` | `installThemeSelector` default cosmetic read and replace (S8) |
 
 **Target responsibilities, pending cutover.** The host admits effects and
 owns committed scope, task, session and effect identity, terminal evidence and bounded

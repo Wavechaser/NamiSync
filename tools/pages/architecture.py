@@ -55,13 +55,13 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("page.rail", "Task rail and status", "Task list, progress digest, Pause all and Resume all; up to 128 tasks.", [A + "rail.js", A + "task_status.js"], "page")
     node("page.record", "Task record and causes", "One record per task; reads checked by identity tokens; one cause table for every message.", [A + "task_record.js", A + "read_token.js", A + "causes.js"], "page", A + "task_record.js",
          desc="Since M2-A13 each task is one record (host snapshot, shown reviews, the page's attempts, stated causes) read only through pure accessors. Every read captures an identity token and is current while its slot still holds it, replacing client revision counters. Every message the page states is a cause from one closed table.")
-    node("page.setup", "Setup and defaults", "Sync-plan or inventory setup, recents, presets, batch pairs up to 48.", [A + "setup.js", A + "settings.js", A + "presets.js"], "page")
+    node("page.setup", "Setup and defaults", "Sync-plan or inventory setup, recents, presets, batch pairs up to 48.", [A + "setup.js", A + "settings.js", A + "settings_commands.js", A + "presets.js"], "page")
     node("page.plan", "Plan review", "Plan pane: facets, selection, move destinations, execution confirm.", [A + "plan_review.js", A + "plan.js", A + "execution_confirmation.js"], "page")
     node("page.inv", "Inventory review", "Inventory pane: integrity runs, acknowledge and restore.", [A + "inventory_review.js", A + "integrity.js"], "page")
     node("page.review", "Shared review surface", "One toolbar, status card, details pane, task function selector and data table for Plan and Inventory.", [A + f for f in ["review_surface.js", "review_toolbar.js", "review_status.js", "review_details.js", "view_selector.js", "data_table.js"]], "page", A + "review_surface.js",
          desc="Segment A made Plan and Inventory one review surface: shared chrome (M2-A6a), one windowed row table that Setup also uses (M2-A6b, M2-A7), and one set of read flows with a single read owner and action renewer (M2-A13c).")
     node("page.widgets", "Shared widgets", "Table controller, columns, filter and row menus, icons and formatting.", [A + f for f in ["table_controller.js", "table_columns.js", "filter_menu.js", "row_menu.js", "row_highlight.js", "file_row.js", "render.js", "format.js", "icons.js"]], "page")
-    node("page.look", "Theme, readiness, about", "Theme combobox, OS appearance consumer, readiness echo, CSS tokens.", [A + f for f in ["theme.js", "appearance.js", "readiness.js", "about.js", "legal_content.js", "*.css", "index.html"]], "page")
+    node("page.look", "Theme, readiness, about", "Theme combobox, OS appearance consumer, readiness echo, CSS tokens.", [A + f for f in ["theme.js", "theme_commands.js", "appearance.js", "readiness.js", "about.js", "legal_content.js", "*.css", "index.html"]], "page")
 
     # ---- desktop host
     node("host", "Desktop host", "Python side of the GUI: trust, commands, drains and review windows.", area="host", col="if", path="interfaces/web")

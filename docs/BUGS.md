@@ -1423,6 +1423,16 @@ entries to fit a batch; use explicit record offsets/limits.
   remain retryable and saved blocked plans remain reviewable. Private-desktop
   witness: [EV-0031](../evidence/EV-0031/README.md).
 
+### Setup defaults
+
+<a id="bug-0419"></a>
+
+- MODERATE - FIXED (2026-12-16). Filter baseline aliasing. Reopening
+  Settings with clean filters made the draft share the saved filter array.
+  Add or Remove then changed both. Save stayed disabled or sent only the other edits, and the next
+  read dropped the filter edit. Keep the baseline independent and test
+  both gestures across a second read, reopening and the exact save patch.
+
 ### Setup folder admission
 
 <a id="bug-0403"></a>

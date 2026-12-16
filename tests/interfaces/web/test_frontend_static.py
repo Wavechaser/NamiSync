@@ -310,7 +310,7 @@ def test_about_notices_keep_reviewed_text_and_modal_lifecycle(built_wheel: Built
     assert all(record["sha256"] == expected[record["name"]] and record["version"] and record["source"].startswith("https://") for record in records)
 
 
-_COMMAND_MODULES = "task_commands setup_commands preset_commands session_commands"
+_COMMAND_MODULES = "task_commands setup_commands preset_commands session_commands settings_commands theme_commands"
 _REVIEW_WRITERS = {"app.js", *(f"{name}.js" for name in _COMMAND_MODULES.split())}
 
 
@@ -366,8 +366,6 @@ def test_modules_use_only_local_explicit_js_imports(
     assert all(not re.search(r"\bimport\s*\(", text) for text in modules.values())
     assert _direction_exceptions(imports) == {
         ("app.js", "bridge.js"),  # S8 startup and bulk controls
-        ("settings.js", "bridge.js"),  # S8 installSetupDefaults
-        ("theme.js", "bridge.js"),  # S8 installThemeSelector
     }
     assert imports == {
         "app.js": [
@@ -376,6 +374,8 @@ def test_modules_use_only_local_explicit_js_imports(
             "./appearance.js",
             "./theme.js",
             "./settings.js",
+            "./settings_commands.js",
+            "./theme_commands.js",
             "./about.js",
             "./execution_confirmation.js",
             "./panels.js",
@@ -423,8 +423,10 @@ def test_modules_use_only_local_explicit_js_imports(
         "setup.js": ["./icons.js", "./render.js", "./causes.js", "./data_table.js", "./presets.js"],
         "preset_commands.js": ["./bridge.js", "./read_token.js"],
         "presets.js": ["./icons.js", "./render.js", "./data_table.js"],
-        "settings.js": ["./bridge.js", "./render.js"],
-        "theme.js": ["./bridge.js", "./render.js"],
+        "settings.js": ["./render.js"],
+        "theme.js": ["./render.js"],
+        "settings_commands.js": ["./bridge.js"],
+        "theme_commands.js": ["./bridge.js"],
         "data_table.js": ["./icons.js", "./render.js", "./row_highlight.js", "./table_columns.js", "./table_controller.js"],
         "row_highlight.js": [],
         "view_selector.js": ["./render.js"],
@@ -601,7 +603,6 @@ COUNTER_INCREMENTS = {
     ("table_controller.js", "generation"): "kept: the data table's own window request generation (user decision)",
     ("bridge.js", "task.epoch"): "kept: bridge drain transport epoch (user decision)",
     ("bridge.js", "task.releaseEpoch"): "kept: bridge release transport epoch (user decision)",
-    ("theme.js", "generation"): "kept: theme selector transport generation (user decision)",
     ("readiness.js", "revision"): "kept: readiness receiver revision, compared by its waiters",
     # Setup non-goals (A13b non-goals: Setup form internals).
     ("setup_commands.js", "form.revision"): "Setup non-goal: form edits and lapsed folder choices",

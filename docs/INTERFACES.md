@@ -1275,7 +1275,10 @@ starts, batch child starts and Plan again. Folder checks can change a
 choice without incrementing the form revision. A picker or mount also
 checks the originating form revision before it installs the result.
 `session_commands.js` owns Execute, controls, Refresh and integrity
-actions. `task_commands.js` coordinates Close and release recovery. See
+actions. `task_commands.js` coordinates Close and release recovery.
+`settings_commands.js` owns the defaults patch, read and save recovery.
+`theme_commands.js` reconciles appearance revisions and outstanding writes.
+The controls own input, focus and rendering. See
 [delivery evidence](BRIDGE.md#desktop-result-ownership),
 [projection freshness](PRESENTATION.md#desktop-projection-lifetimes) and
 [user behavior](DESKTOP_UI.md#desktop-consolidation-targets).

@@ -69,6 +69,8 @@ INITIAL_ASSETS = {
     "render.js",
     "setup.js",
     "settings.js",
+    "settings_commands.js",
+    "theme_commands.js",
     "tokens.css",
     "theme.js",
     "data_table.js",

@@ -1138,8 +1138,10 @@ once the record arrives.
 
 Settings has Setup defaults, Appearance and About cards. Explicit Save
 defaults patches only changed supported options; excludes Add/Remove preserve exact
-pattern spelling and ADS stays unavailable. Reads preserve unsaved edits while
-refreshing untouched values; reads/saves serialize and disable editing. Footer
+pattern spelling and ADS stays unavailable. The Settings command owner
+keeps the saved baseline independent of edits. Add and Remove remain
+unsaved changes across reopening, even after a clean read. Reads update
+untouched fields. Reads and saves serialize and disable editing. Footer
 advisory left, Save right with reserved row height. Delayed save stays pending;
 unconfirmed save offers Read current defaults before another explicit write, never
 replay or claimed settlement. Existing drafts/frozen Plan-again choices remain
