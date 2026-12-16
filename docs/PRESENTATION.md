@@ -691,7 +691,9 @@ overrides Follow. Explicit Up/Down navigation starts from the retained row,
 also after a manual scroll; Home/End name the first/last row. Each names its target
 for the app's lookup to page in. Enter, ArrowRight/Left and
 the context-menu key reveal an off-window active row, paging it in, before
-acting on it. Clear identity only when authoritative current-view evidence establishes disappearance,
+acting on it. Space can page in the row to check its checkbox. Only an
+enabled checkbox warrants revealing the row and overriding Follow.
+Clear identity only when authoritative current-view evidence establishes disappearance,
 including filter/search/collapse/deletion, not because a bounded window omits it.
 Collapsing an active row's parent therefore clears that row and its Refresh
 selected target; expanding the parent does not restore the former active identity.

@@ -3621,9 +3621,14 @@ for (const variant of ["disabled", "no checkbox", "toggleable"]) {
   assert.equal(cRequests.length, before + 1, `${variant}: a detached row is paged in once`);
   assert.equal(cRequests.at(-1).index, 5);
   const pageIn = cRequests.at(-1);
+  const detachedOverrides = cOverrides.length;
   cTree.commitWindow(pageIn.generation, cWindow(pageIn.start));
   await Promise.resolve();
-  cFrame();
+  if (cRoot.scrollTop !== 200 * ROW_H) cRoot.dispatch("scroll");
+  cDocument.defaultView.flushAnimationFrame();
+  assert.deepEqual([cRoot.scrollTop, cOverrides.length - detachedOverrides],
+    toggles ? [5 * ROW_H, 1] : [200 * ROW_H, 0], `${variant}: only a toggle reveals and overrides Follow`);
+  assert.deepEqual(cTree.activePlace(), {nodeId: "c-5", visibleIndex: 5});
   assert.deepEqual([cClicks, cHighlights.length], [toggles ? ["c-5"] : [], 0], `${variant}: detached`);
   cTree.dispose();
 }

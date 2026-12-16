@@ -1626,6 +1626,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Review table keyboard
 
+<a id="bug-0416"></a>
+
+- MINOR - FIXED (2026-12-16). Space paged in a detached active row and
+  scrolled to it, disabling Follow even when there was no usable checkbox.
+  Check the reattached row before revealing it. The tree probe checks
+  scroll, Follow, active identity and clicks for disabled, absent and
+  enabled checkboxes.
+
 <a id="bug-0397"></a>
 
 - MINOR - FIXED (2026-12-15). Plan reread active row loss. When a Plan

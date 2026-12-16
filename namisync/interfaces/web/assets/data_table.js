@@ -362,6 +362,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       // A row key acts only on its own row: another node at the paged-in
       // index leaves the row detached and sends nothing.
       if (pendingAction !== null && activeElement !== null && activeNodeId === pendingAction.nodeId) {
+        if (pendingAction.event.key === " " && rowCheckbox(activeElement) === null) return;
         if (reveal) revealActiveRow(true);
         rowAction = pendingAction;
       }
