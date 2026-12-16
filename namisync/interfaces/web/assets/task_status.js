@@ -1,5 +1,5 @@
 import * as record from "./task_record.js";
-import { formatByteCount, formatLocalDateTime } from "./render.js";
+import { formatByteCount, formatLocalDateTime } from "./format.js";
 import { wording } from "./causes.js";
 
 const SUBJECTS = Object.freeze({

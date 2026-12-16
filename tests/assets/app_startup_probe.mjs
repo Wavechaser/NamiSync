@@ -224,7 +224,8 @@ const taskRecordUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js
 const navigationUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "navigation.js"), "utf8"))
   .replace("./read_token.js", readTokenUrl));
 const causesUrl = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "causes.js"), "utf8"));
-taskStatusSource = taskStatusSource.replace("./render.js", taskStatusRender).replace("./task_record.js", taskRecordUrl)
+const formatUrl = moduleUrl(await readFile(process.argv[2].replace(/app\.js$/, "format.js"), "utf8"));
+taskStatusSource = taskStatusSource.replace("./format.js", formatUrl).replace("./task_record.js", taskRecordUrl)
   .replace("./causes.js", causesUrl);
 const taskStatusStub = moduleUrl(taskStatusSource);
 const reviewStatusUrl = moduleUrl((await readFile(process.argv[2].replace(/app\.js$/, "review_status.js"), "utf8"))

@@ -316,7 +316,7 @@ def _direction_exceptions(imports: dict[str, list[str]]) -> set[tuple[str, str]]
         "receiver": "appearance readiness",
         "bridge": "bridge",
         "state": "task_record task_status",
-        "shared": "causes read_token legal_content row_highlight",
+        "shared": "causes format read_token legal_content row_highlight",
         "component": (
             "about data_table execution_confirmation file_row filter_menu icons integrity "
             "inventory_review panels plan plan_review presets rail render review_details "
@@ -364,7 +364,6 @@ def test_modules_use_only_local_explicit_js_imports(
         ("presets.js", "bridge.js"),  # S7 createPresetsStore and failure classification
         ("settings.js", "bridge.js"),  # S8 installSetupDefaults
         ("theme.js", "bridge.js"),  # S8 installThemeSelector
-        ("task_status.js", "render.js"),  # S4 byte and date formatters in a DOM module
     }
     assert imports == {
         "app.js": [
@@ -396,14 +395,15 @@ def test_modules_use_only_local_explicit_js_imports(
         "integrity.js": ["./file_row.js", "./icons.js", "./render.js"],
         "panels.js": ["./task_record.js", "./render.js", "./setup.js", "./plan_review.js", "./inventory_review.js"],
         "filter_menu.js": ["./icons.js", "./render.js"],
+        "format.js": [],
         "row_menu.js": ["./render.js"],
-        "inventory_review.js": ["./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./render.js", "./causes.js"],
+        "inventory_review.js": ["./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./format.js", "./render.js", "./causes.js"],
         "plan.js": ["./file_row.js", "./integrity.js", "./render.js"],
         "table_columns.js": [],
         "table_controller.js": [],
-        "plan_review.js": ["./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./render.js", "./task_status.js", "./causes.js"],
+        "plan_review.js": ["./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./format.js", "./render.js", "./task_status.js", "./causes.js"],
         "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./causes.js", "./task_status.js"],
-        "task_status.js": ["./task_record.js", "./render.js", "./causes.js"],
+        "task_status.js": ["./task_record.js", "./format.js", "./causes.js"],
         "task_record.js": ["./read_token.js"],
         "navigation.js": ["./read_token.js"],
         "read_token.js": [],
@@ -436,7 +436,8 @@ def test_modules_use_only_local_explicit_js_imports(
 # table sites behind the shared data table.
 _PAGE_CELL_MODULES = {"plan_review.js": "./plan.js", "inventory_review.js": "./integrity.js"}
 _PAGE_NEUTRAL_IMPORTS = {
-    "./render.js": "inert text rendering and value formatting; builds no chrome",
+    "./format.js": "pure byte and date formatting",
+    "./render.js": "inert text rendering and path formatting; builds no chrome",
     "./icons.js": "icon element factory for page-supplied buttons",
     "./task_status.js": "read-only projections of task state into wording, progress and controls",
     "./task_record.js": "pure accessors over the task record; builds no chrome",
@@ -2549,17 +2550,8 @@ def test_supplemental_node_byte_formatter_uses_binary_units_and_bigints() -> Non
     if node is None:
         pytest.skip("Node.js is unavailable for the supplemental render probe")
     probe = PROJECT_ROOT / "tests" / "assets" / "render_byte_formatter_probe.mjs"
-    renderer = (
-        PROJECT_ROOT
-        / "namisync"
-        / "interfaces"
-        / "web"
-        / "assets"
-        / "render.js"
-    )
-
     completed = run_node_probe(
-        [str(node), str(probe), str(renderer)],
+        [str(node), str(probe), str(PROJECT_ROOT / ASSET_ROOT / "format.js")],
         timeout=10,
     )
 
@@ -2571,7 +2563,7 @@ def test_shared_date_formatter_uses_local_minutes_and_omits_unavailable_values()
     assert node is not None, "Node.js is required for date formatting"
     completed = run_node_probe([
         str(node), str(PROJECT_ROOT / "tests/assets/render_date_formatter_probe.mjs"),
-        str(PROJECT_ROOT / ASSET_ROOT / "render.js"),
+        str(PROJECT_ROOT / ASSET_ROOT / "format.js"),
     ], timeout=10)
     assert completed.returncode == 0, completed.stdout + completed.stderr
 

@@ -483,8 +483,8 @@ request/session/kind is independent of original Plan request, execution session,
 terminal timestamps, operation results and automatic verification. Plan detail,
 anchors/follow and Plan again retain original identity; task status follows
 current activity. The task list now carries the execution ID independently
-of the current session. Browser reconstruction still uses the Plan summary
-until the adoption cutover. The review owns its view revision. Its selection
+of the current session. Browser reconstruction adopts that identity even
+when a Plan read is unavailable. The review owns its view revision. Its selection
 phase comes from the service at the matching selection revision, including
 when a direct execution wins without taking task custody. Auxiliary progress cannot drive
 Plan follow or replace its terminal result.

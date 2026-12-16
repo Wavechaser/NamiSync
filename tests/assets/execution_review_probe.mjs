@@ -8,6 +8,7 @@ function moduleUrl(source) {
 }
 
 process.env.TZ = "UTC";
+const formatUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "format.js"), "utf8"));
 const renderUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "render.js"), "utf8"));
 const planUrl = moduleUrl("export const decoratePlanRow = () => {}; export const updatePlanRowExecution = () => {};");
 const dataTableUrl = moduleUrl("export const createTableHeader = () => ({}); export const createTree = () => ({});");
@@ -18,7 +19,7 @@ const taskRecordUrl = moduleUrl((await readFile(join(dirname(process.argv[2]), "
 const causesUrl = moduleUrl(await readFile(join(dirname(process.argv[2]), "causes.js"), "utf8"));
 const { cause } = await import(causesUrl);
 const taskStatusSource = (await readFile(process.argv[3], "utf8"))
-  .replace("./render.js", renderUrl)
+  .replace("./format.js", formatUrl)
   .replace("./task_record.js", taskRecordUrl)
   .replace("./causes.js", causesUrl);
 const taskStatusUrl = moduleUrl(taskStatusSource);
@@ -45,6 +46,7 @@ const source =(await readFile(process.argv[2], "utf8"))
   .replace("./review_surface.js", reviewSurfaceUrl)
   .replace("./plan.js", planUrl)
   .replace("./icons.js", iconsUrl)
+  .replace("./format.js", formatUrl)
   .replace("./render.js", renderUrl)
   .replace("./task_status.js", taskStatusUrl)
   .replace("./task_record.js", taskRecordUrl)

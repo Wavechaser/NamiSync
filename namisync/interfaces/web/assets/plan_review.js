@@ -6,7 +6,8 @@ import {
   cellText, createReviewSurface, controlNotice, recoveryNotice, lifecycleAdvice, lifecycleGuidance, lifecycleTitle, loadingFacts,
   NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
-import { formatByteCount, formatFilesystemPath, formatLocalDateTime, joinDistinctText, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
+import { formatByteCount, formatLocalDateTime } from "./format.js";
+import { formatFilesystemPath, joinDistinctText, renderFilesystemText, renderText, updateText, visibleFilesystemText } from "./render.js";
 import {
   executionHeadline,
   isCapacityOnlyExecution,
@@ -326,9 +327,9 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       trailing: [planAgain, execute],
       onControl: (action) => { if (current !== null) callbacks.onControl(current, action); },
       onOutcome: (mode, control) => {
-        if (current !== null) callbacks.onRetryOutcome?.(current);
-        else if (control.disabled) return;
-        else if (mode === "reload") callbacks.onReloadPlan?.(currentTask);
+        if (control.disabled) return;
+        if (mode === "reload" && current?.reload == null) callbacks.onReloadPlan?.(currentTask);
+        else if (current !== null) callbacks.onRetryOutcome?.(current);
         else callbacks.onCheckStart?.();
       },
     },
@@ -1042,6 +1043,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     planBreakdown.hidden = linkedVerify || breakdown.length === 0;
     const { snapshot, sessionState, execution } = selectTaskExecution(task);
     const executionState = record.executionExists(task) ? sessionState : null;
+    const missingResult = record.sessionKind(task) === "verify" && record.executionExists(task)
+      && execution.result == null;
     const canExecuteSelection = review.summary.preflight_ready
       && review.summary.selected_operation_count > 0
       && !record.selectionCommitted(task);
@@ -1074,7 +1077,8 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const executeTitle = executePhase == null ? "Execution phase finished"
       : ({completed: "Execution completed", failed: "Execution failed", canceled: "Execution canceled",
         incomplete: "Execution needs review"})[executePhase.status] ?? "Execution needs review";
-    const statusTitle = record.drainUnavailable(task) ? digest.title : settledExecute ? executeTitle : lifecycleActive ? lifecycleTitle(control.state, subject)
+    const statusTitle = missingResult ? "Execution result unavailable"
+      : record.drainUnavailable(task) ? digest.title : settledExecute ? executeTitle : lifecycleActive ? lifecycleTitle(control.state, subject)
       : linkedVerify ? terminalState ? verifyTitle : "Verifying"
       : terminalState && displayExecution.result === null
       ? digest.title : executionPresentation.title ?? (record.executionExists(task) ? "Execution" : digest.title);
@@ -1100,7 +1104,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const factsText = snapshot?.progress_inconsistent === true
       ? [statusFacts, "Some progress updates were inconsistent."].filter(Boolean).join(" · ")
       : statusFacts;
-    const tone = settledExecute ? executePhase == null ? "completed"
+    const tone = missingResult ? "attention" : settledExecute ? executePhase == null ? "completed"
       : ({completed: "completed", canceled: "canceled"})[executePhase.status] ?? "error"
       : linkedVerify ? terminalState ? ({completed: linkedWarnings === "" ? "completed" : "attention", canceled: "canceled", incomplete: "attention"})[verifyOutcome] ?? "error"
         : control.state === "paused" ? "paused" : "verifying"
@@ -1157,7 +1161,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     // independent Cancel's.
     const controlCheckFirst = controlAttempt?.recovery?.canCheck === true
       && (!controlAttempt.independent || review.recovery?.state === "fixed-unknown");
-    const reloadOutcome = !controlCheckFirst && review.reload != null;
+    const reloadOutcome = !controlCheckFirst && (review.reload != null || missingResult);
     // The status line names only that step: under Reload, a checkable outcome's
     // Check guidance waits, and the message that directs to Reload shows, also
     // beside a fixed outcome's warning.
@@ -1189,8 +1193,10 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       executionPresentation.advisory,
       lifecycleActive ? advice : "",
       isCapacityOnlyExecution(displayExecution) ? "Free target space, then restart task with Plan Again." : ""])
-      || (record.executionExists(task) ? terminalState ? lifecycleGuidance(control.state, subject, page, true)
+      || (missingResult ? reviewReading ? "Reading the execution result…" : "Reload view to read the execution result."
+        : record.executionExists(task) ? terminalState ? lifecycleGuidance(control.state, subject, page, true)
         : settledExecute ? "Automatic verification is running. Select Integrity for its live progress." : guidance
+          : review.summary.selection_state === "committed" ? "This selection was committed outside this task."
           : "Review the selected changes before executing.");
     updateText(globalStatus, [factsText, actionMessage].filter(Boolean).join(" · "));
     // The server's capabilities decide which control is offered; the

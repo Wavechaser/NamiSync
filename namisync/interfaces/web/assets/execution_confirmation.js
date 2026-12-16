@@ -170,6 +170,12 @@ export function createExecutionConfirmation(backgroundRoots, presentation = {}) 
       throw error;
     }
     cancel.focus();
+    const shown = current;
+    return () => {
+      if (current !== shown || shown.settled) return;
+      shown.settled = true;
+      closeAfterExit(shown);
+    };
   }
 
   return Object.freeze({ element: dialog, show });

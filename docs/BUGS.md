@@ -2194,6 +2194,28 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0409"></a>
+
+- MODERATE - FIXED (2026-12-16). Task observation regression.
+  An overlapping list could restore a replaced session or removed task.
+  Active progress could also outlive a terminal listing. The shell
+  tracked some local mutations but missed intervening lists and release,
+  and readers preferred old progress. List acceptance and release now
+  invalidate outstanding reads. The record retires superseded progress
+  and rejects late active snapshots. Tested replacement, removal, release
+  and terminal progress in Inventory and the execution rail.
+
+<a id="bug-0408"></a>
+
+- MODERATE - FIXED (2026-12-16). Execution identity divergence.
+  Losing Execute's reply and moving to Verify could strand Check and
+  Close when a forced Plan read failed or was busy. Admission evidence
+  also left an open destructive confirmation behind. The shell inferred
+  execution from the current session or selection commitment. The task
+  record now adopts the original execution ID across Verify. Matching
+  evidence settles the attempt and dismisses its dialog. Tested terminal
+  custody, late replies and a direct commitment without a task session.
+
 <a id="bug-0407"></a>
 
 - MODERATE - FIXED (2026-12-16). Concurrent start refusal mapping omission.

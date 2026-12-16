@@ -286,7 +286,7 @@ const taskStatusUrl = realModules.url("task_status.js");
 const { selectTaskExecution, taskStatusDigest } = await import(taskStatusUrl);
 const { cause, causeCodes, ERROR_MESSAGES, wording } = await realModules.load("causes.js");
 const { admissionUnresolved: taskAdmissionUnresolved, controlState, executionExists: taskExecutionExists,
-  selectionCommitted, sessionState: taskSessionState } = await realModules.load("task_record.js");
+  originalExecutionFact, selectionCommitted, sessionState: taskSessionState } = await realModules.load("task_record.js");
 // Every render's message holders are null or table causes (cause_holders.mjs).
 installCauseHolderCheck(causeCodes());
 const PLAN_UNAVAILABLE = wording(cause("plan_unavailable"));
@@ -616,7 +616,11 @@ const executionConfirmationSource = `
     globalThis.executionConfirmationHarness.roots = roots;
     return {
       element: new HTMLElement("dialog"),
-      show(request) { globalThis.executionConfirmationHarness.confirmationRequests.push(request); },
+      show(request) {
+        const dialog = { ...request, dismissals: 0 };
+        globalThis.executionConfirmationHarness.confirmationRequests.push(dialog);
+        return () => { dialog.dismissals += 1; };
+      },
     };
   }
 `;
@@ -1567,9 +1571,7 @@ assert.equal(
   "a released plan drain cannot change the execution session",
 );
 const preRefreshReview = reviewRenders.at(-1).review.review;
-// The synthetic replacement review is not the frozen attempt review; place it at
-// the accepted-admission boundary while the forced refresh remains withheld.
-preRefreshReview.pending = null;
+assert.equal(preRefreshReview.pending, null, "the replacement review no longer holds the accepted admission");
 globalThis.planReviewHarness.callbacks.onControl(preRefreshReview, "pause");
 assert.equal(preRefreshReview.pending, "pause", "control feedback precedes its receipt");
 assert.deepEqual(calls.at(-1), ["control-execution", TASK_G, executionSession, "pause"]);
@@ -1600,6 +1602,8 @@ assert.equal(preRefreshReview.message, null, "recovery stores no lifecycle copy"
 // used: it creates a different task identity.
 const viewWindowBase = planWindows.length;
 admissionReload.reject(new Error("post-admission reload failed"));
+await turns();
+assert.equal(planOpens.length, admissionOpenBase + 1, "Execute starts a single post-admission Plan read");
 await until(() => planWindows.length === viewWindowBase + 1);
 const retainedAdmissionReview = reviewRenders.at(-1).review.review;
 const unchangedSelection = retainedAdmissionReview.summary;
@@ -4439,15 +4443,15 @@ await until(() => auxiliaryTask.review.review !== null);
 assert.equal(auxiliaryTask.snapshot.requestId, auxiliaryRequestId);
 assert.equal(auxiliaryTask.snapshot.planRequestId, auxiliaryPlanId);
 assert.equal(auxiliaryTask.snapshot.executionSessionId, originalExecutionId);
-assert.equal(auxiliaryTask.review.originalExecutionFact.planRequestId, auxiliaryPlanId,
+assert.equal(originalExecutionFact(auxiliaryTask).planRequestId, auxiliaryPlanId,
   "reconstruction observes original execution facts under the retained Plan identity");
-assert.equal(auxiliaryTask.review.originalExecutionFact.execution.session_id, originalExecutionId);
+assert.equal(originalExecutionFact(auxiliaryTask).execution.session_id, originalExecutionId);
 assert.equal(auxiliaryTask.review.reviewSessionId, originalExecutionId);
 assert.equal(auxiliaryTask.review.review.summary.request_id, auxiliaryPlanId);
 assert.equal(selectTaskExecution(auxiliaryTask).execution.session_id, originalExecutionId);
 const reportedExecution = (result) => taskWith(auxiliaryTask, {originalExecutionFact: {
-  ...auxiliaryTask.review.originalExecutionFact,
-  execution: {...auxiliaryTask.review.originalExecutionFact.execution, result}}});
+  ...originalExecutionFact(auxiliaryTask),
+  execution: {...originalExecutionFact(auxiliaryTask).execution, result}}});
 assert.equal(selectTaskExecution(reportedExecution({disposition: "run", canceled: false, headline: "failed"})).sessionState,
   "failed", "a later session reads the execution session's state from its reported result");
 assert.equal(taskStatusDigest(auxiliaryTask).title, "Verifying");
@@ -4456,7 +4460,7 @@ const auxiliaryError = auxiliaryTask.causes.error;
 assert.equal(auxiliaryError.code, "task_updates_stopped_close");
 const auxiliaryReloadBase = planOpens.length;
 const auxiliaryReloadWindowBase = planWindows.length;
-const auxiliaryOriginalFact = auxiliaryTask.review.originalExecutionFact;
+const auxiliaryOriginalFact = originalExecutionFact(auxiliaryTask);
 probe.pages.plan.onReloadPlan(auxiliaryTask);
 await until(() => planOpens.length === auxiliaryReloadBase + 1);
 planOpens[auxiliaryReloadBase].resolve(auxiliaryPlan);
@@ -4465,7 +4469,7 @@ planWindows[auxiliaryReloadWindowBase].resolve(planWindow(auxiliaryPlan));
 await until(() => !auxiliaryTask.review.reviewLoading);
 assert.equal(auxiliaryTask.causes.error, auxiliaryError,
   "an original Plan reload cannot clear current auxiliary recovery feedback");
-assert.equal(auxiliaryTask.review.originalExecutionFact, auxiliaryOriginalFact,
+assert.equal(originalExecutionFact(auxiliaryTask), auxiliaryOriginalFact,
   "an equal-revision reload does not replace original execution facts with auxiliary activity");
 taskButton(auxiliaryTask.label).click();
 const planDisposeBase = globalThis.planReviewHarness.disposeCount;
@@ -5122,15 +5126,20 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   assert.deepEqual(globalThis.taskHarness.selector.options[1],
     { id: "verify", label: "Integrity", available: true, current: false, reason: null },
     "a re-listed released execution opens Integrity before its Plan review is read");
+  const live = pageSnapshot(running.id, active.session_id, { lifecycle_state: "running" });
+  drains.get(running.id).acceptUpdate(stateUpdate("running"), live);
+  const terminal = await requestList();
+  terminal.resolve({ tasks: [bystander, complete, { ...active, session_state: "failed" }] });
+  await turns();
+  assert.equal(taskSessionState(running), "failed");
+  assert.equal(taskButton(running.label).children[0].textContent, "Execution failed",
+    "a terminal listing supersedes a retained active snapshot on the same session");
+  assert.equal(selectTaskExecution(running).sessionState, "failed", "the pane agrees with the rail");
 }
 
 {
-  // Evidence that an Execute admission's execution exists settles the
-  // admission as accepted (app.js setOriginalExecutionSession), whichever path
-  // brings it: a Plan read naming the execution after a release, the list
-  // re-adopting the execution session, linked verification on it, or a Plan
-  // read forced when the task moves to its linked Verify session. Each case
-  // starts from a lost reply ("lost reply", checkable) or an uncertain start.
+  // A Plan read, the execution's own listing or a later Verify listing can
+  // identify the original execution. A committed selection alone cannot.
   const okResult = { headline: "success", filesystem: "completed", integrity: "verified", recording: "ok", audit: "ok",
     disposition: "ran", canceled: false, error: null,
     phases: [{ phase: "execute", status: "completed", items_done: 1, items_total: 1 }], bytes_done: "1", bytes_total: "1",
@@ -5138,7 +5147,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     review_refusal: null };
   const spareId = `task-${"5e".repeat(16)}`;
   let caseIndex = 0;
-  async function unresolvedAdmission(outcome, planState = "completed") {
+  async function openAdmissionPlan(overrides = {}, planState = "completed") {
     caseIndex += 1;
     const id = `${(0x60 + caseIndex).toString(16)}`.repeat(16);
     const taskId = `task-${id}`;
@@ -5153,7 +5162,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     probe.select(taskId);
     await until(() => planOpens.length === openBase + 1);
     const ready = planSummary({ task_id: taskId, request_id: id, preflight_ready: true, preflight_refusal_count: 0,
-      warning_count: 0, view_revision: 1 });
+      warning_count: 0, view_revision: 1, ...overrides });
     planOpens.at(-1).resolve(ready);
     await until(() => planWindows.length === windowBase + 1);
     planWindows.at(-1).resolve(planWindow(ready));
@@ -5163,6 +5172,11 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
         pageSnapshot(taskId, id, { session_state: "completed" }));
       await turns();
     }
+    return { task, taskId, id, ready, executionSession: `${id.slice(0, 2)}6c`.repeat(8) };
+  }
+  async function unresolvedAdmission(outcome, planState) {
+    const admission = await openAdmissionPlan({}, planState);
+    const { task } = admission;
     const executionBase = planExecutions.length;
     globalThis.planReviewHarness.callbacks.onExecute(task.review.review, executeInvoker);
     await until(() => planExecutions.length === executionBase + 1);
@@ -5183,8 +5197,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     assert.equal(taskStatusDigest(task).title, "Plan ready");
     assert.equal(renderedView(task).closeBlockReason?.code,
       outcome === "uncertain" ? "outcome_unconfirmed" : "close_execution_in_flight");
-    return { id, taskId, task, ready, executionBase, checks: () => checks,
-      executionSession: `${id.slice(0, 2)}6c`.repeat(8) };
+    return { ...admission, executionBase, checks: () => checks };
   }
   const committedFor = (admission, result = null) => planSummary({ task_id: admission.taskId,
     request_id: admission.id, selection_state: "committed", preflight_ready: true, preflight_refusal_count: 0,
@@ -5208,10 +5221,13 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     assert.equal(admission.checks(), 0, `${label}: no Check outcome is sent`);
   }
   const integrity = () => globalThis.taskHarness.selector.options[1];
-  const relist = (admission, kind = "sync-execution", sessionId = admission.executionSession, state = "active") =>
-    showListed({ task_id: admission.taskId, session_id: sessionId, session_state: state,
-      session_released: false, task_kind: "sync-plan", request_id: sessionId, plan_request_id: admission.id,
-      session_kind: kind, execution_session_id: admission.executionSession });
+  const listedSession = (admission, kind, sessionId, state) => ({
+    task_id: admission.taskId, session_id: sessionId, session_state: state,
+    session_released: false, task_kind: "sync-plan", request_id: sessionId, plan_request_id: admission.id,
+    session_kind: kind, execution_session_id: admission.executionSession,
+  });
+  const relist = (admission, kind = "sync-execution", sessionId = admission.executionSession) =>
+    showListed(listedSession(admission, kind, sessionId, "active"));
 
   {
     // pathB2: the Plan session's release forces a Plan read that names the
@@ -5367,22 +5383,94 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
       `${outcome} linked: selecting the released run reads its Integrity`);
   }
 
-  {
-    // lostreply-verify: the list re-adopts the task on its linked Verify
-    // session; the move forces a Plan read, which names the execution.
+  for (const [state, read] of [["active", "busy"], ["active", "failed"], ["completed", "none"]]) {
     const admission = await unresolvedAdmission("lost reply");
-    const readBase = planOpens.length;
-    const windowBase = planWindows.length;
-    await relist(admission, "verify", `${admission.id.slice(0, 2)}4d`.repeat(8));
-    await until(() => planOpens.length === readBase + 1);
-    assert.equal(taskAdmissionUnresolved(admission.task), true, "the Verify session alone names no execution");
-    const committed = committedFor(admission, okResult);
-    planOpens.at(-1).resolve(committed);
-    await until(() => planWindows.length === windowBase + 1);
-    planWindows.at(-1).resolve(planWindow(committed));
-    await until(() => admission.task.review.review.summary === committed);
-    settled(admission, "lostreply-verify", "Verifying");
-    assert.equal(integrity(admission).available, true, "lostreply-verify: Integrity opens");
+    const { task, taskId, executionSession, executionBase } = admission;
+    const verify = `${admission.id.slice(0, 2)}4d`.repeat(8);
+    const oldDrain = drains.get(taskId);
+    const list = await requestList(taskId);
+    const reads = planOpens.length;
+    if (read !== "none") {
+      probe.pages.plan.onReloadPlan(task);
+      await until(() => planOpens.length === reads + 1);
+      if (read === "failed") {
+        planOpens[reads].reject(new Error("Plan unavailable before Verify"));
+        await until(() => !task.review.reviewLoading);
+      }
+    }
+    const expectedReads = planOpens.length;
+    list.resolve({ tasks: [bystander, listedSession(admission, "verify", verify, state)] });
+    await turns();
+    assert.equal(task.snapshot.executionSessionId, executionSession,
+      "the Verify list identifies the execution immediately, even before release");
+    const title = state === "active" ? "Verifying" : "Verification completed";
+    settled(admission, `Verify with ${read} Plan read`, title);
+    assert.equal(integrity().available, true);
+    assert.equal(planOpens.length, expectedReads, `Verify with ${read} Plan read does not force another read`);
+    const drain = drains.get(taskId);
+    assert.notEqual(drain, oldDrain);
+    if (state === "completed") {
+      const terminal = task.snapshot.snapshot;
+      drain.acceptUpdate(stateUpdate("running"), pageSnapshot(taskId, verify, { lifecycle_state: "running" }));
+      assert.equal(task.snapshot.snapshot, terminal, "an old active drain cannot revive terminal Verify progress");
+    }
+    if (read === "busy") planOpens[reads].reject(new Error("Plan unavailable after Verify"));
+    oldDrain.acceptUpdate(stateUpdate("paused"), pageSnapshot(taskId, admission.id, { lifecycle_state: "paused" }));
+    oldDrain.acceptRelease(taskId, admission.id);
+    await turns();
+    planExecutions[executionBase].resolve({ task_id: taskId, session_id: executionSession, request_id: executionSession });
+    await turns();
+    assert.equal(drains.get(taskId), drain, "the delayed original reply cannot replace Verify's drain");
+    assert.equal(task.snapshot.sessionId, verify);
+    assert.equal(task.snapshot.sessionReleased, false);
+    assert.equal(taskSessionState(task), state);
+    assert.equal(planOpens.length, expectedReads, `after Verify with ${read} Plan read, no admission evidence read`);
+    settled(admission, "late Execute reply", title);
+    probe.close(taskId);
+    assert.deepEqual(calls.at(-1), ["close", taskId, verify]);
+  }
+
+  for (const removed of [false, true]) {
+    // A list requested before the dialog opened can supersede confirmation.
+    const admission = await openAdmissionPlan({ requires_destructive_confirmation: true, destructive_operation_count: 1 });
+    const { task, taskId, executionSession } = admission;
+    const list = await requestList(taskId);
+    const base = planExecutions.length;
+    probe.pages.plan.onExecute(task.review.review, executeInvoker);
+    const dialog = confirmationRequests.at(-1);
+    assert.equal(task.review.review.pending, "confirmation");
+    assert.equal(dialog.dismissals, 0);
+    list.resolve({ tasks: removed ? [bystander] : [bystander,
+      listedSession(admission, "sync-execution", executionSession, "active")] });
+    await turns();
+    assert.equal(dialog.dismissals, 1, "a superseded confirmation retires once");
+    if (removed) assert.equal(probe.task(taskId), undefined);
+    else {
+      assert.equal(task.review.review.pending, null);
+      assert.equal(renderedView(task).closeBlockReason, null);
+    }
+    dialog.onConfirm();
+    await turns();
+    assert.equal(planExecutions.length, base, "an obsolete confirmation cannot submit Execute");
+  }
+
+  {
+    // A direct caller committed this selection without handing the task a session.
+    const listsBefore = lists.length;
+    const { task, taskId, id } = await openAdmissionPlan({ selection_state: "committed" });
+    await turns();
+    assert.equal(selectionCommitted(task), true);
+    assert.equal(taskExecutionExists(task), false, "direct commitment does not create desktop custody");
+    assert.equal(integrity().available, false);
+    assert.equal(lists.length, listsBefore + 1, "only the bystander triggers a list");
+    assert.equal(renderedView(task).closeBlockReason, null);
+    const counts = [planSelections.length, planExecutions.length];
+    probe.pages.plan.onSelect(task.review.review, task.review.review.window.rows[0], false);
+    probe.pages.plan.onExecute(task.review.review, executeInvoker);
+    await turns();
+    assert.deepEqual([planSelections.length, planExecutions.length], counts);
+    probe.close(taskId);
+    assert.deepEqual(calls.at(-1), ["close", taskId, id]);
   }
 
   {

@@ -114,7 +114,6 @@ with its last consumer. The global checks cover direct source references.
 | `presets.js` → `bridge.js` | `createPresetsStore` operations and `failureClass` (S7) |
 | `settings.js` → `bridge.js` | `installSetupDefaults` read, commit and transport handling (S8) |
 | `theme.js` → `bridge.js` | `installThemeSelector` default cosmetic read and replace (S8) |
-| `task_status.js` → `render.js` | Status selectors use byte and date formatters from a module that also builds DOM (S4) |
 
 **Target responsibilities, pending cutover.** The host admits effects and
 owns committed scope, task, session and effect identity, terminal evidence and bounded

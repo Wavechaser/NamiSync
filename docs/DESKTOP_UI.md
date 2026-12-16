@@ -482,7 +482,8 @@ at a time, and disposes every part when the page disposes. When Details that
 held focus is hidden, by the Details button or an update, focus goes to the
 Details button, or to the status title when no review remains. A static check
 (`test_frontend_static.py`) limits page imports to the surface, the page's cell
-module, the neutral `render.js`, `icons.js`, `causes.js` (cause wording), `task_status.js` and
+module, the neutral `render.js`, `format.js` (bytes and dates), `icons.js`,
+`causes.js` (cause wording), `task_status.js` and
 `task_record.js` (the task record's constructor and read accessors), and the
 shared data table (`data_table.js`). In page source it forbids roles, keydown
 listeners, `ResizeObserver` and classes owned by the shared parts, including
@@ -1305,8 +1306,9 @@ unknown Cancel. Explicit Close after a fixed review/control error still needs th
 exact native task/session and cannot resolve the old outcome. Unknown start,
 execution admission, release and Close remain fenced; disabled Close explains why.
 Retained execution-admission guidance survives review reconstruction until proof of
-the run (its listed execution session, a Plan read naming it, its progress or linked
-verification) settles the admission as accepted; its Check and fence then go.
+the run (its listed execution ID, including during Verify, or a Plan read
+naming it) settles the admission as accepted. Its Check and fence then go.
+An obsolete open confirmation closes without submitting or canceling.
 
 ### Retained execution and issue presentation
 

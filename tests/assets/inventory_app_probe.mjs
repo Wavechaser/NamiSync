@@ -201,7 +201,7 @@ taskSnapshot = { task_id: taskId, session_id: sessionId, session_state: "active"
   plan_request_id: null, session_kind: "inventory" };
 // Each unrelated Plan again completion prompts the shell to list tasks without
 // moving the selected page. Hold them before starting the foreground races.
-const backgroundPlans = Array.from({ length: 48 }, (_, index) => {
+const backgroundPlans = Array.from({ length: 51 }, (_, index) => {
   const id = (1000 + index).toString(16).padStart(32, "0");
   return { task_id:"task-" + id, session_id:id, request_id:id, plan_request_id:id,
     task_kind:"sync-plan", session_kind:"sync-plan", session_state:"completed",
@@ -1405,7 +1405,7 @@ const copiedReview = copiedTask.review.inventoryReview;
 const copiedExecution = {session_id:copiedTask.snapshot.executionSessionId, execution_revision:7,
   has_successful_copied_files:true, result:{headline:"success", disposition:"ran", recording:"ok"}};
 // A run re-listed before its Plan read has no reported copies yet.
-assert.equal(copiedTask.review.originalExecutionFact, null);
+assert.equal(copiedTask.snapshot.originalExecutionFact, null);
 const unreadCopiesBase = calls.filter(([name]) => name === "integrity-start").length;
 probe.pages.inventory.onCopiedStart(copiedReview); await tick(false);
 assert.equal(calls.filter(([name]) => name === "integrity-start").length, unreadCopiesBase,
@@ -1422,12 +1422,12 @@ await readExecutionFact(copiedTask, "foreign-plan",
   {...copiedExecution, execution_revision:9});
 await readExecutionFact(copiedTask, copiedTask.snapshot.planRequestId,
   {...copiedExecution, session_id:"foreign-execution", execution_revision:9});
-assert.equal(copiedTask.review.originalExecutionFact.execution.has_successful_copied_files, false,
+assert.equal(copiedTask.snapshot.originalExecutionFact.execution.has_successful_copied_files, false,
   "older or foreign facts cannot re-enable a known-empty action");
 await readExecutionFact(copiedTask, copiedTask.snapshot.planRequestId,
   {...copiedExecution, execution_revision:9, has_successful_copied_files:null});
 copiedReview.summary = {...copiedReview.summary, selected_file_count:0, hidden_selected_file_count:0};
-const retainedOriginal = copiedTask.review.originalExecutionFact;
+const retainedOriginal = copiedTask.snapshot.originalExecutionFact;
 const copiedStartBase = calls.filter(([name]) => name === "integrity-start").length;
 delayedIntegrityStart = defer();
 probe.pages.inventory.onCopiedStart(copiedReview);
@@ -1440,7 +1440,7 @@ assert.equal(calls.filter(([name]) => name === "integrity-start").length, copied
   "unknown copied truth preserves server admission and a double gesture starts one command");
 assert.deepEqual(calls.findLast(([name]) => name === "integrity-start").slice(5), ["verify", false, "copied"]);
 assert.equal(copiedTask.snapshot.sessionKind, "verify");
-assert.equal(copiedTask.review.originalExecutionFact, retainedOriginal);
+assert.equal(copiedTask.snapshot.originalExecutionFact, retainedOriginal);
 assert.equal(drains.at(-1)[1], copiedTask.snapshot.sessionId,
   "ordinary copied session is adopted after returning to Plan");
 probe.switchPane("verify");
@@ -1501,7 +1501,7 @@ Object.assign(cacheReview.summary, {view_revision:0, highlight_revision:0,
 Object.assign(cacheReview.window, {offset:512, rows:[cacheRow], disposition:"current",
   view_revision:0, highlight_revision:0});
 const cacheSummary = cacheReview.summary, cacheFollow = cacheReview.follow;
-const cacheFact = cacheOwner.review.originalExecutionFact;
+const cacheFact = cacheOwner.snapshot.originalExecutionFact;
 const priorPlanWindow = globalThis.inventoryHarness.getPlanWindow;
 const staleDetail = defer(), freshWindow = defer();
 let evidenceReads = 0;
@@ -1523,7 +1523,7 @@ assert.equal(calls.findLast(([name]) => name === "plan-window")[3], 512);
 assert.equal(cacheReview.summary, cacheSummary);
 assert.equal(cacheReview.follow, cacheFollow);
 assert.equal(cacheReview.scrollTop, 512 * 24);
-assert.equal(cacheOwner.review.originalExecutionFact, cacheFact);
+assert.equal(cacheOwner.snapshot.originalExecutionFact, cacheFact);
 globalThis.inventoryHarness.getPlanWindow = priorPlanWindow;
 planWindowResponse = {...cacheReview.window};
 for (const kind of ["inventory", "verify"]) {
@@ -1543,7 +1543,7 @@ for (const kind of ["inventory", "verify"]) {
   assert.equal(cacheReview.window.offset, 512);
   assert.equal(cacheReview.summary, cacheSummary);
   assert.equal(cacheReview.follow, cacheFollow);
-  assert.equal(cacheOwner.review.originalExecutionFact, cacheFact);
+  assert.equal(cacheOwner.snapshot.originalExecutionFact, cacheFact);
 }
 // An older Plan or execution detail read that resolves after a newer read of
 // the same row replaced its detail neither changes the review nor repaints it:
@@ -3022,5 +3022,60 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     assert.equal(watched.review.cadence.automaticReviewAt, reviewedAt,
       `no automatic review fires for a task left for ${destination}`);
   }
+
+  // Progress arriving after a terminal record and a list captured before
+  // release must preserve both the terminal snapshot and released custody.
+  const terminal = {...otherSummary, session_state:"completed", lifecycle_state:"completed",
+    phase:null, session_progress:null, active_item:null, terminal_result:null,
+    presentation:{item_percent:null, indeterminate:false}};
+  update(other, otherSummary.session_id, {update_type:"record"}, terminal);
+  const beforeRelease = defer();
+  globalThis.inventoryHarness.listTasks = () => beforeRelease.promise;
+  await requestList();
+  release(other, otherSummary.session_id);
+  globalThis.inventoryHarness.listTasks = () => defer().promise;
+  beforeRelease.resolve({tasks:[watchedSummary, {...otherSummary, session_state:"completed"}]});
+  await tick();
+  update(other, otherSummary.session_id, {update_type:"progress"}, {...terminal,
+    session_state:"active", lifecycle_state:"running", session_progress:"continuation"});
+  assert.deepEqual({released:other.snapshot.sessionReleased, state:taskSessionState(other),
+    snapshot:other.snapshot.snapshot.session_state},
+    {released:true, state:"completed", snapshot:"completed"}, "stale list and progress cannot undo release or terminal evidence");
+
+  // A Plan read proving execution prompts a second list without another
+  // local start. Hold any retry so it cannot repair an obsolete paint.
+  Object.assign(otherSummary, {session_state:"completed", session_released:true});
+  retained.push(watchedSummary);
+  const plan = {task_id:"task-" + "b9".repeat(16), session_id:"ba".repeat(16),
+    request_id:"bb".repeat(16), plan_request_id:"bb".repeat(16), task_kind:"sync-plan",
+    session_kind:"sync-plan", session_state:"completed", session_released:true, execution_session_id:null};
+  const planTask = await listTask(plan);
+  const executing = {...plan, session_id:"bc".repeat(16), execution_session_id:"bc".repeat(16),
+    session_kind:"sync-execution", request_id:"bd".repeat(16), session_state:"active", session_released:false};
+  const replacement = {...watchedSummary, session_id:"be".repeat(16), request_id:"bf".repeat(16)};
+  const older = defer(), newer = defer();
+  globalThis.inventoryHarness.listTasks = () => older.promise;
+  await requestList();
+  const firstRead = listRequests;
+  globalThis.inventoryHarness.listTasks = () => newer.promise;
+  await readExecutionFact(planTask, plan.request_id, {session_id:executing.session_id, execution_revision:1,
+    result:null, refusal:null});
+  assert.equal(listRequests, firstRead + 1, "Plan evidence requests a new list before the old reply arrives");
+  globalThis.inventoryHarness.listTasks = () => defer().promise;
+  newer.resolve({tasks:[executing, replacement]});
+  await tick();
+  assert.equal(watched.snapshot.sessionId, replacement.session_id);
+  assert.equal(probe.task(other.id), undefined);
+  const replacementDrains = drains.length;
+  older.resolve({tasks:[plan, watchedSummary, otherSummary]});
+  await tick();
+  assert.equal(watched.snapshot.sessionId, replacement.session_id, "an older list cannot undo a replacement");
+  assert.equal(probe.task(other.id), undefined, "an older list cannot resurrect a removed task");
+  assert.equal(drains.length, replacementDrains, "discarding the old list attaches no obsolete drains");
+
+  update(watched, watchedSummary.session_id, {update_type:"record"}, {...terminal, ...watchedSummary, session_state:"completed"});
+  release(watched, watchedSummary.session_id);
+  assert.equal(taskSessionState(watched), "active", "a retired drain cannot end the replacement");
+  assert.equal(watched.snapshot.sessionReleased, false);
 }
 process.stdout.write("ok\n");

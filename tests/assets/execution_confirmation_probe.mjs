@@ -229,6 +229,25 @@ frame();
 assert.equal(dialog.open, false, "callback failure cannot strand the inert page");
 assert.equal(app.inert, false);
 
+const retired = {
+  destructiveOperationCount: 1, returnFocus: trigger,
+  onCancel: () => assert.fail("host settlement cannot cancel"),
+  onConfirm: () => assert.fail("host settlement cannot submit"),
+};
+const dismiss = confirmation.show(retired);
+dismiss();
+confirm.dispatch("click");
+frame(); frame(); frame();
+assert.equal(dialog.open, false);
+assert.equal(app.inert, false);
+assert.equal(document.activeElement, trigger);
+const dismissNext = confirmation.show(retired);
+dismiss();
+frame(); frame(); frame();
+assert.equal(dialog.open, true, "late settlement belongs to its own dialog");
+dismissNext();
+frame(); frame(); frame();
+
 dialog.showModal = () => { throw new Error("native modal unavailable"); };
 assert.throws(() => confirmation.show({
   destructiveOperationCount: 1,

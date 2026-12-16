@@ -1261,9 +1261,9 @@ Only `assets/bridge.js` may reference `window.pywebview`; the host exposes only 
 ### Desktop ownership traces
 
 The [module direction](ARCHITECTURE.md#13-desktop-module-direction) applies
-now. The transitions below describe the target for each cutover. Today
-`app.js` still writes the record exposed by `task_record.js` and coordinates
-commands. See [delivery evidence](BRIDGE.md#desktop-result-ownership),
+now. `task_record.js` publishes read-only task observations. The shell
+still coordinates commands and review reads. See
+[delivery evidence](BRIDGE.md#desktop-result-ownership),
 [projection freshness](PRESENTATION.md#desktop-projection-lifetimes) and
 [user behavior](DESKTOP_UI.md#desktop-consolidation-targets).
 
@@ -1281,10 +1281,14 @@ task publication invalidates the old view once.
 `TaskLifecycle.publish_start` binds the original execution session. The
 task summary publishes it with current custody. Verify replaces the current
 session and release ends custody. Neither erases the execution's identity
-for the retained plan. Retire it with that plan or task. Replace the forced
-`adoptTask` evidence read and competing Plan and start reply writes through
-`setOriginalExecutionSession` with one adoption transition. The command
-owner settles the matching attempt once even if Verify is already current.
+for the retained plan. Retire it with that plan or task. List and start
+replies enter `observeSession`. Plan evidence can identify the execution
+before a list catches up. A committed selection alone locks editing
+without implying task custody. A listed execution ID settles the matching
+attempt and retires any open confirmation even during Verify, without
+forcing a Plan read. An intervening mutation or accepted list invalidates
+outstanding list reads. Drain updates must match the retained task and
+session. Terminal and release evidence survive older progress.
 
 **Close during a review read (S4–S5).** Today `closeRetainedTask` copies
 Close into both reviews' pending fields and loads reconstruct the hold via

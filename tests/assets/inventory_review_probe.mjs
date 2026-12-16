@@ -2506,15 +2506,15 @@ assert.equal(presentationAction("inventory-verify").textContent, "Verify selecte
 assert.equal(presentationAction("verify-copied-files").hidden, false);
 presentationAction("verify-copied-files").click();
 assert.deepEqual(copiedStarts, [[presentationReview]]);
-const retainedCopiedFact = presentationTask.review.originalExecutionFact;
+const retainedCopiedFact = presentationTask.snapshot.originalExecutionFact;
 // A run re-listed before its Plan read has no reported copies yet.
-presentationTask.review.originalExecutionFact = null;
+presentationTask.snapshot.originalExecutionFact = null;
 presentationPane.render(presentationTask);
 assert.equal(presentationAction("verify-copied-files").hidden, true,
   "Verify copied waits for the run's reported copies");
-presentationTask.review.originalExecutionFact = retainedCopiedFact;
+presentationTask.snapshot.originalExecutionFact = retainedCopiedFact;
 presentationReview.summary = {...presentationReview.summary, selected_file_count:1};
-presentationTask.review.originalExecutionFact = {...retainedCopiedFact,
+presentationTask.snapshot.originalExecutionFact = {...retainedCopiedFact,
   execution:{...retainedCopiedFact.execution, has_successful_copied_files:false}};
 presentationPane.render(presentationTask);
 assert.equal(presentationAction("verify-copied-files").disabled, true);
@@ -2537,22 +2537,22 @@ assert.equal(walk(presentationPane.element).find(value => value.classList.contai
   "Current ledger", "the ledger does not claim an inventory scan");
 assert.match(text(presentationPane.element), /There are no files available for verification/);
 assert.doesNotMatch(text(presentationPane.element), /Use Verify selected/);
-presentationTask.review.originalExecutionFact = retainedCopiedFact;
+presentationTask.snapshot.originalExecutionFact = retainedCopiedFact;
 presentationPane.render(presentationTask);
 assert.equal(walk(presentationPane.element).find(value => value.classList.contains("nami-plan-review__status-title")).textContent,
   "Current ledger", "copied files also do not turn a ledger publication into a scan");
 presentationReview.summary = copiedSummary;
 for (const unknown of [null,
   {...retainedCopiedFact, execution:{...retainedCopiedFact.execution, has_successful_copied_files:null}},
-  {...presentationTask.review.originalExecutionFact, planRequestId:"foreign-plan"},
-  {...presentationTask.review.originalExecutionFact, execution:{...presentationTask.review.originalExecutionFact.execution, session_id:"foreign-execution"}},
+  {...presentationTask.snapshot.originalExecutionFact, planRequestId:"foreign-plan"},
+  {...presentationTask.snapshot.originalExecutionFact, execution:{...presentationTask.snapshot.originalExecutionFact.execution, session_id:"foreign-execution"}},
 ]) {
-  presentationTask.review.originalExecutionFact = unknown;
+  presentationTask.snapshot.originalExecutionFact = unknown;
   presentationPane.render(presentationTask);
   assert.equal(presentationAction("verify-copied-files").disabled, false, "unavailable/foreign truth is not empty");
   assert.doesNotMatch(text(presentationPane.element), /Execution copied no files successfully/);
 }
-presentationTask.review.originalExecutionFact = retainedCopiedFact;
+presentationTask.snapshot.originalExecutionFact = retainedCopiedFact;
 presentationPane.render(presentationTask);
 presentationPane.dispose();
 

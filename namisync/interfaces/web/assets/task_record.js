@@ -3,32 +3,103 @@
 // shows (review), what the page has asked of the host (attempts) and the
 // messages it states (causes). Pages, the rail and the status projections read
 // a task only through these pure accessors, so stored copies can become
-// derivations without touching its readers; app.js writes the parts.
+// derivations without touching its readers.
 
 import { slot } from "./read_token.js";
 
+// Only these transitions publish observations. A retained render can read
+// the record, but cannot replace its facts or mutate a previous publication.
+const observations = new WeakMap();
+
+function publish(task, changes) {
+  observations.set(task, Object.freeze({ ...observations.get(task), ...changes }));
+}
+
+export function observeSession(task, summary) {
+  const previous = task.snapshot;
+  const same = previous && previous.sessionId === summary.session_id;
+  const samePlan = previous && previous.planRequestId === summary.plan_request_id;
+  const executionId = summary.execution_session_id
+    ?? (summary.session_kind === "sync-execution" ? summary.session_id
+      : samePlan ? previous.executionSessionId : null);
+  const keepExecution = samePlan && previous.executionSessionId === executionId;
+  const state = same && sessionState(task) !== "active" ? sessionState(task) : summary.session_state;
+  const keepLive = same && (state === "active" || previous.snapshot?.session_state !== "active");
+  const keepExecutionLive = keepExecution && (previous.executionSnapshot?.session_state !== "active"
+    || (summary.session_id === executionId && state === "active"));
+  publish(task, {
+    sessionId: summary.session_id,
+    sessionState: state,
+    sessionReleased: Boolean(same && previous.sessionReleased) || summary.session_released,
+    taskKind: summary.task_kind,
+    requestId: summary.request_id,
+    planRequestId: summary.plan_request_id,
+    sessionKind: summary.session_kind,
+    snapshot: keepLive ? previous.snapshot : null,
+    progressPresentation: keepLive ? previous.progressPresentation : null,
+    executionSessionId: executionId,
+    executionSnapshot: keepExecutionLive ? previous.executionSnapshot : null,
+    executionPresentation: keepExecutionLive ? previous.executionPresentation : null,
+    originalExecutionFact: keepExecution ? previous.originalExecutionFact : null,
+    linkedVerificationStarted: keepExecution ? previous.linkedVerificationStarted : false,
+  });
+}
+
+// A Plan publication can identify the original execution before the list
+// catches up. It never changes which session the task currently holds.
+export function observeExecution(task, planId, execution) {
+  const facts = task.snapshot;
+  if (facts.planRequestId !== planId || execution?.session_id == null
+      || (facts.executionSessionId != null && facts.executionSessionId !== execution.session_id)) return false;
+  const previous = originalExecution(task);
+  if (previous && (previous.execution_revision >= execution.execution_revision
+      || (previous.result != null && execution.result == null))) return false;
+  publish(task, { executionSessionId: execution.session_id,
+    originalExecutionFact: { planRequestId: planId, execution } });
+  return true;
+}
+
+export function observeDrain(task, id, update, value) {
+  const facts = task.snapshot;
+  if (facts.sessionId !== id || (value && value.session_id !== id)
+      || (value?.session_state === "active" && sessionState(task) !== "active")) return false;
+  const execution = facts.sessionKind === "sync-execution";
+  const changes = {};
+  if (value) {
+    changes.snapshot = value;
+    changes.progressPresentation = {
+      phase: value.phase,
+      activeItem: value.active_item,
+      itemPercent: value.presentation.item_percent,
+      lastSettledOperationId: value.last_settled_operation_id,
+      lastSettledIntegrityItemId: value.last_settled_integrity_item_id,
+    };
+    if (execution) changes.executionSnapshot = value;
+  } else if (update?.event?.body_type === "Gap") changes.progressPresentation = null;
+  if (execution) {
+    if ("progressPresentation" in changes) changes.executionPresentation = changes.progressPresentation;
+    if (value?.phase === "verify" || value?.last_settled_integrity_item_id != null
+        || (update?.event?.body_type === "PhaseChanged" && update.event.body.phase === "verify")
+        || value?.terminal_result?.phases?.some((phase) => phase.phase === "verify" && phase.items_done > 0)) {
+      changes.linkedVerificationStarted = true;
+    }
+  }
+  if (Object.keys(changes).length) publish(task, changes);
+  return true;
+}
+
+export function observeRelease(task, id) {
+  if (task.snapshot.sessionId !== id) return false;
+  publish(task, { sessionReleased: true });
+  return true;
+}
+
 // A new task for a listed or admitted session summary.
 export function createTaskRecord(summary, label) {
-  return {
+  const task = {
     id: summary.task_id,
     label,
-    // The session the task last adopted, its live snapshot and its execution
-    // session's last snapshot. sessionState is the adopted summary's state;
-    // the session states, executionPhase and the control state are derived.
-    snapshot: {
-      sessionId: summary.session_id,
-      sessionState: summary.session_state,
-      sessionReleased: summary.session_released,
-      taskKind: summary.task_kind,
-      requestId: summary.request_id,
-      planRequestId: summary.plan_request_id,
-      sessionKind: summary.session_kind,
-      snapshot: null,
-      progressPresentation: null,
-      executionSessionId: summary.session_kind === "sync-execution" ? summary.session_id : null,
-      executionSnapshot: null,
-      executionPresentation: null,
-    },
+    get snapshot() { return observations.get(this); },
     // What the page has asked of the host for this task. start is the Setup
     // form being composed; its startRecovery repeats form.attempt.recovery.
     attempts: {
@@ -55,7 +126,7 @@ export function createTaskRecord(summary, label) {
       },
     },
     // The Plan and Integrity reviews with their sessions and table reads, the
-    // pane shown, the original execution fact and the automatic-review cadence.
+    // pane shown and the automatic-review cadence.
     review: {
       review: null,
       reviewSessionId: null,
@@ -79,8 +150,6 @@ export function createTaskRecord(summary, label) {
       inventoryReads: null,
       workPane: "plan",
       pane: slot("pane"),
-      originalExecutionFact: null,
-      linkedVerificationStarted: false,
       cadence: {
         automaticReviewAt: null,
         automaticReadAt: null,
@@ -94,6 +163,8 @@ export function createTaskRecord(summary, label) {
     // The messages the task states, each null or a cause; pages word them.
     causes: { error: null, inventoryError: null, closeMessage: null },
   };
+  observeSession(task, summary);
+  return task;
 }
 
 // Identity.
@@ -118,18 +189,9 @@ export function sessionState(task) {
   return summary === "active" && live !== null ? live.session_state : summary;
 }
 
-// Where the task's Plan stands toward its execution, the one owner of that
-// fact; readers ask it rather than reading the Execute attempt:
-// - "exists": the execution session is known, or the Plan review says the
-//   selection is committed (drain.py publishes the execution start before it
-//   marks the selection committed).
-// - "admission-unresolved": this page sent Execute (or lost its reply) and it
-//   is neither accepted nor refused.
-// - "none": neither.
-// The two cannot hold together: app.js records the execution session in one
-// writer, which settles any Execute attempt for that Plan as accepted.
+// A direct winner commits the selection without starting a desktop session.
 export function executionPhase(task) {
-  if (executionSessionId(task) != null || planReview(task)?.summary?.selection_state === "committed") return "exists";
+  if (executionSessionId(task) != null) return "exists";
   return ["submitting", "uncertain"].includes(executionAttempt(task)?.state) ? "admission-unresolved" : "none";
 }
 export const executionExists = (task) => executionPhase(task) === "exists";
@@ -238,8 +300,8 @@ export function shownFunction(task) {
   if ((taskKind(task) ?? form(task)?.attempt?.kind) === "inventory") return "verify";
   return workPane(task) === "verify" && (linkedRun(task) || executionExists(task)) ? "verify" : "plan";
 }
-export const originalExecutionFact = (task) => task?.review.originalExecutionFact;
-export const linkedVerificationStarted = (task) => task?.review.linkedVerificationStarted;
+export const originalExecutionFact = (task) => task?.snapshot.originalExecutionFact;
+export const linkedVerificationStarted = (task) => task?.snapshot.linkedVerificationStarted;
 export const reviewLoading = (task) => task?.review.reviewLoading;
 export const inventoryLoading = (task) => task?.review.inventoryLoading;
 export const inventoryViewUnconfirmed = (task) => task?.review.inventoryViewUnconfirmed;

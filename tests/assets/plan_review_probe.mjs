@@ -515,6 +515,18 @@ assert.equal(executeButton.disabled, false);
       `${name}: no Check outcome or Execute`);
   }
   {
+    // A separate Verify has custody. The previous Plan window predates Execute.
+    panel.render(taskWith(task, { ...relisted, sessionKind: "verify", sessionId: "4".repeat(32),
+      snapshot: { ...linkedVerify.snapshot, session_id: "4".repeat(32), lifecycle_state: "paused" },
+      review: stale({}) }));
+    assert.equal(findByClass(panel.element, "nami-plan-review__status-title").textContent,
+      "Execution result unavailable");
+    assert.doesNotMatch(findByClass(panel.element, "nami-plan-review__status").textContent,
+      /Execution (paused|in progress)/);
+    const reload = findAction(panel.element, "plan-reload");
+    assert.deepEqual([reload.hidden, reload.disabled], [false, false]);
+  }
+  {
     // While the review is read again (its own retry, U10), Reload view waits and its message hides.
     const failedView = { ...afterRelease, review: stale({ reload: viewReload }) };
     const viewReloadControl = findAction(panel.element, "plan-reload");
@@ -868,8 +880,8 @@ assert.deepEqual(calls.at(-1), ["onScopeSelect", review, true]);
   review.summary = { ...reviewing, selection_state: "committed" };
   panel.render(task);
   assert.deepEqual(selectionControls(), [true, true], "a committed selection offers no selection control");
-  assert.equal(findByClass(panel.element, "nami-plan-review__plan-diagnostics").hidden, true,
-    "a committed summary alone marks the execution started");
+  assert.equal(findByClass(panel.element, "nami-plan-review__plan-diagnostics").hidden, false,
+    "a direct commitment with no desktop session retains Plan diagnostics");
   review.summary = { ...reviewing, selection_state: "committing" };
   panel.render(task);
   assert.deepEqual(selectionControls(), [true, true], "a committing selection offers no selection control");
@@ -2730,7 +2742,7 @@ const subjectCancel = findAction(livePanel.element, "cancel");
 subjectCancel.dispatch("click");
 assert.equal(subjectCancel.ariaPressed, "true");
 liveTask.review.workPane = "verify";
-liveTask.review.linkedVerificationStarted = true;
+liveTask.snapshot.linkedVerificationStarted = true;
 liveTask.snapshot.sessionKind = "sync-execution";
 liveTask.snapshot.sessionReleased = false;
 livePanel.render(taskWith(liveTask, { executionPresentation: {phase:"verify", activeItem:null, itemPercent:null}}));
@@ -2852,7 +2864,7 @@ liveIntent = findByClass(liveElement, "nami-plan-row__intent");
 assert.equal(liveIntent.dataset.lifecycle, "completed", "retirement keeps copy outcome");
 assertSameNode(findByClass(liveIntent, "nami-plan-row__verification"), null);
 assert.ok(document.activeElement === liveElement, "retirement keeps row focus");
-liveTask.review.linkedVerificationStarted = false;
+liveTask.snapshot.linkedVerificationStarted = false;
 const priorIntent = liveIntent;
 const refreshedWindow = { ...liveReview.window,
   rows: structuredClone(liveReview.window.rows) };
@@ -2919,7 +2931,7 @@ for (const [etaSeconds, remaining] of [
   assert.equal(liveFacts.textContent, [liveProgressFacts, remaining].filter(Boolean).join(" · "),
     `phase progress facts with ${etaSeconds} seconds of estimated time remaining`);
 }
-liveTask.review.linkedVerificationStarted = true;
+liveTask.snapshot.linkedVerificationStarted = true;
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").textContent, "Execution phase finished");
 assert.equal(findByClass(livePanel.element, "nami-plan-review__progress").hidden, true,
@@ -2935,7 +2947,7 @@ assert.equal(findByClass(livePanel.element, "nami-plan-review__status-title").te
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent,
   "2 of 2 execution items · Completed", "Plan uses terminal execute-phase counters");
 liveTask.snapshot.snapshot = beforeFinalSnapshot;
-liveTask.review.linkedVerificationStarted = false;
+liveTask.snapshot.linkedVerificationStarted = false;
 livePanel.render(liveTask);
 assert.equal(findByClass(livePanel.element, "nami-plan-review__status-summary").textContent.includes("estimate"), false,
   "throughput and ETA omit redundant estimate suffixes");

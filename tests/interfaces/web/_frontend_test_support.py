@@ -41,6 +41,7 @@ INITIAL_ASSETS = {
     "execution_confirmation.js",
     "file_row.js",
     "filter_menu.js",
+    "format.js",
     "row_menu.js",
     "table_columns.js",
     "table_controller.js",

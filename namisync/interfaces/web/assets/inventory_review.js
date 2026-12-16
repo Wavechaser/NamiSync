@@ -7,7 +7,8 @@ import {
   cellText, controlNotice, recoveryNotice, createReviewSurface, detailText, lifecycleAdvice, lifecycleGuidance, lifecycleTitle,
   loadingFacts, NO_MATCH_MESSAGE, sessionSubject,
 } from "./review_surface.js";
-import { formatByteCount, formatFilesystemPath, formatLocalDateTime, joinDistinctText, renderFilesystemText, renderText } from "./render.js";
+import { formatByteCount, formatLocalDateTime } from "./format.js";
+import { formatFilesystemPath, joinDistinctText, renderFilesystemText, renderText } from "./render.js";
 import { cause, wording } from "./causes.js";
 
 const FACETS = Object.freeze([

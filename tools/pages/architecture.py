@@ -59,7 +59,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("page.inv", "Inventory review", "Inventory pane: integrity runs, acknowledge and restore.", [A + "inventory_review.js", A + "integrity.js"], "page")
     node("page.review", "Shared review surface", "One toolbar, status card, details pane, task function selector and data table for Plan and Inventory.", [A + f for f in ["review_surface.js", "review_toolbar.js", "review_status.js", "review_details.js", "view_selector.js", "data_table.js"]], "page", A + "review_surface.js",
          desc="Segment A made Plan and Inventory one review surface: shared chrome (M2-A6a), one windowed row table that Setup also uses (M2-A6b, M2-A7), and one set of read flows with a single read owner and action renewer (M2-A13c).")
-    node("page.widgets", "Shared widgets", "Table controller, columns, filter and row menus, icons.", [A + f for f in ["table_controller.js", "table_columns.js", "filter_menu.js", "row_menu.js", "row_highlight.js", "file_row.js", "render.js", "icons.js"]], "page")
+    node("page.widgets", "Shared widgets", "Table controller, columns, filter and row menus, icons and formatting.", [A + f for f in ["table_controller.js", "table_columns.js", "filter_menu.js", "row_menu.js", "row_highlight.js", "file_row.js", "render.js", "format.js", "icons.js"]], "page")
     node("page.look", "Theme, readiness, about", "Theme combobox, OS appearance consumer, readiness echo, CSS tokens.", [A + f for f in ["theme.js", "appearance.js", "readiness.js", "about.js", "legal_content.js", "*.css", "index.html"]], "page")
 
     # ---- desktop host
