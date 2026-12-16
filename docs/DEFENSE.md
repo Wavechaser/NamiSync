@@ -643,9 +643,10 @@ to the next review; the second overbuilds.
 7. **Record the placement.** The BUGS entry's cause names the invariant and its
    owner; its fix names the level chosen and the siblings checked or excluded.
 
-A review that finds the same invariant broken by another path or facet shows
-the earlier fix sat too low. That is a second instance of one causal mechanism
-under the [recurrence pause](procedures/SCOPE.md#recurrence-pause).
+Another path or facet breaking the same invariant can expose the same
+mechanism. Apply [SCOPE's counting and acceptance rules](procedures/SCOPE.md#recurrence-pause)
+to distinguish planned instances from recurrence and to judge the remedy.
+Consider removing the behavior or state before adding a defense under §2.5.
 
 ### 2.7 Reopen triggers
 

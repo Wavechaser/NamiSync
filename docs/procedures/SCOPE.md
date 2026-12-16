@@ -18,7 +18,10 @@ expand authority or relax repository gates.
   production/test/doc population, acceptance gate and commit boundary. Check
   relevant archived dispositions and likely regressions. List each fact the
   row introduces (a state, bound, decision, cause or text) and name its one
-  owner; every other place reads or derives it. Keep this proportional
+  owner; every other place reads or derives it. Before adding state or a
+  guard, name the existing owner and the smallest consequential failure
+  its tests could miss. First consider removing the behavior or deriving
+  the fact. Keep this proportional
   to the outcome; routine in-bound choices need no new approval. Explicit
   exclusions remain binding. Quantified criteria need a finite domain,
   procedure and terminal observation; discovery may instead close over a named
@@ -88,12 +91,34 @@ On the **second unplanned instance of one causal mechanism**, or **third
 unplanned substantive defect** in a pass/checkpoint, finish only the current
 safety-preserving atomic outcome and begin no further instance fix. Produce a
 mechanism table of consequences, owners and common choke point (or why none
-exists); reorganize and obtain review before resuming. A reorganization is
-accepted only if a further instance of the mechanism cannot be written without
-touching its owner; fixing the instances found is not enough. Narrow reorganization
+exists); reorganize and obtain review before resuming. Narrow reorganization
 may use in-turn adjudication, never waive the pause/review. Count mechanisms
 semantically, not by BUGS category spelling. Predeclared finite migrations
 are exempt from this recurrence rule.
+
+Count only unplanned instances toward either trigger and across review
+rounds. An instance explicitly listed at row acceptance is planned work.
+Its earlier ledger line alone cannot park that work. List the known
+instances at acceptance for each of S3–S7. Naming a mechanism does not
+cover an unlisted sibling. Count that sibling normally and apply the ledger
+and parking rules below at a pause. Always-stop conditions still apply.
+
+### Reorganization acceptance
+
+First ask whether the behavior or stored state can go away. Show how the
+change closes the common cause across reachable paths, including any
+remaining writers after deletion. Fixing only the reported examples is
+insufficient. Apply each relevant consequence below.
+
+| Consequence | Evidence for acceptance |
+| --- | --- |
+| Irreversible effect | Enforce the invariant at the owner of the effect across every supported route. |
+| Reviewed scope, outcome truth or recovery | Trace the transition and exercise a case that fails under the old rule across the real boundary. For lost Execute delivery, lose the reply after admission and check recovery of the original outcome without replay. |
+| Interaction error | Exercise the consequential gesture or race. If Space changes the wrong reviewed scope, also check the resulting selection at its authority across the focus change. |
+| Fleeting display only | Use a convention, with a focused example where useful. Clear an obsolete preset hint on context change. A claim about whether a save succeeded needs outcome proof. |
+
+A hypothetical future writer alone warrants no extra control. Preserve all
+required gates and apply [TESTS](../TESTS.md) to additional evidence.
 
 ### Review rounds
 

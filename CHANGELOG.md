@@ -23,6 +23,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Desktop consolidation (2026-12-16)
+
+- S1 aligned recurrence review with the consequence of a failure and
+  distinguished explicitly planned instances from new discoveries.
+
 #### Project pages tool (2026-12-16)
 
 - Added `python -m tools.pages`, which builds standalone HTML pages of the

@@ -18,7 +18,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1 is next for acceptance. The order and the requirement to shrink are
+ids. S1 and S2 accepted on 2026-12-16. The order and the requirement to shrink are
 decided. Individual S rows follow the usual acceptance rule.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1514,32 +1514,13 @@ the gaps accepted at B13 closeout.
 
 #### Documentation and procedures
 
-- **M2-S1 Proportionate review** (proposed, first). Reconcile the
-  verification rule in [AGENTS](../AGENTS.md) at `4bbb395f` with the
-  recurrence test in [SCOPE](procedures/SCOPE.md), the review guidance
-  in [CLOSEOUT](procedures/CLOSEOUT.md),
-  [DEFENSE](DEFENSE.md) §§2.5–2.6 and [TESTS](TESTS.md). Keep the recurrence
-  triggers, two rounds, required gates and parking rules. Change what proves
-  a reorganization sufficient. First ask whether the behavior or state can
-  go away. For an irreversible effect require enforcement at its owner. For
-  reviewed scope, outcome truth and recoverability require the transition
-  and a failing case across its real boundary. For interaction mistakes use
-  the consequential gesture or race. For fleeting display use a convention
-  and a focused example where useful. A hypothetical future writer alone
-  does not warrant another control. Require a named missed consequence for
-  extra scans, mutants or evidence. For future rows, identify the existing
-  owner and the smallest consequential failure its tests could miss before
-  adding state or a guard. Check that the procedures agree on the level
-  of proof for lost Execute delivery, Space changing the wrong scope and
-  an obsolete preset hint. No new worksheet or change to a product gate.
-  - **Known instances.** S3–S7 exist to fix mechanisms already in a ledger,
-    and SCOPE parks a design that matches an earlier ledger line. State in
-    SCOPE that the instances an accepted row lists are planned work: they
-    do not count toward a recurrence pause, and their ledger line alone
-    does not park the row. An instance the row did not list still counts
-    and follows the existing rules. Each of S3–S7 lists its known instances
-    at acceptance.
-- **M2-S2 Desktop responsibilities and import law** (proposed, after S1).
+- **M2-S1 Proportionate review** (complete, 2026-12-16).
+  [SCOPE](procedures/SCOPE.md#recurrence-pause) owns counting and
+  consequence-based acceptance. S3–S7 must list known instances at
+  acceptance. Independent procedure review checked lost Execute delivery,
+  Space changing scope, stale preset guidance and listed versus unlisted
+  ledger siblings. Gates and parking retained. Product/tests/tools Δ 0/0/0.
+- **M2-S2 Desktop responsibilities and import law** (accepted, after S1).
   Put the dependency rules below in [ARCHITECTURE](ARCHITECTURE.md).
   [INTERFACES](INTERFACES.md) owns lifecycle and browser composition,
   [BRIDGE](BRIDGE.md) wire and recovery, [PRESENTATION](PRESENTATION.md)

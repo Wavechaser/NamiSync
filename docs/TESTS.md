@@ -5,6 +5,11 @@ boundaries. Test modules have one primary architectural owner, derived from
 `tests/<department>/` by `tests/_departments.py`. That module owns the accepted
 department names and validates placement; there is no per-module catalog.
 
+Keep required gates. For a [reorganization](procedures/SCOPE.md#reorganization-acceptance),
+test at the boundary where the consequence becomes observable. Before
+adding a scan, mutant or other optional evidence, name the consequential
+failure existing checks could miss and how the added check would catch it.
+
 ## Placing and finding tests
 
 Collected modules belong in `tests/<department>/`, with focused subdirectories
