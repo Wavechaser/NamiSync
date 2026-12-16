@@ -1,19 +1,10 @@
-// Saved presets (M2-B13b): one store of the presets file's listing and
-// availability, and the Setup card that lists the selected task type's
-// presets, applies one, saves Setup as one, and renames or deletes one in edit
-// mode. The card renders itself from the store, as settings.js does; Setup
-// passes it only its render context.
-// Namespace imports of bridge.js and render.js, so a page probe that stubs
-// them without the preset wrappers or visibleFilesystemText still links;
-// nothing here uses either until a card renders.
-import * as bridge from "./bridge.js";
+// Setup's Presets card displays the injected listing and owns editing and
+// status. Only the command owner talks to the desktop.
 import { createIcon } from "./icons.js";
 import * as render from "./render.js";
 import { createTree } from "./data_table.js";
-import { lease, slot } from "./read_token.js";
 
 const LOCATION_WORD = Object.freeze({ source: "Source", target: "Target", root: "Root" });
-const LOCATIONS = Object.freeze({ sync: ["source", "target"], inventory: ["root"] });
 // Why a location is not Online, for its row's title.
 const STATE_REASON = Object.freeze({
   offline: "Its volume is not connected.",
@@ -37,150 +28,12 @@ const NOT_APPLIED = Object.freeze({
 
 const quoted = (name) => `'${render.visibleFilesystemText(name)}'`;
 
-function availability(state) {
-  return state === "resolved" ? "online"
-    : state === "offline" || state === "missing" ? "offline"
-      : state === undefined || state === null ? "unknown" : "unavailable";
-}
-
 // A preset's kind and folders: an apply's answer must show the clicked row's.
 const foldersKey = (preset) => JSON.stringify([preset.kind, preset.source, preset.target, preset.root]);
 
 function availabilityLabel(state) {
   return state === "online" ? "Online" : state === "offline" ? "Offline"
     : state === "unavailable" ? "Unavailable" : state === "checking" ? "Checking…" : "Could not check";
-}
-
-// The presets file's listing and each preset's availability. A refresh reads
-// and then probes. Refreshes asked for while one runs coalesce into one more
-// run, and an older run's results never replace a newer request's.
-export function createPresetsStore() {
-  const listeners = new Set();
-  let listing = "idle";
-  let presets = [];
-  let states = new Map();
-  let raw = new Map();
-  const reads = slot("presets-read");
-  let running = false;
-  let pending = false;
-  // A read asked for has not landed yet.
-  let rereading = false;
-
-  const notify = () => listeners.forEach((listener) => listener());
-
-  function refresh() {
-    reads.renew();
-    pending = true;
-    rereading = true;
-    if (listing === "idle" || listing === "unavailable") listing = "reading";
-    for (const preset of presets) states.set(preset.name, "checking");
-    notify();
-    void run();
-  }
-
-  async function run() {
-    if (running || !pending) return;
-    pending = false;
-    running = true;
-    const current = lease(reads);
-    try {
-      const read = await bridge.readPresets();
-      if (!current()) return;
-      rereading = false;
-      listing = read.state;
-      presets = read.presets;
-      states = new Map(presets.map((preset) => [preset.name, "checking"]));
-      raw = new Map();
-      notify();
-      if (presets.length === 0) return;
-      try {
-        const probe = await bridge.probePresets();
-        if (!current()) return;
-        const found = new Map(probe.presets.map((item) => [item.name, item]));
-        // A probe of another kind under the same name leaves this kind's
-        // states null, which reads as Could not check.
-        for (const preset of presets) {
-          raw.set(preset.name, found.get(preset.name) ?? null);
-          states.set(preset.name, "probed");
-        }
-      } catch (_error) {
-        if (current()) for (const preset of presets) states.set(preset.name, "unknown");
-      }
-    } catch (_error) {
-      if (current()) {
-        rereading = false;
-        listing = "unavailable";
-        presets = [];
-        states = new Map();
-        raw = new Map();
-      }
-    } finally {
-      running = false;
-      if (current()) notify();
-      if (pending) void run();
-    }
-  }
-
-  // One preset's per-location availability: online, offline, unavailable,
-  // checking or unknown, with the probed state behind each.
-  function locationsOf(preset) {
-    const state = states.get(preset.name) ?? "unknown";
-    const item = raw.get(preset.name);
-    return LOCATIONS[preset.kind].map((location) => {
-      if (state !== "probed") return { location, availability: state, state: null };
-      const probed = item === null || item === undefined ? undefined : item[`${location}_state`];
-      return { location, availability: availability(probed), state: probed ?? null };
-    });
-  }
-
-  // After every change attempt the list is read again, which is also how an
-  // uncertain change is reconciled.
-  async function change(send) {
-    try {
-      return await send();
-    } finally {
-      refresh();
-    }
-  }
-
-  return Object.freeze({
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    get listing() { return listing; },
-    get presets() { return presets; },
-    get rereading() { return rereading; },
-    locationsOf,
-    refresh,
-    apply: (name, onDelayed) => bridge.applyPreset(name, onDelayed),
-    saveSync: (name, sourceId, targetId, options, onDelayed) => {
-      const sending = bridge.saveSyncPreset(name, sourceId, targetId, options, onDelayed);
-      return change(() => sending);
-    },
-    saveInventory: (name, rootId, onDelayed) => {
-      const sending = bridge.saveInventoryPreset(name, rootId, onDelayed);
-      return change(() => sending);
-    },
-    rename: (name, newName, onDelayed) => {
-      const sending = bridge.renamePreset(name, newName, onDelayed);
-      return change(() => sending);
-    },
-    remove: (name, onDelayed) => {
-      const sending = bridge.deletePreset(name, onDelayed);
-      return change(() => sending);
-    },
-    recover: (onDelayed) => {
-      const sending = bridge.recoverPresets(onDelayed);
-      return change(() => sending);
-    },
-  });
-}
-
-let sharedStore = null;
-export function presetsStore() {
-  sharedStore ??= createPresetsStore();
-  return sharedStore;
 }
 
 // Names match ignoring case, so a taken name may be spelled otherwise.
@@ -229,8 +82,8 @@ function flagsText(flags) {
 
 // A preset's folders, one line per location: volume-relative and marked; a
 // Sync preset's options follow on one more line.
-function appendFolders(container, preset) {
-  for (const location of LOCATIONS[preset.kind]) {
+function appendFolders(container, preset, locations) {
+  for (const { location } of locations) {
     const line = document.createElement("span");
     const label = document.createElement("span");
     const value = document.createElement("span");
@@ -271,18 +124,9 @@ function applyRefusal(reason, name) {
 
 // The first of an application's locations that did not resolve, as
 // [location, choice], if any.
-const unresolved = (application) => LOCATIONS[application.preset.kind]
-  .map((location) => [location, application[location]]).find(([, choice]) => choice.state !== "resolved");
+const unresolved = (application) => Object.keys(LOCATION_WORD)
+  .map((location) => [location, application[location]]).find(([, choice]) => choice !== null && choice.state !== "resolved");
 
-// What failed when a preset action's bridge call threw: the desktop said a
-// folder choice expired, or refused the command outright; the reply could not
-// be confirmed (lost, timed out or malformed: bridge.js rejects a reply its
-// validator refuses as a transport error); or the page refused it before
-// sending. This is the only place that tells them apart.
-function failureClass(error) {
-  if (error instanceof bridge.BridgeCommandError) return error.code === "slot_unavailable" ? "expired" : "rejected";
-  return error instanceof bridge.BridgeTransportError ? "unconfirmed" : "unsent";
-}
 const NOT_CONFIRMED = "Could not confirm; the list shows what is saved.";
 
 // Every text a preset action's status says, and what its reply means. Each
@@ -464,7 +308,7 @@ export function createActionRunner({ store, paint, task, form = () => null }) {
         if (running === ticket) say(action.delayed(detail), key);
       });
     } catch (error) {
-      failure = failureClass(error);
+      failure = store.failureClass(error);
     }
     try {
       let outcome = failure ?? action.reply(reply, detail);
@@ -544,7 +388,7 @@ function iconButton(icon, classes) {
 // delete asks inline. While editing, rows are not applied and Setup is not
 // saved; leaving edit mode, another task or type, or a list with nothing to
 // edit closes an open rename or delete.
-export function createPresetsCard({ onApplyPreset, onApplied, store = presetsStore() }) {
+export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   if (typeof onApplyPreset !== "function" || typeof onApplied !== "function") {
     throw new TypeError("createPresetsCard requires onApplyPreset and onApplied");
   }
@@ -653,7 +497,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     retained.folders.replaceChildren();
     retained.availabilityCell.replaceChildren();
     const reasons = [];
-    appendFolders(retained.folders, preset);
+    appendFolders(retained.folders, preset, locations);
     for (const { location, availability: shown, state } of locations) {
       const layout = document.createElement("span");
       const dot = document.createElement("span");
@@ -678,7 +522,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
   // An edit row: the name (or, while open, its new name or the delete
   // question), the folders, and Rename and Delete (or, while open, Save or
   // Delete, and Cancel).
-  function decorateEditRow(row, { preset, mode, enabled }, kept) {
+  function decorateEditRow(row, { preset, locations, mode, enabled }, kept) {
     if (!kept) {
       const nameCell = document.createElement("div");
       const name = document.createElement("span");
@@ -734,7 +578,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     retained.input.hidden = mode !== "rename";
     retained.input.ariaLabel = `New name for ${marked}`;
     retained.folders.replaceChildren();
-    appendFolders(retained.folders, preset);
+    appendFolders(retained.folders, preset, locations);
     render.renderText(retained.question, `Delete ${marked}?`);
     retained.question.title = `Delete ${marked}?`;
     retained.question.hidden = mode !== "delete";
@@ -786,14 +630,15 @@ export function createPresetsCard({ onApplyPreset, onApplied, store = presetsSto
     const editAllowed = enabled && shown.length > 0;
     if (editMode && !editAllowed && !status.busy) leaveEditMode();
     if (editing !== null && !status.busy && !shown.some((preset) => preset.name === editing.name)) editing = null;
-    rows.setRows(shown.map((preset) => {
+    const items = shown.map((preset) => {
       const locations = store.locationsOf(preset);
       const online = locations.every((item) => item.availability === "online");
       const checking = locations.every((item) => item.availability === "checking");
       return { preset, locations, selectable: enabled && online, checking: enabled && checking };
-    }));
-    editRows.setRows(editMode ? shown.map((preset) => ({
-      preset, mode: editing?.name === preset.name ? editing.mode : null, enabled: editAllowed,
+    });
+    rows.setRows(items);
+    editRows.setRows(editMode ? items.map(({ preset, locations }) => ({
+      preset, locations, mode: editing?.name === preset.name ? editing.mode : null, enabled: editAllowed,
     })) : []);
     list.viewport.hidden = shown.length === 0 || editMode;
     edit.viewport.hidden = shown.length === 0 || !editMode;

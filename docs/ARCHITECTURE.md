@@ -111,7 +111,6 @@ with its last consumer. The global checks cover direct source references.
 | Temporary edge | Last consumer to move |
 | --- | --- |
 | `app.js` → `bridge.js` | Startup and bulk commands after task, review and Setup migration (S8) |
-| `presets.js` → `bridge.js` | `createPresetsStore` operations and `failureClass` (S7) |
 | `settings.js` → `bridge.js` | `installSetupDefaults` read, commit and transport handling (S8) |
 | `theme.js` → `bridge.js` | `installThemeSelector` default cosmetic read and replace (S8) |
 

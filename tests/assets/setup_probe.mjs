@@ -40,6 +40,7 @@ const modules = await assetModules(process.argv[2], {
 globalThis.setupPresets = { calls: [] };
 const flush = async () => { for (let count = 0; count < 20; count += 1) await Promise.resolve(); };
 const { createSetupPanel: createRawSetupPanel } = await modules.load("setup.js");
+const { createPresetsStore } = await modules.load("preset_commands.js");
 const { cause, wording } = await modules.load("causes.js");
 // Each fixture model also carries the facts app.js derives beside the form
 // (page batch, recent-pair probes, outcomes), so it renders as its own view.
@@ -592,7 +593,7 @@ const presetSelect = (row) => byClass(row, "nami-presets__select");
 function withPresets(read, probe) {
   Object.assign(globalThis.setupPresets, { read: () => Promise.resolve(read), probe });
   const applied = [];
-  const harness = createHarness({ onApplyPreset: (application) => applied.push(application) });
+  const harness = createHarness({ presets: createPresetsStore(), onApplyPreset: (application) => applied.push(application) });
   return { ...harness, applied };
 }
 

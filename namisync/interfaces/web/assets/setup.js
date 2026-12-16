@@ -448,7 +448,7 @@ export function createSetupPanel(callbacks) {
   // required callbacks above stay unchanged for every other consumer.
   const { onApplyPreset } = callbacks;
   const presets = typeof onApplyPreset === "function"
-    ? createPresetsCard({ onApplyPreset, onApplied: expandOptions })
+    ? createPresetsCard({ store: callbacks.presets, onApplyPreset, onApplied: expandOptions })
     : null;
   root.append(setupCard, ...(presets === null ? [] : [presets.element]), recentCard);
   startPlan.addEventListener("click", () => handlers.onStartPlan());

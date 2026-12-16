@@ -1325,12 +1325,12 @@ cannot reopen a closed task.
 
 **Late preset save (S7).** The workflow admits folders and the preset
 store decides the write. Bind the command to the originating task, draft
-revision, kind and editor context at submission. Today
-`createPresetsStore.change` refreshes in `finally`, so a listener failure
-can reach the action runner as a send failure. Settle the write independently
-and remove the card's unconditional dismissal on late success. Let the
-shared listing owner replace only the matching read and retire superseded
-probes. Switching tasks ends permission to paint in the old editor.
+revision, kind and editor context at submission. The shell gives Setup one
+`createPresetsStore` from `preset_commands.js`. It owns the shared listing,
+retires superseded probes and reconciles writes by rereading. A failed
+read changes availability. A failing listener cannot suppress the other
+listeners, prevent the reread or change the write result. Switching tasks
+ends permission to paint in the old editor.
 
 ### SH-G release criteria
 

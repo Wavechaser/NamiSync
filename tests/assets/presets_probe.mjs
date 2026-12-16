@@ -19,6 +19,7 @@ const deferred = () => {
 };
 globalThis.presetsProbe = {
   call(name, args) {
+    if (name === this.refuseBeforeSend) throw new TypeError("refused before sending");
     const answer = deferred();
     calls.push({ name, args, ...answer });
     return answer.promise;
@@ -40,7 +41,7 @@ const modules = await assetModules(process.argv[2], {
     export const recoverPresets = call("recover");`,
 });
 const { BridgeCommandError, BridgeTransportError } = await modules.load("bridge.js");
-const { createPresetsStore } = await modules.load("presets.js");
+const { createPresetsStore } = await modules.load("preset_commands.js");
 
 const flush = async () => { for (let count = 0; count < 20; count += 1) await Promise.resolve(); };
 const names = () => calls.map((item) => item.name);
@@ -95,17 +96,16 @@ const applied = (preset, source, target) => ({
 });
 const refused = (reason) => ({ disposition: "refused", reason, name: null, set_aside: null });
 
-let caseNumber = 0;
-// A fresh module per card, so each starts from its own presets store.
+const { createPresetsCard } = await modules.load("presets.js");
 async function card(patch = {}, { refuse = false } = {}) {
   calls.length = 0;
-  caseNumber += 1;
-  const { createPresetsCard } = await import(`${modules.url("presets.js")}?case=${caseNumber}`);
+  const store = createPresetsStore();
   const appliedEvents = [];
   const expanded = [];
   // What the host does besides recording: a case may set either.
   const hooks = { apply: null, applied: null };
   const view = createPresetsCard({
+    store,
     onApplyPreset: (value) => { appliedEvents.push(value); hooks.apply?.(value); return refuse ? false : undefined; },
     onApplied: (value) => { expanded.push(value); hooks.applied?.(value); },
   });
@@ -117,7 +117,7 @@ async function card(patch = {}, { refuse = false } = {}) {
   const element = view.element;
   const part = (name) => byClass(element, `nami-presets__${name}`);
   return {
-    view, context, element, part, applied: appliedEvents, expanded, hooks,
+    view, store, context, element, part, applied: appliedEvents, expanded, hooks,
     status: () => part("status").textContent,
     state: () => part("state").textContent,
     rows: () => allByClass(element, "nami-presets__row"),
@@ -166,6 +166,25 @@ const UNAVAILABLE = "Presets could not be read. Check that presets.json, beside 
   + "is a readable file not in use by another program, then use Refresh.";
 const NAME_TAKEN = "A preset with that name already exists (names ignore case). Choose another name";
 const NOT_CHANGED = "Presets could not be changed. The list shows what is saved.";
+
+// BUG-0404: a broken subscriber and a failed reread cannot change the
+// answer to a write or prevent other subscribers seeing the new state.
+async function failReread(view, command, result, status) {
+  const seen = [];
+  view.store.subscribe(() => { throw new Error("broken subscriber"); });
+  view.store.subscribe(() => seen.push(view.store.listing));
+  assert.deepEqual(names(), [command]);
+  await answer(command, result);
+  assert.equal(view.status(), status);
+  assert.deepEqual(names(), ["read"]);
+  assert.deepEqual(seen, ["ready"]);
+  take("read").reject(new BridgeTransportError("lost"));
+  await flush();
+  assert.equal(view.status(), status);
+  assert.equal(view.state(), UNAVAILABLE);
+  assert.equal(seen.at(-1), "unavailable");
+  assert.deepEqual(names(), [], "neither failure sends another write");
+}
 
 const cases = {
   // Refreshes asked for while one runs coalesce into one more run, and the
@@ -223,7 +242,6 @@ const cases = {
     assert.deepEqual(store.presets, []);
 
     // A card may show its own store, and stops painting once disposed.
-    const { createPresetsCard } = await modules.load("presets.js");
     const own = createPresetsStore();
     const shown = createPresetsCard({ onApplyPreset() {}, onApplied() {}, store: own });
     shown.render({ visible: true, editable: true, kind: "sync", model: { revision: 0 },
@@ -575,6 +593,13 @@ const cases = {
     root.part("name-save").click();
     const inventoryRequest = take("saveInventory");
     assert.deepEqual(inventoryRequest.args.slice(0, 2), ["Root", slot("5")]);
+
+    const saved = await card();
+    await settle([]);
+    saved.part("save-as").click();
+    saved.part("name").value = "Home";
+    saved.part("name-save").click();
+    await failReread(saved, "saveSync", changed("saved", "Home"), "Saved 'Home'.");
   },
 
   // Edit presets toggles edit mode on this type's rows: Name, Folders and
@@ -1311,6 +1336,14 @@ const cases = {
     view.toggle();
     view.control("B", "rename").click();
     assert.equal(view.status(), "", "opening another rename clears it");
+    view.control("B", "new-name").value = "C";
+    view.control("B", "rename-save").click();
+    await failReread(view, "rename", changed("renamed", "C"), "Renamed 'B' to 'C'.");
+
+    const deleting = await edit([sync("Home")]);
+    deleting.control("Home", "delete").click();
+    deleting.control("Home", "confirm").click();
+    await failReread(deleting, "delete", changed("deleted"), "Deleted 'Home'.");
   },
 
   // Setup's card keeps its message bound while hidden, and to the task an
@@ -1390,6 +1423,16 @@ const cases = {
     }
     assert.equal(OUTCOMES.save.unsent({ name: "x".repeat(257), kind: "sync" }),
       "Use 1 to 64 characters, without control characters.", "a name past its bound is the unsent save's guess");
+    const local = await card();
+    await settle([]);
+    local.part("save-as").click();
+    local.part("name").value = "x".repeat(257);
+    globalThis.presetsProbe.refuseBeforeSend = "saveSync";
+    local.part("name-save").click();
+    delete globalThis.presetsProbe.refuseBeforeSend;
+    await flush();
+    assert.equal(local.status(), "Use 1 to 64 characters, without control characters.");
+    assert.deepEqual(names(), [], "a synchronous validation failure sends nothing and needs no reconciliation");
     for (const [action, reason, text] of [
       ["save", "name-taken", `${NAME_TAKEN}, or rename or delete it with Edit presets.`],
       ["rename", "name-taken", `${NAME_TAKEN}.`],

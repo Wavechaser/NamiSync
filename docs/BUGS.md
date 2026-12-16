@@ -1438,11 +1438,14 @@ entries to fit a batch; use explicit record offsets/limits.
 
 <a id="bug-0404"></a>
 
-- MINOR - OPEN (2026-12-16). Presets status runner gaps. After the desktop
+- MINOR - FIXED (2026-12-16). Presets status runner gaps. After the desktop
   reports a successful save, a throwing store listener can skip the reread
   and turn the result into “These options cannot be saved.” The runner
   treats a refresh failure as a failure of the change. Reproduced with an
-  injected listener fault at `52417c47`. The unexplained rename refusal
+  injected listener fault at `52417c47`. The shared command owner now
+  isolates subscribers and preserves the command result through a failed
+  refresh. The card probe checks one write and the reported outcome.
+  The unexplained rename refusal
   was observed on reopening the former Settings card and did not reproduce
   on switching tasks in Setup. The B13b review also demonstrated hypothetical
   status writers outside the runner, misleading local refusals and a

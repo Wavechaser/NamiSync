@@ -112,17 +112,14 @@ _STATUS_LAYOUTS = (
 
 def _owner_violations(source: str) -> list[str]:
     """Where presets.js words, places or holds a card's status, tells failures
-    apart or handles a failure outside its owners: the action runner
-    (createActionRunner) saying only its table's texts (OUTCOMES), the failure
-    classes (failureClass), and the store's own reads (createPresetsStore).
+    apart or handles a failure outside the action runner. The command
+    owner now classifies bridge errors and manages the shared listing.
     Cards reach their status line only through the runner, which they cannot
     give a text or a context; this scan is the backstop for code that goes
     around it."""
     source = source.replace("\r\n", "\n")
     runner = _block(source, _body("export function createActionRunner(", source))
-    store = _block(source, "export function createPresetsStore(")
     table = _block(source, "export const OUTCOMES = ")
-    classes = _block(source, "function failureClass(")
 
     def code(text: str) -> str:
         return re.sub(r"//[^\n]*", "", text)
@@ -147,12 +144,11 @@ def _owner_violations(source: str) -> list[str]:
     body = code(source[slice(*runner)])
     found += [f"runner says a text of its own: {match}" for match in re.findall(
         r"(?<!function )\bsay\((?!action[.\[]|OUTCOMES\[)[^\n]*|\bmessage = (?!text;|\"\";)[^\n]*", body)]
-    # Failures are told apart in one place, and handled only by the runner and
-    # the store's reads: cards neither catch nor await.
-    found += [f"failure class outside failureClass: {match}" for match in re.findall(
-        r"\binstanceof\b|\bBridge\w*Error\b|\.code\b", outside(classes))]
+    # The card consumes the command owner's classification.
+    found += [f"failure class in the card: {match}" for match in re.findall(
+        r"\binstanceof\b|\bBridge\w*Error\b|\.code\b", code(source))]
     found += [f"failure handled outside the runner: {match}" for match in re.findall(
-        r"\bcatch\b|\.then\(|\bawait\b|\basync\b|\btry\b|\bPromise\b", outside(runner, store))]
+        r"\bcatch\b|\.then\(|\bawait\b|\basync\b|\btry\b|\bPromise\b", outside(runner))]
     # Every status text lives in OUTCOMES, with its shared constants and
     # refusal helpers beside it, and the table is read only by the runner.
     helpers = [_block(source, f"function {name}(") for name in ("saveRefusal", "applyRefusal")]

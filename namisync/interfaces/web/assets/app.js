@@ -53,6 +53,7 @@ import { renderText } from "./render.js";
 import { cause, causeCodes, wording } from "./causes.js";
 import { createTaskCommands, checkableOutcome, fixedOutcome, taskStartFailureMessage } from "./task_commands.js";
 import { createSetupCommands } from "./setup_commands.js";
+import { createPresetsStore } from "./preset_commands.js";
 import { createSessionCommands } from "./session_commands.js";
 
 const app = document.querySelector("#app");
@@ -202,6 +203,7 @@ const panel = createWorkPanel({
   onPick: pickLocation,
   onRecent: chooseRecentLocation,
   onRecentPair: chooseRecentPair,
+  presets: createPresetsStore(),
   onApplyPreset: applyPreset,
   onRefreshRecents: refreshRecentPairs,
   onMode: editMode,
