@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { assetModules } from "./asset_modules.mjs";
-import { viewportBridgeSource } from "./viewport_bridge.mjs";
+import { blank, viewportBridgeSource, viewportSetup, viewportShell } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 import { taskAssign, taskFixture, taskWith } from "./task_fixture.mjs";
@@ -3412,10 +3412,14 @@ const inputSelections = [];
 const inputViews = [];
 // Unset, an anchor read fails, as it did before this harness answered it.
 let planAnchorReply = () => Promise.reject(new Error("unused bridge command"));
-let acceptSetup, acceptStart, loadingStarts = 0;
+let acceptSetup, acceptStart, delayStart, loadingStarts = 0;
+const rereadId = `task-${"a".repeat(32)}`;
+const executionId = "c".repeat(32);
 globalThis.planScrollHarness = {
+  planAgain: async () => ({task_id: "task-" + "d".repeat(32), request_id: "d".repeat(32), session_id: "e".repeat(32)}),
   prepareSetup: () => new Promise((resolve) => { acceptSetup = resolve; }),
-  startPlan: () => { loadingStarts += 1; return new Promise((resolve) => { acceptStart = resolve; }); },
+  admitLocation: async (purpose) => ({purpose, choice_id: purpose, display: purpose, continuation_id: null}),
+  startPlan: (...args) => { delayStart = args.at(-1); loadingStarts += 1; return new Promise((resolve) => { acceptStart = resolve; }); },
   openPlanView: () => Promise.resolve(scrollSummary),
   getPlanWindow: (...args) => {
     scrollReads.push(args);
@@ -3437,35 +3441,38 @@ globalThis.planScrollHarness = {
 };
 let scrollAppSource = await readFile(join(dirname(process.argv[2]), "app.js"), "utf8");
 const scrollOverrides = {
-  "bridge.js": viewportBridgeSource("planScrollHarness"),
+  "bridge.js": viewportBridgeSource("planScrollHarness", [
+    {task_id: summary.task_id, session_id: "4".repeat(32), session_state: "completed",
+      session_released: true, task_kind: "sync-plan", request_id: summary.request_id,
+      plan_request_id: summary.request_id, execution_session_id: null, session_kind: "sync-plan"},
+    {task_id: rereadId, session_id: executionId, session_state: "active", session_released: false,
+      task_kind: "sync-plan", request_id: executionId, plan_request_id: "b".repeat(32),
+      session_kind: "sync-execution", execution_session_id: executionId},
+  ]),
   "plan_review.js": `export * from ${JSON.stringify(modules.url("plan_review.js"))};`,
-  "setup.js": "export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });",
+  "setup.js": viewportSetup,
   "inventory_review.js": "export const createInventoryReviewPanel = () => ({ element: document.createElement('div'), dispose() {} });",
   "task_status.js": `export * from ${JSON.stringify(modules.url("task_status.js"))};`,
   "review_status.js": `export * from ${JSON.stringify(modules.url("review_status.js"))};`,
-  "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0 });",
+  ...viewportShell,
   "appearance.js": "export const installAppearanceReceiver = () => {};",
   "theme.js": "export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });",
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",
-  "rail.js": "export const createTaskRail = () => ({ element: document.createElement('nav'), render(...args) { globalThis.causeHolderCheck(args); } });",
 };
-scrollAppSource += "\nexport { adoptTask, selectTask, panel, startCurrentPlan, changePlanSelection, changePlanView,"
-  + " acceptTaskRelease, requestReviewRead, PLAN_SURFACE };";
+scrollAppSource += "\nexport { panel, changePlanSelection, changePlanView, requestReviewRead, PLAN_SURFACE };";
 const scrollModules = await assetModules(assetRoot, { ...scrollOverrides, "app.js": scrollAppSource });
 const scrollApp = await scrollModules.load("app.js");
 // Hold the real start path at setup admission, then at the original start
 // receipt. The packaged router and renderer must show the same blank shell.
-const loadingTask = scrollApp.adoptTask({task_id: "task-" + "9".repeat(32), session_id: null,
-  session_state: null, session_released: false, task_kind: null, request_id: null,
-  plan_request_id: null, session_kind: null});
-const loadingOptions = { deletion_policy: "trash", preservation: {}, filters: [] };
-loadingTask.attempts.start.form = { editable: true, mode: "sync-plan", revision: 0, attempt: null, options: loadingOptions,
-  source: { text: "C:\\source", pending: false, admissionPromise: null, location: {purpose: "source", choice_id: "source"} },
-  target: { text: "D:\\target", pending: false, admissionPromise: null, location: {purpose: "target", choice_id: "target"} } };
-scrollApp.selectTask(loadingTask.id);
-const loadingStart = scrollApp.startCurrentPlan();
+const probe = globalThis.viewport;
+await new Promise((resolve) => setImmediate(resolve));
+const loadingTask = probe.task(blank.task_id);
+const loadingOptions = loadingTask.attempts.start.form.options;
+probe.pages.setup.onEdit("source", "C:\\source");
+probe.pages.setup.onEdit("target", "D:\\target");
+probe.pages.setup.onStartPlan();
 const loadingPane = () => findByClass(scrollApp.panel.element, "nami-plan-review");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__status-title").textContent, "Checking folders");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__rows").children.length, 0);
@@ -3479,29 +3486,28 @@ for (let index = 0; index < 12; index += 1) await Promise.resolve();
 assert.equal(findByClass(loadingPane(), "nami-plan-review__status-title").textContent, "Planning");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__rows").children.length, 0);
 let loadingChecks = 0;
-loadingTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: cause("outcome_delayed"), check: async () => {
+delayStart({canCheck: true, checking: false, message: cause("outcome_delayed"), check: async () => {
   loadingChecks += 1;
   acceptStart({task_id: loadingTask.id, request_id: summary.request_id, session_id: "9".repeat(32)});
-}};
-loadingTask.attempts.start.form.attempt.running = false;
-scrollApp.panel.render(loadingTask);
+}});
+const submitting = loadingTask.attempts.start.form;
+// A fixed outcome is a separate rendering case. The live submission remains checkable.
+scrollApp.panel.render(taskWith(loadingTask, { form: { ...submitting,
+  attempt: { ...submitting.attempt, running: false } } }));
 assert.equal(findByClass(loadingPane(), "nami-plan-review__status-title").textContent, "Outcome unknown");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__progress").classList.contains("nami-progress--indeterminate"), false);
 assert.equal(findAction(loadingPane(), "retry-outcome").disabled, true);
-loadingTask.attempts.start.form.attempt.running = true;
 scrollApp.panel.render(loadingTask);
 findAction(loadingPane(), "retry-outcome").dispatch("click");
-await loadingStart;
+await new Promise((resolve) => setImmediate(resolve));
 assert.equal(loadingChecks, 1);
 assert.equal(loadingStarts, 1, "Check outcome never resubmits the start");
 assert.equal(loadingTask.snapshot.planRequestId, summary.request_id);
 assert.ok(loadingTask.review.review, "only the complete review publishes rows");
 assert.equal(findByClass(loadingPane(), "nami-plan-review__rows").children.length > 0, true);
-const scrollTask = scrollApp.adoptTask({task_id: summary.task_id, session_id: "4".repeat(32),
-  session_state: "completed", session_released: true, task_kind: "sync-plan", request_id: summary.request_id,
-  plan_request_id: summary.request_id, session_kind: "sync-plan"});
+const scrollTask = probe.task(summary.task_id);
 const settleScroll = async () => { for (let index = 0; index < 20; index += 1) await Promise.resolve(); };
-scrollApp.selectTask(scrollTask.id);
+probe.select(scrollTask.id);
 await settleScroll();
 assert.ok(scrollTask.review.review, "the real app must open the Plan review before input");
 const scrollReview = scrollTask.review.review;
@@ -3919,18 +3925,16 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   const nodeIndex = (nodeId) => Number.parseInt(nodeId.slice(5), 16);
   const activeNode = () => keys.children.find((child) => child.id !== ""
     && child.id === keys.getAttribute("aria-activedescendant"))?.dataset.nodeId ?? null;
-  const rereadId = `task-${"a".repeat(32)}`;
-  const executionId = "c".repeat(32);
   const strict = {...globalThis.planScrollHarness};
   let publication = "b".repeat(32);
   let view = {revision: 0, total: 1000, node: (index) => index, index: (node) => node};
   // The server's highlight: its revision and focus row.
   let served = {revision: 3, focus: null};
   let paintStale = false;
-  const execution = {...scrollSummary.execution, execution_revision: 1, session_id: executionId};
+  let execution = {...scrollSummary.execution, execution_revision: 1, session_id: executionId};
   const focusNode = () => served.focus === null ? null : nodeAt(view.node(served.focus));
-  const rereadSummary = () => ({...scrollSummary, task_id: rereadId, request_id: publication,
-    view_revision: view.revision, visible_row_count: view.total, selection_state: "committed", execution,
+  const rereadSummary = () => ({...scrollSummary, task_id: probe.selected, request_id: publication,
+    view_revision: view.revision, visible_row_count: view.total, selection_state: execution.session_id ? "committed" : "reviewing", execution,
     highlight_revision: served.revision, highlight_anchor_node_id: focusNode(),
     highlight_focus_node_id: focusNode(), highlight_focus_visible_index: served.focus});
   const rereadWindow = (offset) => {
@@ -3961,9 +3965,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
     served = {revision: revision + 1, focus: view.index(nodeIndex(nodeId))};
     return Promise.resolve({...rereadSummary(), disposition: "applied"});
   };
-  const rereadTask = scrollApp.adoptTask({task_id: rereadId, session_id: executionId, session_state: "active",
-    session_released: false, task_kind: "sync-plan", request_id: executionId, plan_request_id: publication,
-    session_kind: "sync-execution"});
+  const rereadTask = probe.task(rereadId);
   const settleAll = async () => {
     for (let index = 0; index < 6; index += 1) {
       await settleScroll(); await rereadTask.review.review?.highlightQueue.catch(() => {});
@@ -3991,7 +3993,10 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
     assert.notEqual(rereadTask.review.review, before, `${label}: the reread builds a new review`);
     return rereadTask.review.review;
   };
-  scrollApp.selectTask(rereadId);
+  globalThis.planScrollHarness.readSetup = async () => ({ snapshot: {
+    setup_state: "frozen", task_kind: "sync-plan", options: null, source: null, target: null, plan_again: {},
+  } });
+  probe.select(rereadId);
   await settleAll();
   assert.ok(rereadTask.review.review, "the running execution's review is read");
   // Row 6 active, Follow off, the list scrolled two rows down.
@@ -4003,8 +4008,9 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(activeNode(), nodeAt(6));
 
   // F1: the run ends (the drain's terminal release); the reread keeps row 6.
-  rereadTask.snapshot.sessionState = "completed";
-  await reread("run end", async () => { scrollApp.acceptTaskRelease(rereadTask, executionId); });
+  probe.drains.get(rereadId).update(null, {session_id: executionId, session_state: "completed",
+    phase: null, terminal_result: null, active_item: null, presentation: {item_percent: null}});
+  await reread("run end", async () => { probe.drains.get(rereadId).release(); });
   assert.equal(activeNode(), nodeAt(6), "F1: the run's end keeps the active row");
   assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT, "F1: the run's end keeps the scroll position");
   assert.ok(anchored.includes(nodeAt(6)), "F1: the reread anchors the carried node in its own view");
@@ -4064,11 +4070,13 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
 
   // Plan again: another publication opens fresh, with no carried row or position.
   publication = "d".repeat(32);
-  rereadTask.snapshot.planRequestId = publication;
+  execution = scrollSummary.execution;
   view = {revision: 0, total: 1000, node: (index) => index, index: (node) => node};
   served = {revision: 0, focus: null};
   const anchoredBefore = anchored.length;
-  const fresh = await reread("Plan again", () => scrollApp.requestReviewRead(scrollApp.PLAN_SURFACE, rereadTask, "invalidated"));
+  probe.pages.setup.onPlanAgain();
+  await settleAll();
+  const fresh = probe.task("task-" + publication).review.review;
   assert.deepEqual([fresh.activeNodeId ?? null, fresh.scrollTop], [null, undefined], "Plan again carries nothing");
   assert.equal(anchored.length, anchoredBefore, "Plan again anchors no node");
   assert.equal(activeNode(), null, "Plan again marks no row");

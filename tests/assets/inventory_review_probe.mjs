@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assetModules } from "./asset_modules.mjs";
-import { viewportBridgeSource } from "./viewport_bridge.mjs";
+import { blank, viewportBridgeSource, viewportSetup, viewportShell } from "./viewport_bridge.mjs";
 import { assertSameNode, assertReviewDirections } from "./fake_dom_assertions.mjs";
 import { liveSnapshot, taskAssign, taskFixture, taskWith } from "./task_fixture.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
@@ -952,7 +952,7 @@ assert.deepEqual([statusSummary.hidden, statusSummary.textContent], [false, "3 o
 Object.assign(task, beforeLoading);
 pane.dispose();
 const panelModules = await assetModules(assetRoot, {
-  "setup.js": "export const createSetupPanel = () => ({ element: document.createElement('div'), render() {} });",
+  "setup.js": viewportSetup,
   "plan_review.js": "export const createPlanReviewPanel = (callbacks, detailsState) => { globalThis.workDetailsState = detailsState; return { element: document.createElement('div'), render() {}, suspend() {}, dispose() {} }; };",
   "inventory_review.js": `export * from ${JSON.stringify(modules.url("inventory_review.js"))};`,
 });
@@ -1066,10 +1066,11 @@ const assertProjectedWindow = (actual, expected, message) => {
 };
 globalThis.inventoryViewportPromises = viewportPromises;
 const liveDetails = [], liveRefreshes = [], liveHighlights = [];
-let admitInitial, startInitial, initialStarts = 0;
+let admitInitial, delayInitial, startInitial, initialStarts = 0;
 globalThis.inventoryViewportHarness = {
   admitLocation: () => new Promise((resolve) => { admitInitial = resolve; }),
-  startInventory: () => { initialStarts += 1; return new Promise((resolve) => { startInitial = resolve; }); },
+  startInventoryIntegrity: async (task_id, request_id) => ({task_id, request_id, session_id: "7".repeat(32)}),
+  startInventory: (...args) => { delayInitial = args.at(-1); initialStarts += 1; return new Promise((resolve) => { startInitial = resolve; }); },
   openInventoryView: () => Promise.resolve(fixture.views.maximum.summary),
   getInventoryWindow: (...args) => {
     viewportCalls.push(args);
@@ -1106,34 +1107,40 @@ globalThis.inventoryViewportHarness = {
   },
 };
 let appSource = await readFile(join(assetRoot, "app.js"), "utf8");
-appSource = appSource.replace("onWindow: loadInventoryWindow,", `onWindow: (review, offset) => {
-  const promise = loadInventoryWindow(review, offset);
-  globalThis.inventoryViewportPromises.push(promise);
-  return promise;
-},`);
 const appOverrides = {
-  "bridge.js": viewportBridgeSource("inventoryViewportHarness"),
-  "panels.js": `export * from ${JSON.stringify(panelModules.url("panels.js"))};`,
-  "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0 });",
+  "bridge.js": viewportBridgeSource("inventoryViewportHarness", [{
+    task_id: fixture.views.maximum.summary.task_id, session_id: "3".repeat(32), session_state: "completed",
+    session_released: true, task_kind: "inventory", request_id: fixture.views.maximum.summary.request_id,
+    plan_request_id: null, session_kind: "inventory", execution_session_id: null,
+  }]),
+  "panels.js": `import { createWorkPanel as create } from ${JSON.stringify(panelModules.url("panels.js"))};
+    export function createWorkPanel(setup, plan, settings, inventory) {
+      const panel = create(setup, plan, settings, { ...inventory, onWindow(...args) {
+        const promise = inventory.onWindow(...args);
+        globalThis.inventoryViewportPromises.push(promise);
+        return promise;
+      }});
+      globalThis.viewport.panels(setup, plan, settings, inventory);
+      return panel;
+    }`,
+  ...viewportShell,
   "appearance.js": "export const installAppearanceReceiver = () => {};",
   "theme.js": "export const installThemeCombobox = () => ({}); export const installThemeSelector = () => ({ refresh() {} });",
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
   "about.js": "export const installAboutNotices = () => ({ element: document.createElement('dialog') });",
   "execution_confirmation.js": "export const createExecutionConfirmation = () => ({ element: document.createElement('dialog') });",
-  "rail.js": "export const createTaskRail = () => ({ element: document.createElement('nav'), render(...args) { globalThis.causeHolderCheck(args); } });",
   "task_status.js": `export * from ${JSON.stringify(modules.url("task_status.js"))};`,
   "review_status.js": `export * from ${JSON.stringify(reviewStatusUrl)};`,
 };
-appSource += "\nexport { adoptTask, selectTask, panel, startCurrentInventory, requestReviewRead, INVENTORY_SURFACE, acceptTaskUpdate, runInventoryAction };";
+appSource += "\nexport { panel, requestReviewRead, INVENTORY_SURFACE };";
 const appModules = await assetModules(assetRoot, { ...appOverrides, "app.js": appSource });
 const app = await appModules.load("app.js");
-const initialTask = app.adoptTask({task_id: "task-" + "9".repeat(32), session_id: null,
-  session_state: null, session_released: false, task_kind: null, request_id: null,
-  plan_request_id: null, session_kind: null});
-initialTask.attempts.start.form = { editable: true, mode: "inventory", revision: 0, attempt: null,
-  source: {text: "C:\\initial", pending: false, admissionPromise: null, candidate: {}, revision: 0, admissionRevision: 0} };
-app.selectTask(initialTask.id);
-const initialStart = app.startCurrentInventory();
+const probe = globalThis.viewport;
+await new Promise((resolve) => setImmediate(resolve));
+const initialTask = probe.task(blank.task_id);
+probe.pages.setup.onMode("inventory");
+probe.pages.setup.onEdit("source", "C:\\initial");
+probe.pages.setup.onStartInventory();
 const initialPane = () => walk(app.panel.element).find((value) => value.ariaLabel === "Inventory review");
 const initialTitle = () => walk(initialPane()).find((value) => value.classList.contains("nami-plan-review__status-title"));
 assert.equal(initialTitle().textContent, "Checking folders");
@@ -1144,24 +1151,20 @@ admitInitial({purpose: "inventory", choice_id: "initial", display: "C:\\initial"
 for (let count = 0; count < 12; count += 1) await Promise.resolve();
 assert.equal(initialTitle().textContent, "Scanning");
 let initialChecks = 0;
-initialTask.attempts.start.form.attempt.recovery = {canCheck: true, checking: false, message: cause("outcome_delayed"), check: async () => {
+delayInitial({canCheck: true, checking: false, message: cause("outcome_delayed"), check: async () => {
   initialChecks += 1;
   startInitial({task_id: initialTask.id, request_id: fixture.views.default.summary.request_id,
     session_id: "9".repeat(32)});
-}};
-app.panel.render(initialTask);
+}});
 walk(initialPane()).find((value) => value.dataset.action === "inventory-check-outcome").click();
-await initialStart;
+await new Promise((resolve) => setImmediate(resolve));
 assert.equal(initialStarts, 1); assert.equal(initialChecks, 1);
 assert.equal(initialTitle().textContent, "Scanning", "adopted active scan retains its loading shell");
 assert.equal(walk(initialPane()).some((value) => value.getAttribute("role") === "treeitem"), false,
   "Inventory cannot publish rows before session release");
-const liveTask = app.adoptTask({ task_id: fixture.views.maximum.summary.task_id,
-  session_id: "3".repeat(32), session_state: "completed", session_released: true,
-  task_kind: "inventory", request_id: fixture.views.maximum.summary.request_id,
-  plan_request_id: null, session_kind: "inventory" });
+const liveTask = probe.task(fixture.views.maximum.summary.task_id);
 const settle = async () => { for (let count = 0; count < 24; count += 1) await Promise.resolve(); };
-app.selectTask(liveTask.id); await settle();
+probe.select(liveTask.id); await settle();
 liveReview = liveTask.review.inventoryReview;
 const treeRoot = walk(app.panel.element).find((value) => value.getAttribute("role") === "tree");
 const treeViewport = walk(app.panel.element).find((value) => value.classList.contains("nami-inventory-review__list"));
@@ -1745,7 +1748,7 @@ assert.equal(treeRoot.getAttribute("aria-activedescendant"), null);
 assert.equal(liveReview.activeNodeId, retainedLiveRow.node_id);
 assert.equal(liveReview.detail, retainedCard);
 const beforeRetainedRefresh = liveRefreshes.length;
-await app.runInventoryAction(liveReview, "refresh", retainedLiveRow.node_id); await settle();
+probe.pages.inventory.onRefresh(liveReview, retainedLiveRow.node_id); await settle();
 assert.equal(liveRefreshes.length, beforeRetainedRefresh + 1);
 assert.equal(liveRefreshes.at(-1)[4], retainedLiveRow.node_id,
   "app admission accepts retained off-window active identity independent of the card");
@@ -1794,6 +1797,8 @@ assert.equal(treeRoot.getAttribute("aria-activedescendant"), null, "reload may r
 assert.equal(liveReview.activeRefreshTarget.node_id, beforeReloadNode);
 treeRoot.focus();
 viewportReply = delayedViewport();
+globalThis.inventoryViewportHarness.openInventoryView = async () =>
+  ({...fixture.views.maximum.summary, selected_file_count: 1});
 const focusMovedReload = app.requestReviewRead(app.INVENTORY_SURFACE, liveTask, "invalidated");
 await settle();
 const searchDuringReload = walk(app.panel.element).find(value => value.type === "search");
@@ -1811,9 +1816,9 @@ globalThis.inventoryViewportHarness.getInventoryItemAnchor = (...args) => {
   return Promise.resolve({disposition:"current", view_revision:liveReview.summary.view_revision,
     node_id:fixture.views.maximum.window.rows[60].node_id, index:60});
 };
-liveTask.snapshot.sessionKind = "verify";
-liveTask.snapshot.sessionState = "active";
-liveTask.snapshot.sessionReleased = false;
+probe.pages.inventory.onStart(liveReview, "verify");
+await settle();
+assert.equal(liveTask.snapshot.sessionKind, "verify");
 liveReview.window = {...fixture.views.maximum.window, anchor_node_id:liveReview.activeNodeId,
   anchor_visible_index:12};
 liveReview.passiveRevealWindow = liveReview.window;
@@ -1864,7 +1869,7 @@ assert.deepEqual(liveReview.activeRefreshTarget, blockedRefreshTarget);
 assert.equal(liveReview.detail, blockedFollowDetails);
 assert.equal(liveHighlights.length, blockedFollowHighlights, "blocked row gestures remain inert");
 liveReview.pending = null;
-app.acceptTaskUpdate(liveTask, liveTask.snapshot.sessionId, null, {session_id:liveTask.snapshot.sessionId,
+probe.drains.get(liveTask.id).update(null, {session_id:liveTask.snapshot.sessionId,
   session_state:"active", lifecycle_state:"running", session_progress:"continuation", phase:"verify",
   active_item:{item_id:"1:60", item_type:"integrity"}, presentation:{item_percent:25}});
 await settle();
@@ -1874,8 +1879,9 @@ assert.deepEqual(blockedFollowAnchors, []);
 assert.equal(treeViewport.scrollTop, 40 * 24);
 assert.equal(liveReview.activeNodeId, blockedFollowNode);
 assert.deepEqual(liveReview.activeRefreshTarget, blockedRefreshTarget);
-liveTask.snapshot.sessionState = "completed";
-liveTask.snapshot.sessionReleased = true;
+probe.drains.get(liveTask.id).update(null, {session_id:liveTask.snapshot.sessionId, session_state:"completed",
+  phase:null, active_item:null, presentation:{item_percent:null}});
+probe.drains.get(liveTask.id).release();
 app.panel.render(liveTask);
 assert.equal(liveReview.activeRefreshTarget.node_id, blockedFollowNode);
 app.panel.renderSettings();

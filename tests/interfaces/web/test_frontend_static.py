@@ -1388,7 +1388,7 @@ def test_fake_dom_identity_failure_keeps_bounded_diagnostics(
         (PROJECT_ROOT / "tests" / "assets" / "fake_recovery_handle.mjs").read_bytes()
     )
     for name in (
-        "asset_modules.mjs", "task_shell_dom.mjs", "task_shell_bridge.mjs",
+        "asset_modules.mjs", "task_shell_dom.mjs", "task_shell_bridge.mjs", "task_probe.mjs",
         "viewport_bridge.mjs", "task_fixture.mjs", "cause_holders.mjs",
     ):
         (tmp_path / name).write_bytes((PROJECT_ROOT / "tests/assets" / name).read_bytes())

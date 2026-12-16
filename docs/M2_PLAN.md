@@ -18,7 +18,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S3 are complete. S4 is next for acceptance. The order and the
+ids. S1–S3 are complete. S4 is accepted and in progress. The order and the
 requirement to shrink are decided. Individual S rows follow the usual
 acceptance rule.
 
@@ -1548,7 +1548,35 @@ the gaps accepted at B13 closeout.
     with four Windows link privilege skips and 55 headed deselections.
     All 13 import contracts held.
     Product/tests/tools Δ +39/+385/0 against `8136c0bc`.
-- **M2-S4 Task observations and command attempts** (proposed, after S3).
+- **M2-S4 Task observations and command attempts** (accepted by user,
+  2026-12-16, in progress from `34250375`).
+  - **Known instances at entry.** Overlapping lists and lists overtaken
+    by Refresh, release or removal, stale drains and controls after
+    replacement, terminal regression, duplicate execution facts from
+    start, Plan and list, and A13b's forced read on Verify (already busy,
+    failed, terminal unreleased). Include the surviving confirmation,
+    stale Check and Close fences, and committed selection without a task
+    execution ID after a direct winner. Exercise delayed, unavailable
+    and late replies across task switches, lost observation, release
+    retry, failed and uncertain Close on both reviews and late removal.
+  - **Boundary.** Three dependent commits below. Cover the shell, flow,
+    Plan, Inventory and Setup Node probes and their fixtures, then the
+    browser task record, status, confirmation and app routes for Setup
+    and batch starts, Plan again, Execute, Refresh, integrity starts and
+    session controls, drains, release and Close. Carry their bridge,
+    import, installed asset, gallery, Plan again trace and table timing
+    consumers. Retire the status → render exception. Preserve S3's host
+    contract. Review reads and selection stay in S5, windows in S6,
+    drafts and Create in S7, startup and bulk commands in S8.
+  - **Acceptance.** Challenge list authority by reversing deliveries
+    around an intervening mutation. Challenge original identity with
+    distinct Plan, Execute and Verify IDs, including a direct winner
+    without custody. Check actual command counts and both rendered
+    surfaces across navigation and recovery. Require unchanged-product
+    probe parity first, then the integrated gate below, affected web,
+    bridge and tooling tests, ordinary suite, import law and independent
+    adversarial review. Update INTERFACES, ARCHITECTURE, TESTS and
+    defect records with their owners. Segment stops apply.
   In S4 and S5 move the `tools/performance/table_loading.py` hooks for
   `app.js` and `bridge.js` with the code they instrument.
   Keep one checkpoint and size report. After the harness, land observations

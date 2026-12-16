@@ -8,6 +8,9 @@ import { taskShellBridgeSource } from "./task_shell_bridge.mjs";
 import { assetModules } from "./asset_modules.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 import { liveSnapshot, taskFixture, taskWith } from "./task_fixture.mjs";
+import { taskProbe } from "./task_probe.mjs";
+
+const probe = globalThis.probe = taskProbe();
 
 globalThis.HTMLElement = ElementFake;
 globalThis.HTMLSelectElement = ElementFake;
@@ -72,7 +75,7 @@ globalThis.window = {
 };
 
 const TASK_A = `task-${"a".repeat(32)}`;
-const TASK_B = `task-${"b".repeat(32)}`;
+const TASK_B = `task-${"db".repeat(16)}`;
 const TASK_C = `task-${"c".repeat(32)}`;
 const TASK_D = `task-${"d".repeat(32)}`;
 const TASK_E = `task-${"e".repeat(32)}`;
@@ -112,6 +115,11 @@ const creates = [];
 const closes = [];
 const drains = new Map();
 const lists = [];
+const bystanderStarts = [];
+const planSetups = new Set([TASK_G, TASK_B]);
+const bystander = { task_id: TASK_B, session_id: "db".repeat(16), session_state: "completed",
+  session_released: true, task_kind: "sync-plan", request_id: "db".repeat(16), plan_request_id: "db".repeat(16),
+  session_kind: "sync-plan", execution_session_id: null };
 const planOpens = [];
 const planWindows = [];
 const planViewUpdates = [];
@@ -232,10 +240,10 @@ globalThis.taskHarness = {
   planAgain(...args) {
     assert.equal(typeof args.at(-1), "function", "plan-again exposes delay feedback");
     calls.push(["plan-again", ...args.slice(0, -1)]);
-    return deferred(planAgainStarts, args.at(-1));
+    return deferred(args[0] === TASK_B ? bystanderStarts : planAgainStarts, args.at(-1));
   },
   readSetup(taskId = null) {
-    const plan = taskId === TASK_G;
+    const plan = planSetups.has(taskId);
     const options = {
       filters: [], deletion_policy: "trash", trash_on_update: false,
       preservation: { preserve_ads: false, preserve_created: true, preserve_acl: false },
@@ -291,7 +299,6 @@ const ORDER_FIXED_SENTINEL = cause("outcome_invalid_result");
 const OWNER_SENTINEL = cause("outcome_checking");
 const FOREGROUND_SENTINEL = cause("view_pending");
 const PLACEMENT_NOTICE = cause("updating_selection");
-const AUXILIARY_ERROR = cause("review_unavailable");
 assert.equal(taskStatusDigest(taskFixture({})).title, "New task");
 assert.equal(taskStatusDigest(taskFixture({})).progress.indeterminate, false);
 assert.equal(taskStatusDigest(taskFixture({ taskKind: "inventory", sessionState: "active" })).title, "Scanning");
@@ -630,24 +637,15 @@ const themeSource = `
     invalidate() {}, refresh() { return Promise.resolve(); }, open() {},
   });
 `;
+// Legacy review, navigation and selector cases still reach inside the shell.
 let appSource = await readFile(process.argv[2], "utf8");
-appSource += "\nglobalThis.taskHarness.forceReview = (task) => requestReviewRead(PLAN_SURFACE, task, \"invalidated\");\n"
-  + "globalThis.taskHarness.planReads = (task) => tableReadOwner(task);\n"
-  + "globalThis.taskHarness.selectTask = selectTask;\n"
+appSource += "\nglobalThis.taskHarness.planReads = (task) => tableReadOwner(task);\n"
+  + "globalThis.taskHarness.forceReview = (task) => requestReviewRead(PLAN_SURFACE, task, \"invalidated\");\n"
   + "globalThis.taskHarness.queuePlanFollow = queuePlanFollow;\n"
   + "globalThis.taskHarness.followInSettings = (review) => { const shown = taskPageShown; taskPageShown = () => false; try { queuePlanFollow(review); } finally { taskPageShown = shown; } };\n"
-  + "globalThis.taskHarness.adoptTask = adoptTask;\n"
-  + "globalThis.taskHarness.closeRetainedTask = closeRetainedTask;\n"
-  + "globalThis.taskHarness.refreshTasks = refreshTasks;\n"
   + "globalThis.taskHarness.viewToken = () => nav.view.token;\n"
-  + "globalThis.taskHarness.taskCount = () => tasks.size;\n"
-  + "globalThis.taskHarness.listedTasks = () => [...tasks.values()].map((task) => ({ task_id: task.id,"
-  + " session_id: task.snapshot.sessionId, session_state: task.snapshot.sessionState,"
-  + " session_released: task.snapshot.sessionReleased, task_kind: task.snapshot.taskKind,"
-  + " request_id: task.snapshot.requestId, plan_request_id: task.snapshot.planRequestId,"
-  + " session_kind: task.snapshot.sessionKind }));\n"
-  + "globalThis.taskHarness.dropTask = (taskId) => { tasks.delete(taskId); renderTasks(); };\n"
   + "globalThis.taskHarness.taskFunctions = taskFunctionOptions;\n";
+if (process.argv[5] !== undefined) appSource += "\nglobalThis.taskHarness.refreshTasks = refreshTasks;\n";
 // The title strip's selector (view_selector_probe owns its keyboard model):
 // records the options app.js renders and its choice callback.
 const viewSelectorSource = `
@@ -671,14 +669,44 @@ const appModules = await assetModules(assetRoot, {
   // The app's rail, recording the render views app.js derives for each task.
   "rail.js": `import { createTaskRail as createRail } from ${JSON.stringify(railModules.url("rail.js"))};
     export function createTaskRail(callbacks) {
+      globalThis.probe.rail(callbacks);
       const rail = createRail(callbacks);
-      return { ...rail, render(...args) { globalThis.taskHarness.railViews = args[5]; globalThis.causeHolderCheck(args); rail.render(...args); } };
+      return { ...rail, render(...args) { globalThis.probe.render(...args); globalThis.causeHolderCheck(args); rail.render(...args); } };
     }`,
-  "panels.js": `export * from ${JSON.stringify(panelModules.url("panels.js"))};`,
+  "panels.js": `import { createWorkPanel as createPanel } from ${JSON.stringify(panelModules.url("panels.js"))};
+    export function createWorkPanel(...args) {
+      globalThis.probe.panels(...args);
+      return createPanel(...args);
+    }`,
 });
 
 // The view app.js last rendered beside a task.
-const renderedView = (task) => globalThis.taskHarness.railViews.get(task.id);
+const renderedView = (task) => probe.views.get(task.id);
+
+// Have Plan again finish in the background: its success requests a task list.
+// Each fixture supplies the retained host tasks independently of the page.
+async function requestList(restore = TASK_B) {
+  const before = lists.length;
+  const index = bystanderStarts.length;
+  probe.select(TASK_B);
+  await turns();
+  probe.pages.plan.onPlanAgain(probe.task(TASK_B).review.review);
+  await until(() => bystanderStarts.length === index + 1, "Plan again starts on the bystander");
+  probe.select(restore);
+  const id = "b0" + index.toString(16).padStart(30, "0");
+  bystanderStarts[index].resolve({ task_id: `task-${id}`, session_id: id, request_id: id });
+  await until(() => lists.length === before + 1, "Plan again refreshes the list");
+  return lists.at(-1);
+}
+
+async function showListed(summary, ...others) {
+  const list = await requestList(probe.task(summary.task_id) ? summary.task_id : TASK_B);
+  list.resolve({ tasks: [bystander, ...others, {
+    execution_session_id: summary.session_kind === "sync-execution" ? summary.session_id : null, ...summary,
+  }] });
+  await turns();
+  return probe.task(summary.task_id);
+}
 
 function walk(root) {
   return [root, ...root.children.flatMap(walk)];
@@ -724,7 +752,7 @@ async function until(predicate, message = "task-shell probe condition timed out"
       const [paint] = [...paintDue].sort((first, second) => first[1] - second[1])[0];
       paint();
     }
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setImmediate(resolve));
   }
   throw new Error(message);
 }
@@ -925,11 +953,11 @@ if (startupScenario !== undefined) {
   process.stdout.write("ok");
   process.exit(0);
 }
-lists[0].resolve({ tasks: [
-  { task_id: TASK_A, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_B, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_E, session_id: SESSION_E, session_state: "active", session_released: false, task_kind: "inventory", request_id: "e".repeat(32), plan_request_id: null, session_kind: "inventory" },
-] });
+const blankTask = (task_id) => ({ task_id, session_id: null, session_state: null, session_released: false,
+  task_kind: null, request_id: null, plan_request_id: null, session_kind: null, execution_session_id: null });
+const scanning = { task_id: TASK_E, session_id: SESSION_E, session_state: "active", session_released: false,
+  task_kind: "inventory", request_id: "e".repeat(32), plan_request_id: null, session_kind: "inventory", execution_session_id: null };
+lists[0].resolve({ tasks: [blankTask(TASK_A), bystander, scanning] });
 await imported;
 await turns();
 
@@ -943,6 +971,11 @@ assert.deepEqual(
 const stableTaskBButton = taskButton("Task 2");
 taskButton("Task 2").click();
 assert.equal(taskButton("Task 2")?.ariaCurrent, "page");
+const priorPlan = planSummary({ task_id: TASK_B, request_id: bystander.request_id, required_bytes: "12" });
+planOpens.shift().resolve(priorPlan);
+await until(() => planWindows.length === 1);
+planWindows.shift().resolve(planWindow(priorPlan));
+await until(() => probe.task(TASK_B).review.review?.summary === priorPlan);
 taskButton("Task 1").click();
 assert.equal(taskButton("Task 1")?.ariaCurrent, "page");
 assert.equal(titleSelector.hidden, true, "Setup hides the title strip's selector");
@@ -957,56 +990,39 @@ assert.ok(byText("Task 4"));
 
 createButton().click();
 await until(() => creates.length === 2);
-void globalThis.taskHarness.refreshTasks();
+await requestList(probe.selected);
 await until(() => lists.length === 2);
 creates[1].resolve({ task_id: TASK_D });
 await turns();
-assert.ok(byText("Task 5"), "an admitted create remains visible in its document");
-lists[1].resolve({ tasks: [
-  { task_id: TASK_A, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_B, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_C, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_E, session_id: SESSION_E, session_state: "active", session_released: false, task_kind: "inventory", request_id: "e".repeat(32), plan_request_id: null, session_kind: "inventory" },
-] });
+const admittedLabel = probe.task(TASK_D).label;
+assert.ok(byText(admittedLabel), "an admitted create remains visible in its document");
+lists[1].resolve({ tasks: [blankTask(TASK_A), bystander, blankTask(TASK_C), scanning] });
 await until(() => lists.length === 3);
 await turns();
-assert.ok(byText("Task 5"), "a list overtaken by create is stale");
-const retainedThroughD = { tasks: [
-  { task_id: TASK_A, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_B, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_C, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_D, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_E, session_id: SESSION_E, session_state: "active", session_released: false, task_kind: "inventory", request_id: "e".repeat(32), plan_request_id: null, session_kind: "inventory" },
-] };
+assert.ok(byText(admittedLabel), "a list overtaken by create is stale");
+const retainedThroughD = { tasks: [blankTask(TASK_A), bystander, blankTask(TASK_C), blankTask(TASK_D), scanning] };
 lists[2].resolve(retainedThroughD);
 await turns();
-assert.ok(byText("Task 5"), "current list retains the admitted task");
+assert.ok(byText(admittedLabel), "current list retains the admitted task");
 assert.ok(taskButton("Task 2") === stableTaskBButton, "refresh preserves existing cards");
 
-void globalThis.taskHarness.refreshTasks();
+await requestList(probe.selected);
 await until(() => lists.length === 4);
 createButton().click();
 await until(() => creates.length === 3);
 creates[2].resolve({ task_id: TASK_F });
 await turns();
-assert.ok(byText("Task 6"));
-lists[3].resolve({ tasks: [
-  { task_id: TASK_A, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_B, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_C, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_D, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_E, session_id: SESSION_E, session_state: "active", session_released: false, task_kind: "inventory", request_id: "e".repeat(32), plan_request_id: null, session_kind: "inventory" },
-] });
+const blankCard = () => taskButton(probe.task(TASK_F).label);
+assert.ok(blankCard());
+lists[3].resolve(retainedThroughD);
 await until(() => lists.length === 5);
-lists[4].resolve({ tasks: [
-  ...retainedThroughD.tasks,
-  { task_id: TASK_F, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-] });
+const retainedThroughF = [...retainedThroughD.tasks, blankTask(TASK_F)];
+lists[4].resolve({ tasks: retainedThroughF });
 await turns();
-assert.ok(byText("Task 6"), "a delayed list cannot erase a completed create");
+assert.ok(blankCard(), "a delayed list cannot erase a completed create");
 
 taskButton("Task 1").click();
-void globalThis.taskHarness.refreshTasks();
+await requestList(probe.selected);
 await until(() => lists.length === 6);
 const firstClose = walk(app).find((element) => element.ariaLabel === "Close Task 1");
 firstClose.click();
@@ -1015,23 +1031,11 @@ assert.ok(byText("Task 1"), "card remains until close success");
 closes[0].resolve({ task_id: TASK_A, session_id: null, disposition: "closed" });
 await turns();
 assert.ok(byText("Task 1") === undefined, "closed task is absent");
-assert.equal(taskButton("Task 6")?.ariaCurrent, "page", "close selects the newest task");
-lists[5].resolve({ tasks: [
-  { task_id: TASK_A, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_B, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_C, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_D, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_E, session_id: SESSION_E, session_state: "active", session_released: false, task_kind: "inventory", request_id: "e".repeat(32), plan_request_id: null, session_kind: "inventory" },
-  { task_id: TASK_F, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-] });
+assert.equal(taskButtons()[0]?.ariaCurrent, "page", "close selects the newest task");
+planOpens.shift().reject(new Error("the newest Plan is no longer retained"));
+lists[5].resolve({ tasks: retainedThroughF });
 await until(() => lists.length === 7);
-lists[6].resolve({ tasks: [
-  { task_id: TASK_B, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_C, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_D, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_E, session_id: SESSION_E, session_state: "active", session_released: false, task_kind: "inventory", request_id: "e".repeat(32), plan_request_id: null, session_kind: "inventory" },
-  { task_id: TASK_F, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-] });
+lists[6].resolve({ tasks: retainedThroughF.filter((task) => task.task_id !== TASK_A) });
 await turns();
 assert.ok(byText("Task 1") === undefined, "a delayed list cannot restore a closed task");
 
@@ -1049,22 +1053,20 @@ closes[2].resolve({ task_id: TASK_E, session_id: SESSION_E, disposition: "closed
 await turns();
 assert.ok(byText("Task 3") === undefined, "closed active task is absent");
 
-void globalThis.taskHarness.refreshTasks();
+await requestList(probe.selected);
 await until(() => lists.length === 8);
 lists[7].resolve({ tasks: [
-  { task_id: TASK_B, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_C, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_D, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
-  { task_id: TASK_F, session_id: null, session_state: null, session_released: false, task_kind: null, request_id: null, plan_request_id: null, session_kind: null },
+  bystander, blankTask(TASK_C), blankTask(TASK_D), blankTask(TASK_F),
   {
     task_id: TASK_G, session_id: SESSION_G, session_state: "completed",
     session_released: false, task_kind: "sync-plan", request_id: "a".repeat(32),
-    plan_request_id: "a".repeat(32), session_kind: "sync-plan",
+    plan_request_id: "a".repeat(32), session_kind: "sync-plan", execution_session_id: null,
   },
 ] });
 await turns();
 // A completed plan session has a plan; its unread review states no outcome or counts.
-assert.equal(taskButton("Task 7").dataset.status, "plan");
+const planCard = () => taskButton(probe.task(TASK_G).label);
+assert.equal(planCard().dataset.status, "plan");
 assert.ok(byText("Plan ready"), "an unread completed plan reads Plan ready");
 assert.ok(byText("Select the task to review the plan."));
 assert.ok(byText("Completed") === undefined && byText("Completed.") === undefined,
@@ -1076,11 +1078,11 @@ assert.deepEqual(
 );
 
 globalThis.taskHarness.deferTaskGSetup = true;
-taskButton("Task 7").click();
+planCard().click();
 const beforeReleaseSurface = byText("Plan review test surface");
 assert.ok(beforeReleaseSurface, "an admitted terminal Plan keeps its shell before release");
 assert.equal(reviewRenders.at(-1).review.reviewLoading, false, "the read waits for release");
-assert.equal(taskButton("Task 7").children[1].textContent, "Loading the plan…",
+assert.equal(planCard().children[1].textContent, "Loading the plan…",
   "the current unread card awaiting release is never told to select itself");
 drains.get(TASK_G).acceptRelease(TASK_G, SESSION_G);
 await until(() => planOpens.length === 1);
@@ -1116,8 +1118,8 @@ assertSameNode(byText("Plan review test surface"), firstLoadingSurface,
   "an admitted Plan retains its shell after an initial review read fails");
 assert.equal(wording(reviewRenders.at(-1).causes.error), "Plan unavailable. Select Reload view to retry.");
 
-taskButton("Task 7").click();
-taskButton("Task 7").click();
+planCard().click();
+planCard().click();
 await until(() => planOpens.length === 3);
 await turns();
 assert.equal(planOpens.length, 3, "rapid reselection keeps one Plan retry in flight");
@@ -1150,7 +1152,7 @@ assert.equal(reviewViews.at(-1).canPlanAgain, false, "an older Setup read stays 
 setupReads[2].resolve(setupReads[2].result);
 await until(() => reviewViews.at(-1).canPlanAgain === true);
 const cachedPlanOpenCount = planOpens.length;
-taskButton("Task 7").click();
+planCard().click();
 await turns();
 assert.equal(planOpens.length, cachedPlanOpenCount, "selecting a current review uses its cache");
 assert.equal(firstReview.summary.preflight_ready, false);
@@ -1218,7 +1220,7 @@ for (const reason of ["settings", "zero-height", "disjoint", "failure"]) {
     `${reason} releases the exact renderer request`);
   assert.equal(planWindows.length, base + 1, "settlement does not automatically retry the read");
   assert.equal(firstReview.window, originalWindow, "dropped reads preserve accepted rows");
-  if (reason === "settings") taskButton("Task 7").click();
+  if (reason === "settings") planCard().click();
   await turns();
 }
 // Returning to this task creates a new navigation demand even at the same
@@ -1226,8 +1228,8 @@ for (const reason of ["settings", "zero-height", "disjoint", "failure"]) {
 for (const failed of [false, true]) {
   const callsBefore = planWindows.length;
   globalThis.planReviewHarness.callbacks.onWindow(firstReview, 768);
-  taskButton("Task 6").click();
-  taskButton("Task 7").click();
+  blankCard().click();
+  planCard().click();
   await turns();
   globalThis.planReviewHarness.callbacks.onWindow(firstReview, 768);
   assert.equal(planWindows.length, callsBefore + 1);
@@ -1250,7 +1252,7 @@ planWindows[2].resolve(planWindow(refusedReview, 768));
 await until(() => firstReview.viewportRead == null);
 assert.equal(firstReview.window, originalWindow, "a newer view action invalidates old window data");
 planWindows.pop();
-taskButton("Task 6").click();
+blankCard().click();
 const sortedReview = planSummary({
   disposition: "updated", view_revision: 1,
   sort_column: "size", sort_direction: "ascending",
@@ -1260,7 +1262,7 @@ await until(() => planWindows.length === 3);
 planWindows[2].resolve(planWindow(sortedReview));
 await until(() => firstReview.pending === null);
 assert.equal(readsFor(firstReview).foregroundReaders, 0);
-taskButton("Task 7").click();
+planCard().click();
 assert.equal(firstReview.summary.sort_column, "size");
 assert.equal(firstReview.message, null, "successful view refresh adds no footer noise");
 
@@ -1284,13 +1286,13 @@ const detailCallsInSettings = executionDetails.length;
 globalThis.planReviewHarness.callbacks.onExecutionDetail(firstReview, detailRow);
 await turns();
 assert.equal(executionDetails.length, detailCallsInSettings, "Settings admits no detail request");
-taskButton("Task 7").click();
+planCard().click();
 assert.equal(firstReview.executionDetail, null, "returning from Settings restores no retired detail");
 
 globalThis.planReviewHarness.callbacks.onExecutionDetail(firstReview, detailRow);
 await until(() => executionDetails.length === 2);
 settingsButton().click();
-taskButton("Task 7").click();
+planCard().click();
 globalThis.planReviewHarness.callbacks.onExecutionDetail(firstReview, detailRow);
 await until(() => executionDetails.length === 3);
 const currentDetail = { ...hostileDetail, operation: { display: "current detail" } };
@@ -1389,7 +1391,7 @@ assert.equal(firstReview.planDetail.response, plannedReply,
   "late obsolete planned errors preserve the newer highlighted detail");
 settingsButton().click();
 assert.equal(firstReview.planDetail, null, "Settings retires planned paths");
-taskButton("Task 7").click();
+planCard().click();
 assert.equal(firstReview.planDetail.state, "loading", "navigation reads the focused node again");
 assert.equal(firstReview.planDetail.response, null, "navigation cannot restore retired planned paths");
 const navigationPlannedRead = planDetails.at(-1);
@@ -1486,7 +1488,7 @@ assert.deepEqual(
   "Confirm submits the one exact pre-dialog snapshot",
 );
 assert.equal(firstReview.pending, "execute", "execute feedback precedes admission");
-taskButton("Task 6").click();
+blankCard().click();
 const executionSession = "8".repeat(32);
 const planDrain = drains.get(TASK_G);
 let executionOutcomeChecks = 0;
@@ -1517,17 +1519,18 @@ assert.equal(
   closeCallsBeforeUncertainClick,
   "uncertain admission cannot issue a Close command",
 );
-taskButton("Task 7").click();
-const replacementReview = {
-  ...firstReview,
-  summary: planSummary({
-    ...firstReview.summary,
-    request_id: "e".repeat(32),
-    selection_revision: 10,
-  }),
-  pending: null,
-};
-reviewRenders.at(-1).review.review = replacementReview;
+planCard().click();
+const replacementSummaryForCheck = planSummary({
+  ...firstReview.summary, request_id: "e".repeat(32), selection_revision: 10,
+});
+const replacementWindows = planWindows.length;
+probe.pages.plan.onReloadPlan(probe.task(TASK_G));
+planOpens.at(-1).resolve(replacementSummaryForCheck);
+await until(() => planWindows.length === replacementWindows + 1);
+planWindows.at(-1).resolve(planWindow(replacementSummaryForCheck));
+await until(() => probe.task(TASK_G).review.review !== firstReview);
+const replacementReview = probe.task(TASK_G).review.review;
+assert.equal(replacementReview.summary, replacementSummaryForCheck);
 globalThis.planReviewHarness.callbacks.onExecute(replacementReview, executeInvoker);
 await until(() => executionOutcomeChecks === 1);
 assert.equal(planExecutions.length, 2,
@@ -1539,7 +1542,7 @@ const planTerminalSnapshot = pageSnapshot(TASK_G, SESSION_G, {
 planDrain.acceptUpdate({ update_type: "record", record: { state: "completed" } },
   planTerminalSnapshot);
 assert.equal(reviewRenders.at(-1).snapshot.snapshot, planTerminalSnapshot);
-planExecutions[1].resolve({ task_id: TASK_G, session_id: executionSession });
+planExecutions[1].resolve({ task_id: TASK_G, session_id: executionSession, request_id: executionSession });
 await until(() => calls.some(
   (call) => call[0] === "drain" && call[1] === TASK_G && call[2] === executionSession,
 ));
@@ -1678,7 +1681,7 @@ assert.equal(liveTask.review.reviewLoading, false);
 assert.equal(liveTask.review.executionWindowRefreshRunning, false);
 assert.equal(liveTask.snapshot.sessionKind, "sync-execution");
 assert.equal(liveTask.review.reviewSessionId, liveTask.snapshot.executionSessionId);
-taskButton("Task 7").click();
+planCard().click();
 assert.equal(liveTask.review.reviewLoading, false,
   "selecting the reconciled review does not request a redundant full reload");
 
@@ -1968,7 +1971,7 @@ for (const destination of ["settings", "task"]) {
   publishExecutionProgress();
   await until(() => planWindows.length === navigationBase + 1);
   if (destination === "settings") settingsButton().click();
-  else taskButton("Task 6").click();
+  else blankCard().click();
   planWindows[navigationBase].resolve(executionWindow(liveReview.summary, 0, 1, failedResult));
   await until(() => !liveTask.review.executionWindowRefreshRunning);
   assert.equal(liveReview.window, retainedWindow);
@@ -1976,7 +1979,7 @@ for (const destination of ["settings", "task"]) {
   assert.equal(liveTask.review.executionWindowDirty, true);
   await turns();
   assert.equal(planWindows.length, navigationBase + 1, "hidden dirty review does not self-poll");
-  taskButton("Task 7").click();
+  planCard().click();
   await until(() => planWindows.length === navigationBase + 2);
   assert.deepEqual(calls.at(-1), ["plan-window", TASK_G, liveReview.summary.view_revision, 1280, 256]);
   planWindows[navigationBase + 1].resolve(executionWindow(liveReview.summary, 1280, 6));
@@ -2011,14 +2014,14 @@ planViewUpdates[moveUpdateBase + 1].resolve({ summary: { ...moveSummary, view_re
 await until(() => liveReview.pending === null);
 assert.equal(liveReview.window, moveWindowBeforeStale);
 assert.equal(planWindows.length, moveWindowBase + 1);
-taskButton("Task 7").click();
+planCard().click();
 const staleMoveUpdateBase = planViewUpdates.length;
 const staleMoveWindowBase = planWindows.length;
 globalThis.planReviewHarness.callbacks.onRevealMove(liveReview, `node-${"9".repeat(32)}`);
 await until(() => planViewUpdates.length === staleMoveUpdateBase + 1);
 planViewUpdates.at(-1).resolve({ summary: moveSummary, node_id: `node-${"8".repeat(32)}`, index: 500 });
 await until(() => planWindows.length === staleMoveWindowBase + 1);
-taskButton("Task 6").click();
+blankCard().click();
 const staleMoveMessage = liveReview.message;
 planWindows.at(-1).resolve({ ...executionWindow(moveSummary, 500, 6), disposition: "conflict" });
 await until(() => liveReview.pending === null);
@@ -2027,7 +2030,7 @@ assert.equal(liveReview.summary, moveSummary);
 assert.equal(Boolean(liveReview.reload), false, "obsolete reveal windows do not offer recovery");
 assert.equal(liveReview.message, staleMoveMessage, "obsolete reveal windows remain silent");
 assert.equal(readsFor(liveReview).foregroundReaders, 0);
-taskButton("Task 7").click();
+planCard().click();
 planViewUpdates.splice(moveUpdateBase);
 planWindows.splice(moveWindowBase);
 const followWindowBase = planWindows.length;
@@ -2040,10 +2043,12 @@ liveReview.summary = {
   sort_direction: "ascending",
 };
 const activeOperationId = "f".repeat(32);
-liveTask.snapshot.progressPresentation = Object.freeze({
-  activeItem: Object.freeze({ item_id: activeOperationId, item_type: "operation" }),
-});
-liveTask.snapshot.executionPresentation = liveTask.snapshot.progressPresentation;
+function sendCursor(facts) {
+  executionDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(TASK_G, executionSession, {
+    lifecycle_state: controlState(liveTask), ...facts,
+  }));
+}
+sendCursor({ active_item: { item_id: activeOperationId, item_type: "operation" } });
 liveReview.follow.enabled = true;
 liveReview.follow.eligible = true;
 liveReview.follow.hasTarget = true;
@@ -2178,16 +2183,14 @@ liveReview.window = contextWindow;
   const retainedWindow = liveReview.window;
   const anchorCount = planAnchors.length;
   const windowCount = planWindows.length;
-  liveTask.review.workPane = "verify";
-  liveTask.snapshot.executionPresentation = {phase: "verify", activeItem: null, lastSettledIntegrityItemId: first};
+  sendCursor({ last_settled_integrity_item_id: first });
   liveReview.follow.scrollOffset = null;
   globalThis.taskHarness.followInSettings(liveReview);
   assert.equal(liveReview.follow.scrollOffset, null, "Settings rejects even a loaded Follow target");
   assert.equal(liveReview.follow.anchorKey, saved.follow.anchorKey);
   for (const [index, operationId] of [first, second].entries()) {
-    liveTask.review.workPane = "verify";
-    liveTask.snapshot.executionPresentation = {phase: "verify", activeItem: null,
-      lastSettledIntegrityItemId: operationId};
+    sendCursor({ last_settled_integrity_item_id: operationId });
+    liveTask.review.executionWindowDirty = false; // Exercise Follow with an already current overlay.
     liveReview.follow.scrollOffset = null;
     globalThis.taskHarness.queuePlanFollow(liveReview);
     flushExecutionPaint();
@@ -2223,7 +2226,7 @@ liveReview.window = contextWindow;
   }
   liveReview.window = saved.window;
   liveReview.follow = saved.follow;
-  liveTask.snapshot.executionPresentation = saved.presentation;
+  sendCursor({ active_item: saved.presentation.activeItem });
   liveTask.review.workPane = saved.pane;
   liveTask.review.executionWindowDirty = saved.dirty;
 }
@@ -2233,8 +2236,7 @@ assert.equal(liveReview.follow.enabled, true, "manual travel within the target v
 planWindows.splice(sameTargetWindowBase);
 
 globalThis.planReviewHarness.callbacks.onFollowOverride(liveReview);
-liveTask.snapshot.progressPresentation = Object.freeze({ activeItem: null });
-liveTask.snapshot.executionPresentation = liveTask.snapshot.progressPresentation;
+sendCursor({});
 liveReview.follow.hasTarget = false;
 const noActiveAnchorCount = planAnchors.length;
 globalThis.planReviewHarness.callbacks.onNavigateCurrent(liveReview, true);
@@ -2244,11 +2246,11 @@ assert.equal(planAnchors.length, noActiveAnchorCount, "no active operation launc
 assert.equal(wording(liveReview.follow.message), "No operation is active.");
 const settledCursor = "a".repeat(32);
 const settledAnchorBase = planAnchors.length;
+sendCursor({ phase: "verify", active_item: {item_id: "b".repeat(32), item_type: "operation"},
+  last_settled_operation_id: settledCursor });
+planWindows.at(-1).resolve(contextExecutionWindow());
+await until(() => !liveTask.review.executionWindowRefreshRunning);
 const settledWindowBase = planWindows.length;
-liveTask.snapshot.executionPresentation = {
-  phase: "verify", activeItem: {item_id: "b".repeat(32), item_type: "operation"},
-  lastSettledOperationId: settledCursor,
-};
 deferAnchor = true;
 globalThis.planReviewHarness.callbacks.onNavigateCurrent(liveReview, false);
 await until(() => planAnchors.length === settledAnchorBase + 1);
@@ -2260,7 +2262,7 @@ await until(() => planWindows.length === settledWindowBase + 1);
 planWindows.at(-1).resolve(contextExecutionWindow());
 await until(() => liveReview.followRead == null);
 assert.equal(liveReview.follow.hasTarget, true);
-liveTask.snapshot.executionPresentation = { activeItem: null };
+sendCursor({ phase: "verify" });
 liveReview.follow.hasTarget = false;
 liveReview.follow.anchorKey = null;
 liveReview.follow.anchorIndex = null;
@@ -2274,7 +2276,7 @@ const replacedControlBase = executionControls.length;
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "resume");
 const replacedControlOpenBase = planOpens.length;
 const replacedControlWindowBase = planWindows.length;
-void globalThis.taskHarness.forceReview(liveTask, true);
+probe.pages.plan.onReloadPlan(liveTask);
 await until(() => planOpens.length === replacedControlOpenBase + 1);
 planOpens.at(-1).resolve(liveReview.summary);
 await until(() => planWindows.length === replacedControlWindowBase + 1);
@@ -2298,7 +2300,7 @@ const erroredControlIndex = executionControls.length;
 globalThis.planReviewHarness.callbacks.onControl(liveReview, "resume");
 const erroredOpenBase = planOpens.length;
 const erroredWindowBase = planWindows.length;
-void globalThis.taskHarness.forceReview(liveTask, true);
+probe.pages.plan.onReloadPlan(liveTask);
 await until(() => planOpens.length === erroredOpenBase + 1);
 planOpens.at(-1).resolve(liveReview.summary);
 await until(() => planWindows.length === erroredWindowBase + 1);
@@ -2461,7 +2463,7 @@ globalThis.planReviewHarness.callbacks.onWindow(postTerminalReview, 256);
 await until(() => planWindows.length === activeWindowBase + 1);
 assert.equal(readsFor(postTerminalReview).foregroundReaders, 1);
 const activeReloadOpenBase = planOpens.length;
-void globalThis.taskHarness.forceReview(liveTask, true);
+globalThis.taskHarness.forceReview(liveTask);
 await until(() => planOpens.length === activeReloadOpenBase + 1);
 planOpens.at(-1).resolve(postTerminalReview.summary);
 await until(() => planWindows.length === activeWindowBase + 2);
@@ -2488,7 +2490,7 @@ assert.equal(postTerminalReview.window.offset, 256,
 for (const retired of [false, true]) {
   const readsBefore = planWindows.length;
   const opensBefore = planOpens.length;
-  void globalThis.taskHarness.forceReview(liveTask, true);
+  globalThis.taskHarness.forceReview(liveTask);
   await until(() => planOpens.length === opensBefore + 1);
   globalThis.planReviewHarness.callbacks.onWindow(postTerminalReview, 512);
   planWindows[readsBefore].resolve(executionWindow(postTerminalReview.summary, 512, 7, failedResult));
@@ -2504,7 +2506,7 @@ for (const retired of [false, true]) {
     assert.equal(liveTask.causes.error, error, "obsolete reload failure cannot claim task failure");
     await turns();
     assert.equal(planWindows.length, readsBefore + 1, "retired reload failure cannot revive captured demand");
-    taskButton("Task 7").click();
+    planCard().click();
     // U10: the return retries the failure the first pass stored, once.
     await until(() => planOpens.length === opensBefore + 2);
     planOpens.at(-1).resolve(postTerminalReview.summary);
@@ -2529,6 +2531,11 @@ await until(() => planAgainStarts.length === 1);
 assert.deepEqual(calls.at(-1), ["plan-again", TASK_G, null, null]);
 planAgainStarts[0].reject(new Error("simulated Plan-again refusal"));
 await until(() => postTerminalReview.pending === null);
+const retainedExecution = {
+  task_id: TASK_G, task_kind: "sync-plan", session_kind: "sync-execution", session_id: executionSession,
+  session_state: "refused", session_released: true, execution_session_id: executionSession,
+  plan_request_id: frozenRequestId, request_id: executionSession,
+};
 {
   // Only the host's fixed task_capacity refusal shows the full-rail text;
   // task_unavailable keeps the generic texts at every task count.
@@ -2557,14 +2564,11 @@ await until(() => postTerminalReview.pending === null);
   const adopted = [];
   for (const filled of [false, true]) {
     if (filled) {
-      for (let index = 0; globalThis.taskHarness.taskCount() < 128; index += 1) {
-        const id = `task-${index.toString(16).padStart(32, "0")}`;
-        adopted.push(id);
-        globalThis.taskHarness.adoptTask({
-          task_id: id, session_id: null, session_state: null,
-          session_released: false, task_kind: null, request_id: null,
-        });
+      for (let index = 0; index < 126; index += 1) {
+        adopted.push(`task-${index.toString(16).padStart(32, "0")}`);
       }
+      await showListed(retainedExecution, ...adopted.map(blankTask));
+      assert.equal(taskButtons().length, 128);
     }
     const unavailable = "That desktop task is no longer available.";
     assert.equal(await refuseCreate("task_unavailable", unavailable), generic, `task_unavailable, filled=${filled}`);
@@ -2581,7 +2585,7 @@ await until(() => postTerminalReview.pending === null);
   const beginClose = async () => {
     const closing = adopted.shift();
     const base = closes.length;
-    void globalThis.taskHarness.closeRetainedTask(closing);
+    probe.close(closing);
     await until(() => closes.length === base + 1);
     return () => closes[base].resolve({ task_id: closing, session_id: null, disposition: "closed" });
   };
@@ -2649,12 +2653,10 @@ await until(() => postTerminalReview.pending === null);
   await turns();
   assert.equal(status.hidden, true);
   assert.deepEqual(planAgainTexts(), [planAgainRefused, planAgainRefused]);
-  adopted.push(`task-${"9".repeat(32)}`);
   assert.equal(await refuseCreate("task_unavailable", "x"), generic);
   globalThis.taskHarness.deferTaskGSetup = false;
   for (const read of setupReads.slice(setupBase)) read.resolve(read.result);
-  for (const id of adopted) globalThis.taskHarness.dropTask(id);
-  globalThis.taskHarness.selectTask(TASK_G);
+  await showListed(retainedExecution);
   await turns();
 }
 
@@ -2669,7 +2671,7 @@ await until(() => postTerminalReview.pending === null);
     await until(() => creates.length === base + 1);
     if (taskId !== undefined) {
       creates[base].resolve({ task_id: taskId });
-      await until(() => globalThis.taskHarness.listedTasks().some((summary) => summary.task_id === taskId));
+      await until(() => probe.task(taskId));
       await turns();
     }
     return creates[base];
@@ -2679,19 +2681,16 @@ await until(() => postTerminalReview.pending === null);
   await create(fallbackId);
   await create(droppedId);
   const fallbackLabel = taskButtons()[1].dataset.taskLabel;
+  const enumeration = await requestList(droppedId);
   const overtaken = await create();
   const beforeFallback = globalThis.taskHarness.viewToken();
-  const listed = globalThis.taskHarness.listedTasks().filter((summary) => summary.task_id !== droppedId);
-  const listBase = lists.length;
-  void globalThis.taskHarness.refreshTasks();
-  await until(() => lists.length === listBase + 1);
-  lists.at(-1).resolve({ tasks: listed });
-  await until(() => !globalThis.taskHarness.listedTasks().some((summary) => summary.task_id === droppedId));
+  enumeration.resolve({ tasks: [bystander, retainedExecution, blankTask(fallbackId)] });
+  await until(() => !probe.task(droppedId));
   await turns();
   assert.equal(currentCard(), fallbackLabel, "a dropped selection falls back to the newest task");
   assert.notEqual(globalThis.taskHarness.viewToken(), beforeFallback, "the task-list fallback selection renews the view token");
   overtaken.resolve({ task_id: lateId });
-  await until(() => globalThis.taskHarness.listedTasks().some((summary) => summary.task_id === lateId));
+  await until(() => probe.task(lateId));
   await turns();
   assert.equal(currentCard(), taskButtons()[0].dataset.taskLabel,
     "a create overtaken only by the fallback still opens its task");
@@ -2699,13 +2698,12 @@ await until(() => postTerminalReview.pending === null);
   const fromSettings = await create();
   const beforeCreate = globalThis.taskHarness.viewToken();
   fromSettings.resolve({ task_id: settingsId });
-  await until(() => globalThis.taskHarness.listedTasks().some((summary) => summary.task_id === settingsId));
+  await until(() => probe.task(settingsId));
   await turns();
   assert.equal(settingsButton().ariaCurrent, "false", "a create completed from Settings opens its task");
   assert.equal(currentCard(), taskButtons()[0].dataset.taskLabel);
   assert.notEqual(globalThis.taskHarness.viewToken(), beforeCreate, "a create completed from Settings renews the view token");
-  for (const id of [fallbackId, lateId, settingsId]) globalThis.taskHarness.dropTask(id);
-  globalThis.taskHarness.selectTask(TASK_G);
+  await showListed(retainedExecution);
   await turns();
 }
 
@@ -2756,7 +2754,7 @@ const stoppedTaskId = `task-${"8".repeat(32)}`;
 const stoppedSessionId = "8".repeat(32);
 const stoppedOpenBase = planOpens.length;
 const stoppedWindowBase = planWindows.length;
-const stoppedTask = globalThis.taskHarness.adoptTask({
+const stoppedTask = await showListed({
   task_id: stoppedTaskId, session_id: stoppedSessionId,
   session_state: "active", session_released: false,
   task_kind: "sync-plan", request_id: "a".repeat(32),
@@ -2764,7 +2762,7 @@ const stoppedTask = globalThis.taskHarness.adoptTask({
 });
 await turns();
 assert.equal(planOpens.length, stoppedOpenBase, "adoption reads no review for an unselected task");
-globalThis.taskHarness.selectTask(stoppedTask.id);
+probe.select(stoppedTask.id);
 await until(() => planOpens.length === stoppedOpenBase + 1);
 const stoppedSummary = planSummary({
   task_id: stoppedTaskId, selection_state: "committed",
@@ -2776,18 +2774,11 @@ planWindows.at(-1).resolve(planWindow(stoppedSummary));
 await until(() => stoppedTask.review.review !== null);
 taskButton(stoppedTask.label).click();
 const oldStoppedReview = stoppedTask.review.review;
-const priorSessionId = stoppedTask.snapshot.sessionId;
-const beforeStaleReviewControl = executionControls.length;
-stoppedTask.snapshot.sessionId = "9".repeat(32);
-globalThis.planReviewHarness.callbacks.onControl(oldStoppedReview, "pause");
-assert.equal(executionControls.length, beforeStaleReviewControl,
-  "an old review cannot control a replacement session while it loads");
-stoppedTask.snapshot.sessionId = priorSessionId;
 const acceptedControlIndex = executionControls.length;
 globalThis.planReviewHarness.callbacks.onControl(oldStoppedReview, "pause");
 const acceptedOpenBase = planOpens.length;
 const acceptedWindowBase = planWindows.length;
-void globalThis.taskHarness.forceReview(stoppedTask, true);
+probe.pages.plan.onReloadPlan(stoppedTask);
 await until(() => planOpens.length === acceptedOpenBase + 1);
 planOpens.at(-1).resolve(oldStoppedReview.summary);
 await until(() => planWindows.length === acceptedWindowBase + 1);
@@ -2822,7 +2813,7 @@ assert.equal(calls.filter(([name]) => name === "control-execution").length,
 assert.doesNotMatch(taskStatusDigest(stoppedTask).detail, /uncertain/);
 const stoppedRefreshOpenBase = planOpens.length;
 const stoppedRefreshWindowBase = planWindows.length;
-void globalThis.taskHarness.forceReview(stoppedTask, true);
+probe.pages.plan.onReloadPlan(stoppedTask);
 await until(() => planOpens.length === stoppedRefreshOpenBase + 1);
 planOpens.at(-1).resolve(stoppedReview.summary);
 await until(() => planWindows.length === stoppedRefreshWindowBase + 1);
@@ -2850,7 +2841,7 @@ assert.equal(stoppedTask.attempts.drain.recoveryRetry, null);
 assert.equal(stoppedTask.attempts.executionControlAttempt.accepted, true, "recovery preserves accepted control facts");
 const recoveredOpenBase = planOpens.length;
 const recoveredWindowBase = planWindows.length;
-void globalThis.taskHarness.forceReview(stoppedTask, true);
+probe.pages.plan.onReloadPlan(stoppedTask);
 await until(() => planOpens.length === recoveredOpenBase + 1);
 planOpens.at(-1).resolve(stoppedTask.review.review.summary);
 await until(() => planWindows.length === recoveredWindowBase + 1);
@@ -2892,13 +2883,13 @@ const earlyStoppedTaskId = `task-${"9".repeat(32)}`;
 const earlyStoppedSessionId = "9".repeat(32);
 const earlyStoppedOpenBase = planOpens.length;
 const earlyStoppedWindowBase = planWindows.length;
-const earlyStoppedTask = globalThis.taskHarness.adoptTask({
+const earlyStoppedTask = await showListed({
   task_id: earlyStoppedTaskId, session_id: earlyStoppedSessionId,
   session_state: "active", session_released: false,
   task_kind: "sync-plan", request_id: "a".repeat(32),
   plan_request_id: "a".repeat(32), session_kind: "sync-execution",
 });
-globalThis.taskHarness.selectTask(earlyStoppedTaskId);
+probe.select(earlyStoppedTaskId);
 await until(() => planOpens.length === earlyStoppedOpenBase + 1);
 assert.equal(taskExecutionExists(earlyStoppedTask), true,
   "a re-listed execution session is started before its committed review loads");
@@ -2970,13 +2961,13 @@ const replacedSessionId = "6".repeat(32);
 const replacementSessionId = "4".repeat(32);
 const replacedSessionOpenBase = planOpens.length;
 const replacedSessionWindowBase = planWindows.length;
-const replacedSessionTask = globalThis.taskHarness.adoptTask({
+const replacedSessionTask = await showListed({
   task_id: replacedSessionTaskId, session_id: replacedSessionId,
   session_state: "active", session_released: false,
   task_kind: "sync-plan", request_id: "a".repeat(32),
   plan_request_id: "a".repeat(32), session_kind: "sync-execution",
 });
-globalThis.taskHarness.selectTask(replacedSessionTaskId);
+probe.select(replacedSessionTaskId);
 await until(() => planOpens.length === replacedSessionOpenBase + 1);
 const replacedSessionSummary = planSummary({
   task_id: replacedSessionTaskId, selection_state: "committed",
@@ -2993,12 +2984,16 @@ globalThis.planReviewHarness.callbacks.onControl(oldSessionReview, "cancel");
 assert.equal(oldSessionReview.pending, "cancel");
 const replacementOpenBase = planOpens.length;
 const replacementWindowBase = planWindows.length;
-globalThis.taskHarness.adoptTask({
+await showListed({
   task_id: replacedSessionTaskId, session_id: replacementSessionId,
   session_state: "active", session_released: false,
   task_kind: "sync-plan", request_id: "a".repeat(32),
   plan_request_id: "a".repeat(32), session_kind: "sync-execution",
 });
+const beforeStaleReviewControl = executionControls.length;
+globalThis.planReviewHarness.callbacks.onControl(oldSessionReview, "pause");
+assert.equal(executionControls.length, beforeStaleReviewControl,
+  "an old review cannot control a replacement session while it loads");
 await until(() => planOpens.length === replacementOpenBase + 1);
 const replacementSummary = planSummary({
   task_id: replacedSessionTaskId, selection_state: "committed",
@@ -3025,13 +3020,13 @@ const unknownReviewSessionId = "3".repeat(32);
 const unknownOpenBase = planOpens.length;
 const unknownWindowBase = planWindows.length;
 // A Plan session, not a running execution: an execution session now commits the selection.
-const unknownReviewTask = globalThis.taskHarness.adoptTask({
+const unknownReviewTask = await showListed({
   task_id: unknownReviewTaskId, session_id: unknownReviewSessionId,
   session_state: "completed", session_released: true,
   task_kind: "sync-plan", request_id: "a".repeat(32),
   plan_request_id: "a".repeat(32), session_kind: "sync-plan",
 });
-globalThis.taskHarness.selectTask(unknownReviewTaskId);
+probe.select(unknownReviewTaskId);
 await until(() => planOpens.length === unknownOpenBase + 1);
 const unknownSummary = planSummary({ task_id: unknownReviewTaskId });
 planOpens.at(-1).resolve(unknownSummary);
@@ -3048,7 +3043,7 @@ const pendingReviewClose = walk(app).find((element) =>
 assert.equal(pendingReviewClose?.disabled, true,
   "in-flight review and Close use the same visible block reason");
 const pendingReviewCloseBase = closes.length;
-globalThis.taskHarness.closeRetainedTask(unknownReviewTaskId);
+probe.close(unknownReviewTaskId);
 await turns();
 assert.equal(closes.length, pendingReviewCloseBase,
   "in-flight review cannot silently submit Close");
@@ -3069,7 +3064,7 @@ assert.equal(planSelections.length, unknownSelectionCount,
 // selection"). closeControlOrderTask covers the execution-session Close exemption.
 const unknownReloadBase = planOpens.length;
 const unknownReloadWindowBase = planWindows.length;
-void globalThis.taskHarness.forceReview(unknownReviewTask, true);
+probe.pages.plan.onReloadPlan(unknownReviewTask);
 await until(() => planOpens.length === unknownReloadBase + 1);
 planOpens.at(-1).resolve(unknownSummary);
 await until(() => planWindows.length === unknownReloadWindowBase + 1);
@@ -3078,7 +3073,7 @@ await until(() => unknownReviewTask.review.review !== unknownReview);
 assert.equal(unknownReviewTask.review.review.pending, "outcome",
   "a read-only review replacement retains the fixed-unknown intent fence");
 assert.equal(unknownReviewTask.review.review.recovery.canCheck, false);
-globalThis.taskHarness.dropTask(unknownReviewTaskId);
+(await requestList()).resolve({ tasks: [bystander] });
 await until(() => taskButton(unknownReviewTask.label) === undefined);
 
 async function openActiveUnknownOutcomeTask(hex) {
@@ -3086,12 +3081,12 @@ async function openActiveUnknownOutcomeTask(hex) {
   const sessionId = hex.repeat(32);
   const openBase = planOpens.length;
   const windowBase = planWindows.length;
-  const task = globalThis.taskHarness.adoptTask({
+  const task = await showListed({
     task_id: taskId, session_id: sessionId, session_state: "active",
     session_released: false, task_kind: "sync-plan", request_id: "a".repeat(32),
     plan_request_id: "a".repeat(32), session_kind: "sync-execution",
   });
-  globalThis.taskHarness.selectTask(taskId);
+  probe.select(taskId);
   await until(() => planOpens.length === openBase + 1);
   const summary = planSummary({
     task_id: taskId, selection_state: "committed",
@@ -3254,7 +3249,7 @@ globalThis.planReviewHarness.callbacks.onControl(pauseReview, "cancel");
 assert.equal(executionControls.length, pauseBase + 2, "pending Cancel cannot be resubmitted");
 const cancelReloadBase = planOpens.length;
 const cancelReloadWindowBase = planWindows.length;
-void globalThis.taskHarness.forceReview(unknownPauseTask, true);
+probe.pages.plan.onReloadPlan(unknownPauseTask);
 await until(() => planOpens.length === cancelReloadBase + 1);
 planOpens.at(-1).resolve(pauseReview.summary);
 await until(() => planWindows.length === cancelReloadWindowBase + 1);
@@ -3309,7 +3304,10 @@ walk(app).find((element) => element.ariaLabel === `Close ${pendingViewTask.label
 await until(() => closes.length === viewCloseBase + 1);
 assert.equal(pendingViewTask.attempts.close.closePending, true, "presentation work does not fence Close");
 const closingFollowAnchors = planAnchors.length;
-pendingViewTask.snapshot.executionPresentation = {activeItem:{item_id:"f".repeat(32), item_type:"operation"}};
+drains.get(pendingViewTask.id).acceptUpdate(stateUpdate("running"),
+  pageSnapshot(pendingViewTask.id, pendingViewTask.snapshot.sessionId, {
+    lifecycle_state: "running", active_item: { item_id: "f".repeat(32), item_type: "operation" },
+  }));
 globalThis.planReviewHarness.callbacks.onNavigateCurrent(pendingViewReview, false);
 assert.equal(planAnchors.length, closingFollowAnchors, "Close custody refuses a fresh Follow read");
 planViewUpdates.at(-1).resolve(planSummary({ ...pendingViewReview.summary,
@@ -3495,7 +3493,7 @@ for (const order of ["reply-first", "lifecycle-first"]) {
 
 const closeRaceTaskId = `task-${"2".repeat(32)}`;
 const closeRaceSessionId = "2".repeat(32);
-const closeRaceTask = globalThis.taskHarness.adoptTask({
+const closeRaceTask = await showListed({
   task_id: closeRaceTaskId, session_id: closeRaceSessionId,
   session_state: "active", session_released: false,
   task_kind: "inventory", request_id: "a".repeat(32),
@@ -3503,7 +3501,7 @@ const closeRaceTask = globalThis.taskHarness.adoptTask({
 });
 await until(() => drains.has(closeRaceTaskId));
 const closeRaceBase = closes.length;
-void globalThis.taskHarness.closeRetainedTask(closeRaceTaskId);
+probe.close(closeRaceTaskId);
 await until(() => closes.length === closeRaceBase + 1);
 drains.get(closeRaceTaskId).acceptUpdate({ update_type: "record", record: { state: "canceled" } },
   pageSnapshot(closeRaceTaskId, closeRaceSessionId, { session_state: "canceled" }));
@@ -3529,13 +3527,13 @@ assert.equal(closeRaceTask.attempts.close.closePending, true,
   "continued pending Close remains visible for explicit resolution");
 assert.equal(closeRaceTask.attempts.close.closeManualReady, true);
 assert.match(wording(closeRaceTask.causes.closeMessage), /Select Retry close/);
-void globalThis.taskHarness.closeRetainedTask(closeRaceTaskId);
+probe.close(closeRaceTaskId);
 await until(() => closes.length === closeRaceBase + 3);
 closes[closeRaceBase + 2].resolve({
   task_id: closeRaceTaskId, session_id: closeRaceSessionId, disposition: "closed",
 });
 await turns();
-void globalThis.taskHarness.closeRetainedTask(closeRaceTaskId);
+probe.close(closeRaceTaskId);
 await turns();
 assert.equal(closes.length, closeRaceBase + 3,
   "a settled task cannot receive another Close effect");
@@ -3546,13 +3544,13 @@ const uncertainExecutionTaskId = `task-${"9".repeat(32)}`;
 const uncertainExecutionSessionId = "9".repeat(32);
 const uncertainOpenBase = planOpens.length;
 const uncertainWindowBase = planWindows.length;
-const uncertainExecutionTask = globalThis.taskHarness.adoptTask({
+const uncertainExecutionTask = await showListed({
   task_id: uncertainExecutionTaskId, session_id: uncertainExecutionSessionId,
   session_state: "completed", session_released: true,
   task_kind: "sync-plan", request_id: "9".repeat(32),
   plan_request_id: "9".repeat(32), session_kind: "sync-plan",
 });
-globalThis.taskHarness.selectTask(uncertainExecutionTaskId);
+probe.select(uncertainExecutionTaskId);
 await until(() => planOpens.length === uncertainOpenBase + 1);
 const uncertainSummary = planSummary({
   task_id: uncertainExecutionTaskId, request_id: "9".repeat(32),
@@ -3596,7 +3594,7 @@ assert.equal(fencedClose.ariaLabel, wording(renderedView(uncertainExecutionTask)
 const closeBase = closes.length;
 fencedClose.click();
 assert.equal(closes.length, closeBase);
-void globalThis.taskHarness.forceReview(uncertainExecutionTask, true);
+probe.pages.plan.onReloadPlan(uncertainExecutionTask);
 await until(() => planOpens.length === uncertainOpenBase + 2);
 planOpens.at(-1).resolve(uncertainSummary);
 await until(() => planWindows.length === uncertainWindowBase + 2);
@@ -3613,13 +3611,13 @@ const failedPlanSession = "3".repeat(32);
 const failedExecutionSession = "c".repeat(32);
 const failedOpenBase = planOpens.length;
 const failedWindowBase = planWindows.length;
-const failedTask = globalThis.taskHarness.adoptTask({
+const failedTask = await showListed({
   task_id: failedTaskId, session_id: failedPlanSession,
   session_state: "completed", session_released: true,
   task_kind: "sync-plan", request_id: "3".repeat(32),
   plan_request_id: "3".repeat(32), session_kind: "sync-plan",
 });
-globalThis.taskHarness.selectTask(failedTaskId);
+probe.select(failedTaskId);
 await until(() => planOpens.length === failedOpenBase + 1);
 const failedPlanSummary = planSummary({ task_id: failedTaskId,
   request_id: "3".repeat(32), preflight_ready: true,
@@ -3671,7 +3669,7 @@ for (const [index, refusal, expected] of [
   const refusalSession = "d".repeat(32);
   const openBase = planOpens.length;
   const windowBase = planWindows.length;
-  const task = globalThis.taskHarness.adoptTask({
+  const task = await showListed({
     task_id: refusalTaskId, session_id: refusalSession, session_state: "refused",
     session_released: true, task_kind: "sync-plan", request_id: "d".repeat(32),
     plan_request_id: "d".repeat(32), session_kind: "sync-execution",
@@ -3681,7 +3679,7 @@ for (const [index, refusal, expected] of [
       ...planSummary().execution, session_id: refusalSession, result: refusedResult,
       refusal, ended_at: "2026-09-23T02:00:00+00:00",
     } });
-  globalThis.taskHarness.selectTask(refusalTaskId);
+  probe.select(refusalTaskId);
   await until(() => planOpens.length === openBase + 1);
   planOpens.at(-1).resolve(summary);
   await until(() => planWindows.length === windowBase + 1);
@@ -3691,7 +3689,7 @@ for (const [index, refusal, expected] of [
   assert.ok(wording(task.review.review.message).includes("Plan Again"));
   assert.equal(task.review.review.summary.selection_state, "committed");
   const retainedMessage = task.review.review.message;
-  void globalThis.taskHarness.forceReview(task, true);
+  probe.pages.plan.onReloadPlan(task);
   await until(() => planOpens.length === openBase + 2);
   planOpens.at(-1).resolve(summary);
   await until(() => planWindows.length === windowBase + 2);
@@ -3706,14 +3704,14 @@ for (const [index, refusal, expected] of [
 const placementTaskId = `task-${"f0".repeat(16)}`;
 const placementOpenBase = planOpens.length;
 const placementWindowBase = planWindows.length;
-const placementTask = globalThis.taskHarness.adoptTask({
+const placementTask = await showListed({
   task_id: placementTaskId, session_id: "e1".repeat(16),
   session_state: "completed", session_released: true,
   task_kind: "sync-plan", request_id: "e2".repeat(16),
   plan_request_id: "e2".repeat(16), session_kind: "sync-plan",
 });
 const placementSummary = planSummary({ task_id: placementTaskId, request_id: "e2".repeat(16) });
-globalThis.taskHarness.selectTask(placementTaskId);
+probe.select(placementTaskId);
 await until(() => planOpens.length === placementOpenBase + 1);
 planOpens.at(-1).resolve(placementSummary);
 await until(() => planWindows.length === placementWindowBase + 1);
@@ -4423,12 +4421,12 @@ const auxiliaryPlanId = "9".repeat(32);
 const auxiliaryRequestId = "c".repeat(32);
 const auxiliaryOpenBase = planOpens.length;
 const auxiliaryWindowBase = planWindows.length;
-const auxiliaryTask = globalThis.taskHarness.adoptTask({
+const auxiliaryTask = await showListed({
   task_id: auxiliaryTaskId, session_id: auxiliarySessionId, session_state: "active",
   session_released: false, task_kind: "sync-plan", request_id: auxiliaryRequestId,
-  plan_request_id: auxiliaryPlanId, session_kind: "verify",
+  plan_request_id: auxiliaryPlanId, session_kind: "verify", execution_session_id: originalExecutionId,
 });
-globalThis.taskHarness.selectTask(auxiliaryTaskId);
+probe.select(auxiliaryTaskId);
 await until(() => planOpens.length === auxiliaryOpenBase + 1);
 const auxiliaryPlan = planSummary({
   task_id: auxiliaryTaskId, request_id: auxiliaryPlanId, selection_state: "committed",
@@ -4453,17 +4451,19 @@ const reportedExecution = (result) => taskWith(auxiliaryTask, {originalExecution
 assert.equal(selectTaskExecution(reportedExecution({disposition: "run", canceled: false, headline: "failed"})).sessionState,
   "failed", "a later session reads the execution session's state from its reported result");
 assert.equal(taskStatusDigest(auxiliaryTask).title, "Verifying");
-auxiliaryTask.causes.error = AUXILIARY_ERROR;
+drains.get(auxiliaryTaskId).acceptRefusal(new Error("auxiliary updates stopped"));
+const auxiliaryError = auxiliaryTask.causes.error;
+assert.equal(auxiliaryError.code, "task_updates_stopped_close");
 const auxiliaryReloadBase = planOpens.length;
 const auxiliaryReloadWindowBase = planWindows.length;
 const auxiliaryOriginalFact = auxiliaryTask.review.originalExecutionFact;
-void globalThis.taskHarness.forceReview(auxiliaryTask, true);
+probe.pages.plan.onReloadPlan(auxiliaryTask);
 await until(() => planOpens.length === auxiliaryReloadBase + 1);
 planOpens[auxiliaryReloadBase].resolve(auxiliaryPlan);
 await until(() => planWindows.length === auxiliaryReloadWindowBase + 1);
 planWindows[auxiliaryReloadWindowBase].resolve(planWindow(auxiliaryPlan));
 await until(() => !auxiliaryTask.review.reviewLoading);
-assert.equal(auxiliaryTask.causes.error, AUXILIARY_ERROR,
+assert.equal(auxiliaryTask.causes.error, auxiliaryError,
   "an original Plan reload cannot clear current auxiliary recovery feedback");
 assert.equal(auxiliaryTask.review.originalExecutionFact, auxiliaryOriginalFact,
   "an equal-revision reload does not replace original execution facts with auxiliary activity");
@@ -4531,7 +4531,9 @@ assert.equal(globalThis.inventoryReviewHarness.element.hidden, true);
 assert.equal(globalThis.planReviewHarness.disposeCount, planDisposeBase,
   "same-task Plan and Verify navigation preserves the Plan renderer state");
 await turns();
-auxiliaryTask.snapshot.progressPresentation = { activeItem: { item_id: "f".repeat(32), item_type: "operation" } };
+drains.get(auxiliaryTaskId).acceptUpdate(executionDirtyUpdate, pageSnapshot(auxiliaryTaskId, auxiliarySessionId, {
+  lifecycle_state: "running", active_item: { item_id: "f".repeat(32), item_type: "operation" },
+}));
 const auxiliaryAnchorBase = planAnchors.length;
 globalThis.planReviewHarness.callbacks.onNavigateCurrent(auxiliaryTask.review.review, false);
 await turns();
@@ -4558,11 +4560,11 @@ const noopWindow = (offset, result = null) => ({
 });
 const noopOpenBase = planOpens.length;
 const noopInitialWindowBase = planWindows.length;
-const noopTask = globalThis.taskHarness.adoptTask({task_id: noopTaskId,
+const noopTask = await showListed({task_id: noopTaskId,
   session_id: noopSessionId, session_state: "active", session_released: false,
   task_kind: "sync-plan", session_kind: "sync-execution", request_id: noopRequestId,
   plan_request_id: noopRequestId});
-globalThis.taskHarness.selectTask(noopTaskId);
+probe.select(noopTaskId);
 await until(() => planOpens.length === noopOpenBase + 1);
 planOpens.at(-1).resolve(noopSummary);
 await until(() => planWindows.length === noopInitialWindowBase + 1);
@@ -4792,12 +4794,12 @@ assert.equal(planAnchors.length, noopReleaseAnchorBase, "release reload does not
 deferAnchor = false;
 
 const limitSession = "7a".repeat(16);
-const limitTask = globalThis.taskHarness.adoptTask({
+const limitTask = await showListed({
   task_id: "task-" + limitSession, session_id: limitSession, session_state: "active",
   session_released: false, task_kind: "sync-plan", request_id: limitSession,
   plan_request_id: limitSession, session_kind: "sync-plan",
 });
-globalThis.taskHarness.selectTask(limitTask.id);
+probe.select(limitTask.id);
 const previousOpen = planOpens.at(-1);
 const limitOpenCount = planOpens.length;
 const limitDrain = drains.get(limitTask.id);
@@ -4810,7 +4812,7 @@ previousOpen.reject(new Error("late response to an active planning read"));
 await turns();
 limitDrain.acceptRelease(limitTask.id, limitSession);
 taskButton(limitTask.label).click();
-void globalThis.taskHarness.forceReview(limitTask, true);
+globalThis.taskHarness.forceReview(limitTask);
 await turns();
 assert.equal(planOpens.length, limitOpenCount, "a typed refusal has no Plan to reload or retry");
 assert.equal(limitTask.causes.error, null, "the obsolete open failure cannot replace the typed refusal");
@@ -4820,16 +4822,16 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   // The same race with a reply that succeeds: the load the refusal retired
   // reads no further (the plan-review-load slot, not the owner's settle gate).
   const raceSession = "7b".repeat(16);
-  const raceTask = globalThis.taskHarness.adoptTask({
+  const raceTask = await showListed({
     task_id: "task-" + raceSession, session_id: raceSession, session_state: "active",
     session_released: false, task_kind: "sync-plan", request_id: raceSession,
-    plan_request_id: raceSession, session_kind: "sync-plan",
+    plan_request_id: raceSession, session_kind: "sync-plan", execution_session_id: null,
   });
-  globalThis.taskHarness.selectTask(raceTask.id);
+  probe.select(raceTask.id);
   const raceOpen = planOpens.at(-1);
   const raceOpens = planOpens.length;
   // A forced load asked for during the load is remembered (U6); the refusal drops it.
-  void globalThis.taskHarness.forceReview(raceTask, true);
+  globalThis.taskHarness.forceReview(raceTask);
   drains.get(raceTask.id).acceptUpdate({update_type: "record", record: {kind: "sync-plan", state: "refused", result: limitResult}},
     pageSnapshot(raceTask.id, raceSession, {session_state: "refused", terminal_result: limitResult}));
   const raceWindows = planWindows.length;
@@ -4845,17 +4847,17 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   const planned = Array.from({length: 12}, (_, index) => {
     const id = `5e${index.toString(16).padStart(2, "0")}`.repeat(8);
     return { task_id: `task-${id}`, session_id: id, session_state: "completed", session_released: true,
-      task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" };
+      task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan", execution_session_id: null };
   });
   const openBase = planOpens.length;
   const windowBase = planWindows.length;
   const listBase = lists.length;
   const reviewReads = () => calls.filter(([name]) => ["open-plan", "plan-window"].includes(name));
   const readBase = reviewReads().length;
-  void globalThis.taskHarness.refreshTasks();
+  await requestList(probe.selected);
   await until(() => lists.length === listBase + 1);
-  lists.at(-1).resolve({ tasks: planned });
-  await until(() => taskButtons().length === planned.length);
+  lists.at(-1).resolve({ tasks: [bystander, ...planned] });
+  await until(() => taskButtons().length === planned.length + 1);
   await turns();
   const selected = planned.at(-1).task_id;
   assert.equal(planOpens.length, openBase + 1, "adoption opens one Plan review, the selected task's");
@@ -4866,7 +4868,8 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planWindows.at(-1).resolve(planWindow(selectedSummary));
   await until(() => reviewRenders.at(-1)?.review.review?.summary === selectedSummary);
   assert.equal(reviewReads().length, readBase + 2, "N adopted tasks cost one open and one window read");
-  const unread = taskButtons().filter((card) => card.ariaCurrent !== "page");
+  const plannedCards = planned.map((summary) => taskButton(probe.task(summary.task_id).label));
+  const unread = plannedCards.filter((card) => card.ariaCurrent !== "page");
   assert.equal(unread.length, planned.length - 1);
   for (const card of unread) {
     assert.deepEqual([card.dataset.status, card.children[0].textContent, card.children[1].textContent],
@@ -4875,17 +4878,17 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   }
   assert.equal(walk(app).filter((element) => ["Completed", "Completed."].includes(element.textContent)).length, 0,
     "no unread review becomes a Completed outcome");
-  assert.equal(walk(app).filter((element) => / items, .* required\.$/.test(element.textContent ?? "")).length, 1,
+  assert.equal(plannedCards.flatMap(walk).filter((element) => / items, .* required\.$/.test(element.textContent ?? "")).length, 1,
     "only the read review states counts");
 
   // A later enumeration retries no unread review; selecting a task reads it.
-  void globalThis.taskHarness.refreshTasks();
+  await requestList(selected);
   await until(() => lists.length === listBase + 2);
-  lists.at(-1).resolve({ tasks: planned });
+  lists.at(-1).resolve({ tasks: [bystander, ...planned] });
   await turns();
   assert.equal(reviewReads().length, readBase + 2, "refresh does not read unselected reviews");
   const second = planned[0].task_id;
-  globalThis.taskHarness.selectTask(second);
+  probe.select(second);
   await until(() => planOpens.length === openBase + 2);
   assert.deepEqual(calls.filter(([name]) => name === "open-plan").at(-1), ["open-plan", second]);
   assert.equal(reviewReads().length, readBase + 3, "selecting a task reads only its review");
@@ -4894,13 +4897,13 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   await until(() => planWindows.length === windowBase + 2);
   planWindows.at(-1).resolve(planWindow(secondSummary));
   await until(() => reviewRenders.at(-1)?.review.review?.summary === secondSummary);
-  globalThis.taskHarness.selectTask(selected);
+  probe.select(selected);
   await turns();
   assert.equal(reviewReads().length, readBase + 4, "returning to a read review uses its cache");
 
   // Closing the selected task selects the newest one, which reads its review.
   const closeBase = closes.length;
-  void globalThis.taskHarness.closeRetainedTask(selected);
+  probe.close(selected);
   await until(() => closes.length === closeBase + 1);
   closes.at(-1).resolve({ task_id: selected, session_id: planned.at(-1).session_id, disposition: "closed" });
   await until(() => planOpens.length === openBase + 3);
@@ -4913,7 +4916,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   assert.equal(failedTask.id, planned.at(-2).task_id);
 
   // A read review whose reload fails stays shown and offers its own Reload view.
-  globalThis.taskHarness.selectTask(second);
+  probe.select(second);
   await turns();
   assert.equal(taskButton(failedTask.label).children[1].textContent, "Plan unavailable. Select the task to retry.",
     "an unselected card never directs to the page's Reload view");
@@ -4921,7 +4924,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   const secondReview = secondTask.review.review;
   assert.equal(secondReview.summary, secondSummary);
   assert.equal(planOpens.length, openBase + 3, "selecting a read review reads nothing");
-  void globalThis.taskHarness.forceReview(secondTask, true);
+  globalThis.taskHarness.forceReview(secondTask);
   await until(() => planOpens.length === openBase + 4);
   planOpens.at(-1).reject(new Error("simulated read-review reload failure"));
   await until(() => secondTask.review.reviewLoading === false);
@@ -4935,7 +4938,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   assert.equal(taskButton(secondTask.label).children[1].textContent, "1 items, 0 B required.",
     "a card states no load failure beside a read review");
   // U10: returning to the review retries its stored failure, once.
-  globalThis.taskHarness.selectTask(second);
+  probe.select(second);
   await until(() => planOpens.length === openBase + 5);
   assert.equal(secondTask.causes.error, null);
   planOpens.at(-1).resolve(secondSummary);
@@ -4946,7 +4949,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   assert.equal(secondTask.causes.error, null);
 
   // Selecting a task whose first read failed reads it again.
-  globalThis.taskHarness.selectTask(failedTask.id);
+  probe.select(failedTask.id);
   await until(() => planOpens.length === openBase + 6);
   assert.deepEqual(calls.filter(([name]) => name === "open-plan").at(-1), ["open-plan", failedTask.id]);
   assert.equal(failedTask.causes.error, null, "the retry replaces the stale failure while it reads");
@@ -4961,11 +4964,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   const id = "5f".repeat(16);
   const staleId = `task-${id}`;
   const executionId = "6e".repeat(16);
-  const listBase = lists.length;
-  void globalThis.taskHarness.refreshTasks();
-  await until(() => lists.length === listBase + 1);
-  lists.at(-1).resolve({ tasks: [{ task_id: staleId, session_id: id, session_state: "completed",
-    session_released: true, task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" }] });
+  await showListed({ task_id: staleId, session_id: id, session_state: "completed",
+    session_released: true, task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" });
+  probe.select(staleId);
   await until(() => calls.filter(([name]) => name === "open-plan").at(-1)?.[1] === staleId);
   const ready = planSummary({ task_id: staleId, request_id: id, preflight_ready: true,
     preflight_refusal_count: 0, warning_count: 0 });
@@ -5027,7 +5028,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   await turns();
   // U10: returning to the review retries the stored failure once; here it fails again.
   const returnOpenBase = planOpens.length;
-  globalThis.taskHarness.selectTask(staleId);
+  probe.select(staleId);
   await until(() => planOpens.length === returnOpenBase + 1);
   planOpens.at(-1).reject(new Error("return retry failed"));
   await until(() => !staleTask.review.reviewLoading);
@@ -5064,9 +5065,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   const executionId = "3d".repeat(16);
   const openBase = planOpens.length;
   const windowBase = planWindows.length;
-  const railTask = globalThis.taskHarness.adoptTask({ task_id: railId, session_id: id, session_state: "completed",
+  const railTask = await showListed({ task_id: railId, session_id: id, session_state: "completed",
     session_released: true, task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" });
-  globalThis.taskHarness.selectTask(railId);
+  probe.select(railId);
   await until(() => planOpens.length === openBase + 1);
   const ready = planSummary({ task_id: railId, request_id: id, preflight_ready: true,
     preflight_refusal_count: 0, warning_count: 0 });
@@ -5075,7 +5076,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   planWindows.at(-1).resolve(planWindow(ready));
   await until(() => railTask.review.review?.summary === ready && !railTask.review.reviewLoading);
   const railReview = railTask.review.review;
-  globalThis.taskHarness.adoptTask({ task_id: railId, session_id: executionId, session_state: "active",
+  await showListed({ task_id: railId, session_id: executionId, session_state: "active",
     session_released: false, task_kind: "sync-plan", request_id: "2c".repeat(16), plan_request_id: id,
     session_kind: "sync-execution" });
   await until(() => planOpens.length === openBase + 2);
@@ -5100,15 +5101,14 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   // unselected one reads no review, yet its card, Integrity routing and
   // selection gate follow the execution, not planning.
   const planId = "7e".repeat(16);
-  const relisted = (taskId, sessionId, state) => globalThis.taskHarness.adoptTask({ task_id: taskId,
+  const relisted = (taskId, sessionId, state) => ({ task_id: taskId, execution_session_id: sessionId,
     session_id: sessionId, session_state: state, session_released: state !== "active", task_kind: "sync-plan",
     request_id: sessionId, plan_request_id: planId, session_kind: "sync-execution" });
   const openBase = planOpens.length;
-  const running = relisted(`task-${"7a".repeat(16)}`, "7c".repeat(16), "active");
-  const released = relisted(`task-${"7b".repeat(16)}`, "7d".repeat(16), "completed");
-  // Dropping a task id the page does not hold only renders the rail again.
-  globalThis.taskHarness.dropTask("task-absent");
-  await turns();
+  const active = relisted(`task-${"7a".repeat(16)}`, "7c".repeat(16), "active");
+  const complete = relisted(`task-${"7b".repeat(16)}`, "7d".repeat(16), "completed");
+  const running = await showListed(active, complete);
+  const released = probe.task(complete.task_id);
   assert.equal(planOpens.length, openBase, "unselected re-listed tasks read no Plan review");
   assert.equal(running.review.review, null);
   assert.deepEqual(taskButton(running.label).children.slice(0, 2).map((element) => element.textContent),
@@ -5117,7 +5117,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   assert.equal(taskExecutionExists(running), true, "its execution session alone marks it started");
   assert.equal(selectionCommitted(taskWith(running, { review: { summary: { selection_state: "reviewing" } } })), true,
     "its selection stays locked even while a reviewing summary is shown");
-  assert.deepEqual(globalThis.taskHarness.taskFunctions(released)[1],
+  probe.select(released.id);
+  assert.equal(released.review.review, null);
+  assert.deepEqual(globalThis.taskHarness.selector.options[1],
     { id: "verify", label: "Integrity", available: true, current: false, reason: null },
     "a re-listed released execution opens Integrity before its Plan review is read");
 }
@@ -5134,6 +5136,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     phases: [{ phase: "execute", status: "completed", items_done: 1, items_total: 1 }], bytes_done: "1", bytes_total: "1",
     recording_degraded_items: 0, recording_issues: [], omitted_detail_count: 0, presentation_omitted_detail_count: 0,
     review_refusal: null };
+  const spareId = `task-${"5e".repeat(16)}`;
   let caseIndex = 0;
   async function unresolvedAdmission(outcome, planState = "completed") {
     caseIndex += 1;
@@ -5141,10 +5144,13 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     const taskId = `task-${id}`;
     const openBase = planOpens.length;
     const windowBase = planWindows.length;
-    const task = globalThis.taskHarness.adoptTask({ task_id: taskId, session_id: id, session_state: planState,
+    planSetups.add(taskId);
+    const task = await showListed({ task_id: taskId, session_id: id, session_state: planState,
       session_released: planState !== "active", task_kind: "sync-plan", request_id: id, plan_request_id: id,
-      session_kind: "sync-plan" });
-    globalThis.taskHarness.selectTask(taskId);
+      session_kind: "sync-plan" }, { task_id: spareId, session_id: "5e".repeat(16), session_state: "completed",
+      session_released: true, task_kind: "inventory", request_id: "5e".repeat(16), plan_request_id: null,
+      session_kind: "inventory", execution_session_id: null });
+    probe.select(taskId);
     await until(() => planOpens.length === openBase + 1);
     const ready = planSummary({ task_id: taskId, request_id: id, preflight_ready: true, preflight_refusal_count: 0,
       warning_count: 0, view_revision: 1 });
@@ -5195,17 +5201,17 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     assert.notEqual(task.review.review.pending, "execute", `${label}: the review no longer waits on Execute`);
     assert.notEqual(task.review.review.pending, "outcome", `${label}: the review no longer waits on the outcome`);
     assert.equal(task.review.review.message, null, `${label}: no admission message remains`);
-    assert.equal(taskStatusDigest(task).title, card, `${label}: the card`);
+    assert.equal(taskButton(task.label).children[0].textContent, card, `${label}: the card`);
     assert.equal(renderedView(task).closeBlockReason?.code ?? null, close, `${label}: no admission fences Close`);
     globalThis.planReviewHarness.callbacks.onExecute(task.review.review, executeInvoker);
     assert.equal(planExecutions.length, admission.executionBase + 1, `${label}: no second Execute is sent`);
     assert.equal(admission.checks(), 0, `${label}: no Check outcome is sent`);
   }
-  const integrity = (admission) => globalThis.taskHarness.taskFunctions(admission.task)[1];
+  const integrity = () => globalThis.taskHarness.selector.options[1];
   const relist = (admission, kind = "sync-execution", sessionId = admission.executionSession, state = "active") =>
-    globalThis.taskHarness.adoptTask({ task_id: admission.taskId, session_id: sessionId, session_state: state,
-      session_released: false, task_kind: "sync-plan", request_id: admission.id, plan_request_id: admission.id,
-      session_kind: kind });
+    showListed({ task_id: admission.taskId, session_id: sessionId, session_state: state,
+      session_released: false, task_kind: "sync-plan", request_id: sessionId, plan_request_id: admission.id,
+      session_kind: kind, execution_session_id: admission.executionSession });
 
   {
     // pathB2: the Plan session's release forces a Plan read that names the
@@ -5230,7 +5236,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     assert.equal(integrity(admission).available, true, "pathB2: Integrity opens on the released Plan session");
     const rereadBase = planOpens.length;
     const rereadWindowBase = planWindows.length;
-    void globalThis.taskHarness.forceReview(admission.task, true);
+    probe.pages.plan.onReloadPlan(admission.task);
     await until(() => planOpens.length === rereadBase + 1);
     const committed = committedFor(admission);
     planOpens.at(-1).resolve(committed);
@@ -5248,7 +5254,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     // reported state, not the finished Plan session's.
     const finishedBase = planOpens.length;
     const finishedWindowBase = planWindows.length;
-    void globalThis.taskHarness.forceReview(admission.task, true);
+    probe.pages.plan.onReloadPlan(admission.task);
     await until(() => planOpens.length === finishedBase + 1);
     const reported = committedFor(admission, okResult);
     const finished = { ...reported, execution: { ...reported.execution, execution_revision: 2,
@@ -5263,23 +5269,18 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     // A failed list read leaves Close and Plan again waiting, and says how to
     // retry; selecting the task reads the list again, which moves the task.
     const closeBase = calls.filter((call) => call[0] === "close").length;
-    globalThis.taskHarness.closeRetainedTask(admission.taskId);
+    probe.close(admission.taskId);
     await turns();
     assert.equal(calls.filter((call) => call[0] === "close").length, closeBase, "no Close targets the stale Plan session");
-    // This fixture's setup offers Plan again only for TASK_G; offer it here.
-    admission.task.attempts.start.form.canPlanAgain = true;
     // Another task's Close lands while the read is out: the overtaken read
     // reads again, and Close keeps waiting for the read that lands.
-    const bystanderId = `task-${"5e".repeat(16)}`;
-    globalThis.taskHarness.adoptTask({ task_id: bystanderId, session_id: "5e".repeat(16), session_state: "completed",
-      session_released: true, task_kind: "inventory", request_id: "5e".repeat(16), plan_request_id: null,
-      session_kind: "inventory" });
+    const bystanderId = spareId;
     const bystanderCloses = closes.length;
-    void globalThis.taskHarness.closeRetainedTask(bystanderId);
+    probe.close(bystanderId);
     await until(() => closes.length === bystanderCloses + 1);
     closes.at(-1).resolve({ disposition: "closed" });
     await turns();
-    lists.at(-1).resolve({ tasks: globalThis.taskHarness.listedTasks() });
+    lists.at(-1).resolve({ tasks: [bystander] });
     await until(() => lists.length === listBase + 2);
     await turns();
     assert.equal(renderedView(admission.task).closeBlockReason?.code, "execution_refresh_delayed",
@@ -5287,15 +5288,16 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     await turns();
     assert.equal(renderedView(admission.task).closeBlockReason?.code, "execution_refresh_retry");
     assert.equal(renderedView(admission.task).canPlanAgain, false, "Plan again waits for the move");
-    globalThis.taskHarness.selectTask(admission.taskId);
+    probe.select(admission.taskId);
     assert.equal(lists.length, listBase + 3, "selecting the task reads the task list again");
-    lists.at(-1).resolve({ tasks: globalThis.taskHarness.listedTasks().map((summary) => summary.task_id === admission.taskId
-      ? { ...summary, session_id: admission.executionSession, request_id: admission.executionSession,
-        session_kind: "sync-execution", session_state: "completed", session_released: true } : summary) });
+    lists.at(-1).resolve({ tasks: [bystander, { task_id: admission.taskId, task_kind: "sync-plan",
+      plan_request_id: admission.id, session_id: admission.executionSession, request_id: admission.executionSession,
+      session_kind: "sync-execution", execution_session_id: admission.executionSession,
+      session_state: "completed", session_released: true }] });
     await until(() => admission.task.snapshot.sessionId === admission.executionSession);
     await turns();
     assert.equal(renderedView(admission.task).closeBlockReason, null, "the moved task offers Close");
-    globalThis.taskHarness.closeRetainedTask(admission.taskId);
+    probe.close(admission.taskId);
     // The bystander's Close is the first one since closeBase.
     await until(() => calls.filter((call) => call[0] === "close").length === closeBase + 2);
     assert.deepEqual(calls.filter((call) => call[0] === "close").at(-1), ["close", admission.taskId, admission.executionSession],
@@ -5303,10 +5305,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     // A later move to its linked Verify session, with no admission left,
     // reads no Plan.
     const verifyBase = planOpens.length;
-    relist(admission, "verify", `${admission.id.slice(0, 2)}4d`.repeat(8));
+    await relist(admission, "verify", `${admission.id.slice(0, 2)}4d`.repeat(8));
     await turns();
     assert.equal(planOpens.length, verifyBase, "a session move with no admission reads no Plan");
-    globalThis.taskHarness.dropTask(admission.taskId);
   }
 
   for (const outcome of ["lost reply", "uncertain"]) {
@@ -5316,7 +5317,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     const admission = await unresolvedAdmission(outcome);
     const readBase = planOpens.length;
     const windowBase = planWindows.length;
-    relist(admission);
+    await relist(admission);
     await until(() => planOpens.length === readBase + 1);
     settled(admission, `${outcome} re-listed`);
     assert.deepEqual(integrity(admission),
@@ -5334,7 +5335,6 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
         "View response unavailable. Select Reload view to retry.", "the failed Plan read offers Reload view");
     }
     settled(admission, `${outcome} after its Plan read`);
-    globalThis.taskHarness.dropTask(admission.taskId);
   }
 
   for (const outcome of ["lost reply", "uncertain"]) {
@@ -5342,7 +5342,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     // reaches its verify phase, ends and is released; Integrity follows it.
     const admission = await unresolvedAdmission(outcome);
     const readBase = planOpens.length;
-    relist(admission);
+    await relist(admission);
     await until(() => planOpens.length === readBase + 1);
     planOpens.at(-1).reject(new Error("plan read failed"));
     await until(() => !admission.task.review.reviewLoading);
@@ -5362,10 +5362,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     assert.equal(renderedView(admission.task).closeBlockReason, null);
     await until(() => !admission.task.review.inventoryLoading);
     const inventoryLoad = admission.task.review.inventoryLoad.token;
-    globalThis.taskHarness.selectTask(admission.taskId);
+    probe.select(admission.taskId);
     assert.notEqual(admission.task.review.inventoryLoad.token, inventoryLoad,
       `${outcome} linked: selecting the released run reads its Integrity`);
-    globalThis.taskHarness.dropTask(admission.taskId);
   }
 
   {
@@ -5374,7 +5373,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     const admission = await unresolvedAdmission("lost reply");
     const readBase = planOpens.length;
     const windowBase = planWindows.length;
-    relist(admission, "verify", `${admission.id.slice(0, 2)}4d`.repeat(8));
+    await relist(admission, "verify", `${admission.id.slice(0, 2)}4d`.repeat(8));
     await until(() => planOpens.length === readBase + 1);
     assert.equal(taskAdmissionUnresolved(admission.task), true, "the Verify session alone names no execution");
     const committed = committedFor(admission, okResult);
@@ -5384,7 +5383,6 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     await until(() => admission.task.review.review.summary === committed);
     settled(admission, "lostreply-verify", "Verifying");
     assert.equal(integrity(admission).available, true, "lostreply-verify: Integrity opens");
-    globalThis.taskHarness.dropTask(admission.taskId);
   }
 
   {
@@ -5395,7 +5393,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     const { task } = admission;
     const readBase = planOpens.length;
     const windowBase = planWindows.length;
-    void globalThis.taskHarness.forceReview(task, true);
+    probe.pages.plan.onReloadPlan(task);
     await until(() => planOpens.length === readBase + 1);
     planOpens.at(-1).resolve(admission.ready);
     await until(() => planWindows.length === windowBase + 1);
@@ -5416,7 +5414,6 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
       [highlightBase, selectionBase, admission.executionBase + 1, 0],
       "an open attempt sends no highlight, selection, Execute or Check");
     assert.equal(renderedView(task).closeBlockReason?.code, "outcome_unconfirmed");
-    globalThis.taskHarness.dropTask(admission.taskId);
   }
 
   {
@@ -5426,9 +5423,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     const taskId = `task-${id}`;
     const openBase = planOpens.length;
     const windowBase = planWindows.length;
-    const task = globalThis.taskHarness.adoptTask({ task_id: taskId, session_id: id, session_state: "completed",
+    const task = await showListed({ task_id: taskId, session_id: id, session_state: "completed",
       session_released: true, task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" });
-    globalThis.taskHarness.selectTask(taskId);
+    probe.select(taskId);
     await until(() => planOpens.length === openBase + 1);
     const named = planSummary({ task_id: taskId, request_id: id, preflight_ready: true, preflight_refusal_count: 0,
       warning_count: 0, view_revision: 1 });
@@ -5450,7 +5447,6 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     assert.deepEqual([planExecutions.length, planSelections.length], [executionBase, selectionBase],
       "the named execution is neither requested again nor reselected");
     assert.equal(integrity({ task }).available, true);
-    globalThis.taskHarness.dropTask(taskId);
   }
 }
 {
@@ -5463,9 +5459,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     const taskId = `task-${id}`;
     const openBase = planOpens.length;
     const windowBase = planWindows.length;
-    const task = globalThis.taskHarness.adoptTask({ task_id: taskId, session_id: id, session_state: "completed",
+    const task = await showListed({ task_id: taskId, session_id: id, session_state: "completed",
       session_released: true, task_kind: "sync-plan", request_id: id, plan_request_id: id, session_kind: "sync-plan" });
-    globalThis.taskHarness.selectTask(taskId);
+    probe.select(taskId);
     await until(() => planOpens.length === openBase + 1);
     const ready = planSummary({ task_id: taskId, request_id: id, preflight_ready: true,
       preflight_refusal_count: 0, warning_count: 0 });

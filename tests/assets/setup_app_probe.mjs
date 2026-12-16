@@ -2,8 +2,8 @@ import { assetModules } from "./asset_modules.mjs";
 import { FakeElement } from "./fake_dom.mjs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { taskProbe } from "./task_probe.mjs";
 import { fakeRecoveryHandle } from "./fake_recovery_handle.mjs";
 import { installCauseHolderCheck } from "./cause_holders.mjs";
 
@@ -97,6 +97,7 @@ function summary(taskId = TASK_A) {
     request_id: null,
     plan_request_id: null,
     session_kind: null,
+    execution_session_id: null,
   };
 }
 
@@ -115,7 +116,7 @@ function choice(purpose, digit, display = `${purpose}-display`) {
 
 let scenarioId = 0;
 async function loadScenario({
-  snapshot = defaultSnapshot(), recents = EMPTY_RECENTS, initialSummary = summary(),
+  snapshot = defaultSnapshot(), recents = EMPTY_RECENTS, initialSummary = summary(), extra = [],
 } = {}) {
   scenarioId += 1;
   const app = new ElementFake();
@@ -143,6 +144,7 @@ async function loadScenario({
     },
   };
   const harness = {
+    probe: taskProbe(),
     callbacks: null,
     railCallbacks: null,
     createStates: [],
@@ -159,7 +161,7 @@ async function loadScenario({
       })) });
     },
     windowListeners,
-    listTasks: () => Promise.resolve({ tasks: [initialSummary] }),
+    listTasks: () => Promise.resolve({ tasks: [...extra, initialSummary] }),
     readSetup(taskId = null) {
       return Promise.resolve({
         task_id: taskId,
@@ -256,6 +258,7 @@ async function loadScenario({
   const panelSource = `
     const harness = globalThis.setupAppHarness;
     export function createWorkPanel(callbacks) {
+      harness.probe.panels(callbacks);
       harness.callbacks = callbacks;
       return {
         element: new HTMLElement("div", document),
@@ -268,11 +271,13 @@ async function loadScenario({
   const railSource = `
     const harness = globalThis.setupAppHarness;
     export function createTaskRail(callbacks) {
+      harness.probe.rail(callbacks);
       harness.railCallbacks = callbacks;
       return {
         element: new HTMLElement("div", document),
         render(tasks, _selected, creating, _settingsVisible, _bulkControl, views) {
           globalThis.causeHolderCheck([tasks, creating, _bulkControl, views]);
+          harness.probe.render(...arguments);
           harness.railViews = views;
           harness.createStates.push(creating);
           harness.railTasks = tasks;
@@ -320,10 +325,8 @@ async function loadScenario({
     export class TerminalPresentationError extends BridgeTransportError {};
     export class TerminalSessionReleaseError extends BridgeTransportError {};
   `;
-  const source = (await readFile(join(process.argv[2], "app.js"), "utf8"))
-    + "\nObject.assign(globalThis.setupAppHarness, { refreshTasks, dispatchFormAttempt, adoptTask, tasks, startPlanAgain, startPairBatch });";
   const modules = await assetModules(process.argv[2], {
-    "app.js": source, "bridge.js": bridgeSource, "panels.js": panelSource, "rail.js": railSource,
+    "bridge.js": bridgeSource, "panels.js": panelSource, "rail.js": railSource,
     "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
     "execution_confirmation.js": executionConfirmationSource, "render.js": renderSource,
     "settings.js": 'export const installSetupDefaults = () => ({open(){}});',
@@ -1362,6 +1365,22 @@ cases.set("stale-picker-option-edit", async () => {
   assert.equal(harness.model.options.deletion_policy, "additive");
 });
 
+function submitSetup(harness, kind) {
+  const setup = harness.probe.pages.setup;
+  if (kind === "plan-again") return setup.onPlanAgain();
+  setup.onMode(kind);
+  setup.onEdit("source", "C:\\source");
+  if (kind === "inventory") return setup.onStartInventory();
+  setup.onEdit("target", "D:\\target");
+  setup.onStartPlan();
+}
+
+const frozenPlan = { ...defaultSnapshot(), setup_state: "frozen", task_kind: "sync-plan",
+  plan_again: { source_state: "resolved", target_state: "resolved" } };
+const completedPlan = (taskId) => ({ ...summary(taskId), session_id: "1".repeat(32),
+  request_id: "2".repeat(32), plan_request_id: "2".repeat(32), session_kind: "sync-plan",
+  task_kind: "sync-plan", session_state: "completed", session_released: true });
+
 for (const [kind, code] of [
   ["inventory", "admission_busy"], ["sync-plan", "admission_busy"],
   ["inventory", "maintenance_pending"], ["sync-plan", "maintenance_pending"],
@@ -1369,17 +1388,16 @@ for (const [kind, code] of [
   ["plan-again", "task_capacity"],
 ]) {
   cases.set(`maintenance-refusal-${kind}-${code}`, async () => {
-  const harness = await loadScenario();
+  const harness = await loadScenario(kind === "plan-again"
+    ? { snapshot: frozenPlan, initialSummary: completedPlan(TASK_A) } : {});
   const task = harness.task;
   const form = task.attempts.start.form;
-  const attempt = { kind, running: true, dispatched: false };
-  form.attempt = attempt;
   let reloads = 0;
   harness.readSetup = () => { reloads += 1; throw new Error("unexpected setup reload"); };
-  await harness.dispatchFormAttempt(task, form, attempt, () => Promise.reject(
-    Object.assign(new Error("maintenance-guidance-sentinel"), { code }),
-  ));
-  await turns();
+  const refuse = () => Promise.reject(Object.assign(new Error("maintenance-guidance-sentinel"), { code }));
+  harness.startPlan = harness.startInventory = harness.planAgain = refuse;
+  submitSetup(harness, kind);
+  await until(() => form.actionMessage, "admission refusal");
   assert.equal(task.attempts.start.form, form, "maintenance refusal retains the editable/frozen setup");
   assert.equal(form.attempt, null);
   assert.equal(wording(form.actionMessage), ERROR_MESSAGES[code]);
@@ -1387,41 +1405,56 @@ for (const [kind, code] of [
   });
 }
 
+// Hold a real post-start list. Returning to the target before admission
+// keeps the command in the background and exposes the stale-list race.
+const observer = completedPlan("task-" + "d".repeat(32));
+async function holdList(harness) {
+  const target = harness.task.id;
+  const { readSetup, planAgain, listTasks } = harness;
+  const pending = deferred();
+  let requested = false;
+  harness.readSetup = (id) => id === observer.task_id
+    ? Promise.resolve({ task_id: id, snapshot: frozenPlan }) : readSetup(id);
+  harness.planAgain = async () => ({ task_id: "task-" + "e".repeat(32),
+    session_id: "f".repeat(32), request_id: "d".repeat(32) });
+  harness.listTasks = () => { requested = true; return pending.promise; };
+  harness.probe.select(observer.task_id);
+  await until(() => harness.model?.canPlanAgain, "observer ready");
+  harness.callbacks.onPlanAgain();
+  harness.probe.select(target);
+  await until(() => requested, "post-start list");
+  Object.assign(harness, { readSetup, planAgain, listTasks });
+  return async (tasks) => {
+    pending.resolve({ tasks: [observer, ...tasks] });
+    await turns();
+  };
+}
+
 for (const kind of ["inventory", "sync-plan"]) {
   for (const observation of ["failed", "stale"]) {
   cases.set(`admitted-start-${kind}-${observation}`, async () => {
-    const harness = await loadScenario();
+    const harness = await loadScenario({ extra: [observer] });
     const task = harness.task;
-    const form = task.attempts.start.form;
-    const attempt = { kind, running: true, dispatched: false };
-    form.attempt = attempt;
     const start = { task_id: TASK_A, request_id: (kind === "inventory" ? "6" : "4").repeat(32),
       session_id: (kind === "inventory" ? "7" : "5").repeat(32) };
     const active = { ...start, task_kind: kind, session_state: "active", session_released: false,
       plan_request_id: kind === "sync-plan" ? start.request_id : null, session_kind: kind };
-    const oldList = deferred();
-    let olderRead;
-    if (observation === "failed") {
-      harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
-    } else {
-      let reads = 0;
-      harness.listTasks = () => ++reads === 1 ? oldList.promise : Promise.resolve({ tasks: [active] });
-      olderRead = harness.refreshTasks();
-    }
-    const submit = kind === "inventory" ? () => harness.startInventory(TASK_A) : () => harness.startPlan(TASK_A);
-    const dispatched = harness.dispatchFormAttempt(task, form, attempt, submit);
-    let dispatchError;
-    try { await dispatched; } catch (error) { dispatchError = error; }
+    const older = observation === "stale" ? await holdList(harness) : null;
+    harness.listTasks = async () => {
+      if (!older) throw new Error("list transport unavailable");
+      return { tasks: [observer, active] };
+    };
+    submitSetup(harness, kind);
+    await until(() => task.snapshot.sessionId === start.session_id, "admission before list observation");
+    await turns();
     assert.equal(task.snapshot.sessionId, start.session_id, `${kind}: admitted session survives ${observation} list`);
     assert.equal(task.snapshot.requestId, start.request_id);
     assert.equal(task.snapshot.sessionState, "active");
     assert.equal(task.snapshot.sessionReleased, false);
     assert.equal(harness.drains.at(-1).args[1], start.session_id);
-    assert.equal(dispatchError, undefined, "task-list observation failure cannot reject an admitted start");
-    if (olderRead !== undefined) {
-      oldList.resolve({ tasks: [summary()] });
-      await olderRead;
-      await turns();
+    assert.equal(harness.calls.filter(([name]) => name.startsWith("start-")).length, 1);
+    if (older) {
+      await older([summary()]);
       assert.equal(task.snapshot.sessionId, start.session_id, "an older task list cannot restore the pre-start shell");
       assert.equal(harness.drains.at(-1).args[1], start.session_id);
     }
@@ -1440,20 +1473,20 @@ cases.set("plan-again", async () => {
   const originalSummary = { ...summary(), session_id: "1".repeat(32), request_id: "2".repeat(32),
     plan_request_id: "2".repeat(32), session_kind: "sync-plan",
     task_kind: "sync-plan", session_state: "completed", session_released: true };
-  const harness = await loadScenario({ snapshot, initialSummary: originalSummary });
+  const prior = { ...completedPlan(TASK_B), session_id: "6".repeat(32),
+    request_id: "7".repeat(32), plan_request_id: "7".repeat(32), session_released: false };
+  const harness = await loadScenario({ snapshot, initialSummary: originalSummary, extra: [observer, prior] });
   const original = harness.task;
   original.review.review = { pending: null, action: slot("review-action"),
     windowRequest: slot("window-request"), highlightRun: slot("highlight-run") };
   const originalReview = original.review.review;
-  const shell = harness.adoptTask({ ...summary(TASK_B), session_id: "6".repeat(32),
-    request_id: "7".repeat(32), plan_request_id: "7".repeat(32), session_kind: "sync-plan",
-    task_kind: "sync-plan", session_state: "completed", session_released: true });
+  const shell = harness.probe.task(TASK_B);
   shell.review.review = { pending: null, summary: { highlight_focus_node_id: null }, action: slot("review-action"),
     windowRequest: slot("window-request"), highlightRun: slot("highlight-run") };
-  const previousDrain = harness.drains.at(-1);
+  const previousDrain = harness.drains.find(({args}) => args[0] === TASK_B);
   harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
-  let dispatchError;
-  try { await harness.startPlanAgain(original); } catch (error) { dispatchError = error; }
+  harness.callbacks.onPlanAgain();
+  await turns();
   assert.equal(harness.calls.filter((call) => call[0] === "plan-again").length, 1);
   assert.equal(original.review.review, originalReview);
   assert.equal(original.snapshot.sessionId, originalSummary.session_id);
@@ -1463,15 +1496,15 @@ cases.set("plan-again", async () => {
   assert.equal(shell.review.executionWindowDirty, false);
   assert.equal(previousDrain.stopped, true, "session replacement stops its old drain");
   assert.equal(harness.drains.at(-1).args[1], shell.snapshot.sessionId);
-  assert.equal(dispatchError, undefined, "Plan-again admission also survives observation failure");
   assert.equal(harness.task.id, TASK_B, "Plan again activates the admitted tab");
   previousDrain.args[5](TASK_B, "6".repeat(32));
   assert.equal(shell.snapshot.sessionReleased, false, "the superseded drain cannot release the new session");
   assert.equal(shell.snapshot.sessionState, "active");
+  const publish = await holdList(harness);
   harness.railCallbacks.onSettings();
-  harness.adoptTask({ ...summary(TASK_B), session_id: "a".repeat(32),
-    request_id: shell.snapshot.requestId, plan_request_id: shell.snapshot.planRequestId,
-    session_kind: "sync-execution", task_kind: "sync-plan", session_state: "active", session_released: false });
+  await publish([originalSummary, { ...summary(TASK_B), session_id: "a".repeat(32),
+    execution_session_id: "a".repeat(32), request_id: "b".repeat(32), plan_request_id: shell.snapshot.planRequestId,
+    session_kind: "sync-execution", task_kind: "sync-plan", session_state: "active", session_released: false }]);
   assert.equal(executionExists(shell), true, "execution's same-request transition remains intact");
   assert.equal(shell.review.executionWindowDirty, true);
 });
@@ -1490,16 +1523,14 @@ for (const destination of ["settings", "task"]) {
     plan_request_id: "2".repeat(32), session_kind: "sync-plan",
     task_kind: "sync-plan", session_state: "completed", session_released: true,
   } });
-  const original = harness.task;
   const admission = deferred();
   harness.planAgain = () => admission.promise;
   harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
-  const started = harness.startPlanAgain(original);
+  harness.callbacks.onPlanAgain();
   harness.railCallbacks.onSettings();
   if (destination === "task") harness.railCallbacks.onSelect(TASK_A);
   admission.resolve({ task_id: TASK_B, request_id: "8".repeat(32), session_id: "9".repeat(32) });
-  await started;
-  assert.equal(harness.tasks.has(TASK_B), true);
+  await until(() => harness.probe.task(TASK_B), "admitted background task");
   assert.equal(harness.settingsVisible, destination === "settings");
   if (destination === "task") assert.equal(harness.task.id, TASK_A);
   });
@@ -1507,7 +1538,8 @@ for (const destination of ["settings", "task"]) {
 
 for (const observation of ["failed", "stale"]) {
   cases.set(`batch-start-${observation}`, async () => {
-  const harness = await loadScenario();
+  const harness = await loadScenario({ extra: [observer] });
+  const older = observation === "stale" ? await holdList(harness) : null;
   harness.pickFolder = (purpose) => Promise.resolve(choice(purpose, purpose === "source" ? "6" : "7"));
   harness.callbacks.onPick("source");
   await until(() => harness.model.source.location?.state === "resolved", "batch resolved source");
@@ -1522,27 +1554,16 @@ for (const observation of ["failed", "stale"]) {
     harness.calls.push(["start-plan", ...values]);
     return startReply.promise;
   };
-  const dispatched = harness.startPairBatch();
+  harness.callbacks.onStartBatch();
   await until(() => harness.calls.some((call) => call[0] === "start-plan"), "batch dispatched original start");
-  const oldList = deferred();
-  let olderRead;
-  if (observation === "failed") {
-    harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
-  } else {
-    let reads = 0;
-    harness.listTasks = () => ++reads === 1 ? oldList.promise
-      : Promise.resolve({ tasks: [summary(TASK_A), active] });
-    olderRead = harness.refreshTasks();
-  }
+  harness.listTasks = async () => {
+    if (!older) throw new Error("list transport unavailable");
+    return { tasks: [observer, summary(), active] };
+  };
   startReply.resolve(start);
-  let dispatchError;
-  try { await dispatched; } catch (error) { dispatchError = error; }
-  if (olderRead !== undefined) {
-    oldList.resolve({ tasks: [summary(TASK_A), summary(TASK_B)] });
-    await olderRead;
-    await turns();
-  }
-  const child = harness.tasks.get(TASK_B);
+  await until(() => harness.setup.batch[0].state === "created", "batch admission");
+  if (older) await older([summary()]);
+  const child = harness.probe.task(TASK_B);
   assert.equal(child?.snapshot.sessionId, start.session_id, `batch: admitted session survives ${observation} list`);
   assert.equal(child?.snapshot.requestId, start.request_id);
   assert.equal(child?.snapshot.sessionState, "active");
@@ -1550,7 +1571,6 @@ for (const observation of ["failed", "stale"]) {
   assert.equal(harness.drains.at(-1).args[1], start.session_id);
   assert.equal(harness.setup.batch[0].state, "created");
   assert.equal(harness.calls.filter((call) => call[0] === "start-plan").length, 1);
-  assert.equal(dispatchError, undefined, "batch observation failure cannot reject an admitted start");
   });
 }
 
@@ -1561,8 +1581,8 @@ cases.set("batch-maintenance-refusal", async () => {
   harness.callbacks.onAddPair();
   harness.startPlan = () => Promise.reject(Object.assign(new Error("maintenance-guidance-sentinel"),
     { code: "maintenance_pending" }));
-  await harness.startPairBatch();
-  assert.equal(harness.setup.batch[0].state, "refused");
+  harness.callbacks.onStartBatch();
+  await until(() => harness.setup.batch[0].state === "refused", "batch refusal");
   assert.equal(wording(harness.setup.batch[0].message), ERROR_MESSAGES.maintenance_pending);
 });
 
@@ -1573,8 +1593,8 @@ cases.set("batch-capacity-refusal", async () => {
   harness.callbacks.onAddPair();
   harness.createTask = () => Promise.reject(Object.assign(new Error("capacity-guidance-sentinel"),
     { code: "task_capacity" }));
-  await harness.startPairBatch();
-  assert.equal(harness.setup.batch[0].state, "refused");
+  harness.callbacks.onStartBatch();
+  await until(() => harness.setup.batch[0].state === "refused", "batch refusal");
   assert.equal(wording(harness.setup.batch[0].message), ERROR_MESSAGES.task_capacity);
 });
 
@@ -1598,11 +1618,8 @@ const fullRailSurfaces = {
     cleared: "That task could not be started. Review the setup and try again.",
     late: "That task could not be started. Review the setup and try again.",
     refuse(harness, reply) {
-      const { task } = harness;
-      const attempt = { kind: "plan-again", running: true, dispatched: false };
-      task.attempts.start.form.attempt = attempt;
-      task.attempts.start.form.actionMessage = null;
-      void harness.dispatchFormAttempt(task, task.attempts.start.form, attempt, reply);
+      harness.planAgain = reply;
+      harness.callbacks.onPlanAgain();
     },
     shown: (harness) => wording(harness.task.attempts.start.form.actionMessage),
   },
@@ -1614,7 +1631,7 @@ const fullRailSurfaces = {
       harness.callbacks.onEdit("target", `D:\\batch-target-${pair}`);
       harness.callbacks.onAddPair();
       harness.createTask = reply;
-      void harness.startPairBatch();
+      harness.callbacks.onStartBatch();
     },
     shown: (harness) => wording(harness.setup.batch.at(-1)?.message),
   },
@@ -1622,28 +1639,32 @@ const fullRailSurfaces = {
 for (const [surface, { cleared, late, refuse, shown }] of Object.entries(fullRailSurfaces)) {
   for (const free of ["close", "refresh"]) {
     cases.set(`rail-full-${surface}-${free}`, async () => {
-      const harness = await loadScenario();
-      const listed = [TASK_A];
-      harness.listTasks = () => Promise.resolve({ tasks: listed.map((taskId) => summary(taskId)) });
-      const adopt = (taskId) => {
-        listed.push(taskId);
-        harness.adoptTask(summary(taskId));
-      };
+      const { harness, listed } = await fullRailScenario(TASK_B, TASK_C);
+      let publish;
       const freeSlot = async (taskId) => {
-        assert.ok(harness.tasks.has(taskId));
+        assert.ok(Boolean(harness.probe.task(taskId)));
         listed.splice(listed.indexOf(taskId), 1);
         if (free === "close") harness.railCallbacks.onClose(taskId);
-        else void harness.refreshTasks();
-        await until(() => !harness.tasks.has(taskId), `${free} frees a slot`);
+        else await publish(listed.map(summary));
+        await until(() => !Boolean(harness.probe.task(taskId)), `${free} frees a slot`);
         await turns();
       };
-      adopt(TASK_B);
+      if (free === "refresh" && surface === "batch") {
+        // The batch requests a list itself when it finishes.
+        const reply = deferred();
+        const list = harness.listTasks;
+        harness.listTasks = () => reply.promise;
+        publish = (tasks) => {
+          harness.listTasks = list;
+          reply.resolve({ tasks: [observer, ...tasks] });
+        };
+      } else if (free === "refresh") publish = await holdList(harness);
       refuse(harness, () => Promise.reject(capacity()), 1);
       await until(() => shown(harness) === RAIL_FULL, "the refusal shows the full-rail text");
       await freeSlot(TASK_B);
       assert.equal(shown(harness), cleared, `${surface} stops claiming the rail is full after a ${free}`);
       if (surface === "create") assert.equal(globalThis.document.querySelector("#host-status").hidden, true);
-      adopt(TASK_C);
+      if (free === "refresh") publish = await holdList(harness);
       const reply = deferred();
       let requested = false;
       refuse(harness, () => { requested = true; return reply.promise; }, 2);
@@ -1658,10 +1679,10 @@ for (const [surface, { cleared, late, refuse, shown }] of Object.entries(fullRai
 
 // The task list as the host reports it; tests add or drop tasks explicitly.
 async function fullRailScenario(...extra) {
-  const harness = await loadScenario();
+  const harness = await loadScenario({ snapshot: { ...defaultSnapshot(), plan_again: frozenPlan.plan_again },
+    extra: [observer, ...extra.map(summary)] });
   const listed = [TASK_A, ...extra];
-  harness.listTasks = () => Promise.resolve({ tasks: listed.map((taskId) => summary(taskId)) });
-  for (const taskId of extra) harness.adoptTask(summary(taskId));
+  harness.listTasks = () => Promise.resolve({ tasks: [observer, ...listed.map(summary)] });
   return { harness, listed };
 }
 
@@ -1670,7 +1691,8 @@ async function fullRailScenario(...extra) {
 // did not.
 for (const [failing, refused, outcome] of [
   ["plan-again", "create", "refused"], ["create", "plan-again", "refused"],
-  ["batch", "plan-again", "refused"], ["plan-again", "create", "uncertain"],
+  // A running batch fences Plan again. A manual Create can still see the full rail.
+  ["batch", "create", "refused"], ["plan-again", "create", "uncertain"],
 ]) {
   cases.set(`rail-full-start-${outcome}-${failing}`, async () => {
     const { harness } = await fullRailScenario();
@@ -1697,34 +1719,37 @@ for (const [failing, refused, outcome] of [
 // Clearing restores only a place that still shows the full-rail text.
 cases.set("rail-full-guarded-restore", async () => {
   const { harness, listed } = await fullRailScenario(TASK_B);
+  const publish = await holdList(harness);
   const { refuse, shown } = fullRailSurfaces["plan-again"];
   refuse(harness, () => Promise.reject(capacity()));
   await until(() => shown(harness) === RAIL_FULL, "the refusal shows the full-rail text");
   harness.task.attempts.start.form.actionMessage = NEWER_MESSAGE_SENTINEL;
   listed.splice(listed.indexOf(TASK_B), 1);
-  await harness.refreshTasks();
+  await publish(listed.map(summary));
   await turns();
-  assert.equal(harness.tasks.has(TASK_B), false);
+  assert.equal(Boolean(harness.probe.task(TASK_B)), false);
   assert.equal(harness.task.attempts.start.form.actionMessage, NEWER_MESSAGE_SENTINEL, "a newer message survives the clear");
 });
 
 // A place holding an earlier fact does not revive when a later fact sets.
 cases.set("rail-full-two-facts", async () => {
   const { harness, listed } = await fullRailScenario(TASK_B, TASK_C);
+  let publish = await holdList(harness);
   const form = fullRailSurfaces["plan-again"];
   const host = () => globalThis.document.querySelector("#host-status");
   form.refuse(harness, () => Promise.reject(capacity()));
   await until(() => form.shown(harness) === RAIL_FULL, "fact 1 shows on the Plan again form");
   listed.splice(listed.indexOf(TASK_B), 1);
-  await harness.refreshTasks();
+  await publish(listed.map(summary));
   await turns();
   assert.equal(form.shown(harness), form.cleared, "fact 1 lapses on the form");
+  publish = await holdList(harness);
   fullRailSurfaces.create.refuse(harness, () => Promise.reject(capacity()));
   await until(() => host().textContent === RAIL_FULL, "fact 2 shows on the host");
   await turns();
   assert.equal(form.shown(harness), form.cleared, "fact 1's place stays lapsed under fact 2");
   listed.splice(listed.indexOf(TASK_C), 1);
-  await harness.refreshTasks();
+  await publish(listed.map(summary));
   await turns();
   assert.equal(host().textContent, fullRailSurfaces.create.cleared, "the host returns to Ready when fact 2 clears");
   assert.equal(host().hidden, true);
@@ -1744,7 +1769,7 @@ for (const starter of ["plan-again", "batch"]) {
     fullRailSurfaces[starter].refuse(harness, () => Promise.resolve(starter === "plan-again"
       ? { task_id: TASK_B, request_id: "8".repeat(32), session_id: "9".repeat(32) }
       : { task_id: TASK_B }), 2);
-    await until(() => harness.tasks.has(TASK_B), `the ${starter} start succeeds`);
+    await until(() => Boolean(harness.probe.task(TASK_B)), `the ${starter} start succeeds`);
     await turns();
     assert.equal(shown(), fullRailSurfaces[refused].cleared, `a successful ${starter} start clears the text`);
   });
@@ -1891,17 +1916,31 @@ cases.set("apply-preset-kind-mismatch", async () => {
 // Setup refuses while a start or close outcome is unresolved, as its other
 // edits are fenced; each fence is set alone here.
 cases.set("apply-preset-recovery-fences", async () => {
-  const harness = await loadScenario();
-  const task = harness.tasks.get(TASK_A);
-  task.attempts.start.startRecovery = fakeRecoveryHandle({ state: "fixed-unknown" });
-  assertRefused(harness, syncApplication(), "a fixed start outcome");
-  task.attempts.start.startRecovery = null;
-  task.attempts.close.closeRecovery = fakeRecoveryHandle({ canCheck: true });
-  assertRefused(harness, syncApplication(), "a checkable close outcome");
-  task.attempts.close.closeRecovery = fakeRecoveryHandle({ state: "fixed-unknown" });
-  assertRefused(harness, syncApplication(), "a fixed close outcome");
-  task.attempts.close.closeRecovery = null;
-  assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true, "it applies once they clear");
+  const starting = await loadScenario();
+  starting.startPlan = (...args) => {
+    args.at(-1)(fakeRecoveryHandle({ state: "fixed-unknown", message: PLAN_FIXED_SENTINEL }));
+    return Promise.reject(new starting.StartPlanUncertainError());
+  };
+  submitSetup(starting, "sync-plan");
+  await until(() => starting.model.attempt?.running === false, "unconfirmed start");
+  assertRefused(starting, syncApplication(), "a fixed start outcome");
+  for (const state of ["fixed-unknown", "unavailable", "pending"]) {
+    const harness = await loadScenario();
+    const receipt = deferred();
+    harness.closeTask = (...args) => {
+      args.at(-1)(fakeRecoveryHandle({ state, canCheck: state !== "fixed-unknown", message: CLOSE_FIXED_SENTINEL }));
+      return receipt.promise;
+    };
+    harness.probe.close(TASK_A);
+    if (state !== "pending") receipt.reject(new harness.TaskCloseUncertainError());
+    await turns();
+    assertRefused(harness, syncApplication(), `${state} close outcome`);
+    if (state === "pending") {
+      receipt.reject(new Error("Close refused"));
+      await turns();
+      assert.equal(harness.callbacks.onApplyPreset(syncApplication()), true, "it applies once Close clears");
+    }
+  }
 });
 
 // A folder picker still open when a preset applies answers into nothing: the

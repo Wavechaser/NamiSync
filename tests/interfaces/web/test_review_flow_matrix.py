@@ -438,18 +438,18 @@ def test_a_failed_first_plan_read_under_settings_waits_for_settings_to_close(pro
 
 def test_an_inventory_view_reply_after_a_close_with_a_checkable_outcome_is_dropped(
         probe_runs: dict[str, dict]) -> None:
-    # Only the Close's action renew retires it: the Close has ended and its pending
-    # Close defers the return load.
+    # The rail no longer blocks a Close check, but the reply still cannot land.
     assert probe_runs["inventory"]["witnesses"]["viewReplyAfterFailedClose"] == {
-        "closePending": False, "adopted": False}
+        "closeBlocked": False, "adopted": False}
 
 
 def test_a_checkable_close_outcome_holds_an_inventory_review_adopted_on_return(
         probe_runs: dict[str, dict]) -> None:
     # Fails on c2fe828f: the return read at Close end cleared the pending Close,
     # so a view change and an integrity start were sent.
-    held = {"pending": "close", "sent": []}
+    held = {"sent": []}
     assert probe_runs["inventory"]["witnesses"]["closeOutcomeHoldsAfterReturnRead"] == {
+        "withoutClose": {"returnReads": 0, "sent": ["updateInventoryView", "startInventoryIntegrity"]},
         "control": {"returnReads": 0, **held}, "storedFailure": {"returnReads": 1, **held},
         "returnReadFails": {"returnReads": 1, **held}}
 
@@ -495,8 +495,8 @@ def test_plan_reload_view_during_plan_again_leaves_it_its_action(probe_runs: dic
     # Fails on e5d86d54: the Reload renewed the action, so Plan again's end could
     # not clear its pending marker on the review merged in place.
     assert probe_runs["plan"]["witnesses"]["reloadDuringPlanAgain"] == {
-        "atStart": {"sent": 1, "pending": "plan-again", "reload": "view_unavailable"},
-        "atReload": {"reads": 1, "merged": True, "pending": "plan-again"}, "pending": None}
+        "atStart": {"sent": 1, "reload": "view_unavailable"},
+        "atReload": {"reads": 1, "merged": True, "sent": 1}, "afterRefusal": 2}
 
 
 def test_a_close_during_a_plan_view_change_leaves_its_view_to_be_read_again(probe_runs: dict[str, dict]) -> None:
@@ -507,10 +507,9 @@ def test_a_close_during_a_plan_view_change_leaves_its_view_to_be_read_again(prob
 
 
 def test_an_inventory_close_during_a_selection_keeps_its_pending_close(probe_runs: dict[str, dict]) -> None:
-    # The Close retires the selection, so the selection's reply cannot clear the
-    # Close's marker (renewReviewAction's retire).
+    # The selection reply cannot reopen the review or admit a second Close.
     assert probe_runs["inventory"]["witnesses"]["closeDuringSelection"] == {
-        "atSelect": {"sent": 1, "pending": "selection"}, "closePending": True, "pending": "close"}
+        "atSelect": {"sent": 1, "pending": "selection"}, "closeBlocked": True, "closes": 1, "searches": []}
 
 
 def test_selecting_the_task_retries_a_plan_read_that_found_the_view_changed(probe_runs: dict[str, dict]) -> None:

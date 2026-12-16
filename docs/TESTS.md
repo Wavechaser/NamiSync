@@ -169,6 +169,14 @@ transport/replay and task-snapshot adoption. Node.js must be available through
 precedence. A missing or unusable executable fails these gates rather than
 silently reducing the ordinary suite to source-text inspection.
 
+For browser task observations and commands, use the shared
+[`task_probe.mjs`](../tests/assets/task_probe.mjs) driver. Supply host
+lists and drain callbacks through the bridge double, act through the
+rail and panel callbacks, and check calls and rendered results. A held
+background start can trigger a list without adding a refresh API. Keep
+synthetic task records local to isolated component fixtures. Review
+read, window and startup probes still have their own focused triggers.
+
 ```powershell
 $env:NAMISYNC_TEST_NODE = 'C:\path\to\node.exe'
 .\.venv\Scripts\python.exe -m pytest -q
