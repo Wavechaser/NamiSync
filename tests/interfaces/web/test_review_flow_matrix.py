@@ -233,6 +233,17 @@ def test_plan_and_inventory_differ_only_as_allowed() -> None:
         "(plan, inventory) differences to tag; stale holds entries the table no longer shows")
 
 
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+@pytest.mark.parametrize("case, reloads", [("lateLoadAfterClose", 1), ("lateWindowAfterView", 0)])
+def test_late_read_success_and_failure_leave_the_new_view_intact(
+    probe_runs: dict[str, dict], surface: str, case: str, reloads: int,
+) -> None:
+    assert probe_runs[surface]["witnesses"][case] == [{
+        "reloads": reloads, "searches": ["latest"], "query": "latest", "before": 1, "after": 1,
+        "adoptedOld": False, "reload": None,
+    }] * 2
+
+
 def test_a_plan_search_typed_during_a_merged_load_is_sent_after_it(probe_runs: dict[str, dict]) -> None:
     # The load merges into the shown review in place because a foreground window read holds the table.
     assert probe_runs["plan"]["witnesses"]["searchAfterMergedLoad"] == {

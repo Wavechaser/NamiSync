@@ -711,18 +711,17 @@ REVIEW_READ_SITES = {
                            ("app.js", "replaceInventoryPublication"): 1, ("bridge.js", "openInventoryView"): 2}),
     "cancelReviewRead": (r"\bcancelReviewRead\b", None,
                          {("app.js", "cancelReviewRead"): 1, ("app.js", "adoptTask"): 1,
-                          ("app.js", "acceptTaskUpdate"): 1, ("app.js", "prepareClose"): 1}),
+                          ("app.js", "acceptTaskUpdate"): 1, ("app.js", "prepareClose"): 2}),
     # A destructured read or outcome member would hide from the member scan.
     "read or outcome destructuring": (r"\{[^{}]*\b(?:read|outcome)\b[^{}]*\}\s*=(?!=)", None, {}),
     "loading flag write": (
         rf"(?:\.\s*|\[\s*{_JS_QUOTE})(?:reviewLoading|inventoryLoading){_JS_QUOTE}?\s*\]?\s*(?:\|\||&&|\?\?)?=(?!=)"
         rf"|\b(?:reviewLoading|inventoryLoading){_JS_QUOTE}?\s*:", None,
-        {("app.js", "runReviewRead"): 4, ("app.js", "cancelReviewRead"): 2, ("task_record.js", "createTaskRecord"): 2}),
-    # Any load slot use but a token read.
-    "load slot": (r"\b(?:reviewLoad|inventoryLoad)\b(?!\s*\.\s*token\b)", None,
-                  {("app.js", "readPlanReview"): 1, ("app.js", "readInventoryReview"): 2,
-                   ("app.js", "cancelReviewRead"): 2, ("app.js", "refreshExecutionWindow"): 2,
-                   ("task_record.js", "createTaskRecord"): 2}),
+        {}),
+    "load owner": (r"\b(?:reviewLoad|inventoryLoad)\b", None,
+                   {("app.js", "reviewLoadFor"): 2, ("app.js", "replaceReviewLoad"): 2,
+                    ("app.js", "changePlanSelection"): 1, ("app.js", "refreshExecutionWindow"): 4,
+                    ("task_record.js", "createTaskRecord"): 4}),
     "view_unavailable": (rf"\bcause\(\s*{_JS_QUOTE}view_unavailable{_JS_QUOTE}", None,
                          {("app.js", "viewUnavailable"): 1}),
     "plan_unavailable": (rf"\bcause\(\s*{_JS_QUOTE}plan_unavailable{_JS_QUOTE}", None,
@@ -783,9 +782,9 @@ def test_review_reads_start_and_settle_only_through_their_owner() -> None:
     ("switchTaskPane", "task.review.reviewLoading = false;", "loading flag write"),
     ("selectTask", "Object.assign(task.review, { reviewLoading: false });", "loading flag write"),
     ("selectTask", "task.review['inventoryLoading'] = false;", "loading flag write"),
-    ("switchTaskPane", "task.review.inventoryLoad.renew();", "load slot"),
-    ("selectTask", 'task.review["inventoryLoad"].renew();', "load slot"),
-    ("selectTask", "const load = task.review.reviewLoad; load.renew();", "load slot"),
+    ("switchTaskPane", "task.review.inventoryLoad.reason = null;", "load owner"),
+    ("selectTask", 'task.review["inventoryLoad"] = {};', "load owner"),
+    ("selectTask", "const load = task.review.reviewLoad; load.wanted = null;", "load owner"),
     ("selectTask", "cancelReviewRead(PLAN_SURFACE, task);", "cancelReviewRead"),
     ("selectTask", 'task.review.review.reload = { source: "view", message: cause("review_unavailable") };',
      "review_unavailable"),
@@ -947,9 +946,6 @@ _TOKEN_WITNESSES = {
     "window-request": ("inventory_app_probe.mjs", "the cancelled overlay read is reread"),
     "highlight-run": ("inventory_app_probe.mjs", "retired keyboard receipt cannot paint"),
     "follow": ("task_shell_probe.mjs", "the stale anchor reply cannot navigate after a newer follow generation"),
-    "plan-review-load": ("task_shell_probe.mjs", "the obsolete open failure cannot replace the typed refusal"),
-    # A retired load now asks again as invalidated (U10), so the first session-change case catches it.
-    "inventory-review-load": ("inventory_app_probe.mjs", "a retired session read cannot reread beside the new session's rows"),
     # A Gap during a load also requests a read, which the owner remembers (U6); a
     # highlight mutation lost during a load invalidates it only through the slot.
     "inventory-invalidation": ("review_flow_matrix_probe.mjs",

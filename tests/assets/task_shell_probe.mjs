@@ -4892,7 +4892,7 @@ assert.equal(taskStatusDigest(limitTask).title, "Plan limit exceeded");
 assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
 {
   // The same race with a reply that succeeds: the load the refusal retired
-  // reads no further (the plan-review-load slot, not the owner's settle gate).
+  // checks ownership before asking for a window.
   const raceSession = "7b".repeat(16);
   const raceTask = await showListed({
     task_id: "task-" + raceSession, session_id: raceSession, session_state: "active",
@@ -5455,9 +5455,9 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     assert.equal(integrity(admission).available, true, `${outcome} linked: the released run opens Integrity`);
     assert.equal(renderedView(admission.task).closeBlockReason, null);
     await until(() => !admission.task.review.inventoryLoading);
-    const inventoryLoad = admission.task.review.inventoryLoad.token;
+    const inventoryLoad = admission.task.review.inventoryLoad;
     probe.select(admission.taskId);
-    assert.notEqual(admission.task.review.inventoryLoad.token, inventoryLoad,
+    assert.notEqual(admission.task.review.inventoryLoad, inventoryLoad,
       `${outcome} linked: selecting the released run reads its Integrity`);
   }
 

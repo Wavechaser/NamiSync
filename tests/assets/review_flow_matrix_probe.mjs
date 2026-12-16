@@ -1396,7 +1396,35 @@ async function closeDuringSelection() {
   }
 }
 
+// The old reply arrives after the superseding transition has settled.
+async function lateReply(flow, failure) {
+  const { app, task } = await freshReview();
+  cell.hold = flow.read;
+  void flow.start(app, task);
+  await settle();
+  const old = cell.held;
+  const mark = cell.calls.length;
+  pages().onViewChange(review(task), { searchQuery: "latest" });
+  await settle();
+  if (flow === FLOWS.load) {
+    probe.close(TASK);
+    await settle();
+    cell.closeHeld.reject(new Error("close refused"));
+    await settle();
+  }
+  const before = shownWindow(task).view_revision;
+  if (failure) old.reject(new Error("late failure"));
+  else old.resolve(old.value);
+  await settle();
+  const current = review(task);
+  return { reloads: loadsSince(mark), searches: sentSearches(mark), query: current.summary.search_query,
+    before, after: shownWindow(task).view_revision, adoptedOld: flow.adopted(task),
+    reload: current.reload?.message?.code ?? null };
+}
+
 const witnesses = {
+  lateLoadAfterClose: [await lateReply(FLOWS.load, false), await lateReply(FLOWS.load, true)],
+  lateWindowAfterView: [await lateReply(FLOWS.window, false), await lateReply(FLOWS.window, true)],
   viewFailureWhileAway: await viewFailureWhileAway(),
   viewFailureReloads: await viewFailureReloads(false),
   viewFailureReloadFails: await viewFailureReloads(true),

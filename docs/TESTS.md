@@ -180,6 +180,11 @@ The review ownership checks require getter-only pending and recovery
 projections on both publications. The flow matrix and shell probes
 exercise retirement, replacement and fixed outcomes. Adding a control
 name no longer requires classifying its lifetime in a table.
+The matrix challenges load replacement on both surfaces with late
+success and failure after refused Close. These cases and the existing
+session-change and refusal probes cover load identity directly after
+retiring the two review-load token slots. The initial table timing
+controls exercise the recorder before admission on both surfaces.
 
 ```powershell
 $env:NAMISYNC_TEST_NODE = 'C:\path\to\node.exe'

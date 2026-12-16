@@ -22,6 +22,52 @@ def _installed(tmp_path):
     return root, assets
 
 
+def _installed_modules(tmp_path):
+    root, assets = _installed(tmp_path)
+    for path in ASSETS.glob("*.js"):
+        if not (assets / path.name).exists():
+            (assets / path.name).write_bytes(path.read_bytes())
+    return root, assets
+
+
+@pytest.mark.parametrize("component", ("plan", "inventory"))
+def test_table_loading_starts_on_released_review(tmp_path, component):
+    from _frontend_test_support import _node_executable, run_node_probe
+    from _review_fixtures import inventory_probe_fixture
+
+    node = _node_executable()
+    assert node is not None
+    root, assets = _installed_modules(tmp_path)
+    fixture = tmp_path / "inventory.json"
+    fixture.write_text(json.dumps(inventory_probe_fixture()), encoding="utf-8")
+    # The app probe opens released tasks of both kinds with a bridge double.
+    # Give the real timing recorder one component per run, as in collection.
+    driver = (Path(__file__).resolve().parents[1] / "assets/inventory_app_probe.mjs").as_uri()
+    probe = tmp_path / "initial.mjs"
+    probe.write_text(loading.PROBE.read_text(encoding="utf-8").split("// DRIVER\n")[0] + """
+globalThis.requestAnimationFrame = () => {};
+const trace = globalThis.__tableLoading;
+const initialRead = trace.initialRead;
+const component = process.argv[4];
+trace.initialRead = (name, task) => {
+  if (name !== component || trace.initial) return;
+  initialRead(name, task);
+  if (trace.initial) {
+    const revision = () => globalThis.__tableLoadingApp.snapshot(task.id, name).initial_load_revision;
+    const before = revision();
+    queueMicrotask(() => {
+      if (!Number.isInteger(revision()) || revision() === before) throw new Error("missing load revision");
+    });
+  }
+};
+await import(process.argv[5]);
+if (trace.initial?.component !== component) throw new Error(component + " timing never started");
+""", encoding="utf-8")
+    with loading.instrumented_assets(root, tmp_path / "evidence"):
+        result = run_node_probe((node, probe, assets, fixture, component, driver), timeout=15)
+        assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize("focus", ("ordinary", "preferred"))
 def test_table_loading_times_the_admitted_tree_paint(tmp_path, focus):
     from _frontend_test_support import _node_executable, run_node_probe
@@ -29,10 +75,7 @@ def test_table_loading_times_the_admitted_tree_paint(tmp_path, focus):
 
     node = _node_executable()
     assert node is not None
-    root, assets = _installed(tmp_path)
-    for path in ASSETS.glob("*.js"):
-        if not (assets / path.name).exists():
-            (assets / path.name).write_bytes(path.read_bytes())
+    root, assets = _installed_modules(tmp_path)
     fixture = write_tree_window_fixture(tmp_path)
     probe = Path(__file__).parents[1] / "assets/tree_probe.mjs"
     with loading.instrumented_assets(root, tmp_path / "evidence") as hashes:

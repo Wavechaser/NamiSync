@@ -593,7 +593,16 @@ assert.equal(calls.filter(([name]) => name === "window").length, endpointCalls +
 const originalClose = globalThis.inventoryHarness.closeTask;
 const heldClose = defer();
 for (const [block, unblock] of [
-  [() => { task.review.inventoryLoading = true; }, () => { task.review.inventoryLoading = false; }],
+  [() => {
+    delayedOpen = defer();
+    probe.pages.inventory.onReload(task);
+    assert.equal(task.review.inventoryLoading, true);
+  }, async () => {
+    delayedOpen.resolve(summary());
+    delayedOpen = null;
+    await tick();
+    review = task.review.inventoryReview;
+  }],
   [() => {
     delayedRefresh = defer();
     probe.pages.inventory.onRefresh(review, null);
@@ -635,7 +644,7 @@ for (const [block, unblock] of [
   assert.equal(await queued, null);
   assert.equal(calls.filter(([name]) => name === "window").length, reads);
   assert.equal(review.message, priorNotice);
-  unblock(); await tick(false);
+  await unblock(); await tick(false);
 }
 delayedWindow = defer();
 const failedWindow = app.loadInventoryWindow(review, 12);

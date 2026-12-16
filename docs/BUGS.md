@@ -113,6 +113,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0415"></a>
+
+- MINOR - FIXED (2026-12-16). Initial table timing could never start.
+  The hooks ran after setting the loading flag. The recorder requires an
+  idle surface, so it ignored both initial reads. Instrument the shared
+  admission point before installing the read. A Node control runs the
+  recorder against each released task kind and checks the load identity
+  advances. This tests instrumentation only.
+
 <a id="bug-0399"></a>
 
 - MINOR - FIXED (2026-12-16). Table-loading instrumentation anchor drift.
@@ -2193,6 +2202,15 @@ entries to fit a batch; use explicit record offsets/limits.
   not retained (reproducer working copy: `build/gui-tuning/halo-10bit/`).
 
 ### Application task lifecycle
+
+<a id="bug-0414"></a>
+
+- MODERATE - FIXED (2026-12-16). Close refusal left a stale Plan load in charge.
+  Hold an open, type a search, then Close and refuse it before delivering
+  the read. Plan waited for the old response and could lose the search on
+  failure. Close now retires either read immediately and keeps its demand.
+  The matrix checks late success and failure on Plan and Inventory, with
+  one replacement read and one submission of the latest search.
 
 <a id="bug-0413"></a>
 

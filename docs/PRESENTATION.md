@@ -19,6 +19,12 @@ reread. An unconfirmed protected mutation stays with the task across
 publication replacement. The command name and displayed text do not
 determine when work retires.
 
+Each surface retains one load identity with its reason, strongest queued
+request and failed session. Close retires both reads immediately. Refusal
+rechecks outstanding demand without waiting for obsolete replies. A retry
+retired by navigation preserves the previous failure. Returning or
+explicitly reloading may retry it. An ordinary refresh cannot.
+
 A preset listing revision changes available choices. Only a matching
 Apply may replace the originating draft at its captured revision.
 
