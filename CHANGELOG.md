@@ -62,6 +62,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - S7 keeps preset names with their Setup drafts. A late Apply or Save
   cannot change another draft or take focus. Save, rename and delete
   report their original result even if the list cannot refresh.
+- S8 moved bridge calls out of the router and controls. Plan and Inventory
+  share the command owner for review reads, publication and Follow.
+  Settings retains filter edits across reopening. An unknown batch row
+  leaves later Check actions available. A late Create reply cannot reopen
+  a closed task, reset a newer session or overwrite a batch child's draft.
 
 #### Project pages tool (2026-12-16)
 

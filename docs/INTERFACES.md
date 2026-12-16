@@ -1292,12 +1292,13 @@ removed task or replace a later session. While waiting, task commands
 remember up to one rail of removed IDs per request. At the bound, confirm
 an otherwise unseen child by listing again. A batch may start its plan
 only on a still-blank child with no intervening edit or Close hold.
+
 `settings_commands.js` owns the defaults patch, read and save recovery.
 `theme_commands.js` reconciles appearance revisions and outstanding writes.
 The controls own input, focus and rendering. See
 [delivery evidence](BRIDGE.md#desktop-result-ownership),
 [projection freshness](PRESENTATION.md#desktop-projection-lifetimes) and
-[user behavior](DESKTOP_UI.md#desktop-consolidation-targets).
+[user behavior](DESKTOP_UI.md#desktop-command-behavior).
 
 **Execute through Verify (S3–S4).** `start_task_execution` and
 `_start_execution_once` share the service's `_freeze_execution` under the
@@ -1340,10 +1341,7 @@ their separate fences.
 **Plan again (S4).** The originating form retains its attempt across
 navigation. Check follows that attempt even when a read replaces the
 review. A list can show the child before the start reply names it. Reuse
-a matching child, including one already executing or verifying. Remember
-removed plan IDs during the wait up to task capacity. Beyond that, require
-a fresh listing before showing an absent child. A late receipt alone
-cannot reopen a closed task.
+a matching child, including one already executing or verifying. Create and Plan again use the same removal tracking described above.
 
 **Late preset save (S7).** The workflow admits folders and the preset
 store decides the write. Bind the command to the originating task, draft

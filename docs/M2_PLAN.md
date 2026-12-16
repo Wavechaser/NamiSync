@@ -1599,44 +1599,23 @@ the gaps accepted at B13 closeout.
   checks. Of 36 available headed cases, 35 passed initially. Presets
   exposed the lost confirmation. All six Setup, Presets and gallery
   journeys passed after correction. Product/tests/tools Δ −82/+175/0.
-- **M2-S8 Shell cutover** (accepted, 2026-12-16, after S5–S7).
-  Rechecked the `cf6e2dff` survey against S7 `4589babf`. Setup owns admission
-  and Apply. Listing, recents, batch and shell reads still use the bridge
-  from composition. Four atomic outcomes, serial at the router and wheel
-  checks. Delete the old route, temporary adapters and obsolete exports
-  with each move.
-  - **Settings and theme.** Own the editable defaults patch and its
-    authoritative baseline in the commands, independent of the controls.
-    A second clean read currently aliases the filter list. Add or Remove
-    can disappear on reopening or be omitted from Save. Exercise both,
-    exact dirty fields, rejected or unconfirmed writes, theme revision
-    ordering and keyboard controls. Remove both component bridge imports.
-  - **Setup reads and batches.** Give Setup commands default and task
-    reads, recent-pair probes and batch admission through child start.
-    Derive the pending rows and Close holds from the same batch. Exercise
-    a superseded read, interrupted admission, capacity and lost child
-    delivery. Preserve independent drafts, order and recovery.
-  - **Review commands.** Put the shared table read, demand, Follow,
-    view, selection and publication decisions behind the review owner.
-    Wire session changes and user gestures to it. Keep S5/S6 stale
-    authority, boundedness, action, cancellation and B15 travel checks.
-    Migrate the shell, page, parity and flow probes and table timing
-    hooks with their owners. Preserve negative checks at each cutover.
-  - **Tasks and startup.** Move remaining list, create, drain, bulk
-    and startup reply decisions to their command owners. Share removal
-    and capacity decisions where authority matches. Keep early readiness
-    buffering, appearance delivery and routing in composition. Challenge
-    late listing, Close and release, bulk recovery and handshake ordering.
-  - **Gate.** Frontend, bridge, Setup, desktop and installed asset checks,
-    including the command graph with no exceptions. Follow creation
-    through review, Execute, Verify and Close and a Settings round trip.
-    Review the final writers against Architecture, Interfaces, Bridge,
-    Presentation and Desktop UI. No catch-all successor to the router,
-    no new features or wire changes.
+- **M2-S8 Shell cutover** (complete, 2026-12-16).
+  `4394bc09` separated Settings drafts and theme recovery from controls.
+  `e0ccd5d8`, `86d0b9cd` and `887f5122` gave Setup one batch and read
+  owner. An unknown row no longer hides Check for a later submission.
+  `7a548d51` put shared reads, Follow, publication and table demand in
+  review commands and moved the timing hooks and negative controls.
+  `06fc353c` moved task and startup decisions out of composition.
+  `963fa1b3` kept listed, edited and closed children authoritative when
+  Create replies arrive late. See [BUG-0419](BUGS.md#bug-0419)–[0421](BUGS.md#bug-0421).
+  The installed graph now has no direction exceptions. The web and tooling
+  gate passed 2,493 checks. The headed run passed 36 with 19 deferred
+  at S9. Independent integrated review passed 904 checks.
+  Product/tests/tools Δ +13/+170/+2 against `3eade581`.
 
 #### Test simplification and exit
 
-- **M2-S9 Test simplification and segment close** (proposed, after S8).
+- **M2-S9 Test simplification and segment close** (accepted, 2026-12-16).
   Keep one behavioral test at the owner for each distinct decision and a
   direct consumer test where crossing the boundary can change the outcome.
   Consolidate what remains outside S4's harness. Replace A13's
@@ -1648,6 +1627,22 @@ the gaps accepted at B13 closeout.
   plus the small import, installed asset and real interaction checks.
   Update test authority with each replacement. Never delete a unique
   guarantee for the count.
+  - **Population and commit boundaries.** Rechecked the survey at
+    `4394bc09` against `963fa1b3`. No production changes planned.
+    First replace A13's counter, read and action inventories in
+    `test_frontend_static.py` with checks on real Plan and Inventory
+    publications and retained token fault tests. Retire B13's preset
+    source scanner with its seeded examples, retaining the command,
+    draft, status and failure scenarios. Keep B4 and B15 negative controls.
+    Next, replace A13c's Cartesian outcomes and difference matcher with
+    paired races in the flow probes. Protect hidden reads, first load,
+    Verify, supersession, refusal and recovery in both reply orders.
+    A13c's accepted behavioral differences remain. Finally trim incidental
+    copy fixtures in the cause probe. Keep wire parity, parameters,
+    actionable recovery and both comparison sites of the sole bridge
+    error-envelope exception.
+    Check the three ownership traces and close against the gates below.
+    Record test authority in [TESTS](TESTS.md) as each replacement lands.
   - **Outstanding desktop checks** (user decision, 2026-12-16).
     Continue S without the 18 frame cases and SH-G-2 data-root isolation
     until the user reports the desktop is available. Rerun them then.

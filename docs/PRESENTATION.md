@@ -4,7 +4,7 @@ This document owns the bridge-facing representation of plan and inventory facts:
 
 ## Desktop projection lifetimes
 
-At [desktop cutover](INTERFACES.md#desktop-ownership-traces), rail and pane
+Under the [desktop ownership rules](INTERFACES.md#desktop-ownership-traces), rail and pane
 derive execution evidence from the same accepted observation. A late Execute
 reply cannot replace Verify. Review state admits a read only for its retained
 task, publication and applicable view, window or detail revision. Supersession

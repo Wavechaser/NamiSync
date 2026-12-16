@@ -491,13 +491,12 @@ guards and lifecycle settlement remain with their existing owners.
 
 ### Desktop result ownership
 
-The [desktop traces](INTERFACES.md#desktop-ownership-traces) target no new
+The [desktop traces](INTERFACES.md#desktop-ownership-traces) grant no new
 retry authority. The bridge binds delivery and any permitted observation
 to the original request. For Execute and Close, distinguish evidence of
 that request from a later task read. The task list now projects original
-execution identity alongside the current session. At browser cutover use
-that binding so Verify cannot redirect a late
-reply. A preset save has no original-result observation. Preserve uncertainty
+execution identity alongside the current session. The browser uses that binding
+so Verify cannot redirect a late reply. A preset save has no original-result observation. Preserve uncertainty
 on lost delivery. Listing refresh cannot prove that save, reverse its
 validated result or authorize replay.
 

@@ -451,9 +451,9 @@ Cancel and original diagnosis; no silent force-close or authority reopening.
 
 ## Interaction contract
 
-### Desktop consolidation targets
+### Desktop command behavior
 
-After the [ownership cutovers](INTERFACES.md#desktop-ownership-traces),
+Under the [desktop ownership rules](INTERFACES.md#desktop-ownership-traces),
 the Execute dialog retires on settlement even when Plan cannot reload.
 Show Verify as current and retain the execution result. Close follows
 current custody. If Close is refused during a read, restore usable review
@@ -486,8 +486,8 @@ module, the neutral `render.js`, `format.js` (bytes and dates), `icons.js`,
 `causes.js` (cause wording), `task_status.js` and
 `task_record.js` (the task record's read accessors), and the
 shared data table (`data_table.js`). The shell connects page actions to
-`task_commands.js`, `setup_commands.js`, `preset_commands.js` and
-`session_commands.js`.
+`review_commands.js` for reads, publication and selection, `session_commands.js`
+for execution and integrity actions and `setup_commands.js` for Plan again.
 In page source the check forbids roles, keydown
 listeners, `ResizeObserver` and classes owned by the shared parts, including
 the row and filter menus; it catches every access path, `\u`/`\x` escapes and
