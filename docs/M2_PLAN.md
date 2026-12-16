@@ -18,7 +18,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S6 are complete. Continue through S7–S9 in dependency order
+ids. S1–S7 are complete. Continue through S8–S9 in dependency order
 under the user's Segment S direction. Expand each row at entry.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
@@ -1586,42 +1586,53 @@ the gaps accepted at B13 closeout.
   [BUG-0416](BUGS.md#bug-0416)–[0418](BUGS.md#bug-0418).
   Focused checks passed 1,042 with one deselected. Headed checks passed
   36 with the same 19 deferred at S9. Product/tests/tools Δ +15/+133/0.
-- **M2-S7 Setup and preset actions** (accepted, 2026-12-16, after S4,
-  rechecked against S6 `40e18266`). No S6 changes to the Setup, choice or
-  preset routes surveyed at `d89adbf2`. Two atomic outcomes.
-  - Give one preset command owner custody of the shared listing, probe
-    and write results. Inject it into Setup via composition. Remove the
-    preset card's bridge exception, singleton and duplicate refresh paths.
-    Settle save, rename and delete independently of refresh, notification
-    and focus. Preserve one command per gesture, coalescing and reply
-    classification.
-    For [BUG-0404](BUGS.md#bug-0404) throw from a subscriber, fail the
-    reread after a successful write, and check both the reported result
-    and write count. [EV-0061](../evidence/EV-0061/README.md) separates
-    the live case from retired Settings behavior and hypothetical edits.
-  - Move remaining folder choice and Apply commands out of `app.js`
-    alongside Create in `setup_commands.js`. Bind Apply and editor effects
-    to the originating Setup draft and current editing context. The card
-    retains a task's name draft and clears stale guidance on context change.
-    For [BUG-0400](BUGS.md#bug-0400) switch tasks during save and back,
-    reopen an editor and delay Apply across an edit. For
-    [BUG-0403](BUGS.md#bug-0403) check a folder without editing its text.
-    Check the choice itself. Changing the form revision on admission would
-    invalidate the picker and mount guards. Keep fresh admission, batch
-    and Create behavior. No B20 Update or native contract change.
-  - Gate both outcomes on the Setup, preset store, bridge and shell
-    probes, import and wheel checks, gallery and headed save/apply journey.
-    Challenge late focus transfer, lost drafts, repeated writes and false
-    failures before closure. Update Architecture, Interfaces, Bugs and
-    the B13 test authority with the cutover.
-- **M2-S8 Shell cutover** (proposed, after S5–S7). Finish the remaining
-  routes, including startup, bulk controls, Settings and theme. Separate
-  their command calls from rendering. Delete temporary adapters and
-  obsolete exports. Empty S2's import exception list and check the final
-  graph with the installed asset checks. Trace one task from creation through
-  review, Execute, Verify and Close, and one Settings round trip. The
-  router wires these journeys without deciding how any reply settles.
-  No catch-all module may inherit the old router's decisions.
+- **M2-S7 Setup and preset actions** (complete, 2026-12-16,
+  `cf6e2dff`, `4589babf`). The shared preset command owner isolates
+  writes from subscribers and refresh. The card retains names per draft
+  and kind. Only a current editor may receive effects. Folder checks
+  retire guidance and guard Apply. A confirmed save survives blur
+  rechecking a folder on the same unedited draft. Setup commands own
+  choices and installation with Create. Closed
+  [BUG-0400](BUGS.md#bug-0400), [0403](BUGS.md#bug-0403) and
+  [0404](BUGS.md#bug-0404). No Settings card restoration or B20 Update.
+  Passed 646 focused checks, with affected reruns including the 41 preset
+  checks. Of 36 available headed cases, 35 passed initially. Presets
+  exposed the lost confirmation. All six Setup, Presets and gallery
+  journeys passed after correction. Product/tests/tools Δ −82/+175/0.
+- **M2-S8 Shell cutover** (accepted, 2026-12-16, after S5–S7).
+  Rechecked the `cf6e2dff` survey against S7 `4589babf`. Setup owns admission
+  and Apply. Listing, recents, batch and shell reads still use the bridge
+  from composition. Four atomic outcomes, serial at the router and wheel
+  checks. Delete the old route, temporary adapters and obsolete exports
+  with each move.
+  - **Settings and theme.** Own the editable defaults patch and its
+    authoritative baseline in the commands, independent of the controls.
+    A second clean read currently aliases the filter list. Add or Remove
+    can disappear on reopening or be omitted from Save. Exercise both,
+    exact dirty fields, rejected or unconfirmed writes, theme revision
+    ordering and keyboard controls. Remove both component bridge imports.
+  - **Setup reads and batches.** Give Setup commands default and task
+    reads, recent-pair probes and batch admission through child start.
+    Derive the pending rows and Close holds from the same batch. Exercise
+    a superseded read, interrupted admission, capacity and lost child
+    delivery. Preserve independent drafts, order and recovery.
+  - **Review commands.** Put the shared table read, demand, Follow,
+    view, selection and publication decisions behind the review owner.
+    Wire session changes and user gestures to it. Keep S5/S6 stale
+    authority, boundedness, action, cancellation and B15 travel checks.
+    Migrate the shell, page, parity and flow probes and table timing
+    hooks with their owners. Preserve negative checks at each cutover.
+  - **Tasks and startup.** Move remaining list, create, drain, bulk
+    and startup reply decisions to their command owners. Share removal
+    and capacity decisions where authority matches. Keep early readiness
+    buffering, appearance delivery and routing in composition. Challenge
+    late listing, Close and release, bulk recovery and handshake ordering.
+  - **Gate.** Frontend, bridge, Setup, desktop and installed asset checks,
+    including the command graph with no exceptions. Follow creation
+    through review, Execute, Verify and Close and a Settings round trip.
+    Review the final writers against Architecture, Interfaces, Bridge,
+    Presentation and Desktop UI. No catch-all successor to the router,
+    no new features or wire changes.
 
 #### Test simplification and exit
 

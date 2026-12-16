@@ -59,6 +59,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - S6 keeps Space on the intended selection when an arrow reply arrives
   late. If the highlight changed, both lists ask for a fresh highlight.
   Paging in a disabled checkbox leaves Follow and scroll alone.
+- S7 keeps preset names with their Setup drafts. A late Apply or Save
+  cannot change another draft or take focus. Save, rename and delete
+  report their original result even if the list cannot refresh.
 
 #### Project pages tool (2026-12-16)
 
