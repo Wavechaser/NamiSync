@@ -114,13 +114,18 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
             "propagate_source_casing": False, "verify_after_execute": False,
             "filter_count": 2,
         }
-        assert _invoke(specs, "read_presets", {}) == {
+        listing = _invoke(specs, "read_presets", {})
+        mirror, archive = (item["folders_key"] for item in listing["presets"])
+        assert mirror != archive
+        assert listing == {
             "state": "ready",
             "presets": [{
                 "name": "Mirror", "kind": "sync", "source": str(source)[3:],
+                "folders_key": mirror,
                 "target": str(target)[3:], "root": None, "flags": listed,
             }, {
                 "name": "Archive", "kind": "inventory", "source": None,
+                "folders_key": archive,
                 "target": None, "root": str(tmp_path)[3:], "flags": None,
             }],
         }
@@ -128,15 +133,18 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
             "state": "ready",
             "presets": [{
                 "name": "Mirror", "source_state": "resolved",
+                "folders_key": mirror,
                 "target_state": "resolved", "root_state": None,
             }, {
                 "name": "Archive", "source_state": None,
+                "folders_key": archive,
                 "target_state": None, "root_state": "resolved",
             }],
         }
 
         applied = _invoke(specs, "apply_preset", {"name": "MIRROR"})
         assert applied["disposition"] == "applied"
+        assert applied["preset"]["folders_key"] == mirror
         options = applied["options"]
         assert options == {**OPTIONS_PAYLOAD, "filters": ["*.tmp", "cache\\"]}
         # The listing's flags are the applied options' own.
@@ -161,6 +169,8 @@ def test_presets_compose_through_the_real_registry_service_and_store(tmp_path: P
         assert _invoke(specs, "rename_preset", {"name": "mirror", "new_name": "Daily"})[
             "name"
         ] == "Daily"
+        renamed = _invoke(specs, "read_presets", {})["presets"][0]
+        assert (renamed["name"], renamed["folders_key"]) == ("Daily", mirror)
         assert _invoke(specs, "delete_preset", {"name": "daily"})["disposition"] == "deleted"
         assert _invoke(specs, "recover_presets", {})["reason"] == "not-damaged"
         assert registry.list_tasks().tasks == ()
@@ -242,7 +252,7 @@ def test_apply_makes_a_slot_only_from_a_resolved_fresh_admission(tmp_path: Path)
     )
     application = PresetApplicationView(
         "applied",
-        preset=PresetView("P", "sync", source="a", target="b", flags=preset_flags(OPTIONS)),
+        preset=PresetView("P", "sync", "a" * 64, source="a", target="b", flags=preset_flags(OPTIONS)),
         source=PresetLocationAdmission(LocationCandidateState.RESOLVED, resolved),
         # The volume found differs from the saved one: no result to slot.
         target=PresetLocationAdmission(
@@ -272,7 +282,7 @@ def test_an_ambiguous_fresh_admission_makes_neither_slot_nor_continuation() -> N
     )
     application = PresetApplicationView(
         "applied",
-        preset=PresetView("P", "inventory", root="Photos"),
+        preset=PresetView("P", "inventory", "a" * 64, root="Photos"),
         root=PresetLocationAdmission(
             LocationCandidateState.AMBIGUOUS, ambiguous, ambiguous.candidates,
         ),
@@ -288,7 +298,7 @@ def test_an_ambiguous_fresh_admission_makes_neither_slot_nor_continuation() -> N
 def test_an_offline_or_ambiguous_preset_location_makes_no_slot() -> None:
     application = PresetApplicationView(
         "applied",
-        preset=PresetView("P", "inventory", root=""),
+        preset=PresetView("P", "inventory", "a" * 64, root=""),
         root=PresetLocationAdmission(
             LocationCandidateState.AMBIGUOUS, candidates=("C:\\", "D:\\"),
         ),
@@ -322,7 +332,7 @@ class _StartingRegistry(_Registry):
         source, target = self.folders[name]
         return PresetApplicationView(
             "applied",
-            preset=PresetView(name, "sync", source=source[3:], target=target[3:],
+            preset=PresetView(name, "sync", "a" * 64, source=source[3:], target=target[3:],
                               flags=preset_flags(OPTIONS)),
             source=admitted(source), target=admitted(target), options=OPTIONS,
         )
@@ -523,7 +533,7 @@ def test_the_longest_preset_responses_fit_their_walls() -> None:
     # The longest flags: a filter count, never filter text, keeps them small.
     flags = PresetFlagsView("additive", False, False, False, False, False, 64)
     presets = tuple(
-        PresetView(f"{index:02d}" + name[2:], "sync", source=path, target=path, flags=flags)
+        PresetView(f"{index:02d}" + name[2:], "sync", "a" * 64, source=path, target=path, flags=flags)
         for index in range(32)
     )
     longest_read = _invoke(
@@ -539,7 +549,7 @@ def test_the_longest_preset_responses_fit_their_walls() -> None:
     ).encode()) <= MAX_BRIDGE_RESPONSE_JSON_BYTES
 
     probe = PresetProbeView("ready", tuple(
-        PresetAvailabilityView(item.name, source="unsupported_volume", target="unsupported_volume")
+        PresetAvailabilityView(item.name, item.folders_key, source="unsupported_volume", target="unsupported_volume")
         for item in presets
     ))
     longest_probe = _invoke(

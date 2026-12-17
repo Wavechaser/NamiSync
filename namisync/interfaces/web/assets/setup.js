@@ -193,7 +193,7 @@ function createLocationRow(purpose, handlers) {
 function locationStatus(location) {
   if (location == null) return "";
   if (location.state === "resolved") return "";
-  return location.detail ?? "That folder is not available.";
+  return location.detail ?? "Check folder access or choose another folder.";
 }
 
 function availabilityLabel(state) {
@@ -461,7 +461,10 @@ export function createSetupPanel(callbacks) {
   function renderLocation(row, value, recents, editable, text) {
     if (document.activeElement !== row.input && row.input.value !== value.text) row.input.value = value.text;
     row.input.dataset.state = value.location?.state ?? "unresolved";
-    const message = locationStatus(value.location);
+    const status = locationStatus(value.location);
+    const message = status && value.candidate?.kind === "remembered_location"
+      && value.location.state !== "ambiguous" && value.location.detail
+      ? `${status} Reconnect the drive or choose another folder.` : status;
     renderText(row.status, message.length === 0 ? "" : `${text}: ${message}`);
     row.status.hidden = message.length === 0;
     row.renderRecents(recents, editable);
@@ -530,21 +533,19 @@ export function createSetupPanel(callbacks) {
       }
       row.append(paths, statusCell);
       select.addEventListener("click", () => {
-        if (select.ariaDisabled !== "true") handlers.onRecentPair(recentParts.get(row).pair);
+        const { pair, origin } = recentParts.get(row);
+        if (!select.disabled) handlers.onRecentPair(pair, origin);
       });
       recentParts.set(row, { select, sourcePath, targetPath, sourceValue, targetValue, statuses, pair });
     }
     const retained = recentParts.get(row);
-    const online = states.source === "online" && states.target === "online";
+    retained.origin = renderedModel;
     retained.pair = pair;
     row.dataset.sourceAvailability = states.source;
     row.dataset.targetAvailability = states.target;
-    row.ariaDisabled = String(!editable || !online);
-    // Both endpoints checking: the select stays focusable so a refresh does not drop focus
-    // to the document; a settled unavailable pair is disabled.
-    const checking = editable && states.source === "checking" && states.target === "checking";
-    retained.select.disabled = !editable || (!online && !checking);
-    retained.select.ariaDisabled = String(checking);
+    row.ariaDisabled = String(!editable);
+    retained.select.disabled = !editable;
+    retained.select.ariaDisabled = String(!editable);
     renderFilesystemText(retained.sourceValue, pair.source.display);
     retained.sourcePath.title = pair.source.display;
     renderFilesystemText(retained.targetValue, pair.target.display);

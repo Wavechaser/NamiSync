@@ -28,6 +28,7 @@ SYNC_EMPTY = "No Sync presets yet. Set folders and options, then Save as preset.
 SYNC_DAMAGED = ("Saved presets could not be read. Recent pairs and Create still work. "
                 "Set the damaged file aside to start a new list; it is kept, not deleted.")
 APPLIED = "Applied 'Nightly'. Folders and all options were replaced."
+GONE = "'Gone' was not applied: its source folder is missing."
 FILTER = "*.tmp"
 
 # Page helpers shared by every step. Each step returns an object, or
@@ -225,7 +226,7 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
   return {click: point(row("Gone").querySelector(".nami-presets__select"))};
 """, None),
         ("gone_clicked", r"""
-  await sleep(500);
+  await until(() => presetCard().status === __GONE__, "Gone checked at Apply");
   return {before: journey.beforeGone, after: {form: form(), status: presetCard().status}, card: presetCard()};
 """, None),
         ("apply_point", r"""
@@ -363,6 +364,7 @@ _STEPS: dict[str, tuple[tuple[str, str, str | None], ...]] = {
 def step_script(body: str, paths: dict[str, str]) -> str:
     helpers = _HELPERS.replace("__PATHS__", json.dumps(paths))
     body = (body.replace("__FILTER__", json.dumps(FILTER)).replace("__APPLIED__", json.dumps(APPLIED))
+            .replace("__GONE__", json.dumps(GONE))
             .replace("__DAMAGED__", json.dumps(SYNC_DAMAGED)).replace("__EMPTY__", json.dumps(SYNC_EMPTY)))
     return ("(async () => {" + helpers + "\ntry {" + body
             + "} catch (error) { return {error: String(error?.message ?? error).slice(0, 2000)}; }\n})()")

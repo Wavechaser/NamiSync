@@ -3,6 +3,7 @@
 // save wording, edit mode's rename and delete, reconciliation after
 // uncertainty and recovery.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { assetModules } from "./asset_modules.mjs";
 import { FakeDocument, FakeElement } from "./fake_dom.mjs";
 
@@ -85,11 +86,16 @@ const FLAGS = Object.freeze({
   deletion_policy: "trash", trash_on_update: false, preserve_created: true, preserve_acl: false,
   propagate_source_casing: false, verify_after_execute: false, filter_count: 0,
 });
-const sync = (name, source = "src", target = "dst", flags = FLAGS) =>
-  ({ name, kind: "sync", source, target, root: null, flags });
-const inventory = (name, root = "root") => ({ name, kind: "inventory", source: null, target: null, root, flags: null });
-const syncState = (name, source_state, target_state) => ({ name, source_state, target_state, root_state: null });
-const rootState = (name, root_state) => ({ name, source_state: null, target_state: null, root_state });
+const foldersKey = (...folders) => createHash("sha256").update(JSON.stringify(folders)).digest("hex");
+const sync = (name, source = "src", target = "dst", flags = FLAGS, volume = "A") =>
+  ({ name, kind: "sync", source, target, root: null, flags, folders_key: foldersKey(volume, source, "B", target) });
+const inventory = (name, root = "root") => ({
+  name, kind: "inventory", source: null, target: null, root, flags: null, folders_key: foldersKey("A", root),
+});
+const syncState = (name, source_state, target_state, preset = sync(name)) =>
+  ({ name, source_state, target_state, root_state: null, folders_key: preset.folders_key });
+const rootState = (name, root_state, preset = inventory(name)) =>
+  ({ name, source_state: null, target_state: null, root_state, folders_key: preset.folders_key });
 const ready = (presets) => ({ state: "ready", presets });
 const applied = (preset, source, target) => ({
   disposition: "applied", reason: null, preset, source, target, root: null, options: OPTIONS,
@@ -150,13 +156,12 @@ async function edit(presets, patch = {}) {
   assert.equal(view.part("edit").ariaPressed, "true");
   return view;
 }
-// A read of the list, every one of which then checks a non-empty list's
-// availability: here, every folder Online.
+// Answer the listing and any requested check. Probe counts have dedicated cases.
 async function settle(presets) {
   await answer("read", ready(presets));
-  if (presets.length > 0) {
+  if (names().includes("probe")) {
     await answer("probe", ready(presets.map((item) => item.kind === "sync"
-      ? syncState(item.name, "resolved", "resolved") : rootState(item.name, "resolved"))));
+      ? syncState(item.name, "resolved", "resolved", item) : rootState(item.name, "resolved", item))));
   }
   assert.ok(!names().includes("probe"), `a probe left unanswered: ${JSON.stringify(names())}`);
 }
@@ -205,34 +210,38 @@ const cases = {
     await answer("read", ready([sync("New")]));
     assert.deepEqual(store.presets.map((item) => item.name), ["New"]);
     assert.deepEqual(store.locationsOf(store.presets[0]).map((item) => item.availability), ["checking", "checking"]);
-    store.refresh();
+    for (let count = 0; count < 3; count += 1) {
+      store.refresh();
+      await answer("read", ready([sync("New")]));
+      assert.deepEqual(names(), ["probe"], "refreshes while checking do not fan out probes");
+    }
     await answer("probe", ready([syncState("New", "resolved", "resolved")]));
     assert.deepEqual(store.locationsOf(store.presets[0]).map((item) => item.availability), ["checking", "checking"],
       "a superseded probe's states are not shown");
-    assert.deepEqual(names(), ["read"], "a superseded probe is dropped and the refresh reads again");
-    await answer("read", ready([sync("New")]));
+    assert.deepEqual(names(), ["probe"]);
     await answer("probe", ready([syncState("New", "resolved", "offline")]));
     assert.deepEqual(store.locationsOf(store.presets[0]).map((item) => item.availability), ["online", "offline"]);
     assert.deepEqual(calls, []);
     assert.ok(notified > 0);
 
-    // A change's re-read (here a rename's) marks every row checking and probes.
     const shownStates = (index) => store.locationsOf(store.presets[index]).map((item) => item.availability);
-    assert.equal("unchecked" in store, false, "the store keeps no listing-only debt");
     const renaming = store.rename("New", "Renamed", () => {});
     take("rename").resolve(changed("renamed", "Renamed"));
     await renaming;
-    assert.deepEqual(shownStates(0), ["checking", "checking"], "a rename's re-read marks its rows checking");
-    await answer("read", ready([sync("Renamed"), sync("Other", "elsewhere")]));
-    assert.deepEqual(names(), ["probe"], "and probes what it lists");
-    await answer("probe", ready([syncState("Renamed", "resolved", "resolved"), syncState("Other", "offline", "resolved")]));
-    assert.deepEqual([shownStates(0), shownStates(1)], [["online", "online"], ["offline", "online"]]);
+    await answer("read", ready([sync("Renamed")]));
+    assert.deepEqual(names(), [], "renaming the same folders requires no probe");
+    assert.deepEqual(shownStates(0), ["online", "offline"]);
+    store.read();
+    const other = sync("Other", "elsewhere");
+    await answer("read", ready([sync("Renamed"), other]));
+    assert.deepEqual(names(), ["probe"], "a new folder triggers one whole-list check");
+    await answer("probe", ready([syncState("Renamed", "resolved", "offline"), syncState("Other", "offline", "resolved", other)]));
+    assert.deepEqual([shownStates(0), shownStates(1)], [["online", "offline"], ["offline", "online"]]);
     const deleting = store.remove("Other", () => {});
     take("delete").resolve(changed("deleted"));
     await deleting;
     await answer("read", ready([sync("Renamed")]));
-    assert.deepEqual(names(), ["probe"], "a delete's re-read probes too");
-    await answer("probe", ready([syncState("Renamed", "resolved", "offline")]));
+    assert.deepEqual(names(), [], "deleting an entry retains the remaining indications");
     assert.deepEqual(shownStates(0), ["online", "offline"]);
     assert.deepEqual(calls, []);
     store.refresh();
@@ -255,6 +264,45 @@ const cases = {
     await answer("read", ready([sync("Other")]));
     await answer("probe", ready([syncState("Other", "resolved", "resolved")]));
     assert.deepEqual(shownNames(), ["Own"], "a disposed card no longer paints");
+  },
+
+  async "availability-reuse"() {
+    const view = await card();
+    const first = sync("Home", "", "");
+    const renamed = { ...first, name: "Trip" };
+    await answer("read", ready([first]));
+    assert.deepEqual(names(), ["probe"]);
+    const pending = take("probe");
+    view.view.render({ ...view.context, model: { revision: 0 } });
+    await answer("read", ready([first]));
+    view.view.render(view.context);
+    await answer("read", ready([first]));
+    const rename = view.store.rename("Home", "Trip", () => {});
+    await answer("rename", changed("renamed", "Trip"));
+    await rename;
+    await answer("read", ready([renamed]));
+    assert.deepEqual(names(), [], "navigation and rename share the pending check");
+    pending.resolve(ready([syncState("Home", "offline", "resolved", first)]));
+    await flush();
+    assert.deepEqual(labels(view.rows()[0]), ["Offline", "Online"]);
+    view.store.read();
+    await answer("read", ready([renamed]));
+    assert.deepEqual(names(), [], "an unchanged reread reuses the settled check");
+    view.part("refresh").click();
+    await answer("read", ready([renamed]));
+    const stale = take("probe");
+    const replacement = sync("Trip", "", "", FLAGS, "C");
+    view.store.read();
+    await answer("read", ready([replacement]));
+    assert.equal(view.store.presets[0].folders_key, replacement.folders_key);
+    assert.deepEqual(names(), [], "rereads can publish while the old check is pending");
+    stale.resolve(ready([syncState("Trip", "offline", "offline", renamed)]));
+    await flush();
+    assert.deepEqual(labels(view.rows()[0]), ["Checking…", "Checking…"]);
+    assert.deepEqual(names(), ["probe"], "identical relative paths on a different drive need a fresh check");
+    await answer("probe", ready([syncState("Trip", "resolved", "resolved", replacement)]));
+    assert.deepEqual(labels(view.rows()[0]), ["Online", "Online"]);
+    assert.deepEqual(names(), []);
   },
 
   async "listing-states"() {
@@ -343,8 +391,9 @@ const cases = {
 
   async "rows-and-availability"() {
     const view = await card();
-    await answer("read", ready([sync("Mark\u202Ed", "dir\u202E\u200B", ""), inventory("Inv"), sync("Ambiguous"),
-      sync("Missing"), sync("Mixed")]));
+    const mark = sync("Mark\u202Ed", "dir\u202E\u200B", "");
+    const missingPreset = sync("Missing", "missing");
+    await answer("read", ready([mark, inventory("Inv"), sync("Ambiguous"), missingPreset, sync("Mixed", "mixed")]));
     const [marked, ambiguous, missing, mixed] = view.rows();
     assert.deepEqual(view.rows().map(rowName), ["Mark⟦U+202E⟧d", "Ambiguous", "Missing", "Mixed"],
       "only this type's presets, names marked");
@@ -354,11 +403,9 @@ const cases = {
     assert.equal(byClass(marked, "nami-presets__select").ariaLabel, "Apply preset Mark⟦U+202E⟧d");
     assert.equal(byClass(marked, "nami-presets__select").title, "Mark⟦U+202E⟧d");
     assert.deepEqual(labels(marked), ["Checking…", "Checking…"]);
-    assert.equal(byClass(marked, "nami-presets__select").ariaDisabled, "true");
-    byClass(marked, "nami-presets__select").click();
-    assert.deepEqual(names(), ["probe"], "a checking row applies nothing");
-    await answer("probe", ready([syncState("Mark\u202Ed", "resolved", "resolved"), rootState("Inv", "resolved"),
-      syncState("Ambiguous", "resolved", "ambiguous"), syncState("Missing", "missing", "resolved"),
+    assert.notEqual(byClass(marked, "nami-presets__select").ariaDisabled, "true");
+    await answer("probe", ready([syncState(mark.name, "resolved", "resolved", mark), rootState("Inv", "resolved"),
+      syncState("Ambiguous", "resolved", "ambiguous"), syncState("Missing", "missing", "resolved", missingPreset),
       rootState("Mixed", "resolved")]));
     assert.deepEqual(labels(missing), ["Offline", "Online"], "a missing folder reads Offline");
     assert.equal(missing.title, "Source: This folder no longer exists.");
@@ -367,25 +414,58 @@ const cases = {
     assert.equal(byClass(marked, "nami-presets__select").disabled, false);
     assert.equal(marked.title, "");
     assert.deepEqual(labels(ambiguous), ["Online", "Unavailable"]);
-    assert.equal(byClass(ambiguous, "nami-presets__select").disabled, true, "only an all-Online row selects");
+    assert.equal(byClass(ambiguous, "nami-presets__select").disabled, false);
     assert.equal(ambiguous.title, "Target: This volume is mounted more than once.");
     view.part("refresh").click();
     await answer("read", ready([sync("Ambiguous")]));
     take("probe").reject(new BridgeTransportError("lost"));
     await flush();
     assert.deepEqual(labels(view.rows()[0]), ["Could not check", "Could not check"]);
-    assert.equal(byClass(view.rows()[0], "nami-presets__select").disabled, true);
+    const select = byClass(view.rows()[0], "nami-presets__select");
+    assert.equal(select.disabled, false);
     view.view.render({ ...view.context, editable: false });
     assert.deepEqual(calls, [], "a render of the same Setup reads nothing");
+    select.click();
+    assert.deepEqual(names(), [], "a frozen form still refuses Apply");
     assert.equal(view.part("refresh").disabled, true);
     view.view.render({ ...view.context, model: {} });
     assert.deepEqual(names(), ["read"], "a new Setup model reads again");
   },
 
+  async "apply-advisory"() {
+    const home = sync("Home");
+    const application = applied(home, choice("source", "3"), choice("target", "4"));
+    const offline = ready([syncState("Home", "offline", "resolved")]);
+    for (const state of ["checking", "offline", "failed"]) {
+      const view = await card();
+      await answer("read", ready([home]));
+      const probe = take("probe");
+      if (state === "offline") probe.resolve(offline);
+      if (state === "failed") probe.reject(new BridgeTransportError("lost"));
+      await flush();
+      const select = byClass(view.rows()[0], "nami-presets__select");
+      select.click();
+      assert.deepEqual(names(), ["apply"], state);
+      if (state === "checking") {
+        probe.resolve(offline);
+        await flush();
+      }
+      await answer("apply", application);
+      assert.deepEqual(view.applied, [application], state);
+      await answer("read", ready([home]));
+      assert.deepEqual(names(), []);
+      view.store.read();
+      await answer("read", ready([]));
+      select.click();
+      assert.deepEqual(names(), [], "a removed entry cannot apply");
+    }
+  },
+
   async "apply"() {
     const view = await card();
-    await answer("read", ready([sync("Home"), sync("Gone")]));
-    await answer("probe", ready([syncState("Home", "resolved", "resolved"), syncState("Gone", "resolved", "resolved")]));
+    const gonePreset = sync("Gone", "gone");
+    await answer("read", ready([sync("Home"), gonePreset]));
+    await answer("probe", ready([syncState("Home", "resolved", "resolved"), syncState("Gone", "resolved", "resolved", gonePreset)]));
     const [home, gone] = view.rows();
     home.dispatch("click", { target: byClass(home, "nami-presets__folders") });
     const request = take("apply");
@@ -400,19 +480,20 @@ const cases = {
     assert.deepEqual(view.expanded, [application]);
     assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.");
     assert.deepEqual(names(), ["read"], "the list is read again after applying");
-    await answer("read", ready([sync("Home", "moved"), sync("Gone")]));
-    await answer("probe", ready([syncState("Home", "resolved", "resolved"), syncState("Gone", "resolved", "resolved")]));
+    const moved = sync("Home", "moved");
+    await answer("read", ready([moved, gonePreset]));
+    await answer("probe", ready([syncState("Home", "resolved", "resolved", moved), syncState("Gone", "resolved", "resolved", gonePreset)]));
     assert.deepEqual(folders(view.rows()[0]), ["Source: moved", "Target: dst"], "rows show what is saved now");
     assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.",
       "and the message outlives the read it asked for");
 
     byClass(gone, "nami-presets__select").click();
-    await answer("apply", applied(sync("Gone"), choice("source", "3"), choice("target", "4", "missing")));
+    await answer("apply", applied(gonePreset, choice("source", "3"), choice("target", "4", "missing")));
     assert.equal(view.applied.length, 1, "a location that is not resolved applies nothing");
     assert.equal(view.status(), "'Gone' was not applied: its target folder is missing.");
     assert.deepEqual(names(), ["read"], "and the list is checked again");
-    await answer("read", ready([sync("Home"), sync("Gone")]));
-    await answer("probe", ready([syncState("Home", "resolved", "resolved"), syncState("Gone", "resolved", "offline")]));
+    await answer("read", ready([sync("Home"), gonePreset]));
+    await answer("probe", ready([syncState("Home", "resolved", "resolved"), syncState("Gone", "resolved", "offline", gonePreset)]));
 
     byClass(home, "nami-presets__select").click();
     await answer("apply", { disposition: "refused", reason: "not-found", preset: null,
@@ -420,7 +501,7 @@ const cases = {
     assert.equal(view.status(), "'Home' was not applied: it no longer exists.");
     assert.equal(view.applied.length, 1);
     await answer("read", ready([sync("Home")]));
-    await answer("probe", ready([syncState("Home", "resolved", "resolved")]));
+    assert.deepEqual(names(), []);
 
     byClass(home, "nami-presets__select").click();
     const late = take("apply");
@@ -429,18 +510,16 @@ const cases = {
     await flush();
     assert.equal(view.applied.length, 1, "an answer for a replaced Setup applies nothing");
     assert.equal(view.status(), "", "nor says anything in the Setup that replaced it");
-    const settle = async (presets, states) => {
-      await answer("read", ready(presets));
-      await answer("probe", ready(states));
-    };
-    await settle([sync("Home")], [syncState("Home", "resolved", "resolved")]);
+    await answer("read", ready([sync("Home")]));
+    await settle([sync("Home")]);
+    assert.deepEqual(names(), []);
 
     // app.js edits one form per task in place and bumps its revision: an edit
     // between the click and the answer applies nothing.
     const model = { revision: 4, options: structuredClone(OPTIONS) };
     const edited = { ...view.context, model };
     view.view.render(edited);
-    await settle([sync("Home")], [syncState("Home", "resolved", "resolved")]);
+    await settle([sync("Home")]);
     byClass(view.rows()[0], "nami-presets__select").click();
     const inFlight = take("apply");
     model.options.verify_after_execute = true;
@@ -453,17 +532,18 @@ const cases = {
 
     // The answer must be the clicked preset's own.
     byClass(view.rows()[0], "nami-presets__select").click();
-    await answer("apply", applied({ ...sync("HOME"), source: "elsewhere" }, choice("source", "3"), choice("target", "4")));
+    await answer("apply", applied(sync("HOME"), choice("source", "3"), choice("target", "4")));
     assert.equal(view.applied.length, 1, "another preset's answer applies nothing");
     assert.equal(view.status(), "'Home' was not applied: presets changed meanwhile.");
-    await settle([sync("Home")], [syncState("Home", "resolved", "resolved")]);
-    for (const resaved of [{ ...sync("Home"), source: "elsewhere" }, { ...sync("Home"), target: "elsewhere" }]) {
+    await settle([sync("Home")]);
+    for (const resaved of [sync("Home", "elsewhere"), sync("Home", "src", "elsewhere"),
+      sync("Home", "src", "dst", FLAGS, "C")]) {
       byClass(view.rows()[0], "nami-presets__select").click();
       await answer("apply", applied(resaved, choice("source", "3"), choice("target", "4")));
       assert.equal(view.applied.length, 1, "the clicked name saved again with other folders applies nothing");
       assert.equal(view.status(), "'Home' was not applied: presets changed meanwhile.");
       assert.deepEqual(names(), ["read"], "and the list is read again");
-      await settle([sync("Home")], [syncState("Home", "resolved", "resolved")]);
+      await settle([sync("Home")]);
     }
 
     byClass(view.rows()[0], "nami-presets__select").click();
@@ -481,7 +561,7 @@ const cases = {
     assert.deepEqual(root.applied, [rootApplication]);
     assert.equal(root.status(), "Applied 'Archive'. The root folder was replaced.", "Integrity names no options");
     await answer("read", ready([inventory("Archive")]));
-    await answer("probe", ready([rootState("Archive", "resolved")]));
+    assert.deepEqual(names(), []);
     byClass(root.rows()[0], "nami-presets__select").click();
     await answer("apply", { ...rootApplication, preset: inventory("Archive", "moved") });
     assert.equal(root.applied.length, 1, "a root saved again elsewhere applies nothing");
@@ -615,7 +695,8 @@ const cases = {
     const toggle = view.part("edit");
     assert.equal(toggle.disabled, true, "nothing to edit before the list is read");
     await answer("read", ready([sync("Mark‮d", "dir‮", ""), inventory("Archive", ""), sync("Off")]));
-    await answer("probe", ready([syncState("Mark‮d", "resolved", "resolved"), rootState("Archive", "resolved"),
+    await answer("probe", ready([syncState("Mark‮d", "resolved", "resolved", sync("Mark‮d", "dir‮", "")),
+      rootState("Archive", "resolved", inventory("Archive", "")),
       syncState("Off", "offline", "resolved")]));
     assert.equal(toggle.ariaLabel, "Edit presets");
     assert.equal(toggle.title, "Edit presets");
@@ -1056,18 +1137,13 @@ const cases = {
     assert.equal(view.part("edit").ariaPressed, "false", "its answer ends edit mode in a Setup that takes no input");
   },
 
-  // One card serves every task: its message belongs to the Setup (model and
-  // kind) and the listing it was said for, and nothing else shows it.
+  // Outcomes belong to one visit to this task and kind in Setup.
   async "status-context"() {
     const view = await card();
     const taskA = view.context;
     const taskB = { ...view.context, model: { revision: 0 } };
     const both = [sync("P"), sync("Other", "elsewhere")];
-    const probed = ready([syncState("P", "resolved", "resolved"), syncState("Other", "resolved", "resolved")]);
-    const settleBoth = async () => {
-      await answer("read", ready(both));
-      await answer("probe", probed);
-    };
+    const settleBoth = () => settle(both);
     const applyRow = async (index) => {
       const preset = both[index];
       byClass(view.rows()[index], "nami-presets__select").click();
@@ -1107,24 +1183,22 @@ const cases = {
     // Beside a later listing state: a newer file, an unreadable one.
     await save("One");
     await answer("read", ready([...both, sync("One")]));
-    await answer("probe", ready([syncState("One", "resolved", "resolved")]));
+    assert.deepEqual(names(), [], "the new name already has checked folders");
     assert.equal(view.status(), "Saved 'One'.");
     view.part("refresh").click();
     await answer("read", { state: "newer-version", presets: [] });
-    assert.equal(view.status(), "", "a newer file's state is not shown beside an earlier save");
+    assert.equal(view.status(), "Saved 'One'.");
     view.part("refresh").click();
-    await answer("read", ready(both));
-    await answer("probe", probed);
+    await settleBoth();
     await save("One");
     await settleBoth();
     assert.equal(view.status(), "Saved 'One'.");
     view.part("refresh").click();
     take("read").reject(new BridgeTransportError("lost"));
     await flush();
-    assert.equal(view.status(), "", "nor an unreadable file's");
+    assert.equal(view.status(), "Saved 'One'.");
 
-    // An action whose own read fails is said beside that failure; a later
-    // readable list drops it.
+    // A failed reread and subsequent recovery preserve the write's outcome.
     view.part("refresh").click();
     await settleBoth();
     await save("One");
@@ -1133,9 +1207,9 @@ const cases = {
     assert.equal(view.status(), "Saved 'One'.");
     view.part("refresh").click();
     assert.equal(view.state(), "Reading presets…");
-    assert.equal(view.status(), "", "a Refresh of an unread list drops it at once, before any read lands");
+    assert.equal(view.status(), "Saved 'One'.");
     await settleBoth();
-    assert.equal(view.status(), "");
+    assert.equal(view.status(), "Saved 'One'.");
 
     // A later list in the same state: a Refresh that lists something else.
     view.part("refresh").click();
@@ -1145,7 +1219,7 @@ const cases = {
     view.part("refresh").click();
     await answer("read", ready([sync("P")]));
     await answer("probe", ready([syncState("P", "resolved", "resolved")]));
-    assert.equal(view.status(), "", "a later list drops the message");
+    assert.equal(view.status(), "Saved 'One'.");
 
     // A save started in one task and answered in another says nothing there.
     view.part("save-as").click();
@@ -1158,10 +1232,7 @@ const cases = {
     assert.equal(view.status(), "", "a save answered after a task switch says nothing in the other task");
   },
 
-  // A rename's or delete's re-read probes what it lists, as every read does:
-  // rows read Checking… until its probe lands, then their availability, a
-  // preset listed for the first time (saved elsewhere) included; Setup's next
-  // render asks for nothing more.
+  // A rename's reread can discover new folders saved elsewhere.
   async "edit-availability"() {
     const view = await edit([sync("Home"), sync("Away")]);
     view.control("Home", "rename").click();
@@ -1170,16 +1241,16 @@ const cases = {
     take("rename").resolve(changed("renamed", "Trip"));
     await flush();
     await answer("read", ready([sync("Trip"), sync("Away"), sync("Fresh", "elsewhere", "other")]));
-    assert.deepEqual(names(), ["probe"], "a rename's re-read probes");
+    assert.deepEqual(names(), ["probe"], "the new folders in the listing trigger a check");
     view.toggle();
     assert.deepEqual(view.rows().map(labels), [["Checking…", "Checking…"], ["Checking…", "Checking…"],
       ["Checking…", "Checking…"]], "every row is checked again");
     await answer("probe", ready([syncState("Trip", "resolved", "resolved"), syncState("Away", "resolved", "resolved"),
-      syncState("Fresh", "resolved", "offline")]));
+      syncState("Fresh", "resolved", "offline", sync("Fresh", "elsewhere", "other"))]));
     assert.deepEqual(view.rows().map(labels), [["Online", "Online"], ["Online", "Online"], ["Online", "Offline"]],
       "a preset listed for the first time is checked too");
     assert.equal(byClass(view.rows()[0], "nami-presets__select").disabled, false, "the renamed row applies");
-    assert.equal(byClass(view.rows()[2], "nami-presets__select").disabled, true, "an offline one does not");
+    assert.equal(byClass(view.rows()[2], "nami-presets__select").disabled, false, "offline rows still apply");
     view.view.render(view.context);
     assert.deepEqual(calls, [], "once probed, a render reads nothing");
 
@@ -1189,32 +1260,24 @@ const cases = {
     take("delete").resolve(changed("deleted"));
     await flush();
     await answer("read", ready([sync("Trip"), sync("Fresh", "elsewhere", "other")]));
-    assert.deepEqual(names(), ["probe"], "a delete's re-read probes");
-    await answer("probe", ready([syncState("Trip", "resolved", "resolved"), syncState("Fresh", "resolved", "resolved")]));
+    assert.deepEqual(names(), [], "deleting one row reuses the remaining checks");
     view.toggle();
-    assert.deepEqual(view.rows().map(labels), [["Online", "Online"], ["Online", "Online"]]);
+    assert.deepEqual(view.rows().map(labels), [["Online", "Online"], ["Online", "Offline"]]);
     view.view.render(view.context);
     assert.deepEqual(calls, []);
   },
 
-  // The action runner is a card's only way to its status line: it offers no
-  // way to word a message or name its context. A message is said for the
-  // context its action started in (a declined one: for now) and dropped for
-  // another task or form; the listing binding relies on each landed read
-  // giving the store a new list, even one equal to the last.
+  // A visit ends even if a command is still running.
   async "status-owner"() {
     calls.length = 0;
     const { createActionRunner, OUTCOMES } = await modules.load("presets.js");
     const store = createPresetsStore();
-    let task = ["A"];
-    let form = 0;
     let paints = 0;
     let runner = null;
-    runner = createActionRunner({ store, paint: () => { paints += 1; runner.show(); }, task: () => task, form: () => ({revision:form}) });
+    runner = createActionRunner({ store, paint: () => { paints += 1; runner.show(); } });
     const { line } = runner;
     assert.ok(Object.isFrozen(runner));
-    assert.deepEqual(Object.keys(runner).sort(), ["busy", "clear", "decline", "line", "run", "show"],
-      "a card can place, show and clear the line, decline or run an action: nothing else");
+    assert.deepEqual(Object.keys(runner).sort(), ["busy", "clear", "decline", "leave", "line", "run", "show"]);
     assert.equal(line.getAttribute("role"), "status");
     assert.ok(line.classList.contains("nami-presets__status"));
     const both = "Choose and check both folders first.";
@@ -1222,24 +1285,12 @@ const cases = {
     assert.equal(paints, 1, "a message repaints its card");
     assert.equal(line.textContent, both);
     assert.equal(line.hidden, false);
-    task = ["B"];
+    runner.leave();
     runner.show();
     assert.equal(line.textContent, "", "another task drops it");
     assert.equal(line.hidden, true);
-    task = ["A"];
-    runner.show();
-    assert.equal(line.textContent, "", "and it stays dropped");
-    runner.decline("save", { name: "", kind: "sync" });
-    task = ["A", undefined];
-    runner.show();
-    assert.equal(line.textContent, "", "a longer task is another task");
-    task = ["A"];
     runner.decline("save", { name: "", kind: "inventory" });
     assert.equal(line.textContent, "Choose and check the root folder first.");
-    form = 1;
-    runner.show();
-    assert.equal(line.textContent, "", "an edit of the form drops it");
-    runner.decline("save", { name: "", kind: "sync" });
     runner.clear();
     assert.equal(line.textContent, "", "clearing repaints its card");
 
@@ -1257,74 +1308,21 @@ const cases = {
     void runner.run("delete", { name: "N", kind: "sync" }, () => assert.fail("a second action is not sent"));
     delayed();
     assert.equal(line.textContent, "Saving 'N' is taking longer. Waiting for confirmation…");
-    task = ["B"];
+    runner.leave();
+    runner.show();
     delayed();
     assert.equal(line.textContent, "", "its delay is not said in another task");
     sending.resolve({ disposition: "saved", reason: null, name: "N", set_aside: null });
     await running;
     assert.equal(runner.busy, false);
     assert.equal(line.textContent, "", "nor its answer");
-    task = ["A"];
     runner.show();
     assert.equal(line.textContent, "", "a message dropped stays dropped");
     runner.decline("save", { name: "", kind: "sync" });
     delayed();
     assert.equal(line.textContent, both, "a delay after the answer says nothing");
-
-    // Rename, delete and recover are about the list alone (scope "task"): an
-    // edit of the form keeps their messages, another task drops them. A save is
-    // about the draft at its start (scope "draft"), except that a confirmed one
-    // is said for the form as it is then; an apply is about the form at its start.
-    assert.deepEqual(["save", "rename", "delete", "recover", "apply"].map((name) => OUTCOMES[name].scope),
-      ["draft", "task", "task", "task", undefined]);
-    const renaming = deferred();
-    const renamed = runner.run("rename", { name: "N", kind: "sync" }, () => renaming.promise);
-    form = 2;
-    runner.show();
-    assert.equal(line.textContent, "Renaming 'N'…", "an edit of the form keeps a rename's progress");
-    renaming.resolve({ disposition: "refused", reason: "name-taken", name: null, set_aside: null });
-    await renamed;
-    assert.equal(line.textContent, OUTCOMES.rename.refused({ name: "N", kind: "sync" }, { reason: "name-taken" }),
-      "and its answer");
-    form = 3;
-    runner.show();
-    assert.notEqual(line.textContent, "", "a later edit of the form keeps it too");
-    task = ["B"];
-    runner.show();
-    assert.equal(line.textContent, "", "another task drops it");
-    task = ["A"];
-    const saved = deferred();
-    const saving = runner.run("save", { name: "S", kind: "sync" }, () => saved.promise);
-    form = 4;
-    saved.resolve({ disposition: "saved", reason: null, name: "S", set_aside: null });
-    await saving;
-    assert.equal(line.textContent, "Saved 'S'.", "a confirmed save is said past an edit of the form");
-    form = 5;
-    runner.show();
-    assert.equal(line.textContent, "", "a later edit drops it");
-    const refusing = deferred();
-    const refused = runner.run("save", { name: "S", kind: "sync" }, () => refusing.promise);
-    form = 6;
-    refusing.resolve({ disposition: "refused", reason: "options-invalid", name: null, set_aside: null });
-    await refused;
-    assert.equal(line.textContent, "", "a refused one is not: the edit may have answered it");
-
-    store.refresh();
-    await answer("read", ready([]));
-    const first = store.presets;
-    store.refresh();
-    await answer("read", ready([]));
-    assert.notEqual(store.presets, first, "a landed read of an equal list is a new list");
-    assert.deepEqual(store.presets, first);
-    const second = store.presets;
-    store.refresh();
-    take("read").reject(new BridgeCommandError("internal_error", "NamiSync could not complete the desktop action."));
-    await flush();
-    assert.notEqual(store.presets, second, "and so is a failed one");
   },
 
-  // A rename's or delete's message is said beside the re-read it asked for
-  // and outlives it; a later list drops it, leaving edit mode does not.
   async "edit-status"() {
     const view = await edit([sync("A"), sync("Gone")]);
     view.control("Gone", "delete").click();
@@ -1334,9 +1332,9 @@ const cases = {
     await settle([sync("A")]);
     assert.equal(view.status(), "Deleted 'Gone'.", "a delete's message outlives its own re-read");
     view.part("refresh").click();
-    assert.equal(view.status(), "Deleted 'Gone'.", "until a later read lands");
+    assert.equal(view.status(), "Deleted 'Gone'.");
     await settle([sync("A")]);
-    assert.equal(view.status(), "", "a later list drops it");
+    assert.equal(view.status(), "Deleted 'Gone'.", "a later listing preserves the outcome");
 
     view.control("A", "rename").click();
     view.control("A", "new-name").value = "B";
@@ -1346,7 +1344,7 @@ const cases = {
     await settle([sync("B")]);
     assert.equal(view.status(), "Renamed 'A' to 'B'.", "a rename's message outlives its own re-read");
     view.toggle();
-    assert.equal(view.status(), "Renamed 'A' to 'B'.", "leaving edit mode keeps it");
+    assert.equal(view.status(), "", "toggling edit mode clears the outcome");
     view.toggle();
     view.control("B", "rename").click();
     assert.equal(view.status(), "", "opening another rename clears it");
@@ -1360,8 +1358,6 @@ const cases = {
     await failReread(deleting, "delete", changed("deleted"), "Deleted 'Home'.");
   },
 
-  // Setup's card keeps its message bound while hidden, and to the task an
-  // action started in.
   async "status-elsewhere"() {
     const view = await card();
     await settle([sync("A")]);
@@ -1371,13 +1367,13 @@ const cases = {
     const saving = take("saveSync");
     // Setup is left before the save is answered; the answer and its read land
     // while it is hidden.
-    view.view.render({ ...view.context, visible: false });
+    view.view.suspend();
     saving.resolve(changed("saved", "B"));
     await flush();
     await settle([sync("A"), sync("B")]);
     view.view.render(view.context);
     assert.deepEqual(calls, []);
-    assert.equal(view.status(), "Saved 'B'.", "the same task shows its save's answer on return");
+    assert.equal(view.status(), "", "a hidden answer stays silent on return");
     // Setup rendered for another task drops it, even while hidden.
     view.view.render({ ...view.context, visible: false, model: { revision: 0 } });
     view.view.render(view.context);
@@ -1487,7 +1483,7 @@ const cases = {
         await flush();
         const shown = view.status();
         await answer("read", ready([sync("Home")]));
-        await answer("probe", ready([syncState("Home", "resolved", "resolved")]));
+        assert.deepEqual(names(), []);
         return [shown, view.status()];
       },
       async recover(error) {
@@ -1532,8 +1528,7 @@ const cases = {
     }
   },
 
-  // A message belongs to the form it was said for: an edit of the form drops
-  // it, while apply's own change to the form keeps apply's answer.
+  // Edits and rechecks change prerequisites but preserve feedback.
   async "status-form"() {
     let view = await card({ source: choice("source", "1", "unchecked") });
     await answer("read", ready([]));
@@ -1544,13 +1539,13 @@ const cases = {
     assert.deepEqual(calls, [], "unchecked folders send nothing");
     const checked = { ...view.context, source: choice("source", "1") };
     view.view.render(checked);
-    assert.equal(view.status(), "", "checking a folder without editing its text drops the guidance");
+    assert.equal(view.status(), "Choose and check both folders first.");
     view.part("name-save").click();
     take("saveSync").reject(new BridgeCommandError("slot_unavailable", "expired"));
     await flush();
     assert.equal(view.status(), "Folder choice expired; reselect folders.");
     view.view.render({ ...checked, target: choice("target", "3") });
-    assert.equal(view.status(), "", "a fresh choice drops the expiry notice");
+    assert.equal(view.status(), "Folder choice expired; reselect folders.");
 
     view = await card({ kind: "inventory", source: choice("inventory", "5", "unchecked"), target: null });
     await answer("read", ready([]));
@@ -1560,7 +1555,7 @@ const cases = {
     assert.equal(view.status(), "Choose and check the root folder first.");
     view.context.model.revision += 1;
     view.view.render(view.context);
-    assert.equal(view.status(), "", "an edit of the form drops it");
+    assert.equal(view.status(), "Choose and check the root folder first.");
 
     // Enter and the blur on opening Save can check the same folder twice.
     view = await card();
@@ -1575,14 +1570,13 @@ const cases = {
     assert.equal(view.status(), "Saved 'Home'.");
     view.context.model.revision += 1;
     view.view.render(view.context);
-    assert.equal(view.status(), "", "an edit after the save drops its answer");
+    assert.equal(view.status(), "Saved 'Home'.");
 
-    // Such a check says nothing about the name: a refusal of the save stays
-    // said, and so does its progress. Only an expired choice is about folders.
+    // A refusal delayed past an edit, a folder recheck and another listing.
     for (const [answered, text] of [
       [(call) => call.resolve(refused("name-taken")), NAME_TAKEN],
       [(call) => call.reject(new BridgeTransportError("lost")), "Could not confirm; the list shows what is saved."],
-      [(call) => call.reject(new BridgeCommandError("slot_unavailable", "expired")), ""],
+      [(call) => call.reject(new BridgeCommandError("slot_unavailable", "expired")), "Folder choice expired; reselect folders."],
     ]) {
       view = await card();
       await answer("read", ready([]));
@@ -1590,11 +1584,18 @@ const cases = {
       view.part("name").value = "Home";
       view.part("name-save").click();
       const pending = take("saveSync");
+      view.context.model.revision += 1;
       view.view.render({ ...view.context, source: choice("source", "4") });
+      view.store.read();
+      await settle([]);
       assert.equal(view.status(), "Saving 'Home'…", "a folder check keeps the progress");
       answered(pending);
       await flush();
-      assert.ok(text === "" ? view.status() === "" : view.status().startsWith(text), `${text}: ${view.status()}`);
+      assert.ok(view.status().startsWith(text), `${text}: ${view.status()}`);
+      await settle([]);
+      assert.ok(view.status().startsWith(text));
+      assert.equal(view.part("name").value, "Home");
+      assert.deepEqual(names(), []);
       assert.equal(view.part("name-row").hidden, false, "an unsaved name stays editable");
     }
 
@@ -1617,7 +1618,7 @@ const cases = {
     view.hooks.apply = null;
     view.context.model.revision += 1;
     view.view.render(view.context);
-    assert.equal(view.status(), "", "a later edit drops it");
+    assert.equal(view.status(), "Applied 'Home'. Folders and all options were replaced.");
   },
 
   async "name-drafts"() {
@@ -1667,7 +1668,7 @@ const cases = {
     field.value = "Third";
     part("refresh").click();
     await settle([sync("First"), sync("Second")]);
-    assert.equal(status(), "");
+    assert.equal(status(), "", "reopening the editor ended the earlier action");
     assert.equal(active(), field);
     assert.equal(field.value, "Third");
     assert.equal(part("name-row").hidden, false);
@@ -1720,6 +1721,7 @@ const cases = {
     await answer("apply", result);
     assert.deepEqual(view.applied, [], "switching back cannot revive Apply");
     assert.equal(view.status(), "");
+    await answer("read", ready([home]));
     assert.deepEqual(names(), []);
 
     for (const command of ["rename", "delete"]) {
@@ -1739,8 +1741,6 @@ const cases = {
     }
   },
 
-  // An action delayed or answered after its context changed says nothing in
-  // the new one: another task or an edit of its form, also in edit mode.
   async "status-late"() {
     const view = await card();
     await settle([sync("Home")]);
@@ -1772,8 +1772,10 @@ const cases = {
     await flush();
     assert.deepEqual(view.applied, [], "an answer for another task applies nothing");
     assert.equal(view.status(), "", "nor says anything there");
+    await answer("read", ready([sync("Home"), sync("New")]));
+    assert.deepEqual(names(), []);
 
-    // An edit in the same task: the delay was about the form before it.
+    // Apply's feedback survives the edit while installation is refused.
     view.view.render(taskA);
     await settle([sync("Home"), sync("New")]);
     byClass(view.rows()[0], "nami-presets__select").click();
@@ -1781,7 +1783,7 @@ const cases = {
     taskA.model.revision += 1;
     view.view.render(taskA);
     edited.args[1]();
-    assert.equal(view.status(), "", "a delay is not said for the edited form");
+    assert.equal(view.status(), "Applying 'Home' is taking longer…");
     edited.resolve(applied(sync("Home"), choice("source", "3"), choice("target", "4")));
     await flush();
     assert.deepEqual(view.applied, []);

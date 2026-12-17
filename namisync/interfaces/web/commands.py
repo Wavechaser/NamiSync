@@ -2295,6 +2295,7 @@ def _preset_summary_to_wire(value: PresetView) -> dict[str, object]:
     flags = value.flags
     return {
         "name": value.name,
+        "folders_key": value.folders_key,
         "kind": value.kind,
         "source": value.source,
         "target": value.target,
@@ -2329,6 +2330,7 @@ def _preset_probe_to_wire(value: PresetProbeView) -> dict[str, object]:
         "presets": [
             {
                 "name": item.name,
+                "folders_key": item.folders_key,
                 "source_state": item.source,
                 "target_state": item.target,
                 "root_state": item.root,

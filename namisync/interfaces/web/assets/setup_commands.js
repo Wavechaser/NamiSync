@@ -174,12 +174,18 @@ export function createSetupCommands({
     }
   }
 
+  function samePair(a, b) {
+    return a.mapping_id === b.mapping_id && a.source.location_id === b.source.location_id
+      && a.target.location_id === b.target.location_id;
+  }
+
   async function loadDefaultSetup() {
     const read = {};
     defaultRead = read;
     try {
       const result = await readSetup();
       if (read !== defaultRead) return;
+      const previous = defaultSetup?.recents.pairs ?? [];
       defaultSetup = result;
       for (const task of tasks.values()) {
         if (task.attempts.start.form === null && task.snapshot.taskKind === null) {
@@ -188,7 +194,15 @@ export function createSetupCommands({
           task.attempts.start.form.setup = { ...task.attempts.start.form.setup, recents: defaultSetup.recents };
         }
       }
-      refreshRecentPairs();
+      const pairs = result.recents.pairs;
+      if (pairs.some(pair => !previous.some(old => samePair(pair, old)))) refreshRecentPairs();
+      else {
+        // An unchanged or shorter list can still use the probe in flight.
+        for (const old of previous) {
+          if (!pairs.some(pair => samePair(pair, old))) delete recentPairAvailability[old.mapping_id];
+        }
+        renderTasks();
+      }
     } catch (_error) {
       // Task-specific reads retain the existing action-guiding error path.
     }
@@ -215,7 +229,7 @@ export function createSetupCommands({
     try {
       const result = await probeRecentPairs();
       if (!current()) return;
-      for (const pair of recents.pairs) {
+      for (const pair of defaultSetup.recents.pairs) {
         const observed = result.pairs.find((item) => item.mapping_id === pair.mapping_id
           && item.source_id === pair.source.location_id && item.target_id === pair.target.location_id);
         const endpointState = (state) => state === "resolved" ? "online"
@@ -228,7 +242,7 @@ export function createSetupCommands({
       }
     } catch (_error) {
       if (current()) {
-        for (const pair of recents.pairs) {
+        for (const pair of defaultSetup.recents.pairs) {
           recentPairAvailability[pair.mapping_id] = { source: "unknown", target: "unknown" };
         }
       }
@@ -619,17 +633,17 @@ export function createSetupCommands({
     return validateLocation(purpose);
   }
 
-  async function chooseRecentPair(pair) {
+  async function chooseRecentPair(pair, origin) {
     const task = currentTask();
     const form = task?.attempts.start.form;
-    if (task === null || !formIsEditable(form) || form.mode !== "sync-plan") return;
-    const availability = recentPairAvailability[pair.mapping_id];
-    if (batchRunning() || availability?.source !== "online" || availability?.target !== "online"
-      || !form.setup.recents.pairs.some((item) => item.mapping_id === pair.mapping_id
-        && item.source.location_id === pair.source.location_id
-        && item.target.location_id === pair.target.location_id)) return;
-    useRecent(form.source, pair.source);
-    useRecent(form.target, pair.target);
+    if (nav.location.page !== "task" || task === null || form !== origin
+      || !formIsEditable(form) || form.mode !== "sync-plan" || batchRunning()
+      || closeHoldsReview(task) || fixedOutcome(startRecovery(task))) return;
+    const current = form.setup.recents.pairs.find(item => samePair(item, pair));
+    if (!current) return;
+    useRecent(form.source, current.source);
+    useRecent(form.target, current.target);
+    form.actionMessage = null;
     form.revision += 1;
     renderTasks();
     await Promise.allSettled([

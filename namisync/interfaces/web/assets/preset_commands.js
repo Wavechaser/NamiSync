@@ -19,6 +19,7 @@ export function createPresetsStore() {
   let listing = "idle";
   let presets = [];
   let probed = new Map();
+  let checking = false;
   let running = false;
   let rereading = false;
 
@@ -30,53 +31,72 @@ export function createPresetsStore() {
     }
   }
 
-  function refresh() {
+  function read() {
     reads.renew();
     rereading = true;
     if (listing === "idle" || listing === "unavailable") listing = "reading";
-    probed = null;
     notify();
     if (!running) void run();
   }
 
-  // Refreshes during either request coalesce into one further read. Only
-  // the latest request can publish its listing or its availability.
+  function refresh() {
+    probed = new Map();
+    read();
+  }
+
+  // Keep checks independent of reads. A slow drive cannot hold up a
+  // write's reconciliation. Renames and task switches reuse pending checks.
   async function run() {
     running = true;
     while (rereading) {
       const current = lease(reads);
-      let read;
+      let result;
       try {
-        read = await bridge.readPresets();
+        result = await bridge.readPresets();
       } catch (_error) {
-        read = { state: "unavailable", presets: [] };
+        result = { state: "unavailable", presets: [] };
       }
       if (!current()) continue;
       rereading = false;
-      listing = read.state;
-      presets = read.presets;
-      notify();
-      if (!current() || presets.length === 0) continue;
-
-      try {
-        const probe = await bridge.probePresets();
-        if (current()) probed = new Map(probe.presets.map((item) => [item.name, item]));
-      } catch (_error) {
-        if (current()) probed = new Map();
+      listing = result.state;
+      presets = result.presets;
+      if (listing === "ready") {
+        const keys = new Set(presets.map(item => item.folders_key));
+        for (const key of probed.keys()) if (!keys.has(key)) probed.delete(key);
+        if (presets.some(item => !probed.has(item.folders_key))) {
+          probed = new Map(presets.map(item => [item.folders_key, undefined]));
+          if (!checking) void check(probed);
+        }
       }
-      if (current()) notify();
+      notify();
     }
     running = false;
   }
 
-  // All rows are checking together. A missing result, including another
-  // kind probed under the same name, leaves the location unknown.
+  async function check(pending) {
+    checking = true;
+    let rows;
+    try {
+      rows = (await bridge.probePresets()).presets;
+    } catch (_error) {
+      rows = [];
+    }
+    checking = false;
+    if (pending !== probed) {
+      if (probed.size) void check(probed);
+      return;
+    }
+    for (const key of pending.keys()) pending.set(key, null);
+    for (const row of rows) if (pending.has(row.folders_key)) pending.set(row.folders_key, row);
+    notify();
+  }
+
   function locationsOf(preset) {
-    const item = probed?.get(preset.name);
+    const item = probed.get(preset.folders_key);
     const locations = preset.kind === "sync" ? ["source", "target"] : ["root"];
     return locations.map((location) => {
       const state = item?.[`${location}_state`] ?? null;
-      return { location, availability: probed === null ? "checking" : availability(state), state };
+      return { location, availability: item === undefined ? "checking" : availability(state), state };
     });
   }
 
@@ -84,7 +104,7 @@ export function createPresetsStore() {
   // result. The caller receives the original promise, independent of the
   // refresh. Synchronous validation failures never dispatch a write.
   function change(sending) {
-    void sending.then(refresh, refresh);
+    void sending.then(read, read);
     return sending;
   }
 
@@ -95,8 +115,8 @@ export function createPresetsStore() {
     },
     get listing() { return listing; },
     get presets() { return presets; },
-    get rereading() { return rereading; },
     locationsOf,
+    read,
     refresh,
     failureClass,
     apply: (name, onDelayed) => bridge.applyPreset(name, onDelayed),

@@ -4809,7 +4809,7 @@ window.addEventListener("unhandledrejection", (event) => {
         },
         get listing() { return listing; },
         get presets() { return presets; },
-        unchecked: false,
+        read: () => notify(),
         locationsOf: (item) => LOCATIONS[item.kind].map((location) => {
           const [availability, state] = shown[item.name]?.[location] ?? online;
           return { location, availability, state };

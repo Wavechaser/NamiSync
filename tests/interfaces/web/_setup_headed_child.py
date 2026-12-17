@@ -369,7 +369,7 @@ _EDITABLE_SCRIPT = r"""
     availabilityRows.every((row, index) => getComputedStyle(row).backgroundColor ===
       (index % 2 === 0 ? expectedDefaultFill : expectedSubtleFill));
   if (!(onlineSelect instanceof HTMLButtonElement) || !(offlineSelect instanceof HTMLButtonElement) ||
-      offlinePair.getAttribute("aria-disabled") !== "true" || !offlineSelect.disabled ||
+      offlinePair.getAttribute("aria-disabled") !== "false" || offlineSelect.disabled ||
       onlinePair.getAttribute("aria-disabled") !== "false" || onlineSelect.disabled) {
     throw new Error("recent-pair availability interaction state is incorrect");
   }
@@ -569,7 +569,7 @@ _EDITABLE_SCRIPT = r"""
     table_geometry: tableGeometry,
     endpoint_statuses_align_with_paths: mixedStatusBounds.length === 2 && mixedPathBounds.length === 2 &&
       mixedStatusBounds.every((rect, index) => Math.abs(rect.top - mixedPathBounds[index].top) <= 2),
-    offline_pair_disabled: offlinePair.getAttribute("aria-disabled") === "true",
+    offline_pair_selectable: !offlineSelect.disabled,
     pair_two_line_paths: offlinePaths.length === 2 && offlinePaths[0].getBoundingClientRect().top < offlinePaths[1].getBoundingClientRect().top,
     pair_paths_aligned: defaultPairedPathsAlign && narrowPairedPathsAlign,
     pair_paths_truncated: pathValueStyle.textOverflow === "ellipsis" && pathValueStyle.overflow === "hidden" &&
@@ -597,13 +597,13 @@ _POINTER_PREPARE_SCRIPT = r"""
 (() => {
   const source = document.querySelector("#setup-source-path");
   const clear = document.querySelector(".nami-setup__clear");
-  const online = document.querySelector('.nami-setup__recent-pair[aria-disabled="false"]');
-  const disabled = document.querySelector('.nami-setup__recent-pair[aria-disabled="true"]');
+  const online = document.querySelector('.nami-setup__recent-pair[data-source-availability="online"]');
+  const offline = document.querySelector('.nami-setup__recent-pair[data-source-availability="offline"]');
   const onlineStatus = online?.querySelector(".nami-setup__availability")?.closest(".nami-data-table__cell");
-  const disabledStatus = disabled?.querySelector(".nami-setup__availability")?.closest(".nami-data-table__cell");
+  const offlineStatus = offline?.querySelector(".nami-setup__availability")?.closest(".nami-data-table__cell");
   if (!(source instanceof HTMLInputElement) || !(clear instanceof HTMLButtonElement) ||
-      online?.getAttribute("role") !== "row" || disabled?.getAttribute("role") !== "row" ||
-      onlineStatus?.getAttribute("role") !== "cell" || disabledStatus?.getAttribute("role") !== "cell") {
+      online?.getAttribute("role") !== "row" || offline?.getAttribute("role") !== "row" ||
+      onlineStatus?.getAttribute("role") !== "cell" || offlineStatus?.getAttribute("role") !== "cell") {
     throw new Error("native pointer targets are unavailable");
   }
   const api = window.pywebview?.api;
@@ -625,9 +625,9 @@ _POINTER_PREPARE_SCRIPT = r"""
   source.focus();
   window.__setupPointerProbe = {
     api, dispatch, admits: 0,
-    online, disabled,
+    online, offline,
     onlineBase: getComputedStyle(online).backgroundColor,
-    disabledBase: getComputedStyle(disabled).backgroundColor,
+    offlineBase: getComputedStyle(offline).backgroundColor,
     hoverExpected: resolveColor("--color-neutral-surface-hover"),
     pressedExpected: resolveColor("--color-neutral-surface-pressed"),
   };
@@ -654,9 +654,9 @@ _POINTER_ONLINE_POINT_SCRIPT = r"""
 """
 
 
-_POINTER_DISABLED_POINT_SCRIPT = r"""
+_POINTER_OFFLINE_POINT_SCRIPT = r"""
 (() => {
-  const cell = window.__setupPointerProbe.disabled.querySelector(".nami-setup__availability").closest(".nami-data-table__cell");
+  const cell = window.__setupPointerProbe.offline.querySelector(".nami-setup__availability").closest(".nami-data-table__cell");
   cell.scrollIntoView({block: "center"});
   const rect = cell.getBoundingClientRect();
   return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
@@ -709,16 +709,16 @@ _POINTER_PRESSED_RESULT_SCRIPT = r"""
 """
 
 
-_POINTER_DISABLED_RESULT_SCRIPT = r"""
+_POINTER_OFFLINE_RESULT_SCRIPT = r"""
 (async () => {
   await new Promise((resolve) => setTimeout(resolve, 150));
   const probe = window.__setupPointerProbe;
-  const style = getComputedStyle(probe.disabled);
-  const disabledOk = style.backgroundColor === probe.disabledBase && style.boxShadow === "none" &&
-    Array.from(probe.disabled.children).every((cell) => getComputedStyle(cell).backgroundColor === "rgba(0, 0, 0, 0)") &&
-    getComputedStyle(probe.disabled.querySelector(".nami-setup__pair-select")).backgroundColor === "rgba(0, 0, 0, 0)";
-  const result = Boolean(probe.hoverOk && probe.pressedOk && disabledOk);
-  return {ok: result};
+  const style = getComputedStyle(probe.offline);
+  const expected = __PRESSED__ ? probe.pressedExpected : probe.hoverExpected;
+  const offlineOk = style.backgroundColor === expected && expected !== probe.offlineBase &&
+    Array.from(probe.offline.children).every((cell) => getComputedStyle(cell).backgroundColor === "rgba(0, 0, 0, 0)") &&
+    getComputedStyle(probe.offline.querySelector(".nami-setup__pair-select")).backgroundColor === "rgba(0, 0, 0, 0)";
+  return {ok: offlineOk};
 })()
 """
 
@@ -753,6 +753,11 @@ _FROZEN_SCRIPT = r"""
   const button = document.querySelector(".nami-setup__actions .nami-button--primary");
   if (!(source instanceof HTMLInputElement) || !(target instanceof HTMLInputElement) ||
       !(button instanceof HTMLButtonElement)) throw new Error("plan action is unavailable");
+  await until(() => source.dataset.state === "missing" && target.dataset.state === "resolved"
+    && source.value.length && target.value.length && !source.disabled && !target.disabled
+    && Array.from(document.querySelectorAll(".nami-setup__location-status"))
+      .some(status => !status.hidden && status.textContent.includes("choose another folder")),
+  "offline pair fills both editable fields with guidance");
   const picker = document.querySelector('[data-purpose="source"] .nami-setup__picker');
   if (!(picker instanceof HTMLButtonElement)) throw new Error("source picker is unavailable");
   picker.focus();
@@ -1279,11 +1284,11 @@ def _pointer_checks(
         result = _runtime_value(task)
         return type(result) is dict and result.get("ok") is True
 
-    def check_disabled_cells(done: object) -> None:
+    def check_offline_cells(done: object) -> None:
         observations: list[bool] = []
 
         def locate(path_cell: bool) -> None:
-            script = _POINTER_DISABLED_POINT_SCRIPT
+            script = _POINTER_OFFLINE_POINT_SCRIPT
             if path_cell:
                 script = script.replace('.querySelector(".nami-setup__availability").closest(".nami-data-table__cell")',
                                         '.querySelector(".nami-setup__pair-select")')
@@ -1297,7 +1302,7 @@ def _pointer_checks(
                         locate(True)
                     else:
                         mouse("mousePressed", point, lambda _task: evaluate(
-                            _POINTER_DISABLED_RESULT_SCRIPT, pressed_checked), pressed=True)
+                            _POINTER_OFFLINE_RESULT_SCRIPT.replace("__PRESSED__", "true"), pressed_checked), pressed=True)
 
                 def pressed_checked(result: object) -> None:
                     observations.append(result_ok(result))
@@ -1306,7 +1311,7 @@ def _pointer_checks(
                         lambda _result: done(all(observations))))
 
                 mouse("mouseMoved", point, lambda _task: evaluate(
-                    _POINTER_DISABLED_RESULT_SCRIPT, inspected))
+                    _POINTER_OFFLINE_RESULT_SCRIPT.replace("__PRESSED__", "false"), inspected))
 
             evaluate(script, located)
 
@@ -1337,13 +1342,13 @@ def _pointer_checks(
                                     pressed_ok = result_ok(pressed_task)
 
                                     def online_released(_task: object) -> None:
-                                        check_disabled_cells(lambda pair_states: continuation({
+                                        check_offline_cells(lambda pair_states: continuation({
                                             "clear_pointer_local": clear_local,
                                             "pair_pointer_states": bool(hover_ok and pressed_ok and pair_states),
                                             "pair_pointer_detail": {
                                                 "hover": _runtime_value(hover_task),
                                                 "pressed": _runtime_value(pressed_task),
-                                                "disabled": pair_states,
+                                                "offline": pair_states,
                                             },
                                         }))
 

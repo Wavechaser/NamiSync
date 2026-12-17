@@ -112,9 +112,10 @@ const flags = {
   deletion_policy: "trash", trash_on_update: true, preserve_created: true, preserve_acl: false,
   propagate_source_casing: false, verify_after_execute: false, filter_count: 1,
 };
-const sync = { name: "Mirror", kind: "sync", source: "Photos\\2026", target: "", root: null, flags };
+const sync = { name: "Mirror", kind: "sync", source: "Photos\\2026", target: "", root: null, flags,
+  folders_key: "a".repeat(64) };
 const inventory = { name: "Archive 🌊", kind: "inventory", source: null, target: null, root: "Archive",
-  flags: null };
+  flags: null, folders_key: "b".repeat(64) };
 const listing = (count) => Array.from({ length: count }, (_, index) => ({ ...sync, name: `Preset ${index}` }));
 
 // read_presets: the listing, read again once after a lost reply.
@@ -144,6 +145,8 @@ sent = await refuses(() => bridge.readPresets(), [{ error: "slot_unavailable" }]
 assert.equal(sent.length, 1, "only a lost read is read again, never a refused one");
 
 const invalidReads = {
+  "a short folders key": { state: "ready", presets: [{ ...sync, folders_key: "a".repeat(63) }] },
+  "a missing folders key": { state: "ready", presets: [(({ folders_key: _, ...rest }) => rest)(sync)] },
   "presets under a damaged file": { state: "damaged", presets: [sync] },
   "presets under a newer file": { state: "newer-version", presets: [inventory] },
   "33 presets": { state: "ready", presets: listing(33) },
@@ -196,8 +199,8 @@ for (const [label, reply] of Object.entries(invalidReads)) {
 
 // probe_presets: availability without a slot, never retried.
 const availability = [
-  { name: "Mirror", source_state: "resolved", target_state: "offline", root_state: null },
-  { name: "Archive", source_state: null, target_state: null, root_state: "ambiguous" },
+  { name: "Mirror", folders_key: sync.folders_key, source_state: "resolved", target_state: "offline", root_state: null },
+  { name: "Archive", folders_key: inventory.folders_key, source_state: null, target_state: null, root_state: "ambiguous" },
 ];
 sent = await accepts(() => bridge.probePresets(), [{ state: "ready", presets: availability }]);
 assert.deepEqual(sent.map((request) => [request.command, request.payload]), [["probe_presets", {}]]);
@@ -206,6 +209,8 @@ failures = 1;
 sent = await refuses(() => bridge.probePresets(), [], "a lost probe is not retried");
 assert.equal(sent.length, 1);
 const invalidProbes = {
+  "uppercase hex": { state: "ready", presets: [{ ...availability[0], folders_key: "A".repeat(64) }] },
+  "a non-string key": { state: "ready", presets: [{ ...availability[1], folders_key: [inventory.folders_key] }] },
   "presets under a damaged file": { state: "damaged", presets: availability },
   "33 presets": { state: "ready", presets: Array.from({ length: 33 },
     (_, index) => ({ ...availability[1], name: `Preset ${index}` })) },

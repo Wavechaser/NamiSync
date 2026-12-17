@@ -1434,9 +1434,13 @@ function validatePresetListing(value, validateItem) {
     && new Set(value.presets.map((item) => item.name)).size === value.presets.length;
 }
 
+function isPresetFoldersKey(value) {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
 function validatePresetSummary(value) {
-  if (!isExactObject(value, ["name", "kind", "source", "target", "root", "flags"])
-      || !isPresetName(value.name)) return false;
+  if (!isExactObject(value, ["name", "folders_key", "kind", "source", "target", "root", "flags"])
+      || !isPresetName(value.name) || !isPresetFoldersKey(value.folders_key)) return false;
   if (value.kind === "sync") {
     return isPresetPath(value.source) && isPresetPath(value.target) && value.root === null
       && isPresetFlags(value.flags);
@@ -1459,8 +1463,8 @@ function isPresetFlags(value) {
 }
 
 function validatePresetAvailability(value) {
-  if (!isExactObject(value, ["name", "source_state", "target_state", "root_state"])
-      || !isPresetName(value.name)) return false;
+  if (!isExactObject(value, ["name", "folders_key", "source_state", "target_state", "root_state"])
+      || !isPresetName(value.name) || !isPresetFoldersKey(value.folders_key)) return false;
   if (value.root_state === null) {
     return isOneOf(value.source_state, LOCATION_STATES)
       && isOneOf(value.target_state, LOCATION_STATES);

@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 from namisync.core.models import CapabilityProfile, VolumeEvidence, VolumeId
-from namisync.db.presets import PresetStore
+from namisync.db.presets import InventoryPreset, PresetLocation, PresetStore, SyncPreset
+from namisync.db.settings import SemanticSettings
 from namisync.modules.scanner import VolumeSnapshot
 from namisync.workflows.inventory import (
     LocationCandidate,
@@ -23,7 +24,7 @@ from namisync.workflows.inventory import (
     admit_location_candidate,
     admit_preset_location,
 )
-from namisync.workflows.presets import PresetFlagsView, PresetView, preset_flags
+from namisync.workflows.presets import PresetFlagsView, PresetView, preset_flags, preset_view
 from namisync.workflows.runtime import LocalWorkflowRuntime
 from namisync.workflows.views import SemanticSettingsPatchView
 
@@ -289,6 +290,7 @@ def test_a_saved_sync_preset_round_trips_without_drive_letters(tmp_path: Path) -
             2,
         )
         probe = runtime.probe_presets()
+        assert listed.folders_key == probe.presets[0].folders_key == applied.preset.folders_key
         assert (probe.presets[0].source, probe.presets[0].target) == ("resolved", "resolved")
 
         # Gone since: applying refuses nothing but resolves nothing either.
@@ -296,6 +298,23 @@ def test_a_saved_sync_preset_round_trips_without_drive_letters(tmp_path: Path) -
         again = runtime.apply_preset("Mirror")
         assert again.disposition == "applied"
         assert again.target.state is not LocationCandidateState.RESOLVED
+
+
+def test_same_name_and_empty_root_on_another_volume_has_a_different_key() -> None:
+    original = preset_view(InventoryPreset("Photos", PresetLocation(SAVED, "")))
+    replacement = preset_view(InventoryPreset("Photos", PresetLocation(OTHER, "")))
+    assert original.root == replacement.root == ""
+    assert original.folders_key != replacement.folders_key
+
+
+def test_sync_folders_key_tracks_order_and_paths_but_ignores_options() -> None:
+    source = PresetLocation(SAVED, "Photos")
+    target = PresetLocation(OTHER, "Photos")
+    preset = SyncPreset("Mirror", source, target, SemanticSettings())
+    key = preset_view(preset).folders_key
+    assert preset_view(replace(preset, source=target, target=source)).folders_key != key
+    assert preset_view(replace(preset, target=PresetLocation(OTHER, "Archive"))).folders_key != key
+    assert preset_view(replace(preset, options=SemanticSettings(verify_after_execute=True))).folders_key == key
 
 
 def test_saving_refuses_an_unavailable_or_overlapping_location(tmp_path: Path) -> None:
@@ -434,9 +453,9 @@ FLAGS = PresetFlagsView("trash", True, True, False, False, False, 0)
 
 
 @pytest.mark.parametrize("view", [
-    lambda: PresetView("P", "sync", source="a", target="b"),
-    lambda: PresetView("P", "inventory", root="a", flags=FLAGS),
-    lambda: PresetView("P", "sync", source="a", target="b", flags=object()),
+    lambda: PresetView("P", "sync", "a" * 64, source="a", target="b"),
+    lambda: PresetView("P", "inventory", "a" * 64, root="a", flags=FLAGS),
+    lambda: PresetView("P", "sync", "a" * 64, source="a", target="b", flags=object()),
     lambda: replace(FLAGS, filter_count=65),
     lambda: replace(FLAGS, filter_count=-1),
     lambda: replace(FLAGS, filter_count=True),
@@ -446,4 +465,4 @@ FLAGS = PresetFlagsView("trash", True, True, False, False, False, 0)
 def test_a_sync_preset_view_alone_carries_exact_flags(view) -> None:
     with pytest.raises(ValueError):
         view()
-    assert PresetView("P", "sync", source="a", target="", flags=replace(FLAGS, filter_count=64))
+    assert PresetView("P", "sync", "a" * 64, source="a", target="", flags=replace(FLAGS, filter_count=64))

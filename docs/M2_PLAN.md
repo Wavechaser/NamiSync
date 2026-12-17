@@ -1865,54 +1865,29 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   shell token cases and five affected installed journeys passed again.
   Product −32, tests +188, tools unchanged.
 
-- **M2-S12 Local travel and staged ranges** (active).
-  Keep ordinary focus, single-row highlighting and travel local to the
-  table. Moving among loaded rows needs no host highlight mutation or
-  replacement window. Crossing a window boundary needs a bounded read.
-  - **Delivery boundary.** First retire the four relative gestures from
-    both validators, `row_highlight.py`, BRIDGE, host review tests and
-    the old source scan. Check the remaining gesture vocabulary through
-    the command, bridge and host suites. Then migrate the shared tree,
-    Plan and Inventory pages, review commands and local detail reads
-    together. Align FEATURES, DESKTOP_UI, PRESENTATION, PERFORMANCE,
-    browser probes and static checks, installed review journeys and
-    the table-loading probe, driver and tests. Keep the current DTOs,
-    range resolution, selection admission, menu scope and S11 focus
-    and Follow rules. No selection or execution policy change.
-    Challenge Ctrl after leaving a set, Shift from a detached origin,
-    late old marks on reload and a changed disclosure under Space.
-    In addition to the gate below, require integrated review of selected
-    identities at host admission and installed keyboard interaction.
-  - **Delete unused travel commands first.** No production caller sends
-    `move_up`, `move_down`, `move_up_extend` or `move_down_extend`. Remove
-    them from the bridge validator, host command, highlight owner,
-    [BRIDGE](BRIDGE.md) and their tests before other work in this row.
-  - **One range authority.** The host resolves and holds a staged range.
-    The page keeps only the highlight revision it is staging, or none.
-    It ignores host highlight marks from any other revision, in painting
-    and when choosing what a checkbox or Space applies to. Local travel
-    sets it to none, so a late receipt or an old mark cannot restore
-    an abandoned set. Space then applies to the displayed row's own scope.
-  - **Keep range staging.** Shift and Ctrl gestures can build a visible
-    set before any checkbox action. Keep host resolution for ranges across
-    unloaded rows and preserve disjoint sets. A range starts from the local
-    active row. Checking is a separate, explicit gesture against
-    the displayed row or confirmed range. Keep host scope and revision
-    checks, folder recursion, header and row-menu semantics.
-  - **Details follow the local row.** Both pages now take it from the host
-    highlight focus. Coalesce a held arrow into one read when it stops.
-    Rework the table-loading measurement in [PERFORMANCE](PERFORMANCE.md),
-    which waits for host highlights, and keep its responsiveness criteria.
-  - **Gate.** In both tables exercise loaded and off-window travel, range
-    extension, leaving a range, reordering and Space during a pending step.
-    Leave a range, reread the window and press Space on a row the host
-    still marks. Only that row's own scope may change. Verify the resulting
-    membership at the host. A changed scope requires a fresh choice.
-    Preserve the S6 refusal against accidental folder toggles. Count detail
-    reads for a held arrow. If local travel needs a second competing range
-    authority, revisit the design before changing [FEATURES](FEATURES.md).
+- **M2-S12 Local travel and staged ranges** (complete, `eb0209a6`,
+  `788fea4c`). Deleted four travel commands and the plain highlight
+  mutation pump. Loaded steps are local. A bounded window commits an
+  off-window step. Until then Space keeps the displayed scope. Only the
+  staged revision authorizes host range marks. Held arrows defer detail
+  reads. No transport, selection policy or admission changes.
+  - **Checks.** 465 bridge and command checks, 377 browser and measurement
+    checks, exact host membership and stale-scope tests, the loading
+    fixture check and 13 installed journeys passed. Independent diff
+    and integrated review covered Escape, changed Shift origins, detail
+    readback and pending Space. The five affected installed journeys
+    passed again after corrections. Product −19, tests −750, tools +6.
 
-- **M2-S13 Preset feedback and advisory availability** (accepted, after S12).
+- **M2-S13 Preset feedback and advisory availability** (active).
+  - **Boundary.** Deliver one Setup change across preset projection and
+    bridge, preset store and editor, Setup commands and controls, their
+    workflow, wire, browser and installed witnesses and owning docs.
+    Match preset folders by an opaque key including their volume identity.
+    Two volume roots both display an empty relative path. Challenge a
+    same-name replacement on another drive and a late reply after rename.
+    Keep the bounded whole-list probe on new locations and explicit refresh.
+    No admission, storage or transport policy change. Include integrated
+    review of Apply effects and write outcomes.
   Simplify the Presets card and Recent pairs together. Separate a listing
   read from a check of whether its folders appear available.
   - **Probe once up front** for each list when first needed. Reuse the

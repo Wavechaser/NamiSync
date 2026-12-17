@@ -274,6 +274,7 @@ from .presets import (
     PresetChangeView,
     PresetProbeView,
     PresetsView,
+    preset_folders_key,
     preset_view,
 )
 
@@ -988,10 +989,11 @@ class LocalWorkflowRuntime:
         return PresetProbeView(
             snapshot.state.value,
             tuple(
-                PresetAvailabilityView(preset.name, root=state(preset.root))
+                PresetAvailabilityView(preset.name, preset_folders_key(preset), root=state(preset.root))
                 if type(preset) is InventoryPreset
                 else PresetAvailabilityView(
-                    preset.name, source=state(preset.source), target=state(preset.target),
+                    preset.name, preset_folders_key(preset),
+                    source=state(preset.source), target=state(preset.target),
                 )
                 for preset in snapshot.presets
             ),

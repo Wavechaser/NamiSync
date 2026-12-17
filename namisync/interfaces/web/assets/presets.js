@@ -28,9 +28,6 @@ const NOT_APPLIED = Object.freeze({
 
 const quoted = (name) => `'${render.visibleFilesystemText(name)}'`;
 
-// A preset's kind and folders: an apply's answer must show the clicked row's.
-const foldersKey = (preset) => JSON.stringify([preset.kind, preset.source, preset.target, preset.root]);
-
 function availabilityLabel(state) {
   return state === "online" ? "Online" : state === "offline" ? "Offline"
     : state === "unavailable" ? "Unavailable" : state === "checking" ? "Checking…" : "Could not check";
@@ -135,22 +132,12 @@ const NOT_CONFIRMED = "Could not confirm; the list shows what is saved.";
 // unconfirmed, unsent), and optionally: declined (a local precondition its
 // inputs failed), install (an outcome the card's install carries out, and the
 // outcome it becomes when Setup is no longer as at the start or the host takes
-// none), current (outcomes said for Setup as it is when said, within the task
-// the action started in), reread (outcomes after which the list is read
-// again; save, rename, delete and recover read it again in the store) and
-// scope ("task" for an action about the list alone, whose messages a form edit
-// keeps; "draft" for one about the form as edited at the start, whose messages
-// a folder recheck keeps, but for the outcomes in folders; otherwise they are
-// about that form and its folder choices). Texts
+// none), and reread (when Apply should reread the listing). Texts
 // take (detail, reply): detail is what the action was about ({ name, kind } or
 // the preset), reply the desktop's answer, if any. Each change attempt reads
 // the list again, so the texts point at the list.
 export const OUTCOMES = Object.freeze({
   save: Object.freeze({
-    scope: "draft",
-    folders: Object.freeze(["expired"]),
-    // The write is done, whatever was edited since.
-    current: Object.freeze(["saved"]),
     declined: ({ kind }) => kind === "sync" ? "Choose and check both folders first."
       : "Choose and check the root folder first.",
     progress: ({ name }) => `Saving ${quoted(name)}…`,
@@ -165,7 +152,6 @@ export const OUTCOMES = Object.freeze({
     unsent: ({ name, kind }) => saveRefusal(name.length > 256 || !name.isWellFormed() ? "name-invalid" : "options-invalid", kind),
   }),
   rename: Object.freeze({
-    scope: "task",
     progress: ({ name }) => `Renaming ${quoted(name)}…`,
     delayed: ({ name }) => `Renaming ${quoted(name)} is taking longer. Waiting for confirmation…`,
     reply: (result) => result.disposition === "renamed" ? "renamed" : "refused",
@@ -181,7 +167,6 @@ export const OUTCOMES = Object.freeze({
     unsent: ({ kind }) => saveRefusal("name-invalid", kind),
   }),
   delete: Object.freeze({
-    scope: "task",
     progress: ({ name }) => `Deleting ${quoted(name)}…`,
     delayed: ({ name }) => `Deleting ${quoted(name)} is taking longer. Waiting for confirmation…`,
     reply: (result) => result.disposition === "deleted" ? "deleted" : "refused",
@@ -194,7 +179,6 @@ export const OUTCOMES = Object.freeze({
     unsent: () => NOT_CHANGED,
   }),
   recover: Object.freeze({
-    scope: "task",
     progress: () => "Setting the damaged file aside…",
     delayed: () => "Setting the damaged file aside is taking longer…",
     reply: (result) => result.disposition === "set-aside" ? "setAside" : "refused",
@@ -211,11 +195,9 @@ export const OUTCOMES = Object.freeze({
     delayed: ({ name }) => `Applying ${quoted(name)} is taking longer…`,
     reply: (application, preset) => application.disposition === "refused" ? "refused"
       // Another preset, or this one saved again with other folders.
-      : application.preset.name !== preset.name || foldersKey(application.preset) !== foldersKey(preset) ? "changed"
+      : application.preset.name !== preset.name || application.preset.folders_key !== preset.folders_key ? "changed"
         : unresolved(application) !== undefined ? "location" : "applied",
     install: Object.freeze({ applied: "stale" }),
-    // Applied changed Setup on purpose; stale is about Setup's change itself.
-    current: Object.freeze(["applied", "stale"]),
     // The rows show what is saved now, not what was listed at the click.
     reread: Object.freeze(["refused", "changed", "location", "applied", "expired", "rejected", "unconfirmed", "unsent"]),
     applied: ({ name }, application) => application.preset.kind === "sync"
@@ -235,46 +217,21 @@ export const OUTCOMES = Object.freeze({
   }),
 });
 
-// The runner owns status and editor effects for the visit that sent the
-// command. Save additionally depends on the form, Apply on its choices too.
-// A message survives its action's own reread, then drops on the next listing.
-export function createActionRunner({ store, paint, task, form }) {
+// Leaving the editor retires feedback and local effects. The store
+// still reconciles every dispatched write.
+export function createActionRunner({ store, paint }) {
   const line = document.createElement("p");
   let message = "";
-  let said = null;
   let running = null;
   line.classList.add("nami-field__hint", "nami-presets__status");
   line.setAttribute("role", "status");
 
-  const context = (scope) => ({ scope, task: task(), ...scope === "task" ? {} : form() });
-  const now = (key) => context(key.scope);
-  const equal = (one, other) => one.length === other.length && one.every((value, index) => value === other[index]);
-  const same = (one, other) => equal(one.task, other.task) && one.revision === other.revision
-    && (one.scope === "draft" || (one.source === other.source && one.target === other.target));
-
-  function say(text, key) {
+  function say(text) {
     message = text;
-    said = { key, awaiting: store.rereading, listing: store.listing, presets: store.presets };
-    paint();
-  }
-
-  function clear() {
-    message = "";
-    said = null;
     paint();
   }
 
   function show() {
-    if (said !== null) {
-      if (said.awaiting && !store.rereading) {
-        said = { ...said, awaiting: false, listing: store.listing, presets: store.presets };
-      }
-      if (!same(said.key, now(said.key))
-          || (!said.awaiting && (store.listing !== said.listing || store.presets !== said.presets))) {
-        message = "";
-        said = null;
-      }
-    }
     render.renderText(line, message);
     line.hidden = message.length === 0;
   }
@@ -289,15 +246,14 @@ export function createActionRunner({ store, paint, task, form }) {
   async function run(name, detail, send, effects = {}) {
     if (running !== null) return;
     const action = OUTCOMES[name];
-    const ticket = {};
-    let key = context(action.scope);
+    const ticket = { retired: false };
     running = ticket;
-    say(action.progress(detail), key);
+    say(action.progress(detail));
     let reply = null;
     let failure = null;
     try {
       reply = await send(() => {
-        if (running === ticket) say(action.delayed(detail), key);
+        if (running === ticket && !ticket.retired) say(action.delayed(detail));
       });
     } catch (error) {
       failure = store.failureClass(error);
@@ -305,27 +261,30 @@ export function createActionRunner({ store, paint, task, form }) {
     try {
       let outcome = failure ?? action.reply(reply, detail);
       const fallback = action.install?.[outcome];
-      if (fallback !== undefined && (!same(key, now(key)) || effects.install(reply) === false)) outcome = fallback;
-      if (action.current?.includes(outcome) && equal(key.task, task())) key = now(key);
-      if (action.folders?.includes(outcome)) key.scope = undefined;
-      if (same(key, now(key))) effects.settle?.(outcome, reply);
-      if (action.reread?.includes(outcome)) store.refresh();
-      running = null;
-      say(action[outcome](detail, reply), key);
+      if (!ticket.retired && fallback !== undefined && effects.install(reply) === false) outcome = fallback;
+      if (!ticket.retired) effects.settle?.(outcome, reply);
+      if (action.reread?.includes(outcome)) store.read();
+      if (!ticket.retired) message = action[outcome](detail, reply);
     } catch (error) {
-      running = null;
-      if (said?.key === key) clear();
+      message = "";
       throw error;
+    } finally {
+      running = null;
+      paint();
     }
   }
 
   return Object.freeze({
     line,
     show,
-    clear,
+    clear() { say(""); },
+    leave() {
+      if (running) running.retired = true;
+      message = "";
+    },
     // A local precondition the action's inputs failed, said for now.
     decline(name, detail) {
-      if (running === null) say(OUTCOMES[name].declined(detail), context());
+      if (running === null) say(OUTCOMES[name].declined(detail));
     },
     run,
     get busy() { return running !== null; },
@@ -400,14 +359,8 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   const nameCancel = button("Cancel", "nami-button nami-presets__name-cancel");
   const stateLine = document.createElement("p");
   const recover = button("Set damaged file aside", "nami-button nami-presets__recover");
-  // A visit ends on leaving Setup, switching forms or reopening the editor.
-  // A folder check can replace a choice without editing the form.
-  let visit = {};
   const drafts = { sync: new WeakMap(), inventory: new WeakMap() };
-  const status = createActionRunner({
-    store, paint, task: () => [visit],
-    form: () => ({ revision: context.model.revision, source: context.source, target: context.target }),
-  });
+  const status = createActionRunner({ store, paint });
   const list = presetsTable(["Name", "Folders", "Availability"]);
   const edit = presetsTable(["Name", "Folders", "Actions"]);
   const parts = new WeakMap();
@@ -458,7 +411,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
 
   const editable = () => context !== null && context.visible && context.editable;
 
-  function decoratePreset(row, { preset, locations, selectable, checking }, kept) {
+  function decoratePreset(row, { preset, locations, selectable }, kept) {
     if (!kept) {
       const nameCell = document.createElement("div");
       const select = document.createElement("button");
@@ -476,17 +429,14 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
       folders.classList.add("nami-presets__folders");
       availabilityCell.classList.add("nami-setup__availability-cell");
       row.append(nameCell, folders, availabilityCell);
-      select.addEventListener("click", () => {
-        if (select.ariaDisabled !== "true") apply(parts.get(row).preset);
-      });
+      select.addEventListener("click", () => apply(parts.get(row).preset));
       parts.set(row, { select, name, folders, availabilityCell, preset });
     }
     const retained = parts.get(row);
     retained.preset = preset;
     row.dataset.presetKind = preset.kind;
     row.ariaDisabled = String(!selectable);
-    retained.select.disabled = !selectable && !checking;
-    retained.select.ariaDisabled = String(checking);
+    retained.select.disabled = !selectable;
     render.renderFilesystemText(retained.name, preset.name);
     retained.select.title = render.visibleFilesystemText(preset.name);
     retained.select.ariaLabel = `Apply preset ${render.visibleFilesystemText(preset.name)}`;
@@ -627,12 +577,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     const editAllowed = enabled && shown.length > 0;
     if (editMode && !editAllowed && !status.busy) leaveEditMode();
     if (editing !== null && !status.busy && !shown.some((preset) => preset.name === editing.name)) editing = null;
-    const items = shown.map((preset) => {
-      const locations = store.locationsOf(preset);
-      const online = locations.every((item) => item.availability === "online");
-      const checking = locations.every((item) => item.availability === "checking");
-      return { preset, locations, selectable: enabled && online, checking: enabled && checking };
-    });
+    const items = shown.map(preset => ({ preset, locations: store.locationsOf(preset), selectable: enabled }));
     rows.setRows(items);
     editRows.setRows(editMode ? items.map(({ preset, locations }) => ({
       preset, locations, mode: editing?.name === preset.name ? editing.mode : null, enabled: editAllowed,
@@ -698,10 +643,14 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
 
   function apply(preset) {
     if (!editable() || editMode || preset.kind !== context.kind) return;
-    if (!store.locationsOf(preset).every((item) => item.availability === "online")) return;
+    if (!store.presets.includes(preset)) return;
+    const { model, source, target } = context;
+    const revision = model.revision;
     void status.run("apply", preset, (onDelayed) => store.apply(preset.name, onDelayed), {
       install(application) {
-        if (!editable() || onApplyPreset(application, context.model) === false) return false;
+        if (!editable() || context.model !== model || model.revision !== revision
+            || context.source !== source || context.target !== target
+            || onApplyPreset(application, model) === false) return false;
         onApplied(application);
         return true;
       },
@@ -709,7 +658,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
   }
 
   function retireVisit() {
-    visit = {};
+    status.leave();
     nameInput.readOnly = false;
     focusName = null;
   }
@@ -720,7 +669,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
       retireVisit();
       naming = true;
       nameInput.value = "";
-      status.clear();
+      paint();
     }
     nameInput.focus();
   }
@@ -778,7 +727,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     const entering = !editMode;
     leaveEditMode();
     editMode = entering;
-    paint();
+    status.clear();
   }
 
   function begin(preset, mode) {
@@ -874,7 +823,7 @@ export function createPresetsCard({ onApplyPreset, onApplied, store }) {
     context = next;
     if (editable() && context.model !== refreshedModel) {
       refreshedModel = context.model;
-      store.refresh();
+      store.read();
       return;
     }
     paint();

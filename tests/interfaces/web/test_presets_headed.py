@@ -122,8 +122,8 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
 
     folders["gone_source"].rmdir()
 
-    # Launch B: both listed after the restart; Gone is not Online and a click on
-    # it changes nothing; applying Nightly replaces Setup whole; the plan freezes
+    # Launch B: both listed after the restart. Applying Gone reports the missing
+    # source and leaves Setup intact. Applying Nightly replaces Setup whole. The plan freezes
     # it; a new task's edit mode renames and deletes; Setup then lists only
     # Nightly 2, still Online.
     b = _launch(headed_installed_wheel, root, data, "b", paths)
@@ -136,13 +136,14 @@ def test_presets_save_restart_apply_plan_rename_delete_and_recover(
     assert _online(shown_nightly) and shown_nightly["select_disabled"] is False
     assert shown_nightly["row_disabled"] == "false"
     assert gone["availability"][0] == "offline" and gone["labels"][0].endswith("Offline")
-    assert gone["select_disabled"] is True and gone["row_disabled"] == "true"
     assert "Source: This folder no longer exists." in gone["title"]
     for card in (listed, b["gone_clicked"]["card"], b["apply"]["card"], b["edit_confirm"]["after"]):
         for row in card["rows"]:
-            selectable = row["select_disabled"] is False and row["row_disabled"] == "false"
-            assert not selectable or _online(row), f"non-Online row selectable: {row}"
-    assert b["gone_clicked"]["after"] == b["gone_clicked"]["before"], "clicking Gone changed Setup"
+            assert row["select_disabled"] is False and row["row_disabled"] == "false"
+            assert row["select_aria_disabled"] != "true"
+    clicked = b["gone_clicked"]
+    assert clicked["after"]["form"] == clicked["before"]["form"]
+    assert clicked["after"]["status"] == child.GONE
 
     apply = b["apply"]
     assert apply["changed"]["source"]["value"] == paths["other_source"]

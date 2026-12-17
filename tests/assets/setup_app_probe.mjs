@@ -154,7 +154,9 @@ async function loadScenario({
     calls: [],
     snapshot,
     recents: structuredClone(recents),
+    recentProbes: 0,
     probeRecentPairs() {
+      harness.recentProbes += 1;
       return Promise.resolve({ pairs: harness.recents.pairs.map((pair) => ({
         mapping_id: pair.mapping_id, source_id: pair.source.location_id,
         target_id: pair.target.location_id, source_state: "resolved", target_state: "resolved",
@@ -409,6 +411,7 @@ cases.set("recent-pair-probe-coalescing", async () => {
   earlier.resolve({ recents: EMPTY_RECENTS });
   await turns();
   assert.equal(harness.model.setup.recents.pairs[0].mapping_id, "91", "older defaults cannot erase newer recents");
+  assert.equal(harness.recentProbes, 1, "startup and unchanged rereads share one check");
   harness.readSetup = readSetup;
   const observation = (sourceState, targetState, targetId = "93") => ({ pairs: [{
     mapping_id: "91", source_id: "92", target_id: targetId,
@@ -422,8 +425,14 @@ cases.set("recent-pair-probe-coalescing", async () => {
   assert.deepEqual(harness.setup.recentPairAvailability["91"], { source: "checking", target: "checking" });
   const admissions = () => harness.calls.filter((call) => call[0] === "admit").length;
   const before = admissions();
-  await harness.callbacks.onRecentPair(pair);
-  assert.equal(admissions(), before, "checking rows cannot acquire choices");
+  harness.railCallbacks.onSelect(TASK_A);
+  await turns();
+  const origin = harness.model;
+  await harness.callbacks.onRecentPair(pair, { ...origin });
+  await harness.callbacks.onRecentPair({ ...pair, target: { ...pair.target, location_id: "94" } }, origin);
+  assert.equal(admissions(), before, "a stale draft or entry cannot select");
+  await harness.callbacks.onRecentPair(pair, origin);
+  assert.equal(admissions(), before + 2, "checking permits selection");
   harness.callbacks.onRefreshRecents();
   harness.callbacks.onRefreshRecents();
   assert.equal(probes, 1, "refreshes coalesce behind the pending request");
@@ -433,8 +442,9 @@ cases.set("recent-pair-probe-coalescing", async () => {
   fresh.resolve(observation("resolved", "offline"));
   await until(() => harness.setup.recentPairAvailability["91"]?.source === "online" &&
     harness.setup.recentPairAvailability["91"]?.target === "offline", "offline target");
-  await harness.callbacks.onRecentPair(pair);
-  assert.equal(admissions(), before, "offline rows cannot acquire choices");
+  await harness.callbacks.onRecentPair(pair, origin);
+  assert.equal(admissions(), before + 4, "selection checks both folders again after reconnect");
+  assert.equal(origin.target.location.state, "resolved");
   harness.probeRecentPairs = () => Promise.resolve(observation("resolved", "resolved", "94"));
   harness.callbacks.onRefreshRecents();
   await until(() => harness.setup.recentPairAvailability["91"]?.source === "unknown" &&
@@ -447,7 +457,37 @@ cases.set("recent-pair-probe-coalescing", async () => {
   harness.callbacks.onRefreshRecents();
   await until(() => harness.setup.recentPairAvailability["91"]?.source === "unknown" &&
     harness.setup.recentPairAvailability["91"]?.target === "unknown", "failed probe stays unknown");
-  assert.equal(admissions(), before, "status probing never admits a UI choice");
+  assert.equal(admissions(), before + 4, "status probing never admits a UI choice");
+  await harness.callbacks.onRecentPair(pair, origin);
+  assert.equal(admissions(), before + 6, "failed checks also permit selection");
+
+  const stale = deferred();
+  const replacement = deferred();
+  probes = 0;
+  harness.probeRecentPairs = () => (++probes === 1 ? stale : replacement).promise;
+  harness.callbacks.onRefreshRecents();
+  harness.recents = structuredClone(harness.recents);
+  harness.recents.pairs[0].target.location_id = "94";
+  harness.railCallbacks.onSelect(TASK_A);
+  await until(() => origin.setup.recents.pairs[0].target.location_id === "94", "same mapping, new target");
+  stale.resolve(observation("resolved", "offline"));
+  await until(() => probes === 2, "replacement probe");
+  assert.equal(harness.setup.recentPairAvailability["91"].target, "checking");
+  harness.railCallbacks.onSelect(TASK_A);
+  await turns();
+  replacement.resolve(observation("resolved", "resolved", "94"));
+  await until(() => harness.setup.recentPairAvailability["91"].target === "online", "replacement result");
+  assert.equal(probes, 2, "unchanged reread reuses an in-flight check");
+
+  const { admitLocation } = harness;
+  harness.admitLocation = (purpose, candidate) => purpose === "source" ? admitLocation(purpose, candidate)
+    : Promise.resolve({ purpose, state: "offline", display: null, choice_id: null, detail: "Volume disconnected." });
+  await harness.callbacks.onRecentPair(origin.setup.recents.pairs[0], origin);
+  assert.equal(origin.source.location.state, "resolved");
+  assert.equal(origin.target.text, pair.target.display);
+  assert.equal(origin.target.location.state, "offline", "an online indication cannot grant a choice");
+  assert.equal(origin.target.location.choice_id, null);
+  assert.equal(origin.target.candidate.location_id, "94");
 });
 
 cases.set("recent-pairs-reload-when-setup-opens", async () => {
@@ -467,9 +507,14 @@ cases.set("recent-pairs-reload-when-setup-opens", async () => {
   await until(() => pairIds(TASK_B) === "8,7", "a new setup reads current recents");
   assert.equal(pairIds(TASK_A), "8,7", "an open editable setup takes the same recents");
   await until(() => harness.setup.recentPairAvailability["8"]?.source === "online", "the new pair is probed");
+  assert.equal(harness.recentProbes, 2);
+  const origin = harness.model;
   harness.recents = { sources: [], targets: [], pairs: [recentPair("9"), recentPair("8"), recentPair("7")] };
   harness.railCallbacks.onSelect(TASK_A);
   await until(() => pairIds(TASK_A) === "9,8,7", "selecting an editable setup re-reads recents");
+  await harness.callbacks.onRecentPair(recentPair("8"), origin);
+  assert.equal(harness.model.source.text, "", "the previous task cannot select in this one");
+  assert.equal(harness.recentProbes, 3);
   harness.recents = { sources: [], targets: [], pairs: [recentPair("6"), recentPair("9")] };
   harness.railCallbacks.onClose(TASK_A);
   await until(() => harness.task?.id === TASK_B, "closing the selected task selects the next setup");
@@ -924,7 +969,7 @@ cases.set("gesture-and-retry-owner", async () => {
   callbacks.onRefreshRecents();
   await until(() => harness.setup.recentPairAvailability["21"]?.source === "online" &&
     harness.setup.recentPairAvailability["21"]?.target === "online", "recent pair probe");
-  callbacks.onRecentPair(pair);
+  callbacks.onRecentPair(pair, firstModel);
   await until(() => firstModel.target.location?.state === "resolved", "recent pair admission");
   const recentAdmissions = harness.calls.filter((call) => call[0] === "admit").slice(-2);
   assert.deepEqual(recentAdmissions.map((call) => call.slice(1)), [

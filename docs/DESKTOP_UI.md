@@ -593,10 +593,10 @@ execution, Replaced files to trash, Preserve creation time, Preserve ACLs, Use
 source casing), then No filters, 1 filter or N filters; an Integrity preset has
 none. This text stands in until icons like Setup's replace it. Availability
 uses Recent pairs' labels per location (Online, Offline, Unavailable,
-Checking…, Could not check, with the reason in the row tooltip); every row stays visible and only an all-Online row applies, while
-an all-Checking row stays focusable but inert. A new Setup form, Refresh and
-every save, rename, delete or recovery read the list again and check its
-availability. A successful write stays successful if the list cannot be
+Checking…, Could not check, with the reason in the row tooltip); every row stays visible and can be applied
+regardless of these indications. Probe the first listing, changed folders
+and explicit Refresh. Reuse indications on unchanged reads, including
+renames and task switches. A successful write stays successful if the list cannot be
 read back. Refresh checks the list without repeating the write.
 
 Applying is all or nothing: a Sync preset replaces both folders and every option,
@@ -632,18 +632,12 @@ disabled for a damaged, newer or unread file. A control a paint hides or
 disables hands focus to Save as preset after naming or recovery, to Edit
 presets in edit mode, otherwise to Refresh. One action runs at a time, and
 the card is hidden while Setup is
-frozen. The card serves every task, so its status line belongs to the Setup an
-action started in (its task, type and, for a save or apply, form as edited
-then) and the listing beside it. A different task, type, edit or later
-listing clears it. A folder recheck also clears choice guidance and
-invalidates a pending Apply, but keeps a save's progress and any refusal not
-about the folder choices. A confirmed save closes the name row and reports
-success even if the form was edited while it was pending. Rename, delete and recovery are about the
-list alone, so an edit of the form keeps their messages. Apply's own
-change to the form keeps its answer, and "Setup changed meanwhile" is said for
-the form as edited. An error in Setup while applying is not reported as the
-desktop's: the card says nothing of that apply. A save's answer takes no focus
-from outside the card.
+frozen. Progress and outcomes belong to one visit to this task and type in
+Setup. Clear them at the next preset action or on leaving that editor.
+Edits, folder rechecks and list rereads preserve outcomes, including
+refusals arriving after an edit. Only Apply needs an unchanged draft
+and folder choices to install. A save's answer takes no focus from outside
+the card and cannot dismiss a reopened name editor.
 
 Presets are renamed and deleted in place. Edit presets, an icon toggle
 (`edit`) between Save as preset and Refresh, pressed while on and then filled
@@ -659,7 +653,7 @@ deletes only on its confirm; Escape or Cancel closes it. While editing, rows
 are not applied and Save as preset is off; entering closes its name row. One
 action runs at a time and is never resent: while it runs, its row stays open
 and another rename, delete or the toggle does nothing. Every attempt reads the
-list again and checks its availability, which reconciles an unconfirmed
+list again, which reconciles an unconfirmed
 outcome. A refused name stays editable;
 a preset no longer listed closes its row. Focus stays on the toggle; opening
 goes to the name or Cancel, closing back to the row's Rename or Delete; a
@@ -685,9 +679,7 @@ Recent pairs and the batch are instances of the shared data table
 that keeps each pair's row by mapping, so focus survives a render that does not
 disable its select, even one that moves the row (a kept row moves with
 moveBefore where the browser has it, else insertBefore, which drops focus
-inside it); a pair whose endpoints are both
-checking keeps its select focusable as aria-disabled, painted and refused like
-a disabled one, and a settled unavailable pair disables it. The batch is a flat
+inside it). Availability never disables selection. The batch is a flat
 instance rebuilt on every render. Each page owns its `role="table"` wrapper,
 header row and column template; each instance sets its own row height. Both
 share caption/header/zebra surfaces, 56 px two-line rows, 28 px headers, 12 px
@@ -699,7 +691,9 @@ anywhere on it selects through that button. Batch rows have zebra only; their
 remove button owns its clicks. Online has a green dot, Offline red, neutral text
 and 1 px lowered dots.
 Missing root/volume is Offline; other refusals Unavailable; incomplete probes show
-Checking/Could not check. All rows remain visible; only both-Online pairs select.
+Checking/Could not check. All rows remain visible; selecting any current pair fills both fields and checks
+both folders afresh. Leave unavailable choices editable with guidance.
+Reuse indications for the same mapping and endpoints until Refresh.
 The current recent query returns at most five; a new setup, or selecting an
 editable one, reads recents again. Refresh is ephemeral probing, not
 task start/authority; unresolved identities never display a stale drive hint.

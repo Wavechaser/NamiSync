@@ -1467,6 +1467,15 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Setup folder admission
 
+<a id="bug-0428"></a>
+
+- MINOR - OPEN (2026-12-17). Folder delay notice retention. A slow
+  typed folder check can finish successfully and still ask the user to
+  wait. Reproduced in the Setup navigation probe by firing delayed
+  feedback before resolving the source and returning from Settings.
+  `admitRow` puts the notice on the form but only clears the row's pending
+  state on completion. The resolved choice is intact. This predates S13.
+
 <a id="bug-0403"></a>
 
 - MINOR - FIXED (2026-12-16). Presets guidance outlives a folder check. Setup's
@@ -1489,11 +1498,11 @@ entries to fit a batch; use explicit record offsets/limits.
   rechecked a folder meanwhile. No preset was lost or duplicated. Cause: the
   BUG-0400 and BUG-0403 repairs bound every save answer to the form revision
   and folder choices, though only an expired choice is about the choices and a
-  confirmed write holds whatever is edited since. Fixed in the runner's
-  outcome table (`presets.js`), which now names both exceptions; Apply, rename,
-  delete and recovery keep their scopes. The card probe edits the form and
-  rechecks a folder during a pending save. A refusal after an edit of the form
-  is still dropped, as before Segment S.
+  confirmed write holds whatever is edited since. S13 superseded the initial
+  exceptions. All outcomes now survive edits, folder rechecks and listing
+  reads in the same editor visit, including late refusals. Apply still
+  checks the original draft and folder choices before changing Setup.
+  The card probe covers these races and leaving before a reply arrives.
 
 <a id="bug-0404"></a>
 

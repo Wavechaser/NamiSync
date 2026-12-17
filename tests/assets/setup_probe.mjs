@@ -247,8 +247,8 @@ function recentAvailability(harness) {
   model.recentPairAvailability = { "9": { source: "online", target: "offline" } };
   panel.render(model);
   const offlinePair = byClass(panel.element, "nami-setup__recent-pair");
-  assert.equal(offlinePair.getAttribute("aria-disabled"), "true");
-  assert.equal(byClass(offlinePair, "nami-setup__pair-select").disabled, true);
+  assert.equal(offlinePair.getAttribute("aria-disabled"), "false");
+  assert.equal(byClass(offlinePair, "nami-setup__pair-select").disabled, false);
   assert.deepEqual(
     allByClass(offlinePair, "nami-setup__availability").map((item) => item.children[1].textContent),
     ["Online", "Offline"],
@@ -286,10 +286,9 @@ function recentPairKeys(harness) {
   const statusCell = byClass(pairRow, "nami-setup__availability-cell");
   assert.equal(select.dataset.rowAction, "", "the select button is the row's one action");
 
-  // A disabled pair (one endpoint offline) is not selected by a row click.
-  const before = events.length;
   pairRow.dispatch("click", { target: statusCell });
-  assert.equal(events.length, before, "a row click on a disabled pair selects nothing");
+  assert.deepEqual(events.at(-1), ["recent-pair", model.setup.recents.pairs[0], model]);
+  const before = events.length;
 
   // An online pair selects once, with the current pair, from anywhere on the row.
   const current = { ...model.setup.recents.pairs[0] };
@@ -322,24 +321,27 @@ function recentPairKeys(harness) {
   assert.equal(byClass(pairRow, "nami-setup__pair-select"), select);
   assert.ok(!moved.includes(pairRow), "the shifted row is never moved");
   assert.equal(globalThis.document.activeElement, select, "focus on the shifted row survives the insert");
-  assert.equal(byClass(rowsOf()[0], "nami-setup__pair-select").disabled, true, "a pair with unknown availability does not select");
+  assert.equal(byClass(rowsOf()[0], "nami-setup__pair-select").disabled, false, "unknown availability permits selection");
   assertSlots(2);
-  // A refresh sets both endpoints to checking: the focused select keeps focus
-  // as aria-disabled and acts on nothing; a settled unavailable pair disables.
+  // Refresh retains focus and permits both button and row activation.
   const checkingSelect = byClass(rowsOf()[0], "nami-setup__pair-select");
   checkingSelect.focus();
   model.recentPairAvailability = { ...model.recentPairAvailability, "11": { source: "checking", target: "checking" } };
   panel.render(model);
   assert.equal(globalThis.document.activeElement, checkingSelect, "a checking pair's select keeps focus");
   assert.equal(checkingSelect.disabled, false, "a checking pair's select stays focusable");
-  assert.equal(checkingSelect.ariaDisabled, "true", "a checking pair's select reads unavailable");
+  assert.equal(checkingSelect.ariaDisabled, "false");
   const beforeChecking = events.length;
   checkingSelect.dispatch("click");
   rowsOf()[0].dispatch("click", { target: statusCell });
-  assert.equal(events.length, beforeChecking, "an aria-disabled select selects nothing");
+  assert.equal(events.length, beforeChecking + 2);
   model.recentPairAvailability = { ...model.recentPairAvailability, "11": { source: "offline", target: "checking" } };
   panel.render(model);
-  assert.equal(checkingSelect.disabled, true, "a settled unavailable pair is disabled");
+  assert.equal(checkingSelect.disabled, false);
+  model.closePending = true;
+  panel.render(model);
+  assert.equal(checkingSelect.disabled, true, "Close still blocks selection");
+  model.closePending = false;
   body.insertBefore = insertBefore;
   const insertedRow = rowsOf()[0];
   model.setup.recents.pairs = [current];
@@ -577,7 +579,7 @@ function callbackContract(harness) {
   const { queuedBatchRow } = harness;
   assert.deepEqual(events, [
     ["mount", "source", 0],
-    ["recent-pair", model.setup.recents.pairs[0]],
+    ["recent-pair", model.setup.recents.pairs[0], model],
     ["recent", "source", model.setup.recents.sources[0]],
     ["recent", "source", model.setup.recents.sources[1]],
     ["option", "deletion_policy", "additive"],
@@ -594,10 +596,11 @@ function callbackContract(harness) {
 
 // Presets (M2-B13b): the card mounts only for a host that applies presets, and
 // its states never reach Setup's own controls.
-const syncPreset = (name) => ({ name, kind: "sync", source: "src", target: "", root: null, flags: {
+const folderKey = name => name.charCodeAt(0).toString(16).padStart(64, "0");
+const syncPreset = (name) => ({ name, folders_key:folderKey(name), kind: "sync", source: "src", target: "", root: null, flags: {
   deletion_policy: "trash", trash_on_update: false, preserve_created: true, preserve_acl: false,
   propagate_source_casing: false, verify_after_execute: false, filter_count: 0 } });
-const probed = (name, source_state, target_state) => ({ name, source_state, target_state, root_state: null });
+const probed = (name, source_state, target_state) => ({ name, folders_key:folderKey(name), source_state, target_state, root_state: null });
 const presetRows = (panel) => allByClass(panel.element, "nami-presets__row");
 const presetSelect = (row) => byClass(row, "nami-presets__select");
 
@@ -647,26 +650,28 @@ async function presetsAvailability() {
   await flush();
   const [both, offline] = presetRows(panel);
   assert.equal(presetSelect(both).disabled, false, "a checking row stays focusable");
-  assert.equal(presetSelect(both).ariaDisabled, "true", "a checking row reads unavailable");
+  assert.notEqual(presetSelect(both).ariaDisabled, "true");
   presetSelect(both).focus();
   probe({ state: "ready", presets: [probed("Both", "resolved", "resolved"), probed("Offline", "resolved", "offline")] });
   await flush();
   assert.equal(globalThis.document.activeElement, presetSelect(both), "settling keeps the focused row");
   assert.equal(presetSelect(both).disabled, false);
-  assert.equal(presetSelect(both).ariaDisabled, "false");
-  assert.equal(presetSelect(offline).disabled, true, "an Offline row does not select");
-  assert.equal(offline.getAttribute("aria-disabled"), "true");
+  assert.notEqual(presetSelect(both).ariaDisabled, "true");
+  assert.equal(presetSelect(offline).disabled, false, "an Offline row can be tried");
+  assert.equal(offline.getAttribute("aria-disabled"), "false");
   assert.equal(offline.title, "Target: Its volume is not connected.");
-  globalThis.setupPresets.apply = () => assert.fail("a disabled row applies nothing");
+  globalThis.setupPresets.apply = async () => ({disposition:"refused", reason:"not-found"});
   offline.dispatch("click", { target: byClass(offline, "nami-presets__folders") });
   presetSelect(offline).click();
+  await flush();
+  assert.equal(globalThis.setupPresets.calls.filter(call => call === "apply").length, 1);
   // A refresh puts the focused row back to checking without dropping focus.
   globalThis.setupPresets.probe = () => new Promise(() => {});
   byClass(panel.element, "nami-presets__refresh").dispatch("click");
   await flush();
   assert.equal(globalThis.document.activeElement, presetSelect(both));
   assert.equal(presetSelect(both).disabled, false);
-  assert.equal(presetSelect(both).ariaDisabled, "true");
+  assert.notEqual(presetSelect(both).ariaDisabled, "true");
   // While a close (or a Create attempt or batch) is pending, Setup's controls
   // take no input, and neither does the card.
   model.closePending = true;
@@ -693,7 +698,7 @@ async function presetsDamaged() {
   const pair = byClass(panel.element, "nami-setup__recent-pair");
   assert.equal(byClass(pair, "nami-setup__pair-select").disabled, false, "Recent pairs stay selectable");
   pair.dispatch("click", { target: byClass(pair, "nami-setup__availability-cell") });
-  assert.deepEqual(events.at(-1), ["recent-pair", model.setup.recents.pairs[0]]);
+  assert.deepEqual(events.at(-1), ["recent-pair", model.setup.recents.pairs[0], model]);
   startPlan.click();
   assert.deepEqual(events.at(-1), ["start-plan"]);
 }

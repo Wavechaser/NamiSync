@@ -6,9 +6,10 @@ and returns these values, so no adapter sees the store or a stored location.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
-from namisync.core.planning import FILTER_PATTERN_LIMIT
+from namisync.core.planning import FILTER_PATTERN_LIMIT, canonical_json_bytes
 from namisync.db.presets import (
     REFUSAL_REASONS,
     InventoryPreset,
@@ -74,6 +75,7 @@ class PresetView:
 
     name: str
     kind: str
+    folders_key: str
     source: str | None = None
     target: str | None = None
     root: str | None = None
@@ -137,6 +139,7 @@ class PresetAvailabilityView:
     """Fresh location states of one preset, without admission or a slot."""
 
     name: str
+    folders_key: str
     source: str | None = None
     target: str | None = None
     root: str | None = None
@@ -187,12 +190,25 @@ def preset_flags(options: SetupOptionsView) -> PresetFlagsView:
     )
 
 
+def preset_folders_key(preset: Preset) -> str:
+    """Compare saved folders across listings and probes, independent of name and options."""
+
+    locations = (preset.root,) if type(preset) is InventoryPreset else (preset.source, preset.target)
+    folders = [
+        [location.volume_id.serial, location.volume_id.fs_type, location.relative_path]
+        for location in locations
+    ]
+    return hashlib.sha256(canonical_json_bytes(folders)).hexdigest()
+
+
 def preset_view(preset: Preset) -> PresetView:
+    key = preset_folders_key(preset)
     if type(preset) is InventoryPreset:
-        return PresetView(preset.name, "inventory", root=preset.root.relative_path)
+        return PresetView(preset.name, "inventory", key, root=preset.root.relative_path)
     return PresetView(
         preset.name,
         "sync",
+        key,
         source=preset.source.relative_path,
         target=preset.target.relative_path,
         # The projection apply_preset puts in Setup, so both read the same values.
@@ -210,5 +226,6 @@ __all__ = [
     "PresetView",
     "PresetsView",
     "preset_flags",
+    "preset_folders_key",
     "preset_view",
 ]

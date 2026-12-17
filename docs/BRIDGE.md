@@ -620,7 +620,7 @@ BOOTSTRAP rows, commands require OPEN.
 | `prepare_setup` | `{options:SetupOptions}` | canonical `SetupOptions` | 5 s; one identical-payload retry |
 | `admit_location` | `{purpose:"source"\|"target"\|"inventory",candidate:LocationCandidate}` or `{purpose:"source"\|"target"\|"inventory",continuation_id:SlotId,mount_index:SafeInt}` | `LocationChoice` | current-state recovery; 5 s feedback; no mutation replay |
 | `read_presets` | `{}` | `{state:PresetsState,presets:[PresetSummary]}` | 5 s; one identical-payload retry |
-| `probe_presets` | `{}` | `{state:PresetsState,presets:[{name:PresetName,source_state:null\|LocationState,target_state:null\|LocationState,root_state:null\|LocationState}]}` | async-small; 5 s; no automatic retry |
+| `probe_presets` | `{}` | `{state:PresetsState,presets:[{name:PresetName,folders_key:string,source_state:null\|LocationState,target_state:null\|LocationState,root_state:null\|LocationState}]}` | async-small; 5 s; no automatic retry |
 | `apply_preset` | `{name:PresetName}` | `{disposition:"applied"\|"refused",reason:null\|PresetRefusal,preset:null\|PresetSummary,source:null\|LocationChoice,target:null\|LocationChoice,root:null\|LocationChoice,options:null\|SetupOptions}` | current-state recovery; 5 s feedback; no mutation replay |
 | `save_preset` | `{name:PresetName,kind:"sync",source_id:SlotId,target_id:SlotId,options:SetupOptions}` or `{name:PresetName,kind:"inventory",root_id:SlotId}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
 | `rename_preset` | `{name:PresetName,new_name:PresetName}` | `PresetChange` | async-small; current-state recovery; 5 s feedback; no mutation replay |
@@ -1206,9 +1206,13 @@ Presets (M2-B13a, [DATABASE](DATABASE.md#presets-store)) are named by
 ingress; the store admits 1 to 64 characters and answers any other name with
 the `name-invalid` refusal. Names match ignoring case. `PresetsState` is
 `ready`, `damaged` or `newer-version`; only `ready` lists presets.
-`PresetSummary` is exactly `{name,kind:"sync"|"inventory",source,target,root,flags}`,
+`PresetSummary` is exactly `{name,kind:"sync"|"inventory",source,target,root,flags,folders_key}`,
 whose locations are saved volume-relative paths (`""` for a volume root, null
-when the kind has none), inert text that names no drive. `flags` is null for
+when the kind has none), inert text that names no drive.
+The summary and availability result share an opaque `folders_key` of 64
+lowercase hexadecimal digits over the ordered volume identities and
+relative paths. It permits comparison across renames and distinguishes
+equal paths on different volumes. It grants no authority. `flags` is null for
 an inventory preset; a sync preset's is `PresetFlags`, exactly
 `{deletion_policy,trash_on_update,preserve_created,preserve_acl,propagate_source_casing,verify_after_execute,filter_count}`:
 the switches `apply_preset` would put in Setup under `SetupOptions`' names,

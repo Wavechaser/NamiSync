@@ -157,7 +157,7 @@ def test_m1_6_installed_setup_flow(
     assert result["recent_pair_two_columns"] is True
     assert result["recent_path_button_fills_column"] is True
     assert result["endpoint_statuses_align_with_paths"] is True
-    assert result["offline_pair_disabled"] is True
+    assert result["offline_pair_selectable"] is True
     assert result["pair_two_line_paths"] is True
     assert result["pair_paths_aligned"] is True
     assert result["pair_paths_truncated"] is True
