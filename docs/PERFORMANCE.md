@@ -18,7 +18,7 @@ kept or promoted under the
 
 ## Reference profile and collection
 
-The BR-G-42 reference machine is Windows 11 Pro build 26200, i7-13700K
+The BR-G-42 reference machine is Windows 11 Pro build 26300, i7-13700K
 (16 cores/24 logical processors), 63.7 GiB RAM and WD_BLACK SN850X 4 TB NVMe
 for repository, fixtures and SQLite, on AC power with no unrelated sustained
 workload. The [release repair renewal](#r3-release-repair-renewal--predeclared-2026-11-10)
@@ -1001,6 +1001,17 @@ process medians ranged from 22.9–23.0 µs (A) and 9.6–9.9 µs (C),
 medians were 63.3–68.6 and 8.1–8.4 µs, 14,623 / 1,206 bytes.
 The prototype included an extra item revision. Only aggregate timings
 survived. This excludes native scheduling, rendering and release.
+
+### BR-G-42 renewal — predeclared 2026-12-17
+
+The user approved Windows 11 Pro build 26300 for BR-G-42 after an
+installed diagnostic identified the OS change. Exclude that diagnostic.
+Earlier acceptances remain tied to build 26200. Keep the release repair
+runtime, machine checks and R3 History and bridge budgets and statistics.
+Collect all five fresh children per case on one clean revision on AC
+without concurrent work. Use the snapshot timing method below and
+`tools.performance.release_timing validate` on the entire collection.
+This renewal covers History release and installed bridge timing only.
 
 ### Live checks
 
