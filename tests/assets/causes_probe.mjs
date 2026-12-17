@@ -74,7 +74,7 @@ const examples = [
   ["close_check_review", {}, null, "Check the original review outcome before closing this task."],
   ["selection_unavailable_shown", {}, null, "Selection response unavailable. Current authoritative selection shown."],
   ["selection_unavailable_reload", {}, null, "Selection response unavailable. Select Reload view to continue."],
-  ["selection_committed", {}, null, "Selection is already committed to execution."],
+  ["selection_committed", {}, null, "Selection was locked for execution. Your change was not applied."],
   ["confirm_destructive", {}, null, "Confirm destructive changes in the dialog."],
   ["confirmation_unavailable", {}, null, "Confirmation unavailable. Selection remains editable."],
   ["confirmation_mismatch", {}, null, "Confirmation no longer matches. Review selection again."],

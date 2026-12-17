@@ -18,7 +18,7 @@ export function taskFieldGroups() {
       "workPane", "pane"],
     "review.cadence": ["automaticReviewAt", "automaticReadAt", "automaticPaintPending", "automaticFollowPending",
       "automaticReviewDue", "automaticReviewRunning", "automaticReviewTimer"],
-    causes: ["error", "inventoryError", "executionNotice", "closeMessage"],
+    causes: ["error", "inventoryError", "closeMessage"],
     snapshot: ["sessionId", "sessionKind", "taskKind", "requestId", "planRequestId", "sessionReleased",
       "sessionState", "snapshot", "progressPresentation", "executionSessionId",
       "executionSnapshot", "executionPresentation", "originalExecutionFact", "linkedVerificationStarted"],

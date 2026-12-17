@@ -153,7 +153,7 @@ export function createTaskRecord(summary, label) {
       },
     },
     // The messages the task states, each null or a cause; pages word them.
-    causes: { error: null, inventoryError: null, executionNotice: null, closeMessage: null },
+    causes: { error: null, inventoryError: null, closeMessage: null },
   };
   observeSession(task, summary);
   return task;
@@ -350,5 +350,4 @@ export const executionPresentation = (task) => task?.snapshot.executionPresentat
 // The messages the task states.
 export const error = (task) => task?.causes.error;
 export const inventoryError = (task) => task?.causes.inventoryError;
-export const executionNotice = (task) => task?.causes.executionNotice;
 export const closeMessage = (task) => task?.causes.closeMessage;

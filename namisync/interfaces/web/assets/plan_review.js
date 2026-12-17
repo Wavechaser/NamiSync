@@ -972,7 +972,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
           : wording(record.error(task)) ?? (recovery?.message && !command ? "Waiting for the original start outcome." : digest.detail),
         status: record.drainUnavailable(task) ? digest.detail : joinDistinctText([
           recoveryNotice(command?.recovery ?? recovery, checkEnabled), controlNotice(record.executionControlAttempt(task), checkEnabled),
-          wording(record.executionNotice(task)),
           reloadPlan ? wording(record.error(task), reloadUsable ? null : "reload-busy") : null,
         ]) || (record.error(task) ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."

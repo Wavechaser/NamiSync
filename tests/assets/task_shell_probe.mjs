@@ -3094,6 +3094,35 @@ planOpens.at(-1).resolve(unknownSummary);
 await until(() => planWindows.length === unknownWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(unknownSummary));
 await until(() => unknownReviewTask.review.review !== null);
+for (const [disposition, notice, state] of [
+  ["noop", null, "reviewing"], ["conflict", "selection_changed_elsewhere", "reviewing"],
+  ["in-flight", "selection_committed", "committing"],
+  ["in-flight", "selection_committed", "reviewing"],
+]) {
+  const review = unknownReviewTask.review.review;
+  const sent = planSelections.length;
+  probe.pages.plan.onScopeSelect(review, true);
+  await until(() => planSelections.length === sent + 1);
+  probe.select(TASK_B);
+  const windows = planWindows.length;
+  const returned = { ...unknownSummary, selection_state: state,
+    selection_revision: disposition === "conflict" ? 1 : 0 };
+  planSelections.at(-1).resolve({ ...returned, disposition,
+    selection_state: disposition === "in-flight" ? "committing" : state });
+  await until(() => unknownReviewTask.attempts.planSelection === null);
+  assert.equal(planWindows.length, windows, "a hidden selection does not load rows");
+  const opens = planOpens.length;
+  probe.select(unknownReviewTask.id);
+  await until(() => planOpens.length === opens + 1);
+  planOpens.at(-1).resolve(returned);
+  if (state !== "reviewing" || disposition === "conflict") {
+    await until(() => planWindows.length === windows + 1);
+    planWindows.at(-1).resolve(planWindow(returned));
+  }
+  await until(() => unknownReviewTask.review.review.summary === returned);
+  assert.equal(unknownReviewTask.review.review.message?.code ?? null, notice, disposition);
+  unknownReviewTask.review.review.summary = unknownSummary;
+}
 for (const gesture of ["onScopeSelect", "onHighlightedSelect", "onSelect"]) {
   const review = unknownReviewTask.review.review;
   const sent = planSelections.length;
@@ -5050,28 +5079,47 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     warning_count: 0, view_revision: 5, execution: { ...admission.ready.execution, execution_revision: 1,
       session_id: admission.executionSession, result } });
   {
+    const admission = await openAdmissionPlan();
+    const { task } = admission;
+    const sent = planSelections.length;
+    probe.pages.plan.onScopeSelect(task.review.review, true);
+    await until(() => planSelections.length === sent + 1);
+    probe.select(spareId);
+    const committed = committedFor(admission);
+    planSelections.at(-1).resolve({ ...committed, disposition: "frozen" });
+    await until(() => task.attempts.planSelection === null);
+    const opens = planOpens.length;
+    const windows = planWindows.length;
+    probe.select(task.id);
+    await until(() => planOpens.length === opens + 1);
+    planOpens.at(-1).resolve(committed);
+    await until(() => planWindows.length === windows + 1);
+    planWindows.at(-1).resolve(planWindow(committed));
+    await until(() => task.review.review.summary === committed);
+    assert.equal(taskExecutionExists(task), true);
+    assert.equal(task.review.review.message?.code, "selection_committed");
+    lists.at(-1).reject(new Error("session listing delayed"));
+    await turns();
+  }
+  {
     const { task, executionBase, checks, ready } = await unresolvedAdmission("lost reply");
-    task.review.review = null;
     const attempt = planExecutions.at(-1);
     attempt.notify({ state: "unavailable", canCheck: true, message: cause("outcome_unavailable") });
     probe.pages.plan.onCheckPlan(task);
     assert.equal(checks(), 1);
     assert.equal(planExecutions.length, executionBase + 1);
+    probe.select(spareId);
     attempt.resolve({ disposition: "preflight-refused",
       refusal: { origin: "preflight", codes: ["insufficient_space"] } });
     await turns();
-    assert.equal(renderedView(task).closeBlockReason, null, "an unloaded Execute refusal releases Close");
-    assert.equal(task.causes.executionNotice?.code, "execution_refused");
+    assert.equal(renderedView(task).closeBlockReason, null, "a hidden Execute refusal releases Close");
     const opens = planOpens.length;
-    const windows = planWindows.length;
-    probe.pages.plan.onReloadPlan(task);
+    probe.select(task.id);
     await until(() => planOpens.length === opens + 1);
-    planOpens.at(-1).resolve(ready);
-    await until(() => planWindows.length === windows + 1);
-    planWindows.at(-1).resolve(planWindow(ready));
-    await until(() => task.review.review !== null);
+    const reopened = { ...ready };
+    planOpens.at(-1).resolve(reopened);
+    await until(() => task.review.review.summary === reopened);
     assert.equal(task.review.review.message?.code, "execution_refused");
-    assert.equal(task.causes.executionNotice, null);
   }
   // The settled facts: the execution exists, no admission is left, its Check
   // outcome and Close fence are gone, the card words the execution, and no

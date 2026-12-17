@@ -192,8 +192,7 @@ export function createSessionCommands({
 
   function reportExecutionRefusal(task, message) {
     task.attempts.executionAttempt = null;
-    if (task.review.review) task.review.review.message = message;
-    else task.causes.executionNotice = message;
+    task.review.review.message = message;
     renderTasks();
   }
 

@@ -25,6 +25,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 #### Simplify desktop reviews, Setup and task creation (2026-12-17)
 
+- Switching tasks during a Plan selection now clears the pending notice
+  on reply and shows a conflict or commitment when you return.
 - Load Plan and Inventory when visible. Keep controls and original
   command recovery available during a reread. Skip busy automatic
   Follow jumps and keep explicit navigation available.

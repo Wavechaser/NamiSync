@@ -17,6 +17,7 @@ and its own current operation. Superseding a view change retires that
 operation and its notices. The task holds a submitted Plan selection
 (individual, matching scope or highlighted set) and its recovery through
 review replacement or eviction. Check observes the original attempt.
+Settle the original selection notice on a retained Plan even while hidden.
 Only the current review may adopt a returned window. Without a review,
 the status card still offers outcome checks and live session controls.
 

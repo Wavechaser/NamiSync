@@ -1706,8 +1706,10 @@ export function createReviewCommands({
       }
       // The summary read here commits the selection before the review holds it.
       const started = taskExecutionExists(task) || summary.selection_state === "committed";
-      const message = planReviewMessage(task, summary) ?? (started ? null : task.causes.executionNotice);
-      task.causes.executionNotice = null;
+      const selectionNotice = carried && (reviewOwner.message?.code === "selection_committed"
+        || (!started && ["selection_changed_elsewhere", "highlight_changed_select"].includes(reviewOwner.message?.code)))
+        ? reviewOwner.message : null;
+      const message = planReviewMessage(task, summary) ?? selectionNotice;
       const retainedFollow = task.review.reviewSessionId === sessionId ? task.review.review?.follow ?? null : null;
       const eligibleFollow = summary.search_query === "" && summary.filters.length === 0
         && summary.sort_column === "path" && summary.sort_direction === "ascending";
@@ -2161,7 +2163,9 @@ export function createReviewCommands({
       || taskExecuteAttemptOpen(task)
     ) return;
     renewReviewAction(review);
-    review.message = cause("updating_selection");
+    const notice = cause("updating_selection");
+    review.message = notice;
+    let outcome = null;
     const selection = { sessionId: task.snapshot.sessionId, actionName: "selection", recovery: null };
     task.attempts.planSelection = selection;
     const owned = () => tasks.get(task.id) === task && task.attempts.planSelection === selection;
@@ -2192,6 +2196,11 @@ export function createReviewCommands({
           task.id, review.summary.view_revision,
           clicked.selection_revision, row.node_id, selected, onDelayed,
         );
+      outcome = summary.disposition === "conflict"
+        ? highlightedScope ? cause("highlight_changed_select") : cause("selection_changed_elsewhere")
+        : summary.disposition === "frozen" || summary.disposition === "in-flight"
+          ? cause("selection_committed")
+          : null;
       if (!current()) return;
       const window = await readPlanWindowAtAnchor(
         task,
@@ -2203,21 +2212,14 @@ export function createReviewCommands({
       if (!current() || window.disposition !== "current") return;
       review.summary = summary;
       adoptExecutionWindow(review, window);
-      review.message = summary.disposition === "applied"
-        ? null
-        : summary.disposition === "conflict"
-          ? highlightedScope ? cause("highlight_changed_select")
-            : cause("selection_changed_elsewhere")
-          : summary.disposition === "frozen" || summary.disposition === "in-flight"
-            ? cause("selection_committed")
-            : null;
     } catch (error) {
-      if (owned() && !retainReviewOutcome(task, error, selection) && current()) {
-        review.message = cause("selection_refused");
-        PLAN_SURFACE.unconfirm(task);
+      if (owned() && !retainReviewOutcome(task, error, selection)) {
+        outcome = cause("selection_refused");
+        if (current()) PLAN_SURFACE.unconfirm(task);
       }
     } finally {
       if (owned()) {
+        if (task.review.review === review && review.message === notice) review.message = outcome;
         const refresh = !current() || PLAN_SURFACE.unconfirmed(task);
         task.attempts.planSelection = null;
         if (refresh) void requestReviewRead(PLAN_SURFACE, task, "invalidated");

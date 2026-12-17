@@ -2314,6 +2314,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0430"></a>
+
+- MINOR - FIXED (2026-12-17). Plan selection notice retention. Switching
+  tasks before a selection reply could leave “Updating selection…” on
+  return and hide a conflict or commitment. Cause: the window location
+  check also gated feedback for a retained Plan. Settle only the original
+  notice on that review, keeping row adoption tied to the visible view.
+  The shell probe covers no change, conflict, frozen and in-flight replies
+  across navigation, plus original-attempt recovery for all three gestures.
+
 <a id="bug-0429"></a>
 
 - MODERATE - FIXED (2026-12-17). Create uncertainty retention. A delayed

@@ -198,7 +198,7 @@ const CAUSES = Object.freeze({
   selection_changed_reload: { text: "Selection changed. Select Reload view to continue." },
   selection_unavailable_shown: { text: "Selection response unavailable. Current authoritative selection shown." },
   selection_unavailable_reload: { text: "Selection response unavailable. Select Reload view to continue." },
-  selection_committed: { text: "Selection is already committed to execution." },
+  selection_committed: { text: "Selection was locked for execution. Your change was not applied." },
   selection_refused: { text: "Selection response was refused. Reloading review…" },
 
   // Execution of a reviewed plan.
