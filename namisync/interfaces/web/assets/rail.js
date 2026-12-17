@@ -48,7 +48,16 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   const notice = document.createElement("p");
   notice.classList.add("nami-task-rail__notice");
   notice.setAttribute("role", "status");
-  header.append(heading, actions, notice);
+  const membership = document.createElement("p");
+  membership.classList.add("nami-task-rail__notice");
+  membership.setAttribute("role", "status");
+  const retryList = document.createElement("button");
+  retryList.type = "button";
+  retryList.classList.add("nami-button", "nami-task-rail__retry-list");
+  renderText(retryList, "Retry task list");
+  let recovery = null;
+  retryList.addEventListener("click", () => recovery?.retry());
+  header.append(heading, actions, notice, membership, retryList);
 
   const list = document.createElement("div");
   list.classList.add("nami-task-rail__items");
@@ -94,7 +103,7 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
   }
 
   // views: each task's render view from app.js, by task id.
-  function render(tasks, selectedTaskId, createAttempt, settingsVisible = false, bulkControl = null, views = new Map()) {
+  function render(tasks, selectedTaskId, createAttempt, settingsVisible = false, bulkControl = null, views = new Map(), listRecovery = null) {
     const checkCreate = createAttempt?.recovery?.canCheck === true;
     create.disabled = createAttempt?.recovery?.state === "fixed-unknown"
       || (createAttempt?.running === true && (!checkCreate || createAttempt.recovery.checking));
@@ -105,6 +114,11 @@ export function createTaskRail({ onCreate, onSelect, onClose, onRetryUpdates, on
     emptySlot.title = create.title;
     settings.ariaCurrent = settingsVisible ? "page" : "false";
     renderBulkControl(tasks, bulkControl);
+    recovery = listRecovery;
+    membership.hidden = recovery === null;
+    renderText(membership, recovery ? "Task created. Could not confirm whether it is still open." : "");
+    retryList.hidden = recovery === null;
+    retryList.disabled = recovery?.checking === true;
     if (tasks.length === 0) {
       for (const entry of entries.values()) {
         entry.row.remove();

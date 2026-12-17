@@ -277,7 +277,8 @@ async function loadScenario({
       harness.railCallbacks = callbacks;
       return {
         element: new HTMLElement("div", document),
-        render(tasks, _selected, creating, _settingsVisible, _bulkControl, views) {
+        render(tasks, _selected, creating, _settingsVisible, _bulkControl, views, membership) {
+          harness.membership = membership;
           globalThis.causeHolderCheck([tasks, creating, _bulkControl, views]);
           harness.probe.render(...arguments);
           harness.railViews = views;
@@ -1562,20 +1563,15 @@ cases.set("plan-again", async () => {
   const originalSummary = { ...summary(), session_id: "1".repeat(32), request_id: "2".repeat(32),
     plan_request_id: "2".repeat(32), session_kind: "sync-plan",
     task_kind: "sync-plan", session_state: "completed", session_released: true };
-  const prior = { ...completedPlan(TASK_B), session_id: "6".repeat(32),
-    request_id: "7".repeat(32), plan_request_id: "7".repeat(32), session_released: false };
-  const harness = await loadScenario({ snapshot, initialSummary: originalSummary, extra: [observer, prior] });
+  const harness = await loadScenario({ snapshot, initialSummary: originalSummary, extra: [observer] });
   const original = harness.task;
   original.review.review = { pending: null, action: slot("review-action"),
     windowRequest: slot("window-request"), highlightRun: slot("highlight-run") };
   const originalReview = original.review.review;
-  const shell = harness.probe.task(TASK_B);
-  shell.review.review = { pending: null, summary: { highlight_focus_node_id: null }, action: slot("review-action"),
-    windowRequest: slot("window-request"), highlightRun: slot("highlight-run") };
-  const previousDrain = harness.drains.find(({args}) => args[0] === TASK_B);
   harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
   harness.callbacks.onPlanAgain();
-  await turns();
+  await until(() => harness.task.id === TASK_B, "Plan again activates the admitted tab");
+  const shell = harness.task;
   assert.equal(harness.calls.filter((call) => call[0] === "plan-again").length, 1);
   assert.equal(original.review.review, originalReview);
   assert.equal(original.snapshot.sessionId, originalSummary.session_id);
@@ -1583,20 +1579,52 @@ cases.set("plan-again", async () => {
   assert.equal(shell.snapshot.requestId, "8".repeat(32));
   assert.equal(executionExists(shell), false, "fresh Plan-again admission cannot imply execution");
   assert.equal(shell.review.executionWindowDirty, false);
-  assert.equal(previousDrain.stopped, true, "session replacement stops its old drain");
-  assert.equal(harness.drains.at(-1).args[1], shell.snapshot.sessionId);
-  assert.equal(harness.task.id, TASK_B, "Plan again activates the admitted tab");
-  previousDrain.args[5](TASK_B, "6".repeat(32));
-  assert.equal(shell.snapshot.sessionReleased, false, "the superseded drain cannot release the new session");
+  const previousDrain = harness.drains.at(-1);
+  assert.equal(previousDrain.args[1], shell.snapshot.sessionId);
   assert.equal(shell.snapshot.sessionState, "active");
   const publish = await holdList(harness);
   harness.railCallbacks.onSettings();
+  shell.review.review = { pending: null, summary: { highlight_focus_node_id: null }, action: slot("review-action"),
+    windowRequest: slot("window-request"), highlightRun: slot("highlight-run") };
   await publish([originalSummary, { ...summary(TASK_B), session_id: "a".repeat(32),
     execution_session_id: "a".repeat(32), request_id: "b".repeat(32), plan_request_id: shell.snapshot.planRequestId,
     session_kind: "sync-execution", task_kind: "sync-plan", session_state: "active", session_released: false }]);
   assert.equal(executionExists(shell), true, "execution's same-request transition remains intact");
   assert.equal(shell.review.executionWindowDirty, true);
+  assert.equal(previousDrain.stopped, true, "session replacement stops its old drain");
+  previousDrain.args[5](TASK_B, "9".repeat(32));
+  assert.equal(shell.snapshot.sessionReleased, false, "the superseded drain cannot release the new session");
 });
+
+for (const state of ["mismatch", "advanced"]) {
+  cases.set("plan-again-" + state, async () => {
+    const origin = completedPlan(TASK_A);
+    const harness = await loadScenario({ snapshot: frozenPlan, initialSummary: origin, extra: [observer] });
+    const admission = deferred();
+    harness.planAgain = () => admission.promise;
+    harness.callbacks.onPlanAgain();
+    const child = { ...completedPlan(TASK_B), session_id: "6".repeat(32),
+      request_id: "7".repeat(32), plan_request_id: "7".repeat(32), session_released: false };
+    if (state === "advanced") Object.assign(child, {
+      plan_request_id: "8".repeat(32), execution_session_id: "a".repeat(32),
+      session_kind: "verify", session_state: "active",
+    });
+    const publish = await holdList(harness);
+    await publish([origin, child]);
+    const listed = harness.probe.task(TASK_B);
+    const drain = harness.drains.find(({ args }) => args[0] === TASK_B);
+    let reads = 0;
+    harness.listTasks = async () => { reads++; throw new Error("list transport unavailable"); };
+    admission.resolve({ task_id: TASK_B, request_id: "8".repeat(32), session_id: "9".repeat(32) });
+    await until(() => reads, "Plan again list");
+    assert.equal(reads, 1);
+    assert.equal(harness.probe.task(TASK_B), listed);
+    assert.equal(listed.snapshot.sessionId, child.session_id);
+    assert.equal(listed.snapshot.planRequestId, child.plan_request_id);
+    assert.equal(drain.stopped, false);
+    assert.equal(harness.task.id, TASK_A);
+  });
+}
 
 for (const state of ["closed", "active", "batch-draft"]) {
   cases.set("late-create-" + state, async () => {
@@ -1656,7 +1684,8 @@ cases.set("delayed-plan-again-closed", async () => {
   const origin = completedPlan(TASK_A);
   const harness = await loadScenario({ snapshot: frozenPlan, initialSummary: origin, extra: [observer] });
   const admission = deferred();
-  harness.planAgain = () => admission.promise;
+  let submissions = 0;
+  harness.planAgain = () => { submissions++; return admission.promise; };
   harness.callbacks.onPlanAgain();
   const child = { ...completedPlan(TASK_B), session_id: "9".repeat(32),
     request_id: "8".repeat(32), plan_request_id: "8".repeat(32) };
@@ -1667,8 +1696,15 @@ cases.set("delayed-plan-again-closed", async () => {
   await until(() => !harness.probe.task(TASK_B), "listed child closed");
   harness.listTasks = () => Promise.reject(new Error("list transport unavailable"));
   admission.resolve({ task_id: TASK_B, request_id: child.request_id, session_id: child.session_id });
-  await turns();
+  await until(() => harness.membership?.retry, "confirmed Plan again needs a list");
   assert.ok(!harness.probe.task(TASK_B), "late admission cannot reopen a closed child");
+  let reads = 0;
+  harness.listTasks = async () => { reads++; return { tasks: [observer, origin] }; };
+  harness.membership.retry();
+  await until(() => harness.membership === null, "membership retry settled");
+  assert.equal(reads, 1);
+  assert.equal(submissions, 1);
+  assert.ok(!harness.probe.task(TASK_B));
 });
 
 for (const destination of ["settings", "task"]) {
@@ -1699,6 +1735,72 @@ for (const destination of ["settings", "task"]) {
   await until(() => harness.probe.task(TASK_B), "admitted background task");
   assert.equal(harness.settingsVisible, destination === "settings");
   if (destination === "task") assert.equal(harness.task.id, TASK_A);
+  });
+}
+
+for (const state of ["edited", "closed", "failed"]) {
+  cases.set("batch-reconcile-" + state, async () => {
+    const harness = await loadScenario({ extra: [observer] });
+    const { callbacks, railCallbacks, probe } = harness;
+    const publish = await holdList(harness);
+    const batch = deferred();
+    const manual = deferred();
+    let creates = 0;
+    harness.createTask = () => ++creates === 1 ? batch.promise : manual.promise;
+    callbacks.onEdit("source", "C:\\batch");
+    callbacks.onEdit("target", "D:\\target");
+    callbacks.onAddPair();
+    callbacks.onStartBatch();
+    await until(() => creates === 1, "batch child requested");
+    if (state !== "failed") railCallbacks.onCreate();
+    // This authoritative list omits the observer's child while Create is outstanding.
+    await publish([summary()]);
+    const pending = deferred();
+    let reads = 0;
+    harness.listTasks = () => { reads++; return pending.promise; };
+    batch.resolve({ task_id: TASK_B });
+    await until(() => reads, "fresh list after omission");
+    assert.ok(!probe.task(TASK_B));
+    const retained = [observer, summary(), summary(TASK_B)];
+    if (state === "failed") {
+      harness.listTasks = async () => { throw new Error("list transport unavailable"); };
+      pending.reject(new Error("list transport unavailable"));
+      await until(() => !harness.setup.batchRunning && harness.membership, "failed membership read");
+      harness.listTasks = async () => ({ tasks: retained });
+      harness.membership.retry();
+      await until(() => probe.task(TASK_B) && !harness.membership, "retry reveals blank child");
+    } else {
+      // A concurrent Create reveals the child before the batch's own list lands.
+      retained.push(summary(TASK_C));
+      harness.listTasks = async () => ({ tasks: retained });
+      manual.resolve({ task_id: TASK_C });
+      await until(() => probe.task(TASK_B), "concurrent list reveals batch child");
+      if (state === "closed") {
+        probe.close(TASK_B);
+        await until(() => !probe.task(TASK_B), "batch child closed");
+        harness.listTasks = async () => ({ tasks: retained.filter(task => task.task_id !== TASK_B) });
+      } else {
+        probe.select(TASK_B);
+        await until(() => harness.model !== null, "editable child");
+        callbacks.onEdit("source", "E:\\my-draft");
+      }
+      probe.select(TASK_A);
+      const restart = deferred();
+      const current = harness.listTasks;
+      harness.listTasks = () => { reads++; return restart.promise; };
+      pending.resolve({ tasks: retained });
+      await until(() => reads === 2, "superseded list restarts");
+      assert.equal(harness.setup.batchRunning, true);
+      if (state === "closed") assert.ok(!probe.task(TASK_B), "stale list cannot reopen the child");
+      harness.listTasks = current;
+      restart.resolve(await current());
+      await until(() => !harness.setup.batchRunning, "batch stopped after list restart");
+      if (state === "closed") assert.ok(!probe.task(TASK_B));
+      else assert.equal(probe.task(TASK_B).attempts.start.form.source.text, "E:\\my-draft");
+    }
+    assert.equal(harness.setup.batch[0].state, "stopped");
+    assert.equal(creates, state === "failed" ? 1 : 2);
+    assert.equal(harness.calls.some(call => call[0] === "start-plan"), false);
   });
 }
 

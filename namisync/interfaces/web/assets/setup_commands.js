@@ -24,7 +24,7 @@ function lapsedChoiceCause(rowNames, kind) {
 
 export function createSetupCommands({
   tasks, nav, currentTask, selectTask, renderTasks, refreshTasks, adoptTaskStart,
-  createTaskShell, currentBlankTask, watchCreation,
+  createTaskShell, currentBlankTask, removalToken, reconcileCreation,
   currentReviewTask, retainedReviewTask, renewReviewAction, listedSessionStale,
   capacity, capacityRefusal, clearFullRail, freeTaskSlot,
 }) {
@@ -826,7 +826,7 @@ export function createSetupCommands({
     const navigation = nav.view.token;
     const requestToken = capacity();
     const again = attempt.kind === "plan-again";
-    const pending = again ? watchCreation() : null;
+    const before = again ? removalToken() : null;
     attempt.dispatched = true;
     renderTasks();
     let result;
@@ -856,8 +856,6 @@ export function createSetupCommands({
       renderTasks();
       if (!START_ADMISSION_REFUSALS.has(error?.code)) void loadTaskSetup(task);
       return;
-    } finally {
-      pending?.finish();
     }
     if (!currentFormAttempt(task, form, attempt)) return;
     form.attempt = null;
@@ -865,16 +863,12 @@ export function createSetupCommands({
       clearFullRail();
       // A list may have shown this child already, even after Execute or Verify.
       const child = tasks.get(result.task_id);
-      if (pending.closed(result.task_id)) {
-        renderTasks();
-        return;
-      }
-      const needsList = !child && pending.needsList();
+      const needsList = child ? child.snapshot.planRequestId !== result.request_id : before !== removalToken();
       if (needsList) {
         renderTasks();
-        try { await refreshTasks(true); } catch (_error) { return; }
-        if (tasks.get(task.id) !== task || tasks.get(result.task_id)?.snapshot.planRequestId !== result.request_id) return;
-      } else if (child?.snapshot.planRequestId !== result.request_id) adoptTaskStart(result, "sync-plan");
+        if (!await reconcileCreation() || tasks.get(task.id) !== task
+            || tasks.get(result.task_id)?.snapshot.planRequestId !== result.request_id) return;
+      } else if (!child) adoptTaskStart(result, "sync-plan");
       if (nav.view.token === navigation && nav.location.taskId === task.id && nav.location.page === "task") {
         selectTask(result.task_id);
       }

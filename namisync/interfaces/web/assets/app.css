@@ -545,6 +545,7 @@ body {
   margin-block-start: var(--space-1);
 }
 
+.nami-task-rail__retry-list[hidden],
 .nami-task-rail__retry[hidden] {
   display: none;
 }

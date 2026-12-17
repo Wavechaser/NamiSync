@@ -2314,6 +2314,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0429"></a>
+
+- MODERATE - FIXED (2026-12-17). Create uncertainty retention. A delayed
+  New task could still say the outcome was unavailable after the host
+  confirmed creation, inviting another submission. The task command
+  ignored the settled notification because it had no message. It now
+  clears that status on settlement. The shell probe distinguishes an
+  unconfirmed list from an unconfirmed creation and checks that list
+  retry sends no Create. Submitting still preserves a full-rail notice
+  and fixed uncertainty still blocks replay.
+
 <a id="bug-0427"></a>
 
 - MODERATE - FIXED (2026-12-17). Execution control and review coupling.

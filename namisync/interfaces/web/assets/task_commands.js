@@ -10,7 +10,7 @@ import {
   executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease, planCommand,
 } from "./task_record.js";
 import { isTerminalState, taskRecoveryActions } from "./task_status.js";
-import { cause, causeCodes, TASK_CAPACITY } from "./causes.js";
+import { cause, causeCodes } from "./causes.js";
 import { slot } from "./read_token.js";
 
 const UNKNOWN_OUTCOME_GUIDANCE = cause("outcome_unconfirmed");
@@ -216,6 +216,7 @@ export function createTaskCommands(commands) {
     }
     // An accepted list also overtakes any other outstanding list.
     taskMutation.renew();
+    listRecovery = {};
     const retainedIds = new Set();
     for (const summary of result.tasks) {
       retainedIds.add(summary.task_id);
@@ -236,40 +237,51 @@ export function createTaskCommands(commands) {
     return true;
   }
 
-  // A list can reveal a new task before Create or Plan again returns its ID.
-  // Track removals only while waiting. After a full rail of churn use a fresh list.
-  const pendingCreations = new Set();
+  // A child can appear and close before the receipt names it. Only a
+  // removal makes an absent child's membership ambiguous.
+  let removal = {};
+  const removalToken = () => removal;
+  // A later accepted list retires both the notice and late failures.
+  let listRecovery = {};
 
-  function watchCreation() {
-    const removed = new Set();
-    pendingCreations.add(removed);
-    return {
-      closed: id => removed.has(id),
-      needsList: () => removed.size === TASK_CAPACITY,
-      finish: () => pendingCreations.delete(removed),
-    };
+  async function reconcileCreation() {
+    const recovery = listRecovery;
+    taskMutation.renew();
+    try {
+      await refreshTasks(true);
+      return true;
+    } catch {
+      recovery.retry = retryTaskList;
+      renderTasks();
+      return false;
+    }
+  }
+
+  async function retryTaskList() {
+    if (!listRecovery.retry || listRecovery.checking) return;
+    const recovery = listRecovery;
+    recovery.checking = true;
+    renderTasks();
+    if (!await reconcileCreation() && listRecovery === recovery) {
+      recovery.checking = false;
+      renderTasks();
+    }
   }
 
   async function createTaskShell(onDelayed) {
-    const pending = watchCreation();
+    const before = removal;
     let result;
     try {
       result = await createTask(onDelayed);
     } catch (error) {
       if (!(error instanceof TaskCreateUncertainError) && error?.code !== "task_capacity") freeTaskSlot();
       throw error;
-    } finally {
-      pending.finish();
     }
-    taskMutation.renew();
     clearFullRail();
     const id = result.task_id;
-    if (pending.closed(id)) return null;
+    if (!tasks.has(id) && before !== removal) return await reconcileCreation() ? tasks.get(id) ?? null : null;
+    taskMutation.renew();
     if (tasks.has(id)) return tasks.get(id);
-    if (pending.needsList()) {
-      try { await refreshTasks(true); } catch { return null; }
-      return tasks.get(id) ?? null;
-    }
     return adoptTask({
       task_id: result.task_id,
       session_id: null,
@@ -303,7 +315,8 @@ export function createTaskCommands(commands) {
       const task = await createTaskShell((recovery) => {
         if (createAttempt === attempt) {
           attempt.recovery = recovery;
-          if (recovery.message !== null) renderHostCause(recovery.message);
+          if (recovery.state === "settled") renderHostCause(cause("host_ready"));
+          else if (recovery.message !== null) renderHostCause(recovery.message);
           renderTasks();
         }
       });
@@ -368,9 +381,7 @@ export function createTaskCommands(commands) {
     commands.session.retireSessionCommands(task);
     cancelAutomaticReview(task);
     task.attempts.drain.stopDrain?.();
-    for (const removed of pendingCreations) {
-      if (removed.size < TASK_CAPACITY) removed.add(task.id);
-    }
+    removal = {};
     tasks.delete(task.id);
     freeTaskSlot();
   }
@@ -607,9 +618,10 @@ export function createTaskCommands(commands) {
     closeRetainedTask, retryTaskUpdates, taskCloseBlockReason, readListedSession,
     adoptTaskStart, readUncertainExecution, observeOriginalExecution,
     setupActions: {
-      createTaskShell, currentBlankTask, watchCreation, listedSessionStale,
+      createTaskShell, currentBlankTask, removalToken, reconcileCreation, listedSessionStale,
       capacity: () => capacityToken, capacityRefusal, clearFullRail, freeTaskSlot,
     },
+    get listRecovery() { return listRecovery.retry ? listRecovery : null; },
     get createAttempt() { return createAttempt; },
     get bulkControl() { return bulkControl; },
   };

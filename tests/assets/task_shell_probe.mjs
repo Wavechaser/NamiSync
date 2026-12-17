@@ -1035,6 +1035,7 @@ assert.ok(byText("Task 1") === undefined, "closed task is absent");
 assert.equal(taskButtons()[0]?.ariaCurrent, "page", "close selects the newest task");
 lists[5].resolve({ tasks: retainedThroughF });
 await until(() => lists.length === 7);
+assert.equal(taskButton("Task 1"), undefined, "the stale list cannot restore a closed task even while rereading");
 lists[6].resolve({ tasks: retainedThroughF.filter((task) => task.task_id !== TASK_A) });
 await turns();
 assert.ok(byText("Task 1") === undefined, "a delayed list cannot restore a closed task");
@@ -2678,9 +2679,11 @@ const retainedExecution = {
     return creates[base];
   };
   const currentCard = () => taskButtons().find((button) => button.ariaCurrent === "page")?.dataset.taskLabel;
-  const [fallbackId, droppedId, lateId, settingsId] = ["b1", "b2", "b3", "b4"].map((pair) => `task-${pair.repeat(16)}`);
+  const [fallbackId, droppedId, lateId, settingsId, retryId] = ["b1", "b2", "b3", "b4", "b5"].map((pair) => `task-${pair.repeat(16)}`);
+  const initialLists = lists.length;
   await create(fallbackId);
   await create(droppedId);
+  assert.equal(lists.length, initialLists, "uncontested Create opens immediately without a list");
   const fallbackLabel = taskButtons()[1].dataset.taskLabel;
   const enumeration = await requestList();
   const overtaken = await create();
@@ -2690,7 +2693,11 @@ const retainedExecution = {
   await turns();
   assert.equal(currentCard(), fallbackLabel, "a dropped selection falls back to the newest task");
   assert.notEqual(globalThis.taskHarness.viewToken(), beforeFallback, "the task-list fallback selection renews the view token");
+  const retained = [bystander, retainedExecution, blankTask(fallbackId), blankTask(lateId)];
   overtaken.resolve({ task_id: lateId });
+  await until(() => lists.length === initialLists + 2, "omission requires a fresh list before adopting Create");
+  assert.equal(probe.task(lateId), undefined);
+  lists.at(-1).resolve({ tasks: retained });
   await until(() => probe.task(lateId));
   await turns();
   assert.equal(currentCard(), taskButtons()[0].dataset.taskLabel,
@@ -2704,6 +2711,48 @@ const retainedExecution = {
   assert.equal(settingsButton().ariaCurrent, "false", "a create completed from Settings opens its task");
   assert.equal(currentCard(), taskButtons()[0].dataset.taskLabel);
   assert.notEqual(globalThis.taskHarness.viewToken(), beforeCreate, "a create completed from Settings renews the view token");
+
+  // A confirmed Create after an unrelated Close can need a list. Failure
+  // leaves a list action, without a second Create or a deferred page switch.
+  const selected = currentCard();
+  const pending = await create();
+  const closeBase = closes.length;
+  walk(app).find(element => element.ariaLabel === `Close ${fallbackLabel}`).click();
+  await until(() => closes.length === closeBase + 1);
+  closes.at(-1).resolve({ task_id: fallbackId, session_id: null, disposition: "closed" });
+  await until(() => !probe.task(fallbackId));
+  const listBase = lists.length;
+  const callBase = calls.length;
+  pending.notify({ state:"unavailable", canCheck:true, message:cause("outcome_unavailable") });
+  assert.equal(status.hidden, false);
+  pending.notify({ state:"settled", canCheck:false, message:null });
+  pending.resolve({ task_id: retryId });
+  await until(() => lists.length === listBase + 1);
+  lists.at(-1).reject(new Error("task list unavailable"));
+  await turns();
+  assert.equal(probe.task(retryId), undefined);
+  const guidance = byText("Task created. Could not confirm whether it is still open.");
+  assert.ok(guidance);
+  assert.equal(status.hidden, true, "settled Create clears uncertainty before membership retry");
+  const retry = walk(app).find(element => element.classList.values.has("nami-task-rail__retry-list"));
+  assert.equal(retry.textContent, "Retry task list");
+  assert.equal(retry.hidden, false);
+  assert.equal(retry.disabled, false);
+  retry.click();
+  await until(() => lists.length === listBase + 2);
+  assert.equal(retry.disabled, true);
+  assert.deepEqual(calls.slice(callBase), [["list"], ["list"]], "confirmation and retry only read membership");
+  const staleRetry = lists.at(-1);
+  void globalThis.taskHarness.refreshTasks();
+  await until(() => lists.length === listBase + 3);
+  lists.at(-1).resolve({ tasks: [bystander, retainedExecution, ...[lateId, settingsId, retryId].map(blankTask)] });
+  await until(() => retry.hidden);
+  staleRetry.reject(new Error("late list failure"));
+  await turns();
+  assert.ok(taskButton(probe.task(retryId).label));
+  assert.equal(currentCard(), selected, "list retry does not replay Create navigation");
+  assert.equal(retry.hidden, true);
+  assert.equal(guidance.textContent, "");
   await showListed(retainedExecution);
   await turns();
 }

@@ -1127,7 +1127,11 @@ GPL bytes remain LF-pinned and exact; notices cover current packaged dependencie
 and derived assets. URLs are inert; no remote load/navigation. Close/Escape restore
 available invoker and background inertness through exit. Task navigation/drafts/
 activity survive Settings; background updates never navigate away. An unraced
-successful New task opens its task; clicking a task returns to it.
+successful New task opens its task if the user has not moved elsewhere.
+Clicking a task returns to it. When a confirmed creation needs a fresh
+list and that read fails, the rail reports that the task was created but
+its current membership is unknown. Retry task list rereads membership
+only. It never repeats Create, Plan again or a stopped pair.
 
 ### Navigation
 

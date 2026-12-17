@@ -1878,54 +1878,22 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     readback and pending Space. The five affected installed journeys
     passed again after corrections. Product −19, tests −750, tools +6.
 
-- **M2-S13 Preset feedback and advisory availability** (active).
-  - **Boundary.** Deliver one Setup change across preset projection and
-    bridge, preset store and editor, Setup commands and controls, their
-    workflow, wire, browser and installed witnesses and owning docs.
-    Match preset folders by an opaque key including their volume identity.
-    Two volume roots both display an empty relative path. Challenge a
-    same-name replacement on another drive and a late reply after rename.
-    Keep the bounded whole-list probe on new locations and explicit refresh.
-    No admission, storage or transport policy change. Include integrated
-    review of Apply effects and write outcomes.
-  Simplify the Presets card and Recent pairs together. Separate a listing
-  read from a check of whether its folders appear available.
-  - **Probe once up front** for each list when first needed. Reuse the
-    indications across task switches and unchanged rereads. Recheck on
-    explicit refresh or for changed locations. Avoid probing every folder
-    after incidental edits or a rename. Ignore late results for replaced
-    entries. Allow Apply and recent-pair selection even while checking
-    or after a negative or failed probe. Online never grants authority.
-  - **At the gesture** validate the current entry and originating draft.
-    Apply admits folders afresh and installs the preset's folders and
-    applicable options in Setup together or changes nothing. Recent pairs
-    populate the folder fields and check both choices, with a next step for
-    unavailable folders. The difference is deliberate. Apply also replaces
-    options, while a recent pair only fills fields the user can correct.
-    Keep Create's own admission and all unrelated edit and busy guards.
-    Reconcile both the controls and command checks with
-    [DESKTOP_UI](DESKTOP_UI.md#recent-pairs-and-batches).
-  - **One message lifetime.** Every preset outcome stays until the next
-    preset action or until the user leaves the editor by switching task or
-    task type or leaving Setup. Form edits, folder rechecks and list
-    rereads do not affect it. Delete the outcome-specific validity rules
-    and the form and folder comparisons behind them. This also shows
-    a refusal that arrives after a form edit, which
-    [BUG-0422](BUGS.md#bug-0422) left dropped. An outcome arriving after
-    the user left stays silent, and the list shows what is saved.
-    The message lifetime never decides effects. Apply still checks the
-    originating draft and folders before it installs. Derive prerequisites
-    from the current inputs. Preserve typed names. A failed listing
-    refresh cannot reverse a successful write.
-  - **Gate.** Count probes across initial display, navigation and rereads.
-    Try a drive reconnected after an offline probe and one removed after
-    an online probe, plus a delayed probe during Apply. Check late saves
-    and refusals across form edits, folder rechecks, rereads and leaving
-    the editor. No stale overwrite, repeated write or lost outcome while
-    the editor stays open. B20 Update remains separate.
+- **M2-S13 Preset feedback and advisory availability** (complete,
+  `d4c94736`). Reuse availability by folder identity through unchanged
+  reads and renames. Explicit Refresh or new locations check the bounded
+  list. Listing reads do not wait for checks. Apply admits the clicked
+  folders and installs the fresh options only in the unchanged draft.
+  Recent pairs fill editable fields and check both. Replaced per-outcome
+  scope rules with one editor lifetime ([BUG-0422](BUGS.md#bug-0422)).
+  - **Checks.** 260 focused cases and six installed journeys passed.
+    Independent diff and integrated review covered write outcomes, changed
+    volumes and Apply. After coalescing repeated Refresh during a slow
+    probe, 28 preset and token cases passed again. Product +6 (including
+    the opaque folder key on summary and probe), tests +88, tools unchanged.
+    The existing folder delay notice is [BUG-0428](BUGS.md#bug-0428).
 
-- **M2-S14 Task creation and rail membership** (shared removal token
-  accepted for implementation after S13). Keep immediate adoption when
+- **M2-S14 Task creation and rail membership** (active, shared removal
+  token approved). Keep immediate adoption when
   uncontested. Retire the fast path after unrelated removals below
   saturation. Currently `task_commands.js` records up to 128 distinct
   removed IDs per outstanding request solely to distinguish an unseen
@@ -1946,6 +1914,12 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   | A changed or unconfirmed batch child stops that pair. | Keep automatic submission only for the same retained, unedited blank without a Close hold and with a live origin. Starting after an edit could apply different folders. Requiring manual starts for every child would defeat the batch. | Removing automatic starts would delete the handoff in `setup_commands.js` but lose the feature. Keep changed-child negative tests. Never resume a stopped pair on a later list. |
   | A confirmed creation may be missing from the rail. A lost receipt may leave the user unsure whether to create again. | Keep those cases distinct to avoid duplicates. On confirmation followed by list failure, say creation succeeded and membership is unknown. Offer a list retry. On lost delivery use Check when available, leave fixed uncertainty explicit. | No guessing from the newest task or replaying Create or Plan again. Keep original-result recovery and failed-list feedback. A list establishes membership only. |
   | The rail can show fewer than 128 tasks but still refuse creation. | Keep an honest capacity refusal. `task_lifecycle.py` counts reserved and retiring slots too. Inferring free slots from visible rows could prompt futile retries. | Keep host admission, refusal expiry and full-rail recovery. No second slot count or host membership revision. |
+
+  **Boundary.** One change to task and Setup commands, app composition,
+  rail feedback, matching Setup and rail probes and interface and desktop
+  contracts. Verify the races below, host capacity and installed journeys.
+  Keep existing command, recovery and admission policy. Challenge late
+  replies and list retry with independent diff and integrated review.
 
   **Accepted design.** Capture one shared removal token at submission,
   renewed by `removeTask` on confirmed Close or authoritative omission.

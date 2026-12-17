@@ -211,6 +211,7 @@ function renderTasks() {
     !taskPageShown(),
     bulkControl,
     views,
+    taskCommands.listRecovery,
   );
   let task = null;
   if (!taskPageShown()) panel.renderSettings();
