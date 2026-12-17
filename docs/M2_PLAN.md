@@ -19,11 +19,10 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
 ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-exit).
-The [second pass](#further-simplification) opened with the S14 and S15
-investigations on 2026-12-17. Review effort follows consequence. The user
-authorized S10 through S14 in order, including the shared removal token.
-Keep the current observation protocol through S14 and stop before S15
-for the user's decision on snapshot-driven transport.
+The [second pass](#further-simplification) completed S10 through S14
+on 2026-12-17, including the shared removal token. Review effort follows
+consequence. Stop before S15 for the user's decision on snapshot-driven
+transport. The existing observation protocol remains in place.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1717,6 +1716,12 @@ extra layer over the same decisions does not count as simplification.
 The S14 investigation led to a separate implementation decision for the
 shared removal token. S15 implementation still needs a separate decision.
 
+Across S10–S14 (`547da279` to `a438aa23`), nonblank product lines fell
+by 130, tests grew by 143 and tools by 6, for a net increase of 19.
+All 55 headed checks passed across runs. The ordinary suite needed a
+focused Inventory rerun. A later Plan Review probe passed in isolation
+after Node exited abnormally.
+
 **Investigation standard for S14 and S15** (user direction, 2026-12-17).
 For each difference, identify the user's loss, whether an ordinary action
 could lead to a wrong or unsafe decision, the behavior's independent value,
@@ -1892,13 +1897,14 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     the opaque folder key on summary and probe), tests +88, tools unchanged.
     The existing folder delay notice is [BUG-0428](BUGS.md#bug-0428).
 
-- **M2-S14 Task creation and rail membership** (active, shared removal
-  token approved). Keep immediate adoption when
-  uncontested. Retire the fast path after unrelated removals below
-  saturation. Currently `task_commands.js` records up to 128 distinct
-  removed IDs per outstanding request solely to distinguish an unseen
-  child from one already closed without another read.
-  - **Evidence.** At `a425c223`, 37 focused Setup and host checks passed.
+- **M2-S14 Task creation and rail membership** (complete, `1d27d8b8` and `a438aa23`).
+  A shared token now changes only at confirmed Close or authoritative
+  omission. Reuse an exact listed child. For an unseen child after a
+  removal or a mismatched Plan, reconcile against a fresh list. A failed
+  read offers Retry task list without replaying creation or a batch start.
+  Check clears the old Create warning on settlement
+  ([BUG-0429](BUGS.md#bug-0429)).
+  - **Investigation.** At `a425c223`, 37 focused Setup and host checks passed.
     Simulated command-module races needed no extra list at 127 removals,
     one for an untracked ID at 128. A child removed next stayed gone.
     Failed reconciliation silently left an unseen child off the rail.
@@ -1915,34 +1921,19 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   | A confirmed creation may be missing from the rail. A lost receipt may leave the user unsure whether to create again. | Keep those cases distinct to avoid duplicates. On confirmation followed by list failure, say creation succeeded and membership is unknown. Offer a list retry. On lost delivery use Check when available, leave fixed uncertainty explicit. | No guessing from the newest task or replaying Create or Plan again. Keep original-result recovery and failed-list feedback. A list establishes membership only. |
   | The rail can show fewer than 128 tasks but still refuse creation. | Keep an honest capacity refusal. `task_lifecycle.py` counts reserved and retiring slots too. Inferring free slots from visible rows could prompt futile retries. | Keep host admission, refusal expiry and full-rail recovery. No second slot count or host membership revision. |
 
-  **Boundary.** One change to task and Setup commands, app composition,
-  rail feedback, matching Setup and rail probes and interface and desktop
-  contracts. Verify the races below, host capacity and installed journeys.
-  Keep existing command, recovery and admission policy. Challenge late
-  replies and list retry with independent diff and integrated review.
-
-  **Accepted design.** Capture one shared removal token at submission,
-  renewed by `removeTask` on confirmed Close or authoritative omission.
-  Compare only for an absent child. An unchanged token permits adoption
-  from its exact receipt. Fence older lists on adoption. A changed token
-  costs at most one additional logical list at this decision, including a
-  known closure. Plan again can substitute that read for its usual list.
-  Transport can retry once and superseded lists restart. Recheck identity
-  and local edits after the wait. This relies on every removal passing
-  through the same owner. Exercise both routes and a stale list after Close.
-  Change the synthetic `plan-again` case in `setup_app_probe.mjs` that
-  currently expects replacement on a different Plan under the same ID.
-  The registry creates a fresh child. Propose reconciliation on mismatch
-  and test preservation of an advanced session for the same Plan.
+  **Checks.** Independent diff and integrated review, 29 focused browser
+  cases and 13 host cases covered both removal routes, older lists,
+  failed and superseded retries, advanced Verify, delayed Create,
+  capacity and edited or closed children. Immediate Create preserves unrelated
+  host feedback. Product +25 including visible list recovery, tests +158, tools unchanged.
 
   **Why keep a token?** The existing `taskMutation` also changes on list
   acceptance, session admission, terminal delivery and release. Reusing it
   would remove even the dedicated token but let an unrelated task
   finishing block a batch child on list failure. The capacity token also
   changes on failed admissions. The narrower trigger avoids both kinds
-  of extra stalls. Recheck selection, Close and list adoption
-  after S10, replacement identity at B9 and filtering at B10. Filtering
-  must never count as removal.
+  of extra stalls. Recheck replacement identity at B9 and filtering
+  at B10. Filtering must never count as removal.
 
 - **M2-S16 Tests, verification and segment close** (proposed, after S10–S15).
   Retire tests of withdrawn behavior as each change lands. Review the

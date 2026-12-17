@@ -331,9 +331,11 @@ Plan and Inventory now share review commands. The desktop follows each
 original request through delayed replies and keeps preset edits with
 their original draft. The first pass met its size requirements at the S9
 measurement. All 55 headed checks passed across runs, including frame
-and data isolation. A
-[second pass](docs/M2_PLAN.md#further-simplification) is proposed to
-simplify review loading, table navigation, Setup feedback and testing.
+and data isolation. The
+[second pass](docs/M2_PLAN.md#further-simplification) now loads only
+visible reviews, moves between loaded rows locally, treats folder
+availability as advisory and reconciles late task creation after a removal.
+The desktop observation decision remains open.
 
 ### M2 Segment B
 

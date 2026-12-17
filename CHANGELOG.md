@@ -23,6 +23,22 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Simplify desktop reviews, Setup and task creation (2026-12-17)
+
+- Load Plan and Inventory when visible. Keep controls and original
+  command recovery available during a reread. Skip busy automatic
+  Follow jumps and keep explicit navigation available.
+- Move locally through loaded rows. Keep Shift and Ctrl ranges with
+  the host and retire a range when plain travel lands. A pending move
+  leaves Space on the displayed scope.
+- Reuse folder checks across unchanged lists and renames. Try a preset
+  or recent pair even after an offline indication. Apply checks folders
+  afresh and replaces options only in the unchanged draft. Save answers
+  survive edits and rereads in the same editor.
+- Replace per-request removal histories with one shared token. When a
+  confirmed creation needs a fresh list and that read fails, Retry task
+  list checks membership without creating another task.
+
 #### Plan a second desktop simplification pass (2026-12-17)
 
 - Reassessed S14 and S15 by user consequence and the cost of keeping

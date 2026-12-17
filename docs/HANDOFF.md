@@ -5,28 +5,34 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## S14 and S15 tradeoffs — 2026-12-17, against `ea2c920a`
+## S10 through S14 — 2026-12-17, against `a438aa23`
 
-**Next** — [Further simplification](M2_PLAN.md#further-simplification)
-records the user's revised investigation standard. S15 recommends B
-(snapshot-driven application) for consideration. The user is still
-weighing S15 and will clarify procedures separately. Wait for the S15
-decision and S10 acceptance before product edits. B in the comparison
-is unrelated to Segment B, which stays paused.
+**Next** — Stop before [S15](M2_PLAN.md#further-simplification) for the
+user's decision. Compare B (snapshot-driven application) and C (latest
+host state read) by user consequences, failure modes removed and new
+recovery obligations. Check the Verify status card before dropping
+automatic navigation. Segment B remains paused.
 
-**Done** — `d0bb90c4` weighs delayed rail adoption against removal history.
-`ea2c920a` compares current delivery, one application observation per
-delivery and an idempotent host read. Recheck the Verify status card
-before proposing to drop automatic navigation. The S10 study at
-`c2642ba7` still applies subject to S15. Its stuck Close remains unfixed.
+**Done** — Simplified visible review loading, Follow, row navigation,
+Setup feedback and late task adoption. The shared removal token keeps
+uncontested creation immediate. A list retry never repeats creation.
+[BUG-0428](BUGS.md#bug-0428) remains open for slow typed-folder feedback.
 
-**Verified** — 334 existing drain, transport, Setup, Inventory frontend
-and review matrix cases passed. Independent review and diff checks
-passed. The alternatives are source-based assessments.
+**Verified** — All 13 import contracts and all 55 headed checks passed
+across runs. After the Create feedback correction, all three native host
+checks passed. Running transport activation before frame checks gave
+24 passes with foreground checks intact.
 
-**In flight** — No pending edits or reviews. No new worktree or branch.
-The pre-existing Claude worktree and `build/s5-frame-5576.json` were
-untouched. Nothing pushed.
+The ordinary suite at `1d27d8b8` had 9,154 passes, five skips and one
+failure. Inventory partial pause `[0-resume]` exhausted the terminal
+record poll budget. All four variants passed on rerun. After the
+correction, Inventory, Setup frontend and frontend static had 435 passes
+and one abnormal Node exit (3221226505 after printing `ok`). The Plan
+Review generation-safety case passed in isolation.
 
-**Not verified** — No prototype, timing, headed, import or full suite
-run. No product, protocol or procedure changes.
+**In flight** — None. Local commits on `milestone2` only. The existing
+Claude worktree and earlier build files were untouched.
+
+**Not verified** — Neither intermittent failure has a confirmed cause.
+No fresh full ordinary run after the correction, release build or new
+timing measurements. S15 transport is unchanged.
