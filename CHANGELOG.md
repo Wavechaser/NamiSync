@@ -83,9 +83,11 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   travel commands first and prevents Space from using an abandoned range.
   S13 gives every preset message one lifetime. Each row closes only when
   its listed deletions are gone.
-- Replaced the open-ended S16 with three closing rows: test speed with four
-  named fixes, test retirement from a closed list under one rule, and
-  segment close.
+- Split the closing work into S16–S18. S16 weighs direct Node launch
+  against its maintenance cost and investigates parallel timeouts.
+  S17 protects independent checks, includes five browser probes and
+  repeats three maintenance changes to measure test coupling. S18 checks
+  which behaviors disappeared and covers the S15 follow-up journeys.
 
 #### Desktop consolidation (2026-12-16 – 2026-12-17)
 

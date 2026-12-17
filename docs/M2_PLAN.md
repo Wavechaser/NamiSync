@@ -1927,74 +1927,118 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   at B10. Filtering must never count as removal.
 
 **Closing rows** (user direction, 2026-12-18). S16 to S18 replace the single
-open-ended S16 row. Run them in order: faster tests make the rest cheaper.
+open-ended S16 row. Run them in order so faster tests make the rest cheaper.
 
 - **M2-S16 Test speed** (proposed, after S15). A serial run at `4bfb1366`
   took 670 s for 9,088 passing tests. The 10 slowest tests took 13% of the
-  time and the 50 slowest 28%. Make these four fixes without losing a check:
+  time and the 50 slowest 28%. Reduce these costs while keeping the checks.
 
   | Cost | Fix | Saves about |
   | --- | --- | ---: |
   | The text-comparison checks in `test_frontend_static.py` scan all 45 page assets twice for each of 43 cases. | Scan each case against a small sample. The check of the real assets stays. | 31 s, measured with the same result on all 43 |
-  | `run_node_probe` starts a Python wrapper for each of 224 Node launches. | Start Node directly in its job. Keep the memory limit, timeout and tree cleanup. | 31 s, measured per launch |
-  | `test_sync_start_entries_stay_within_two_per_task_at_the_task_cap` runs real syncs up to the cap of 128. | Use a small cap. The real number stays pinned in its own test. | 21 s, estimated |
+  | `run_node_probe` starts a Python wrapper for each of 224 Node launches. | Consider direct launch under the same Windows Job guarantees. | 31 s total, estimated from per-launch measurements |
+  | `test_sync_start_entries_stay_within_two_per_task_at_the_task_cap` runs real syncs up to the cap of 128. | Use a small configured cap. Preserve saturation, refusal, replay and response ownership coverage. Keep the independent check of 128. | 21 s, estimated |
   | `test_each_support_module_has_one_import_spelling` resolves the same paths repeatedly. | Resolve each path once. | 6 s, estimated |
 
-  The fixes alone leave a serial run near 580 s. With 12 workers the suite
-  took 125 and 126 s and passed both times. With `-n auto` two tests failed
-  on five-second waits and passed alone:
-  `test_inventory_capacity_frees_only_by_closing_a_task_that_used_inventory`
-  and `test_copied_dispatcher_partial_pause_and_terminal_reconciliation`.
-  Fix those waits. Then accept a 12-worker run as routine ordinary-suite
-  evidence after the collision review and benchmark that
-  [TESTS](TESTS.md#4-ordinary-repository) requires. CI and segment close
-  stay serial.
-  - **Exit.** The four fixes are in. Three 12-worker runs pass in a row.
-    Every test still over 3 s, about 20, is shortened or has a one-line
-    reason. Report the new serial and parallel times. No time limit on
-    later tests.
+  - **Node launch.** First check whether the suspended launch in
+    [headed_background.py](../tools/desktop/headed_background.py) can be
+    reused. Node must enter the Job before it runs. Preserve the tree
+    memory limit, timeout, bounded diagnostics and cleanup of descendants
+    and temporary assets. If that takes a second substantial native launcher,
+    keep the wrapper and record the tradeoff.
+  - **Parallel runs.** With all four savings the serial estimate is about
+    580 s. Two 12-worker runs passed in 125 and 126 s. With `-n auto`,
+    `test_inventory_capacity_frees_only_by_closing_a_task_that_used_inventory`
+    and `test_copied_dispatcher_partial_pause_and_terminal_reconciliation`
+    failed on five-second waits. Both passed alone.
+    Diagnose and address each failure. Distinguish scheduling
+    and volume contention from test synchronization errors and product
+    defects. Extend a containment deadline only for demonstrated contention.
+    Preserve settlement and outcome assertions.
+  - **Exit.** Land the three unconditional fixes and record the Node
+    decision. Use one identified post-change serial run to fix the list of
+    tests over 3 s. Shorten each or give one reason per shared cause.
+    No time limit applies to later tests. Report serial and parallel times.
+    Accept 12-worker runs as routine ordinary-suite evidence in
+    [TESTS](TESTS.md#4-ordinary-repository) only after the collision review,
+    benchmark and three consecutive passing 12-worker runs. CI and segment
+    close stay serial.
 
 - **M2-S17 Test retirement** (proposed, after S16). Remove tests that no
   longer protect anything and loosen those that block correct changes.
-  - **Rule.** Name what a user or caller would see go wrong if the test
-    failed. If there is nothing, and a correct change could break the test,
-    loosen or retire it. Where two tests protect the same result, keep the
-    one at the boundary where the result shows.
-  - **Closed list.** First record the exact test names here. Only the
-    change trial below can add to them.
+  - **Rule.** When a correct change breaks a test, identify its independent
+    guarantee. Preserve it through the least implementation-dependent check
+    available. Remove assertions tied only to the old implementation. Update
+    expected values when the expectation itself remains contractual.
+    Retire a duplicate only if the surviving check catches the same
+    consequential failure. Include checks that prove a test actually
+    induced the intended fault, such as disabling only the top-level
+    navigation guard in the off-origin test.
+  - **Closed list.** At acceptance freeze exact membership for the work
+    below. Keep the names available during execution. Only the three
+    change trials can add cases.
     1. Tests of behavior withdrawn in S10 to S15.
-    2. Tests that check source text: 86 candidates and about 3,300 lines
-       in a rough scan. Some are legitimate. Examples to judge:
+    2. A rough scan found 86 candidates and about 3,300 lines of tests
+       that check source text. Some are legitimate.
        `test_transport_headed.py` requires strings in its own test scripts,
        `test_visible_sequence.py` pins a module's private constant names and
        `test_design_tokens.py` pins CSS selector text.
-    3. Tests that patch or read private names, in the five heaviest files
-       only: `test_service.py`, `test_inventory_tasks.py`, `test_drain.py`,
-       `test_bridge.py` and `test_dispatcher.py`. Change one only where a
-       public result shows the same thing. The scan found 617 such test
-       functions of 4,278. The rest are out of scope.
-  - **Change trial.** In a scratch copy, rename a private helper, restyle a
-    button and split a module without changing behavior. Every test that
-    fails without naming a user-visible problem joins the list.
+    3. Review tests that patch or read private names in five Python files,
+       `test_service.py`, `test_inventory_tasks.py`, `test_drain.py`,
+       `test_bridge.py` and `test_dispatcher.py`. Change a test only where
+       a public result shows the same thing. The scan found 617 such test
+       functions of 4,278 across the suite. Only these five files qualify
+       on that basis.
+    4. Review only the private hooks injected by `reviewProbeAssets` in
+       [asset_modules.mjs](../tests/assets/asset_modules.mjs) and used by
+       `inventory_app_probe.mjs`, `inventory_review_probe.mjs`,
+       `plan_review_probe.mjs`, `review_flow_matrix_probe.mjs` and
+       `task_shell_probe.mjs`. Prefer user actions, bridge calls and
+       observable results. Keep deliberate race injection where a public
+       trigger cannot practically reproduce the race.
+  - **Change trials.** At acceptance name the button, module and affected
+    checks. In scratch copies under `build/`, independently rename
+    `requestReviewRead` in `review_commands.js`, restyle the button and
+    split the module. Start each from the same revision and preserve
+    behavior and contracts. Add only failures reproducibly caused by
+    the trial. Repeat the same three changes independently against the
+    integrated S17 result. Compare which tests still need edits and why.
   - **Always kept.** File effects, root containment, integrity, migration
     and recovery, truthful outcomes, input limits, security checks, import
     rules and regressions for SEVERE or MODERATE bugs. Retiring one of
     these needs the user's agreement. Nothing else does.
-  - **Exit.** Every listed test is marked keep, loosen or retire, with one
-    line for each keep. Affected suites pass. Report lines removed without
-    a target. Add the standing rule to [TESTS](TESTS.md): when a harmless
-    change breaks a test, loosen or remove it instead of updating its
-    expected value.
+  - **Exit.** Account for every case as keep, loosen or retire. Group cases
+    with the same guarantee and decision under one rationale. Affected
+    suites pass. Add the rule above to [TESTS](TESTS.md). Condense the row
+    to the decisions, before-and-after trial results and lines removed
+    without a target.
   - **Non-goals.** No sweep of the other tests and no new tests for
     retired ones unless a real gap appears.
 
 - **M2-S18 Segment close** (proposed, after S17).
-  - **Exit.** Reconcile each S10 to S15 row's product deletion list with
-    the integrated source. Anything left needs a reason. Demonstrate the
-    retired behaviors in the affected paths. Recheck the S9 ownership
-    traces and affected gates on the integrated result, including a serial
-    ordinary run, import contracts and relevant headed and performance
-    checks. Reuse unaffected evidence.
+  - **Simplification.** Reconcile each S10 to S15 deletion commitment with
+    the integrated source. Explain incidental remnants. Keeping a behavior
+    the accepted row promised to withdraw requires the user's agreement.
+    Answer each question with existing evidence and focused inspection
+    of the affected paths. No new permanent suite.
+
+  | Row | What should now be possible? |
+  | --- | --- |
+  | S10 | Can an inactive review stop maintaining its presentation while task state stays current and commands remain recoverable? |
+  | S11 | Can a missed automatic Follow opportunity expire without scheduling catch-up work? |
+  | S12 | Can ordinary travel among loaded rows leave host state unchanged? |
+  | S13 | Can availability be wrong or unknown while the action still gets fresh admission? |
+  | S14 | Does one authority decide task membership when replies compete? |
+  | S15 | Can the browser lose an observation reply and read again without reconstructing a consumed event stream? |
+  | S17 | Which of the three maintenance changes can now be made without repairing incidental test expectations? |
+
+  - **Verification.** Recheck the S9 ownership traces, serial ordinary
+    suite, import contracts and affected headed and performance gates
+    on the integrated result. Include the headed journeys affected by
+    S15 batching and subscription recovery (`40450f5e`, `8d190c32`).
+    Reuse unaffected evidence, including the
+    [timing renewal](../evidence/EV-0063/README.md) where its dependencies hold.
+  - **Exit.** Record the answers, residuals and verification results.
     Apply the S9 size method, required limits and advisory goals. S9 already
     meets the limits, so meeting them again does not show simplification.
     Report each row's change and the change since the integrated S9 close
