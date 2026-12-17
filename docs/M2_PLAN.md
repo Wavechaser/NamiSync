@@ -1805,15 +1805,85 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   and Inventory one rule for leaving and returning. Replace hidden page
   refreshes, queued reasons for rereading and restoration of individual
   deferred reads with a revision check on return.
-  - **Investigate the contract first.** Establish one revision-based return
-    contract for both surfaces. Reopening a view the host already holds
-    returns its existing summary and revisions. Determine whether those
-    cover everything that can change the visible rows or details without
-    input: execution progress and release, a later Verify, a new Inventory
-    publication, live integrity evidence and a Gap. The review found no
-    revision that covers evidence arriving during a live Inventory run.
-    Name any missing fact and its owner. A wire addition needs
-    a decision before implementation.
+  - **Return contract study** (`a425c223`, 2026-12-17, no implementation).
+    Recommend one test for reuse. Reopen only the displayed surface.
+    Require the same retained task, publication, relevant session and
+    release state, matching view and highlight revisions, confirmed scope
+    and evidence that every cached value is unchanged. A missing
+    revision, pending write, failed opening or stale response cannot
+    authorize a hit. Return is a new read even if the user comes back to
+    the same task before the old reply. Compare against the revisions of
+    the cached data, never a newer summary attached to older rows.
+    - **Plan.** `open_plan_view` in `drain.py` decorates the held summary
+      with selection phase and execution. Check Plan request, selection
+      revision and phase, execution identity and revision too. Adopt the
+      current summary even on a window hit. An unchanged
+      pre-execution window can hit. Execution outcomes and Gap bounds can
+      advance the execution revision. Release changes the source of
+      retained facts. Later Verify can change current ledger evidence
+      without advancing that revision. `read_task_execution_evidence` in
+      workflow runtime reads current target evidence through the repository.
+      Refresh executed windows on return, including after another task
+      writes the ledger. Keep original outcomes distinct.
+    - **Inventory.** `open_inventory_view` can return the prior publication
+      during a scan. Compare its request and location with the cached view
+      and check the current task request separately before enabling actions.
+      Selection and replacement advance the view revision. A stable scan
+      window without an overlay can hit. `_InventoryIntegrityState` advances
+      on items, Gap and terminal replacement. Only window and real-row
+      detail replies carry that evidence revision. Reopen cannot certify
+      it. Refresh when an overlay is possible, including a changed session
+      or release with a formerly empty result. The prior scan cannot
+      authorize Integrity, selection or visibility after a request change.
+      Keep [Refresh](BRIDGE.md) available with the current released task
+      request and retained view revision when the root returns.
+    - **Details.** Inventory reads live ledger data by row and verifies
+      the path key. Neither summary versions the shared ledger. Keep the
+      selected identity and reread visible details on both surfaces.
+      No proposed wire addition. Recheck against the user's S15 decision
+      before relying on any delivery for in-flight invalidation.
+  - **Proposed implementation order and boundaries.** First change
+    [FEATURES](FEATURES.md) and [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes)
+    with the respective behavior. Keep [INTERFACES](INTERFACES.md#desktop-ownership-traces)
+    and [DESKTOP_UI](DESKTOP_UI.md) aligned. Use separate reviewed commits
+    for command custody with the Close regression, then visible loading
+    with the rail and both surfaces. No Follow policy, travel, membership,
+    host admission or transport change.
+    - In `task_record.js`, `review_commands.js`, `session_commands.js` and
+      `task_commands.js`, move the submitted Plan selection out of
+      `review.operation`. Derive holds and Check from the task for individual,
+      scope and highlighted mutations. Simulating eviction of a review
+      holding a checkable selection changed the Close reason from
+      `close_check_review` to none. Audit Execute, confirmation, Plan
+      again, Integrity, independent Cancel and unlisted admission recovery
+      with both review objects absent. A module probe seeded fixed unknown
+      Pause and refused Cancel. After a paused observation cleared the
+      control, completion and Verify left `close_wait_review`. The early
+      return in `observeSessionCommands` skips outcome retirement. Resume
+      reproduced the same block. Omitting the intervening lifecycle change
+      cleared it. Challenge the fix with a newer session's own pending action.
+    - In the same assets plus `app.js`, `task_status.js`, `panels.js`,
+      `plan_review.js` and `inventory_review.js`, remove `REVIEW_REASONS`,
+      `strongestReason`, queued `wanted`, the `carriesOn` split, both-surface
+      return fan-out in `resumeReviewReads` and hidden release reads.
+      Replace A13c U6/U7 hidden replay and continuation expectations with
+      one visible reconciliation. Keep U3 Close holds, U5 deliberate search
+      and Follow behavior, U8–U10 visible retry and single failure feedback,
+      and no resend of a search already submitted. Preserve the visible
+      latest change and recompute refusal during a load (U6). Challenge
+      unsent input during destination
+      reveal and a failed reload after leaving. Other incidental wording
+      and historical mutant gaps stay outside this row.
+    - **Evidence.** The baseline review matrix, Inventory frontend and
+      Inventory and execution task suites passed 229 checks. Adapt the
+      paired matrix, Inventory app, Plan and Inventory review, execution,
+      parity and task shell probes with their Python drivers. Check task
+      fixtures, gallery, frontend ownership scans, headed execution helper
+      and table loading driver for dependencies on retired state. Apply
+      the gate below through those probes, host admission tests and affected
+      installed journeys and loading checks. Recheck the S14 races after
+      adoption changes. Independent diff and integrated review cover scope,
+      command recovery and terminal truth.
   - **On return.** Reopen the view and compare revisions. Reuse the cache
     only when every relevant revision matches. Otherwise refresh the latest
     state once, in as many bounded reads as that needs. Refresh when the
