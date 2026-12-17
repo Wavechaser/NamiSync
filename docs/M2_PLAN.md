@@ -22,7 +22,7 @@ ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-e
 The [second pass](#further-simplification) completed S10 through S14
 on 2026-12-17, including the shared removal token. Review effort follows
 consequence. S15 completed with snapshot-driven transport. S16 to S18
-are authorized in order. S16 is active and Segment B stays paused.
+are authorized in order. S16 is complete and S17 is active and Segment B stays paused.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1929,48 +1929,53 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
 **Closing rows** (user direction, 2026-12-18). S16 to S18 replace the single
 open-ended S16 row. Run them in order so faster tests make the rest cheaper.
 
-- **M2-S16 Test speed** (active, 2026-12-18). A serial run at `4bfb1366`
-  took 670 s for 9,088 passing tests. The 10 slowest tests took 13% of the
-  time and the 50 slowest 28%. Reduce these costs while keeping the checks.
+- **M2-S16 Test speed** (complete, 2026-12-18). `7b9d4ca9` keeps the
+  wheel scan and checks the 43 mutations on small assets. Index support
+  files once. Saturate a three-task real registry, retaining refusal,
+  replay, receipt ownership and the independent 128 check. `9a8f78a0`
+  shares suspended Job launch with private-desktop pytest. A trivial
+  Node probe fell from 237 to 64 ms median (ten local samples per
+  method after warm-up). Checked memory, output, timeout, temporary
+  assets, configured executable lookup and detached descendant cleanup.
 
-  | Cost | Fix | Saves about |
-  | --- | --- | ---: |
-  | The text-comparison checks in `test_frontend_static.py` scan all 45 page assets twice for each of 43 cases. | Scan each case against a small sample. The check of the real assets stays. | 31 s, measured with the same result on all 43 |
-  | `run_node_probe` starts a Python wrapper for each of 224 Node launches. | Consider direct launch under the same Windows Job guarantees. | 31 s total, estimated from per-launch measurements |
-  | `test_sync_start_entries_stay_within_two_per_task_at_the_task_cap` runs real syncs up to the cap of 128. | Use a small configured cap. Preserve saturation, refusal, replay and response ownership coverage. Keep the independent check of 128. | 21 s, estimated |
-  | `test_each_support_module_has_one_import_spelling` resolves the same paths repeatedly. | Resolve each path once. | 6 s, estimated |
+  **Parallel diagnosis.** With an isolated competing native volume
+  lease held for 5.3 s, repeated Refresh and copied Verify both missed
+  their five-second waits. Both passed with ten seconds. The original
+  failures had no acquisition trace, so contention there is inferred.
+  Independently delaying Gap by 50 ms exposed a premature overlay read.
+  Wait for the actual sink before browsing. Both injections passed
+  together. Keep native locks and all product settlement checks.
 
-  - **Boundary.** Change only the named tests and their direct test
-    helpers. No product, CI, timeout policy or measured budget changes.
-    Keep the real wheel, Job limits, settlement checks and fixed-cap
-    contract. Commit the speed changes and containment decision before
-    timing the suite. Recheck collisions, then decide routine use separately.
-  - **Node launch.** First check whether the suspended launch in
-    [headed_background.py](../tools/desktop/headed_background.py) can be
-    reused. Node must enter the Job before it runs. Preserve the tree
-    memory limit, timeout, bounded diagnostics and cleanup of descendants
-    and temporary assets. If that takes a second substantial native launcher,
-    keep the wrapper and record the tradeoff.
-  - **Parallel runs.** With all four savings the serial estimate is about
-    580 s. Two 12-worker runs passed in 125 and 126 s. With `-n auto`,
-    `test_inventory_capacity_frees_only_by_closing_a_task_that_used_inventory`
-    and `test_copied_dispatcher_partial_pause_and_terminal_reconciliation`
-    failed on five-second waits. Both passed alone.
-    Diagnose and address each failure. Distinguish scheduling
-    and volume contention from test synchronization errors and product
-    defects. Extend a containment deadline only for demonstrated contention.
-    Preserve settlement and outcome assertions.
-  - **Exit.** Land the three unconditional fixes and record the Node
-    decision. Use one identified post-change serial run to fix the list of
-    tests over 3 s. Shorten each or give one reason per shared cause.
-    No time limit applies to later tests. Report serial and parallel times.
-    Accept 12-worker runs as routine ordinary-suite evidence in
-    [TESTS](TESTS.md#4-ordinary-repository) only after the collision review,
-    benchmark and three consecutive passing 12-worker runs. CI and segment
-    close stay serial.
+  **Ordinary runs at `9a8f78a0`.** Serial 521.38 s vs 670 s at
+  `4bfb1366`. Three consecutive [12-worker runs](TESTS.md#4-ordinary-repository)
+  took 103.72, 105.72 and 114.01 s. Each run passed 9,088 with five skips.
+  The serial `--durations=0 --durations-min=3` list is fixed here,
+  including the rounded 3.00 s case. Keep these costs by shared cause.
 
-- **M2-S17 Test retirement** (accepted, after S16). Remove tests that no
+  | Cases | Reason |
+  | --- | --- |
+  | Integrity candidate wall, base execution receipt, scoped selection, heavy RECASE, both Inventory fixture/projection checks, large-folder selection | Smaller populations miss the actual row boundary, end-to-end scale, retained evidence or shared fixture construction. |
+  | Installed wheel version setup, real CLI location commands | The session builds and installs once. Both console and module entry points need process isolation. |
+  | Executed tasks leave Inventory capacity free, only closing an Inventory user frees capacity | Cross the production Inventory pool with real Sync receipts, then fill it with genuine Refresh receipts. |
+  | Plan component, sort receipt and Plan fake-DOM failure | These drive the composed panel through real typing, cancellation and debounce before checking actions, sort or bounded failure output. |
+  | Concurrent settings save | Repeated containment checks race a separate replacing writer. A shorter run reduces exposure to the transient deletion window. |
+
+- **M2-S17 Test retirement** (active, 2026-12-18). Remove tests that no
   longer protect anything and loosen those that block correct changes.
+  **Freeze (2026-12-18).** Use product behavior to resolve differences
+  with historical tests. Names in the working inventory at acceptance
+  (SHA-256 `42e3154a44480d3ef8fe0b372a8e7daf7114e3d31cafc29eba11e51d23e5f34e`)
+  cover 123 source candidates, 203 private candidates and 109 possible
+  withdrawn-behavior matches by test name, with overlap. Include all
+  injected members at the five named sites. Keep import, origin fault,
+  scope, terminal and overload proofs. No production changes.
+  - Rename the inner review reader to `beginReviewRead`. Check the five
+    probe drivers, token mutations, diagnostics, sort and loading.
+  - Split the ordinary button hover fill from the icon-button group
+    without changing the fill or specificity. Run design and motion.
+  - Move search/text validation and its byte bound to a pure sibling
+    of `visible_sequence.py`. Run the visible sequence checks.
+
   - **Rule.** When a correct change breaks a test, identify its independent
     guarantee. Preserve it through the least implementation-dependent check
     available. Remove assertions tied only to the old implementation. Update

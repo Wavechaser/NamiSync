@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Shorten routine test runs (2026-12-18)
+
+- Reuse the suspended Job launcher for Node, reduce repeated fixture work
+  and wait for actual delivery in the copied Verify race. Twelve workers
+  now qualify for routine ordinary runs. CI and segment close stay serial.
+
 #### Keep benchmark environment history (2026-12-17)
 
 - Retain Windows builds and WebView2 versions with timing results.

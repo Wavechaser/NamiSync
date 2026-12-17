@@ -133,16 +133,18 @@ Run it for phase integration, global fixtures or pytest configuration, the
 department routing, broad shared contracts, uncertain blast radius, and before
 considering a non-headed phase complete.
 
-The suite is serial by default, and a serial run remains the acceptance
-evidence, as in CI. For local iteration, `pytest-xdist` from the `dev` extra
-runs the same items in parallel, in about a fifth of the serial time on a
-16-core machine. Per-worker startup limits the gain beyond about 16 workers.
+The default remains serial. Use serial evidence for CI, segment close
+and any explicitly serial gate. For routine ordinary-suite verification
+the following 12-worker run is also accepted (dev extra). It passed
+three consecutive runs at `9a8f78a0` with the serial population in
+104–114 s versus 521 s serial. Avoid overlapping suite runs.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -n auto --dist worksteal
+.\.venv\Scripts\python.exe -m pytest -q -n 12 --dist worksteal
 ```
 
-The collision review behind this opt-in found these shared resources:
+The collision review checked worker-local temporary roots, app data,
+staged wheel builds and Node directories. Shared constraints remain:
 
 - Runtime custody takes a machine-wide `Global\NamiSync.Resource.*` mutex per
   volume. Real syncs in different workers on one temporary volume therefore
@@ -158,9 +160,9 @@ The collision review behind this opt-in found these shared resources:
   lone surrogates in captured output on workers, but a failure message that
   contains one can still end a worker.
 
-A failure that appears only in parallel is a test-isolation defect, fixed in
-the test. The serial run decides the product's behavior. Making parallel runs
-the default needs a new benchmark and collision review.
+Diagnose parallel failures against product behavior. Check contention,
+scheduling and test synchronization before classifying a product defect.
+Reproduce serially and keep settlement and outcome assertions.
 
 Required ordinary JavaScript tests are unmarked and non-skippable. They execute
 the packaged snapshot consumers, original-command result observation,
