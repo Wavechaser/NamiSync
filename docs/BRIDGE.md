@@ -1272,7 +1272,10 @@ retains 1 s p95 / 2 s maximum with coalesced monotonicity. The prior transport
 passed the predeclared five-child
 [R3 collection](PERFORMANCE.md#r3-acceptance-result--2026-11-09) at `cbb07d5f`,
 validated by `tools.performance.br_g_42` (now `release_timing`); changed bridge transport, driver,
-runtime or profile requires renewal.
+runtime or profile requires renewal subject to the
+[profile rules](PERFORMANCE.md#reference-profile-and-collection).
+The snapshot transport passed [renewal](PERFORMANCE.md#br-g-42-renewal--predeclared-2026-12-17)
+at `ba9815d`.
 The current v5 custody fixture and frozen v1 acceptance are distinct: per task,
 150 reliable outcomes own items_done, while byte coordinates 1..1,500 drive
 cadence with valid item/attempt identities and matching outcomes. Ordinary final

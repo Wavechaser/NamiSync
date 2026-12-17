@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 62,
+  "next_id": 63,
   "records": [
     {
       "id": "EV-0001",
@@ -2162,6 +2162,29 @@
           "path": "review_probe.mjs",
           "bytes": 10688,
           "sha256": "d506d8fdb5c1d9c2b809a8d9447ae1b19aab562af86632b7829d3b87ccdfb15c"
+        }
+      ]
+    },
+    {
+      "id": "EV-0062",
+      "title": "S15 snapshot transport and History timing renewal",
+      "date": "2026-12-17",
+      "origin": "build/s15_r3 at ba9815d8814980d3f83c57fe9f7e1116dc6037ae",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 978,
+          "sha256": "026af028742a68ce92fa9091be9007062da10d94b0870912b854ecd3646efb4f"
+        },
+        {
+          "path": "diagnostic.md",
+          "bytes": 516,
+          "sha256": "643365f7093a0bb9f4873dd180d00ebb55461198f52043ae37df1e86ffeec505"
+        },
+        {
+          "path": "validation.json",
+          "bytes": 1866,
+          "sha256": "bbf0ad699d7ea969b6faf530d8cda20d25d2da72fbf7ba6edbfe6058bccbe340"
         }
       ]
     }

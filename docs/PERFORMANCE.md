@@ -1013,6 +1013,14 @@ without concurrent work. Use the snapshot timing method below and
 `tools.performance.release_timing validate` on the entire collection.
 This renewal covers History release and installed bridge timing only.
 
+**Result.** [EV-0062](../evidence/EV-0062/README.md) passed both cases
+at `ba9815d` on build 26300 with WebView2 159.0.4402.55. All 20 sessions
+completed without gaps. Worst child p95 and overall maximum were 6 and
+135 ms for 3,100 reliable and terminal publications, 6 and 20 ms for
+30,000 progress publications. Record end to display peaked at 39 ms.
+History summary peaked at 1.710 s. Item and event pages measured
+19.20/21.06 and 18.77/19.80 ms p95/maximum respectively.
+
 ### Live checks
 
 Run `python -m tools performance bridge-event installed --json

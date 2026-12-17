@@ -21,8 +21,8 @@ before **any** further B work, including B6 and B20. Keep the existing row
 ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-exit).
 The [second pass](#further-simplification) completed S10 through S14
 on 2026-12-17, including the shared removal token. Review effort follows
-consequence. S15 selected snapshot-driven transport after measurement.
-Installed timing and final acceptance are pending.
+consequence. S15 completed with snapshot-driven transport. S16 remains
+proposed and Segment B stays paused.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1742,7 +1742,7 @@ No universal second round. The user will clarify procedures separately.
 Keep [SCOPE](procedures/SCOPE.md#review-rounds) stops, [TESTS](TESTS.md)
 gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
 
-- **M2-S15 Desktop observation** (active, user direction 2026-12-17).
+- **M2-S15 Desktop observation** (complete, 2026-12-17).
   **Selected C** after comparing A and a bounded C candidate against
   `75275191`. At 360 results/s a simulated two-second page stall left
   655 of 720 live outcomes missing under A and none under C. Stalling
@@ -1803,7 +1803,9 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   992 product lines (400 target), 2,880 test lines and 159 tool lines.
   The [live checks](PERFORMANCE.md#live-checks) replace browser event
   timestamps and prefix witnesses with host order, loss, state custody
-  and publication-to-display checks. EV-0054 remains historical.
+  and publication-to-display checks. `2f2fb526` passed the custody
+  checks and installed journeys. The [timing renewal](../evidence/EV-0062/README.md)
+  passed at `ba9815d`. EV-0054 remains historical.
 
   **S10/S11.** Keep observation and recovery alive with neither review
   loaded. An observation revision cannot certify ledger freshness. Follow
