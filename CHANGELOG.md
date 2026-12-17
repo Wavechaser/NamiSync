@@ -23,6 +23,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Close desktop simplification (2026-12-18)
+
+- Verified the integrated desktop ownership and recovery paths. All
+  three maintenance trials now pass without changing test expectations.
+  The serial suite passed 9,088 checks, with five environmental skips.
+  All 20 affected installed checks and all 13 import contracts passed.
+
 #### Check desktop behavior through product actions (2026-12-18)
 
 - Review probes use the app’s readers and callbacks. Test actual task

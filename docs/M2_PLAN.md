@@ -15,14 +15,11 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 
 ## Checkpoint Register
 
-**Work order (user direction, 2026-12-16).** Pause Segment B after the
-B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
-before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-exit).
-The [second pass](#further-simplification) completed S10 through S14
-on 2026-12-17, including the shared removal token. Review effort follows
-consequence. S15 completed with snapshot-driven transport. S16 to S18
-are authorized in order. S16 and S17 are complete. S18 is active. Segment B stays paused.
+**Work order (2026-12-18).** [Segment S](#segment-s--simplify-the-desktop)
+closed after B12/B13 and before further B work, as directed on 2026-12-16.
+See the [first pass](#test-simplification-and-exit) and
+[second pass](#further-simplification). Review effort follows consequence.
+B6 is the next proposal. No implementation row is active.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -551,8 +548,8 @@ copied-fact mechanism too.
 
 ### Segment B — See And Act On What Happened
 
-- **Paused** for [Segment S](#segment-s--simplify-the-desktop). Resume
-  with B6 after S closes. Recheck pending designs against the new owners
+- **Next** after [Segment S](#segment-s--simplify-the-desktop) is B6.
+  Recheck pending designs against the new owners
   before accepting them, including B20's runner and estimate.
 - **Aim:** the user can see what NamiSync did and knows, manage its data, retry
   or change a task in place, and act on many tasks at once.
@@ -1475,7 +1472,7 @@ Checkpoints:
   competing decisions, redundant copies and the work needed to keep them
   in step. Splitting `app.js` into files with the same writable records
   would fail this segment.
-- **Entry.** The integrated A and B foundations at `4bbb395f`. B stays paused.
+- **Entry.** The integrated A and B foundations at `4bbb395f`. B was paused for S.
   Start with documentation and procedures, then migrate one real consumer
   with each owner. Delete the old route in the same outcome. Simplify its
   tests as it lands. S9 checks what remains across owners. If a proposed
@@ -1512,7 +1509,7 @@ Checkpoints:
   new page to use this design and remains a separate proposal.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
-Compare against A and the paused B ledger, including B5/B15 travel and
+Compare against A and the B ledger, including B5/B15 travel and
 the gaps accepted at B13 closeout.
 
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
@@ -1824,8 +1821,8 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   prevent a jump while progress and evidence still refresh. Repeated
   misses could leave Follow stationary. Compare off-window attempts
   and actual landings during a small-file run before changing policy.
-  Neither production frequency nor the effect of sampling under B or C
-  is known.
+  Production frequency and the effect of sampling on landing rate
+  remain unknown.
 
 - **M2-S10 Cached lazy review loading** (complete, 2026-12-17). `105551a7` moved
   Plan selection and recovery to the task and retired old session outcomes
@@ -1927,7 +1924,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   at B10. Filtering must never count as removal.
 
 **Closing rows** (user direction, 2026-12-18). S16 to S18 replace the single
-open-ended S16 row. Run them in order so faster tests make the rest cheaper.
+open-ended S16 row. The speed changes landed before retirement and closure.
 
 - **M2-S16 Test speed** (complete, 2026-12-18). `7b9d4ca9` keeps the
   wheel scan and checks the 43 mutations on small assets. Index support
@@ -1985,36 +1982,81 @@ open-ended S16 row. Run them in order so faster tests make the rest cheaper.
   A wrong hover fill and a retained sequence still failed the new checks.
   No new cases entered the frozen list.
 
-- **M2-S18 Segment close** (active, 2026-12-18).
-  - **Simplification.** Reconcile each S10 to S15 deletion commitment with
-    the integrated source. Explain incidental remnants. Keeping a behavior
-    the accepted row promised to withdraw requires the user's agreement.
-    Answer each question with existing evidence and focused inspection
-    of the affected paths. No new permanent suite.
+- **M2-S18 Segment close** (complete, 2026-12-18). Reviewed the
+  integrated source at `92af48a6` against the deletion commitments.
+  Independent review found no remaining dependency on withdrawn behavior.
 
-  | Row | What should now be possible? |
+  | Row | Result and retained obligations |
   | --- | --- |
-  | S10 | Can an inactive review stop maintaining its presentation while task state stays current and commands remain recoverable? |
-  | S11 | Can a missed automatic Follow opportunity expire without scheduling catch-up work? |
-  | S12 | Can ordinary travel among loaded rows leave host state unchanged? |
-  | S13 | Can availability be wrong or unknown while the action still gets fresh admission? |
-  | S14 | Does one authority decide task membership when replies compete? |
-  | S15 | Can the browser lose an observation reply and read again without reconstructing a consumed event stream? |
-  | S17 | Which of the three maintenance changes can now be made without repairing incidental test expectations? |
+  | S10 | Yes. `requestReviewRead` admits only the visible surface. Hidden reviews can keep their last window, unsent input and a stale flag. No hidden refresh, queue of reasons or Plan continuation. The task keeps observation, controls, selection and original outcomes. A return rechecks evidence before scope actions. |
+  | S11 | Yes. `queueReviewFollow` drops busy automatic ticks. A stale target cannot schedule a successor. The cadence samples new work. Explicit Go can still wait behind a viewport read. Neither requires gesture-end catch-up. |
+  | S12 | Yes. `queueRowHighlight` changes local focus and retires the staged range on a landed plain step. Details may read later. A step outside the window waits for rows. Shift and Ctrl still need host membership. No plain mutation pump or relative travel commands. |
+  | S13 | Yes. The folder key only reuses hints. Apply checks folders afresh, then checks the originating draft and choices. Recent pairs populate editable fields. A late save belongs to one editor visit. No per-answer scope table. |
+  | S14 | Yes. Host admission owns slots. The rail accepts a matching creation receipt or listed identity. One removal token from `removeTask` covers Close and omission. After removal an unseen child needs a fresh list. No pending creation sets, removal fan-out or saturation threshold. |
+  | S15 | Yes. `read_task_snapshot` returns the latest immutable state. The 25 ms hold coalesces ordinary updates and ends on urgent evidence. No browser prefix, cursor, event replay or item callbacks. Drain names remain on the observer, deadline and registry. Upstream replay repairs subscription loss. Presentation and exact release still have separate retries. |
+  | S17 | All three independent changes passed without test repairs. Nine factory hooks remain for races, with fault and ownership checks retained. |
 
-  - **Verification.** Recheck the S9 ownership traces, serial ordinary
-    suite, import contracts and affected headed and performance gates
-    on the integrated result. Include the headed journeys affected by
-    S15 batching and subscription recovery (`40450f5e`, `8d190c32`).
-    Reuse unaffected evidence, including the
-    [timing renewal](../evidence/EV-0063/README.md) where its dependencies hold.
-  - **Exit.** Record the answers, residuals and verification results.
-    Apply the S9 size method, required limits and advisory goals. S9 already
-    meets the limits, so meeting them again does not show simplification.
-    Report each row's change and the change since the integrated S9 close
-    alongside both earlier baselines. Keep unrelated additions visible.
-    No new baseline or quota. Record the investigation recommendations
-    and any open mechanisms before resuming B.
+  **Ownership.** Rechecked [the S9 traces](INTERFACES.md#desktop-ownership-traces).
+  Both Execute routes share `_freeze_execution` and `_settle_execution`.
+  Verify preserves execution identity. Check follows the original attempt
+  after a notice or view changes. Both reviews read Close through
+  `bindReview`. Preset installation checks the same editor, draft and
+  folders. Save confirmation can survive edits only inside that visit.
+
+  **Verification.** Serial ordinary suite passed 9,088 in 518.12 s.
+  Four link cases lacked Windows privileges and one lacked an exFAT
+  volume. The 55 headed tests were deselected. All 13 import contracts
+  passed. All 13 private-desktop journeys, six installed transport cases
+  and the installed wheel smoke passed with batching and subscription recovery in place. This includes
+  the changed launcher and both task-shell and execution review sizes.
+  The ordinary suite covers the injected subscription fault and SH-G-8
+  custody. Reuse [EV-0063](../evidence/EV-0063/README.md) for timing.
+  Product, driver, checker and fixture are unchanged since `d221bc78`.
+  The timing parent uses its own launcher. None of its imports from the
+  shared native test helper changed. Unrelated native frame and host
+  checks were outside this rerun.
+
+  **Size.** [S9 method](#test-simplification-and-exit), nonblank tracked
+  lines. Each change starts at the preceding row. Documentation-only
+  closeout adds zero.
+
+  | Through | Product | Tests | Tools | Total |
+  | --- | ---: | ---: | ---: | ---: |
+  | Integrated S9 `0ba8035f` | 101,009 | 241,368 | 25,586 | 367,963 |
+  | S10 `e106b723` | −110 | +459 | 0 | +349 |
+  | S11 `06043f66` | −32 | +188 | 0 | +156 |
+  | S12 `788fea4c` | −19 | −750 | +6 | −763 |
+  | S13 `d4c94736` | +6 | +88 | 0 | +94 |
+  | S14 `a438aa23` | +25 | +158 | 0 | +183 |
+  | S10 review correction `bbdf9c19` | −1 | +48 | 0 | +47 |
+  | S15 transport `2f2fb526` | −992 | −2,880 | −159 | −4,031 |
+  | Version provenance `2797257d` | 0 | +21 | +12 | +33 |
+  | Plan board (unrelated) `b2fd852a` | 0 | +23 | +31 | +54 |
+  | S15 batching and recovery `8d190c32` | +17 | +76 | 0 | +93 |
+  | S15 sampler repair `d221bc78` | 0 | +51 | −2 | +49 |
+  | S16 `9a8f78a0` | 0 | +110 | −70 | +40 |
+  | S17 `3fa2e7ba` | 0 | −57 | 0 | −57 |
+  | S18 checks and docs `92af48a6` | 0 | 0 | 0 | 0 |
+  | **S18 total** | **99,903** | **238,903** | **25,404** | **364,210** |
+  | Since S9 close | −1,106 | −2,465 | −182 | −3,753 |
+  | Since required baseline `f928dbc2` | −1,222 | −2,351 | −181 | −3,754 |
+  | Since segment entry `4bbb395f` | −1,149 | −1,356 | +1,876 | −629 |
+
+  Both required limits passed. Product beat the advisory goal by 97.
+  Total exceeded its advisory goal by 2,210. Keep the remaining checks
+  for their guarantees. The table measures size. The behavior changes
+  above establish simplification.
+
+  **Residuals and recommendations.** No open S recurrence mechanism.
+  S4 and S5 closed the carried ownership gaps. S7 covered the B13
+  feedback gaps. S11 supersedes B15's gesture-end retry while preserving
+  user override. S12 retains one painted travel origin. The S9 picker
+  failure stop still applies. [BUG-0428](BUGS.md#bug-0428) stays open.
+  Measure actual off-window Follow attempts and landings before changing
+  policy. Revisit child identity at B9 and distinguish filtering from
+  removal at B10. Keep the 25 ms hold. The copy study supports fewer
+  reads and lower host CPU, with no demonstrated copy-speed gain.
+  Recheck B6 against these owners before acceptance.
 
 ### Segment C — Work Survives The App
 
