@@ -22,7 +22,7 @@ ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-e
 The [second pass](#further-simplification) completed S10 through S14
 on 2026-12-17, including the shared removal token. Review effort follows
 consequence. S15 completed with snapshot-driven transport. S16 to S18
-are authorized in order. S16 is complete and S17 is active and Segment B stays paused.
+are authorized in order. S16 and S17 are complete. S18 is active. Segment B stays paused.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1960,72 +1960,32 @@ open-ended S16 row. Run them in order so faster tests make the rest cheaper.
   | Plan component, sort receipt and Plan fake-DOM failure | These drive the composed panel through real typing, cancellation and debounce before checking actions, sort or bounded failure output. |
   | Concurrent settings save | Repeated containment checks race a separate replacing writer. A shorter run reduces exposure to the transient deletion window. |
 
-- **M2-S17 Test retirement** (active, 2026-12-18). Remove tests that no
-  longer protect anything and loosen those that block correct changes.
-  **Freeze (2026-12-18).** Use product behavior to resolve differences
-  with historical tests. Names in the working inventory at acceptance
-  (SHA-256 `42e3154a44480d3ef8fe0b372a8e7daf7114e3d31cafc29eba11e51d23e5f34e`)
-  cover 123 source candidates, 203 private candidates and 109 possible
-  withdrawn-behavior matches by test name, with overlap. Include all
-  injected members at the five named sites. Keep import, origin fault,
-  scope, terminal and overload proofs. No production changes.
-  - Rename the inner review reader to `beginReviewRead`. Check the five
-    probe drivers, token mutations, diagnostics, sort and loading.
-  - Split the ordinary button hover fill from the icon-button group
-    without changing the fill or specificity. Run design and motion.
-  - Move search/text validation and its byte bound to a pure sibling
-    of `visible_sequence.py`. Run the visible sequence checks.
+- **M2-S17 Test retirement** (complete, 2026-12-18, `3fa2e7ba`).
+  [Use the product as the standard](TESTS.md#revising-tests). Frozen
+  sets covered 415 distinct Python functions. Loosened 47, kept
+  368 unchanged. Retired incidental assertions, no entire tests. Net
+  −57 nonblank lines in tests. 2,388 web and loading cases passed.
 
-  - **Rule.** When a correct change breaks a test, identify its independent
-    guarantee. Preserve it through the least implementation-dependent check
-    available. Remove assertions tied only to the old implementation. Update
-    expected values when the expectation itself remains contractual.
-    Retire a duplicate only if the surviving check catches the same
-    consequential failure. Include checks that prove a test actually
-    induced the intended fault, such as disabling only the top-level
-    navigation guard in the off-origin test.
-  - **Closed list.** At acceptance freeze exact membership for the work
-    below. Keep the names available during execution. Only the three
-    change trials can add cases.
-    1. Tests of behavior withdrawn in S10 to S15.
-    2. A rough scan found 86 candidates and about 3,300 lines of tests
-       that check source text. Some are legitimate.
-       `test_transport_headed.py` requires strings in its own test scripts,
-       `test_visible_sequence.py` pins a module's private constant names and
-       `test_design_tokens.py` pins CSS selector text.
-    3. Review tests that patch or read private names in five Python files,
-       `test_service.py`, `test_inventory_tasks.py`, `test_drain.py`,
-       `test_bridge.py` and `test_dispatcher.py`. Change a test only where
-       a public result shows the same thing. The scan found 617 such test
-       functions of 4,278 across the suite. Only these five files qualify
-       on that basis.
-    4. Review only the private hooks injected by `reviewProbeAssets` in
-       [asset_modules.mjs](../tests/assets/asset_modules.mjs) and used by
-       `inventory_app_probe.mjs`, `inventory_review_probe.mjs`,
-       `plan_review_probe.mjs`, `review_flow_matrix_probe.mjs` and
-       `task_shell_probe.mjs`. Prefer user actions, bridge calls and
-       observable results. Keep deliberate race injection where a public
-       trigger cannot practically reproduce the race.
-  - **Change trials.** At acceptance name the button, module and affected
-    checks. In scratch copies under `build/`, independently rename
-    `requestReviewRead` in `review_commands.js`, restyle the button and
-    split the module. Start each from the same revision and preserve
-    behavior and contracts. Add only failures reproducibly caused by
-    the trial. Repeat the same three changes independently against the
-    integrated S17 result. Compare which tests still need edits and why.
-  - **Always kept.** File effects, root containment, integrity, migration
-    and recovery, truthful outcomes, input limits, security checks, import
-    rules and regressions for SEVERE or MODERATE bugs. Retiring one of
-    these needs the user's agreement. Nothing else does.
-  - **Exit.** Account for every case as keep, loosen or retire. Group cases
-    with the same guarantee and decision under one rationale. Affected
-    suites pass. Add the rule above to [TESTS](TESTS.md). Condense the row
-    to the decisions, before-and-after trial results and lines removed
-    without a target.
-  - **Non-goals.** No sweep of the other tests and no new tests for
-    retired ones unless a real gap appears.
+  | Frozen group | Decision and surviving guarantee |
+  | --- | --- |
+  | 109 possible withdrawals | Five changed in other groups. No remaining test required withdrawn behavior. Keep hidden review recovery, explicit Go and cadence, staged ranges, preset admission, membership races, backend replay, host snapshot and loss checks. Other name matches concern unrelated snapshots, replay or layout. |
+  | 123 source candidates | Loosen 13. Assert actual handler settlement, capacity, header behavior, timer and command composition, accessible state and authored interaction fills. Drop duplicate harness wording and selector pins. Check released nodes and module cache families without naming constants. Keep the other 110 for authority, architecture, packaged inputs, measurement and fault proof (including the isolated origin check), or because they read data rather than implementation. |
+  | 203 private candidates in the five named files | Loosen 35 using list membership, original receipts, handler waits, selection, revision and window results. Keep 168 for private custody, capacity, teardown, ordering, fault injection and races public results cannot distinguish. |
+  | Five review probes | Use composed readers and panel or rail callbacks. Two no longer patch the factory. Keep nine factory hooks across the other three for competing endpoint, detail, overlay, execution window, busy and Follow races. Shell access still drives loading, list and token races. |
 
-- **M2-S18 Segment close** (accepted, after S17).
+  **Independent changes in fresh archives**, before `60f622ee`, after
+  `3fa2e7ba`. No trial needed test repairs afterwards.
+
+  | Change | Before | After |
+  | --- | --- | --- |
+  | Rename inner `requestReviewRead` to `beginReviewRead` | 18 failures and 105 shared setup errors across five probes and consumers. Unchanged control passed 146. | 146 passed |
+  | Separate ordinary button hover from icon-button hover with the same fill | One selector punctuation failure | 16 passed |
+  | Move search/text validation and byte limit from `visible_sequence.py` to a sibling | One private-name failure | 76 passed |
+
+  A wrong hover fill and a retained sequence still failed the new checks.
+  No new cases entered the frozen list.
+
+- **M2-S18 Segment close** (active, 2026-12-18).
   - **Simplification.** Reconcile each S10 to S15 deletion commitment with
     the integrated source. Explain incidental remnants. Keeping a behavior
     the accepted row promised to withdraw requires the user's agreement.

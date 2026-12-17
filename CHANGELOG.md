@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Check desktop behavior through product actions (2026-12-18)
+
+- Review probes use the app’s readers and callbacks. Test actual task
+  capacity, release, selection, button states and sequence lifetime.
+  Keep precise fault injection where ordinary actions cannot force a race.
+
 #### Shorten routine test runs (2026-12-18)
 
 - Reuse the suspended Job launcher for Node, reduce repeated fixture work
