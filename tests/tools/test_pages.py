@@ -167,6 +167,40 @@ def test_plan_page_board_now_strip_panel_and_full_text(tmp_path: Path) -> None:
     assert details["B1"]["html"].startswith("<p>Frames the window.</p><ul><li><strong>Decisions</strong>")
 
 
+_GROUPED = """## Checkpoint Register
+
+### Segment S — Simplify
+
+#### Foundation
+
+- **M2-S1 Review** (complete, 2026-11-25 to 2026-11-27).
+- **M2-S2 Split** (complete, 2026-12-15; accepted 2026-12-14; split into S2a to S2b).
+
+#### Further
+
+- **M2-S3 Follow** (complete, 2026-12-17).
+- **M2-S4 Close** (proposed, after S3).
+"""
+
+
+def test_plan_groups_rows_under_sub_headings_and_folds_finished_groups(tmp_path: Path) -> None:
+    _, top, _ = plan.parse(_GROUPED.splitlines())
+    rows = {r.id: r for r in top}
+
+    assert [(r.id, r.group) for r in top] == [
+        ("S1", "Foundation"), ("S2", "Foundation"), ("S3", "Further"), ("S4", "Further")]
+    # A date range ends the row; split wording with "to" is not a range.
+    assert rows["S1"].date == "2026-11-27"
+    assert rows["S2"].date == "2026-12-15"
+
+    root = tmp_path / "repo"
+    (root / "docs").mkdir(parents=True)
+    (root / "docs" / "M2_PLAN.md").write_text(_GROUPED, encoding="utf-8")
+    page = plan.build(root, tmp_path / "plan.html")[0].read_text(encoding="utf-8")
+    assert '<details class="fold grp"><summary>Foundation <span>S1–S2 · 2 done</span>' in page
+    assert '<div class="grp"><h4>Further</h4>' in page
+
+
 def test_architecture_model_resolves_against_this_checkout() -> None:
     data, warnings = architecture.collect(ROOT, tests=False)
 

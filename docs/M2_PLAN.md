@@ -856,7 +856,7 @@ Checkpoints:
 - **M2-B11 Task annotations** (proposed). Notes on History runs, first in run
   detail. Decides whether the table moves to History through A3's migration.
   Depends on B6.
-- **M2-B12 CLI parity** (accepted 2026-12-14; split into B12a to B12e by user
+- **M2-B12 CLI parity** (complete, 2026-12-15; accepted 2026-12-14; split into B12a to B12e by user
   decision the same day). The [feature specification](#feature-specification)'s
   CLI parity entry. Tokens (B12a) and run-scoped refusals (B12b) serve the
   thesis; the rest rides along. Independent of other B rows. Worked one
@@ -895,7 +895,7 @@ Checkpoints:
     [BUG-0370](BUGS.md#bug-0370) to [BUG-0375](BUGS.md#bug-0375). Residual:
     a no-op `missing` pass still opens the ledger once per row (about 4 to
     6 ms a row).
-- **M2-B12a Commit tokens** (accepted 2026-12-14). `sync --plan-only` prints
+- **M2-B12a Commit tokens** (complete, 2026-12-14; accepted 2026-12-14). `sync --plan-only` prints
   the review and one token; `sync --commit TOKEN` plans again and executes
   only when the ledger instance, plan fingerprint and selection digest match,
   otherwise exits 3 naming the difference, with no session started and
@@ -916,7 +916,7 @@ Checkpoints:
     an all-noop plan's token matches again and reruns it.
   - **Delivered** in `ef35014c`; review fixes made the refusal texts name a
     differently typed root and another database as possible causes.
-- **M2-B12b Run-scoped verify** (accepted 2026-12-14). `verify --run RUN`
+- **M2-B12b Run-scoped verify** (complete, 2026-12-14; accepted 2026-12-14). `verify --run RUN`
   verifies exactly the files that run copied, or refuses with exit 3, starting
   no session, naming the reason and the wider command: a degraded audit
   (stating how much History holds), an unfinished run, a run against an
@@ -939,7 +939,7 @@ Checkpoints:
   M2-B15 is Table travel origin. Commit messages and evidence written before
   the renumbering keep the old numbers: B15 is now B16, B16 is B17, B17 is
   B18.
-- **M2-B16 Path identity owner** (accepted 2026-12-14, by user decision at
+- **M2-B16 Path identity owner** (complete, 2026-12-14; accepted 2026-12-14, by user decision at
   M2-B12c's recurrence pause; worked before B12c resumes). One core owner,
   `namisync/core/place_identity.py`, decides whether two paths name the same
   file or place, and whether a path is at or under a root, from volume and
@@ -975,7 +975,7 @@ Checkpoints:
     share root without file ids that maps to a server subfolder over-refuses
     placements elsewhere on that volume. A hard link from outside a root to
     a file inside it is not seen as inside (no plausible trigger).
-- **M2-B12c Machine output and agent review** (accepted 2026-12-14). `--json`
+- **M2-B12c Machine output and agent review** (complete, 2026-12-14; accepted 2026-12-14). `--json`
   on every existing command (one versioned result object on stdout, event
   lines on stderr); the sync review leads with a summary, lists destructive
   operations up to a bound and writes every operation as JSON lines to a file.
@@ -1001,7 +1001,7 @@ Checkpoints:
     stable within schema 1. Not refused: a user-named file such as a backup.
     Recorded, not fixed: [BUG-0367](BUGS.md#bug-0367), an interrupt during
     `sync` that cancels nothing (also on base).
-- **M2-B12d Selection and per-run options** (accepted 2026-12-14).
+- **M2-B12d Selection and per-run options** (complete, 2026-12-14; accepted 2026-12-14).
   `--select-op`, `--exclude-op`, an id file, kind and path filters, and the
   Setup plan options per run, never saved. Selection meaning is
   `workflows/selection.py`'s; the option merge is `create_plan_request`'s.
@@ -1021,7 +1021,7 @@ Checkpoints:
     ruling). `--select-path` refuses `New\` and `.\New`. The literal
     select/exclude overlap refusal is the CLI's; through the workflow,
     exclude wins.
-- **M2-B17 CLI error owner** (accepted 2026-12-15, by user decision at
+- **M2-B17 CLI error owner** (complete, 2026-12-15; accepted 2026-12-15, by user decision at
   M2-B12e's recurrence pause; worked before B12e resumes). One table in
   interfaces (`namisync/interfaces/cli_errors.py`) maps each public error
   class the CLI can receive from core, db, workflows, dispatcher and the
@@ -1067,7 +1067,7 @@ Checkpoints:
     `modules/` errors, or whether a mapped effect or an unreachable claim is
     true; review owns those. Rendered-by-one-command entries are 11 of 33,
     at the one-third line, so B12e's additions are checked against it.
-- **M2-B12e Ledger commands** (accepted 2026-12-14; rides along). `settings
+- **M2-B12e Ledger commands** (complete, 2026-12-15; accepted 2026-12-14; rides along). `settings
   show/set`, `recent`, inventory listing without a rescan, `missing
   {list,acknowledge,restore}` and `history --kind/--since`, whose filtered
   reader is built once for this row or M2-B6, whichever starts first. Closes
@@ -1118,7 +1118,7 @@ Checkpoints:
     `settings set` names a read failure a save failure (both true). An
     interrupt in text mode prints a traceback, as every command outside a
     session wait does.
-- **M2-B18 Settings file replace under readers** (accepted 2026-12-15, by
+- **M2-B18 Settings file replace under readers** (complete, 2026-12-15; accepted 2026-12-15, by
   user decision at M2-B12's checkpoint review; worked before M2-B13a, whose
   presets file follows the same store pattern). Two `settings set` processes
   at once fail about 4 saves in 135 with exit `4` "Access is denied" when
@@ -1148,7 +1148,7 @@ Checkpoints:
     keeps the race; the fallback is unobserved on exFAT or ReFS; a reader
     outside NamiSync that does not share delete still fails a save
     truthfully. B13a's presets store reuses the read and replace helpers.
-- **M2-B13 Presets and the user config file** (accepted 2026-12-14; split into
+- **M2-B13 Presets and the user config file** (complete, 2026-12-16; accepted 2026-12-14; split into
   B13a and B13b by user decision the same day; presets ride along, the
   ownership decision does not). Presets live in a small db-owned file of
   their own beside `settings.json`, outside the ledger and History (user
@@ -1180,7 +1180,7 @@ Checkpoints:
     before any migration rewrite, not inclusion in `namisync backup`. A
     damaged file refuses saves and offers one explicit recovery that sets it
     aside; nothing resets silently.
-- **M2-B13a Presets file and commands** (accepted 2026-12-14). `presets.json`
+- **M2-B13a Presets file and commands** (complete, 2026-12-15; accepted 2026-12-14). `presets.json`
   with its own version, step table, backups and damage recovery, owned by a
   db store, reached through the workflow runtime, the service and bounded
   bridge commands. Touches none of M2-B5's files. Closes on: known-answer
@@ -1213,7 +1213,7 @@ Checkpoints:
     keeps one `.bak` generation, so a second save after recovery replaces the
     last pre-damage copy; names may hold invisible or look-alike characters,
     a display concern for M2-B13b.
-- **M2-B13b Presets UI** (accepted 2026-12-14). A Presets card in Setup with
+- **M2-B13b Presets UI** (complete, 2026-12-16; accepted 2026-12-14). A Presets card in Setup with
   availability like Recent pairs, Save as preset, and rename and delete in
   Settings. Depends on B13a and on M2-B5 landing, since both edit
   `setup.js`, `app.js` and `data_table.js`. Closes on: a headed journey that
@@ -1374,7 +1374,7 @@ Checkpoints:
   outcome and its texts; a probing re-read afterwards. Open: whether Update is
   offered when Setup's type differs from the preset's, and its interplay with
   an open rename or delete. Estimated 550 to 750 lines with tests.
-- **M2-B19 Folder choice table under applies** (accepted 2026-12-15, by user
+- **M2-B19 Folder choice table under applies** (complete, 2026-12-16; accepted 2026-12-15, by user
   decision at M2-B13's checkpoint review; before B13 closes). The desktop's
   folder-choice slot table (`interfaces/web/slots.py`, 32 entries, 30-minute
   lifetime, least recently used evicted) predates B13, but presets made
@@ -1818,7 +1818,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   Neither production frequency nor the effect of sampling under B or C
   is known.
 
-- **M2-S10 Cached lazy review loading** (complete). `105551a7` moved
+- **M2-S10 Cached lazy review loading** (complete, 2026-12-17). `105551a7` moved
   Plan selection and recovery to the task and retired old session outcomes
   independently ([BUG-0426](BUGS.md#bug-0426)). `e106b723` removed hidden
   refreshes, queued reasons and Plan-only continuation. Reopen only the
@@ -1841,7 +1841,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     All 220 frontend static and interaction cases passed, then 49 focused
     cases passed after the committed execution session correction.
 
-- **M2-S11 Best-effort automatic Follow** (complete, `06043f66`).
+- **M2-S11 Best-effort automatic Follow** (complete, 2026-12-17; `06043f66`).
   A busy gesture, foreground read or newer target drops the automatic
   jump. Removed the gesture-end callback and successor scheduling.
   Pause and terminal updates get one opportunity. Explicit Go, user
@@ -1852,7 +1852,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   shell token cases and five affected installed journeys passed again.
   Product −32, tests +188, tools unchanged.
 
-- **M2-S12 Local travel and staged ranges** (complete, `eb0209a6`,
+- **M2-S12 Local travel and staged ranges** (complete, 2026-12-17; `eb0209a6`,
   `788fea4c`). Deleted four travel commands and the plain highlight
   mutation pump. Loaded steps are local. A bounded window commits an
   off-window step. Until then Space keeps the displayed scope. Only the
@@ -1865,7 +1865,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     readback and pending Space. The five affected installed journeys
     passed again after corrections. Product −19, tests −750, tools +6.
 
-- **M2-S13 Preset feedback and advisory availability** (complete,
+- **M2-S13 Preset feedback and advisory availability** (complete, 2026-12-17;
   `d4c94736`). Reuse availability by folder identity through unchanged
   reads and renames. Explicit Refresh or new locations check the bounded
   list. Listing reads do not wait for checks. Apply admits the clicked
@@ -1879,7 +1879,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     the opaque folder key on summary and probe), tests +88, tools unchanged.
     The existing folder delay notice is [BUG-0428](BUGS.md#bug-0428).
 
-- **M2-S14 Task creation and rail membership** (complete, `1d27d8b8` and `a438aa23`).
+- **M2-S14 Task creation and rail membership** (complete, 2026-12-17; `1d27d8b8` and `a438aa23`).
   A shared token now changes only at confirmed Close or authoritative
   omission. Reuse an exact listed child. For an unseen child after a
   removal or a mismatched Plan, reconcile against a fresh list. A failed

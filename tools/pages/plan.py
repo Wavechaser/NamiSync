@@ -44,6 +44,7 @@ class Row:
     status: str
     line: int
     indent: int
+    group: str = ""
     body: list[str] = field(default_factory=list)
     labels: list[str] = field(default_factory=list)
     children: list[Row] = field(default_factory=list)
@@ -90,8 +91,11 @@ class Row:
             if not dates and self.parent is not None:
                 dates = [self.parent.landed] if self.parent.landed else []
             return max(dates) if dates else None
-        m = ISO.findall(self.status)
-        return m[-1] if self.state == "complete" and " to " in self.status and m else (m[0] if m else None)
+        span = re.search(rf"{ISO.pattern} to ({ISO.pattern})", self.status)
+        if self.state == "complete" and span:
+            return span.group(1)
+        m = ISO.search(self.status)
+        return m.group(0) if m else None
 
     @property
     def after(self) -> list[str]:
@@ -207,7 +211,7 @@ def _markdown(src: list[str], inline, toc: list | None = None) -> str:
 def parse(src: list[str]) -> tuple[list[dict], list[Row], str]:
     """Segments, rows (with split rows nested under their parent) and the work order."""
 
-    segments, rows, seg = [], [], None
+    segments, rows, seg, group = [], [], None, ""
     for n, line in enumerate(src):
         if line.startswith("## ") and segments:
             seg = None
@@ -215,10 +219,13 @@ def parse(src: list[str]) -> tuple[list[dict], list[Row], str]:
         if h:
             key, name = (h.group(1), h.group(2)) if h.group(1) else ("R", "Release")
             segments.append({"key": key, "name": name, "aim": "", "line": n})
-            seg = key
+            seg, group = key, ""
             continue
         if line.startswith("### "):
             seg = None
+            continue
+        if seg and line.startswith("#### "):
+            group = line[5:].strip()
             continue
         if seg and not segments[-1]["aim"]:
             aim = re.match(r"^- \*\*Aim\.?\*\*(?: \([^)]*\))?\.?\s*(.*)", line)
@@ -231,7 +238,8 @@ def parse(src: list[str]) -> tuple[list[dict], list[Row], str]:
                 j += 1
                 status += " " + src[j].strip()
             rows.append(Row(id=m.group(2) + m.group(3) + m.group(4), segment=seg, title=m.group(5),
-                            status=" ".join(status.split(")", 1)[0].split()), line=n, indent=len(m.group(1))))
+                            status=" ".join(status.split(")", 1)[0].split()), line=n, indent=len(m.group(1)),
+                            group=group))
     # Bodies run to the next row or heading; labels are the bold sub-bullet leads.
     starts = [r.line for r in rows]
     for k, r in enumerate(rows):
@@ -326,6 +334,18 @@ def build(root: Path, out: Path) -> tuple[Path, int]:
         text = " · ".join(f"{c} {STATES[s].lower()}" for s, c in counts.items() if c)
         return f'<div class="bar">{bar}</div><div class="cnt">{text}</div>', counts, total
 
+    def group_html(name: str, members: list[Row]) -> str:
+        """A segment's sub-heading group; a finished group folds to one line."""
+
+        chips = "".join(chip(r) for r in members)
+        if not name:
+            return chips
+        if all(r.state in done for r in members):
+            ids = f"{members[0].id}–{members[-1].id}" if len(members) > 1 else members[0].id
+            return (f'<details class="fold grp"><summary>{esc(name)} <span>{ids} · {len(members)} done</span>'
+                    f'</summary>{chips}</details>')
+        return f'<div class="grp"><h4>{esc(name)}</h4>{chips}</div>'
+
     # Board: one column per segment, in the plan's order.
     columns, seg_state = [], {}
     for s in segments:
@@ -335,12 +355,14 @@ def build(root: Path, out: Path) -> tuple[Path, int]:
         state = "done" if finished else "paused" if s["key"] in paused else "open"
         seg_state[s["key"]] = state
         flag = {"done": "Done", "paused": "Paused", "open": ""}[state]
+        if state == "done":
+            listing = f'<details class="fold"><summary>Show all {total}</summary>{"".join(chip(r) for r in rows)}</details>'
+        else:
+            listing = "".join(group_html(name, members) for name, members in _groups(rows))
         columns.append(
             f'<section class="seg g-{state}"><header><h3><span>{s["key"]}</span> {esc(s["name"])}</h3>'
             f'{f"<em>{flag}</em>" if flag else ""}</header>'
-            f'{f"<p class=aim>{inline(s["aim"])}</p>" if s["aim"] else ""}{bar}'
-            + (f'<details class="fold"><summary>Show all {total}</summary>{"".join(chip(r) for r in rows)}</details>'
-               if state == "done" else "".join(chip(r) for r in rows)) + "</section>")
+            f'{f"<p class=aim>{inline(s["aim"])}</p>" if s["aim"] else ""}{bar}{listing}</section>')
 
     # Now: what is running, what comes next, what is paused, what finished recently.
     active_seg = next((s["key"] for s in segments if seg_state[s["key"]] == "open"), None)
@@ -404,6 +426,18 @@ document.addEventListener('keydown',e=>{{if(e.key==='Escape')P.hidden=true;}});}
     return out, len(every)
 
 
+def _groups(rows: list[Row]) -> list[tuple[str, list[Row]]]:
+    """Consecutive rows under one ``####`` sub-heading, in plan order."""
+
+    out: list[tuple[str, list[Row]]] = []
+    for r in rows:
+        if out and out[-1][0] == r.group:
+            out[-1][1].append(r)
+        else:
+            out.append((r.group, [r]))
+    return out
+
+
 def _panel_lines(r: Row) -> list[str]:
     """The row's text without its bold title and status, which the panel shows apart."""
 
@@ -457,6 +491,8 @@ padding:1px 8px;border-radius:10px;border:1px solid var(--line);color:var(--mut)
 .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.tag{font-style:normal;font-size:10.5px;padding:0 6px;border-radius:8px;background:var(--line);color:var(--mut)}
 .tags:empty{display:none}.kids{padding:0 8px 4px 12px}.chip.small{margin:5px 0}.chip.small .hit{padding:4px 7px}.chip.small .ttl{font-size:12.5px}
 .fold summary{cursor:pointer;font-size:13px;color:var(--mut);margin:4px 0}
+.grp h4,.grp>summary{font-size:12px;font-weight:600;color:var(--mut);margin:10px 0 4px;letter-spacing:.02em}
+.grp>summary span{font-weight:400}
 .full{margin:30px 0 60px;background:var(--card);border:1px solid var(--line);border-radius:10px}
 .full summary{cursor:pointer;padding:12px 16px;font-weight:600}
 .doc{display:grid;grid-template-columns:minmax(180px,250px) minmax(0,1fr);gap:24px;padding:0 16px 16px}

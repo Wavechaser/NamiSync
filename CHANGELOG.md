@@ -152,6 +152,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   state-coloured checkpoints. The checkpoints carry their dates, dependencies
   and section labels, and selecting one opens its row as an outline. The board
   fills any window width.
+- Grouped a segment's rows under its `####` sub-headings on the plan board,
+  folding finished groups, and set the 13 delivered B12, B13 and B16 to B19
+  rows to complete in [M2_PLAN](docs/M2_PLAN.md), with dates added to S10 to
+  S14.
 
 #### Schedule desktop simplification before the rest of B (2026-12-16)
 
