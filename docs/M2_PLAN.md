@@ -19,9 +19,9 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
 ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-exit).
-The [second pass](#further-simplification) proposed on 2026-12-17 follows
-S9 in this segment. Decide its review effort first. S15 is then next for
-acceptance, ahead of S10.
+The [second pass](#further-simplification) opened with the S14 and S15
+investigations on 2026-12-17. Decide review effort and the S15
+recommendation before accepting S10.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1715,30 +1715,67 @@ extra layer over the same decisions does not count as simplification.
 S15 and S14 close on investigations. Any implementation they suggest
 needs a separate decision.
 
-**Order.** First decide how much review a local display change needs.
-Compare [SCOPE](procedures/SCOPE.md#review-rounds), [TESTS](TESTS.md) and
-[CLOSEOUT](procedures/CLOSEOUT.md) on one local display change and one
-consequential admission change, then propose a lighter path for the former.
-The user decides before any procedure changes. Keep safety stops,
-meaningful negative tests, import direction, installed assets and real
-interaction evidence. S15 comes next, because S10 and S11 build on what
-the page observes. Then S10 to S13, S14 and S16.
+The user brought S14 and S15 forward on 2026-12-17. Both investigations
+use the desktop at `a425c223`. S9's final test corrections leave these
+product paths unchanged. No implementation or procedure change follows
+from an investigation alone.
 
-- **M2-S15 Desktop observation investigation** (proposed, after S9).
-  Trace the current [drain protocol](BRIDGE.md#current-event-and-drain-protocol)
-  from host reduction through browser delivery, including diagnostics,
-  timing tools and terminal release. Determine which consumers need each
-  intermediate event and what they must know between snapshots. Leave
-  the transport and representation open.
-  - **Gate.** Compare retaining the protocol with reducing what the page
-    observes. Trace a phase that starts and ends between paints, Gap and
-    replay, lost delivery and a failed terminal presentation. Account for
-    ordering, bounds, continuity, exact terminal evidence, acknowledgement
-    and custody. Identify what would disappear, what would move and which
-    SH-G-8 evidence would need replacing. Recommend retaining or changing
-    the contract. State what S10 and S11 may rely on either way. The user
-    decides on the recommendation before S10 is accepted. No wire change
-    or weakening of existing gates here.
+**Review effort proposed for decision.** For a stale preset hint, check
+the context switch that clears it and preserves the draft. Use one
+independent diff review and recheck affected dependencies on correction.
+For Execute admission, exercise changed selection at the host, then lose
+the admitted reply and recover the original effect exactly once. Review
+the integrated journey. [SCOPE](procedures/SCOPE.md#review-rounds) limits
+rounds and governs recurrence, [TESTS](TESTS.md) chooses evidence by
+consequence and [CLOSEOUT](procedures/CLOSEOUT.md#review) requires
+independent review of each outcome. Keep mandatory negative, import,
+installed and interaction gates, checkpoint review and stops in both cases.
+No extra fault campaign for an incidental hint.
+
+- **M2-S15 Desktop observation** (investigation complete, recommendation
+  pending user decision before S10). Retain the [drain protocol](BRIDGE.md#current-event-and-drain-protocol).
+  Product, tests and tools Δ 0. Dropping intermediate paints is independent
+  of dropping observations.
+  - **Consumers.** `drain.py` reduces results and loss into bounded review
+    reads at offer time. The page can use snapshot progress, controls and
+    latest active or settled targets. But `sync.py` can enter linked Verify
+    and fail before its first item between paints. `task_record.js` latches
+    that entry from PhaseChanged even if the final phase is empty.
+    `review_commands.js` invalidates execution reads on updates and resets
+    Follow on Gap. The minimum missed sequence cannot distinguish every
+    later loss. Preserve progress inconsistency diagnostics and the host's
+    bounded log. `task_commands.js` settles controls and continues Close
+    on the exact record. The Plan timing driver also waits for the record.
+  - **Delivery.** With observation attached before start, `bridge.py`
+    fits the snapshot and up to 64 ordered updates within 8 MiB.
+    `drain.py` consumes only that prefix and retains terminal evidence.
+    `bridge.js` validates before callbacks and presents the snapshot with
+    the last applicable update or on empty catch-up. Progress holes are
+    legal. Stop at Gap, replay from first missed and accept the available
+    tail after a matching leading Gap. On lost delivery use a fresh drain
+    ID and the last accepted non-Gap sequence plus one. Native return
+    acknowledgement frees transport storage only. If terminal presentation
+    throws, retry the retained record and snapshot locally before release.
+    A snapshot or Terminal event alone cannot surrender dispatcher custody.
+  - **Alternative.** Omitting raw events could remove browser wrapper
+    validation and per-event callbacks, but would move ordered continuity,
+    loss and replay, phase entry and invalidation into host summaries.
+    Still require bounded delivery, exact terminal proof and release.
+    The installed bridge-event driver needs timestamps, item order,
+    Progress, lifecycle and terminal events. Replace affected BR-G-42 timing
+    evidence and headed transport ordering and malformed-input tests before
+    changing that stream. For SH-G-8 keep the native live guard if unchanged.
+    Any changed representation still needs ordered 128/64/64 queues,
+    no Gap, cleanup and terminal witnesses. Changed custody also needs
+    both workload shapes, calibration identity and byte ceiling under
+    new authority.
+    [EV-0054](BRIDGE.md#evidence-and-ongoing-checks) remains historical.
+  - **Either way.** S10 keeps task observation independent of loaded
+    reviews. A progress snapshot cannot certify cached evidence. S11 may
+    sample the latest target on visible opportunities including pause and
+    end, resetting on loss. Neither requires painting each item. Checked
+    against the drain manager and Inventory app probes, including failed
+    presentation and reliable phase entry. No new timing or custody claim.
 
 - **M2-S10 Cached lazy review loading** (proposed, after S15). Give Plan
   and Inventory one rule for leaving and returning. Replace hidden page
