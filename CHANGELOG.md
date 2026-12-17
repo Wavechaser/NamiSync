@@ -62,7 +62,7 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   confirmed creation needs a fresh list and that read fails, Retry task
   list checks membership without creating another task.
 
-#### Plan a second desktop simplification pass (2026-12-17)
+#### Plan a second desktop simplification pass (2026-12-17 – 2026-12-18)
 
 - Reassessed S14 and S15 by user consequence and the cost of keeping
   each behavior. Compared one application update per delivery with a
@@ -83,6 +83,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   travel commands first and prevents Space from using an abandoned range.
   S13 gives every preset message one lifetime. Each row closes only when
   its listed deletions are gone.
+- Replaced the open-ended S16 with three closing rows: test speed with four
+  named fixes, test retirement from a closed list under one rule, and
+  segment close.
 
 #### Desktop consolidation (2026-12-16 – 2026-12-17)
 

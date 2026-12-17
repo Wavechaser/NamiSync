@@ -21,8 +21,8 @@ before **any** further B work, including B6 and B20. Keep the existing row
 ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-exit).
 The [second pass](#further-simplification) completed S10 through S14
 on 2026-12-17, including the shared removal token. Review effort follows
-consequence. S15 completed with snapshot-driven transport. S16 remains
-proposed and Segment B stays paused.
+consequence. S15 completed with snapshot-driven transport. S16 to S18
+remain proposed and Segment B stays paused.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1504,11 +1504,11 @@ Checkpoints:
   owners stay. Use specific typed outcomes for affected operations where
   adapters need to distinguish effect, refusal and uncertainty.
 - **Extended** (user direction, 2026-12-17). S1–S9 consolidate ownership.
-  S10–S16 reconsider which behaviors need to exist. S9 keeps its checks
+  S10–S18 reconsider which behaviors need to exist. S9 keeps its checks
   and recorded baselines. The second pass starts from the integrated S9
   result, including review corrections.
 - **Exit.** Close S9 and the accepted second-pass rows. Recheck architecture,
-  size and open mechanisms at S16 before returning to B. B6 is the first
+  size and open mechanisms at S18 before returning to B. B6 is the first
   new page to use this design and remains a separate proposal.
 
 Mechanism ledger (under [SCOPE](procedures/SCOPE.md#mechanism-ledger)).
@@ -1926,19 +1926,75 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   of extra stalls. Recheck replacement identity at B9 and filtering
   at B10. Filtering must never count as removal.
 
-- **M2-S16 Tests, verification and segment close** (proposed, after S10–S15).
-  Retire tests of withdrawn behavior as each change lands. Review the
-  remaining shell, review and preset probes, static checks and measurement
-  hooks together. Prefer user actions, bridge calls and observable results
-  over rewriting module source to expose private members. Remove redundant
-  scenarios, temporary migration guards and incidental wording assertions
-  where the surviving guarantee is covered.
-  - **Exit.** Reconcile each row's deletion list with the integrated
-    source. Anything kept needs a reason and the user's agreement.
-    Demonstrate the retired behaviors in the affected paths. Recheck
-    the S9 ownership traces and affected gates on the integrated result,
-    including ordinary tests, import contracts and relevant headed and
-    performance checks. Reuse unaffected evidence.
+**Closing rows** (user direction, 2026-12-18). S16 to S18 replace the single
+open-ended S16 row. Run them in order: faster tests make the rest cheaper.
+
+- **M2-S16 Test speed** (proposed, after S15). A serial run at `4bfb1366`
+  took 670 s for 9,088 passing tests. The 10 slowest tests took 13% of the
+  time and the 50 slowest 28%. Make these four fixes without losing a check:
+
+  | Cost | Fix | Saves about |
+  | --- | --- | ---: |
+  | The text-comparison checks in `test_frontend_static.py` scan all 45 page assets twice for each of 43 cases. | Scan each case against a small sample. The check of the real assets stays. | 31 s, measured with the same result on all 43 |
+  | `run_node_probe` starts a Python wrapper for each of 224 Node launches. | Start Node directly in its job. Keep the memory limit, timeout and tree cleanup. | 31 s, measured per launch |
+  | `test_sync_start_entries_stay_within_two_per_task_at_the_task_cap` runs real syncs up to the cap of 128. | Use a small cap. The real number stays pinned in its own test. | 21 s, estimated |
+  | `test_each_support_module_has_one_import_spelling` resolves the same paths repeatedly. | Resolve each path once. | 6 s, estimated |
+
+  The fixes alone leave a serial run near 580 s. With 12 workers the suite
+  took 125 and 126 s and passed both times. With `-n auto` two tests failed
+  on five-second waits and passed alone:
+  `test_inventory_capacity_frees_only_by_closing_a_task_that_used_inventory`
+  and `test_copied_dispatcher_partial_pause_and_terminal_reconciliation`.
+  Fix those waits. Then accept a 12-worker run as routine ordinary-suite
+  evidence after the collision review and benchmark that
+  [TESTS](TESTS.md#4-ordinary-repository) requires. CI and segment close
+  stay serial.
+  - **Exit.** The four fixes are in. Three 12-worker runs pass in a row.
+    Every test still over 3 s, about 20, is shortened or has a one-line
+    reason. Report the new serial and parallel times. No time limit on
+    later tests.
+
+- **M2-S17 Test retirement** (proposed, after S16). Remove tests that no
+  longer protect anything and loosen those that block correct changes.
+  - **Rule.** Name what a user or caller would see go wrong if the test
+    failed. If there is nothing, and a correct change could break the test,
+    loosen or retire it. Where two tests protect the same result, keep the
+    one at the boundary where the result shows.
+  - **Closed list.** First record the exact test names here. Only the
+    change trial below can add to them.
+    1. Tests of behavior withdrawn in S10 to S15.
+    2. Tests that check source text: 86 candidates and about 3,300 lines
+       in a rough scan. Some are legitimate. Examples to judge:
+       `test_transport_headed.py` requires strings in its own test scripts,
+       `test_visible_sequence.py` pins a module's private constant names and
+       `test_design_tokens.py` pins CSS selector text.
+    3. Tests that patch or read private names, in the five heaviest files
+       only: `test_service.py`, `test_inventory_tasks.py`, `test_drain.py`,
+       `test_bridge.py` and `test_dispatcher.py`. Change one only where a
+       public result shows the same thing. The scan found 617 such test
+       functions of 4,278. The rest are out of scope.
+  - **Change trial.** In a scratch copy, rename a private helper, restyle a
+    button and split a module without changing behavior. Every test that
+    fails without naming a user-visible problem joins the list.
+  - **Always kept.** File effects, root containment, integrity, migration
+    and recovery, truthful outcomes, input limits, security checks, import
+    rules and regressions for SEVERE or MODERATE bugs. Retiring one of
+    these needs the user's agreement. Nothing else does.
+  - **Exit.** Every listed test is marked keep, loosen or retire, with one
+    line for each keep. Affected suites pass. Report lines removed without
+    a target. Add the standing rule to [TESTS](TESTS.md): when a harmless
+    change breaks a test, loosen or remove it instead of updating its
+    expected value.
+  - **Non-goals.** No sweep of the other tests and no new tests for
+    retired ones unless a real gap appears.
+
+- **M2-S18 Segment close** (proposed, after S17).
+  - **Exit.** Reconcile each S10 to S15 row's product deletion list with
+    the integrated source. Anything left needs a reason. Demonstrate the
+    retired behaviors in the affected paths. Recheck the S9 ownership
+    traces and affected gates on the integrated result, including a serial
+    ordinary run, import contracts and relevant headed and performance
+    checks. Reuse unaffected evidence.
     Apply the S9 size method, required limits and advisory goals. S9 already
     meets the limits, so meeting them again does not show simplification.
     Report each row's change and the change since the integrated S9 close

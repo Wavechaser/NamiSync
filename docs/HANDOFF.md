@@ -7,8 +7,9 @@
 
 ## S15 review fixes and timing renewal — 2026-12-18, against `d221bc78`
 
-**Next** — [S16](M2_PLAN.md#further-simplification) remains proposed. Wait
-for scope before proceeding. Segment B remains paused.
+**Next** — S16 is now three [closing rows](M2_PLAN.md#further-simplification):
+test speed, test retirement and segment close. All are proposed. Wait for
+the user to start S16. Segment B remains paused.
 
 **Done** — A review of S15 found two issues. `40450f5e` batches progress and
 item results again ([measurements](PERFORMANCE.md#batched-snapshot-reads--2026-12-18)).
