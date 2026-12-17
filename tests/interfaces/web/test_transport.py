@@ -60,19 +60,15 @@ from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
 from namisync.interfaces.web.drain import (
     TaskRegistry,
     TaskCloseRequestView,
-    TaskDrainView,
-    TaskEventUpdateView,
-    TaskRecordUpdateView,
     TaskSessionReleaseView,
     TaskStartView,
 )
 from namisync.interfaces.web.drain import (
-    DrainBusyError,
     ObservationConflictError,
     TaskUnavailableError,
 )
 from namisync.interfaces.web.slots import FolderSlotTable, SlotUnavailableError
-from namisync.interfaces.web.task_snapshot import TaskPresentationState, TaskSnapshotStage
+from namisync.interfaces.web.task_snapshot import TaskPresentationState
 from namisync.modules.executor import NativeFileSystem, execute
 from namisync.workflows import PLAN_KIND, LocationCandidate
 from namisync.workflows.views import (
@@ -154,9 +150,6 @@ ERRORS = {
         "Database maintenance is in progress. Wait for it to end, then start this again."
     ),
     "inventory_capacity": "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
-    "drain_busy": (
-        "That desktop task already has an event request in progress."
-    ),
     "observation_conflict": (
         "That desktop task is already observing different work."
     ),
@@ -832,7 +825,7 @@ def _real_deferred_mkdir_drain_fixture(tmp_path: Path) -> dict[str, object]:
     for batch in batches:
         for update in batch:
             state = state.advance(
-                TaskEventUpdateView("event", SessionEventView(**update["event"])),
+                SessionEventView(**update["event"]),
                 float(update["event"]["sequence"]),
             )
         snapshots.append(state.snapshot())
@@ -840,11 +833,8 @@ def _real_deferred_mkdir_drain_fixture(tmp_path: Path) -> dict[str, object]:
     return {
         "task_id": task_id,
         "session_id": session_id,
-        "batches": batches,
         "snapshots": snapshots,
         "expected_active_ids": [str(mkdir.op_id), str(child.op_id)],
-        "expected_outcome_ids": [str(child.op_id), str(mkdir.op_id)],
-        "expect_final_inactive": True,
     }
 
 
@@ -858,10 +848,7 @@ def test_br_g_36_node_discovery_prefers_explicit_test_runtime(
     assert _node_executable() == configured
 
 
-@pytest.mark.parametrize("record_kind", ["sync-plan", "verify"])
-def test_br_g_36_node_drain_validates_transport_before_batch_delivery(
-    tmp_path: Path, record_kind: str,
-) -> None:
+def test_br_g_36_node_drain_validates_transport_before_snapshot_delivery(tmp_path: Path) -> None:
     node = _node_executable()
     if node is None:
         pytest.fail(
@@ -884,7 +871,7 @@ def test_br_g_36_node_drain_validates_transport_before_batch_delivery(
 
     try:
         completed = run_node_probe(
-            [str(node), str(probe), str(bridge), str(producer_fixture), record_kind],
+            [str(node), str(probe), str(bridge), str(producer_fixture)],
             timeout=10,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -949,10 +936,9 @@ def test_br_g_32_neutral_wrapper_cannot_authorize_a_test_command() -> None:
     )
 
 
-def test_br_g_33_next_events_crosses_production_dispatch_as_exact_tagged_views() -> None:
+def test_br_g_33_read_task_snapshot_returns_one_terminal_snapshot() -> None:
     task_id = "task-" + "2" * 32
     session_id = "3" * 32
-    drain_id = "4" * 32
     event = SessionEventView(
         session_id,
         7,
@@ -974,23 +960,12 @@ def test_br_g_33_next_events_crosses_production_dispatch_as_exact_tagged_views()
     )
 
     class Registry:
-        def drain_for_bridge(self, *args: object, **kwargs: object) -> object:
-            from namisync.interfaces.web.bridge import (
-                _admit_task_drain_response_prefix,
-            )
-
-            assert args == (task_id, session_id, drain_id)
-            assert kwargs == {"replay_from": None}
-            return _admit_task_drain_response_prefix(
-                task_id,
-                session_id,
-                drain_id,
-                (
-                    TaskEventUpdateView("event", event),
-                    TaskRecordUpdateView("record", record),
-                ),
-                TaskSnapshotStage(TaskPresentationState(task_id, session_id, supports_pause=False), None),
-            )
+        def read_task_snapshot(self, *args, **kwargs):
+            assert args == (task_id, session_id)
+            assert kwargs == {"after_revision": None}
+            state = TaskPresentationState(task_id, session_id, supports_pause=False)
+            state = state.advance(event, 0.0)
+            return state.advance(record, 0.0).snapshot()
 
     commands = production_command_specs(
         picker=lambda: None,
@@ -1007,55 +982,23 @@ def test_br_g_33_next_events_crosses_production_dispatch_as_exact_tagged_views()
 
     response = dispatcher.dispatch(
         _request(
-            command="next_events",
+            command="read_task_snapshot",
             payload={
                 "task_id": task_id,
                 "session_id": session_id,
-                "drain_id": drain_id,
-                "replay_from": None,
+                "after_revision": None,
             },
         )
     )
     expected_snapshot = TaskPresentationState(task_id, session_id, supports_pause=False)
-    expected_snapshot = expected_snapshot.advance(TaskEventUpdateView("event", event), 0.0)
-    expected_snapshot = expected_snapshot.advance(TaskRecordUpdateView("record", record), 0.0)
+    expected_snapshot = expected_snapshot.advance(event, 0.0)
+    expected_snapshot = expected_snapshot.advance(record, 0.0)
 
     assert response == {
         "schema_version": 1,
         "request_id": REQUEST_ID,
         "ok": True,
-        "result": {
-            "task_id": task_id,
-            "session_id": session_id,
-            "drain_id": drain_id,
-            "snapshot": json.loads(json.dumps(expected_snapshot.snapshot())),
-            "updates": [
-                {
-                    "update_type": "event",
-                    "event": {
-                            "session_id": session_id,
-                            "sequence": 7,
-                            "at": "2026-08-12T11:00:00+00:00",
-                            "schema_version": 5,
-                            "body_type": "StateChanged",
-                        "body": {"state": "running"},
-                    },
-                },
-                {
-                    "update_type": "record",
-                    "record": {
-                        "session_id": session_id,
-                        "kind": "sync-plan",
-                        "state": "completed",
-                        "supports_pause": False,
-                        "created_at": "2026-08-12T10:59:59+00:00",
-                        "started_at": None,
-                        "ended_at": "2026-08-12T11:00:00+00:00",
-                        "result": dispatch_result(result)["result"],
-                    },
-                },
-            ],
-        },
+        "result": json.loads(json.dumps(expected_snapshot.snapshot())),
     }
 
 
@@ -1110,7 +1053,9 @@ def test_terminal_session_release_crosses_dispatch_as_exact_echo() -> None:
             self,
             received_task: str,
             received_session: str,
+            revision: int,
         ) -> TaskSessionReleaseView:
+            assert revision == 7
             assert (received_task, received_session) == (task_id, session_id)
             return TaskSessionReleaseView(received_task, received_session)
 
@@ -1129,7 +1074,7 @@ def test_terminal_session_release_crosses_dispatch_as_exact_echo() -> None:
     response = dispatcher.dispatch(
         _request(
             command="release_terminal_session",
-            payload={"task_id": task_id, "session_id": session_id},
+            payload={"task_id": task_id, "session_id": session_id, "terminal_revision": 7},
         )
     )
 
@@ -1141,9 +1086,9 @@ def test_terminal_session_release_crosses_dispatch_as_exact_echo() -> None:
     }
 
 
-def test_br_g_33_next_events_production_refusal_is_named_and_sanitized() -> None:
+def test_br_g_33_read_task_snapshot_production_refusal_is_named_and_sanitized() -> None:
     class Registry:
-        def drain_for_bridge(self, *args: object, **kwargs: object) -> object:
+        def read_task_snapshot(self, *args: object, **kwargs: object) -> object:
             del args, kwargs
             raise TaskUnavailableError("private task detail")
 
@@ -1161,12 +1106,11 @@ def test_br_g_33_next_events_production_refusal_is_named_and_sanitized() -> None
 
     response = dispatcher.dispatch(
         _request(
-            command="next_events",
+            command="read_task_snapshot",
             payload={
                 "task_id": "task-" + "2" * 32,
                 "session_id": "3" * 32,
-                "drain_id": "4" * 32,
-                "replay_from": 1,
+                "after_revision": 1,
             },
         )
     )
@@ -1719,7 +1663,6 @@ def test_br_g_32_picker_failure_uses_its_fixed_public_error() -> None:
         (TaskAdmissionBusyError("private admission"), "admission_busy"),
         (TaskMaintenancePendingError("private maintenance"), "maintenance_pending"),
         (TaskDatabaseMaintenanceError("C:\\private\\history.db"), "database_maintenance"),
-        (DrainBusyError("private drain"), "drain_busy"),
         (
             ObservationConflictError("private observation"),
             "observation_conflict",

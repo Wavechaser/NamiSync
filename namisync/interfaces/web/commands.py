@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 from namisync.interfaces.ui_state import (
     APPEARANCE_VALUE_VERSION,
@@ -21,11 +21,8 @@ from namisync.interfaces.ui_state import (
 from namisync.interfaces.task_port import (
     TaskCloseRequestView,
     TaskCloseView,
-    TaskDrainView,
-    TaskEventUpdateView,
     TaskIntentConflictError,
     TaskListView,
-    TaskRecordUpdateView,
     TaskSessionReleaseView,
     TaskShellView,
     TaskStartView,
@@ -156,11 +153,8 @@ NESTED_PUBLIC_VIEW_DATACLASSES: frozenset[type[object]] = frozenset(
 )
 ADAPTER_PUBLIC_VIEW_DATACLASSES: frozenset[type[object]] = frozenset(
     {
-        TaskDrainView,
         TaskCloseRequestView,
         TaskCloseView,
-        TaskEventUpdateView,
-        TaskRecordUpdateView,
         TaskSessionReleaseView,
         TaskShellView,
         TaskStartView,
@@ -354,19 +348,12 @@ class TaskAuthority(Protocol):
         wire_intent: tuple[object, ...],
     ) -> TaskStartView | None: ...
 
-    def drain_for_bridge(
-        self,
-        task_id: str,
-        session_id: str,
-        drain_id: str,
-        *,
-        replay_from: int | None,
-    ) -> object: ...
+    def read_task_snapshot(
+        self, task_id: str, session_id: str, *, after_revision: int | None,
+    ) -> dict[str, object]: ...
 
     def release_terminal_session(
-        self,
-        task_id: str,
-        session_id: str,
+        self, task_id: str, session_id: str, terminal_revision: int,
     ) -> TaskSessionReleaseView: ...
 
     def request_task_close(
@@ -374,13 +361,6 @@ class TaskAuthority(Protocol):
         task_id: str,
         session_id: str | None,
     ) -> TaskCloseRequestView: ...
-
-
-@runtime_checkable
-class _TaskResponseCodecBinder(Protocol):
-    """Optional concrete-registry composition hook."""
-
-    def bind_response_codec(self, response_codec: object) -> None: ...
 
 
 class CosmeticStateAuthority(Protocol):
@@ -426,24 +406,6 @@ class CommandSpec:
         *,
         context: object,
     ) -> object:
-        result = self.invoke_for_bridge(payload, context=context)
-        from .bridge import (
-            _AdmittedTaskDrainResponse,
-            _consume_task_drain_response,
-        )
-
-        if type(result) is _AdmittedTaskDrainResponse:
-            return _consume_task_drain_response(result)
-        return result
-
-    def invoke_for_bridge(
-        self,
-        payload: object,
-        *,
-        context: object,
-    ) -> object:
-        """Invoke while preserving an already admitted response owner."""
-
         invocation = self.prepare_for_bridge(payload, context=context)
         return self.invoke_prepared_for_bridge(invocation)
 
@@ -712,11 +674,10 @@ class _CreateTaskPayload:
 
 
 @dataclass(frozen=True, slots=True)
-class _NextEventsPayload:
+class _ReadTaskSnapshotPayload:
     task_id: str
     session_id: str
-    drain_id: str
-    replay_from: int | None
+    after_revision: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -729,6 +690,7 @@ class _CloseTaskPayload:
 class _ReleaseTerminalSessionPayload:
     task_id: str
     session_id: str
+    terminal_revision: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -789,23 +751,6 @@ def production_command_specs(
         appearance_acknowledged
     ):
         raise TypeError("appearance acknowledgment callback must be callable")
-    if isinstance(registry, _TaskResponseCodecBinder):
-        from .bridge import (
-            BridgeResponseTooLargeError,
-            _admit_task_drain_response_prefix,
-            _consume_task_drain_response,
-            _peek_task_drain_response,
-        )
-        from .drain import _TaskDrainResponseCodec
-
-        registry.bind_response_codec(
-            _TaskDrainResponseCodec(
-                BridgeResponseTooLargeError,
-                _admit_task_drain_response_prefix,
-                _peek_task_drain_response,
-                _consume_task_drain_response,
-            )
-        )
 
     def acknowledge_shell(invocation: object) -> object:
         if (
@@ -1517,29 +1462,22 @@ def production_command_specs(
         result.__post_init__()
         return result
 
-    def next_events(payload: object) -> object:
-        if not isinstance(payload, _NextEventsPayload):
-            raise TypeError("next_events received an unvalidated payload")
-        from .bridge import BridgeProtocolError, _peek_task_drain_response
-
-        try:
-            admitted = registry.drain_for_bridge(
-                payload.task_id,
-                payload.session_id,
-                payload.drain_id,
-                replay_from=payload.replay_from,
-            )
-            result = _peek_task_drain_response(admitted)
-        except (BridgeProtocolError, TypeError):
-            raise RuntimeError("task registry returned invalid drain data") from None
+    def read_task_snapshot(payload: object) -> object:
+        if type(payload) is not _ReadTaskSnapshotPayload:
+            raise TypeError("read_task_snapshot received an unvalidated payload")
+        result = registry.read_task_snapshot(
+            payload.task_id, payload.session_id, after_revision=payload.after_revision,
+        )
         if (
-            type(result) is not TaskDrainView
-            or result.task_id != payload.task_id
-            or result.session_id != payload.session_id
-            or result.drain_id != payload.drain_id
+            type(result) is not dict
+            or type(result.get("wire_version")) is not int or result["wire_version"] != 6
+            or type(result.get("task_id")) is not str or result["task_id"] != payload.task_id
+            or type(result.get("session_id")) is not str or result["session_id"] != payload.session_id
+            or not _is_javascript_safe_integer(result.get("revision"))
+            or (payload.after_revision is not None and result["revision"] < payload.after_revision)
         ):
-            raise RuntimeError("task registry returned invalid drain data")
-        return admitted
+            raise RuntimeError("task registry returned invalid snapshot data")
+        return result
 
     def close_task(payload: object) -> object:
         if not isinstance(payload, _CloseTaskPayload):
@@ -1562,6 +1500,7 @@ def production_command_specs(
         result = registry.release_terminal_session(
             payload.task_id,
             payload.session_id,
+            payload.terminal_revision,
         )
         if (
             type(result) is not TaskSessionReleaseView
@@ -2014,9 +1953,9 @@ def production_command_specs(
                 retry=CommandRetry.NONE,
                 work=CommandWork.ASYNC_SMALL,
             ),
-            "next_events": CommandSpec(
-                validate_payload=_validate_next_events,
-                handler=next_events,
+            "read_task_snapshot": CommandSpec(
+                validate_payload=_validate_read_task_snapshot,
+                handler=read_task_snapshot,
                 access=CommandAccess.READ_ONLY,
                 command_id=FieldRequirement.FORBIDDEN,
                 revision=FieldRequirement.FORBIDDEN,
@@ -2857,29 +2796,15 @@ def _validate_create_task(value: object) -> _CreateTaskPayload:
     return _CreateTaskPayload(command_id)
 
 
-def _validate_next_events(value: object) -> _NextEventsPayload:
-    if not isinstance(value, dict) or set(value) != {
-        "task_id",
-        "session_id",
-        "drain_id",
-        "replay_from",
-    }:
-        raise CommandPayloadError("next_events payload is invalid")
-    task_id = value["task_id"]
-    session_id = value["session_id"]
-    drain_id = value["drain_id"]
-    replay_from = value["replay_from"]
-    if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
-        raise CommandPayloadError("next_events payload is invalid")
-    if type(session_id) is not str or _OPAQUE_ID.fullmatch(session_id) is None:
-        raise CommandPayloadError("next_events payload is invalid")
-    if type(drain_id) is not str or _OPAQUE_ID.fullmatch(drain_id) is None:
-        raise CommandPayloadError("next_events payload is invalid")
-    if replay_from is not None and (
-        type(replay_from) is not int or replay_from < 1
+def _validate_read_task_snapshot(value: object) -> _ReadTaskSnapshotPayload:
+    if (
+        type(value) is not dict or set(value) != {"task_id", "session_id", "after_revision"}
+        or type(value["task_id"]) is not str or not _TASK_ID.fullmatch(value["task_id"])
+        or type(value["session_id"]) is not str or not _OPAQUE_ID.fullmatch(value["session_id"])
+        or (value["after_revision"] is not None and not _is_javascript_safe_integer(value["after_revision"]))
     ):
-        raise CommandPayloadError("next_events payload is invalid")
-    return _NextEventsPayload(task_id, session_id, drain_id, replay_from)
+        raise CommandPayloadError("read_task_snapshot payload is invalid")
+    return _ReadTaskSnapshotPayload(**value)
 
 
 def _validate_close_task(value: object) -> _CloseTaskPayload:
@@ -2899,15 +2824,14 @@ def _validate_close_task(value: object) -> _CloseTaskPayload:
 def _validate_release_terminal_session(
     value: object,
 ) -> _ReleaseTerminalSessionPayload:
-    if not isinstance(value, dict) or set(value) != {"task_id", "session_id"}:
+    if (
+        type(value) is not dict or set(value) != {"task_id", "session_id", "terminal_revision"}
+        or type(value["task_id"]) is not str or not _TASK_ID.fullmatch(value["task_id"])
+        or type(value["session_id"]) is not str or not _OPAQUE_ID.fullmatch(value["session_id"])
+        or not _is_javascript_safe_integer(value["terminal_revision"]) or not value["terminal_revision"]
+    ):
         raise CommandPayloadError("release_terminal_session payload is invalid")
-    task_id = value["task_id"]
-    session_id = value["session_id"]
-    if type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None:
-        raise CommandPayloadError("release_terminal_session payload is invalid")
-    if type(session_id) is not str or _OPAQUE_ID.fullmatch(session_id) is None:
-        raise CommandPayloadError("release_terminal_session payload is invalid")
-    return _ReleaseTerminalSessionPayload(task_id, session_id)
+    return _ReleaseTerminalSessionPayload(**value)
 
 
 def _validate_setup_defaults_patch(value: object) -> SemanticSettingsPatchView:

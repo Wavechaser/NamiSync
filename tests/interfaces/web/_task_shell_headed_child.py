@@ -71,9 +71,9 @@ _DRIVER_DIAGNOSTIC_KEYS = frozenset(
     {
         "actual_control_checkpoint", "active_element", "cdp_canceled", "cdp_faulted",
         "authoritative_selection_state", "task_delivery_session_changed", "task_delivery_session_released",
-        "service_session_state", "task_delivery_active_drain_present",
+        "service_session_state",
         "task_delivery_session_state", "task_delivery_start_identity_count",
-        "task_delivery_terminal_delivered", "task_delivery_terminal_record_present", "dialog_open",
+        "task_delivery_terminal_acknowledged", "task_delivery_terminal_record_present", "dialog_open",
         "document_has_focus", "execute_disabled", "execute_focused", "execute_hidden",
         "last_driver_step", "last_method", "page_confirmation_stage",
         "live_service_state", "review_pending", "preflight_hook_count", "pause_disabled", "pause_hidden", "resume_hidden", "controls_hidden",
@@ -1477,6 +1477,7 @@ class _Control:
         self.fail_busy_drain = False
         self.busy_drain_failures = 0
         self.busy_reobservations = 0
+        self.busy_snapshot_retries = 0
         self.terminal_task_id: str | None = None
         self.release_gate = threading.Event()
         self.release_waiting = threading.Event()
@@ -1516,11 +1517,11 @@ class _Control:
         original_close_shell = service.close_task_shell
         original_release = service.release_task_session
         original_observer_release = service._observer.release
-        original_drain_for_bridge = registry.drain_for_bridge
+        original_read_task_snapshot = registry.read_task_snapshot
         original_reobserve_task = service.reobserve_task
 
-        def drain_for_bridge(_registry: object, task_id: str, session_id: str,
-                             drain_id: str, *, replay_from: int | None) -> object:
+        def read_task_snapshot(_registry: object, task_id: str, session_id: str,
+                             *, after_revision: int | None) -> object:
             if self.fail_busy_drain and task_id == self.busy_task_id and (
                 self._service().get_session(session_id).state == "canceling"
             ):
@@ -1529,8 +1530,10 @@ class _Control:
                 self.fail_busy_drain = False
                 self.busy_drain_failures += 1
                 raise TaskUnavailableError("injected temporary observation loss")
-            return original_drain_for_bridge(
-                task_id, session_id, drain_id, replay_from=replay_from,
+            if task_id == self.busy_task_id and self.busy_drain_failures and after_revision is None:
+                self.busy_snapshot_retries += 1
+            return original_read_task_snapshot(
+                task_id, session_id, after_revision=after_revision,
             )
 
         def reobserve_task(_service: object, task_id: str, session_id: str,
@@ -1577,7 +1580,7 @@ class _Control:
         service.release_task_session = MethodType(release_task_session, service)
         service._observer.release = observer_release
         service.reobserve_task = MethodType(reobserve_task, service)
-        registry.drain_for_bridge = MethodType(drain_for_bridge, registry)
+        registry.read_task_snapshot = MethodType(read_task_snapshot, registry)
 
         for index in range(126):
             registry.create_task_shell(f"{1000 + index:032x}")
@@ -1616,6 +1619,7 @@ class _Control:
             "busy_present": any(task.task_id == self.busy_task_id for task in tasks),
             "busy_drain_failures": self.busy_drain_failures,
             "busy_reobservations": self.busy_reobservations,
+            "busy_snapshot_retries": self.busy_snapshot_retries,
             "terminal": terminal,
             "terminal_present": any(task.task_id == self.terminal_task_id for task in tasks),
             "release_waiting": self.release_waiting.is_set(),
@@ -1634,8 +1638,7 @@ class _Control:
             "task_delivery_session_state": None,
             "task_delivery_start_identity_count": None,
             "service_session_state": None,
-            "task_delivery_active_drain_present": None,
-            "task_delivery_terminal_delivered": None,
+            "task_delivery_terminal_acknowledged": None,
             "task_delivery_terminal_record_present": None,
             "preflight_hook_count": None,
             "live_service_state": None,
@@ -1656,19 +1659,7 @@ class _Control:
                         if task.transition and task.prior_session_id is not None
                         else task.session_id
                     )
-                    prior_record = (
-                        task.prior_delivery.delivered_terminal_record
-                        if task.transition and task.prior_delivery is not None
-                        else None
-                    )
-                    if session_id is None:
-                        session_state = None
-                    elif prior_record is not None:
-                        session_state = prior_record.state
-                    elif task.delivered_terminal_record is not None:
-                        session_state = task.delivered_terminal_record.state
-                    else:
-                        session_state = "active"
+                    session_state = registry._task_summary(task).session_state
                     result.update({
                         "task_delivery_session_changed": (
                             self.review_plan_session_id is not None
@@ -1681,8 +1672,7 @@ class _Control:
                         ),
                         "task_delivery_session_state": session_state,
                         "task_delivery_start_identity_count": len(task.start_response_ids),
-                        "task_delivery_active_drain_present": task.active_drain is not None,
-                        "task_delivery_terminal_delivered": task.delivered_terminal_record is not None,
+                        "task_delivery_terminal_acknowledged": task.session_released,
                         "task_delivery_terminal_record_present": task.terminal_record is not None,
                     })
                     current_session_id = session_id
@@ -2091,8 +2081,7 @@ def _drive_plan_confirmation(
             "task_delivery_session_state": None,
             "task_delivery_start_identity_count": None,
             "service_session_state": None,
-            "task_delivery_active_drain_present": None,
-            "task_delivery_terminal_delivered": None,
+            "task_delivery_terminal_acknowledged": None,
             "task_delivery_terminal_record_present": None,
             "cdp_canceled": canceled,
             "cdp_faulted": faulted,

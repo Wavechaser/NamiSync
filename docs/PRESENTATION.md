@@ -380,17 +380,17 @@ accepted offset and cannot publish result facts or retire exact detail, includin
 when the total population is larger.
 
 During sync execution and ordinary Inventory integrity the browser adopts each
-drain snapshot immediately. Automatic painting, Follow and background refresh
+new snapshot immediately. Automatic painting, Follow and background refresh
 share coalesced per-task demand. Routine automatic full-window reads and potential
 Follow jumps target 500 ms; local cursor/progress paints and exact/cached loaded
 landings target 250 ms. Independent clocks prevent local paints postponing full
 refresh. Actual window dispatch also advances the read clock, so a delayed anchor
 does not admit an early successor. These are scheduling intervals, not guaranteed
 transport completion times. Explicit navigation and
-user-owned reads remain prompt. Plan execution events preceding a drain snapshot
-invalidate older result reads without a separate paint; ordinary Inventory
-overlay demand follows its snapshots and Gap handling. Raw Gap synchronously
-retires navigation authority; the accompanying gap snapshot paints immediately.
+user-owned reads remain prompt. Each accepted observation invalidates the visible
+execution window or requests the relevant integrity overlay once.
+A changed loss count retires Follow and refreshes affected evidence even
+when the earliest missing sequence is unchanged.
 The first snapshot, control/phase transitions, Gap and terminal updates preserve
 their immediate paint/read paths; explicit navigation and pane reentry likewise
 bypass routine cadence. A refresh of the same

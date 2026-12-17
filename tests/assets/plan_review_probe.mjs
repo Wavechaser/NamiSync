@@ -2104,7 +2104,7 @@ const liveTerminalReview = { ...executionReviewState, window: {
     started_at: null, ended_at: null },
 } };
 const terminalPageSnapshot = (result, patch = {}) => ({
-  wire_version: 5, session_id: executionSummary.session_id, session_state: "failed",
+  wire_version: 6, session_id: executionSummary.session_id, session_state: "failed",
   terminal_result: result, started_at: "2026-09-23T01:00:00+00:00",
   ended_at: "2026-09-23T01:01:05+00:00",
   progress_inconsistent: false, phase: null, gap_first_missed_seq: null,
@@ -3059,6 +3059,19 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
   assertSameNode(calls.at(-1)[1], task);
 }
 for (const review of [null, liveReview]) {
+  const active = withControl(taskWith(liveTask, { review, error:null, sessionKind:"sync-execution",
+    sessionState:"active", workPane:"plan", sessionReleased:false }), "running");
+  active.snapshot.snapshot.lifecycle_changes = 1;
+  livePanel.render(active);
+  const cancel = findAction(livePanel.element, "cancel");
+  cancel.dispatch("click");
+  assert.equal(cancel.ariaPressed, "true");
+  active.snapshot.snapshot.revision = 10;
+  livePanel.render(active);
+  assert.equal(cancel.ariaPressed, "true", "progress keeps Cancel armed");
+  active.snapshot.snapshot.lifecycle_changes = 3;
+  livePanel.render(active);
+  assert.equal(cancel.ariaPressed, "false", "a Pause and Resume between observations disarm Cancel");
   const lost = withControl(taskWith(liveTask, { review, error:null, sessionKind:"sync-execution", sessionState:"active",
     drainUnavailable:true, recoveryRetry:() => {}}), "running");
   livePanel.render(lost);
@@ -4041,7 +4054,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(activeNode(), nodeAt(6));
 
   // F1: the run ends (the drain's terminal release); the reread keeps row 6.
-  probe.drains.get(rereadId).update(null, {session_id: executionId, session_state: "completed",
+  probe.drains.get(rereadId).update({session_id: executionId, session_state: "completed",
     phase: null, terminal_result: null, active_item: null, presentation: {item_percent: null}});
   await reread("run end", async () => { probe.drains.get(rereadId).release(); });
   assert.equal(activeNode(), nodeAt(6), "F1: the run's end keeps the active row");

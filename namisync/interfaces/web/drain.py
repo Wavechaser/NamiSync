@@ -1,15 +1,14 @@
-"""Bounded adapter-owned task identity and event-drain custody."""
+"""Bounded adapter-owned task identity and snapshot custody."""
 
 from __future__ import annotations
 
 import re
 import logging
-from collections import OrderedDict, deque
+from collections import OrderedDict
+from copy import deepcopy
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
-from itertools import chain, islice
-from math import isfinite
-from threading import Condition, Lock, get_ident
+from threading import Condition, Lock
 from time import monotonic
 from types import MappingProxyType
 from typing import Never
@@ -22,12 +21,10 @@ from namisync.interfaces.task_port import (
     TaskCloseView,
     TaskDeliveryFactory,
     TaskDeliveryUpdate,
-    TaskDrainView,
-    TaskEventUpdateView,
+    TaskObservationSink,
     TaskIntentConflictError,
     TaskLifecyclePort,
     TaskListView,
-    TaskRecordUpdateView,
     TaskSessionReleaseView,
     TaskShellView,
     TaskStartView,
@@ -39,7 +36,6 @@ from namisync.interfaces.task_port import (
     TaskAdmissionBusyError,
     TaskDatabaseMaintenanceError,
     TaskMaintenancePendingError,
-    TaskUpdateView,
 )
 from namisync.workflows.views import (
     SemanticSettingsPatchView,
@@ -68,24 +64,16 @@ from ._exception_graph import retire_exception_graph as _retire_exception_graph
 from .plan_review import PlanReviewState
 from .review_view import next_revision
 from .inventory_review import InventoryReviewState, inventory_scan_scope
-from .task_snapshot import TaskPresentationState, TaskSnapshotStage
+from .task_snapshot import TaskPresentationState
 
 
-_CAPACITY = 64
 # Task-owned inventory commands only. Sync start and execution entries are
 # bounded by the application task cap at one start and one execution per task.
 _INVENTORY_COMMAND_CAPACITY = 48
 _CLOSE_RECEIPT_CAPACITY = 48
-_DRAIN_WAIT_SECONDS = 25.0
-_PROGRESS_LINGER_SECONDS = 0.150
-_RESULT_LINGER_SECONDS = 0.025
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _TASK_ID = re.compile(r"task-[0-9a-f]{32}")
 _LOG = logging.getLogger(__name__)
-
-
-class DrainBusyError(RuntimeError):
-    """A superseded event request has released the task drain claim."""
 
 
 class ObservationConflictError(RuntimeError):
@@ -133,32 +121,6 @@ _START_FAILURES = MappingProxyType(
     }
 )
 
-_RECOVERY_FAILURE_OBSERVATION_CONFLICT = "observation_conflict"
-_RECOVERY_FAILURE_TASK_UNAVAILABLE = "task_unavailable"
-_RECOVERY_FAILURE_INTERRUPTED = "interrupted"
-_RECOVERY_FAILURE_GENERIC = "recovery_failed"
-_RECOVERY_FAILURES = MappingProxyType(
-    {
-        _RECOVERY_FAILURE_OBSERVATION_CONFLICT: (
-            ObservationConflictError,
-            "task observation recovery conflicted",
-        ),
-        _RECOVERY_FAILURE_TASK_UNAVAILABLE: (
-            TaskUnavailableError,
-            "task became unavailable during observation recovery",
-        ),
-        _RECOVERY_FAILURE_INTERRUPTED: (
-            KeyboardInterrupt,
-            "task observation recovery was interrupted",
-        ),
-        _RECOVERY_FAILURE_GENERIC: (
-            RuntimeError,
-            "task observation recovery failed",
-        ),
-    }
-)
-
-
 def _classify_start_failure(error: BaseException) -> str:
     if isinstance(error, TaskAdmissionBusyError):
         return _START_FAILURE_ADMISSION_BUSY
@@ -183,76 +145,6 @@ def _raise_start_failure(failure_code: str) -> Never:
     except KeyError:
         raise RuntimeError("task start failure code is invalid") from None
     raise failure_type(message) from None
-
-
-def _classify_recovery_failure(error: BaseException) -> str:
-    if isinstance(error, ObservationConflictError):
-        return _RECOVERY_FAILURE_OBSERVATION_CONFLICT
-    if isinstance(error, TaskUnavailableError):
-        return _RECOVERY_FAILURE_TASK_UNAVAILABLE
-    if not isinstance(error, Exception):
-        return _RECOVERY_FAILURE_INTERRUPTED
-    return _RECOVERY_FAILURE_GENERIC
-
-
-def _raise_recovery_failure(failure_code: str) -> Never:
-    try:
-        failure_type, message = _RECOVERY_FAILURES[failure_code]
-    except KeyError:
-        raise RuntimeError("task recovery failure code is invalid") from None
-    raise failure_type(message) from None
-
-
-def _is_progress_update(update: TaskDeliveryUpdate) -> bool:
-    return type(update) is SessionEventView and update.body_type == "Progress"
-
-
-def _is_collectable_result(
-    update: TaskDeliveryUpdate, session_kind: str | None
-) -> bool:
-    if type(update) is not SessionEventView:
-        return False
-    body = update.body
-    if update.body_type == "ItemOutcome":
-        return (
-            session_kind == "sync-execution"
-            and body["phase"] == "execute"
-            and body["kind"] == "copy"
-            and body["result"] == "succeeded"
-            and body["reason"] is None
-            and body["recording"] == "ok"
-            and body["detail_omitted_count"] == 0
-            and not body["detail"]
-        )
-    if update.body_type != "IntegrityOutcome":
-        return False
-    phase, result = body["phase"], body["result"]
-    if session_kind == "sync-execution":
-        success = phase == "verify" and result == "verified"
-    elif session_kind == "verify":
-        success = phase == session_kind and result in {"baselined", "verified"}
-    else:
-        success = (
-            session_kind in {"baseline", "rebaseline"}
-            and phase == session_kind
-            and result == "baselined"
-        )
-    return (
-        success
-        and body["row_id"] is not None
-        and body["location_id"] is not None
-        and body["reason"] is None
-        and body["detail"] is None
-        and body["recording"] == "ok"
-        and body["record_disposition"] in {"applied", "noop"}
-        and body["detail_omitted_count"] == 0
-    )
-
-
-@dataclass(slots=True)
-class _DrainClaim:
-    drain_id: str
-    superseded: bool = False
 
 
 @dataclass(slots=True)
@@ -315,12 +207,8 @@ class _InventoryIntegrityState:
 
 @dataclass(frozen=True, slots=True)
 class _TaskDeliverySnapshot:
-    queue: tuple[TaskDeliveryUpdate, ...]
-    progress_available_at: float | None
     terminal_record: SessionRecordView | None
-    terminal_pending: bool
-    delivered_terminal_event: SessionEventView | None
-    delivered_terminal_record: SessionRecordView | None
+    terminal_event: SessionEventView | None
     session_released: bool
     closing: bool
     execution_revision: int
@@ -332,7 +220,6 @@ class _TaskDeliverySnapshot:
     execution_gap_maximum: int | None
     execution_membership: Mapping[str, str] | None
     presentation_state: TaskPresentationState | None
-    progress_sample_at: float | None
     session_kind: str | None
 
 
@@ -344,20 +231,13 @@ class _TaskState:
     condition: Condition = field(default_factory=Condition)
     session_id: str | None = None
     generation: int = 0
-    queue: deque[TaskDeliveryUpdate] = field(default_factory=deque)
-    progress_available_at: float | None = None
-    progress_sample_at: float | None = None
     terminal_record: SessionRecordView | None = None
-    terminal_pending: bool = False
-    delivered_terminal_event: SessionEventView | None = None
-    delivered_terminal_record: SessionRecordView | None = None
+    terminal_event: SessionEventView | None = None
+    observer_failed: bool = False
     session_released: bool = False
-    active_drain: _DrainClaim | None = None
     transition: bool = False
     closing: bool = False
     retiring: bool = False
-    recovery_caller: int | None = None
-    response_capture_caller: int | None = None
     start_command_id: str | None = None
     task_kind: str | None = None
     request_id: str | None = None
@@ -386,91 +266,71 @@ class _TaskState:
     inventory_visibility_pending: bool = False
     inventory_view_dirty: bool = False
 
-    def sink(self, generation: int) -> Callable[[TaskDeliveryUpdate], None]:
-        def accept(update: TaskDeliveryUpdate) -> None:
-            self._offer(generation, update)
+    def sink(self, generation: int) -> TaskObservationSink:
+        def recover(record: SessionRecordView) -> None:
+            with self.condition:
+                if self.closing or generation != self.generation:
+                    return
+                validate_session_record_view(record, expected_session_id=self.session_id)
+                state = self._presentation(record.session_id)
+                self.presentation_state = state.recover_lifecycle(record.state, record.started_at is not None)
+                self.condition.notify_all()
 
-        return accept
+        def fail(session_id: str) -> None:
+            with self.condition:
+                if self.closing or generation != self.generation or self.terminal_record is not None:
+                    return
+                state = self._presentation(session_id)
+                missed = state.last_reduced_sequence + 1
+                self.presentation_state = state.lose_history(missed)
+                self.observer_failed = True
+                if self.session_kind == "sync-execution":
+                    self._note_execution_gap(missed)
+                if self.ordinary_integrity is not None:
+                    self.ordinary_integrity.gap = True
+                    self.ordinary_integrity.revision += 1
+                self.condition.notify_all()
 
-    def require_no_response_capture_reentry(self) -> None:
-        if self.response_capture_caller == get_ident():
-            raise ObservationConflictError(
-                "task operation reentered response capture"
-            )
+        return TaskObservationSink(lambda update: self._offer(generation, update), recover, fail)
+
+    def _presentation(self, session_id: str) -> TaskPresentationState:
+        # Setup and Plan again can emit before publication. Neither supports pause.
+        if self.presentation_state is None:
+            return TaskPresentationState(self.task_id, session_id,
+                                         supports_pause=_TASK_RECORD_PAUSE_SUPPORT.get(self.session_kind, False))
+        if self.presentation_state.session_id != session_id:
+            raise ObservationConflictError("task observation names another session")
+        return self.presentation_state
 
     def _offer(self, generation: int, update: TaskDeliveryUpdate) -> None:
-        if type(update) not in {SessionEventView, SessionRecordView}:
-            raise TypeError("task updates must be exact service view types")
-        update_session = update.session_id
         with self.condition:
             if self.closing or generation != self.generation:
                 return
-            self.require_no_response_capture_reentry()
-            expected_session_id = self.session_id
-            if (
-                expected_session_id is not None
-                and update_session != expected_session_id
-            ):
-                raise ObservationConflictError(
-                    "task observation delivered a mismatched session"
-                )
-            _validate_task_observation(
-                update,
-                expected_session_id=expected_session_id,
-            )
-            if self.session_kind == "sync-execution" and self.execution_session_id in (None, update_session):
+            _validate_task_observation(update, expected_session_id=self.session_id)
+            state = self._presentation(update.session_id)
+            candidate = state.advance(update, self.clock())
+            if self.terminal_record is not None:
+                return
+            if self.session_kind == "sync-execution":
                 self._offer_execution_fact(update)
-            if self.ordinary_integrity is not None and (self.ordinary_integrity.session_id in (None, update_session)):
+            if self.ordinary_integrity is not None and self.ordinary_integrity.session_id in (None, update.session_id):
                 self.ordinary_integrity.offer(update)
             if type(update) is SessionRecordView:
                 self.terminal_record = update
-                self.terminal_pending = False
-            if _is_progress_update(update):
-                replacing_progress = any(
-                    _is_progress_update(item) for item in self.queue
-                )
-                self.queue = deque(
-                    item
-                    for item in self.queue
-                    if not _is_progress_update(item)
-                )
-                if len(self.queue) >= _CAPACITY:
-                    self.progress_available_at = None
-                    self.progress_sample_at = None
-                    return
-                sample_at = self.clock()
-                if self.queue:
-                    self.progress_available_at = None
-                elif not replacing_progress or self.progress_available_at is None:
-                    self.progress_available_at = sample_at
-                self.queue.append(update)
-                self.progress_sample_at = sample_at
-                self.condition.notify_all()
-                return
-
-            if len(self.queue) >= _CAPACITY:
-                self.queue = deque(
-                    item
-                    for item in self.queue
-                    if not _is_progress_update(item)
-                )
-                self.progress_available_at = None
-                self.progress_sample_at = None
-            while (
-                len(self.queue) >= _CAPACITY
-                and not self.closing
-                and generation == self.generation
-            ):
-                if self.recovery_caller == get_ident():
-                    raise ObservationConflictError(
-                        "recovery delivered reliable updates synchronously"
-                    )
-                self.condition.wait()
-            if self.closing or generation != self.generation:
-                return
-            self.queue.append(update)
-            self.progress_available_at = None
+            elif update.body_type == "Terminal":
+                self.terminal_event = deepcopy(update)
+            self.presentation_state = candidate
             self.condition.notify_all()
+        if candidate.progress_inconsistent and not state.progress_inconsistent:
+            _LOG.error("task progress presentation became inconsistent")
+
+    def _note_execution_gap(self, first_missed: int) -> None:
+        minimum = self.execution_gap_minimum
+        maximum = self.execution_gap_maximum
+        if minimum is None or first_missed < minimum or first_missed > maximum:
+            self.execution_revision = _next_execution_revision(self.execution_revision)
+            self.execution_gap_minimum = first_missed if minimum is None else min(minimum, first_missed)
+            self.execution_gap_maximum = first_missed if maximum is None else max(maximum, first_missed)
 
     def _offer_execution_fact(self, update: TaskDeliveryUpdate) -> None:
         membership = self.execution_membership
@@ -479,21 +339,7 @@ class _TaskState:
         body_type = update.body_type
         body = update.body
         if body_type == "Gap":
-            first_missed = body["first_missed_seq"]
-            minimum = self.execution_gap_minimum
-            maximum = self.execution_gap_maximum
-            next_minimum = (
-                first_missed if minimum is None else min(minimum, first_missed)
-            )
-            next_maximum = (
-                first_missed if maximum is None else max(maximum, first_missed)
-            )
-            changed = minimum != next_minimum or maximum != next_maximum
-            if changed:
-                next_revision = _next_execution_revision(self.execution_revision)
-                self.execution_gap_minimum = next_minimum
-                self.execution_gap_maximum = next_maximum
-                self.execution_revision = next_revision
+            self._note_execution_gap(body["first_missed_seq"])
             return
         if body_type == "ItemOutcome":
             if body["phase"] != "execute":
@@ -583,70 +429,23 @@ class _StartFlavour:
     eager: bool = False
 
 
-@dataclass(frozen=True, slots=True)
-class _TaskDrainResponseCodec:
-    """Narrow bridge-response capability supplied by the web composition root."""
-
-    response_too_large_error: type[Exception]
-    admit: Callable[
-        [str, str, str, Iterable[TaskUpdateView], TaskSnapshotStage],
-        object,
-    ]
-    peek: Callable[[object], TaskDrainView]
-    consume: Callable[[object], TaskDrainView]
-
-    def __post_init__(self) -> None:
-        error_type = self.response_too_large_error
-        if (
-            not isinstance(error_type, type)
-            or not issubclass(error_type, Exception)
-        ):
-            raise TypeError("task drain response error must be an exception type")
-        if not all(
-            callable(value)
-            for value in (self.admit, self.peek, self.consume)
-        ):
-            raise TypeError("task drain response codec members must be callable")
-
-
 class TaskRegistry:
-    """Own adapter delivery generations, response replay, and bounded drains."""
+    """Own adapter delivery generations, response replay, and current snapshots."""
 
     def __init__(
         self,
         lifecycle: TaskLifecyclePort,
         *,
-        response_codec: _TaskDrainResponseCodec | None = None,
         clock: Callable[[], float] = monotonic,
-        drain_wait: float = _DRAIN_WAIT_SECONDS,
-        progress_linger: float = _PROGRESS_LINGER_SECONDS,
+        snapshot_wait: float = 25.0,
     ) -> None:
         if not callable(clock):
             raise TypeError("task clock must be callable")
-        if response_codec is not None:
-            if type(response_codec) is not _TaskDrainResponseCodec:
-                raise TypeError("task drain response codec must be exact")
-            response_codec.__post_init__()
-        if drain_wait <= 0:
-            raise ValueError("task drain wait must be positive")
-        if isinstance(progress_linger, bool) or not isinstance(
-            progress_linger, (int, float)
-        ):
-            raise TypeError("task progress linger must be a number")
-        try:
-            normalized_progress_linger = float(progress_linger)
-        except OverflowError:
-            normalized_progress_linger = float("inf")
-        if (
-            not isfinite(normalized_progress_linger)
-            or normalized_progress_linger <= 0
-        ):
-            raise ValueError("task progress linger must be positive and finite")
+        if type(snapshot_wait) not in (int, float) or not 0 < snapshot_wait <= 25:
+            raise ValueError("task observation wait must be within 25 seconds")
         self._lifecycle = lifecycle
-        self._response_codec = response_codec
         self._clock = clock
-        self._drain_wait = drain_wait
-        self._progress_linger = normalized_progress_linger
+        self._snapshot_wait = snapshot_wait
         self._condition = Condition(Lock())
         self._tasks: dict[str, _TaskState] = {}
         self._plan_views: dict[str, PlanReviewState] = {}
@@ -660,36 +459,6 @@ class TaskRegistry:
         # is withheld until the slot is released.
         self._closes_in_flight: set[tuple[str, str | None]] = set()
         self._closing = False
-
-    def bind_response_codec(
-        self,
-        response_codec: _TaskDrainResponseCodec,
-    ) -> None:
-        """Install the one adapter response policy before bridge dispatch."""
-
-        if type(response_codec) is not _TaskDrainResponseCodec:
-            raise TypeError("task drain response codec must be exact")
-        response_codec.__post_init__()
-        with self._condition:
-            current = self._response_codec
-            if current is None:
-                self._response_codec = response_codec
-                return
-            if not (
-                current.response_too_large_error
-                is response_codec.response_too_large_error
-                and current.admit is response_codec.admit
-                and current.peek is response_codec.peek
-                and current.consume is response_codec.consume
-            ):
-                raise RuntimeError("task drain response codec is already bound")
-
-    def _require_response_codec(self) -> _TaskDrainResponseCodec:
-        with self._condition:
-            response_codec = self._response_codec
-        if response_codec is None:
-            raise RuntimeError("task drain response codec is not bound")
-        return response_codec
 
     def create_task_shell(self, command_id: str) -> TaskShellView:
         """Publish one lifecycle-owned task without a session or domain result."""
@@ -773,8 +542,8 @@ class TaskRegistry:
             delivery = task.prior_delivery if task.transition and task.prior_delivery else task
             if session_id is None:
                 session_state = None
-            elif delivery.delivered_terminal_record is not None:
-                session_state = delivery.delivered_terminal_record.state
+            elif delivery.session_released and delivery.terminal_record is not None:
+                session_state = delivery.terminal_record.state
             else:
                 session_state = "active"
             return TaskSummaryView(
@@ -1160,7 +929,7 @@ class TaskRegistry:
             existing = self._inventory_views.get(task_id)
             if existing is not None and existing.request_id == task.request_id and not task.inventory_view_dirty:
                 return existing.summary()
-            if not task.session_released or task.delivered_terminal_record is None:
+            if not task.session_released or task.terminal_record is None:
                 if existing is not None:
                     return existing.summary()
                 raise TaskUnavailableError("inventory terminal session is not released")
@@ -1269,7 +1038,7 @@ class TaskRegistry:
             self._require_inventory_read_task_locked(task)
             if (self._inventory_views.get(task_id) is not view or task.transition
                     or task.inventory_view_dirty or task.inventory_view_loading
-                    or not task.session_released or task.delivered_terminal_record is None
+                    or not task.session_released or task.terminal_record is None
                     or task.request_id != view.request_id):
                 raise TaskUnavailableError("inventory selection requires the current released view")
             if expected_highlight_revision is not None:
@@ -1339,7 +1108,7 @@ class TaskRegistry:
                 self._require_inventory_task_locked(task)
                 if (request_id != task.request_id
                         or expected_revision != view.view_revision or not task.session_released
-                        or task.delivered_terminal_record is None or task.inventory_view_loading
+                        or task.terminal_record is None or task.inventory_view_loading
                         or task.transition or (mode is not None and (
                             task.inventory_view_dirty or view.request_id != request_id))):
                     raise TaskUnavailableError("inventory activity requires the current released view")
@@ -1382,13 +1151,11 @@ class TaskRegistry:
                 )
                 task.generation += 1
                 task.session_id = None
-                task.queue.clear()
-                task.progress_available_at = task.progress_sample_at = None
-                task.terminal_record = task.delivered_terminal_record = None
-                task.delivered_terminal_event = None
-                task.terminal_pending = task.session_released = task.closing = False
-                task.active_drain = None
+                task.terminal_record = None
+                task.terminal_event = None
+                task.session_released = task.closing = False
                 task.presentation_state = None
+                task.observer_failed = False
                 task.session_kind = "inventory" if mode is None else mode
                 if mode is not None:
                     task.ordinary_integrity = _InventoryIntegrityState(mode, view.projection.location_id,
@@ -1409,8 +1176,7 @@ class TaskRegistry:
                 raise RuntimeError("inventory lifecycle returned invalid start data")
             candidate.__post_init__()
             with task.condition:
-                if any(update.session_id != candidate.session_id for update in task.queue):
-                    raise ObservationConflictError("inventory observation names another session")
+                task._presentation(candidate.session_id)
                 task.session_id, task.request_id = candidate.session_id, candidate.request_id
                 task.session_kind = "inventory" if mode is None else mode
                 if mode is not None:
@@ -1453,7 +1219,7 @@ class TaskRegistry:
                 self._require_inventory_task_locked(task)
                 if (task.transition or request_id != task.request_id or view.request_id != request_id
                         or expected_revision != view.view_revision or not task.session_released
-                        or task.delivered_terminal_record is None or task.inventory_view_loading
+                        or task.terminal_record is None or task.inventory_view_loading
                         or task.inventory_view_dirty):
                     raise TaskUnavailableError("inventory visibility requires the current released publication")
                 node = view.projection.nodes[0] if node_id is None else view.projection.node_for_id(node_id)
@@ -2099,7 +1865,7 @@ class TaskRegistry:
                 task.task_kind != "sync-plan"
                 or task.plan_request_id is None
                 or task.session_id is None
-                or task.delivered_terminal_record is None
+                or task.terminal_record is None
                 or not task.session_released
                 or task.transition
             ):
@@ -2133,7 +1899,7 @@ class TaskRegistry:
     @staticmethod
     def _plan_review_ready(task: _TaskState) -> bool:
         return (
-            (task.session_kind == "sync-plan" and task.delivered_terminal_record is not None
+            (task.session_kind == "sync-plan" and task.terminal_record is not None
              and task.session_released)
             or task.execution_session_id is not None
         )
@@ -2201,7 +1967,7 @@ class TaskRegistry:
                     or task.session_kind != "sync-plan"
                     or task.execution_session_id is not None
                     or task.session_id is None
-                    or task.delivered_terminal_record is None
+                    or task.terminal_record is None
                     or not task.session_released
                     or task.transition
                     or task.retiring
@@ -2228,7 +1994,7 @@ class TaskRegistry:
                     or task.session_kind != "sync-plan"
                     or task.execution_session_id is not None
                     or task.session_id is None
-                    or task.delivered_terminal_record is None
+                    or task.terminal_record is None
                     or not task.session_released
                     or not task.transition
                     or task.retiring
@@ -2253,15 +2019,9 @@ class TaskRegistry:
                 task.prior_session_id = task.session_id
                 task.generation += 1
                 task.session_id = None
-                task.queue.clear()
-                task.progress_available_at = None
-                task.progress_sample_at = None
                 task.terminal_record = None
-                task.terminal_pending = False
-                task.delivered_terminal_event = None
-                task.delivered_terminal_record = None
+                task.terminal_event = None
                 task.session_released = False
-                task.active_drain = None
                 task.closing = False
                 task.execution_revision = next_execution_revision
                 task.execution_session_id = None
@@ -2272,6 +2032,7 @@ class TaskRegistry:
                 task.execution_gap_maximum = None
                 task.execution_membership = execution_membership
                 task.presentation_state = None
+                task.observer_failed = False
                 task.session_kind = "sync-execution"
                 return task.sink(task.generation)
 
@@ -2401,12 +2162,8 @@ class TaskRegistry:
         execution_integrity_results: dict[str, dict[str, object]],
     ) -> _TaskDeliverySnapshot:
         return _TaskDeliverySnapshot(
-            queue=tuple(task.queue),
-            progress_available_at=task.progress_available_at,
             terminal_record=task.terminal_record,
-            terminal_pending=task.terminal_pending,
-            delivered_terminal_event=task.delivered_terminal_event,
-            delivered_terminal_record=task.delivered_terminal_record,
+            terminal_event=task.terminal_event,
             session_released=task.session_released,
             closing=task.closing,
             execution_revision=task.execution_revision,
@@ -2418,7 +2175,6 @@ class TaskRegistry:
             execution_gap_maximum=task.execution_gap_maximum,
             execution_membership=task.execution_membership,
             presentation_state=task.presentation_state,
-            progress_sample_at=task.progress_sample_at,
             session_kind=task.session_kind,
         )
 
@@ -2430,12 +2186,8 @@ class TaskRegistry:
                 return
             task.generation += 1
             task.session_id = task.prior_session_id
-            task.queue = deque(prior.queue)
-            task.progress_available_at = prior.progress_available_at
             task.terminal_record = prior.terminal_record
-            task.terminal_pending = prior.terminal_pending
-            task.delivered_terminal_event = prior.delivered_terminal_event
-            task.delivered_terminal_record = prior.delivered_terminal_record
+            task.terminal_event = prior.terminal_event
             task.session_released = prior.session_released
             task.closing = prior.closing
             task.execution_revision = prior.execution_revision
@@ -2451,7 +2203,7 @@ class TaskRegistry:
             task.execution_gap_maximum = prior.execution_gap_maximum
             task.execution_membership = prior.execution_membership
             task.presentation_state = prior.presentation_state
-            task.progress_sample_at = prior.progress_sample_at
+            task.observer_failed = False
             task.session_kind = prior.session_kind
             task.prior_session_id = None
             task.prior_delivery = None
@@ -2471,13 +2223,7 @@ class TaskRegistry:
                 return
             if candidate.task_id != task_id:
                 raise ObservationConflictError("task lifecycle changed its task")
-            if any(
-                update.session_id != candidate.session_id
-                for update in task.queue
-            ):
-                raise ObservationConflictError(
-                    "task observation does not match execution"
-                )
+            task._presentation(candidate.session_id)
             view = self._plan_views.get(task_id)
             if view is not None:
                 view.view_revision = next_revision(view.view_revision)
@@ -2527,7 +2273,9 @@ class TaskRegistry:
                 return None
             with task.condition:
                 task.generation += 1
-                task.queue.clear()
+                task.presentation_state = None
+                task.terminal_record = task.terminal_event = None
+                task.observer_failed = False
                 task.transition = False
                 task.start_command_id = None
                 task.condition.notify_all()
@@ -2604,11 +2352,7 @@ class TaskRegistry:
         with task.condition:
             if task.closing:
                 raise TaskUnavailableError("task is unavailable")
-            for update in task.queue:
-                if update.session_id != result.session_id:
-                    raise ObservationConflictError(
-                        "task observation does not match admitted session"
-                    )
+            task._presentation(result.session_id)
             task.session_id = result.session_id
             task.task_kind = candidate.snapshot.task_kind
             task.request_id = result.request_id
@@ -2685,19 +2429,7 @@ class TaskRegistry:
         with provisional.condition:
             if provisional.closing:
                 raise TaskUnavailableError("task registry closed during start")
-            for update in provisional.queue:
-                if update.session_id != candidate.session_id:
-                    raise ObservationConflictError(
-                        "task observation does not match admitted session"
-                    )
-            if (
-                provisional.terminal_record is not None
-                and provisional.terminal_record.session_id
-                != candidate.session_id
-            ):
-                raise ObservationConflictError(
-                    "task terminal record does not match admitted session"
-                )
+            provisional._presentation(candidate.session_id)
             provisional.session_id = candidate.session_id
             if provisional.task_kind is None:
                 provisional.task_kind = "sync-plan"
@@ -2722,310 +2454,78 @@ class TaskRegistry:
         with task.condition:
             task.closing = True
             task.generation += 1
-            if task.active_drain is not None:
-                task.active_drain.superseded = True
             task.condition.notify_all()
         with self._condition:
             if self._provisional.get(task.task_id) is task:
                 self._provisional.pop(task.task_id, None)
             self._condition.notify_all()
 
-    def drain(
-        self,
-        task_id: str,
-        session_id: str,
-        drain_id: str,
-        *,
-        replay_from: int | None,
-    ) -> TaskDrainView:
-        response_codec = self._require_response_codec()
-        return response_codec.consume(
-            self._drain_admitted(
-                task_id,
-                session_id,
-                drain_id,
-                replay_from=replay_from,
-                response_codec=response_codec,
-            )
-        )
+    def read_task_snapshot(
+        self, task_id: str, session_id: str, *, after_revision: int | None,
+    ) -> dict[str, object]:
+        """Observe one immutable revision. No reader advances a cursor or releases a result."""
 
-    def drain_for_bridge(
-        self,
-        task_id: str,
-        session_id: str,
-        drain_id: str,
-        *,
-        replay_from: int | None,
-    ) -> object:
-        """Transfer one byte-admitted drain to the bridge without recopying it."""
-
-        response_codec = self._require_response_codec()
-        return self._drain_admitted(
-            task_id,
-            session_id,
-            drain_id,
-            replay_from=replay_from,
-            response_codec=response_codec,
-        )
-
-    def _drain_admitted(
-        self,
-        task_id: str,
-        session_id: str,
-        drain_id: str,
-        *,
-        replay_from: int | None,
-        response_codec: _TaskDrainResponseCodec,
-    ) -> object:
-        _require_opaque_id(drain_id, "task drain id")
         task = self._require_task(task_id, session_id)
-        deadline = self._clock() + self._drain_wait
-        claim = _DrainClaim(drain_id)
         with task.condition:
-            task.require_no_response_capture_reentry()
             self._require_live_locked(task, session_id)
             if task.transition:
                 raise ObservationConflictError("task observation is changing")
-            incumbent = task.active_drain
-            if incumbent is not None:
-                incumbent.superseded = True
-                task.condition.notify_all()
-                while task.active_drain is incumbent:
-                    remaining = deadline - self._clock()
-                    if remaining <= 0:
-                        break
-                    task.condition.wait(remaining)
-                raise DrainBusyError("task already has an event request")
-            task.active_drain = claim
+            state = task._presentation(session_id)
+            if after_revision is not None and (
+                type(after_revision) is not int or not 0 <= after_revision <= state.revision
+            ):
+                raise ValueError("invalid task observation revision")
+            repair = task.observer_failed
+            if repair:
+                task.transition = True
+                task.observer_failed = False
+                task.generation += 1
+                generation = task.generation
 
-        try:
-            if replay_from is not None:
-                self._recover(task, session_id, replay_from)
-            report_inconsistent = False
-            with task.condition:
-                result_deadline = None
-                while not claim.superseded and not task.closing:
-                    if replay_from is not None or task.terminal_pending:
-                        break
-                    reliable = tuple(
-                        update for update in task.queue
-                        if not _is_progress_update(update)
-                    )
-                    if reliable and (
-                        len(task.queue) >= _CAPACITY
-                        or not all(
-                            _is_collectable_result(update, task.session_kind)
-                            for update in reliable
-                        )
-                    ):
-                        break
-                    now = self._clock()
-                    if reliable:
-                        if result_deadline is None:
-                            result_deadline = now + _RESULT_LINGER_SECONDS
-                        wake_deadline = min(deadline, result_deadline)
-                    elif task.queue:
-                        if task.progress_available_at is None:
-                            task.progress_available_at = now
-                        wake_deadline = min(
-                            deadline,
-                            task.progress_available_at + self._progress_linger,
-                        )
-                    else:
-                        task.progress_available_at = None
-                        wake_deadline = deadline
-                    remaining = wake_deadline - now
-                    if remaining <= 0:
-                        break
-                    task.condition.wait(remaining)
-                if task.closing:
-                    raise TaskUnavailableError("task is closing")
-                queued = (
-                    ()
-                    if claim.superseded
-                    else tuple(islice(task.queue, _CAPACITY))
-                )
-                terminal = (
-                    task.terminal_record
-                    if (
-                        not claim.superseded
-                        and len(queued) < _CAPACITY
-                        and task.terminal_pending
-                    )
-                    else None
-                )
-                source = iter(queued)
-                if terminal is not None:
-                    source = chain(source, (terminal,))
-                stage = TaskSnapshotStage(
-                    task.presentation_state
-                    if task.presentation_state is not None
-                    else TaskPresentationState(
-                        task_id, session_id,
-                        supports_pause=_TASK_RECORD_PAUSE_SUPPORT[task.session_kind],
-                    ),
-                    task.progress_sample_at,
-                    replay_from,
-                )
-                task.response_capture_caller = get_ident()
-                try:
-                    admitted = response_codec.admit(
-                        task_id,
-                        session_id,
-                        drain_id,
-                        (_tag_update(update) for update in source),
-                        stage,
-                    )
-                except response_codec.response_too_large_error as error:
-                    _retire_exception_graph(error)
-                    raise RuntimeError(
-                        "one task update exceeds the bridge response ceiling"
-                    ) from None
-                finally:
-                    if task.response_capture_caller == get_ident():
-                        task.response_capture_caller = None
-                result = response_codec.peek(admitted)
-                count = min(len(result.updates), len(queued))
-                include_terminal = (
-                    not claim.superseded
-                    and terminal is not None
-                    and len(result.updates) > count
-                )
-                if not claim.superseded:
-                    for _ in range(count):
-                        task.queue.popleft()
-                    if include_terminal:
-                        task.terminal_pending = False
-                    if not any(
-                        _is_progress_update(update) for update in task.queue
-                    ):
-                        task.progress_available_at = None
-                        task.progress_sample_at = None
-                    for update in result.updates:
-                        if (
-                            type(update) is TaskEventUpdateView
-                            and update.event.body_type == "Terminal"
-                        ):
-                            task.delivered_terminal_event = update.event
-                        elif type(update) is TaskRecordUpdateView:
-                            task.delivered_terminal_record = update.record
-                    report_inconsistent = (
-                        stage.state.progress_inconsistent
-                        and not (
-                            task.presentation_state is not None
-                            and task.presentation_state.progress_inconsistent
-                        )
-                    )
-                    task.presentation_state = stage.state
-                    task.condition.notify_all()
-            if report_inconsistent:
-                _LOG.error("task progress presentation became inconsistent")
-        finally:
-            with task.condition:
-                if task.active_drain is claim:
-                    task.active_drain = None
-                task.condition.notify_all()
+        if repair:
+            self._repair_observer(task, session_id, generation, state.last_reduced_sequence + 1)
 
-        return admitted
+        with task.condition:
+            task.condition.wait_for(
+                lambda: task.closing or task.transition or task.session_id != session_id
+                or task.observer_failed or task.terminal_record is not None
+                or task._presentation(session_id).revision != after_revision,
+                self._snapshot_wait,
+            )
+            self._require_live_locked(task, session_id)
+            if task.transition or task.observer_failed:
+                raise ObservationConflictError("task observation interrupted")
+            state = task._presentation(session_id)
+        return state.snapshot()
 
-    def _recover(
-        self,
-        task: _TaskState,
-        session_id: str,
-        replay_from: int,
+    def _repair_observer(
+        self, task: _TaskState, session_id: str, generation: int, next_sequence: int,
     ) -> None:
-        if isinstance(replay_from, bool) or not isinstance(replay_from, int) or replay_from < 1:
-            raise ValueError("replay_from must be a positive integer")
-        with task.condition:
-            self._require_live_locked(task, session_id)
-            if task.transition:
-                raise ObservationConflictError("task observation is changing")
-            task.transition = True
-            task.generation += 1
-            generation = task.generation
-            task.recovery_caller = get_ident()
-            task.queue.clear()
-            task.progress_available_at = None
-            task.progress_sample_at = None
-            task.terminal_record = None
-            task.terminal_pending = False
-            task.condition.notify_all()
-
-        terminal: SessionRecordView | None = None
-        recovered: tuple[str, bool] | None = None
-        failure_code: str | None = None
-        current: object | None = None
+        """Only a failed host subscription needs reattachment, never a lost read."""
+        failed = interrupted = False
         try:
             current = self._lifecycle.reobserve_task(
-                task.task_id,
-                session_id,
-                task.sink(generation),
-                replay_from,
+                task.task_id, session_id, task.sink(generation), next_sequence,
             )
-            if type(current) is not SessionRecordView:
-                raise RuntimeError("reobserve returned invalid task data")
-            if current.session_id != session_id:
-                raise ObservationConflictError(
-                    "reobserve returned a mismatched session"
-                )
             validate_session_record_view(current, expected_session_id=session_id)
             if current.result is not None:
-                _validate_task_observation(current, expected_session_id=session_id)
-                terminal = current
-            else:
-                recovered = (current.state, current.started_at is not None)
+                task._offer(generation, current)
         except BaseException as error:
-            failure_code = _classify_recovery_failure(error)
+            failed = True
+            interrupted = not isinstance(error, Exception)
             _retire_exception_graph(error)
         finally:
             current = None
-
-        stale = False
-        with task.condition:
-            stale = task.closing or task.generation != generation
-            if task.recovery_caller == get_ident():
-                task.recovery_caller = None
-            if not stale and failure_code is not None:
-                task.generation += 1
-                task.transition = False
-                task.queue.clear()
-                task.progress_available_at = None
-                task.progress_sample_at = None
-                task.terminal_record = None
-                task.terminal_pending = False
-            if not stale and failure_code is None and terminal is not None:
-                task.terminal_record = terminal
-                task.progress_available_at = None
-                if len(task.queue) < _CAPACITY:
-                    task.queue.append(terminal)
-                    task.terminal_pending = False
-                else:
-                    task.terminal_pending = True
-            if not stale and failure_code is None and recovered is not None:
-                # The record predates the replay subscription, so adopting it
-                # before the queued tail is reduced lets a later StateChanged win.
-                base = (
-                    task.presentation_state
-                    if task.presentation_state is not None
-                    else TaskPresentationState(
-                        task.task_id, session_id,
-                        supports_pause=_TASK_RECORD_PAUSE_SUPPORT[task.session_kind],
-                    )
-                )
-                task.presentation_state = base.recover_lifecycle(*recovered)
-            if not stale and task.generation == generation:
-                task.transition = False
-            task.condition.notify_all()
-        if stale:
             with task.condition:
-                if task.generation == generation or task.closing:
-                    task.transition = False
+                if failed and generation == task.generation:
+                    task.generation += 1
+                    task.observer_failed = True
+                task.transition = False
                 task.condition.notify_all()
-            if failure_code is None:
-                failure_code = _RECOVERY_FAILURE_TASK_UNAVAILABLE
-        if failure_code is not None:
-            terminal = None
-            _raise_recovery_failure(failure_code)
+        if interrupted:
+            raise KeyboardInterrupt("task observation interrupted")
+        if failed:
+            raise ObservationConflictError("task observation unavailable")
 
     def begin_close(self) -> None:
         """Reject tasks and withdraw adapter-local delivery state."""
@@ -3047,14 +2547,13 @@ class TaskRegistry:
             with task.condition:
                 task.closing = True
                 task.generation += 1
-                if task.active_drain is not None:
-                    task.active_drain.superseded = True
                 task.condition.notify_all()
 
     def release_terminal_session(
         self,
         task_id: str,
         session_id: str,
+        terminal_revision: int,
     ) -> TaskSessionReleaseView:
         """Release terminal stream authority while retaining the task and plan."""
 
@@ -3070,58 +2569,39 @@ class TaskRegistry:
             raise TaskUnavailableError("task is unavailable")
 
         with task.condition:
-            task.require_no_response_capture_reentry()
-            if task.session_id != session_id:
-                raise TaskUnavailableError("task is unavailable")
-            execution_release = task.execution_session_id == session_id
-            ordinary = task.ordinary_integrity
-            ordinary_release = ordinary is not None and ordinary.session_id == session_id
-            delivery = self._terminal_delivery_locked(task)
-            task.closing = True
-            task.generation += 1
-            release_generation = task.generation
-            if task.active_drain is not None:
-                task.active_drain.superseded = True
-            task.condition.notify_all()
-            while task.transition and task.session_id == session_id:
+            while task.transition and task.session_id == session_id and not task.session_released and not task.closing:
                 task.condition.wait()
             if task.session_id != session_id:
                 raise TaskUnavailableError("task is unavailable")
+            if (type(terminal_revision) is not int or task.presentation_state is None
+                    or task.presentation_state.revision != terminal_revision):
+                raise TaskUnavailableError("terminal revision does not match")
+            if task.session_released:
+                return TaskSessionReleaseView(task_id, session_id)
+            self._require_live_locked(task, session_id)
+            delivery = self._terminal_delivery_locked(task)
+            task.transition = True
+            task.generation += 1
+            task.condition.notify_all()
+        try:
+            return self._release_observed(task, session_id, delivery)
+        finally:
+            with task.condition:
+                task.transition = False
+                task.condition.notify_all()
 
-        while True:
-            try:
-                result = self._lifecycle.release_task_session(
-                    task_id,
-                    session_id,
-                    delivery,
-                )
-            except TaskUnavailableError as error:
-                _retire_exception_graph(error)
-                waited_for_close = False
-                with self._condition:
-                    while True:
-                        close_receipt = self._close_receipts.get(receipt_key)
-                        if close_receipt is not None:
-                            self._close_receipts.move_to_end(receipt_key)
-                            return TaskSessionReleaseView(task_id, session_id)
-                        response = self._start_responses.get(
-                            task.start_command_id or task.command_id
-                        )
-                        if (
-                            self._closing
-                            or response is None
-                            or not response.delivery_retiring
-                        ):
-                            break
-                        waited_for_close = True
-                        self._condition.wait()
-                if waited_for_close and not self._closing:
-                    continue
-                raise
-            except BaseException as error:
-                _retire_exception_graph(error)
-                raise
-            break
+    def _release_observed(
+        self, task: _TaskState, session_id: str, delivery: TaskTerminalDelivery,
+    ) -> TaskSessionReleaseView:
+        task_id = task.task_id
+        execution_release = task.execution_session_id == session_id
+        ordinary = task.ordinary_integrity
+        ordinary_release = ordinary is not None and ordinary.session_id == session_id
+        try:
+            result = self._lifecycle.release_task_session(task_id, session_id, delivery)
+        except BaseException as error:
+            _retire_exception_graph(error)
+            raise
         if (
             type(result) is not TaskSessionReleaseView
             or result.task_id != task_id
@@ -3141,21 +2621,13 @@ class TaskRegistry:
                 )
         retained_ordinary = self._lifecycle.read_task_inventory_integrity(task_id) if ordinary_release else None
         with task.condition:
-            stale = (
-                task.session_id != session_id
-                or task.generation != release_generation
-                or (execution_release and task.execution_session_id != session_id)
-            )
-            if stale and task.retiring and task.session_id == session_id:
-                return result
-            if stale:
-                raise TaskUnavailableError("task is unavailable")
+            self._require_live_locked(task, session_id)
             if retained_summary is not None and task.execution_summary != retained_summary:
                 next_revision = _next_execution_revision(task.execution_revision)
                 task.execution_summary = retained_summary
                 task.execution_revision = next_revision
             if execution_release:
-                task.execution_terminal_record = task.delivered_terminal_record
+                task.execution_terminal_record = task.terminal_record
             if retained_ordinary is not None:
                 if (retained_ordinary.task_id != task_id or retained_ordinary.session_id != session_id
                         or retained_ordinary.request_id != ordinary.request_id
@@ -3172,6 +2644,7 @@ class TaskRegistry:
                 replacement.outcome = delivery.record.state
                 task.ordinary_integrity = replacement
             task.session_released = True
+            task.closing = True
             if task.task_kind == "sync-plan":
                 task.inventory_view_dirty = True
             task.condition.notify_all()
@@ -3198,20 +2671,19 @@ class TaskRegistry:
         if task is None:
             raise TaskUnavailableError("task is unavailable")
         with task.condition:
-            task.require_no_response_capture_reentry()
             if task.session_id != session_id:
                 raise TaskUnavailableError("task is unavailable")
-            terminal_delivered = task.delivered_terminal_record is not None
-        if not terminal_delivered:
-            try:
-                self._lifecycle.cancel_task_session(task_id, session_id)
-            except TaskUnavailableError:
-                with task.condition:
-                    terminal_delivered = task.delivered_terminal_record is not None
-                if not terminal_delivered:
-                    raise
-            else:
-                return TaskCloseRequestView(task_id, session_id, "pending")
+            released = task.session_released
+            terminal = task.terminal_record is not None
+        if not released:
+            if not terminal:
+                try:
+                    self._lifecycle.cancel_task_session(task_id, session_id)
+                except TaskUnavailableError:
+                    with task.condition:
+                        if task.terminal_record is None:
+                            raise
+            return TaskCloseRequestView(task_id, session_id, "pending")
         result = self.close_task(task_id, session_id)
         return TaskCloseRequestView(result.task_id, result.session_id, "closed")
 
@@ -3273,17 +2745,16 @@ class TaskRegistry:
         if task is None:
             raise TaskUnavailableError("task is unavailable")
         with task.condition:
-            task.require_no_response_capture_reentry()
             while task.transition and task.session_id == session_id:
                 task.condition.wait()
             if task.session_id != session_id:
                 raise TaskUnavailableError("task is unavailable")
+            if not task.session_released:
+                raise TaskUnavailableError("task terminal result has not been acknowledged")
             delivery = self._terminal_delivery_locked(task)
             task.retiring = True
             task.closing = True
             task.generation += 1
-            if task.active_drain is not None:
-                task.active_drain.superseded = True
             task.condition.notify_all()
 
         response: _StartResponse | None = None
@@ -3396,12 +2867,12 @@ class TaskRegistry:
 
     @staticmethod
     def _terminal_delivery_locked(task: _TaskState) -> TaskTerminalDelivery:
-        record = task.delivered_terminal_record
+        record = task.terminal_record
         if record is None:
-            raise TaskUnavailableError("task terminal record was not drained")
+            raise TaskUnavailableError("task terminal record is unavailable")
         return TaskTerminalDelivery(
             record,
-            task.delivered_terminal_event,
+            task.terminal_event,
         )
 
     def _require_task(self, task_id: str, session_id: str) -> _TaskState:
@@ -3605,21 +3076,12 @@ def _execution_detail_empty(
     }
 
 
-def _tag_update(update: TaskDeliveryUpdate) -> TaskUpdateView:
-    if type(update) is SessionEventView:
-        return TaskEventUpdateView("event", update)
-    if type(update) is SessionRecordView:
-        return TaskRecordUpdateView("record", update)
-    raise TypeError("task updates must be exact service view types")
-
-
 def _require_opaque_id(value: object, label: str) -> None:
     if type(value) is not str or _OPAQUE_ID.fullmatch(value) is None:
         raise RuntimeError(f"{label} is invalid")
 
 
 __all__ = [
-    "DrainBusyError",
     "ObservationConflictError",
     "TaskRegistry",
 ]

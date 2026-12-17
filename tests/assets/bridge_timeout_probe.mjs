@@ -1,3 +1,4 @@
+import { terminalSnapshot } from "./task_fixture.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -376,7 +377,8 @@ function success(request) {
     result = bulkResult;
   } else {
     assert.equal(request.command, "release_terminal_session");
-    result = { ...request.payload };
+    assert.equal(request.payload.terminal_revision, 7);
+    result = { task_id: request.payload.task_id, session_id: request.payload.session_id };
   }
   return { schema_version: 1, request_id: request.request_id, ok: true, result };
 }
@@ -406,6 +408,13 @@ page.pywebview = { api: { dispatch(raw) {
     };
   }
   const request = JSON.parse(raw);
+  if (request.command === "read_task_snapshot") {
+    const {task_id, session_id} = request.payload;
+    return {transport_version: 1, response_token: null, response: {
+      schema_version: 1, request_id: request.request_id, ok: true,
+      result: terminalSnapshot(task_id, session_id, 7),
+    }};
+  }
   asyncRequests.push(request);
   if (request.command === "custom_echo") {
     return { transport_version: 1, response_token: null,

@@ -2314,6 +2314,16 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0431"></a>
+
+- MODERATE - FIXED (2026-12-17). Task updates after a delayed release.
+  Lose a terminal release reply and attach a new session to the same
+  task before recovery finishes. The page retained the previous observer
+  by task alone, blocking updates for the new session. Retire the old
+  observation on authoritative replacement or release and check its
+  original receipt separately. The browser recovery probe checks the
+  new session and acknowledgement without resubmitting release.
+
 <a id="bug-0430"></a>
 
 - MINOR - FIXED (2026-12-17). Plan selection notice retention. Switching

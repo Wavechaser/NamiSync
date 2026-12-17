@@ -15,7 +15,8 @@ from copy import deepcopy
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
-from time import monotonic, perf_counter, sleep
+from time import monotonic, perf_counter, sleep, time_ns
+from datetime import datetime
 from types import MappingProxyType
 from typing import Any
 from unittest.mock import patch
@@ -90,12 +91,50 @@ class _Recorder:
             "schema_version": 1,
             "complete": False,
             "producer_streams": {},
+            "publications": {},
             "startup_errors": [],
         }
 
     def set(self, name: str, value: Any) -> None:
         with self._lock:
             self._data[name] = value
+
+    def observe_reduction(self, advance):
+        """Stamp each reduced revision before the task lock permits a reader."""
+        from namisync.workflows.views import SessionRecordView
+
+        def observed(state, update, now):
+            candidate = advance(state, update, now)
+            published = time_ns() // 1_000_000
+            if type(update) is SessionRecordView:
+                sequence = None
+                kind = "record"
+                detail = int(datetime.fromisoformat(update.ended_at).timestamp() * 1000)
+            else:
+                sequence = update.sequence
+                kind = update.body_type
+                body = update.body
+                if kind == "ItemOutcome":
+                    detail = [body["item_id"], body["result"]]
+                elif kind == "Progress":
+                    detail = int(body["bytes_done"])
+                elif kind == "StateChanged":
+                    detail = body["state"]
+                elif kind == "Terminal":
+                    result = body["result"]
+                    detail = {key: result[key] for key in (
+                        "status", "recording", "audit", "disposition", "canceled", "error",
+                    )}
+                    detail.update(phase_count=len(result["phases"]),
+                                  bytes_done=int(result["bytes_done"]),
+                                  bytes_total=int(result["bytes_total"]))
+                else:
+                    detail = None
+            with self._lock:
+                trace = self._data["publications"].setdefault(state.session_id, [])
+                trace.append([candidate.revision, sequence, published, kind, detail])
+            return candidate
+        return observed
 
     def append_samples(self, samples: list[dict[str, object]]) -> None:
         if not samples or len(samples) > 100:
@@ -424,41 +463,18 @@ def _benchmark_specs(
                 if (
                     type(sample) is not dict
                     or set(sample) != {
-                        "class",
-                        "event_id",
-                        "event_result",
-                        "latency_ms",
-                        "observed_offset_ms",
-                        "position",
-                        "record_state",
-                        "session_id",
-                        "sequence",
+                        "session_id", "revision", "observed_ms", "observed_offset_ms",
+                        "position", "settled", "lifecycle", "state", "result",
                     }
-                    or sample["class"] not in {
-                        "progress",
-                        "reliable",
-                        "terminal_event",
-                        "terminal_record",
-                    }
-                    or (
-                        sample["event_id"] is not None
-                        and type(sample["event_id"]) is not str
-                    )
-                    or type(sample["latency_ms"]) not in {int, float}
-                    or type(sample["observed_offset_ms"]) not in {int, float}
-                    or (
-                        sample["position"] is not None
-                        and type(sample["position"]) is not int
-                    )
                     or type(sample["session_id"]) is not str
-                    or (
-                        sample["record_state"] is not None
-                        and type(sample["record_state"]) is not str
-                    )
-                    or (
-                        sample["sequence"] is not None
-                        and type(sample["sequence"]) is not int
-                    )
+                    or type(sample["revision"]) is not int
+                    or type(sample["observed_ms"]) is not int
+                    or type(sample["observed_offset_ms"]) not in {int, float}
+                    or (sample["position"] is not None and type(sample["position"]) is not int)
+                    or (sample["settled"] is not None and type(sample["settled"]) is not str)
+                    or type(sample["lifecycle"]) is not str
+                    or type(sample["state"]) is not str
+                    or (sample["result"] is not None and type(sample["result"]) is not dict)
                 ):
                     raise CommandPayloadError("benchmark sample is invalid")
             return _Payload(kind, value)
@@ -574,6 +590,7 @@ def _run_benchmark(
     from namisync.interfaces.web import host
     from namisync.interfaces.web.host import DesktopInstanceIdentity
     from namisync.interfaces.web.paths import AppPaths
+    from namisync.interfaces.web.task_snapshot import TaskPresentationState
     from namisync.workflows import PLAN_KIND
 
     roots = []
@@ -644,6 +661,10 @@ def _run_benchmark(
         original_log_renderer(browser_version)
 
     with ExitStack() as stack:
+        stack.enter_context(patch.object(
+            TaskPresentationState, "advance",
+            recorder.observe_reduction(TaskPresentationState.advance),
+        ))
         stack.enter_context(patch.object(host, "_create_service", create_service))
         stack.enter_context(patch.object(host, "_task_registry", task_registry))
         stack.enter_context(

@@ -73,7 +73,7 @@ def test_native_collection_follows_only_successful_settlement(
               else TaskCloseRequestView(task_id, session_id, disposition))
 
     def settle(*identity):
-        assert identity == (task_id, session_id)
+        assert identity == ((task_id, session_id, 1) if command == "release_terminal_session" else (task_id, session_id))
         calls.append("settled")
         return result
 
@@ -88,7 +88,8 @@ def test_native_collection_follows_only_successful_settlement(
         cosmetics=_unused_cosmetics(), startup_gate=_startup_gate(), task_settled=collect,
     )
     observed = commands[command].invoke(
-        {"task_id": task_id, "session_id": session_id}, context=_OPEN_CONTEXT,
+        {"task_id": task_id, "session_id": session_id,
+         **({"terminal_revision": 1} if command == "release_terminal_session" else {})}, context=_OPEN_CONTEXT,
     )
     assert observed is result
     assert calls == (["settled", "collect"] if collects else ["settled"])
@@ -107,7 +108,8 @@ def test_failed_settlement_does_not_collect(command: str) -> None:
     )
     with pytest.raises(RuntimeError, match="settlement remains pending"):
         commands[command].invoke(
-            {"task_id": "task-" + "1" * 32, "session_id": "2" * 32},
+            {"task_id": "task-" + "1" * 32, "session_id": "2" * 32,
+             **({"terminal_revision": 1} if command == "release_terminal_session" else {})},
             context=_OPEN_CONTEXT,
         )
 
@@ -3453,7 +3455,7 @@ def _shutdown_view(*, complete: bool):
     )
 
 
-def test_disc_b2_delivery_shutdown_wakes_offer_before_observer_release() -> None:
+def test_disc_b2_delivery_shutdown_wakes_reader_before_observer_release() -> None:
     from namisync.interfaces.task_port import (
         TaskShellView,
         TaskStartOutcome,
@@ -3468,14 +3470,14 @@ def test_disc_b2_delivery_shutdown_wakes_offer_before_observer_release() -> None
     request_id = "b" * 32
     session_id = "c" * 32
     command_id = "d" * 32
-    offer_waiting = Event()
-    offer_finished = Event()
-    offer_failures: list[BaseException] = []
+    reader_waiting = Event()
+    reader_finished = Event()
+    reader_failures: list[BaseException] = []
     order: list[str] = []
 
     class ObservedCondition(Condition):
         def wait(self, timeout: float | None = None) -> bool:
-            offer_waiting.set()
+            reader_waiting.set()
             return super().wait(timeout)
 
     class Lifecycle:
@@ -3506,23 +3508,14 @@ def test_disc_b2_delivery_shutdown_wakes_offer_before_observer_release() -> None
 
         def close(self):
             order.append("service.close")
-            assert offer_finished.wait(1.0)
+            assert reader_finished.wait(1.0)
             order.append("observer.release")
             return _shutdown_view(complete=True)
 
     lifecycle = Lifecycle()
-    import namisync.interfaces.web.bridge as bridge_module
-    import namisync.interfaces.web.drain as drain_module
+    from namisync.interfaces.task_port import TaskUnavailableError
 
-    registry = TaskRegistry(
-        lifecycle,
-        response_codec=drain_module._TaskDrainResponseCodec(
-            bridge_module.BridgeResponseTooLargeError,
-            bridge_module._admit_task_drain_response_prefix,
-            bridge_module._peek_task_drain_response,
-            bridge_module._consume_task_drain_response,
-        ),
-    )
+    registry = TaskRegistry(lifecycle)
     shell = registry.create_task_shell("f" * 32)
     started = registry.start_setup_plan(
         shell.task_id,
@@ -3547,30 +3540,23 @@ def test_disc_b2_delivery_shutdown_wakes_offer_before_observer_release() -> None
         )
 
     lifecycle.sink(event(1))
-    first_drain = registry.drain(
-        started.task_id,
-        session_id,
-        "e" * 32,
-        replay_from=None,
-    )
-    assert [update.event.sequence for update in first_drain.updates] == [1]
+    snapshot = registry.read_task_snapshot(started.task_id, session_id, after_revision=None)
+    assert snapshot["revision"] == 1
 
-    for sequence in range(2, 66):
-        lifecycle.sink(event(sequence))
-
-    def offer_reliable_update() -> None:
+    def wait_for_snapshot() -> None:
         try:
-            assert callable(lifecycle.sink)
-            lifecycle.sink(event(66))
+            registry.read_task_snapshot(started.task_id, session_id, after_revision=snapshot["revision"])
+        except TaskUnavailableError:
+            pass
         except BaseException as error:
-            offer_failures.append(error)
+            reader_failures.append(error)
         finally:
-            offer_finished.set()
+            reader_finished.set()
 
-    producer = Thread(target=offer_reliable_update)
+    producer = Thread(target=wait_for_snapshot)
     producer.start()
-    assert offer_waiting.wait(1.0)
-    assert not offer_finished.is_set()
+    assert reader_waiting.wait(1.0)
+    assert not reader_finished.is_set()
 
     real_begin_close = registry.begin_close
 
@@ -3600,7 +3586,7 @@ def test_disc_b2_delivery_shutdown_wakes_offer_before_observer_release() -> None
     producer.join(1.0)
 
     assert not producer.is_alive()
-    assert offer_failures == []
+    assert reader_failures == []
     assert order.index("dispatch.reject") < order.index("delivery.close")
     assert order.index("delivery.close") < order.index("handlers.drained")
     assert order.index("handlers.drained") < order.index("service.close")

@@ -2,16 +2,6 @@ import { cause, ERROR_MESSAGES, TASK_CAPACITY } from "./causes.js";
 
 const BRIDGE_SCHEMA_VERSION = 1;
 const NATIVE_TRANSPORT_VERSION = 1;
-const CORE_EVENT_SCHEMA_VERSION = 5;
-const LIVE_EVENT_BODY_TYPES = Object.freeze([
-  "StateChanged",
-  "PhaseChanged",
-  "Progress",
-  "ItemOutcome",
-  "IntegrityOutcome",
-  "Gap",
-  "Terminal",
-]);
 const ID_PATTERN = /^[0-9a-f]{32}$/;
 const SLOT_PATTERN = /^slot-[0-9a-f]{32}$/;
 const TASK_PATTERN = /^task-[0-9a-f]{32}$/;
@@ -75,7 +65,7 @@ const COMMAND_POLICY_JSON = `{
   "start_execution": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "control_execution": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "control_all_tasks": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
-  "next_events": {"response_policy": "drain-30-seconds", "retry": "none", "phase": "open"},
+  "read_task_snapshot": {"response_policy": "drain-30-seconds", "retry": "none", "phase": "open"},
   "release_terminal_session": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"},
   "close_task": {"response_policy": "mutation-observed", "retry": "none", "phase": "open"}
 }`;
@@ -119,12 +109,12 @@ const PLAN_VIEW_TIMEOUT_MS =
 const EXECUTION_START_TIMEOUT_MS =
   TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.start_execution.response_policy];
 const DRAIN_TIMEOUT_MS =
-  TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.next_events.response_policy];
+  TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.read_task_snapshot.response_policy];
 const SESSION_RELEASE_TIMEOUT_MS =
   TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.release_terminal_session.response_policy];
 const TASK_CLOSE_TIMEOUT_MS =
   TIMEOUT_MS_BY_POLICY[COMMAND_POLICY_CONTRACT.close_task.response_policy];
-const DRAIN_MAX_UPDATES = 64;
+
 const LOCATION_MOUNT_CANDIDATE_LIMIT = 27;
 const PLAN_AGAIN_MOUNT_CANDIDATE_LIMIT = 53;
 const DRAIN_RECOVERY_DELAYS_MS = Object.freeze([
@@ -384,9 +374,8 @@ export function markBridgeOperational() {
   operational = true;
   for (const task of taskDrains.values()) {
     if (!task.stopped && !task.terminal && task.pendingTerminalUpdate === null) {
-      task.busyRearmUsed = false;
       task.transportFailures = 0;
-      rearmTask(task, task.desiredReplayFrom);
+      rearmTask(task);
     }
   }
   const resolve = resolveOperationalReadiness;
@@ -553,7 +542,9 @@ export function startTaskDrain(
   }
   const existing = taskDrains.get(taskId);
   if (existing !== undefined) {
-    if (!existing.terminal || !existing.sessionReleased) {
+    // After presentation, a replacement session proves the host released
+    // the previous one even if the original release reply is still missing.
+    if (!existing.terminal || (!existing.sessionReleased && existing.sessionId === sessionId)) {
       throw new TypeError("that task already has a browser drain");
     }
     stopTask(existing);
@@ -569,15 +560,11 @@ export function startTaskDrain(
     acceptReleaseDelay,
     epoch: 0,
     active: null,
-    armScheduled: false,
     armTimer: null,
     scheduledEpoch: null,
-    desiredReplayFrom: null,
-    lastAcceptedSequence: 0,
     snapshotRevision: null,
-    busyRearmUsed: false,
     transportFailures: 0,
-    terminal: initialState?.terminal ?? false,
+    terminal: initialState?.sessionReleased ?? false,
     pendingTerminalUpdate: null,
     terminalPresentationInProgress: false,
     sessionReleased: initialState?.sessionReleased ?? false,
@@ -588,11 +575,7 @@ export function startTaskDrain(
     stopped: false,
   };
   taskDrains.set(taskId, task);
-  if (task.terminal) {
-    beginTaskRelease(task);
-  } else {
-    rearmTask(task, null);
-  }
+  if (!task.terminal) rearmTask(task);
 
   return () => {
     if (
@@ -2253,29 +2236,21 @@ function validateTaskCloseResult(value, taskId, sessionId) {
   );
 }
 
-function rearmTask(task, replayFrom, delayMs = 0) {
+function rearmTask(task, delayMs = 0) {
   if (task.stopped || task.suspended || task.terminal || task.pendingTerminalUpdate !== null) {
     return;
   }
   task.epoch += 1;
-  task.desiredReplayFrom = replayFrom;
   task.active?.control.cancel();
   task.active = null;
   cancelTaskArm(task);
-  if (!operational) {
-    if (task.desiredReplayFrom === null) {
-      task.desiredReplayFrom = task.lastAcceptedSequence + 1;
-    }
-    return;
-  }
+  if (!operational) return;
   const epoch = task.epoch;
-  task.armScheduled = true;
   task.scheduledEpoch = epoch;
   const arm = () => {
     if (task.scheduledEpoch !== epoch) {
       return;
     }
-    task.armScheduled = false;
     task.armTimer = null;
     task.scheduledEpoch = null;
     if (
@@ -2288,7 +2263,7 @@ function rearmTask(task, replayFrom, delayMs = 0) {
       return;
     }
     try {
-      runTaskDrain(task, epoch, task.desiredReplayFrom);
+      runTaskDrain(task, epoch);
     } catch (error) {
       stopTaskWithRefusal(
         task,
@@ -2308,24 +2283,18 @@ function cancelTaskArm(task) {
     clearTimeout(task.armTimer);
   }
   task.armTimer = null;
-  task.armScheduled = false;
   task.scheduledEpoch = null;
 }
 
-function runTaskDrain(task, epoch, replayFrom) {
-  const drainId = mintId();
+function runTaskDrain(task, epoch) {
   const control = createDispatchAttempt(
-    "next_events",
-    Object.freeze({
-      task_id: task.taskId,
-      session_id: task.sessionId,
-      drain_id: drainId,
-      replay_from: replayFrom,
-    }),
-    (value) => validateTaskDrainResult(value, task, drainId, replayFrom),
+    "read_task_snapshot",
+    Object.freeze({task_id: task.taskId, session_id: task.sessionId,
+      after_revision: task.recoveryPending ? null : task.snapshotRevision}),
+    (snapshot) => validateTaskSnapshot(snapshot, task),
     DRAIN_TIMEOUT_MS,
   );
-  const active = { epoch, replayFrom, drainId, control };
+  const active = { epoch, control };
   task.active = active;
   void control.promise.then(
     (result) => settleTaskDrain(task, active, result),
@@ -2344,57 +2313,27 @@ function isCurrentTaskDrain(task, active) {
   );
 }
 
-function settleTaskDrain(task, active, result) {
-  if (!isCurrentTaskDrain(task, active)) {
+function settleTaskDrain(task, active, snapshot) {
+  if (!isCurrentTaskDrain(task, active)) return;
+  task.active = null;
+  task.transportFailures = 0;
+  if (task.snapshotRevision === snapshot.revision) {
+    if (notifyTaskRecovered(task, active)) rearmTask(task);
     return;
   }
-  task.active = null;
-  task.busyRearmUsed = false;
-  task.transportFailures = 0;
-  let snapshotDelivered = false;
-  for (let index = 0; index < result.updates.length; index += 1) {
-    if (task.stopped || task.terminal || task.epoch !== active.epoch) {
-      return;
-    }
-    const update = result.updates[index];
-    const snapshot = index === result.updates.length - 1 ? result.snapshot : null;
-    if (update.update_type === "record") {
-      presentTerminalUpdate(task, update, result.snapshot);
-      if (task.terminal && isCurrentTaskEpoch(task, active)) {
-        task.recoveryPending = false;
-      }
-      return;
-    }
-    const event = update.event;
-    if (event.body_type === "Gap") {
-      if (!deliverTaskUpdate(task, update, task.lastAcceptedSequence, snapshot)) {
-        return;
-      }
-      snapshotDelivered = snapshot !== null;
-      const missed = event.body.first_missed_seq;
-      const matchingLeadingRecoveryGap =
-        index === 0 &&
-        active.replayFrom !== null &&
-        missed === active.replayFrom;
-      if (matchingLeadingRecoveryGap) {
-        continue;
-      }
-      rearmTask(task, missed);
-      return;
-    }
-    if (event.sequence <= task.lastAcceptedSequence) {
-      continue;
-    }
-    const previousSequence = task.lastAcceptedSequence;
-    task.lastAcceptedSequence = event.sequence;
-    if (!deliverTaskUpdate(task, update, previousSequence, snapshot)) {
-      return;
-    }
-    snapshotDelivered = snapshot !== null;
+  if (snapshot.terminal_result !== null) {
+    presentTerminalUpdate(task, snapshot);
+    if (task.terminal && isCurrentTaskEpoch(task, active)) task.recoveryPending = false;
+    return;
   }
-  if (!snapshotDelivered && !deliverTaskUpdate(task, null, task.lastAcceptedSequence, result.snapshot)) return;
-  if (!notifyTaskRecovered(task, active)) return;
-  rearmTask(task, null);
+  try {
+    task.acceptUpdate(freezeJsonValue(snapshot));
+  } catch (_error) {
+    stopTaskWithRefusal(task, new BridgeTransportError("The desktop update could not be applied."));
+    return;
+  }
+  task.snapshotRevision = snapshot.revision;
+  if (notifyTaskRecovered(task, active)) rearmTask(task);
 }
 
 function isCurrentTaskEpoch(task, active) {
@@ -2463,24 +2402,17 @@ function validateReadinessEchoResult(value) {
     && typeof value.acknowledged === "boolean";
 }
 
-function presentTerminalUpdate(task, update, snapshot) {
+function presentTerminalUpdate(task, snapshot) {
   if (task.stopped || task.terminal || taskDrains.get(task.taskId) !== task) {
     return;
   }
-  if (task.pendingTerminalUpdate === null) {
-    task.pendingTerminalUpdate = freezeJsonValue({
-      update: cloneJsonValue(update), snapshot: cloneJsonValue(snapshot),
-    });
-  }
+  task.pendingTerminalUpdate ??= freezeJsonValue(snapshot);
   if (task.terminalPresentationInProgress) {
     return;
   }
   task.terminalPresentationInProgress = true;
   try {
-    task.acceptUpdate(
-      cloneJsonValue(task.pendingTerminalUpdate.update),
-      task.pendingTerminalUpdate.snapshot,
-    );
+    task.acceptUpdate(task.pendingTerminalUpdate);
   } catch (_error) {
     task.terminalPresentationInProgress = false;
     reportTaskRefusal(
@@ -2490,7 +2422,7 @@ function presentTerminalUpdate(task, update, snapshot) {
     return;
   }
   task.terminalPresentationInProgress = false;
-  task.snapshotRevision = task.pendingTerminalUpdate.snapshot.revision;
+  task.snapshotRevision = task.pendingTerminalUpdate.revision;
   task.pendingTerminalUpdate = null;
   task.terminal = true;
   beginTaskRelease(task);
@@ -2505,22 +2437,7 @@ function retryTerminalPresentation(task) {
   ) {
     return;
   }
-  presentTerminalUpdate(task, task.pendingTerminalUpdate.update, task.pendingTerminalUpdate.snapshot);
-}
-
-function deliverTaskUpdate(task, update, previousSequence, snapshot) {
-  try {
-    task.acceptUpdate(update, snapshot === null ? null : freezeJsonValue(snapshot));
-    if (snapshot !== null) task.snapshotRevision = snapshot.revision;
-    return true;
-  } catch (_error) {
-    task.lastAcceptedSequence = previousSequence;
-    stopTaskWithRefusal(
-      task,
-      new BridgeTransportError("The desktop update could not be applied."),
-    );
-    return false;
-  }
+  presentTerminalUpdate(task, task.pendingTerminalUpdate);
 }
 
 function refuseTaskDrain(task, active, error) {
@@ -2529,28 +2446,18 @@ function refuseTaskDrain(task, active, error) {
   }
   task.active = null;
   if (error instanceof BridgeCommandError) {
-    if (error.code === "drain_busy" && !task.busyRearmUsed) {
-      task.busyRearmUsed = true;
-      rearmTask(task, active.replayFrom);
-      return;
-    }
     if (!isUncertainTaskCommandFailure(error)) {
       stopTaskWithRefusal(task, error);
       return;
     }
   }
-  task.busyRearmUsed = false;
   const failureIndex = task.transportFailures;
   if (failureIndex >= DRAIN_RECOVERY_DELAYS_MS.length) {
     stopTaskWithRefusal(task, new BridgeTransportError());
     return;
   }
   task.transportFailures += 1;
-  rearmTask(
-    task,
-    task.lastAcceptedSequence + 1,
-    DRAIN_RECOVERY_DELAYS_MS[failureIndex],
-  );
+  rearmTask(task, DRAIN_RECOVERY_DELAYS_MS[failureIndex]);
 }
 
 function stopTaskWithRefusal(task, error) {
@@ -2569,9 +2476,8 @@ function retryTaskDrain(task) {
   ) return false;
   task.suspended = false;
   task.recoveryPending = true;
-  task.busyRearmUsed = false;
   task.transportFailures = 0;
-  rearmTask(task, task.lastAcceptedSequence + 1);
+  rearmTask(task);
   return true;
 }
 
@@ -2643,7 +2549,7 @@ function runTaskRelease(task) {
   try {
     control = createDispatchAttempt(
       "release_terminal_session",
-      Object.freeze({ task_id: task.taskId, session_id: task.sessionId }),
+      Object.freeze({ task_id: task.taskId, session_id: task.sessionId, terminal_revision: task.snapshotRevision }),
       (value) => validateTaskIdentityResult(value, task),
       SESSION_RELEASE_TIMEOUT_MS,
       whenBridgeReady,
@@ -2727,23 +2633,6 @@ function delay(milliseconds) {
   });
 }
 
-function validateTaskDrainResult(value, task, drainId, replayFrom) {
-  return (
-    isExactObject(value, ["task_id", "session_id", "drain_id", "updates", "snapshot"]) &&
-    value.task_id === task.taskId &&
-    value.session_id === task.sessionId &&
-    value.drain_id === drainId &&
-    Array.isArray(value.updates) &&
-    value.updates.length <= DRAIN_MAX_UPDATES &&
-    validateTaskUpdates(
-      value.updates,
-      task.sessionId,
-      task.lastAcceptedSequence,
-    ) &&
-    validateTaskSnapshot(value.snapshot, task, value.updates)
-  );
-}
-
 function validPercentage(value) {
   return value === null || (typeof value === "number" && Number.isFinite(value)
     && value >= 0 && value <= 100);
@@ -2754,14 +2643,17 @@ function validEstimate(value) {
     && value >= 0);
 }
 
-function validateTaskSnapshot(snapshot, task, updates) {
+function validateTaskSnapshot(snapshot, task) {
   if (!isExactObject(snapshot, [
     "wire_version", "task_id", "session_id", "revision", "session_state",
+    "verify_entered", "lifecycle_changes", "loss_count",
     "lifecycle_state", "phase", "active_item", "last_settled_operation_id",
     "last_settled_integrity_item_id", "progress_inconsistent",
     "presentation", "gap_first_missed_seq", "terminal_result", "started_at", "ended_at",
     "session_progress", "can_pause", "can_resume", "can_stop",
-  ]) || snapshot.wire_version !== 5 || snapshot.task_id !== task.taskId
+  ]) || snapshot.wire_version !== 6 || typeof snapshot.verify_entered !== "boolean"
+    || !isNonnegativeInteger(snapshot.lifecycle_changes) || !isNonnegativeInteger(snapshot.loss_count)
+    || snapshot.task_id !== task.taskId
     || snapshot.session_id !== task.sessionId || !isNonnegativeInteger(snapshot.revision)
     || (task.snapshotRevision !== null && snapshot.revision < task.snapshotRevision)
     || !isOneOf(snapshot.session_state, ["active", ...TERMINAL_STATES])
@@ -2818,113 +2710,7 @@ function validateTaskSnapshot(snapshot, task, updates) {
   if (snapshot.session_state === "active" && result !== null) return false;
   if (snapshot.session_state !== "active" && result === null) return false;
   if (result !== null && snapshot.session_state !== (result.canceled ? "canceled" : result.filesystem)) return false;
-  const record = updates.at(-1)?.update_type === "record" ? updates.at(-1).record : null;
-  if (record !== null) {
-    if (snapshot.session_state !== record.state || snapshot.started_at !== record.started_at
-      || snapshot.ended_at !== record.ended_at || result === null
-      || Object.keys(result).some((key) => JSON.stringify(result[key]) !== JSON.stringify(record.result[key]))) return false;
-  }
   return true;
-}
-
-function validateTaskUpdates(updates, sessionId, lastAcceptedSequence) {
-  let lastSequence = lastAcceptedSequence;
-  let sawTerminalEvent = false;
-  let sawRecord = false;
-  for (let index = 0; index < updates.length; index += 1) {
-    const update = updates[index];
-    if (!validateTaskUpdate(update, sessionId)) {
-      return false;
-    }
-    if (update.update_type === "record") {
-      if (sawRecord || index !== updates.length - 1) {
-        return false;
-      }
-      sawRecord = true;
-      continue;
-    }
-    if (
-      sawRecord ||
-      sawTerminalEvent ||
-      update.event.sequence <= lastSequence
-    ) {
-      return false;
-    }
-    if (
-      update.event.body_type === "Gap" &&
-      (!Number.isSafeInteger(update.event.body.first_missed_seq) ||
-        update.event.body.first_missed_seq <= lastSequence ||
-        update.event.body.first_missed_seq > update.event.sequence)
-    ) {
-      return false;
-    }
-    lastSequence = update.event.sequence;
-    if (update.event.body_type === "Terminal") {
-      sawTerminalEvent = true;
-    }
-  }
-  return true;
-}
-
-function validateTaskUpdate(update, sessionId) {
-  if (
-    isExactObject(update, ["update_type", "event"]) &&
-    update.update_type === "event"
-  ) {
-    return validateLiveSessionEvent(update.event, sessionId);
-  }
-  if (
-    isExactObject(update, ["update_type", "record"]) &&
-    update.update_type === "record"
-  ) {
-    return validateSessionRecord(update.record, sessionId);
-  }
-  return false;
-}
-
-function validateLiveSessionEvent(event, sessionId) {
-  return (
-    isExactObject(event, [
-      "session_id",
-      "sequence",
-      "at",
-      "schema_version",
-      "body_type",
-      "body",
-    ]) &&
-    event.session_id === sessionId &&
-    Number.isSafeInteger(event.sequence) &&
-    event.sequence > 0 &&
-    event.schema_version === CORE_EVENT_SCHEMA_VERSION &&
-    isOneOf(event.body_type, LIVE_EVENT_BODY_TYPES) &&
-    isPlainJsonObject(event.body)
-  );
-}
-
-function validateSessionRecord(record, sessionId) {
-  return (
-    isExactObject(record, [
-      "session_id",
-      "kind",
-      "state",
-      "supports_pause",
-      "created_at",
-      "started_at",
-      "ended_at",
-      "result",
-    ]) &&
-    record.session_id === sessionId &&
-    typeof record.kind === "string" &&
-    Object.prototype.hasOwnProperty.call(TASK_SESSION_PAUSE_SUPPORT, record.kind) &&
-    isOneOf(record.state, TERMINAL_STATES) &&
-    record.supports_pause === TASK_SESSION_PAUSE_SUPPORT[record.kind] &&
-    isUtcTimestamp(record.created_at) &&
-    (record.started_at === null || isUtcTimestamp(record.started_at)) &&
-    isUtcTimestamp(record.ended_at) &&
-    validateOperationResultView(record.result) &&
-    record.state ===
-      (record.result.canceled ? "canceled" : record.result.filesystem)
-  );
 }
 
 function validateCancellationTruth(status, disposition, canceled, phases) {

@@ -49,7 +49,7 @@ CORPUS_SPEC = {
         "outcome_count": 516,
         "outcome_length_counts": {"240": 490, "1024": 21, "4096": 5},
         "per_task": {
-            "adapter": 64,
+            "adapter": 64,  # Frozen v1 corpus partition, not a live queue.
             "in_flight": 1,
             "subscriber": 64,
             "replay": 128,
@@ -97,10 +97,15 @@ CORPUS_SPEC = {
 
 # Current-source representation overlay only. The frozen v1 corpus and its
 # protected calibration/holdout hashes remain unchanged.
-CURRENT_V5_TRANSPORT_REPRESENTATION = {
+CURRENT_TRANSPORT_REPRESENTATION = {
     "scope": (
         "all current transport custody; Progress is populated only in ordinary"
     ),
+    "host_state": {
+        "presentation_state": "one immutable snapshot state per task",
+        "terminal_event": "retained until release; result subtree charged separately",
+        "terminal_record": "retained until release; result subtree charged separately",
+    },
     "typed_envelope": {
         "retained_in": "EventHub replay and subscriber queues",
         "fields": {
@@ -114,7 +119,7 @@ CURRENT_V5_TRANSPORT_REPRESENTATION = {
         },
     },
     "session_event_view": {
-        "retained_in": "TaskRegistry adapter queue",
+        "retained_in": "transient observer input; only Terminal is retained",
         "fields": {
             "session_id": "populated from the Envelope",
             "sequence": "populated from Envelope.seq",
@@ -208,12 +213,13 @@ _MODULE_PATHS = {
     "namisync.dispatcher.event_bus": Path("namisync/dispatcher/event_bus.py"),
     "namisync.interfaces.service": Path("namisync/interfaces/service.py"),
     "namisync.interfaces.web.drain": Path("namisync/interfaces/web/drain.py"),
+    "namisync.interfaces.web.task_snapshot": Path("namisync/interfaces/web/task_snapshot.py"),
     "namisync.workflows.views": Path("namisync/workflows/views.py"),
 }
 _FORBIDDEN_COMPONENT_CHARACTERS = frozenset('<>:"/\\|?*')
 ALLOCATION_METHOD = (
     "recursive sys.getsizeof with identity deduplication, real queue "
-    "shallow sizes, and path-local terminal-result exclusion"
+    "shallow sizes, host presentation states, and path-local terminal-result exclusion"
 )
 
 
@@ -418,7 +424,7 @@ class _QueueTracker:
     def __init__(self) -> None:
         self._high_water = {
             role: [0, 0, 0, 0]
-            for role in ("replay", "subscriber", "adapter")
+            for role in ("replay", "subscriber")
         }
 
     def observe(self, lengths: dict[str, list[int]]) -> None:
@@ -700,8 +706,8 @@ def _wait_until(predicate, context: str, timeout: float = 10.0) -> None:
     raise TimeoutError(f"transport-custody fixture timed out: {context}")
 
 
-def _queue_lengths(dispatcher, registry, starts) -> dict[str, list[int]]:
-    result = {"replay": [], "subscriber": [], "adapter": []}
+def _queue_lengths(dispatcher, starts) -> dict[str, list[int]]:
+    result = {"replay": [], "subscriber": []}
     for start in starts:
         with dispatcher._condition:
             hub = dispatcher._hubs[start.session_id]
@@ -716,28 +722,58 @@ def _queue_lengths(dispatcher, registry, starts) -> dict[str, list[int]]:
             if type(streams[0]._items) is not deque:
                 raise AssertionError("subscriber custody root is not a built-in deque")
             result["subscriber"].append(len(streams[0]._items))
-        task = registry._tasks[start.task_id]
-        with task.condition:
-            if type(task.queue) is not deque:
-                raise AssertionError("adapter custody root is not a built-in deque")
-            result["adapter"].append(len(task.queue))
     return result
 
 
-def _adapter_body_types(registry, starts) -> list[list[str]]:
-    from namisync.workflows.views import SessionEventView
+class _ReductionTrace:
+    """Keep only test witnesses outside the production custody graph."""
 
-    bodies = []
-    for start in starts:
-        task = registry._tasks[start.task_id]
-        with task.condition:
-            updates = tuple(task.queue)
-        if any(type(update) is not SessionEventView for update in updates):
-            raise AssertionError("ordinary checkpoint retained a non-event update")
-        if any(update.schema_version != 5 for update in updates):
-            raise AssertionError("ordinary checkpoint retained a non-v5 event")
-        bodies.append([update.body_type for update in updates])
-    return bodies
+    def __init__(self, mode: str) -> None:
+        self.mode = mode
+        self.resume = threading.Event()
+        self.held = set()
+        self.orders = {}
+        self.ids = {}
+        self.last = {}
+
+    def wrap(self, offer):
+        from namisync.workflows.views import SessionEventView
+
+        def observed(task, generation, update):
+            sid = update.session_id
+            kind = update.body_type if type(update) is SessionEventView else "record"
+            ids = self.ids.setdefault(sid, [])
+            if self.mode == "maximum" and kind == "ItemOutcome" and len(ids) == 64:
+                # Suspend the observer with item 65 outside the task lock.
+                # Items 66–129 fill the subscriber independently of page reads.
+                self.held.add(sid)
+                if not self.resume.wait(30):
+                    raise TimeoutError("maximum observer release timed out")
+            offer(task, generation, update)
+            with task.condition:
+                state = task.presentation_state
+                if kind != "record":
+                    if (update.schema_version != 5 or kind == "Gap"
+                            or update.sequence <= self.last.get(sid, 0)
+                            or state.last_reduced_sequence != update.sequence):
+                        raise AssertionError("host event reduction order drifted")
+                    self.last[sid] = update.sequence
+                if kind == "ItemOutcome":
+                    if state.last_settled_operation_id != update.body["item_id"]:
+                        raise AssertionError("host did not reduce the offered outcome")
+                    ids.append(update.body["item_id"])
+                elif kind != "Progress":
+                    self.orders.setdefault(sid, []).append(kind)
+        return observed
+
+
+def _snapshot(registry, start):
+    snapshot = registry.read_task_snapshot(start.task_id, start.session_id, after_revision=None)
+    if (snapshot["wire_version"] != 6 or snapshot["task_id"] != start.task_id
+            or snapshot["session_id"] != start.session_id or snapshot["loss_count"] != 0
+            or snapshot["gap_first_missed_seq"] is not None or snapshot["progress_inconsistent"]):
+        raise AssertionError("unexpected snapshot identity, loss or inconsistent progress")
+    return snapshot
 
 
 def _subscribers_empty(dispatcher, starts, *, allow_absent: bool) -> bool:
@@ -757,7 +793,6 @@ def _subscribers_empty(dispatcher, starts, *, allow_absent: bool) -> bool:
 
 def _has_gap(dispatcher, registry, starts) -> bool:
     from namisync.core.events import Gap
-    from namisync.workflows.views import SessionEventView
 
     for start in starts:
         with dispatcher._condition:
@@ -773,22 +808,9 @@ def _has_gap(dispatcher, registry, starts) -> bool:
                     return True
         task = registry._tasks[start.task_id]
         with task.condition:
-            if any(
-                type(update) is SessionEventView and update.body_type == "Gap"
-                for update in task.queue
-            ):
+            if task.presentation_state.loss_count:
                 return True
     return False
-
-
-def _drain(registry, start, drain_ids) -> tuple[object, ...]:
-    batch = registry.drain(
-        start.task_id,
-        start.session_id,
-        next(drain_ids),
-        replay_from=None,
-    )
-    return batch.updates
 
 
 def _require_accounting_relations(
@@ -798,8 +820,9 @@ def _require_accounting_relations(
 ) -> None:
     _require_measurement_density(measurement)
     components = [
-        measurement[f"{role}_queue_bytes"]
-        for role in ("replay", "subscriber", "adapter")
+        measurement["host_state_bytes"],
+        measurement["subscriber_queue_bytes"],
+        measurement["replay_queue_bytes"],
     ]
     union = measurement["transport_custody_bytes"]
     if union < max(components) or union > sum(components):
@@ -815,7 +838,7 @@ def _require_accounting_relations(
 
 def _require_measurement_density(measurement: dict[str, int]) -> None:
     for prefix in (
-        "adapter_queue",
+        "host_state",
         "replay_queue",
         "subscriber_queue",
         "terminal_artifact",
@@ -841,197 +864,112 @@ def _require_terminal_path_cut(measurement: dict[str, int]) -> None:
         raise AssertionError("terminal-result path-cut witness was not exercised")
 
 
-def _drain_initial(registry, starts, drain_ids) -> None:
-    for start in starts:
-        updates = _drain(registry, start, drain_ids)
-        body_types = [
-            update.event.body_type
-            for update in updates
-            if update.update_type == "event"
-        ]
-        if body_types != ["StateChanged", "StateChanged"]:
-            raise AssertionError(f"unexpected admission events: {body_types}")
-        if any(update.update_type == "record" for update in updates):
-            raise AssertionError("fixture completed before its release")
-
-
-def _ordinary_fixture(
-    dispatcher,
-    registry,
-    starts,
-    states,
-    tracker,
-    instrument,
-    drain_ids,
-) -> dict[str, object]:
-    delivered_ids = {start.session_id: [] for start in starts}
-    delivered_progress = {start.session_id: [] for start in starts}
-    event_sequences = {start.session_id: [] for start in starts}
-    quiescent_peak: dict[str, int] = {}
-    for tick in range(60):
-        states[0].ordinary_releases[tick].set()
-        for state in states:
-            if not state.ordinary_done[tick].wait(10):
-                raise TimeoutError("ordinary producer did not finish its tick")
-
-        def settled() -> bool:
-            lengths = _queue_lengths(dispatcher, registry, starts)
-            expected = [
-                (3, 3, 2, 2)[(index + tick) % 4]
-                for index in range(4)
-            ]
-            expected_bodies = [
-                ["Progress", *("ItemOutcome" for _ in range(count))]
-                for count in expected
-            ]
-            return (
-                lengths["subscriber"] == [0, 0, 0, 0]
-                and _adapter_body_types(registry, starts) == expected_bodies
-            )
-
-        _wait_until(settled, f"ordinary tick {tick} observation")
-        tracker.observe(_queue_lengths(dispatcher, registry, starts))
-        measurement = instrument.measure_retained_bridge_state(
-            dispatcher, registry
-        )
-        for name, value in measurement.items():
-            quiescent_peak[name] = max(quiescent_peak.get(name, 0), value)
-        for start in starts:
-            for update in _drain(registry, start, drain_ids):
-                if update.update_type != "event":
-                    raise AssertionError("ordinary fixture became terminal early")
-                event = update.event
-                event_sequences[start.session_id].append(event.sequence)
-                if event.body_type == "Gap":
-                    raise AssertionError("ordinary fixture produced Gap")
-                if event.body_type == "ItemOutcome":
-                    delivered_ids[start.session_id].append(event.body["item_id"])
-                elif event.body_type == "Progress":
-                    delivered_progress[start.session_id].append(
-                        event.body["bytes_done"]
-                    )
-        states[0].ordinary_continue[tick].set()
-
-    def terminals_quiescent() -> bool:
-        for start in starts:
-            task = registry._tasks[start.task_id]
-            with task.condition:
-                if task.terminal_record is None:
-                    return False
-        return _subscribers_empty(dispatcher, starts, allow_absent=True)
-
-    _wait_until(terminals_quiescent, "ordinary terminal path-cut witness")
-    if _has_gap(dispatcher, registry, starts):
-        raise AssertionError("ordinary terminal path produced Gap")
-    terminal_path_cut = instrument.measure_retained_bridge_state(
-        dispatcher, registry
+def _finish(dispatcher, registry, starts, states, trace, instrument):
+    count = 150 if trace.mode == "ordinary" else 129
+    byte_count = "1500" if trace.mode == "ordinary" else "129"
+    expected_order = ["StateChanged", "StateChanged", "StateChanged", "Terminal", "record"]
+    _wait_until(
+        lambda: all(trace.orders.get(start.session_id) == expected_order for start in starts)
+        and _subscribers_empty(dispatcher, starts, allow_absent=True),
+        "terminal order and observer cleanup",
     )
-    _require_terminal_path_cut(terminal_path_cut)
-    for name, value in terminal_path_cut.items():
-        if not name.startswith("terminal_artifact_"):
-            quiescent_peak[name] = max(quiescent_peak.get(name, 0), value)
-
-    terminal_records = {}
-    terminal_events = {start.session_id: 0 for start in starts}
-    terminal_orders = {start.session_id: [] for start in starts}
-    for start in starts:
-        def terminal_ready(start=start) -> bool:
-            task = registry._tasks[start.task_id]
-            with task.condition:
-                return task.terminal_record is not None
-
-        _wait_until(terminal_ready, "ordinary terminal record")
-        for _ in range(4):
-            updates = _drain(registry, start, drain_ids)
-            for update in updates:
-                if update.update_type == "record":
-                    terminal_orders[start.session_id].append("record")
-                    terminal_records[start.session_id] = update.record
-                else:
-                    event_sequences[start.session_id].append(
-                        update.event.sequence
-                    )
-                    terminal_orders[start.session_id].append(
-                        update.event.body_type
-                    )
-                    if update.event.body_type == "Terminal":
-                        terminal_events[start.session_id] += 1
-                    elif update.event.body_type == "Gap":
-                        raise AssertionError(
-                            "ordinary terminal delivery produced Gap"
-                        )
-            if start.session_id in terminal_records:
-                break
-        if start.session_id not in terminal_records:
-            raise AssertionError("ordinary terminal record was not delivered")
-
+    if _has_gap(dispatcher, registry, starts):
+        raise AssertionError("terminal delivery produced Gap")
+    # The frozen path-cut witness uses the ordinary schedule. At maximum,
+    # replay alone can still retain 126 long-path reliable outcomes per task.
+    terminal_path_cut = None
+    if trace.mode == "ordinary":
+        terminal_path_cut = instrument.measure_retained_bridge_state(dispatcher, registry)
+        _require_terminal_path_cut(terminal_path_cut)
     for index, start in enumerate(starts):
         expected = [
-            _item_id(states[index].variant, "ordinary", index, item)
-            for item in range(150)
+            _item_id(states[index].variant, trace.mode, index, item)
+            for item in range(count)
         ]
-        if delivered_ids[start.session_id] != expected:
-            raise AssertionError("ordinary reliable ordering or delivery drifted")
-        progress = [int(value) for value in delivered_progress[start.session_id]]
-        if len(progress) != 60 or progress[-1] != 1_500 or any(
-            earlier >= later
-            for earlier, later in zip(progress, progress[1:], strict=False)
-        ):
-            raise AssertionError("ordinary progress cadence/final value drifted")
-        record = terminal_records[start.session_id]
-        retained = dispatcher.get(start.session_id)
+        sid = start.session_id
+        snapshot = _snapshot(registry, start)
+        if snapshot != _snapshot(registry, start):
+            raise AssertionError("repeat read changed the terminal snapshot")
+        result = snapshot["terminal_result"]
+        retained = dispatcher.get(sid)
         if (
-            record.state != "failed"
-            or record.result is None
-            or record.result.headline != "failed"
-            or record.result.bytes_done != "1500"
-            or record.result.bytes_total != "1500"
+            trace.ids[sid] != expected
+            or snapshot["session_state"] != "failed"
+            or result is None
+            or result["headline"] != "failed"
+            or result["bytes_done"] != byte_count
+            or result["bytes_total"] != byte_count
             or retained.result is None
             or [item.item_id for item in retained.result.items] != expected
             or any(item.outcome.value != "failed" for item in retained.result.items)
-            or terminal_events[start.session_id] != 1
-            or terminal_orders[start.session_id]
-            != ["StateChanged", "Terminal", "record"]
         ):
-            raise AssertionError("ordinary terminal truth drifted")
-        sequences = event_sequences[start.session_id]
-        if sequences != sorted(set(sequences)):
-            raise AssertionError("ordinary event sequence ordering drifted")
+            raise AssertionError("host reduction or retained terminal truth drifted")
+        registry.release_terminal_session(start.task_id, sid, snapshot["revision"])
+        if not registry._tasks[start.task_id].session_released:
+            raise AssertionError("terminal session was not released")
+    return terminal_path_cut
 
+
+def _ordinary_fixture(dispatcher, registry, starts, states, tracker, instrument, trace):
+    progress = [0] * 4
+    expected_counts = [0] * 4
+    quiescent_peak: dict[str, int] = {}
+    for tick in range(60):
+        states[0].ordinary_releases[tick].set()
+        for index, state in enumerate(states):
+            if not state.ordinary_done[tick].wait(10):
+                raise TimeoutError("ordinary producer did not finish its tick")
+            expected_counts[index] += (3, 3, 2, 2)[(index + tick) % 4]
+        _wait_until(
+            lambda: all(len(trace.ids[start.session_id]) == expected_counts[index]
+                        for index, start in enumerate(starts)),
+            f"ordinary tick {tick} reduction",
+        )
+        tracker.observe(_queue_lengths(dispatcher, starts))
+        for index, start in enumerate(starts):
+            snapshot = _snapshot(registry, start)
+            state = registry._tasks[start.task_id].presentation_state
+            if (snapshot["session_state"] != "active"
+                    or snapshot["last_settled_operation_id"] != trace.ids[start.session_id][-1]
+                    or state.progress is None
+                    or int(state.progress["bytes_done"]) != (tick + 1) * 25):
+                raise AssertionError("ordinary settlement or progress cadence drifted")
+            progress[index] += 1
+        measurement = instrument.measure_retained_bridge_state(dispatcher, registry)
+        _require_accounting_relations(measurement, strict_shared=False)
+        for name, value in measurement.items():
+            quiescent_peak[name] = max(quiescent_peak.get(name, 0), value)
+        states[0].ordinary_continue[tick].set()
+
+    terminal_path_cut = _finish(dispatcher, registry, starts, states, trace, instrument)
+    for name, value in terminal_path_cut.items():
+        if not name.startswith("terminal_artifact_"):
+            quiescent_peak[name] = max(quiescent_peak.get(name, 0), value)
     checkpoint_peak = tracker.summary()
     _require_accounting_relations(quiescent_peak, strict_shared=False)
-    for role in ("replay", "subscriber", "adapter"):
-        if len(checkpoint_peak[role]["per_queue"]) != 4:
-            raise AssertionError(f"ordinary {role} root count drifted")
     if checkpoint_peak["replay"]["maximum"] != 128:
         raise AssertionError("ordinary replay high-water did not reach 128")
     if checkpoint_peak["subscriber"]["per_queue"] != [0, 0, 0, 0]:
         raise AssertionError("ordinary checkpoint retained subscriber custody")
-    if checkpoint_peak["adapter"]["per_queue"] != [4, 4, 4, 4]:
-        raise AssertionError("ordinary exact-body checkpoint shape drifted")
     return {
         "emissions": {"progress": 6_000, "outcomes": 600},
         "root_container_type": "collections.deque",
+        "host_states": len(starts),
         "delivered": {
-            "progress": sum(map(len, delivered_progress.values())),
-            "outcomes": sum(map(len, delivered_ids.values())),
-            "terminal_events": sum(terminal_events.values()),
-            "terminal_records": len(terminal_records),
+            "progress": sum(progress),
+            "outcomes": sum(map(len, trace.ids.values())),
+            "terminal_events": sum(order.count("Terminal") for order in trace.orders.values()),
+            "terminal_records": sum(order.count("record") for order in trace.orders.values()),
         },
         "no_gap": True,
-        "progress_per_task": [
-            len(delivered_progress[start.session_id]) for start in starts
-        ],
+        "progress_per_task": progress,
         "ordering": {
             "event_sequences_strict": True,
             "reliable_ids_exact": True,
             "terminal_order_exact": True,
         },
         "observed_checkpoint_peak": checkpoint_peak,
-        "custody_sampling": (
-            "60 exact-body producer-quiescent checkpoints plus terminal "
-            "transport projection"
-        ),
+        "custody_sampling": "60 producer-quiescent host snapshots plus terminal projection",
         "ordinary_quiescent_peak": quiescent_peak,
         "terminal_path_cut_witness": {
             "authority": "BR-G-45-nonnormative",
@@ -1041,39 +979,21 @@ def _ordinary_fixture(
     }
 
 
-def _maximum_fixture(
-    dispatcher,
-    registry,
-    starts,
-    states,
-    tracker,
-    instrument,
-    drain_ids,
-) -> dict[str, object]:
+def _maximum_fixture(dispatcher, registry, starts, states, tracker, instrument, trace):
     states[0].maximum_first_release.set()
     for state in states:
         if not state.maximum_first_done.wait(10):
             raise TimeoutError("maximum first stage did not finish")
     _wait_until(
-        lambda: _queue_lengths(dispatcher, registry, starts)["adapter"]
-        == [64, 64, 64, 64],
-        "maximum adapter fill",
+        lambda: all(len(trace.ids[start.session_id]) == 64 for start in starts),
+        "maximum first host reductions",
     )
-    tracker.observe(_queue_lengths(dispatcher, registry, starts))
-    if _has_gap(dispatcher, registry, starts):
-        raise AssertionError("maximum adapter fill produced Gap")
-
+    tracker.observe(_queue_lengths(dispatcher, starts))
     states[0].maximum_in_flight_release.set()
-    for state in states:
-        if not state.maximum_in_flight_done.wait(10):
-            raise TimeoutError("maximum in-flight stage did not finish")
     _wait_until(
-        lambda: _queue_lengths(dispatcher, registry, starts)["subscriber"]
-        == [0, 0, 0, 0],
+        lambda: trace.held == {start.session_id for start in starts},
         "maximum in-flight transfer",
     )
-    tracker.observe(_queue_lengths(dispatcher, registry, starts))
-
     states[0].maximum_tail_release.set()
     for state in states:
         if not state.maximum_tail_done.wait(10):
@@ -1081,139 +1001,44 @@ def _maximum_fixture(
     expected_lengths = {
         "replay": [128, 128, 128, 128],
         "subscriber": [64, 64, 64, 64],
-        "adapter": [64, 64, 64, 64],
     }
-    _wait_until(
-        lambda: _queue_lengths(dispatcher, registry, starts) == expected_lengths,
-        "maximum no-Gap shape",
-    )
-    tracker.observe(_queue_lengths(dispatcher, registry, starts))
+    if _queue_lengths(dispatcher, starts) != expected_lengths:
+        raise AssertionError("maximum no-Gap shape drifted")
+    tracker.observe(_queue_lengths(dispatcher, starts))
     if _has_gap(dispatcher, registry, starts):
         raise AssertionError("maximum reachable shape produced Gap")
+    for start in starts:
+        snapshot = _snapshot(registry, start)
+        if snapshot["last_settled_operation_id"] != trace.ids[start.session_id][63]:
+            raise AssertionError("host state crossed the held observation")
     measurement = instrument.measure_retained_bridge_state(dispatcher, registry)
     _require_accounting_relations(measurement, strict_shared=True)
-    if _queue_lengths(dispatcher, registry, starts) != expected_lengths:
+    if _queue_lengths(dispatcher, starts) != expected_lengths:
         raise AssertionError("maximum shape changed during measurement")
-
-    delivered = {start.session_id: [] for start in starts}
-    delivery_deadline = monotonic() + 10
-    while any(len(items) < 129 for items in delivered.values()):
-        made_progress = False
-        for start in starts:
-            if len(delivered[start.session_id]) >= 129:
-                continue
-            task = registry._tasks[start.task_id]
-            with task.condition:
-                available = bool(task.queue)
-            if not available:
-                continue
-            for update in _drain(registry, start, drain_ids):
-                if update.update_type != "event":
-                    raise AssertionError("maximum fixture became terminal early")
-                if update.event.body_type == "Gap":
-                    raise AssertionError("maximum fixture cleanup produced Gap")
-                if update.event.body_type != "ItemOutcome":
-                    raise AssertionError(
-                        "maximum fixture cleanup delivered an unexpected event"
-                    )
-                delivered[start.session_id].append(update.event.body["item_id"])
-                made_progress = True
-        if monotonic() >= delivery_deadline:
-            raise TimeoutError("maximum reliable cleanup did not complete")
-        if not made_progress:
-            sleep(0.002)
-
-    for index, start in enumerate(starts):
-        expected = [
-            _item_id(states[index].variant, "maximum", index, item)
-            for item in range(129)
-        ]
-        if delivered[start.session_id] != expected:
-            raise AssertionError("maximum reliable cleanup lost or reordered items")
+    trace.resume.set()
     _wait_until(
-        lambda: all(
-            values == [0, 0, 0, 0]
-            for role, values in _queue_lengths(
-                dispatcher, registry, starts
-            ).items()
-            if role in {"subscriber", "adapter"}
-        ),
+        lambda: all(len(trace.ids[start.session_id]) == 129 for start in starts)
+        and _subscribers_empty(dispatcher, starts, allow_absent=False),
         "maximum reliable custody release",
     )
-
     states[0].maximum_finish.set()
-    terminal_orders = {start.session_id: [] for start in starts}
-    terminal_records = {}
-    for start in starts:
-        terminal_deadline = monotonic() + 10
-        while start.session_id not in terminal_records:
-            task = registry._tasks[start.task_id]
-            with task.condition:
-                available = bool(task.queue) or task.terminal_pending
-            if not available:
-                if monotonic() >= terminal_deadline:
-                    raise TimeoutError("maximum terminal cleanup did not complete")
-                sleep(0.002)
-                continue
-            for update in _drain(registry, start, drain_ids):
-                if update.update_type == "record":
-                    terminal_orders[start.session_id].append("record")
-                    terminal_records[start.session_id] = update.record
-                    continue
-                body_type = update.event.body_type
-                if body_type == "Gap":
-                    raise AssertionError("maximum terminal cleanup produced Gap")
-                if body_type == "ItemOutcome":
-                    raise AssertionError("maximum terminal cleanup duplicated an item")
-                terminal_orders[start.session_id].append(body_type)
-
-    for index, start in enumerate(starts):
-        expected = [
-            _item_id(states[index].variant, "maximum", index, item)
-            for item in range(129)
-        ]
-        record = terminal_records[start.session_id]
-        retained = dispatcher.get(start.session_id)
-        if terminal_orders[start.session_id] != [
-            "StateChanged",
-            "Terminal",
-            "record",
-        ]:
-            raise AssertionError("maximum terminal ordering drifted")
-        if (
-            record.state != "failed"
-            or record.result is None
-            or record.result.headline != "failed"
-            or retained.result is None
-            or [item.item_id for item in retained.result.items] != expected
-            or any(item.outcome.value != "failed" for item in retained.result.items)
-        ):
-            raise AssertionError("maximum terminal record drifted")
-
+    _finish(dispatcher, registry, starts, states, trace, instrument)
     return {
         "emissions": {"outcomes": 516},
         "root_container_type": "collections.deque",
+        "host_states": len(starts),
         "no_gap": True,
         "queue_lengths": expected_lengths,
         "observed_queue_high_water": tracker.summary(),
         "custody_sampling": "exact producer-quiescent maximum no-Gap shape",
         "custody": measurement,
         "cleanup_delivery": {
-            "outcomes": sum(map(len, delivered.values())),
-            "outcomes_per_task": [
-                len(delivered[start.session_id]) for start in starts
-            ],
-            "terminal_events": sum(
-                order.count("Terminal") for order in terminal_orders.values()
-            ),
-            "terminal_records": len(terminal_records),
+            "outcomes": sum(map(len, trace.ids.values())),
+            "outcomes_per_task": [len(trace.ids[start.session_id]) for start in starts],
+            "terminal_events": sum(order.count("Terminal") for order in trace.orders.values()),
+            "terminal_records": sum(order.count("record") for order in trace.orders.values()),
             "terminal_order_exact": True,
-            "failed_state_headline_records": sum(
-                record.state == "failed"
-                and record.result is not None
-                and record.result.headline == "failed"
-                for record in terminal_records.values()
-            ),
+            "failed_state_headline_records": len(starts),
         },
     }
 
@@ -1227,9 +1052,7 @@ def _run_fixture(
     from namisync.dispatcher import Dispatcher, PreparedSession, WorkflowRegistration
     from namisync.interfaces import service as service_module
     from namisync.interfaces.service import NamiSyncService
-    import namisync.interfaces.web.bridge as bridge_module
-    import namisync.interfaces.web.drain as drain_module
-    from namisync.interfaces.web.drain import TaskRegistry
+    from namisync.interfaces.web.drain import TaskRegistry, _TaskState
     from namisync.workflows import PLAN_KIND, LocationCandidate
 
     states = _states(mode, variant)
@@ -1258,18 +1081,10 @@ def _run_fixture(
         service_module, "_dispatcher", lambda _runtime: dispatcher
     ):
         service = NamiSyncService(root / "ledger.db", root / "history.db")
-    registry = TaskRegistry(
-        service,
-        response_codec=drain_module._TaskDrainResponseCodec(
-            bridge_module.BridgeResponseTooLargeError,
-            bridge_module._admit_task_drain_response_prefix,
-            bridge_module._peek_task_drain_response,
-            bridge_module._consume_task_drain_response,
-        ),
-        drain_wait=0.1,
-        progress_linger=0.001,
-    )
-    drain_ids = iter(f"{index:032x}" for index in range(20_000, 40_000))
+    registry = TaskRegistry(service, snapshot_wait=0.1)
+    trace = _ReductionTrace(mode)
+    observer = patch.object(_TaskState, "_offer", trace.wrap(_TaskState._offer))
+    observer.start()
     starts = []
     try:
         options = registry.read_setup_options()
@@ -1289,35 +1104,16 @@ def _run_fixture(
             if not state.entered.wait(10):
                 raise TimeoutError("fixture workflow did not enter")
         _wait_until(
-            lambda: _queue_lengths(dispatcher, registry, starts)["adapter"]
-            == [2, 2, 2, 2],
-            "admission state delivery",
+            lambda: all(trace.orders.get(start.session_id) == ["StateChanged", "StateChanged"]
+                        for start in starts),
+            "admission state reduction",
         )
-        tracker.observe(_queue_lengths(dispatcher, registry, starts))
-        _drain_initial(registry, starts, drain_ids)
-        tracker.observe(_queue_lengths(dispatcher, registry, starts))
-        if mode == "ordinary":
-            result = _ordinary_fixture(
-                dispatcher,
-                registry,
-                starts,
-                states,
-                tracker,
-                instrument,
-                drain_ids,
-            )
-        else:
-            result = _maximum_fixture(
-                dispatcher,
-                registry,
-                starts,
-                states,
-                tracker,
-                instrument,
-                drain_ids,
-            )
-        return result
+        tracker.observe(_queue_lengths(dispatcher, starts))
+        fixture = _ordinary_fixture if mode == "ordinary" else _maximum_fixture
+        return fixture(dispatcher, registry, starts, states, tracker, instrument, trace)
     finally:
+        trace.resume.set()
+        observer.stop()
         for state in states:
             for release in state.ordinary_releases:
                 release.set()
@@ -1509,7 +1305,7 @@ def run_once(
         "maximum_no_gap": maximum,
     }
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "gate": "SH-G-8 transport custody",
         "corpus_version": CORPUS_VERSION,
         "dataset_variant": variant,

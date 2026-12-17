@@ -50,7 +50,7 @@ const pageSnapshot = (taskId, sessionId, facts = {}) => {
       : lifecycle === "canceling" ? { session_progress: "continuation", can_stop: false }
         : { session_progress: "continuation" };
   return {
-    wire_version: 5, task_id: taskId, session_id: sessionId, revision,
+    wire_version: 6, task_id: taskId, session_id: sessionId, revision,
     session_state: "active", lifecycle_state: lifecycle, phase: null,
     progress_inconsistent: false, active_item: null, last_settled_operation_id: null,
     last_settled_integrity_item_id: null,

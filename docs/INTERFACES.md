@@ -131,7 +131,7 @@ start receipts remain task-owned until Close. Failed admission restores the
 prior request and delivery even when the delivery factory was never called.
 Fresh Refresh can recover from a location-less refusal using the current released
 request and prior complete view revision; it never reuses prior root authority.
-The desktop retires its prior session drain when Refresh changes that task's
+The desktop retires its prior session observation when Refresh changes that task's
 session identity, then observes and releases the fresh terminal session.
 Current durable evidence retains observed and attested subjects, raw scalar
 values, full native identity and digest provenance separately from scan metadata.
@@ -279,33 +279,17 @@ fabricating a live session event for a hash-only receipt. All detail readback
 remains page-bounded. Every current event view requires nested schema version 5;
 byte/size/nanosecond fields in public views are canonical `Scalar64` strings,
 while counts, cursors, and revisions remain exact JavaScript-safe integers.
-Packaged public result and terminal-record validation checks compound
-cancellation, recording, and review facts against its surviving closed
-vocabularies; their exact meanings remain in [CORE.md](CORE.md). Live event
-bodies are supported Python producer projections rather than a second browser
-schema. Required Node coverage sends all seven production event projections
-through the public consumer and keeps public result/record negative cases. The
-required drain probe separately owns transport and snapshot adoption. Python
-task-snapshot tests own semantic progress/attempt reduction.
+The host checks terminal records and reduces ordered v5 events before any
+page read. The browser validates the complete v6 snapshot before adoption,
+including result consistency, lifecycle, identity and timestamps. Python
+snapshot tests cover progress and attempts. Node tests cover snapshot
+admission, stale sessions and terminal presentation. A rejected response
+leaves the previous observation in force.
 
-The browser has one live-event transport check,
-`validateLiveSessionEvent`: an exact wrapper, matching session, positive
-SafeInt sequence, current v5 marker, recognized tag, and plain-object body. It
-does not mirror Python body vocabularies, timestamp grammar, cross-field rules,
-or reliable-byte accounting. The drain still validates update unions, strict
-sequence order, Gap recovery cursors, terminal ordering, batch capacity, and
-snapshot identity/shape before any callback or cursor mutation. The consolidation
-audit found no surviving legacy helper or semantic twin, and live
-task events reject a retired transport version without advancing the cursor.
-
-Session-record timestamps use CORE's exact UTC service grammar at the external
-browser boundary. Live event timestamps are producer-owned. The reliable-event
-byte wall is enforced once by `canonical_event_bytes` before EventHub mutation;
-ASCII and mixed-Unicode exact-maximum/plus-one cases prove its UTF-8 accounting.
-Persistence readback retains exact timestamp, Unicode, scalar, and cross-field
-validation. Browser whole-batch refusal remains for transport, ordering,
-lifecycle, and snapshot admission failures, with clean replay of previously unaccepted
-updates.
+The reliable-event byte wall is enforced once by `canonical_event_bytes`
+before EventHub mutation. ASCII and mixed-Unicode exact-maximum/plus-one
+cases prove its UTF-8 accounting. Persistence readback retains exact
+timestamp, Unicode, scalar and cross-field validation.
 
 Verify copied reads successful copied paths from the task's retained
 execution binding and uses the existing ordinary-integrity route. It has ordinary
@@ -442,8 +426,8 @@ retained worker. Callback self-release skips self-join but leaves the exact
 physical subscription observer-owned until that callback unwinds, so a
 concurrent external release can still wait truthfully.
 
-The adapter owns only bounded intent and response replay plus queue, drain,
-connection, delivery-generation, terminal-delivery, and presentation state.
+The adapter owns bounded command response replay, observation generations,
+terminal evidence, connection and presentation state.
 Its process-live task binds at most one current session and keeps a published
 H2 plan immutable without inventing domain lifecycle or volume locks.
 
@@ -453,7 +437,7 @@ when the original receipt is absent. If reading or publishing that receipt
 fails, complete the response for all participants as uncertain and retain
 its identity in the same bounded response slot. Task listing retries only
 that receipt read outside the registry lock. On reconciliation, preserve
-queued evidence for an admitted session or restore the released Plan.
+reduced evidence for an admitted session or restore the released Plan.
 Neither path submits work. Close cannot consume the prior Plan while an
 execution delivery is unresolved.
 
@@ -721,7 +705,7 @@ adapter. The web registry enumerates only successfully published tasks.
 Follow-up delivery factories share one typed private snapshot and capture/restore
 owner. Their callers retain admission, effect ordering and the different result-map
 copy policies. Rollback restores prior delivery and execution facts under the task
-condition while advancing generation; it never reinstates an obsolete drain claim.
+condition while advancing generation to retire the previous sink.
 Transition summaries and installed diagnostics read named snapshot fields.
 
 The same lifecycle owner atomically claims a published blank task for its first
@@ -743,7 +727,7 @@ list reads launched before admission. A newly observed session starts active
 and unreleased; a late start receipt for the already observed session preserves
 its newer state and release observations.
 Task-list observation failure cannot restore the prior terminal presentation.
-Replacing a session stops its prior drain before attaching the new one; callbacks
+Replacing a session stops its prior observation before attaching the new one. Callbacks
 from the old session cannot update or release its replacement. A session change
 implies execution only for the same sync-plan request, so a fresh Plan request
 does not inherit execution state from a retained review.
@@ -755,10 +739,10 @@ publishing a resolved slot. It introduces no application receipt, session or
 durable activity. Exact continuation encoding, expiry and prepublication size
 admission are owned by BRIDGE.
 
-A task-bound execution release consumes a truthful adapter terminal-delivery
-fact and, after application settlement confirms its exact task/Plan/committed
-selection/session/run binding, retains the Dispatcher-owned immutable core
-result before any cleanup effect. The delivered view is item-free and is never
+A task-bound execution release supplies the record and any Terminal event
+for the presented revision. Application settlement confirms the exact
+task/Plan/committed selection/session/run binding and retains the
+Dispatcher-owned immutable core result before any cleanup effect. The delivered view is item-free and is never
 used to reconstruct that result. Capture is exact and idempotent: a retry after
 partial cleanup can use the already-sealed terminal digest and retained binding
 when Dispatcher custody is gone. A capture error performs no release effect.
@@ -811,24 +795,27 @@ request ids are not intentionally reused by supported callers, so a live or
 retiring collision fails fast instead of treating the id as a reusable key. The
 application retains the exact association, terminal digest, settlement target,
 and one coarse single-flight claim, never physical-step acknowledgements or
-cursors, a sink, stream, callback, observer thread, queue, drain, connection,
+cursors, a sink, stream, callback, observer thread, connection,
 delivery generation, or bridge response.
 
-The web drain owns response replay, its 64-update queue, backpressure, drain
-claims, generations, connection state, and terminal-delivery receipt. Delivery
-shutdown marks delivery closed, invalidates generations, supersedes drains, and
-wakes blocked offers before service observer release. It never owns observer
-release, dispatcher/session close, detail retirement, plan drop, or
-compensation. The strong import contract `Web task drain cannot reach domain
-lifecycle owners` forbids both direct and indirect drain paths to those owners,
-including `SessionObserver`.
+The web registry binds a sink to each task generation before Dispatcher
+admission. Under the task condition it reduces each accepted observation
+with `web/task_snapshot.py` and updates review facts. A snapshot read may
+wait for a revision change. Concurrent readers see independent copies and
+never delay the producer for page consumption. Shutdown retires generations
+and wakes waiting readers before service observer release. The import
+contract `Web task drain cannot reach domain lifecycle owners` still
+forbids direct and indirect paths from `web/drain.py` to Dispatcher,
+the service, lifecycle aggregate and `SessionObserver`.
 
-The same task owner retains one compact presentation state reduced by
-`web/task_snapshot.py`. Its versioned snapshot is captured with the drain's
-byte-admitted prefix; no second lifecycle or complete outcome map is introduced.
-The browser adopts supplied task/progress facts and formats them, retaining local
-interaction and command-recovery state. BRIDGE owns adoption and replay ordering;
-PRESENTATION owns the independent bounded item window/detail representation.
+`SessionObserver` reports the current lifecycle through `TaskObservationSink`
+when resubscribing after stream exhaustion. It does so before reducing the
+available tail. An observer failure before the terminal record signals loss, wakes
+readers and leaves
+a failed subscription eligible for one reattachment attempt per later read.
+Only that host failure triggers reattachment. Losing a browser reply
+requires a fresh snapshot read. [BRIDGE](BRIDGE.md) owns transport and
+adoption. [PRESENTATION](PRESENTATION.md) owns item windows and details.
 
 For a Plan execution, the same task owner also keeps one adapter execution epoch.
 The epoch is armed inside the application delivery factory before its sink is
@@ -853,7 +840,7 @@ owns its wire disclosure. It does not scan trash, infer an item count, or
 clear transport-loss history. Explicit task Close retires both the task and
 adapter overlay through the existing owner path.
 
-The adapter also projects `started_at` and `ended_at` from its already delivered
+The adapter also projects `started_at` and `ended_at` from its retained
 terminal `SessionRecordView` only when that record belongs to the current
 execution session and the retained result is present. This adds no workflow
 summary field or durable state. A terminal execution with no start retains a
@@ -890,7 +877,7 @@ Terminal-session release closes observer and Dispatcher custody while
 retaining the task and its actual terminal headline; only explicit task close
 retires the card and remaining
 task/plan ownership. Busy close is an exact task/session cancellation request,
-then a close after delivered settlement. A failed close leaves the task
+then a close after presentation and release. A failed close leaves the task
 unavailable to new Plan actions once retirement is sealed; exact Close retry and
 the existing concurrent release/Close receipt convergence remain available.
 Refresh reserves this inventory command capacity before claiming or scanning;
@@ -905,48 +892,26 @@ Plan task records retain the workflow's exact `sync-plan` kind across the
 service and browser boundary; retained database history remains independent of
 task presentation cleanup.
 
-The active plan-task adapter retains exact view types, task/session identity,
-exact-integer positive event sequences, wrapper/batch/order/lifecycle checks,
-and terminal record/result validation. The bridge response snapshot is the
-sole Python-side pre-serialization adapter enforcer of the JavaScript-safe
-upper bound; browser transport admission independently retains PositiveSafeInt,
-and core envelopes already construct sequences in that domain. The adapter
-does not recertify trusted event-body semantics at offer, recovery, drain,
-command return, or bridge serialization. A
-drain constructs and validates its complete candidate before popping queued
-updates, clearing a pending terminal, or earning a terminal-delivery receipt. A
-terminal record
-update must carry a non-null valid result agreeing with its lifecycle state;
-both Python and the packaged browser refuse result-free or malformed updates.
-Bare result-free re-observation snapshots remain valid but cannot earn that
-receipt. Explicit replay still invalidates its uncertain observation generation;
-it does not revoke a previously earned delivery receipt. Release consumes that
-receipt even if replay has cleared the transient terminal cache. Browser batch
-refusal precedes callbacks, cursor/snapshot adoption, and release; successful
-terminal presentation remains required before the browser requests release.
-Suspended browser observation can explicitly retry this existing exact-session
-replay path. It restores update delivery, not domain execution or a new session.
-The last successfully presented cursor and snapshot survive suspension; a failed
-presentation restores their prior values. Pending task Close still depends on
-real terminal delivery, with browser retirement fences governed by BRIDGE.
+The host verifies exact view types, session identity, positive integer
+sequences and terminal result agreement. The browser cannot infer a terminal
+result from progress, lifecycle alone or a Terminal event. The task list
+continues to report an active session until successful release so a page
+attaching through the list must read and present its result. A failed
+render retains the result for another attempt. A failed release leaves
+the terminal revision readable. Acknowledging that revision again after
+success is idempotent. Close waits for acknowledgement even if the
+terminal record is already in memory.
+
 Failed single-flight starts retain only a closed five-value failure code for
 observation conflict, task unavailability, pending maintenance, interruption, or generic start
 failure. Every participant and retained failure replay receives a fresh fixed
 exception without chaining; the initiating exception and any domain-cleanup
 failure, including message, type, traceback, cause, context, and attached graph,
 never enter adapter state.
-Explicit observation recovery applies the same closed-boundary rule before it
-reacquires the task condition: a reobserve, validation, or stale-result
-failure becomes one of four fixed recovery codes, its traceback/cause/context
-and any unadmitted current view are dropped, and generation invalidation and
-queue truth use only that code. Ordinary failures return a fresh fixed
-`RuntimeError`, known conflict/unavailability retains its public category, and
-`KeyboardInterrupt`, `SystemExit`, and `GeneratorExit` each return a fresh fixed
-`KeyboardInterrupt`. A stale successful recovery cannot grant the drain raw
-unsubscribe authority; service-owned observation release remains part of the
-high-level application release path. Adapter retry state contains only its
-fixed public failure code and transport progress, never compensation or
-domain-cleanup flags.
+A failed host reattachment retires the private exception graph, discards
+the unadmitted view, invalidates its callbacks and reports a fixed
+observation conflict or a fresh `KeyboardInterrupt` on interruption.
+The adapter has no direct unsubscribe or domain cleanup authority.
 
 The application admission token owns the exact partial-admission liabilities:
 session association, detail installation, observer adoption or stream
@@ -1000,8 +965,9 @@ diagnostic string.
 
 `SessionObserver.observe(session_id, sink)` performs a synchronous
 get-before-subscribe check, returns an already-terminal view without opening a
-stream, and otherwise forwards only primitive session event/record views to the
-sink. Its worker blocks on `EventStream.next()` without polling, recovers an
+stream, and otherwise forwards primitive session event and record views to
+the sink. The desktop sink also receives the recovered lifecycle and a
+session-specific failure signal. Its worker blocks on `EventStream.next()` without polling, recovers an
 ejected stream from the first undelivered sequence, and never exposes the raw
 stream. Any worker `BaseException`, including stream-close failure, retains only
 a Boolean and `wait()` raises a fresh fixed `RuntimeError` without chaining or
@@ -1120,7 +1086,7 @@ classification; custom commands and ordinary Python dispatch retain synchronous
 results. The host binds the dispatcher to its existing DocumentChannel after
 construction. A genuine document replacement permanently retires command and
 completion delivery for this window, while admitted handlers continue through their existing task/session
-owners. Close rejects new admission, wakes drain waiters and retires completion
+owners. Close rejects new admission, wakes snapshot readers and retires completion
 delivery before waiting for both native and command workers. A bounded wait
 failure leaves shutdown retryable and cannot close the service under live work.
 BRIDGE owns the exact delivery phases, bounds and recovery contract.
@@ -1135,7 +1101,7 @@ GUI logging is standard-library-only and configured before pywebview import. It 
 
 The host acquires fixed instance identity before logging or webview import, prepares the renderer before service/window composition, validates the database pair and then initializes a fresh one, migrates a NamiSync 0.1.0 one, or completes one with a database missing before pinning both database files and admitting commands. The desktop announces a migration only in its log, as `startup.databases_migrated` with the migrated roles and their source versions and no paths, because an ordinary startup logs no filenames or paths; the backups sit beside the databases under the name DATABASE documents, and an in-window notice would need a bridge addition that is not built. A created database is announced the same way, as `startup.database_created role=<role> reason=missing`. It then binds its loopback origin once after renderer-checked initialization, and snapshots the bridge mapping before exposing the page. Startup refusal performs only the applicable owner-bound teardown and retains the initiating diagnosis; every post-logging failure records typed `startup.failed` before final cleanup. That record is the one exception to the no-paths rule: it keeps the exception with its message, which for a database refusal names the database paths and the recovery direction shown in the startup dialog, so both can be read again after the dialog is dismissed. An ordinary startup records no filenames or paths.
 
-The initial loaded document has a fixed five-second readiness deadline. The packaged readiness receiver starts before appearance/shell, acknowledges its current generation through dispatch, waits for a host challenge, and echoes the identical nonce. Commands and retained drains remain unavailable until the truthful acknowledgement. Transport uncertainty permits one identical-payload retry. Appearance may degrade independently of readiness and command admission.
+The initial loaded document has a fixed five-second readiness deadline. The packaged readiness receiver starts before appearance/shell, acknowledges its current generation through dispatch, waits for a host challenge, and echoes the identical nonce. Commands and task observations remain unavailable until the truthful acknowledgement. Transport uncertainty permits one identical-payload retry. Appearance may degrade independently of readiness and command admission.
 
 Reload is unsupported. A genuine later document retires command and appearance
 authority permanently for that window, including when initial startup has not
@@ -1282,7 +1248,7 @@ choice without incrementing the form revision. A picker or mount also
 checks the originating form revision before it installs the result.
 `session_commands.js` owns Execute, controls, Refresh and integrity
 actions. `task_commands.js` owns listing, shell creation, capacity,
-drain updates, bulk controls, Close and release recovery. Close and an
+snapshot adoption, bulk controls, Close and release recovery. Close and an
 authoritative list omission share task removal. Only confirmed Close
 discards the origin's batch rows. `startup_commands.js` confirms the
 buffered readiness challenge before the first task list.
@@ -1324,7 +1290,7 @@ before a list catches up. A committed selection alone locks editing
 without implying task custody. A listed execution ID settles the matching
 attempt and retires any open confirmation even during Verify, without
 forcing a Plan read. An intervening mutation or accepted list invalidates
-outstanding list reads. Drain updates must match the retained task and
+outstanding list reads. Snapshots must match the retained task and
 session. Terminal and release evidence survive older progress.
 
 **Close during a review read (S4–S5).** One attempt binds Close to
@@ -1378,7 +1344,7 @@ that the originating form is still the selected task's visible draft.
 | SH-G-5 | Fault-injected mismatched history markers beside a healthy ledger in an isolated root show the manual-reset direction naming only the History in the real visible GUI, leave database files byte-identical, and do not silently exit. A parent locates and dismisses the production Win32 dialog by stable caption and observes child exit. A log-only, mocked, or service-only refusal is insufficient. |
 | SH-G-6 | A built wheel contains each packaged asset; `importlib.resources` resolves `index.html` from the installed wheel in a clean venv; and headed smoke loads that resolved page. Source-tree resolution is insufficient. |
 | SH-G-7 | The exact installed asset set is scanned: only `bridge.js` references `window.pywebview`; `index.html` has one first-head CSP meta matching the bridge policy; there is no inline script/event attribute; and tree row height has one source, the instance, with no stylesheet or component default to disagree with it. Installed headed evidence proves a real blank task on empty startup, an accessible New Task control after the last Close without automatic recreation, 200% reflow/forced-colors focus, virtualized navigation/disposal, stale-generation refusal, hostile layout-marker rendering with ordinary Unicode preservation, bounded DOM rows, and production manifest agreement across Python, browser child, and page. Hand-maintained asset lists, test-only trees, gallery-only evidence, or copied renderer rows are insufficient. Presentation-specific visual details remain in `PRESENTATION.md`. |
-| SH-G-8 | `BRIDGE.md` owns the frozen v1 attach-before-start, ordered reliable delivery, progress linger, Gap/recovery, queue-custody, calibration, and holdout evidence. It proves only event-and-transport custody, not terminal-result retention or whole-runtime containment. |
+| SH-G-8 | `BRIDGE.md` owns attach-before-start, ordered host reduction, Gap recovery, repeatable reads, transport custody, calibration and holdout evidence. Its scope excludes whole-runtime containment. |
 | SH-G-9 | Deferred with the history page. When activated, a live cursor ahead of durability must render the committed prefix, terminate on an empty terminal page without retry looping, and obtain later repair only through a fresh read. |
 | SH-G-10 | The launcher chooses the `DesktopInstanceIdentity` from the resolved `AppPaths` root, not from the arguments. The default `NamiSync-Development` root (compared after resolution and case-insensitively, whether reached by default or by `--data-dir`, frozen or not) takes the development identity `Local\\NamiSync.Development.Desktop` and `NamiSync [Development]`, the one `tools/desktop/gui.ps1` uses, so the development shell and `namisync-gui` never share that root concurrently. Every other root, including the live `NamiSync` root and a subfolder of the development root or a near-miss name such as `NamiSync-DevelopmentX`, takes the fixed `Local\\NamiSync.Desktop` and title `NamiSync`, so a source run naming the live root still excludes the release. The choice is one conditional between the two zero-argument constructors and the launcher builds no identity itself. Production launches collide on that mutex, injected distinct test identities coexist, window and activator titles come from the same identity, and no argv/environment/bridge/page input supplies a mutex or title. |
 | SH-G-11–14 | `PRESENTATION.md` and the visual owner retain the exact token, material/fallback, motion, fixed-local-icon, and installed-wheel evidence criteria. |
@@ -1467,8 +1433,8 @@ Dispatcher remains each admitted session's custody and control truth; the
 application lifecycle is the sole owner of domain-effect receipts, association,
 compensation, and settlement. The adapter serializes only presentation and
 transport delivery without owning volume locks or rewriting dispatcher/history
-truth. Publication faults follow the bridge protocol, provisional queue state
-is discarded locally, and queued events cannot repopulate it. Toolkit delivery
+truth. Publication faults follow the bridge protocol, provisional observation state
+is discarded locally, and late callbacks cannot repopulate it. Toolkit delivery
 is task/session-checked and marshaled to the UI thread; terminal delivery is a
 fact supplied to high-level settlement, not authority for adapter-side observer
 release or session cleanup.

@@ -37,9 +37,6 @@ from namisync.interfaces.service import (
 from namisync.interfaces.task_port import (
     TaskCloseRequestView,
     TaskCloseView,
-    TaskDrainView,
-    TaskEventUpdateView,
-    TaskRecordUpdateView,
     TaskSessionReleaseView,
     TaskShellView,
     TaskStartView,
@@ -86,7 +83,6 @@ REQUEST_ID = "1" * 32
 SESSION_ID = "2" * 32
 RUN_ID = "3" * 32
 TASK_ID = "task-" + "4" * 32
-DRAIN_ID = "5" * 32
 
 PRESERVATION = PreservationSettingsView(True, False, True)
 PRESERVATION_JSON = {
@@ -103,7 +99,6 @@ SETUP_OPTIONS = SetupOptionsView(
     False,
     False,
 )
-from namisync.interfaces.web.task_snapshot import TaskPresentationState
 SETUP_OPTIONS_JSON = {
     "filters": ["*.tmp"],
     "deletion_policy": "trash",
@@ -500,18 +495,6 @@ TERMINAL_RECORD_JSON = {
     "ended_at": "2026-08-13T10:15:00+00:00",
     "result": OPERATION_RESULT_JSON,
 }
-TASK_EVENT_UPDATE = TaskEventUpdateView("event", SESSION_EVENT)
-TASK_EVENT_UPDATE_JSON = {
-    "update_type": "event",
-    "event": SESSION_EVENT_JSON,
-}
-TASK_RECORD_UPDATE = TaskRecordUpdateView("record", TERMINAL_RECORD)
-TASK_RECORD_UPDATE_JSON = {
-    "update_type": "record",
-    "record": TERMINAL_RECORD_JSON,
-}
-
-
 PUBLIC_VIEW_WITNESSES: dict[
     type[object],
     tuple[PublicViewWitness, ...],
@@ -1232,39 +1215,6 @@ PUBLIC_VIEW_WITNESSES: dict[
             "task-session-release",
             TaskSessionReleaseView(TASK_ID, SESSION_ID),
             {"task_id": TASK_ID, "session_id": SESSION_ID},
-        ),
-    ),
-    TaskEventUpdateView: (
-        PublicViewWitness(
-            "task-event-update",
-            TASK_EVENT_UPDATE,
-            TASK_EVENT_UPDATE_JSON,
-        ),
-    ),
-    TaskRecordUpdateView: (
-        PublicViewWitness(
-            "task-record-update",
-            TASK_RECORD_UPDATE,
-            TASK_RECORD_UPDATE_JSON,
-        ),
-    ),
-    TaskDrainView: (
-        PublicViewWitness(
-            "task-drain",
-            TaskDrainView(
-                TASK_ID,
-                SESSION_ID,
-                DRAIN_ID,
-                (TASK_EVENT_UPDATE, TASK_RECORD_UPDATE),
-                TaskPresentationState(TASK_ID, SESSION_ID, supports_pause=False).snapshot(),
-            ),
-            {
-                "task_id": TASK_ID,
-                "session_id": SESSION_ID,
-                "drain_id": DRAIN_ID,
-                "updates": [TASK_EVENT_UPDATE_JSON, TASK_RECORD_UPDATE_JSON],
-                "snapshot": TaskPresentationState(TASK_ID, SESSION_ID, supports_pause=False).snapshot(),
-            },
         ),
     ),
 }

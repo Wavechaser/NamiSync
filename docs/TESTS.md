@@ -162,16 +162,15 @@ the test. The serial run decides the product's behavior. Making parallel runs
 the default needs a new benchmark and collision review.
 
 Required ordinary JavaScript tests are unmarked and non-skippable. They execute
-the packaged public event consumers, original-command result observation and interactive
-bridge wrappers, and the production drain-manager live-event
-transport/replay and task-snapshot adoption. Node.js must be available through
+the packaged snapshot consumers, original-command result observation,
+interactive bridge wrappers and production observation recovery. Node.js must be available through
 `NAMISYNC_TEST_NODE` or `PATH`; the explicit environment setting takes
 precedence. A missing or unusable executable fails these gates rather than
 silently reducing the ordinary suite to source-text inspection.
 
 For browser task observations and commands, use the shared
 [`task_probe.mjs`](../tests/assets/task_probe.mjs) driver. Supply host
-lists and drain callbacks through the bridge double, act through the
+lists and snapshot callbacks through the bridge double, act through the
 rail and panel callbacks, and check calls and rendered results. A held
 background start can trigger a list without adding a refresh API. Keep
 synthetic task records local to isolated component fixtures. Review
@@ -377,11 +376,11 @@ Use these automatic safeguards, not routine memory polling or a watching agent.
 Inspect resource evidence when diagnosing a failure or running a named resource
 gate. This probe limit is neither whole-suite nor product memory acceptance.
 
-The drain probe executes packaged transport and snapshot admission. Invalid
-wrappers, identity, version, revision, scalar/shape, order or lifecycle cannot
-partially deliver co-batched updates or advance the cursor. Clean replay,
-numeric holes, Gap recovery, callback failure, terminal-presentation retry,
-release and Close retain their transport witnesses.
+The browser probe validates an entire snapshot before presentation.
+Exercise stale sessions and revisions, malformed results, repeated loss,
+failed delivery, presentation retry, exact revision release and Close.
+Host tests cover concurrent waiters and shutdown, a stalled page,
+observer repair, repeated reads and first attachment via list.
 
 Python task-snapshot tests own phase/attempt transitions, aggregate and item
 high water, exact large-byte arithmetic, monotonic rate/ETA, Gap uncertainty
@@ -391,14 +390,13 @@ then the packaged page consumer. Independent expected facts establish that
 directory-to-child activity handoff is not settlement. Page probes test supplied
 snapshot adoption, formatting, follow, window/detail invalidation and local
 interaction fences; they do not recreate the semantic reducer as a fake.
-Prefix tests preserve one-time capture, complete byte bounds and custody on
-failure. Lost-response replay must preserve newer native presentation while
-terminal release still requires the actual terminal delivery path.
+A lost reply must leave the terminal result readable. Release requires
+successful presentation and the matching terminal revision.
 Page transition cases carry a completed Plan snapshot into execution admission,
 then adopt the execution's lower independent revision and failed terminal result.
 They also retain current control feedback after observation recovery. Native
 aggregate sampling cases cover ordinary file handoff as well as same-item retry.
-Delayed-drain/coalescing cases exercise rate timestamps through the real adapter
+Delayed-read cases exercise rate timestamps through the real adapter
 sink; presentation-conflict cases retain later terminal delivery and strict
 record validation. Page cases distinguish matching snapshot terminal facts from
 retained-window fallback and qualify window-only counts by execution identity.
@@ -408,10 +406,8 @@ graph through duplicate semantic validators. Persistence-decoder tests reject
 wrong-version, noncanonical `Scalar64`, Boolean-as-integer, exact-shape, and
 cross-field corruption before returning a stored value. Producer tests pin the
 exact reliable-envelope maximum and first excess before `EventHub` mutation;
-the exact maximum event drains alone. Browser tests admit all seven canonical
-producer projections, then atomically reject invalid transport version,
-session, sequence, tag, body-object, lifecycle, or snapshot input without
-advancing the cursor; clean replay remains exact. History pages cannot carry
+the host reduces the maximum event without forwarding it to the browser.
+The browser accepts only v6 presentation snapshots. History pages cannot carry
 a prior event version. The consolidation closeout search found no downstream
 event-body certifier; retained core guards pin prior, future, and coercive
 version rejection through the public validator/decoder and require the exact

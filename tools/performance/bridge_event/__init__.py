@@ -1450,79 +1450,123 @@ def _is_finite_number(value: object) -> bool:
 
 
 def _valid_sample(sample: object) -> bool:
-    if type(sample) is not dict or set(sample) != {
-        "class",
-        "event_id",
-        "event_result",
-        "latency_ms",
-        "observed_offset_ms",
-        "position",
-        "record_state",
-        "session_id",
-        "sequence",
-    }:
-        return False
-    sample_class = sample["class"]
-    if sample_class not in {
-        "progress",
-        "reliable",
-        "terminal_event",
-        "terminal_record",
-    }:
-        return False
-    if not _is_finite_number(sample["latency_ms"]):
-        return False
-    if not _is_finite_number(sample["observed_offset_ms"]):
-        return False
-    if (
-        type(sample["session_id"]) is not str
-        or not re.fullmatch(r"[0-9a-f]{32}", sample["session_id"])
-    ):
-        return False
-    sequence = sample["sequence"]
-    if sample_class == "terminal_record":
-        return (
-            sample["event_id"] == "record"
-            and sample["position"] is None
-            and sequence is None
-            and sample["record_state"] == "completed"
-            and _successful_result_view(sample["event_result"])
-        )
-    if sample["record_state"] is not None:
-        return False
-    if type(sequence) is not int or sequence < 1:
-        return False
-    if sample_class == "progress":
-        return (
-            sample["event_id"] == "Progress"
-            and sample["event_result"] is None
-            and type(sample["position"]) is int
-            and 1 <= sample["position"] <= 1_500
-        )
-    if sample["position"] is not None:
-        return False
-    if sample_class == "terminal_event":
-        return (
-            sample["event_id"] == "Terminal"
-            and _successful_core_result(sample["event_result"])
-        )
     return bool(
-        (
-            type(sample["event_id"]) is str
-            and re.fullmatch(
-                r"task-[0-3]-item-(?:0[0-9]{2}|1[0-4][0-9])",
-                sample["event_id"],
-            )
-            and sample["event_result"] == "succeeded"
-        )
-        or (
-            sample["event_id"] == "StateChanged"
-            and type(sample["event_result"]) is dict
-            and set(sample["event_result"]) == {"state"}
-            and sample["event_result"]["state"]
-            in {"pending", "running", "completed"}
-        )
+        type(sample) is dict
+        and set(sample) == {
+            "session_id", "revision", "observed_ms", "observed_offset_ms", "position",
+            "settled", "lifecycle", "state", "result",
+        }
+        and type(sample["session_id"]) is str
+        and type(sample["revision"]) is int and sample["revision"] >= 0
+        and type(sample["observed_ms"]) is int and sample["observed_ms"] > 0
+        and _is_finite_number(sample["observed_offset_ms"])
+        and (sample["position"] is None or (
+            type(sample["position"]) is int and 1 <= sample["position"] <= 1_500
+        ))
     )
+
+
+def _session_timing(index, session_id, publications, observed):
+    """Charge every publication to its first covering DOM update, even on skips."""
+    if not observed or type(publications) is not list or not publications:
+        return None
+    progress = []
+    reliable = []
+    positions = []
+    offsets = []
+    items = []
+    previous_seq = 0
+    previous_stamp = 0
+    lifecycle = "pending"
+    latest = None
+    position = None
+    last_revision = -1
+    last_offset = -1
+    last_observed = 0
+    for sample in observed:
+        revision = sample["revision"]
+        stamp = sample["observed_ms"]
+        offset = sample["observed_offset_ms"]
+        if (not last_revision < revision <= len(publications)
+                or offset < last_offset or stamp < last_observed):
+            return None
+        for ordinal in range(max(0, last_revision), revision):
+            row = publications[ordinal]
+            if type(row) is not list or len(row) != 5:
+                return None
+            number, seq, published, kind, detail = row
+            if (type(number) is not int or number != ordinal + 1
+                    or type(published) is not int or not previous_stamp <= published <= stamp):
+                return None
+            previous_stamp = published
+            if kind != "record":
+                if type(seq) is not int or seq <= previous_seq:
+                    return None
+                previous_seq = seq
+            if ordinal < 2:
+                lifecycle = ("pending", "running")[ordinal]
+                if kind != "StateChanged" or detail != lifecycle:
+                    return None
+            elif ordinal == len(publications) - 3:
+                lifecycle = "completed"
+                if kind != "StateChanged" or detail != lifecycle:
+                    return None
+            elif ordinal == len(publications) - 2:
+                if kind != "Terminal" or not _successful_core_result(detail):
+                    return None
+                position = None
+            elif ordinal == len(publications) - 1:
+                if (kind != "record" or seq is not None or type(detail) is not int
+                        or not 0 < detail <= published):
+                    return None
+                # Do not hide a late terminal publication behind a quick read.
+                ended_latency = stamp - detail
+                position = 1_500
+            elif kind == "ItemOutcome":
+                if type(detail) is not list or len(detail) != 2 or detail[1] != "succeeded":
+                    return None
+                latest = detail[0]
+                items.append(latest)
+            elif kind == "Progress":
+                if type(detail) is not int or not (position or 0) < detail <= 1_500:
+                    return None
+                position = detail
+                progress.append(stamp - published)
+                continue
+            else:
+                return None
+            reliable.append(stamp - published)
+
+        terminal = revision == len(publications)
+        if (sample["position"] != position or sample["settled"] != latest
+                or sample["lifecycle"] != lifecycle
+                or sample["state"] != ("completed" if terminal else "active")):
+            return None
+        if terminal:
+            if not _successful_result_view(sample["result"]):
+                return None
+        elif sample["result"] is not None:
+            return None
+        elif position is not None and (not positions or position != positions[-1]):
+            positions.append(position)
+            offsets.append(offset)
+        last_revision, last_offset, last_observed = revision, offset, stamp
+
+    if (last_revision != len(publications) or items != _expected_reliable_ids(index)
+            or len(offsets) < 30 or offsets[0] > 2_000 or offsets[-1] < 59_000
+            or last_offset - offsets[-1] > _PROGRESS_MAX_MS
+            or any(b - a > _PROGRESS_MAX_MS for a, b in zip(offsets, offsets[1:]))):
+        return None
+    return progress, reliable, {
+        "session_id": session_id,
+        "reliable_count": len(items),
+        "progress_sample_count": len(offsets),
+        "final_progress": position,
+        "terminal_event_count": 1,
+        "terminal_record_count": 1,
+        "ended_to_display_ms": ended_latency,
+        "valid": True,
+    }
 
 
 def _successful_core_result(value: object) -> bool:
@@ -1668,146 +1712,30 @@ def _summarize(
     raw_samples = evidence.get("samples")
     samples = raw_samples if type(raw_samples) is list else []
     samples_valid = bool(samples) and all(_valid_sample(sample) for sample in samples)
-    progress = [
-        float(sample["latency_ms"])
-        for sample in samples
-        if type(sample) is dict and sample.get("class") == "progress"
-        and _is_finite_number(sample.get("latency_ms"))
-    ]
-    reliable = [
-        float(sample["latency_ms"])
-        for sample in samples
-        if type(sample) is dict
-        and sample.get("class") in {
-            "reliable",
-            "terminal_event",
-            "terminal_record",
-        }
-        and _is_finite_number(sample.get("latency_ms"))
-    ]
+    progress = []
+    reliable = []
     browser_value = evidence.get("browser")
     browser = browser_value if type(browser_value) is dict else {}
-    terminal_event_samples = [
-        sample
-        for sample in samples
-        if type(sample) is dict and sample.get("class") == "terminal_event"
-    ]
-    terminal_record_samples = [
-        sample
-        for sample in samples
-        if type(sample) is dict and sample.get("class") == "terminal_record"
-    ]
-    session_ids_value = browser.get("session_ids")
-    session_ids = session_ids_value if type(session_ids_value) is list else []
+    session_ids = browser.get("session_ids")
+    publications = evidence.get("publications")
     sessions_valid = (
-        len(session_ids) == 4
-        and all(
-            type(session_id) is str
-            and re.fullmatch(r"[0-9a-f]{32}", session_id)
-            for session_id in session_ids
-        )
+        type(session_ids) is list and len(session_ids) == 4
+        and all(type(sid) is str and re.fullmatch(r"[0-9a-f]{32}", sid) for sid in session_ids)
         and len(set(session_ids)) == 4
+        and type(publications) is dict and set(publications) == set(session_ids)
     )
     session_evidence = []
-    for task_index, session_id in enumerate(
-        session_ids if sessions_valid and samples_valid else []
-    ):
-        session_samples = [
-            sample for sample in samples if sample.get("session_id") == session_id
-        ]
-        reliable_samples = [
-            sample
-            for sample in session_samples
-            if sample["class"] == "reliable"
-            and sample["event_id"].startswith("task-")
-        ]
-        state_samples = [
-            sample
-            for sample in session_samples
-            if sample["class"] == "reliable"
-            and sample["event_id"] == "StateChanged"
-        ]
-        progress_samples = [
-            sample for sample in session_samples if sample["class"] == "progress"
-        ]
-        terminal_events = [
-            sample
-            for sample in session_samples
-            if sample["class"] == "terminal_event"
-        ]
-        terminal_records = [
-            sample
-            for sample in session_samples
-            if sample["class"] == "terminal_record"
-        ]
-        reliable_ids = [sample["event_id"] for sample in reliable_samples]
-        reliable_sequences = [sample["sequence"] for sample in reliable_samples]
-        progress_positions = [sample["position"] for sample in progress_samples]
-        progress_offsets = [
-            float(sample["observed_offset_ms"])
-            for sample in progress_samples
-        ]
-        progress_sequences = [sample["sequence"] for sample in progress_samples]
-        event_samples = [
-            sample
-            for sample in session_samples
-            if sample["class"] != "terminal_record"
-        ]
-        event_sequences = [sample["sequence"] for sample in event_samples]
-        observed_offsets = [
-            float(sample["observed_offset_ms"])
-            for sample in session_samples
-        ]
-        state_values = [
-            sample["event_result"]["state"] for sample in state_samples
-        ]
-        valid = bool(
-            reliable_ids == _expected_reliable_ids(task_index)
-            and reliable_sequences == sorted(set(reliable_sequences))
-            and len(progress_positions) >= 30
-            and progress_positions == sorted(set(progress_positions))
-            and progress_positions[-1] == 1_500
-            and progress_offsets[0] <= 2_000
-            and progress_offsets[-1] >= 59_000
-            and max(
-                later - earlier
-                for earlier, later in zip(
-                    progress_offsets,
-                    progress_offsets[1:],
-                    strict=False,
-                )
-            ) <= _PROGRESS_MAX_MS
-            and progress_sequences == sorted(set(progress_sequences))
-            and event_sequences == sorted(set(event_sequences))
-            and observed_offsets == sorted(observed_offsets)
-            and state_values == ["pending", "running", "completed"]
-            and [
-                (sample["event_id"], sample["event_result"])
-                for sample in event_samples[:2]
-            ]
-            == [
-                ("StateChanged", {"state": "pending"}),
-                ("StateChanged", {"state": "running"}),
-            ]
-            and event_samples[-2]["event_id"] == "StateChanged"
-            and event_samples[-2]["event_result"] == {"state": "completed"}
-            and event_samples[-1]["class"] == "terminal_event"
-            and len(terminal_events) == 1
-            and len(terminal_records) == 1
-            and [sample["class"] for sample in session_samples[-3:]]
-            == ["reliable", "terminal_event", "terminal_record"]
-        )
-        session_evidence.append(
-            {
-                "session_id": session_id,
-                "reliable_count": len(reliable_samples),
-                "progress_sample_count": len(progress_samples),
-                "final_progress": progress_positions[-1] if progress_positions else None,
-                "terminal_event_count": len(terminal_events),
-                "terminal_record_count": len(terminal_records),
-                "valid": valid,
-            }
-        )
+    if sessions_valid and samples_valid:
+        for index, sid in enumerate(session_ids):
+            timing = _session_timing(
+                index, sid, publications[sid],
+                [sample for sample in samples if sample["session_id"] == sid],
+            )
+            if timing is None:
+                continue
+            progress.extend(timing[0])
+            reliable.extend(timing[1])
+            session_evidence.append(timing[2])
     producers = [evidence.get(f"producer_task_{index}") for index in range(4)]
     producer_timing = [
         {
@@ -1888,17 +1816,6 @@ def _summarize(
     progress_summary = _sample_summary(progress)
     reliable_summary = _sample_summary(reliable)
     gaps = browser.get("gap_events")
-    terminal_event_latencies = browser.get("terminal_event_latencies_ms")
-    terminal_record_latencies = browser.get("terminal_record_latencies_ms")
-    terminal_arrays_match = bool(
-        samples_valid
-        and type(terminal_event_latencies) is list
-        and type(terminal_record_latencies) is list
-        and terminal_event_latencies
-        == [sample["latency_ms"] for sample in terminal_event_samples]
-        and terminal_record_latencies
-        == [sample["latency_ms"] for sample in terminal_record_samples]
-    )
     raw_job_samples = job_memory.get("samples")
     recomputed_job_memory = (
         _job_memory_result(
@@ -1963,9 +1880,6 @@ def _summarize(
         and {sample["session_id"] for sample in samples} == set(session_ids)
         and len(session_evidence) == 4
         and all(session["valid"] for session in session_evidence)
-        and len(terminal_event_samples) == 4
-        and len(terminal_record_samples) == 4
-        and terminal_arrays_match
         and browser.get("terminal_record_count") == 4
         and browser.get("task_count") == 4
         and "failure" not in browser
@@ -1991,9 +1905,6 @@ def _summarize(
         and {sample["session_id"] for sample in samples} == set(session_ids)
         and len(session_evidence) == 4
         and all(session["valid"] for session in session_evidence)
-        and len(terminal_event_samples) == 4
-        and len(terminal_record_samples) == 4
-        and terminal_arrays_match
         and browser.get("terminal_record_count") == 4
         and browser.get("task_count") == 4
         and "failure" not in browser
@@ -2002,6 +1913,7 @@ def _summarize(
         and evidence.get("browser_presented") is True
         and evidence.get("complete") is True
         and len(progress) >= 120
+        and all(session["ended_to_display_ms"] <= _RELIABLE_MAX_MS for session in session_evidence)
         and reliable_summary["p95_ms"] <= _RELIABLE_P95_MAX_MS
         and reliable_summary["maximum_ms"] <= _RELIABLE_MAX_MS
         and progress_summary["p95_ms"] <= _PROGRESS_P95_MAX_MS
@@ -2058,6 +1970,8 @@ def _summarize(
             "whole_runtime_diagnostics_complete": memory_evidence_complete,
             "whole_runtime_acceptance": "not-defined",
         },
+        "timing_basis": "host reduction to first covering DOM update by session revision",
+        "publications": publications,
         "raw_samples": samples,
         "startup_errors": evidence.get("startup_errors"),
         "browser_failure": browser.get("failure"),

@@ -84,7 +84,7 @@ export function taskWith(task, fields = {}) {
   }, fields);
 }
 
-// A wire v5 snapshot of sessionId while it is live, whose lifecycle the task's
+// A wire v6 snapshot of sessionId while it is live, whose lifecycle the task's
 // controls word as state (task_record.js controlState): "held" is a session
 // paused before it started, and "pending" one not yet started. Capabilities
 // follow the server's control matrix for that lifecycle, for a session kind
@@ -93,7 +93,8 @@ export function liveSnapshot(sessionId, state, fields = {}) {
   const lifecycle = state === "held" ? "paused" : state;
   const progress = state === "held" || state === "pending" ? "none" : "continuation";
   return {
-    wire_version: 5, task_id: `task-${sessionId}`, session_id: sessionId, revision: 1,
+    wire_version: 6, task_id: `task-${sessionId}`, session_id: sessionId, revision: 1,
+    verify_entered: false, loss_count: 0, lifecycle_changes: 0,
     session_state: "active", lifecycle_state: lifecycle, session_progress: progress,
     phase: null, active_item: null, last_settled_operation_id: null, last_settled_integrity_item_id: null,
     progress_inconsistent: false, gap_first_missed_seq: null,
@@ -105,4 +106,18 @@ export function liveSnapshot(sessionId, state, fields = {}) {
       items_done: null, items_total: null, throughput_bytes_per_second: null, eta_seconds: null },
     ...fields,
   };
+}
+
+export function terminalSnapshot(taskId, sessionId, revision) {
+  const at = "2026-08-12T00:00:00+00:00";
+  return liveSnapshot(sessionId, "pending", {
+    task_id: taskId, revision, session_state: "completed", lifecycle_state: "completed",
+    session_progress: null, can_stop: false, started_at: at, ended_at: at,
+    terminal_result: {
+      headline: "success", filesystem: "completed", integrity: "verified", recording: "ok",
+      audit: "ok", disposition: "ran", canceled: false, phases: [], bytes_done: "0",
+      bytes_total: "0", error: null, recording_degraded_items: 0, recording_issues: [],
+      omitted_detail_count: 0, presentation_omitted_detail_count: 0, review_refusal: null,
+    },
+  });
 }

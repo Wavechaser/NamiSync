@@ -528,7 +528,7 @@ on their own evidence; matching rows are not total download bytes. Unmarked file
 are not certified local. Aggregate recall facts remain available for later status
 work, without another cloud paragraph/modal or remote-completion claim.
 
-Background/drain updates preserve foreground drafts, highlight, selection, scroll
+Background snapshots preserve foreground drafts, highlight, selection, scroll
 and current feedback. Same-session confirmed Inventory views can be reused; pending
 change, replacement, release or uncertain delivery requires current bounded read,
 with only the latest reread behind an in-flight one. Explicit reread keeps mounted
@@ -1571,7 +1571,7 @@ the domain. Raw attempt counters may restart; held/100% never asserts success.
 
 One five-second time-weighted EMA serves rate/phase ETA (`alpha = 1-exp(-dt/5s)`),
 seeded by valid positive monotonic sample intervals at adapter-sink acceptance,
-independent of drain/repaint/replay. Exact byte subtraction precedes approximate
+independent of page reads and repaint. Exact byte subtraction precedes approximate
 ratio conversion. Unknown total or zero rate means unavailable ETA; rate may still
 exist. Item handoff retains aggregate sampling; pause/resume, same-item retry or
 budget change restarts it; phase/session/Gap/terminal retires it. Invalid samples
@@ -1616,8 +1616,8 @@ resume nor fallback for missing task artifacts. No task review depends on that p
   pywebview import. An injected headed-test root receives every local artifact
   and leaves the real per-user directories (`NamiSync` and
   `NamiSync-Development`) untouched.
-- A bounded coalescing event drain preserves reliable item/terminal ordering,
-  makes gaps visible, releases terminal sessions without disposing of their
+- The host reduces ordered events even while the page is busy. The page
+  shows the latest state and any gaps, releases presented results without disposing of their
   reviewed tasks, and closes all remaining observations on explicit close or
   app shutdown.
 - Repeated task create/plan-only-close, terminal-close, and busy-cancel-close

@@ -183,8 +183,7 @@ def test_task_shell_failure_records_do_not_expose_private_text(tmp_path: Path) -
         "task_delivery_session_state": "completed",
         "task_delivery_start_identity_count": 1,
         "service_session_state": "retired",
-        "task_delivery_active_drain_present": False,
-        "task_delivery_terminal_delivered": True,
+        "task_delivery_terminal_acknowledged": True,
         "task_delivery_terminal_record_present": True,
         "cdp_canceled": False,
         "cdp_faulted": False,
@@ -349,7 +348,8 @@ def test_m1_4_installed_task_shell_navigation_closure_and_recovery(
     assert busy["pending"]["busy_state"] == "canceling"
     assert busy["pending"]["busy_present"] is True
     assert busy["recovered"]["busy_drain_failures"] == 1
-    assert busy["recovered"]["busy_reobservations"] >= 1
+    assert busy["recovered"]["busy_reobservations"] == 0
+    assert busy["recovered"]["busy_snapshot_retries"] == 1
     assert busy["recovered"]["busy_present"] is True
     assert busy["settled"]["busy_present"] is False
     assert busy["settled"]["busy_state"] == "retired"

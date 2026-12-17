@@ -355,7 +355,7 @@ def test_bridge_event_benchmark_sources_compile_and_keep_test_seams_external() -
     assert "SAMPLE_REPORT_BATCH_SIZE = 100" in browser
     assert "MAX_PENDING_ORDINARY_SAMPLE_REPORTS = 4" in browser
     assert "MAX_PENDING_SAMPLE_REPORTS = 16" in browser
-    assert 'sampleClass === "terminal_event"' in browser
+    assert "snapshot.terminal_result" in browser
     assert "failure_source:" in browser
     assert "report_completed:" in browser
     assert "retainedBytes" not in browser
@@ -364,8 +364,8 @@ def test_bridge_event_benchmark_sources_compile_and_keep_test_seams_external() -
     assert "append_producer_timings" in child
     assert "items_done=reliable_emissions" in child
     assert "items_total=150" in child
-    assert "? fixtureBytes(event.body.bytes_done)" in browser
-    assert "const completed = fixtureBytes(event.body.bytes_done);" in browser
+    assert "snapshot.presentation.value" in browser
+    assert "recorder.observe_reduction" in child
     assert "publisher.publish_final(recorder.snapshot())" in child
     assert "publisher.publish_failure(recorder.snapshot())" in child
     assert ".replace(" not in child
@@ -379,15 +379,11 @@ def test_bridge_event_benchmark_sources_compile_and_keep_test_seams_external() -
     rendered = browser.index('renderText(status, "Benchmark complete', complete)
     presented = browser.index('void enqueueReport("presented"', rendered)
     assert complete < rendered < presented
-    terminal_preflush = browser.index(
-        'sampleClass === "terminal_event" || sampleClass === "terminal_record"'
-    )
-    assert terminal_preflush < browser.index("samples.push(sample)")
-    assert browser.count("flushSamples(true)") == 1
-    assert 'sampleClass === "terminal_event" || sampleClass === "terminal_record",' in browser
+    assert browser.index("if (terminal) flushSamples(true)") < browser.index("samples.push(sample)")
+    assert "flushSamples(terminal)" in browser
 
 
-def test_bridge_event_benchmark_page_decodes_v5_and_retains_first_report_failure() -> None:
+def test_bridge_event_benchmark_page_decodes_v6_and_retains_first_report_failure() -> None:
     node = _node_executable()
     assert node is not None
     completed = run_node_probe(
@@ -454,6 +450,36 @@ def test_bridge_event_benchmark_current_product_wire_has_string_bytes_and_no_ite
     assert "items" not in terminal["body"]["result"]
     assert record["bytes_done"] == "1500"
     assert "items" not in record
+
+
+def test_benchmark_timestamps_actual_host_reductions(tmp_path: Path) -> None:
+    from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome, Terminal, TerminalSummary
+    from namisync.core.evidence import Outcome
+    from namisync.core.session import OperationResult, SessionState
+    from namisync.interfaces.web.task_snapshot import TaskPresentationState
+    from namisync.workflows.views import SessionRecordView, operation_result_view, session_event_view
+
+    recorder = _child_module()._Recorder(tmp_path / "fixture.json")
+    advance = recorder.observe_reduction(TaskPresentationState.advance)
+    sid = "f" * 32
+    state = TaskPresentationState("task-" + "a" * 32, sid, supports_pause=False)
+    result = OperationResult(SessionState.COMPLETED, bytes_done=1500, bytes_total=1500)
+    stamp = datetime.now(timezone.utc)
+    bodies = [
+        ItemOutcome("task-0-item-000", "copy", "file.bin", Outcome.SUCCEEDED),
+        Terminal(TerminalSummary.from_result(result)),
+    ]
+    for sequence, body in enumerate(bodies, 1):
+        event = session_event_view(Envelope(sid, sequence, stamp, CORE_EVENT_SCHEMA_VERSION, body))
+        state = advance(state, event, 0)
+    at = stamp.isoformat()
+    record = SessionRecordView(sid, "sync-plan", "completed", False, at, at, at, operation_result_view(result))
+    state = advance(state, record, 0)
+    trace = recorder.snapshot()["publications"][sid]
+    assert [row[0] for row in trace] == [1, 2, state.revision]
+    assert trace[0][3:] == ["ItemOutcome", ["task-0-item-000", "succeeded"]]
+    assert _benchmark_module()._successful_core_result(trace[1][4])
+    assert trace[2][3:] == ["record", int(stamp.timestamp() * 1000)]
 
 
 def test_bridge_event_benchmark_synthetic_producer_checks_cancel(tmp_path: Path) -> None:
@@ -711,7 +737,7 @@ def test_bridge_event_benchmark_direct_admission_cleans_up_failures(
     assert "signal" not in kernel.calls
 
 
-def test_retained_state_sizer_separates_terminal_results_and_queue_roots() -> None:
+def test_retained_state_sizer_separates_terminal_results_and_transport_roots() -> None:
     from namisync.core.events import (
         CORE_EVENT_SCHEMA_VERSION,
         Envelope,
@@ -727,6 +753,8 @@ def test_retained_state_sizer_separates_terminal_results_and_queue_roots() -> No
         operation_result_view,
         session_event_view,
     )
+
+    from namisync.interfaces.web.task_snapshot import TaskPresentationState
 
     retained = _retained_module()
 
@@ -787,7 +815,11 @@ def test_retained_state_sizer_separates_terminal_results_and_queue_roots() -> No
         )
         task = SimpleNamespace(
             condition=Condition(),
-            queue=deque((nonterminal, terminal_event, record)),
+            presentation_state=TaskPresentationState(
+                "task", session_id, supports_pause=False, progress=nonterminal.body,
+                terminal_result={"detail": terminal_text},
+            ),
+            terminal_event=terminal_event,
             terminal_record=record,
         )
         stream = SimpleNamespace(
@@ -829,7 +861,7 @@ def test_retained_state_sizer_separates_terminal_results_and_queue_roots() -> No
     assert small["transport_custody_bytes"] < sum(
         small[name]
         for name in (
-            "adapter_queue_bytes",
+            "host_state_bytes",
             "replay_queue_bytes",
             "subscriber_queue_bytes",
         )
@@ -837,7 +869,7 @@ def test_retained_state_sizer_separates_terminal_results_and_queue_roots() -> No
     assert all(
         small[name] > 0
         for name in (
-            "adapter_queue_bytes",
+            "host_state_bytes",
             "replay_queue_bytes",
             "subscriber_queue_bytes",
             "terminal_artifact_bytes",
@@ -854,7 +886,8 @@ def test_retained_state_sizer_refuses_unknown_graph_types() -> None:
 
     task = SimpleNamespace(
         condition=Condition(),
-        queue=deque((Unsupported(),)),
+        presentation_state=Unsupported(),
+        terminal_event=None,
         terminal_record=None,
     )
     registry = SimpleNamespace(
@@ -872,14 +905,13 @@ def test_retained_state_sizer_refuses_unknown_graph_types() -> None:
     class RetainedText(str):
         pass
 
-    task.queue = deque((RetainedText("scalar subclass with hidden state"),))
+    task.presentation_state = RetainedText("scalar subclass with hidden state")
     with pytest.raises(TypeError, match=r"\.RetainedText$"):
         retained.measure_retained_bridge_state(dispatcher, registry)
 
 
 def test_retained_state_sizer_requires_a_quiescent_fixture() -> None:
     retained = _retained_module()
-    queue = deque(("first",))
 
     class MutatingCondition:
         def __init__(self) -> None:
@@ -891,11 +923,12 @@ def test_retained_state_sizer_requires_a_quiescent_fixture() -> None:
         def __exit__(self, *_args):
             self.exits += 1
             if self.exits == 1:
-                queue.append("second")
+                task.presentation_state = "second"
 
     task = SimpleNamespace(
         condition=MutatingCondition(),
-        queue=queue,
+        presentation_state="first",
+        terminal_event=None,
         terminal_record=None,
     )
     registry = SimpleNamespace(
@@ -907,7 +940,7 @@ def test_retained_state_sizer_requires_a_quiescent_fixture() -> None:
         _hubs={},
     )
 
-    with pytest.raises(RuntimeError, match="not quiescent: adapter queues"):
+    with pytest.raises(RuntimeError, match="not quiescent: host snapshots"):
         retained.measure_retained_bridge_state(dispatcher, registry)
 
 
@@ -939,16 +972,11 @@ def test_bridge_event_benchmark_uses_immutable_handshake_markers(
     )["benchmark_report"]
 
     sample = {
-        "class": "progress",
-        "event_id": "Progress",
-        "event_result": None,
-        "latency_ms": 1,
-        "observed_offset_ms": 1,
-        "position": 1,
-        "record_state": None,
-        "session_id": "f" * 32,
-        "sequence": 1,
+        "session_id": "f" * 32, "revision": 1, "observed_ms": 101,
+        "observed_offset_ms": 1, "position": 1, "settled": None,
+        "lifecycle": "running", "state": "active", "result": None,
     }
+    assert spec.validate_payload({"kind": "samples", "value": [sample]}).value == [sample]
     with pytest.raises(ValueError, match="benchmark report payload is invalid"):
         spec.validate_payload({"kind": "samples", "value": []})
     with pytest.raises(ValueError, match="benchmark report payload is invalid"):
@@ -1360,135 +1388,57 @@ def _passing_evidence(benchmark):
     )
     samples = []
     session_ids = [f"{index + 1:032x}" for index in range(4)]
-    terminal_event_latencies = []
-    terminal_record_latencies = []
+    publications = {}
     for task_index, session_id in enumerate(session_ids):
-        sequence = 1
-        for state in ("pending", "running"):
-            samples.append(
-                {
-                    "class": "reliable",
-                    "event_id": "StateChanged",
-                    "event_result": {"state": state},
-                    "latency_ms": 10,
-                    "observed_offset_ms": 0 if state == "pending" else 1,
-                    "position": None,
-                    "record_state": None,
-                    "session_id": session_id,
-                    "sequence": sequence,
+        trace = publications[session_id] = []
+        position = None
+        latest = None
+        lifecycle = "pending"
+
+        def emit(kind, detail, at, *, show=True, latency=10):
+            nonlocal lifecycle, latest, position
+            revision = len(trace) + 1
+            seq = None if kind == "record" else revision
+            trace.append([revision, seq, 1_000_000 + at, kind, detail])
+            result = None
+            if kind == "StateChanged":
+                lifecycle = detail
+            elif kind == "Progress":
+                position = detail
+            elif kind == "ItemOutcome":
+                latest = detail[0]
+            elif kind == "record":
+                result = {
+                    "headline": "success", "filesystem": "completed",
+                    "integrity": "not-run", "recording": "ok", "audit": "ok",
+                    "disposition": "ran", "canceled": False, "phase_count": 0,
+                    "bytes_done": 1_500, "bytes_total": 1_500, "error": None,
                 }
-            )
-            sequence += 1
-        reliable_ids = []
-        reliable_ordinal = 0
-        pattern = (3, 3, 2, 2)
-        for tick in range(1_500):
-            progress_sequence = sequence
-            sequence += 1
-            position = tick + 1
-            if position % 50 == 0:
-                samples.append(
-                    {
-                        "class": "progress",
-                        "event_id": "Progress",
-                        "event_result": None,
-                        "latency_ms": 30,
-                        "observed_offset_ms": tick * 40,
-                        "position": position,
-                        "record_state": None,
-                        "session_id": session_id,
-                        "sequence": progress_sequence,
-                    }
-                )
-            second, within_second = divmod(tick, 25)
-            reliable_count = pattern[(task_index + second) % 4]
-            reliable_ticks = sorted(
-                ((item_index + 1) * 25) // reliable_count - 1
-                for item_index in range(reliable_count)
-            )
-            if within_second in reliable_ticks:
-                event_id = f"task-{task_index}-item-{reliable_ordinal:03d}"
-                reliable_ids.append(event_id)
-                reliable_ordinal += 1
-                samples.append(
-                    {
-                        "class": "reliable",
-                        "event_id": event_id,
-                        "event_result": "succeeded",
-                        "latency_ms": 10,
-                        "observed_offset_ms": tick * 40 + 1,
-                        "position": None,
-                        "record_state": None,
-                        "session_id": session_id,
-                        "sequence": sequence,
-                    }
-                )
-                sequence += 1
-        assert reliable_ids == benchmark._expected_reliable_ids(task_index)
-        samples.append(
-            {
-                "class": "reliable",
-                "event_id": "StateChanged",
-                "event_result": {"state": "completed"},
-                "latency_ms": 10,
-                "observed_offset_ms": 59_970,
-                "position": None,
-                "record_state": None,
-                "session_id": session_id,
-                "sequence": sequence,
-            }
-        )
-        sequence += 1
-        samples.append(
-            {
-                "class": "terminal_event",
-                "event_id": "Terminal",
-                "event_result": {
-                    "status": "completed",
-                    "recording": "ok",
-                    "audit": "ok",
-                    "disposition": "ran",
-                    "canceled": False,
-                    "phase_count": 0,
-                    "bytes_done": 1_500,
-                    "bytes_total": 1_500,
-                    "error": None,
-                },
-                "latency_ms": 20,
-                "observed_offset_ms": 59_980,
-                "position": None,
-                "record_state": None,
-                "session_id": session_id,
-                "sequence": sequence,
-            }
-        )
-        terminal_event_latencies.append(20)
-        samples.append(
-            {
-                "class": "terminal_record",
-                "event_id": "record",
-                "event_result": {
-                    "headline": "success",
-                    "filesystem": "completed",
-                    "integrity": "not-run",
-                    "recording": "ok",
-                    "audit": "ok",
-                    "disposition": "ran",
-                    "canceled": False,
-                    "phase_count": 0,
-                    "bytes_done": 1_500,
-                    "bytes_total": 1_500,
-                    "error": None,
-                },
-                "latency_ms": 20,
-                "observed_offset_ms": 59_990,
-                "position": None,
-                "record_state": "completed",
-                "session_id": session_id,
-                "sequence": None,
-            }
-        )
-        terminal_record_latencies.append(20)
+                position = 1_500
+            if show:
+                samples.append({
+                    "session_id": session_id, "revision": revision,
+                    "observed_ms": 1_000_000 + at + latency, "observed_offset_ms": at + latency,
+                    "position": position, "settled": latest, "lifecycle": lifecycle,
+                    "state": "active" if result is None else "completed", "result": result,
+                })
+
+        emit("StateChanged", "pending", 0, show=False)
+        emit("StateChanged", "running", 1)
+        items = iter(benchmark._expected_reliable_ids(task_index))
+        for second in range(60):
+            count = (3, 3, 2, 2)[(task_index + second) % 4]
+            for index in range(count):
+                at = second * 1000 + ((index + 1) * 25 // count - 1) * 40
+                emit("Progress", at // 40 + 1, at, show=False)
+                emit("ItemOutcome", [next(items), "succeeded"], at)
+        emit("StateChanged", "completed", 59_970, show=False)
+        emit("Terminal", {
+            "status": "completed", "recording": "ok", "audit": "ok",
+            "disposition": "ran", "canceled": False, "phase_count": 0,
+            "bytes_done": 1_500, "bytes_total": 1_500, "error": None,
+        }, 59_980, show=False)
+        emit("record", 1_059_970, 59_990)
     producers = []
     for task_index in range(4):
         producers.append(
@@ -1514,13 +1464,12 @@ def _passing_evidence(benchmark):
         "browser_presented": True,
         "complete": True,
         "samples": samples,
+        "publications": publications,
         "browser": {
             "gap_events": [],
             "progress_monotonic": True,
             "session_ids": session_ids,
             "task_count": 4,
-            "terminal_event_latencies_ms": terminal_event_latencies,
-            "terminal_record_latencies_ms": terminal_record_latencies,
             "terminal_record_count": 4,
         },
         "producer_task_0": producers[0],
@@ -1786,7 +1735,7 @@ def test_bridge_event_benchmark_rejects_incomplete_or_untrusted_evidence(
 
     corruptions = []
     negative = copy.deepcopy(evidence)
-    negative["samples"][0]["latency_ms"] = -1
+    negative["samples"][0]["observed_ms"] = -1
     corruptions.append((negative, job_memory))
     malformed = copy.deepcopy(evidence)
     malformed["samples"][0].pop("session_id")
@@ -1810,11 +1759,11 @@ def test_bridge_event_benchmark_rejects_incomplete_or_untrusted_evidence(
     terminal = next(
         sample
         for sample in failed_terminal["samples"]
-        if sample["class"] == "terminal_record"
+        if sample["state"] == "completed"
     )
-    terminal["record_state"] = "failed"
-    terminal["event_result"]["filesystem"] = "failed"
-    terminal["event_result"]["headline"] = "failed"
+    terminal["state"] = "failed"
+    terminal["result"]["filesystem"] = "failed"
+    terminal["result"]["headline"] = "failed"
     corruptions.append((failed_terminal, job_memory))
     bunched_reliable = copy.deepcopy(evidence)
     bunched_reliable["producer_task_0"]["reliable_by_second"] = [150, *([0] * 59)]
@@ -1825,70 +1774,44 @@ def test_bridge_event_benchmark_rejects_incomplete_or_untrusted_evidence(
     missing_server = copy.deepcopy(evidence)
     missing_server["runtime"]["packages"]["bottle"] = ""
     corruptions.append((missing_server, job_memory))
-    slow_reliable = copy.deepcopy(evidence)
-    reliable_sample = next(
-        sample
-        for sample in slow_reliable["samples"]
-        if sample["class"] == "reliable"
-    )
-    reliable_sample["latency_ms"] = 251
-    corruptions.append((slow_reliable, job_memory))
-    slow_progress = copy.deepcopy(evidence)
-    progress_sample = next(
-        sample
-        for sample in slow_progress["samples"]
-        if sample["class"] == "progress"
-    )
-    progress_sample["latency_ms"] = 2_001
-    corruptions.append((slow_progress, job_memory))
-    slow_reliable_p95 = copy.deepcopy(evidence)
-    reliable_samples = [
-        sample
-        for sample in slow_reliable_p95["samples"]
-        if sample["class"]
-        in {"reliable", "terminal_event", "terminal_record"}
-    ]
-    for sample in reliable_samples[: max(1, len(reliable_samples) // 10)]:
-        sample["latency_ms"] = 101
-    corruptions.append((slow_reliable_p95, job_memory))
-    slow_progress_p95 = copy.deepcopy(evidence)
-    progress_samples = [
-        sample
-        for sample in slow_progress_p95["samples"]
-        if sample["class"] == "progress"
-    ]
-    for sample in progress_samples[: max(1, len(progress_samples) // 10)]:
-        sample["latency_ms"] = 1_001
-    corruptions.append((slow_progress_p95, job_memory))
+    late_display = copy.deepcopy(evidence)
+    late_display["samples"][-1]["observed_ms"] += 251
+    corruptions.append((late_display, job_memory))
+    stale_terminal = copy.deepcopy(evidence)
+    next(iter(stale_terminal["publications"].values()))[-1][4] -= 251
+    corruptions.append((stale_terminal, job_memory))
     late_completion = copy.deepcopy(evidence)
-    completed_index = next(
-        index
-        for index, sample in enumerate(late_completion["samples"])
-        if sample["event_id"] == "StateChanged"
-        and sample["event_result"] == {"state": "completed"}
-    )
-    completed = late_completion["samples"].pop(completed_index)
-    progress_index = max(
-        index
-        for index, sample in enumerate(late_completion["samples"])
-        if sample["session_id"] == completed["session_id"]
-        and sample["class"] == "progress"
-    )
-    late_completion["samples"].insert(progress_index, completed)
-    session_samples = [
-        sample
-        for sample in late_completion["samples"]
-        if sample["session_id"] == completed["session_id"]
-    ]
-    next_event = session_samples[session_samples.index(completed) + 1]
-    completed["observed_offset_ms"] = next_event["observed_offset_ms"] - 1
-    next_sequence = 1
-    for sample in session_samples:
-        if sample["class"] != "terminal_record":
-            sample["sequence"] = next_sequence
-            next_sequence += 1
+    trace = next(iter(late_completion["publications"].values()))
+    trace[-3][3:], trace[-4][3:] = trace[-4][3:], trace[-3][3:]
     corruptions.append((late_completion, job_memory))
-
+    dropped = copy.deepcopy(evidence)
+    dropped["samples"].pop()
+    corruptions.append((dropped, job_memory))
+    corrupted_item = copy.deepcopy(evidence)
+    next(iter(corrupted_item["publications"].values()))[3][4][0] = "another-item"
+    corruptions.append((corrupted_item, job_memory))
+    stale_screen = copy.deepcopy(evidence)
+    stale_screen["samples"][1]["settled"] = None
+    corruptions.append((stale_screen, job_memory))
+    slow_p95 = copy.deepcopy(evidence)
+    for sample in slow_p95["samples"][:80]:
+        sample["observed_ms"] += 101
+    corruptions.append((slow_p95, job_memory))
+    slow_progress = copy.deepcopy(evidence)
+    trace = next(iter(slow_progress["publications"].values()))
+    # Keep the reliable stream fast while one superseded progress revision ages.
+    trace.insert(2, [3, 3, trace[1][2], "Progress", 1])
+    for row in trace[3:]:
+        row[0] += 1
+        if row[1] is not None:
+            row[1] += 1
+        row[2] += 2001
+    trace[-1][4] += 2001
+    for sample in slow_progress["samples"]:
+        if sample["session_id"] == slow_progress["browser"]["session_ids"][0] and sample["revision"] > 2:
+            sample["revision"] += 1
+            sample["observed_ms"] += 2001
+    corruptions.append((slow_progress, job_memory))
     for corrupted_evidence, corrupted_memory in corruptions:
         result = benchmark._summarize(
             corrupted_evidence,

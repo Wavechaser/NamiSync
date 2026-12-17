@@ -109,13 +109,12 @@ function validAccepted(value) {
   return exactObject(value, ["accepted"]) && value.accepted === true;
 }
 
-function validDrain(value, plan, drainId) {
-  return (
-    exactObject(value, ["task_id", "session_id", "drain_id", "updates"]) &&
-    value.task_id === plan.task_id &&
-    value.session_id === plan.session_id &&
-    value.drain_id === drainId &&
-    Array.isArray(value.updates)
+function readSnapshot(plan, revision) {
+  return dispatchInteractive(
+    "read_task_snapshot",
+    Object.freeze({task_id: plan.task_id, session_id: plan.session_id, after_revision: revision}),
+    value => value.task_id === plan.task_id && value.session_id === plan.session_id
+      && value.wire_version === 6 && Number.isSafeInteger(value.revision),
   );
 }
 
@@ -187,25 +186,13 @@ async function startTestPlan(sourceId, targetId, deletionPolicy = "trash") {
 
 async function proveConcurrentDrain(sourceId, targetId) {
   const plan = await startTestPlan(sourceId, targetId, "additive");
-  const drainId = globalThis.crypto.randomUUID().replaceAll("-", "").toLowerCase();
   let drainSettled = false;
-  void dispatchInteractive(
-    "next_events",
-    Object.freeze({
-      task_id: plan.task_id,
-      session_id: plan.session_id,
-      drain_id: drainId,
-      replay_from: null,
-    }),
-    (value) => validDrain(value, plan, drainId),
-  ).then(
-    () => {
-      drainSettled = true;
-    },
-    () => {
-      drainSettled = true;
-    },
-  );
+  for (let index = 0; index < 2; index += 1) {
+    void readSnapshot(plan, 0).then(
+      () => { drainSettled = true; },
+      () => { drainSettled = true; },
+    );
+  }
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const probe = await report(
       { phase: "drain_probe", drain_settled: drainSettled },
@@ -213,13 +200,13 @@ async function proveConcurrentDrain(sourceId, targetId) {
     );
     if (probe.drain_entered || probe.drain_exited || drainSettled) {
       if (probe.drain_exited || probe.drain_settled || !probe.drain_entered) {
-        throw new Error("next_events was not concurrent with the report RPC");
+        throw new Error("read_task_snapshot was not concurrent with the report RPC");
       }
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  throw new Error("next_events did not enter its long poll");
+  throw new Error("read_task_snapshot did not enter its long poll");
 }
 
 async function proveBrowserGate(sourceId, targetId) {
@@ -260,30 +247,25 @@ async function proveBrowserGate(sourceId, targetId) {
   const mainAccepted = [];
   const mainRefusals = [];
   const callbackReleaseOrder = [];
-  const nestedItems = [];
-  let nestedRecord;
+  let terminalSnapshot;
   let stopMain;
   timerFaultPhase = "main_drain";
   try {
     stopMain = startTaskDrain(
       mainPlan.task_id,
       mainPlan.session_id,
-      (update) => {
-        if (update === null) return;
-        mainAccepted.push(update);
-        if (
-          update.update_type === "event" &&
-          ["ItemOutcome", "IntegrityOutcome"].includes(update.event.body_type)
-        ) {
-          nestedItems.push(update.event.body);
-          if (update.event.body_type === "ItemOutcome") {
-            renderText(nestedTarget, update.event.body.path);
+      snapshot => {
+        if (snapshot.terminal_result !== null) {
+          if (!terminalSnapshot) {
+            terminalSnapshot = snapshot;
+            callbackReleaseOrder.push("failed");
+            throw new Error("injected terminal render failure");
           }
+          requireGate(snapshot === terminalSnapshot && Object.isFrozen(snapshot.terminal_result),
+            "terminal presentation changed during retry");
+          callbackReleaseOrder.push("presented");
         }
-        if (update.update_type === "record") {
-          callbackReleaseOrder.push("record");
-          nestedRecord = update.record;
-        }
+        mainAccepted.push(snapshot);
       },
       (error) => mainRefusals.push(error),
     );
@@ -291,23 +273,28 @@ async function proveBrowserGate(sourceId, targetId) {
   } finally {
     timerFaultPhase = null;
   }
-  browserStage = "stale-drain-timeout";
-  await waitFor(
-    () => mainAccepted.length >= 2,
-    "timed-out drain did not recover its retained prefix",
-  );
-  requireGate(
-    mainAccepted[0].event.sequence === 1 &&
-      mainAccepted[1].event.sequence === 3,
-    "numeric hole was not accepted exactly",
-  );
+  browserStage = "stale-snapshot-timeout";
+  await waitFor(() => mainAccepted.length === 1, "timed-out read did not recover");
+  requireGate(mainAccepted[0].phase === "execute" && mainAccepted[0].loss_count === 0,
+    "initial snapshot lost progress");
+  browserStage = "host-loss";
   await report({ phase: "emit_gap" }, validAccepted);
-  browserStage = "explicit-gap-recovery";
-  await waitFor(
-    () => nestedRecord !== undefined,
-    "explicit Gap recovery did not reach terminal truth",
-  );
-  requireGate(mainRefusals.length === 0, "main drain was unexpectedly refused");
+  await waitFor(() => mainAccepted.at(-1)?.phase && mainAccepted.at(-1).loss_count === 1,
+    "snapshot missed upstream loss");
+  renderText(nestedTarget, mainAccepted.at(-1).phase);
+  browserStage = "terminal-presentation-recovery";
+  await report({ phase: "finish_main" }, validAccepted);
+  await waitFor(() => mainRefusals.length === 1, "lost final read did not reach render");
+  requireGate(mainRefusals[0].name === "TerminalPresentationError", "unexpected terminal failure");
+  const pending = await closeTask(mainPlan.task_id, mainPlan.session_id);
+  requireGate(pending.disposition === "pending", "Close detached an unacknowledged terminal");
+  const held = await readSnapshot(mainPlan, terminalSnapshot.revision);
+  requireGate(held.revision === terminalSnapshot.revision && held.terminal_result.bytes_done === "7",
+    "Close or lost read consumed terminal result");
+  const beforeRetry = await report({ phase: "status" }, validGateStatus);
+  requireGate(beforeRetry.release_calls === 0 && beforeRetry.close_calls === 0,
+    "terminal presentation failure spent native custody");
+  mainRefusals[0].retry();
 
   let lifecycle = await report({ phase: "status" }, validGateStatus);
   browserStage = "terminal-session-release";
@@ -338,12 +325,12 @@ async function proveBrowserGate(sourceId, targetId) {
   const stopBusy = startTaskDrain(
     busyPlan.task_id,
     busyPlan.session_id,
-    (update) => { if (update !== null) busyAccepted.push(update); },
+    snapshot => busyAccepted.push(snapshot),
     (error) => busyRefusals.push({ name: error.name, code: error.code ?? null }),
   );
   await waitFor(
-    () => busyAccepted.some((update) => update.update_type === "record"),
-    "finite drain/bridge busy recovery did not converge",
+    () => busyAccepted.some(snapshot => snapshot.terminal_result !== null),
+    "finite bridge busy recovery did not converge",
   );
   requireGate(busyRefusals.length === 0, "busy recovery became terminal");
   lifecycle = await report({ phase: "status" }, validGateStatus);
@@ -361,7 +348,7 @@ async function proveBrowserGate(sourceId, targetId) {
   const stopMalformed = startTaskDrain(
     malformedPlan.task_id,
     malformedPlan.session_id,
-    (update) => { if (update !== null) malformedAccepted.push(update); },
+    snapshot => malformedAccepted.push(snapshot),
     (error) => malformedRefusals.push(error),
   );
   await waitFor(
@@ -391,14 +378,9 @@ async function proveBrowserGate(sourceId, targetId) {
     "bridge tasks left listeners or timers behind",
   );
 
-  const acceptedTypes = mainAccepted.map((update) =>
-    update.update_type === "event" ? update.event.body_type : "record");
-  const acceptedSequences = mainAccepted
-    .filter((update) => update.update_type === "event")
-    .map((update) => update.event.sequence);
   return {
-    accepted_types: acceptedTypes,
-    accepted_sequences: acceptedSequences,
+    accepted_states: mainAccepted.map(snapshot => snapshot.session_state),
+    accepted_revisions: mainAccepted.map(snapshot => snapshot.revision),
     callback_release_order: callbackReleaseOrder,
     automatic_close_calls: automaticCloseCalls,
     busy_refusals: busyRefusals,
@@ -415,8 +397,7 @@ async function proveBrowserGate(sourceId, targetId) {
       image_count: nestedTarget.querySelectorAll("img").length,
       hostile_marker_defined: globalThis.__namiHostileMarker !== undefined,
     },
-    nested_items: nestedItems,
-    nested_record: nestedRecord,
+    terminal_snapshot: terminalSnapshot,
     replacement_registration: replacementRegistration,
   };
 }

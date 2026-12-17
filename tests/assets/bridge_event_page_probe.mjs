@@ -16,7 +16,7 @@ source = source.replace(
   "",
 );
 source += `\nglobalThis.probe = {
-  fixtureBytes, summarizeCoreTerminal, summarizeRecordTerminal,
+  fixtureBytes, summarizeRecordTerminal,
   acceptUpdate, enqueueReport,
   state: () => ({
     failureReported, pendingSampleReports, pendingOrdinarySampleReports,
@@ -55,8 +55,6 @@ const core = {
   canceled: false, phases: [], bytes_done: "1500", bytes_total: "1500",
   error: null,
 };
-assert.equal(probe.summarizeCoreTerminal(core).bytes_done, 1500);
-assert.equal("items" in probe.summarizeCoreTerminal(core), false);
 const record = {
   headline: "success", filesystem: "completed", integrity: "not-run",
   ...core,
@@ -64,17 +62,17 @@ const record = {
 assert.equal(probe.summarizeRecordTerminal(record).bytes_total, 1500);
 assert.equal("items" in probe.summarizeRecordTerminal(record), false);
 
-const task = { lastProgress: 0 };
-for (const [index, coordinate] of ["9", "10", "99", "100"].entries()) {
-  probe.acceptUpdate(task, {
-    update_type: "event",
-    event: {
-      body_type: "Progress", body: { bytes_done: coordinate },
-      at: new Date().toISOString(), session_id: "f".repeat(32),
-      sequence: index + 1,
-    },
-  });
+const task = { lastProgress: 0, revision: -1 };
+for (const [index, coordinate] of [9, 10, 99, 100].entries()) {
+  const snapshot = {
+    session_id: "f".repeat(32), session_state: "active", lifecycle_state: "running",
+    gap_first_missed_seq: null, loss_count: 0, revision: index + 1,
+    presentation: { determinate: true, value: coordinate / 15 },
+  };
+  probe.acceptUpdate(task, snapshot);
+  probe.acceptUpdate(task, snapshot);
 }
+assert.throws(() => probe.acceptUpdate(task, { revision: 1 }), /regressed/);
 assert.equal(task.lastProgress, 100);
 assert.equal(probe.state().progressMonotonic, true);
 assert.deepEqual(Array.from(probe.state().samples, (sample) => sample.position),
@@ -99,9 +97,6 @@ assert.equal(calls[1].payload.value.active_report.index, 1);
 assert.equal(calls[1].payload.value.active_report.kind, "samples");
 assert.equal(calls[1].payload.value.active_report.sample_count, 1);
 const before = probe.state().samples.length;
-probe.acceptUpdate(task, {
-  update_type: "event",
-  event: { body_type: "Progress", body: { bytes_done: "11" } },
-});
+probe.acceptUpdate(task, { revision: 5 });
 assert.equal(probe.state().samples.length, before);
 console.log(JSON.stringify({ first_failure: calls[1].payload.value.failure_source }));

@@ -1648,23 +1648,16 @@ class _HeadedFixtureController:
     @staticmethod
     def _drain_and_release(registry: object, start: object) -> None:
         deadline = time.monotonic() + 60.0
-        terminal = False
-        while not terminal:
-            if time.monotonic() >= deadline:
-                raise TimeoutError("headed fixture plan did not become terminal")
-            drained = registry.drain(
-                start.task_id,
-                start.session_id,
-                uuid4().hex,
-                replay_from=None,
+        revision = None
+        while time.monotonic() < deadline:
+            snapshot = registry.read_task_snapshot(
+                start.task_id, start.session_id, after_revision=revision,
             )
-            terminal = any(
-                getattr(update, "update_type", None) == "record"
-                and getattr(update.record, "state", None)
-                in {"completed", "failed", "canceled", "refused"}
-                for update in drained.updates
-            )
-        registry.release_terminal_session(start.task_id, start.session_id)
+            revision = snapshot["revision"]
+            if snapshot["terminal_result"] is not None:
+                registry.release_terminal_session(start.task_id, start.session_id, revision)
+                return
+        raise TimeoutError("headed fixture plan did not become terminal")
 
 
 def _rebind_fixture(fixed: PlanArtifact, actual: PlanArtifact) -> PlanArtifact:

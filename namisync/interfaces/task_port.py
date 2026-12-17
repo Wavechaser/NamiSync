@@ -41,7 +41,6 @@ from namisync.workflows.views import (
 
 
 TASK_EFFECT_CAPACITY = 128
-_TASK_DRAIN_CAPACITY = 64
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _TASK_ID = re.compile(r"task-[0-9a-f]{32}")
 _TASK_KINDS = frozenset({PLAN_KIND, INVENTORY_KIND})
@@ -54,6 +53,18 @@ _TASK_RECORD_PAUSE_SUPPORT = {
 
 TaskDeliveryUpdate = SessionEventView | SessionRecordView
 TaskDeliverySink = Callable[[TaskDeliveryUpdate], None]
+
+
+@dataclass(frozen=True, slots=True)
+class TaskObservationSink:
+    offer: TaskDeliverySink
+    recover: Callable[[SessionRecordView], None]
+    fail: Callable[[str], None]
+
+    def __call__(self, update: TaskDeliveryUpdate) -> None:
+        self.offer(update)
+
+
 TaskDeliveryFactory = Callable[[str], TaskDeliverySink]
 TaskShellDeliveryFactory = Callable[[str], None]
 # Removes the adapter's delivery state for one retired task.
@@ -325,59 +336,6 @@ class TaskSessionReleaseView:
 
 
 @dataclass(frozen=True, slots=True)
-class TaskEventUpdateView:
-    update_type: str
-    event: SessionEventView
-
-    def __post_init__(self) -> None:
-        if self.update_type != "event" or type(self.event) is not SessionEventView:
-            raise ValueError("task event update is invalid")
-
-
-@dataclass(frozen=True, slots=True)
-class TaskRecordUpdateView:
-    update_type: str
-    record: SessionRecordView
-
-    def __post_init__(self) -> None:
-        if self.update_type != "record" or type(self.record) is not SessionRecordView:
-            raise ValueError("task record update is invalid")
-
-
-TaskUpdateView = TaskEventUpdateView | TaskRecordUpdateView
-
-
-@dataclass(frozen=True, slots=True)
-class TaskDrainView:
-    task_id: str
-    session_id: str
-    drain_id: str
-    updates: tuple[TaskUpdateView, ...]
-    snapshot: Mapping[str, object]
-
-    def __post_init__(self) -> None:
-        _require_task_id(self.task_id)
-        _require_opaque_id(self.session_id, "task session id")
-        _require_opaque_id(self.drain_id, "task drain id")
-        if (
-            type(self.updates) is not tuple
-            or len(self.updates) > _TASK_DRAIN_CAPACITY
-        ):
-            raise ValueError("task drain updates are invalid")
-        if type(self.snapshot) is not dict:
-            raise ValueError("task snapshot must be a detached dictionary")
-        if (
-            type(self.snapshot.get("wire_version")) is not int
-            or self.snapshot.get("wire_version") != 5
-            or self.snapshot.get("task_id") != self.task_id
-            or self.snapshot.get("session_id") != self.session_id
-            or type(self.snapshot.get("revision")) is not int
-            or not 0 <= self.snapshot["revision"] <= MAX_JAVASCRIPT_SAFE_INTEGER
-        ):
-            raise ValueError("task snapshot identity is invalid")
-
-
-@dataclass(frozen=True, slots=True)
 class TaskTerminalDelivery:
     """Exact terminal delivery fact supplied to application settlement."""
 
@@ -615,47 +573,6 @@ def _validate_task_observation(
         raise TypeError("task updates must be exact service view types")
 
 
-def validate_task_update_view(
-    value: object,
-    *,
-    expected_session_id: str | None = None,
-) -> None:
-    if (
-        type(value) is TaskEventUpdateView
-        and type(value.update_type) is str
-        and value.update_type == "event"
-    ):
-        update = value.event
-        if type(update) is not SessionEventView:
-            raise TypeError("task event update has an invalid view")
-    elif (
-        type(value) is TaskRecordUpdateView
-        and type(value.update_type) is str
-        and value.update_type == "record"
-    ):
-        update = value.record
-        if type(update) is not SessionRecordView:
-            raise TypeError("task record update has an invalid view")
-    else:
-        raise TypeError("task update tag or view is invalid")
-    _validate_task_observation(
-        update,
-        expected_session_id=expected_session_id,
-    )
-
-
-def validate_task_drain_view(value: object) -> None:
-    if type(value) is not TaskDrainView:
-        raise TypeError("task drain must be an exact view")
-    # Recheck the outer contract as well as mutable nested collaborator data.
-    value.__post_init__()
-    for update in value.updates:
-        validate_task_update_view(
-            update,
-            expected_session_id=value.session_id,
-        )
-
-
 def _require_opaque_id(value: object, label: str) -> None:
     if type(value) is not str or _OPAQUE_ID.fullmatch(value) is None:
         raise RuntimeError(f"{label} is invalid")
@@ -675,12 +592,10 @@ __all__ = [
     "TaskDeliverySink",
     "TaskDeliveryUpdate",
     "TaskDetach",
-    "TaskDrainView",
-    "TaskEventUpdateView",
+    "TaskObservationSink",
     "TaskIntentConflictError",
     "TaskLifecyclePort",
     "TaskListView",
-    "TaskRecordUpdateView",
     "TaskSessionReleaseView",
     "TaskShellDeliveryFactory",
     "TaskShellView",
@@ -688,7 +603,4 @@ __all__ = [
     "TaskSummaryView",
     "TaskTerminalDelivery",
     "TaskUnavailableError",
-    "TaskUpdateView",
-    "validate_task_drain_view",
-    "validate_task_update_view",
 ]

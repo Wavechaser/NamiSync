@@ -82,14 +82,14 @@ export function createReviewCommands({
     }
   }
 
-  function observeReviewUpdate(task, before, previousControl, update, snapshot) {
+  function observeReviewUpdate(task, before, previousControl, snapshot) {
     if (!before.linkedVerificationStarted && task.snapshot.linkedVerificationStarted) showLinkedVerification(task);
     const execution = task.snapshot.sessionKind === "sync-execution";
     const integrity = ["baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind);
-    const rawGap = update?.event?.body_type === "Gap";
-    const newGap = snapshot?.gap_first_missed_seq != null
-      && snapshot.gap_first_missed_seq !== before.snapshot?.gap_first_missed_seq;
-    if (rawGap || newGap) {
+    const newGap = snapshot.gap_first_missed_seq != null
+      && (snapshot.loss_count !== before.snapshot?.loss_count
+        || snapshot.gap_first_missed_seq !== before.snapshot?.gap_first_missed_seq);
+    if (newGap) {
       const review = execution ? task.review.review : task.review.inventoryReview;
       if (review?.follow != null) {
         cancelReviewFollow(review);
@@ -102,42 +102,26 @@ export function createReviewCommands({
     if (execution && currentTask() === task && taskPageShown() && executionPaneVisible(task)) {
       invalidateExecutionWindow(task);
     }
-    if ((execution || integrity) && snapshot === null) {
-      if (rawGap) {
-        if (integrity) {
-          demandInventoryOverlay(task);
-        }
-        scheduleAutomaticReview(task, true);
-      }
-      return "scheduled";
+    const controlState = snapshot.session_progress == null ? null : lifecycleControlState(snapshot);
+    const controlChanged = controlState !== null && (previousControl !== controlState
+      || (before.snapshot !== null && before.snapshot.lifecycle_changes !== snapshot.lifecycle_changes));
+    const immediate = before.snapshot === null || controlChanged || newGap
+      || before.snapshot.phase !== snapshot.phase || snapshot.session_state !== "active";
+    if (newGap) invalidateInventoryReview(task);
+    if (planReviewRefusal(task) !== null) {
+      // An earlier read can still be waiting when the terminal fact arrives.
+      cancelReviewRead(PLAN_SURFACE, task);
+      if (task.causes.error?.code === "plan_unavailable") task.causes.error = null;
     }
-    // A live snapshot whose lifecycle the task's controls do not yet word is a
-    // control change; a terminal snapshot changes the derived state but is none.
-    const controlState = snapshot === null || snapshot.session_progress == null
-      ? null : lifecycleControlState(snapshot);
-    const controlChanged = controlState !== null && previousControl !== controlState;
-    const immediate = before.snapshot === null || controlChanged
-      || before.snapshot?.session_state !== snapshot?.session_state
-      || before.snapshot?.phase !== snapshot?.phase
-      || update?.update_type === "record" || rawGap
-      || before.snapshot?.gap_first_missed_seq !== snapshot?.gap_first_missed_seq;
-    if (snapshot !== null) {
-      if (newGap) invalidateInventoryReview(task);
-      if (planReviewRefusal(task) !== null) {
-        // An earlier read can still be waiting when the terminal fact arrives.
-        cancelReviewRead(PLAN_SURFACE, task);
-        if (task.causes.error?.code === "plan_unavailable") task.causes.error = null;
-      }
-      if (controlChanged) observeSessionCommands(task, before, controlState);
-      if (execution) updatePlanFollow(task);
-      if (integrity) {
-        if (task.review.inventoryReview !== null) inventoryFollow(task, task.review.inventoryReview);
-        demandInventoryOverlay(task);
-      }
-      // A new Gap changed the data under the Inventory review: it rereads while
-      // shown, and a return serves it otherwise (U10: a refresh no longer does).
-      if (newGap) void requestReviewRead(INVENTORY_SURFACE, task, "invalidated");
+    if (controlChanged) observeSessionCommands(task, before, controlState);
+    if (execution) updatePlanFollow(task);
+    if (integrity) {
+      if (task.review.inventoryReview !== null) inventoryFollow(task, task.review.inventoryReview);
+      demandInventoryOverlay(task);
     }
+    // A new Gap changed the data under the Inventory review: it rereads while
+    // shown, and a return serves it otherwise (U10: a refresh no longer does).
+    if (newGap) void requestReviewRead(INVENTORY_SURFACE, task, "invalidated");
     if (execution || integrity) {
       if (!immediate) {
         scheduleAutomaticReview(task, true);

@@ -14,6 +14,7 @@ from namisync.dispatcher import (
     SessionNotFound,
     retire_exception_graph,
 )
+from namisync.interfaces.task_port import TaskObservationSink
 from namisync.workflows.views import (
     SessionEventView,
     SessionRecordView,
@@ -178,6 +179,12 @@ class SessionObserver:
             if finished.result is None:
                 raise
             return finished
+        if isinstance(sink, TaskObservationSink):
+            try:
+                sink.recover(current)
+            except BaseException:
+                stream.close()
+                raise
         self.adopt(
             session_id,
             sink,
@@ -308,6 +315,8 @@ class SessionObserver:
                         return
                     stream.close()
                     stream = replacement
+                    if isinstance(subscription.sink, TaskObservationSink):
+                        subscription.sink.recover(record)
                     continue
 
                 event = session_event_view(envelope)
@@ -328,6 +337,8 @@ class SessionObserver:
         except BaseException as error:
             retire_exception_graph(error)
             subscription.failed = True
+            if isinstance(subscription.sink, TaskObservationSink) and not subscription.stop.is_set():
+                subscription.sink.fail(subscription.session_id)
         finally:
             if self._close_streams((subscription,)):
                 subscription.failed = True

@@ -963,7 +963,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       const reloadPlan = record.error(task)?.code === "plan_unavailable";
       const reloadUsable = reloadPlan && record.reviewLoading(task) !== true && record.closePending(task) !== true;
       reviewStatus.render({
-        owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), controls, control,
+        owner: record.controlOwner(task), sessionKind: record.sessionKind(task), controls, control,
         pauseBlocked, cancelBlocked: pauseBlocked && !view?.canCancelAfterFixedReviewOutcome,
         check: check ? { disabled: !checkEnabled } : null,
         reload: reloadPlan ? { disabled: !reloadUsable } : null,
@@ -1208,7 +1208,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({
-      owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), subject,
+      owner: record.controlOwner(task), sessionKind: record.sessionKind(task), subject,
       ...toggleModel,
       cancelBlocked: (review.pending !== null && !view?.canCancelAfterFixedReviewOutcome) || controlUnavailable,
       check: checkOutcome && !reloadOutcome ? { disabled: outcomeDisabled } : null,

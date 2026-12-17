@@ -6,7 +6,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import datetime
 from pathlib import Path
@@ -24,10 +24,9 @@ from namisync.workflows.views import (
 )
 
 from namisync.interfaces.task_port import (
-    TaskDrainView, TaskEventUpdateView, TaskRecordUpdateView,
     TaskAdmissionBusyError,
     TaskCapacityError, TaskUnavailableError, TaskMaintenancePendingError,
-    TaskDatabaseMaintenanceError, validate_task_drain_view, validate_task_update_view,
+    TaskDatabaseMaintenanceError,
 )
 from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
 
@@ -44,9 +43,6 @@ if TYPE_CHECKING:
 _VIEW_VALIDATORS = {
     SessionRecordView: validate_session_record_view,
     OperationResultView: validate_operation_result_view,
-    TaskDrainView: validate_task_drain_view,
-    TaskEventUpdateView: validate_task_update_view,
-    TaskRecordUpdateView: validate_task_update_view,
 }
 # SessionEventView is intentionally absent: the bridge does not recertify a
 # trusted producer's event-body semantics.
@@ -124,9 +120,6 @@ _ERROR_MESSAGES = {
         "Database maintenance is in progress. Wait for it to end, then start this again."
     ),
     "inventory_capacity": "Inventory command capacity is full. Close a task where you used Refresh, Verify, Baseline, Acknowledge or Restore.",
-    "drain_busy": (
-        "That desktop task already has an event request in progress."
-    ),
     "observation_conflict": (
         "That desktop task is already observing different work."
     ),
@@ -220,33 +213,6 @@ class _AsyncAdmission:
     generation: int
     request_id: str
     completion_token: str
-
-
-_TASK_DRAIN_ADMISSION_ISSUER = object()
-
-
-@dataclass(slots=True)
-class _AdmittedTaskDrainResponse:
-    result: TaskDrainView | None
-    issuer: object
-
-
-def _peek_task_drain_response(value: object) -> TaskDrainView:
-    if (
-        type(value) is not _AdmittedTaskDrainResponse
-        or value.issuer is not _TASK_DRAIN_ADMISSION_ISSUER
-        or type(value.result) is not TaskDrainView
-    ):
-        raise TypeError("task drain lacks exact bridge response admission")
-    return value.result
-
-
-def _consume_task_drain_response(value: object) -> TaskDrainView:
-    result = _peek_task_drain_response(value)
-    assert type(value) is _AdmittedTaskDrainResponse
-    value.result = None
-    value.issuer = None
-    return result
 
 
 class WebView2Unavailable(RuntimeError):
@@ -1030,7 +996,7 @@ class BridgeDispatcher:
             PickerUnavailableError,
             PlanningRefusedError,
         )
-        from .drain import DrainBusyError, InventoryCommandCapacityError, ObservationConflictError
+        from .drain import InventoryCommandCapacityError, ObservationConflictError
         from .slots import SlotUnavailableError
 
         try:
@@ -1079,9 +1045,6 @@ class BridgeDispatcher:
         except InventoryCommandCapacityError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "inventory_capacity")
-        except DrainBusyError as error:
-            retire_exception_graph(error)
-            return self._failure(request_id, name, "drain_busy")
         except ObservationConflictError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, "observation_conflict")
@@ -1089,15 +1052,9 @@ class BridgeDispatcher:
             retire_exception_graph(error)
             return self._failure(request_id, name, "internal_error")
         try:
-            admitted_drain = type(result) is _AdmittedTaskDrainResponse
-            if admitted_drain:
-                captured_result = _consume_task_drain_response(result)
-            else:
-                captured_result = _capture_bridge_response_result(
-                    result,
-                    request_id,
-                    maximum_json_bytes,
-                )
+            captured_result = _capture_bridge_response_result(
+                result, request_id, maximum_json_bytes,
+            )
         except BridgeResponseTooLargeError as error:
             retire_exception_graph(error)
             return self._failure(request_id, name, oversize_code)
@@ -1109,7 +1066,7 @@ class BridgeDispatcher:
             result = _project_response_value(
                 captured_result,
                 set(),
-                validate=not admitted_drain,
+                validate=True,
             )
         except BaseException as error:
             retire_exception_graph(error)
@@ -1671,93 +1628,6 @@ def _capture_bridge_response_result(
         budget,
     )
     return snapshot
-
-
-def _admit_task_drain_response_prefix(
-    task_id: str,
-    session_id: str,
-    drain_id: str,
-    updates: Iterable[TaskUpdateView],
-    stage: object,
-) -> _AdmittedTaskDrainResponse:
-    """Transfer one validated longest-prefix owner without a second copy."""
-
-    from .commands import PUBLIC_VIEW_DATACLASSES
-
-    from .task_snapshot import TaskSnapshotStage
-
-    if type(stage) is not TaskSnapshotStage:
-        raise TypeError("task drain snapshot stage is invalid")
-    budget = _JsonByteBudget(MAX_BRIDGE_RESPONSE_JSON_BYTES)
-    budget.consume(_SUCCESS_RESPONSE_FIXED_CANONICAL_BYTES)
-    empty = _snapshot_response_value(
-        TaskDrainView(task_id, session_id, drain_id, (), stage.snapshot()),
-        set(),
-        PUBLIC_VIEW_DATACLASSES,
-        budget,
-    )
-    if type(empty) is not TaskDrainView:
-        raise RuntimeError("bridge response admission changed task drain type")
-    initial_snapshot_budget = _JsonByteBudget(MAX_BRIDGE_RESPONSE_JSON_BYTES)
-    _snapshot_response_value(empty.snapshot, set(), PUBLIC_VIEW_DATACLASSES, initial_snapshot_budget)
-    base_bytes = MAX_BRIDGE_RESPONSE_JSON_BYTES - budget.remaining
-    initial_snapshot_bytes = MAX_BRIDGE_RESPONSE_JSON_BYTES - initial_snapshot_budget.remaining
-    update_bytes = 0
-    admitted: list[TaskUpdateView] = []
-    snapshot = empty.snapshot
-    for update in updates:
-        update_budget = _JsonByteBudget(MAX_BRIDGE_RESPONSE_JSON_BYTES)
-        try:
-            captured = _snapshot_response_value(
-                update,
-                set(),
-                PUBLIC_VIEW_DATACLASSES,
-                update_budget,
-            )
-        except BridgeResponseTooLargeError:
-            if not admitted:
-                raise
-            break
-        if type(captured) not in {TaskEventUpdateView, TaskRecordUpdateView}:
-            raise RuntimeError("bridge response admission changed task update type")
-        candidate = stage.consider(captured)
-        candidate_snapshot_budget = _JsonByteBudget(MAX_BRIDGE_RESPONSE_JSON_BYTES)
-        captured_snapshot = _snapshot_response_value(
-            candidate.snapshot(), set(), PUBLIC_VIEW_DATACLASSES,
-            candidate_snapshot_budget,
-        )
-        candidate_snapshot_bytes = MAX_BRIDGE_RESPONSE_JSON_BYTES - candidate_snapshot_budget.remaining
-        candidate_update_bytes = MAX_BRIDGE_RESPONSE_JSON_BYTES - update_budget.remaining
-        total_bytes = (
-            base_bytes - initial_snapshot_bytes + candidate_snapshot_bytes
-            + update_bytes + candidate_update_bytes + len(admitted)
-        )
-        if total_bytes > MAX_BRIDGE_RESPONSE_JSON_BYTES:
-            if not admitted:
-                raise BridgeResponseTooLargeError("one task update exceeds the bridge response ceiling")
-            break
-        admitted.append(captured)
-        update_bytes += candidate_update_bytes
-        snapshot = captured_snapshot
-        stage.accept(candidate)
-        if (
-            type(captured) is TaskEventUpdateView
-            and captured.event.body_type == "Gap"
-            and not (
-                len(admitted) == 1 and stage.replay_from is not None
-                and captured.event.body["first_missed_seq"] == stage.replay_from
-            )
-        ):
-            break
-    result = TaskDrainView(
-        empty.task_id,
-        empty.session_id,
-        empty.drain_id,
-        tuple(admitted),
-        snapshot,
-    )
-    _validate_owned_response_tree(result, set())
-    return _AdmittedTaskDrainResponse(result, _TASK_DRAIN_ADMISSION_ISSUER)
 
 
 def _snapshot_response_value(

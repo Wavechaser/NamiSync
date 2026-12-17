@@ -51,7 +51,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("page.app", "App controller", "Wires rail, work panel and settings; one owner for page and task moves.", [A + "app.js", A + "panels.js", A + "navigation.js"], "page", A + "app.js")
     node("page.commands", "Task commands", "Coordinates starts, presets, review reads, session controls, release and Close.", [A + "task_commands.js", A + "setup_commands.js", A + "preset_commands.js", A + "session_commands.js", A + "review_commands.js", A + "startup_commands.js"], "page", A + "task_commands.js")
     node("page.bridge", "Bridge client", "One wrapper per command, policy table, drain loop.", [A + "bridge.js"], "page", A + "bridge.js",
-         desc="Client side of the command bridge. COMMAND_POLICY_CONTRACT mirrors each command's response policy; startTaskDrain pulls next_events and replays from a Gap.")
+         desc="Client side of the command bridge. COMMAND_POLICY_CONTRACT mirrors each command's response policy; startTaskDrain reads the latest revision and acknowledges presented results.")
     node("page.rail", "Task rail and status", "Task list, progress digest, Pause all and Resume all; up to 128 tasks.", [A + "rail.js", A + "task_status.js"], "page")
     node("page.record", "Task record and causes", "One record per task; reads checked by identity tokens; one cause table for every message.", [A + "task_record.js", A + "read_token.js", A + "causes.js"], "page", A + "task_record.js",
          desc="Since M2-A13 each task is one record (host snapshot, shown reviews, the page's attempts, stated causes) read only through pure accessors. Every read captures an identity token and is current while its slot still holds it, replacing client revision counters. Every message the page states is a cause from one closed table.")
@@ -70,9 +70,9 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
     node("host.bridge", "Bridge dispatcher", "Exact-origin trust, 64 KiB request wall, envelope v1.", [W + "bridge.py"], "host", W + "bridge.py",
          desc="BridgeDispatcher.dispatch admits one JSON request from the exact trusted document, bounds it before parsing into presentation values, asks readiness to admit the command, and returns a v1 response envelope capped at 8 MiB.")
     node("host.commands", "Command table", "CommandSpec per command: validator, handler, access, retry, phase.", [W + "commands.py"], "host", W + "commands.py")
-    node("host.drain", "Task registry and drain", "Per-task delivery state, next_events, review state owners.", [W + "drain.py"], "host", W + "drain.py",
-         desc="TaskRegistry implements TaskAuthority. It owns response replay, queues, drain claims, delivery generations and the Plan and Inventory review states. An import contract forbids it from reaching the dispatcher, service or lifecycle aggregate.")
-    node("host.snapshot", "Task snapshot", "Reduces drain updates into snapshot v5 with ETA.", [W + "task_snapshot.py"], "host", W + "task_snapshot.py")
+    node("host.drain", "Task registry and drain", "Per-task delivery state, read_task_snapshot, review state owners.", [W + "drain.py"], "host", W + "drain.py",
+         desc="TaskRegistry implements TaskAuthority. It owns command receipts, snapshot reduction, delivery generations and the Plan and Inventory review states. An import contract forbids it from reaching the dispatcher, service or lifecycle aggregate.")
+    node("host.snapshot", "Task snapshot", "Reduces observer updates into snapshot v6 with ETA.", [W + "task_snapshot.py"], "host", W + "task_snapshot.py")
     node("host.review", "Review windows", "Plan and Inventory review state, visible sequence, 256-row windows.", [W + f for f in ["plan_review.py", "inventory_review.py", "review_view.py", "visible_sequence.py", "row_highlight.py"]], "host", states=["planfilters", "invfilters"])
     node("host.channel", "Document channel", "Sole host-to-page sink; 64 KiB posts, 64 queued.", [W + "document_channel.py"], "host", W + "document_channel.py")
     node("host.ready", "Readiness gate", "Bilateral document liveness before commands open.", [W + "readiness.py"], "host", W + "readiness.py", states=["readiness"])
@@ -175,10 +175,10 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
         E.append(dict(id=id, **{"from": a, "to": b}, kind=kind, label=label, c=list(c), desc=desc))
     edge("cmd", "page.bridge", "host.bridge", "call", "command envelope v1", ["bridgeenv"], "Every page action is one allowlisted JSON command through the pywebview API, from the exact trusted origin.")
     edge("spec", "host.bridge", "host.commands", "call", "CommandSpec", ["cmdspec"], "Validated payload goes to the command's handler once readiness admits the command's phase.")
-    edge("task", "host.commands", "host.drain", "call", "TaskAuthority", ["drainview"], "Task, review-window and drain commands land on the TaskRegistry.")
+    edge("task", "host.commands", "host.drain", "call", "TaskAuthority", ["snapshot"], "Task, review-window and drain commands land on the TaskRegistry.")
     edge("cos", "host.commands", "app.ui", "call", "cosmetic sections", ["uistate"], "read_cosmetic_section and replace_cosmetic_section, guarded by revision.")
     edge("port", "host.drain", "app.service", "call", "TaskLifecyclePort", ["taskport"], "The only door from the desktop into application effects: starts, control, projections, reads and close.")
-    edge("drainout", "host.drain", "page.rail", "event", "drain: snapshot v5", ["drainview", "snapshot"], "next_events returns up to 64 updates plus a fresh task snapshot; the page replays from a Gap with a new drain id.")
+    edge("drainout", "host.drain", "page.rail", "event", "snapshot v6", ["snapshot"], "The page reads current state and acknowledges the terminal revision after presentation.")
     edge("win", "host.review", "page.plan", "call", "256-row windows", ["visible"], "Plan and Inventory windows are server-derived slices of the visible sequence, with expected revisions.")
     edge("chan", "host.channel", "page.look", "event", "readiness · appearance", ["docchan"], "Host-to-page posts: the readiness challenge (v1) and OS appearance (v3).")
     edge("readyadm", "host.ready", "host.bridge", "call", "admit(command)", [], "Commands open only after native load, shell ack, a readable surface and the echoed challenge.")
@@ -234,10 +234,8 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
         ["request ≤ 64 KiB UTF-8", "command: snake_case ≤ 64 chars, allowlisted", "response {schema_version: 1, request_id, ok, result}", "response ≤ 8 MiB canonical JSON"])
     con("cmdspec", G1, "CommandSpec", "host.commands", ["host.bridge"], "interfaces/web/commands.py", "The immutable row for each of about 45 commands: how it is validated, who handles it and how it may be retried.",
         ["validate_payload, handler", "access: read-only | mutating", "command_id, revision: forbidden | required", "retry: none | same-payload-once", "phase: bootstrap | open; work: direct | async-small"])
-    con("drainview", G1, "TaskDrainView", "host.drain", ["page.bridge", "page.rail"], "interfaces/task_port.py", "The result of next_events: ordered updates for one task's session plus its current snapshot.",
-        ["task_id, session_id, drain_id", "updates ≤ 64: event (SessionEventView) | record (SessionRecordView)", "snapshot (task snapshot v5)", "replay_from after a Gap"])
-    con("snapshot", G1, "Task snapshot v5", "host.snapshot", ["page.rail"], "interfaces/web/task_snapshot.py", "Presentation state reduced from the drain. Wire version equals the core event version. Since M2-A10 it carries the task lifecycle, including pending.",
-        ["wire_version 5, revision (monotonic)", "session_state, lifecycle_state, phase, phase_authority", "progress, active_item, throughput, eta_seconds", "gap_first_missed_seq, terminal_result", "supports_pause"], ["session"])
+    con("snapshot", G1, "Task snapshot v6", "host.snapshot", ["page.bridge", "page.rail"], "interfaces/web/task_snapshot.py", "The host reduces ordered events continuously. Repeated reads consume nothing.",
+        ["task_id, session_id, revision", "session_state, lifecycle_state, phase", "presentation, active_item, verify_entered", "gap_first_missed_seq, loss_count, lifecycle_changes", "terminal_result, can_pause, can_resume, can_stop"], ["session"])
     con("visible", G1, "Visible sequence and windows", "host.review", ["page.plan", "page.inv"], "interfaces/web/visible_sequence.py", "Compact visibility indexes over a projection; collapse and search never reinterpret membership or selection.",
         ["collapsed_node_ids, search_query ≤ 64 KiB", "VisibleWindow ≤ 256 rows", "expected_revision → current | conflict"])
     con("docchan", G1, "Document channel posts", "host.channel", ["page.look"], "interfaces/web/document_channel.py", "The only host-to-page sink; it rechecks document currency in its UI callback.",
@@ -373,7 +371,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
                  ("port", "The registry calls start_task_setup_plan through the lifecycle port."), ("life", "The lifecycle takes an admission claim and a start receipt."), ("submit", "The service submits a plan session; the dispatcher admits it and takes volume custody."),
                  ("runsync", "The dispatcher opens the registered invocation and runs it."), ("scan", "Scan the source, then the target."), ("plan", "The planner turns both scans into a fingerprinted Plan."),
                  ("pf", "Review preflight judges the plan from the scans it was built from, freshly checking only the roots, free space and trash (M2-A9e)."), ("emit", "Phases, progress and the terminal artifact go out as events."), ("stream", "The event hub streams them to the observer."),
-                 ("sink", "The observer feeds the task sink."), ("drainout", "The page drains updates and opens Plan review.")]),
+                 ("sink", "The observer feeds the task sink."), ("drainout", "The page reads current status and opens Plan review.")]),
      dict(id="exec", short="Run the plan", name="Run the committed plan", desc="A separate execution session, admitted only with a commitment that binds the reviewed plan and selection.",
           steps=[("cmd", "The page sends start_execution with the reviewed selection."), ("port", "The registry calls start_task_execution."), ("submit", "The service submits an execution session with its Commitment."),
                  ("runsync", "The dispatcher runs the execution invocation."), ("pf", "Fresh observe and execution-preflight: no silent replanning after drift."), ("exec", "The executor runs the commitment-bound ExecutionSet."),
@@ -401,7 +399,7 @@ def collect(root: Path, *, tests: bool = True) -> tuple[dict, list[str]]:
                  ("runinv", "The dispatcher runs the inventory workflow, which first resolves the location and binds its volume."), ("iscan", "The scanner walks the location with a trusted anchor."),
                  ("fsr", "A read-only walk: nothing on the disk is touched."), ("invrec", "The workflow reconciles the scan into inventory rows."), ("wl", "The serialized writer commits them."),
                  ("iemit", "Phase, progress and item outcomes are emitted."), ("stream", "The hub streams them to the observer."), ("sink", "The observer feeds the task sink."),
-                 ("drainout", "The page drains updates and opens Inventory review.")]),
+                 ("drainout", "The page reads current status and opens Inventory review.")]),
      dict(id="browse", short="Browse a review", name="Open and scroll a plan review", desc="Review never re-plans: the host keeps one review state per task and serves the page slices of it.",
           steps=[("cmd", "The page asks for get_plan_window once the plan session has finished."), ("spec", "The bridge admits the read-only command."), ("task", "It lands on the task registry."),
                  ("port", "The first time, the registry asks the port for the plan projection and selection."), ("proj", "Workflows project the retained plan into a node tree with UI-safe rows."),

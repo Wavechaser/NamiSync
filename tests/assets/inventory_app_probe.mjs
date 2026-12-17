@@ -299,7 +299,7 @@ const { taskStatusDigest } = await modules.load("task_status.js");
 const reviewStatus = await modules.load("review_status.js");
 const { reviewProbe: app } = await modules.load("app.js");
 const drain = (owner, session) => drains.findLast(([id, sessionId]) => id === owner.id && sessionId === session);
-const update = (owner, session, ...args) => drain(owner, session)[2](...args);
+const update = (owner, session, snapshot) => drain(owner, session)[2](snapshot);
 const release = (owner, session) => drain(owner, session)[5](owner.id, session);
 const advanceClock = async (milliseconds) => {
   const target = clock + milliseconds;
@@ -337,27 +337,28 @@ async function listTask(summary) {
 }
 function complete(owner) {
   const id = owner.snapshot.sessionId;
-  update(owner, id, {update_type:"record"}, {session_id:id, session_state:"completed",
+  update(owner, id, {session_id:id, session_state:"completed",
     lifecycle_state:"completed", session_progress:null, phase:null, active_item:null,
     terminal_result:null, presentation:{item_percent:null, indeterminate:false}});
   release(owner, id);
 }
-// Linked Verify can be visible only in the final batch, a reliable event, or
-// the last settled item after a missed phase. None needs a prior Plan load.
+// Host Verify entry survives a complete phase between observations.
 for (const [index, run] of linkedRuns.entries()) {
   const owner = probe.task(run.task_id);
   if (index < 2) {
-    update(owner, run.session_id, {update_type:"record"}, {...run,
+    update(owner, run.session_id, {...run,
       session_state:"completed", lifecycle_state:"completed", session_progress:null,
       presentation:{item_percent:null}, phase:null,
-      terminal_result:{phases:[{phase:index === 0 ? "execute" : "verify", items_done:1}]}});
+      verify_entered:index !== 0, terminal_result:{phases:[{phase:index === 0 ? "execute" : "verify", items_done:1}]}});
     assert.equal(owner.review.workPane, index === 0 ? "plan" : "verify",
       "a completed drain batch opens Verify only when verification ran");
   } else if (index === 2) {
-    update(owner, run.session_id, {event:{body_type:"PhaseChanged", body:{phase:"verify"}}});
+    update(owner, run.session_id, {...run, verify_entered:true, session_state:"completed",
+      lifecycle_state:"completed", session_progress:null, phase:null, presentation:{item_percent:null},
+      terminal_result:{phases:[{phase:"verify", items_done:0}]}});
     assert.equal(owner.review.workPane, "verify", "reliable phase evidence survives a terminal snapshot in the same batch");
   } else {
-    update(owner, run.session_id, null, {...run, phase:null, presentation:{item_percent:null},
+    update(owner, run.session_id, {...run, verify_entered:true, phase:null, presentation:{item_percent:null},
       lifecycle_state:"running", session_progress:"continuation", last_settled_integrity_item_id:"7".repeat(32)});
     assert.equal(owner.review.workPane, "verify", "a reliable outcome identifies linked Verify after a missed phase change");
   }
@@ -423,9 +424,9 @@ const gapRead = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated"
 const gapSnapshot = {session_id:sessionId, session_state:"completed", lifecycle_state:"completed", session_progress:null,
   phase:"inventory", active_item:null, gap_first_missed_seq:1,
   presentation:{value:100, determinate:true, indeterminate:false, item_percent:null}};
-update(task, sessionId, null, gapSnapshot);
+update(task, sessionId, gapSnapshot);
 const gapInvalidation = task.review.inventoryInvalidation.token;
-update(task, sessionId, null, {...gapSnapshot});
+update(task, sessionId, {...gapSnapshot});
 assert.equal(task.review.inventoryInvalidation.token, gapInvalidation,
   "the same retained Gap is one uncertainty event");
 delayedOpen = null;
@@ -940,7 +941,7 @@ assert.equal(calls.filter(([name]) => name === "refresh").length, heldRefreshCou
   "Check observes Refresh without a second submission");
 await requestList();
 const observedDrain = drains.at(-1);
-observedDrain[2]({ update_type: "record" }, {
+observedDrain[2]({
   session_id: task.snapshot.sessionId, session_state: "completed", phase: "inventory", active_item: null,
   presentation: { item_percent: null }, lifecycle_state: "completed", session_progress: null,
 });
@@ -1083,10 +1084,10 @@ const executeProgressSnapshot = {
     items_done:1, items_total:2, throughput_bytes_per_second:20, eta_seconds:2}, terminal_result:null,
 };
 executionReview.follow = {enabled:false, eligible:false, hasTarget:false, reads:slot("follow")};
-update(executionTask, executionSessionId, null, executeProgressSnapshot);
+update(executionTask, executionSessionId, executeProgressSnapshot);
 const opensBeforeLinkedVerify = calls.filter(([name]) => name === "open").length;
-update(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:"verify", last_settled_integrity_item_id:"5".repeat(32),
+update(executionTask, executionSessionId,
+  {...executeProgressSnapshot, verify_entered:true, phase:"verify", last_settled_integrity_item_id:"5".repeat(32),
     presentation:{...executeProgressSnapshot.presentation, value:0}});
 assert.equal(executionTask.review.workPane, "verify", "automatic verification opens its pane at first phase observation");
 assert.equal(calls.filter(([name]) => name === "open").length, opensBeforeLinkedVerify,
@@ -1095,34 +1096,34 @@ planSummaryResponse = {...executionReview.summary, selection_state:"committed",
   execution:{session_id:executionSessionId, execution_revision:1, refusal:null}};
 planWindowResponse = {...executionReview.window, execution:planSummaryResponse.execution};
 probe.switchPane("plan");
-update(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:"verify", lifecycle_state:"paused", last_settled_integrity_item_id:"5".repeat(32),
+update(executionTask, executionSessionId,
+  {...executeProgressSnapshot, verify_entered:true, phase:"verify", lifecycle_state:"paused", last_settled_integrity_item_id:"5".repeat(32),
     presentation:{...executeProgressSnapshot.presentation, value:10}});
 assert.equal(executionTask.review.workPane, "plan", "later verification progress respects a manual return to Plan");
 probe.switchPane("verify");
 assert.equal(app.planFollowTarget(executionTask), "5".repeat(32),
   "linked Verify keeps its last real verification target between files");
-update(executionTask, executionSessionId, null,
+update(executionTask, executionSessionId,
   {...executeProgressSnapshot, phase:null, gap_first_missed_seq:7, lifecycle_state:"paused"});
 assert.equal(app.planFollowTarget(executionTask), null, "a new Gap retires the linked verification target");
-update(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:"verify", gap_first_missed_seq:8, lifecycle_state:"paused",
+update(executionTask, executionSessionId,
+  {...executeProgressSnapshot, verify_entered:true, phase:"verify", gap_first_missed_seq:8, lifecycle_state:"paused",
     active_item:{item_id:"6".repeat(32), item_type:"operation"}});
-update(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:"verify", gap_first_missed_seq:8, lifecycle_state:"running",
+update(executionTask, executionSessionId,
+  {...executeProgressSnapshot, verify_entered:true, phase:"verify", gap_first_missed_seq:8, lifecycle_state:"running",
     last_settled_integrity_item_id:"6".repeat(32)});
 assert.equal(app.planFollowTarget(executionTask), "6".repeat(32),
   "fresh active verification evidence in a recovered snapshot remains the next between-file target");
 update(executionTask, executionSessionId,
-  {update_type:"event", event:{body_type:"Gap", body:{first_missed_seq:9}}}, null);
-assert.equal(app.planFollowTarget(executionTask), null, "a raw synthetic Gap safely clears linked navigation");
+  {...executeProgressSnapshot, verify_entered:true, phase:null, gap_first_missed_seq:8, loss_count:2});
+assert.equal(app.planFollowTarget(executionTask), null, "a second loss with unchanged first gap clears linked navigation");
 await tick();
 executionReview = executionTask.review.review;
 assert.equal(executionReview.follow.enabled, false, "reopening a linked run retains the Follow choice");
 const firstLinkedRead = defer(), linkedAnchors = [], linkedWindows = [];
 const ordinaryPlanWindow = globalThis.inventoryHarness.getPlanWindow;
 const linkedId = index => index.toString(16).padStart(32, "0");
-const linkedSnapshot = index => ({...executeProgressSnapshot, phase:"verify",
+const linkedSnapshot = index => ({...executeProgressSnapshot, verify_entered:true, phase:"verify",
   last_settled_integrity_item_id:linkedId(index)});
 globalThis.inventoryHarness.getPlanOperationAnchor = (_task, _session, _view, id) => {
   linkedAnchors.push(id);
@@ -1135,10 +1136,10 @@ globalThis.inventoryHarness.getPlanWindow = (_task, revision, offset) => {
 };
 executionReview.follow.enabled = true;
 executionReview.follow.eligible = true;
-update(executionTask, executionSessionId, null, linkedSnapshot(1));
+update(executionTask, executionSessionId, linkedSnapshot(1));
 assert.deepEqual(linkedAnchors, [linkedId(1)]);
 for (let index = 2; index <= 20; index += 1) {
-  update(executionTask, executionSessionId, null, linkedSnapshot(index));
+  update(executionTask, executionSessionId, linkedSnapshot(index));
 }
 assert.deepEqual(linkedAnchors, [linkedId(1)], "fast linked outcomes share one pending paint");
 executionPaint();
@@ -1156,14 +1157,13 @@ executionReview.follow.enabled = false;
 executionReview.follow.scrollOffset = null;
 const terminalLinkedAnchor = defer();
 globalThis.inventoryHarness.getPlanOperationAnchor = () => terminalLinkedAnchor.promise;
-update(executionTask, executionSessionId, null,
-  {...executeProgressSnapshot, phase:"verify", lifecycle_state:"paused",
+update(executionTask, executionSessionId,
+  {...executeProgressSnapshot, verify_entered:true, phase:"verify", lifecycle_state:"paused",
     active_item:{item_id:"5".repeat(32), item_type:"operation"}});
 probe.pages.plan.onNavigateCurrent(executionReview, false);
 assert.equal(executionReview.followRead?.explicit, true, "linked Verify admits the explicit Go with Follow off");
 const terminalLinkedWindowBase = calls.length;
 update(executionTask, executionSessionId,
-  {update_type:"record", record:{state:"completed"}},
   {...executeProgressSnapshot, phase:null, lifecycle_state:"completed", session_progress:null, session_state:"completed",
     last_settled_integrity_item_id:linkedId(21)});
 assert.equal(executionTask.snapshot.sessionReleased, false, "the terminal record precedes release");
@@ -1315,8 +1315,8 @@ const activeSnapshot = {session_id:d1Task.snapshot.sessionId, session_state:"act
   active_item:null, lifecycle_state:"pausing", session_progress:"continuation", presentation:{value:20, determinate:true,
     indeterminate:false, items_done:1, items_total:3, item_percent:null,
     throughput_bytes_per_second:null, eta_seconds:null}, terminal_result:null,
-  progress_inconsistent:false};
-update(d1Task, d1Task.snapshot.sessionId, {update_type:"state"}, activeSnapshot);
+  progress_inconsistent:false, lifecycle_changes:0};
+update(d1Task, d1Task.snapshot.sessionId, activeSnapshot);
 assert.equal(d1Task.attempts.inventoryAction, null,
   "the authoritative pausing snapshot releases accepted receipt custody");
 assert.equal(d1Review.message, null, "the live lifecycle retires the released reply with its receipt");
@@ -1327,7 +1327,7 @@ assert.equal(d1Task.attempts.inventoryAction, null, "a retired callback cannot a
 assert.equal(ordinaryControlAttempt.message, undefined);
 assert.equal(renders.length, retiredControlRenders, "a retired callback cannot repaint the task");
 assert.equal(controlState(d1Task), "pausing");
-update(d1Task, d1Task.snapshot.sessionId, {update_type:"progress"},
+update(d1Task, d1Task.snapshot.sessionId,
   {...activeSnapshot, lifecycle_state:"paused",
     presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
 assert.equal(controlState(d1Task), "paused",
@@ -1347,7 +1347,7 @@ assert.equal(calls.filter(([name]) => name === "window").length, overlayReads + 
 const lostControlReview = d1Task.review.inventoryReview;
 const lostControl = holdControl(d1Task, "resume");
 assert.equal(d1Task.attempts.inventoryAction.recovery.canCheck, true);
-update(d1Task, d1Task.snapshot.sessionId, {update_type:"state"},
+update(d1Task, d1Task.snapshot.sessionId,
   {...activeSnapshot, lifecycle_state:"running", presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
 await tick();
 assert.equal(controlState(d1Task), "running");
@@ -1357,6 +1357,14 @@ lostControl.resolve(lostControl.result);
 await tick(false);
 assert.equal(d1Task.attempts.inventoryAction, null, "a late reply cannot reclaim the released control");
 assert.equal(lostControlReview.message, null, "a late reply cannot revive its message");
+
+// Accepted Pause feedback ends even if Resume happened before the next read.
+const roundTrip = holdControl(d1Task, "pause");
+roundTrip.resolve(roundTrip.result);
+await tick(false);
+assert.equal(d1Task.attempts.inventoryAction.accepted, true);
+update(d1Task, d1Task.snapshot.sessionId, {...activeSnapshot, lifecycle_state:"running", lifecycle_changes:2});
+assert.equal(d1Task.attempts.inventoryAction, null, "the coalesced transition releases accepted feedback");
 
 const unknown = holdControl(d1Task, "cancel");
 Object.assign(unknown.recovery, {state:"fixed-unknown", canCheck:false, message:RETIRED_CONTROL_SENTINEL});
@@ -1368,7 +1376,7 @@ assert.deepEqual([control.pending, control.accepted, control.refusal], [true, fa
 assert.equal(reviewStatus.controlNotice(control), wording(RETIRED_CONTROL_SENTINEL));
 probe.pages.inventory.onCheckOutcome(d1Task);
 probe.pages.inventory.onControl(d1Task.review.inventoryReview, "cancel");
-assert.deepEqual([integrityControlChecks, controlCount()], [1, controlsBefore + 3]);
+assert.deepEqual([integrityControlChecks, controlCount()], [1, controlsBefore + 4]);
 complete(d1Task); await tick();
 assert.equal(d1Task.attempts.inventoryAction, null);
 d1Task.review.inventoryReview = {...d1Review, summary:{...d1Review.summary, request_id:d1Task.snapshot.requestId,
@@ -1419,7 +1427,7 @@ async function attachReleasedExecutionTask(taskId, originalSessionId, currentSes
       has_successful_copied_files:true,
       result:{headline:"success", disposition:"ran", recording:"ok"}}}, ...reviewSlots()};
   if (readFact) await readExecutionFact(owner, requestId, owner.review.review.window.execution);
-  update(owner, originalSessionId, {update_type:"record"}, {
+  update(owner, originalSessionId, {
     session_id:originalSessionId, session_state:"completed", lifecycle_state:"completed",
     session_progress:null, presentation:{item_percent:null}, phase:null, active_item:null,
     terminal_result:null, last_settled_operation_id:"a".repeat(32), last_settled_integrity_item_id:null});
@@ -1494,8 +1502,8 @@ assert.equal(drains.at(-1)[1], copiedTask.snapshot.sessionId,
   "ordinary copied session is adopted after returning to Plan");
 probe.switchPane("verify");
 const recordControl = holdControl(copiedTask, "pause");
-assert.equal(controlCount(), controlsBefore + 4);
-update(copiedTask, copiedTask.snapshot.sessionId, {update_type:"record"},
+assert.equal(controlCount(), controlsBefore + 5);
+update(copiedTask, copiedTask.snapshot.sessionId,
   {session_id:copiedTask.snapshot.sessionId, session_state:"canceled", lifecycle_state:"canceled", session_progress:null,
     phase:"verify", active_item:null, gap_first_missed_seq:null, terminal_result:null, progress_inconsistent:false,
     presentation:{value:40, determinate:true, indeterminate:false, item_percent:null}});
@@ -1984,13 +1992,13 @@ const followSnapshot = (itemId, itemType = "integrity", settledId = null) => ({s
   session_state:"active", lifecycle_state:"running", session_progress:"continuation", phase:"verify",
   active_item:itemId === null ? null : {item_id:itemId, item_type:itemType},
   last_settled_integrity_item_id:settledId, presentation:{item_percent:itemId === null ? null : 10}});
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:1"));
 assert.equal(followAnchors.length, 0, "a hidden Inventory pane launches no Follow read");
 probe.switchPane("verify"); await tick();
 assert.equal(followAnchors.length, 1, "pane return resolves the last current active item without another event");
 const oldFollow = heldFollowAnchor;
 for (let index = 20; index > 1; index -= 1) {
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot(null, "integrity", `1:${index}`));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot(null, "integrity", `1:${index}`));
 }
 assert.equal(followAnchors.length, 1, "fast ordinary outcomes keep one automatic read in flight");
 await tick();
@@ -2001,7 +2009,7 @@ await tick(); await tick();
 assert.equal(followAnchors.length, 1, "a busy tick leaves no Follow read queued");
 assert.ok(!followWindows.includes(36), "a superseded automatic anchor cannot request its window");
 assert.equal(followTask.snapshot.progressPresentation.lastSettledIntegrityItemId, "1:2");
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:2"));
 await tick();
 assert.equal(followAnchors.length, 2);
 assert.deepEqual(followAnchors.map(value => value.itemId), ["1:1", "1:2"]);
@@ -2019,17 +2027,17 @@ assert.equal(followReview.follow.scrollOffset, 296);
 assert.equal(followReview.follow.scrollExplicit, true, "Go's context read writes explicitly");
 assert.equal(followAnchors.length, 2, "cached target context needs no second anchor lookup");
 followReview.follow.scrollOffset = null;
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:2"));
 await tick();
 assert.equal(followAnchors.length, 2, "same loaded target progress does not resolve again");
 assert.equal(followReview.follow.scrollOffset, null, "same target progress does not reposition");
 
 heldFollowAnchor = defer();
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1", "integrity", "1:2"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:1", "integrity", "1:2"));
 await tick();
 const beforeCachedGo = followWindows.length;
 assert.equal(followAnchors.at(-1).itemId, "1:1");
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot(null, "integrity", "1:2"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot(null, "integrity", "1:2"));
 probe.pages.inventory.onNavigateCurrent(followReview, false);
 assert.equal(followReview.followRead, null, "a cached Go retires the competing automatic jump");
 heldFollowAnchor.resolve({disposition:"current", view_revision:followReview.summary.view_revision,
@@ -2041,7 +2049,7 @@ assert.equal(followReview.follow.scrollOffset, 296, "the automatic reply cannot 
 assert.equal(followReview.follow.scrollExplicit, true, "a cached Go writes explicitly");
 
 followReview.follow.enabled = false;
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot(null, "integrity", "1:2"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot(null, "integrity", "1:2"));
 assert.equal(followReview.follow.hasTarget, true, "a settled-file handoff retains a real navigation target");
 probe.pages.inventory.onNavigateCurrent(followReview, false); await tick();
 assert.equal(followReview.follow.scrollOffset, 296, "Go remains usable in the gap between files");
@@ -2054,7 +2062,7 @@ heldFollowAnchor = defer();
 const clickedAnchor = heldFollowAnchor;
 probe.pages.inventory.onNavigateCurrent(followReview, false);
 const clickedAnchorCount = followAnchors.length;
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:3"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:3"));
 assert.equal(followAnchors.length, clickedAnchorCount, "progress cannot replace a pending explicit Go");
 heldFollowAnchor = null;
 clickedAnchor.resolve({disposition:"current", view_revision:followReview.summary.view_revision,
@@ -2066,7 +2074,7 @@ probe.travel = false;
 heldFollowAnchor = defer();
 const supersededAnchor = heldFollowAnchor;
 probe.pages.inventory.onNavigateCurrent(followReview, false);
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:1"));
 probe.pages.inventory.onNavigateCurrent(followReview, false);
 heldFollowAnchor = null;
 const beforeLatestGo = followWindows.length;
@@ -2084,7 +2092,7 @@ heldFollowAnchor = defer();
 const enabledExplicit = heldFollowAnchor;
 const beforeEnabledExplicit = followAnchors.length;
 probe.pages.inventory.onNavigateCurrent(followReview, true);
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:2"));
 await tick();
 heldFollowAnchor = null;
 enabledExplicit.resolve({disposition:"current", view_revision:followReview.summary.view_revision,
@@ -2093,7 +2101,7 @@ await tick(); await tick();
 assert.deepEqual(followAnchors.slice(beforeEnabledExplicit).map(value => value.itemId), ["1:1"],
   "progress during explicit Go leaves no automatic successor");
 assert.equal(followReview.follow.anchorIndex, 40);
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:2"));
 await tick();
 assert.equal(followReview.follow.anchorIndex, 300);
 await tick();
@@ -2101,12 +2109,12 @@ probe.pages.inventory.onFollowOverride(followReview, 300, 310);
 assert.equal(followReview.follow.enabled, true);
 heldFollowAnchor = defer();
 followReview.follow.scrollOffset = null;
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:1"));
 await tick();
 assert.equal(followAnchors.at(-1).itemId, "1:1");
 const beforeScrollAway = followWindows.length;
 probe.travel = true;
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:3"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:3"));
 probe.pages.inventory.onFollowOverride(followReview, 0, 10);
 assert.equal(followReview.follow.enabled, false);
 heldFollowAnchor.resolve({disposition:"current", index:40});
@@ -2128,7 +2136,7 @@ assert.equal(followReview.summary.sort_column, "filename");
 assert.equal(followReview.follow.enabled, false, "Go in another view does not enable Follow or change sorting");
 followReview.summary = {...followReview.summary, sort_column:"path"};
 probe.switchPane("plan");
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:1"));
 probe.switchPane("verify"); await tick();
 assert.equal(followAnchors.length, beforeGo + 1, "same-session pane return preserves disabled choice");
 followReview = followTask.review.inventoryReview;
@@ -2137,22 +2145,22 @@ assert.equal(followReview.follow.enabled, true);
 delayedOpen = defer();
 const followReload = app.requestReviewRead(app.INVENTORY_SURFACE, followTask, "invalidated");
 const duringLoad = followAnchors.length;
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:2"));
 assert.equal(followAnchors.length, duringLoad, "loading retains current target without reading through the old owner");
 delayedOpen.resolve({...followReview.summary, task_id:followTask.id, request_id:followTask.snapshot.requestId});
 await followReload; delayedOpen = null; await tick();
 followReview = followTask.review.inventoryReview;
 assert.equal(followAnchors.length, duringLoad + 1, "load completion resolves the latest active item without another event");
 assert.equal(followReview.follow.enabled, true);
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("unmapped-scan", "operation"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("unmapped-scan", "operation"));
 assert.equal(followReview.follow.hasTarget, false, "non-integrity progress cannot invent an Inventory row");
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot(null));
+update(followTask, followTask.snapshot.sessionId, followSnapshot(null));
 assert.equal(followReview.follow.hasTarget, false, "a non-integrity item retires the retained target");
 
 const retiredWindow = defer();
 heldFollowWindow = {...retiredWindow, offset:36};
 const beforeRetiredWindow = followWindows.length;
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:1"));
 await tick();
 assert.ok(followWindows.slice(beforeRetiredWindow).includes(36), "the retired automatic jump reached its window read");
 heldFollowWindow = null;
@@ -2162,8 +2170,6 @@ retiredWindow.resolve(followWindow(followReview.summary.view_revision, 36));
 // Retire the request after its job settles and before its queued adoption.
 queueMicrotask(() => queueMicrotask(() => {
   update(followTask, followTask.snapshot.sessionId,
-    {update_type:"event", event:{body_type:"Gap", body:{first_missed_seq:5}}});
-  update(followTask, followTask.snapshot.sessionId, null,
     {...followSnapshot(null, "integrity", "1:2"), gap_first_missed_seq:5});
 }));
 await tick();
@@ -2184,7 +2190,7 @@ followReview = followTask.review.inventoryReview;
 // Actual read admission uses the latest cursor and the loaded-window budget.
 {
   const priorAnchor = globalThis.inventoryHarness.getInventoryItemAnchor;
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot("1:2"));
   await tick(); await tick();
   followReview.follow.anchorKey = null;
   followReview.follow.anchorIndex = null;
@@ -2192,13 +2198,13 @@ followReview = followTask.review.inventoryReview;
   followTask.review.cadence.automaticReadAt = clock;
   const anchors = followAnchors.length;
   const paints = renders.length;
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90080"));
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90081"));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot("1:90080"));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot("1:90081"));
   await advanceClock(249);
   assert.equal(renders.length, paints, "ordinary Inventory progress does not paint before 250ms");
   await advanceClock(1);
   assert.ok(renders.length > paints, "Inventory progress paints locally at 250ms");
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90081"));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot("1:90081"));
   await advanceClock(249);
   assert.equal(followAnchors.length, anchors, "different-window Follow waits through 499ms");
   await advanceClock(1);
@@ -2206,12 +2212,12 @@ followReview = followTask.review.inventoryReview;
   assert.equal(followAnchors.at(-1).itemId, "1:90081", "500ms admits only the latest cursor");
   await tick(false);
   const windows = followWindows.length;
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90081"));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot("1:90081"));
   await advanceClock(249);
   assert.equal(followWindows.length, windows, "cached ancestor refresh waits through 249ms");
   await advanceClock(1);
   assert.equal(followWindows.length, windows, "cached loaded ancestor paints without a full read at 250ms");
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90081"));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot("1:90081"));
   await advanceClock(249);
   assert.equal(followWindows.length, windows, "local paints do not admit full reads through 499ms");
   await advanceClock(1);
@@ -2224,7 +2230,7 @@ followReview = followTask.review.inventoryReview;
   followTask.review.inventoryViewUnconfirmed = false;
   const localWindows = followWindows.length;
   const localAnchors = followAnchors.length;
-  update(followTask, followTask.snapshot.sessionId, null,
+  update(followTask, followTask.snapshot.sessionId,
     followSnapshot(`${followReview.summary.location_id}:${localFile.row_id}`));
   await advanceClock(249);
   assert.equal(followWindows.length, localWindows);
@@ -2249,7 +2255,7 @@ followReview = followTask.review.inventoryReview;
     failures += 1;
     return Promise.reject(new Error("unavailable"));
   };
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90082"));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot("1:90082"));
   await advanceClock(500); await tick(false);
   await advanceClock(2000); await tick(false);
   assert.equal(failures, 1, "background replay does not retry the failed Follow target");
@@ -2263,7 +2269,7 @@ followReview = followTask.review.inventoryReview;
   followReview.detail = {state:"current", row:highlighted, response:{marker:"old"}};
   globalThis.inventoryHarness.getInventoryDetail = (_task, revision) => Promise.resolve({
     disposition:"current", view_revision:revision, marker:"latest"});
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90083"));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot("1:90083"));
   await advanceClock(500); await tick(false);
   await advanceClock(500); await tick(false);
   assert.equal(followReview.detail.response.marker, "latest");
@@ -2275,7 +2281,7 @@ followReview = followTask.review.inventoryReview;
   await tick(false);
   followReview = followTask.review.inventoryReview;
   const beforeRecovery = followAnchors.length;
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:90084"));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot("1:90084"));
   await advanceClock(500);
   assert.equal(followAnchors.length, beforeRecovery);
   drain(followTask, followTask.snapshot.sessionId)[6](followTask.id, followTask.snapshot.sessionId);
@@ -2300,7 +2306,7 @@ followReview = followTask.review.inventoryReview;
   followReview.follow.enabled = false;
   followReview.follow.anchorKey = null;
   followReview.follow.anchorIndex = null;
-  update(followTask, followTask.snapshot.sessionId, null,
+  update(followTask, followTask.snapshot.sessionId,
     followSnapshot(`${followReview.summary.location_id}:${loadedFile.row_id}`));
   heldFollowAnchor = defer();
   const explicitLoadedAnchor = heldFollowAnchor;
@@ -2308,7 +2314,7 @@ followReview = followTask.review.inventoryReview;
   probe.pages.inventory.onNavigateCurrent(followReview, false);
   assert.equal(followAnchors.length, beforeExplicitLoaded + 1,
     "explicit Inventory Go retains authoritative lookup even for an exact loaded row");
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot(null));
+  update(followTask, followTask.snapshot.sessionId, followSnapshot(null));
   heldFollowAnchor = null;
   explicitLoadedAnchor.resolve({disposition:"current", index:loadedFile.visible_index});
   await tick();
@@ -2321,7 +2327,7 @@ async function nextFollowSession(sessionId) {
   followReview = followTask.review.inventoryReview;
 }
 function finishFollow() {
-  update(followTask, followTask.snapshot.sessionId, {update_type:"record"},
+  update(followTask, followTask.snapshot.sessionId,
     {...followSnapshot(null, "integrity", "1:1"), session_state:"completed",
       lifecycle_state:"completed", session_progress:null});
   assert.equal(followReview.follow.hasTarget, false, "terminal settlement retires current-item navigation");
@@ -2332,7 +2338,7 @@ for (const traveling of [false, true]) {
   followReview.follow.scrollOffset = null;
   const base = followAnchors.length;
   probe.travel = traveling;
-  update(followTask, followTask.snapshot.sessionId, null, {...followSnapshot("1:2"), lifecycle_state:"paused"});
+  update(followTask, followTask.snapshot.sessionId, {...followSnapshot("1:2"), lifecycle_state:"paused"});
   await tick();
   probe.travel = false;
   await tick();
@@ -2359,7 +2365,7 @@ for (const traveling of [false, true]) {
 await nextFollowSession("bc".repeat(16));
 heldFollowAnchor = defer();
 const beforeFinalAnchor = followAnchors.length;
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:2"));
 await tick();
 assert.equal(followAnchors.length, beforeFinalAnchor + 1);
 const beforeLastWindows = followWindows.length;
@@ -2378,9 +2384,10 @@ assert.equal(finalReview.window.integrity.session_id, followTask.snapshot.sessio
 await nextFollowSession("b1".repeat(16));
 followReview.window = followWindow(followReview.summary.view_revision, 0);
 followTask.review.inventoryViewUnconfirmed = true;
-for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
+for (const boundary of ["gap", "repeated gap", "terminal", "pane", "no target"]) {
   followReview.follow.enabled = false;
-  update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
+  update(followTask, followTask.snapshot.sessionId, boundary === "repeated gap"
+    ? {...followSnapshot("1:1"), gap_first_missed_seq:7, loss_count:1} : followSnapshot("1:1"));
   followReview.follow.anchorKey = null;
   followReview.follow.anchorIndex = null;
   followReview.follow.scrollOffset = null;
@@ -2391,16 +2398,16 @@ for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
   const windowsBeforeBoundary = followWindows.length;
   if (boundary === "pane") followTask.review.pane.renew();
   else if (boundary === "no target") {
-    update(followTask, followTask.snapshot.sessionId, null, followSnapshot(null));
+    update(followTask, followTask.snapshot.sessionId, followSnapshot(null));
     assert.equal(followReview.follow.hasTarget, false,
       "same-phase active snapshot retires eligibility before the clock advances");
     assert.equal(followReview.followRead, null,
       "snapshot retirement cancels the original explicit anchor without another Go");
   }
-  else if (boundary === "raw gap") update(followTask, followTask.snapshot.sessionId,
-    {update_type:"event", event:{body_type:"Gap", body:{first_missed_seq:8}}});
-  else update(followTask, followTask.snapshot.sessionId, null,
-    boundary === "gap" ? {...followSnapshot(null), gap_first_missed_seq:7}
+  else if (boundary === "repeated gap") update(followTask, followTask.snapshot.sessionId,
+    {...followSnapshot(null), gap_first_missed_seq:7, loss_count:2});
+  else update(followTask, followTask.snapshot.sessionId,
+    boundary === "gap" ? {...followSnapshot(null), gap_first_missed_seq:7, loss_count:1}
       : {...followSnapshot(null, "integrity", "1:2"), session_state:"completed"});
   if (boundary !== "pane") assert.equal(followReview.follow.hasTarget, false,
     `${boundary} retires the retained ordinary target`);
@@ -2413,7 +2420,7 @@ for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
   assert.equal(followReview.follow.scrollOffset, null, `${boundary} cannot publish the retired jump`);
   if (boundary === "terminal") await nextFollowSession("b2".repeat(16));
   // A new Gap also rereads the shown review; the next boundary acts on that read.
-  if (boundary === "gap") {
+  if (boundary === "gap" || boundary === "repeated gap") {
     await tick();
     assert.notEqual(followTask.review.inventoryReview, followReview, "a Gap rereads the shown Inventory review");
     followReview = followTask.review.inventoryReview;
@@ -2422,7 +2429,7 @@ for (const boundary of ["gap", "raw gap", "terminal", "pane", "no target"]) {
 followTask.review.inventoryViewUnconfirmed = false;
 followReview.follow.enabled = true;
 heldFollowAnchor = defer();
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
+update(followTask, followTask.snapshot.sessionId, followSnapshot("1:1"));
 const closingAnchor = heldFollowAnchor;
 const windowsBeforeRetirement = followWindows.length;
 probe.settings();
@@ -2638,8 +2645,8 @@ assert.equal(raceTask.review.reviewLoading, true);
 assertSameNode(raceTask.review.review, null);
 const raceOpensBeforePhase = calls.filter(([name, taskId]) => name === "plan-open" && taskId === raceTaskId).length;
 update(raceTask, raceSessionId,
-  {update_type:"event", event:{body_type:"PhaseChanged", body:{phase:"verify"}}}, null);
-assert.equal(raceTask.review.workPane, "verify", "raw PhaseChanged ingress opens zero-item linked verification");
+  {...executeProgressSnapshot, session_id:raceSessionId, task_id:raceTaskId, verify_entered:true, phase:"verify"});
+assert.equal(raceTask.review.workPane, "verify", "a host entry fact opens zero-item linked verification");
 delayedPlanOpen = null;
 initialRaceOpen.resolve(planSummaryResponse);
 await tick(); await tick();
@@ -3061,7 +3068,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   const terminal = {...otherSummary, session_state:"completed", lifecycle_state:"completed",
     phase:null, session_progress:null, active_item:null, terminal_result:null,
     presentation:{item_percent:null, indeterminate:false}};
-  update(other, otherSummary.session_id, {update_type:"record"}, terminal);
+  update(other, otherSummary.session_id, terminal);
   const beforeRelease = defer();
   globalThis.inventoryHarness.listTasks = () => beforeRelease.promise;
   await requestList();
@@ -3069,7 +3076,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   globalThis.inventoryHarness.listTasks = () => defer().promise;
   beforeRelease.resolve({tasks:[watchedSummary, {...otherSummary, session_state:"completed"}]});
   await tick();
-  update(other, otherSummary.session_id, {update_type:"progress"}, {...terminal,
+  update(other, otherSummary.session_id, {...terminal,
     session_state:"active", lifecycle_state:"running", session_progress:"continuation"});
   assert.deepEqual({released:other.snapshot.sessionReleased, state:taskSessionState(other),
     snapshot:other.snapshot.snapshot.session_state},
@@ -3106,7 +3113,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   assert.equal(probe.task(other.id), undefined, "an older list cannot resurrect a removed task");
   assert.equal(drains.length, replacementDrains, "discarding the old list attaches no obsolete drains");
 
-  update(watched, watchedSummary.session_id, {update_type:"record"}, {...terminal, ...watchedSummary, session_state:"completed"});
+  update(watched, watchedSummary.session_id, {...terminal, ...watchedSummary, session_state:"completed"});
   release(watched, watchedSummary.session_id);
   assert.equal(taskSessionState(watched), "active", "a retired drain cannot end the replacement");
   assert.equal(watched.snapshot.sessionReleased, false);

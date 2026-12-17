@@ -857,7 +857,7 @@ bounded replay, and orderly teardown. Workflow kinds and pause capability are
 registry data; the dispatcher never interprets domain checkpoints.
 
 Dispatcher authority begins at session admission and ends at session custody,
-control, concurrency, and close. It owns no desktop task, drain, response replay,
+control, concurrency, and close. It owns no desktop task, snapshot transport, response replay,
 domain-effect receipt, detail owner, compensation, or plan-retirement state.
 
 Every workflow registration must transfer a checkpoint detached from producer-
@@ -941,8 +941,7 @@ application association. The aggregate retains receipts and their immutable
 intent, exact association, terminal digest, settlement target, and coarse
 single-flight claims only. It retains no physical-step acknowledgement or
 cursor and never retains an event stream, sink, callback, observer thread,
-transport queue, drain claim, connection, delivery generation, or bridge
-response.
+connection, delivery generation, or bridge response.
 
 Receipt retirement follows the effect owner, not dispatcher custody. A direct
 session-start receipt retires after successful direct session close. A
@@ -962,9 +961,10 @@ key-reuse protocol.
 worker-thread, and subscription lifetime; the application aggregate records no
 independent observer-release acknowledgement or cursor. Dispatcher alone owns
 admitted session custody and close.
-Adapters own only presentation and transport state: bounded response replay,
-queueing, drain claims, connection state, delivery generations, terminal-
-delivery facts, and response delivery.
+The desktop adapter owns bounded command response replay, connection state,
+observation generations and presentation. It reduces events as they arrive
+and retains the exact terminal record and any Terminal event for settlement.
+Page reads are repeatable and consume no events.
 
 Application admission is bounded to 128 active desktop task effects before any
 delivery factory or lower work begins. Adapter start-response state holds at
@@ -978,8 +978,9 @@ entries after their participants leave. Close-response tombstones are a separate
 architecture claims no aggregate retained bytes or whole-runtime memory ceiling
 from them.
 
-Adapter-bound terminal teardown is ordered as delivery fact → application
-settlement → confirmed observer release → dispatcher close → exact runtime
+Adapter-bound terminal teardown is ordered as presentation acknowledgement
+for the terminal revision → application settlement → confirmed observer
+release → dispatcher close → exact runtime
 detail retirement → optional plan/task retirement, then the task drop that
 [INTERFACES](INTERFACES.md#task-lifecycle-ownership) orders. Those fixed cleanup owners
 are independently idempotent or monotone. After failure or interruption, the
@@ -989,8 +990,8 @@ accept repetition; Dispatcher close remains strict, with `SessionNotFound`
 treated as already absent only inside a sealed exact application settlement.
 Application state uses one coarse
 single-flight claim rather than a physical-step journal. A task delivery factory
-may construct provisional adapter queue state before admission; its call frame
-discards that state locally on failure. Neither the service nor `TaskLifecycle`
+may construct provisional adapter observation state before admission. Its call
+frame discards that state locally on failure. Neither the service nor `TaskLifecycle`
 retains or invokes an adapter rollback.
 
 Dispatcher's existing `_AdmissionCleanup` remains unchanged and separate from
@@ -1017,7 +1018,7 @@ Interface lifecycle source ownership is:
 | Application effect receipts, association, compensation, and settlement | `namisync/interfaces/task_lifecycle.py` |
 | Session observation lifetime | `namisync/interfaces/session_observer.py` |
 | Service composition and application-facing operations | `namisync/interfaces/service.py` |
-| Desktop response replay, queue, drain, generation, and delivery state | `namisync/interfaces/web/drain.py` |
+| Desktop command response replay, observation generations and terminal custody | `namisync/interfaces/web/drain.py` |
 | Desktop task presentation snapshots and progress estimates | `namisync/interfaces/web/task_snapshot.py` |
 | Command-line ending of each public typed error (exit, reason, guidance, effect), keyed by qualified class name since interfaces import no core or db class | `namisync/interfaces/cli_errors.py` |
 

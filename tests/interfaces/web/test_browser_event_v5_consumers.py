@@ -27,6 +27,7 @@ from namisync.core.session import (
 )
 from namisync.interfaces.task_port import _TASK_RECORD_PAUSE_SUPPORT
 from namisync.interfaces.web import bridge as bridge_module
+from namisync.interfaces.web.task_snapshot import TaskPresentationState
 from namisync.workflows import EXECUTION_KIND, INVENTORY_KIND, PLAN_KIND, VERIFY_KIND
 from namisync.workflows.views import (
     SessionRecordView,
@@ -51,23 +52,18 @@ import { pathToFileURL } from "node:url";
 globalThis.window = { addEventListener() {} };
 const causes = pathToFileURL(process.argv[1].replace(/bridge\.js$/, "causes.js")).href;
 const source = readFileSync(process.argv[1], "utf8").replace('"./causes.js"', JSON.stringify(causes)) +
-  "\nexport { validateOperationResultView, validateTaskSummary, validateTaskUpdate };";
+  "\nexport { validateOperationResultView, validateTaskSummary, validateTaskSnapshot };";
 const bridge = await import(
   "data:text/javascript;base64," + Buffer.from(source).toString("base64")
 );
 const corpus = JSON.parse(readFileSync(0, "utf8"));
 const mismatches = [];
 for (const item of corpus.cases) {
-  const sessionId = item.session_id ?? corpus.session_id;
   let actual;
-  if (item.kind === "event") {
-    actual = bridge.validateTaskUpdate(
-      { update_type: "event", event: item.value }, sessionId,
-    );
-  } else if (item.kind === "record") {
-    actual = bridge.validateTaskUpdate(
-      { update_type: "record", record: item.value }, sessionId,
-    );
+  if (item.kind === "snapshot") {
+    actual = bridge.validateTaskSnapshot(item.value, {
+      taskId: corpus.task_id, sessionId: corpus.session_id, snapshotRevision: null,
+    });
   } else if (item.kind === "task-summary") {
     actual = bridge.validateTaskSummary(item.value);
   } else {
@@ -81,7 +77,7 @@ if (mismatches.length) throw new Error(mismatches.join("\n"));
 """
     completed = subprocess.run(
         [str(node), "--input-type=module", "--eval", script, str(BRIDGE_JS)],
-        input=json.dumps({"session_id": SESSION_ID, "cases": cases}),
+        input=json.dumps({"task_id": TASK_ID, "session_id": SESSION_ID, "cases": cases}),
         capture_output=True,
         check=False,
         text=True,
@@ -90,13 +86,16 @@ if (mismatches.length) throw new Error(mismatches.join("\n"));
     assert completed.returncode == 0, completed.stderr
 
 
-def test_required_node_accepts_each_canonical_python_event_projection() -> None:
+def test_required_node_accepts_snapshots_for_each_canonical_python_event() -> None:
+    state = TaskPresentationState(TASK_ID, SESSION_ID, supports_pause=True)
     cases = [
         {
             "name": body_type,
-            "kind": "event",
+            "kind": "snapshot",
             "expected": True,
-            "value": dispatch_result(session_event_view(envelope_from_dict(event_envelope(body_type))))["result"],
+            "value": state.advance(
+                session_event_view(envelope_from_dict(event_envelope(body_type))), 0,
+            ).snapshot(),
         }
         for body_type in bodies()
     ]
@@ -179,80 +178,34 @@ def test_required_node_operation_result_keeps_review_fact_truth() -> None:
     _assert_node_cases(cases)
 
 
-def test_required_node_session_record_keeps_timestamp_boundary() -> None:
-    result = dispatch_result(operation_result_view(OperationResult(SessionState.COMPLETED)))["result"]
-    record = dispatch_result(SessionRecordView(
-        SESSION_ID,
-        PLAN_KIND,
-        "completed",
-        False,
-        "2026-08-25T00:00:00+00:00",
-        None,
-        "2026-08-25T00:00:00+00:00",
+def test_required_node_snapshot_keeps_timestamp_boundary() -> None:
+    record = SessionRecordView(
+        SESSION_ID, PLAN_KIND, "completed", False,
+        "2026-08-25T00:00:00+00:00", None, "2026-08-25T00:00:00+00:00",
         operation_result_view(OperationResult(SessionState.COMPLETED)),
-    ))["result"]
-    assert record["result"] == result
-    cases = []
-    for name, timestamp, accepted in UTC_TIMESTAMP_CASES:
-        value = deepcopy(record)
-        value["created_at"] = timestamp
-        cases.append({
-            "name": name,
-            "kind": "record",
-            "expected": accepted,
-            "value": value,
-        })
-
+    )
+    snapshot = TaskPresentationState(TASK_ID, SESSION_ID, supports_pause=False).advance(record, 0).snapshot()
+    cases = [
+        {"name": name, "kind": "snapshot", "expected": accepted,
+         "value": {**snapshot, "ended_at": timestamp}}
+        for name, timestamp, accepted in UTC_TIMESTAMP_CASES
+    ]
     _assert_node_cases(cases)
 
 
-def test_required_node_session_record_keeps_task_kind_pause_contract() -> None:
-    record = dispatch_result(SessionRecordView(
-        SESSION_ID,
-        PLAN_KIND,
-        "completed",
-        False,
-        "2026-08-25T00:00:00+00:00",
-        None,
-        "2026-08-25T00:00:00+00:00",
-        operation_result_view(OperationResult(SessionState.COMPLETED)),
-    ))["result"]
+def test_required_node_snapshot_keeps_control_contract() -> None:
     cases = []
     for kind, supports_pause in _TASK_RECORD_PAUSE_SUPPORT.items():
-        value = deepcopy(record)
-        value.update(kind=kind, supports_pause=supports_pause)
-        cases.append({
-            "name": f"{kind}-canonical-capability",
-            "kind": "record",
-            "expected": True,
-            "value": value,
-        })
-        wrong = deepcopy(value)
-        wrong["supports_pause"] = not supports_pause
-        cases.append({
-            "name": f"{kind}-wrong-capability",
-            "kind": "record",
-            "expected": False,
-            "value": wrong,
-        })
-    unknown = deepcopy(record)
-    unknown["kind"] = "sync-execute"
-    cases.append({
-        "name": "unknown-task-kind",
-        "kind": "record",
-        "expected": False,
-        "value": unknown,
-    })
-    for invalid in ([VERIFY_KIND], 1):
-        coercive = deepcopy(record)
-        coercive["kind"] = invalid
-        cases.append({
-            "name": f"coercive-task-kind-{type(invalid).__name__}",
-            "kind": "record",
-            "expected": False,
-            "value": coercive,
-        })
-
+        state = TaskPresentationState(
+            TASK_ID, SESSION_ID, supports_pause=supports_pause,
+        ).recover_lifecycle("running", True)
+        snapshot = state.snapshot()
+        assert snapshot["can_pause"] is supports_pause
+        cases.extend((
+            {"name": kind, "kind": "snapshot", "expected": True, "value": snapshot},
+            {"name": f"{kind}-invalid-pause", "kind": "snapshot", "expected": False,
+             "value": {**snapshot, "can_pause": True, "session_progress": "none"}},
+        ))
     _assert_node_cases(cases)
 
 

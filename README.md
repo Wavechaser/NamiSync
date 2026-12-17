@@ -335,7 +335,9 @@ and data isolation. The
 [second pass](docs/M2_PLAN.md#further-simplification) now loads only
 visible reviews, moves between loaded rows locally, treats folder
 availability as advisory and reconciles late task creation after a removal.
-The desktop observation decision remains open.
+The desktop now reads current task snapshots. The host keeps collecting
+results while the page is busy and holds final status until the page
+has displayed it.
 
 ### M2 Segment B
 

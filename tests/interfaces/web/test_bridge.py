@@ -1125,13 +1125,13 @@ def test_dispatch_rechecks_origin_and_returns_hostile_text_as_data() -> None:
     hostile = '</script><img src=x onerror="alert(1)">'
     bridge = _dispatcher(
         document,
-        {"next_events": lambda payload: [{"path": payload["path"]}]},
+        {"read_task_snapshot": lambda payload: [{"path": payload["path"]}]},
     )
     command = json.dumps(
         {
             "schema_version": BRIDGE_SCHEMA_VERSION,
             "request_id": _REQUEST_ID,
-            "command": "next_events",
+            "command": "read_task_snapshot",
             "payload": {"path": hostile},
         }
     )

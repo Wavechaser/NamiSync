@@ -16,8 +16,6 @@ const status = document.querySelector("#status");
 const tasks = new Map();
 const samples = [];
 const gaps = [];
-const terminalEventLatencies = [];
-const terminalRecordLatencies = [];
 const SAMPLE_REPORT_BATCH_SIZE = 100;
 const MAX_PENDING_ORDINARY_SAMPLE_REPORTS = 4;
 const MAX_PENDING_SAMPLE_REPORTS = 16;
@@ -124,21 +122,6 @@ function fixtureBytes(value) {
 }
 
 
-function summarizeCoreTerminal(result) {
-  return {
-    status: result.status,
-    recording: result.recording,
-    audit: result.audit,
-    disposition: result.disposition,
-    canceled: result.canceled,
-    phase_count: result.phases.length,
-    bytes_done: fixtureBytes(result.bytes_done),
-    bytes_total: fixtureBytes(result.bytes_total),
-    error: result.error,
-  };
-}
-
-
 function summarizeRecordTerminal(result) {
   return {
     headline: result.headline,
@@ -156,69 +139,6 @@ function summarizeRecordTerminal(result) {
 }
 
 
-function summarizeStateChanged(body) {
-  return { state: body.state };
-}
-
-
-function recordSample(sampleClass, update) {
-  if (failureReported) return;
-  const event = update.update_type === "event" ? update.event : null;
-  const record = update.update_type === "record" ? update.record : null;
-  const at = event?.at ?? record?.ended_at;
-  const observedAt = Date.now();
-  const emittedAt = Date.parse(at);
-  const latency = observedAt - emittedAt;
-  if (!Number.isFinite(latency)) {
-    throw new TypeError("benchmark event timestamp is invalid");
-  }
-  const sample = {
-    class: sampleClass,
-    event_id: event?.body_type === "ItemOutcome"
-      ? event.body.item_id
-      : event?.body_type ?? (record === null ? null : "record"),
-    event_result: event?.body_type === "ItemOutcome"
-      ? event.body.result
-      : event?.body_type === "Terminal"
-        ? summarizeCoreTerminal(event.body.result)
-        : event?.body_type === "StateChanged"
-          ? summarizeStateChanged(event.body)
-        : record?.result === null || record === null
-          ? null
-          : summarizeRecordTerminal(record.result),
-    latency_ms: latency,
-    observed_offset_ms: benchmarkStartedAt === null
-      ? null
-      : performance.now() - benchmarkStartedAt,
-    position: event?.body_type === "Progress"
-      ? fixtureBytes(event.body.bytes_done)
-      : null,
-    record_state: record?.state ?? null,
-    session_id: event?.session_id ?? record.session_id,
-    sequence: event?.sequence ?? null,
-  };
-  if (sampleClass === "terminal_event" || sampleClass === "terminal_record") {
-    flushSamples(true);
-  }
-  samples.push(sample);
-  if (sampleClass === "terminal_event") {
-    terminalEventLatencies.push(sample.latency_ms);
-  }
-  if (sampleClass === "terminal_record") {
-    terminalRecordLatencies.push(sample.latency_ms);
-  }
-  if (
-    samples.length >= SAMPLE_REPORT_BATCH_SIZE ||
-    sampleClass === "terminal_event" ||
-    sampleClass === "terminal_record"
-  ) {
-    flushSamples(
-      sampleClass === "terminal_event" || sampleClass === "terminal_record",
-    );
-  }
-}
-
-
 async function finish() {
   if (failureReported) return;
   flushSamples();
@@ -229,8 +149,6 @@ async function finish() {
     progress_monotonic: progressMonotonic,
     session_ids: [...tasks.values()].map((task) => task.identity.session_id),
     task_count: tasks.size,
-    terminal_event_latencies_ms: terminalEventLatencies,
-    terminal_record_latencies_ms: terminalRecordLatencies,
     terminal_record_count: terminalRecords,
   });
   renderText(status, "Benchmark complete. The parent harness will close this window.");
@@ -241,45 +159,42 @@ async function finish() {
 }
 
 
-function acceptUpdate(task, update) {
-  if (failureReported) return;
-  if (update === null) return; // Snapshot-only catch-up is not an event sample.
-  if (update.update_type === "record") {
-    recordSample("terminal_record", update);
-    terminalRecords += 1;
-    if (terminalRecords === 4) {
-      void finish().catch((error) => fail(error, "finish"));
-    }
-    return;
+function acceptUpdate(task, snapshot) {
+  if (failureReported || task.revision === snapshot.revision) return;
+  if (snapshot.revision < task.revision || task.terminal) {
+    throw new Error("benchmark snapshot regressed");
   }
-  const event = update.event;
-  if (event.body_type === "Progress") {
-    const completed = fixtureBytes(event.body.bytes_done);
-    if (completed < task.lastProgress) {
-      progressMonotonic = false;
-    }
-    task.lastProgress = completed;
-    recordSample("progress", update);
-    return;
+  if (snapshot.loss_count || snapshot.gap_first_missed_seq !== null || snapshot.progress_inconsistent) {
+    gaps.push({ session_id: snapshot.session_id, revision: snapshot.revision });
   }
-  if (event.body_type === "ItemOutcome") {
-    recordSample("reliable", update);
-    return;
+  const terminal = snapshot.session_state !== "active";
+  const result = terminal ? summarizeRecordTerminal(snapshot.terminal_result) : null;
+  const position = terminal ? result.bytes_done
+    : snapshot.presentation.determinate ? Math.round(snapshot.presentation.value * 15) : null;
+  if (position !== null) {
+    if (position < task.lastProgress) progressMonotonic = false;
+    task.lastProgress = position;
   }
-  if (event.body_type === "StateChanged") {
-    recordSample("reliable", update);
-    return;
-  }
-  if (event.body_type === "Terminal") {
-    recordSample("terminal_event", update);
-    return;
-  }
-  if (event.body_type === "Gap") {
-    gaps.push({
-      session_id: event.session_id,
-      sequence: event.sequence,
-      first_missed_seq: event.body.first_missed_seq,
-    });
+  const label = terminal ? result.headline : snapshot.lifecycle_state;
+  renderText(task.row, `${label}: ${task.lastProgress} / 1500`);
+  const sample = {
+    session_id: snapshot.session_id,
+    revision: snapshot.revision,
+    observed_ms: Date.now(),
+    observed_offset_ms: performance.now() - benchmarkStartedAt,
+    position,
+    settled: snapshot.last_settled_operation_id,
+    lifecycle: snapshot.lifecycle_state,
+    state: snapshot.session_state,
+    result,
+  };
+  task.revision = snapshot.revision;
+  task.terminal = terminal;
+  if (terminal) flushSamples(true);
+  samples.push(sample);
+  if (terminal || samples.length >= SAMPLE_REPORT_BATCH_SIZE) flushSamples(terminal);
+  if (terminal && ++terminalRecords === 4) {
+    void finish().catch((error) => fail(error, "finish"));
   }
 }
 
@@ -310,8 +225,6 @@ function fail(error, source = "task") {
     session_ids: [...tasks.values()]
       .map((task) => task.identity.session_id),
     task_count: tasks.size,
-    terminal_event_latencies_ms: terminalEventLatencies,
-    terminal_record_latencies_ms: terminalRecordLatencies,
     terminal_record_count: terminalRecords,
   };
   void reporting.then(() => dispatchInteractive(
@@ -337,12 +250,14 @@ async function start() {
     (value) => Array.isArray(value) && value.length === 4 && value.every(isTaskStart),
   );
   for (const identity of starts) {
-    const task = { identity, lastProgress: 0 };
+    const row = document.createElement("p");
+    status.after(row);
+    const task = { identity, row, revision: -1, lastProgress: 0, terminal: false };
     tasks.set(identity.task_id, task);
     startTaskDrain(
       identity.task_id,
       identity.session_id,
-      (update) => acceptUpdate(task, update),
+      (snapshot) => acceptUpdate(task, snapshot),
       (error) => fail(error, `task:${identity.task_id}`),
     );
   }

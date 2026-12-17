@@ -889,31 +889,13 @@ above supplies the release profile's summary/page/recording observations.
 
 ### Bridge transport custody
 
-AB-8 changes the current `next_events` response to include one compact Python
-task snapshot. A current-source observation must include snapshot construction,
-byte admission and browser adoption; timing the retired browser reducer is not
-the same endpoint. Rate/ETA estimates are product feedback based on monotonic
-sink-acceptance samples, independent of drain cadence, not throughput
-measurements. Existing historical JSON is unchanged;
-it does not measure the new snapshot owner or certify its retained memory.
-The functional AB-8 checks count bounded publication and retain the existing
-large Plan window/detail witnesses without establishing a new speed target.
-
-`python -m tools performance --list` lists the current optional diagnostic
-cases; `python -m tools performance bridge-event installed --json
-build/bridge-event.json` runs the bridge case. It stages driver and page assets from the
-working tree but builds the measured product wheel from archived HEAD; the
-report labels `driver_source` and `product_source` separately. The v5 fixture
-requires exact production and extended command catalogs, including inventory
-commands. Its positive receipt test obtains names from production composition;
-missing, extra or duplicate names still invalidate the observation. The fixture
-decodes its 1–1,500 byte coordinates, checks item-free terminal facts, and
-retains ordered ItemOutcome IDs as its independent item witness. Its bounded
-native child publishes the first browser report failure before Close and keeps
-partial sample and producer streams when cancellation ends the fixture early.
-An incomplete or v4-only observation does not satisfy current event-v5
-transport correctness or the frozen SH-G-8 custody claim; that claim's record
-is below.
+The [S15 diagnostics](#s15-transport-diagnostics) describe current
+observation timing and custody. The AB-8 diagnostic used the earlier
+`next_events` response with a Python task snapshot. Its v5 page decoded
+1–1,500 byte coordinates, checked item-free terminal facts and used
+ordered ItemOutcome IDs as its independent browser witness. Its endpoint
+and memory roots differ from those for current snapshots. Rate and ETA
+remain product feedback based on monotonic sink samples.
 
 The 2026-10-04 command-catalog repair run used archived product `5b62ee5` and
 the corrected working-tree driver. `installed.json` ([EV-0007](../evidence/EV-0007/README.md))
@@ -944,10 +926,113 @@ bytes, with three fresh runs below that ceiling. These results do not claim
 complete-domain or current v5 transport memory containment. [BRIDGE](BRIDGE.md#evidence-and-ongoing-checks)
 owns the accepted custody behavior and current gate status.
 
-Current bridge timing is closed for the recorded final R3 profile above.
-SH-G-15 has the scoped user disposition and completed/partial records below;
-neither remains an unmeasured preparatory obligation. Frozen v1 custody,
-current event-v5 timing and whole-application resources remain distinct claims.
+The R3 timing results above remain bound to their recorded profile and
+transport. Frozen v1 custody, installed bridge timing and whole-application
+resources remain distinct claims.
+
+## S15 transport diagnostics
+
+### Selection study — 2026-12-17
+
+These Windows diagnostics compare the ordered drain at `75275191` (A)
+with continuous host reduction and repeatable state reads (C). They inform
+the [design decision](M2_PLAN.md#further-simplification). They establish
+neither installed stall frequency nor a release timing pass.
+
+**Page stalls.** CPython 3.15.2, one run per cell. Pace two seconds of
+successful copy ItemOutcomes at fixed intervals, distinct sequential
+32-hex IDs, then emit Terminal with a completed record. Use EventHub
+(replay 128, subscriber 64), SessionObserver, a synthetic dispatcher
+record source and a sync-execution task with exact membership. Hold the
+simulated page from time zero, then issue reads back to back with a
+50 ms host wait. A uses TaskRegistry.drain with bridge byte admission
+and requests recovery at first missed sequence, accepting a matching
+leading Gap. C uses TaskRegistry.read_task_snapshot with the preceding
+revision on the S15 working source (drain, task_snapshot and observer
+Git blobs `42f26719`, `6e31e300`, `8f0c2b15`). Count missing IDs in
+host live evidence before release. No ledger, real copy or WebView.
+
+| Rate/s | Page delay | Other delay | Missing A / C | First Gap A / C | Reads A / C | Terminal emit to final read, ms A / C |
+| ---: | ---: | --- | --- | --- | --- | --- |
+| 360 | 0 | None | 0 / 0 of 720 | none / none | 69 / 721 | 1.85 / 0.30 |
+| 360 | 1 s | None | 235 / 0 of 720 | 66 / none | 37 / 360 | 3.40 / 0.35 |
+| 360 | 2 s | None | 655 / 0 of 720 | 66 / none | 3 / 1 | 38.42 / 2.42 |
+| 1,000 | 2 s | None | 1,935 / 0 of 2,000 | 66 / none | 3 / 1 | 12.59 / 0.99 |
+| 360 | 0 | Hold first observer offer 600 ms | 153 / 153 of 720 | 2 / 2 | 59 / 514 | 1.44 / 0.30 |
+
+At two seconds A had captured 65 IDs when the full adapter queue
+blocked observation. Subscriber ejection left a Gap. Recovery after
+completion supplied the final record alone. The one-second case
+recovered some tail while active. C retained all live IDs during page
+stalls, exposed genuine observer loss and returned the same terminal
+snapshot on reread. Immediate readers can issue many more requests under
+C. Read counts exclude the terminal equality check. Timings are single
+samples and include any remaining page delay.
+
+**Host prototype.** At the baseline, initialize one registry task from
+the drain test fixtures. Compare offer through byte-admitted read with
+reducing each offer under the task condition and admitting just the
+detached snapshot. Require the same display state apart from task ID.
+Alternate A/C order after one warm-up pair. These are medians of 19
+pairs in one Python process (seven for the maximum reliable event).
+Byte counts are compact UTF-8 result JSON, encoded outside the timing.
+Raw iteration values were not retained.
+
+| Payload | Offer plus read, µs A / C | Result bytes A / C |
+| --- | --- | --- |
+| Control | 181 / 68 | |
+| 64 ordinary outcomes | 6,135 / 894 | 37,340 / 699 |
+| Terminal and record | 376 / 134 | |
+| Failed record, five recording issues and three phase details of 1,024 escaped characters each | 473 / 227 | 101,226 / 50,740 |
+| 1 MiB reliable event and control | 609 / 89 | |
+
+For 64 outcomes the offer alone rose from 56 to 840 µs. Process CPU
+for 300 batches of the same 64 facts with advancing sequences was
+1,766 / 266 ms. For 1,000 batches of 25 Progress updates plus one
+control it was 328 / 484 ms. C pays to reduce intermediate Progress
+that A could discard in the adapter.
+
+**Browser prototype.** Use the drain-manager Node 24.22.1 harness
+to resolve a synthetic native response through validation to the
+terminal callback. Two fresh processes per design in A/C/C/A order,
+50 warm-ups then 300 samples per payload. For a final record alone,
+process medians ranged from 22.9–23.0 µs (A) and 9.6–9.9 µs (C),
+1,906 / 1,205 ASCII JSON bytes. With 63 preceding state changes,
+medians were 63.3–68.6 and 8.1–8.4 µs, 14,623 / 1,206 bytes.
+The prototype included an extra item revision. Only aggregate timings
+survived. This excludes native scheduling, rendering and release.
+
+### Live checks
+
+Run `python -m tools performance bridge-event installed --json
+build/bridge-event.json` from a clean checkout. The report labels the
+archived HEAD product wheel and working-tree driver separately. Preserve
+the R3 four-task, 60-second producer schedule and profile checks. Each
+task emits 1,500 Progress updates and 150 reliable outcomes. The child
+timestamps each reduction under the host lock and records revision,
+sequence, epoch milliseconds, event kind and fixture detail in
+`publications`. Require ordered sequences and exact successful IDs,
+lifecycle, Terminal and record. The page renders current status, then
+records time, revision, progress, latest settlement and terminal facts
+in `raw_samples`. Charge every publication to the first DOM update
+covering its revision, including intermediate states skipped by the page.
+Check final record end to display separately against the reliable maximum.
+Keep the existing latency limits and reject loss, regressing samples,
+catalog drift and incomplete delivery. This times DOM updates, not pixel
+presentation. Failure receipts preserve the first browser error and
+available partial streams.
+
+The live SH-G-8 drift guard in `test_bridge_transport_custody_live.py`
+uses the frozen calibration-a input and ceiling above. It samples
+identity-deduplicated replay and subscriber deques, one immutable host
+state per task and terminal metadata. Terminal result subtrees remain
+separate. Check 60 quiescent ordinary ticks, then the terminal path cut.
+For maximum custody hold outcome 65 outside the task lock after 64
+reductions, then fill each subscriber with the last 64 outcomes while
+replay holds 128. The old adapter count survives only in the frozen
+input partition. Validate exact host order, no Gap, terminal truth,
+repeatable reads and release on both fixtures. This guard does not
+recalibrate [EV-0054](../evidence/EV-0054/README.md).
 
 ## Release resource results
 

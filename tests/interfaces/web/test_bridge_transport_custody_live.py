@@ -139,9 +139,10 @@ def test_current_v5_progress_representation_overlay_is_complete() -> None:
     from namisync.core.events import Envelope, Progress
     from namisync.workflows.views import SessionEventView
 
-    overlay = child.CURRENT_V5_TRANSPORT_REPRESENTATION
+    overlay = child.CURRENT_TRANSPORT_REPRESENTATION
     assert set(overlay) == {
         "scope",
+        "host_state",
         "typed_envelope",
         "session_event_view",
         "progress_body",
@@ -149,6 +150,9 @@ def test_current_v5_progress_representation_overlay_is_complete() -> None:
         "reliable_bodies",
         "maximum_no_gap",
         "aliasing",
+    }
+    assert set(overlay["host_state"]) == {
+        "presentation_state", "terminal_event", "terminal_record",
     }
     assert set(overlay["typed_envelope"]["fields"]) == {
         field.name for field in fields(Envelope)
@@ -172,6 +176,7 @@ def test_current_v5_progress_representation_overlay_is_complete() -> None:
         "ItemOutcome",
     }
     for family in (
+        overlay["host_state"],
         overlay["typed_envelope"]["fields"],
         overlay["session_event_view"]["fields"],
         overlay["progress_body"],
@@ -560,7 +565,7 @@ def test_windows_pymalloc_qualifier_rejects_ambiguous_profiles(
 @pytest.mark.parametrize(
     "corrupt",
     [
-        lambda artifact: artifact.update(schema_version=2),
+        lambda artifact: artifact.update(schema_version=1),
         lambda artifact: artifact["hashes"].update(runtime_sha256="0" * 64),
         lambda artifact: artifact["hashes"].update(
             runtime_qualifier_sha256="0" * 64
@@ -570,6 +575,7 @@ def test_windows_pymalloc_qualifier_rejects_ambiguous_profiles(
         ),
         lambda artifact: artifact["structural_facts"].update(task_count=3),
         lambda artifact: artifact["ordinary"]["delivered"].update(outcomes=599),
+        lambda artifact: artifact["ordinary"].update(host_states=3),
         lambda artifact: artifact["maximum_no_gap"]["queue_lengths"].update(
             replay=[127, 128, 128, 128]
         ),

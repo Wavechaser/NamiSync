@@ -443,6 +443,11 @@ pane.render(task);
 const armedCancel = () => cancelControl.ariaPressed === "true";
 cancelControl.click();
 assert.ok(armedCancel());
+task.snapshot.snapshot.lifecycle_changes = 2;
+pane.render(task);
+assert.ok(!armedCancel(), "a Pause and Resume between observations disarm Cancel");
+cancelControl.click();
+assert.ok(armedCancel());
 const armedSession = task.snapshot.sessionId;
 task.snapshot.sessionId = "c".repeat(32);
 setControl(task, "running");
@@ -1804,7 +1809,7 @@ assert.deepEqual(liveReview.activeRefreshTarget, blockedRefreshTarget);
 assert.equal(liveReview.detail, blockedFollowDetails);
 assert.equal(liveHighlights.length, blockedFollowHighlights, "blocked row gestures remain inert");
 liveReview.operation = null;
-probe.drains.get(liveTask.id).update(null, {session_id:liveTask.snapshot.sessionId,
+probe.drains.get(liveTask.id).update({session_id:liveTask.snapshot.sessionId,
   session_state:"active", lifecycle_state:"running", session_progress:"continuation", phase:"verify",
   active_item:{item_id:"1:60", item_type:"integrity"}, presentation:{item_percent:25}});
 await settle();
@@ -1814,7 +1819,7 @@ assert.deepEqual(blockedFollowAnchors, []);
 assert.equal(treeViewport.scrollTop, 40 * 24);
 assert.equal(liveReview.activeNodeId, blockedFollowNode);
 assert.deepEqual(liveReview.activeRefreshTarget, blockedRefreshTarget);
-probe.drains.get(liveTask.id).update(null, {session_id:liveTask.snapshot.sessionId, session_state:"completed",
+probe.drains.get(liveTask.id).update({session_id:liveTask.snapshot.sessionId, session_state:"completed",
   phase:null, active_item:null, presentation:{item_percent:null}});
 probe.drains.get(liveTask.id).release();
 app.panel.render(liveTask);

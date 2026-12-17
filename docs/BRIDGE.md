@@ -10,43 +10,40 @@ The source under `namisync/core/` is canonical for implemented Python fields, en
 
 Identifiers are opaque. `HexId` is 32 lowercase hexadecimal characters; current task and slot identifiers have their declared prefix plus that suffix; other grammars belong to their subject contracts. A `SafeInt` is a non-Boolean JSON integer in `0..9_007_199_254_740_991`; `Scalar64` is a canonical unsigned decimal string within signed 64-bit range. `FileIndex128` stays canonical decimal text and is opaque identity, never JSON arithmetic. The complete current grammar is tested with the source-owned validators and browser policy mirror.
 
-## Current event and drain protocol
+## Task observation protocol
 
-Production core events are v5. There is no positive v3/v4 compatibility path. The bridge response envelope is independently v1; each live event carries the nested `schema_version: 5` and the exact `body_type`/`body` pair from `CORE.md`. A `SessionEventView` carries session id, positive sequence, strict UTC timestamp, schema version, body type, and body. A terminal `SessionRecordView` carries a non-null result consistent with its terminal state. A drain update is exactly `{update_type:"event",event:SessionEventView}` or `{update_type:"record",record:SessionRecordView}`. The response has no cursor, acknowledgement, receipt, has_more, or echoed replay value. A result-free snapshot is not a terminal update and cannot release a session.
-
-Task terminal records describe the current session independently of the retained
-task kind. Within each native/browser owner, summary admission and terminal
-capability validation use the same session-kind catalog; stable task kinds and
-internal lifecycle effect kinds remain separate. Plan and inventory sessions do
-not support pause; execution and integrity sessions do. A fast terminal result must reach the task
-queue and release path just as a later result does. Exact source-owned record
-validation remains in `task_port.py` and its browser consumer.
+Core v5 events remain ordered on the backend. Each desktop task reduces
+them as its observer receives them, even when the page is absent. The
+page receives only a v6 snapshot inside the v1 bridge response. Plan
+and Inventory scans cannot pause. Execution and integrity sessions can.
 
 For a row-limit refusal, the event-v5 and browser result validators recognize
 the current 150,000 and historical 120,000 row limits. Both are JSON integers
 with a null byte limit. The displayed value comes from the terminal fact.
 
-`next_events` is the current observation operation. It identifies the task, exact session, fresh drain id, and optional positive replay sequence, returns the longest response-byte-admitted ordered prefix of zero to 64 updates and consumes only that prefix. The 8 MiB response wall may admit fewer than 64. The server wait is at most 25 seconds and the browser deadline is 30 seconds. A valid reliable envelope is at most 1,048,576 canonical UTF-8 bytes before sequence, queue, replay, subscriber, or audit mutation, so one valid queue head fits the response wall.
+`read_task_snapshot` reads one session's current state. A null revision
+requests it immediately. At the current revision a reader can wait up to
+25 seconds for a change. A terminal result returns immediately. A future
+revision is invalid. The browser keeps one outstanding read per session
+with a 30-second deadline. Multiple readers spend nothing and cannot
+supersede each other. A timeout or lost reply needs only a reread.
+The host returns a complete snapshot within the 8 MiB response limit.
+The independent 1 MiB reliable envelope limit still applies upstream.
 
-Progress is lossy and may be coalesced; numeric sequence holes alone do not trigger recovery. An explicit `Gap` is visible, stops later batch application, and starts recovery from its first missing sequence. Transport uncertainty uses a new drain id and replay from the last accepted non-Gap sequence plus one. The browser validates the whole response before adoption: an invalid wrapper, order, lifecycle relation, Gap cursor or snapshot changes no accepted cursor and runs no callback. A matching leading Gap on recovery proves the prefix is gone; preserve it, apply the available tail, and do not loop. A terminal record stops draining without erasing a visible loss.
+A page stall cannot fill a desktop event queue. Backend subscriber loss
+can still occur. Preserve the earliest missed sequence and a loss count,
+including new loss after an earlier gap. Numeric sequence holes from
+replaceable progress alone do not count. On exhaustion the observer
+checks the current record and follows the available tail. A failed
+subscription marks uncertainty and requires host repair on a read.
 
-The adapter queue is bounded to 64 updates. New Progress replaces queued Progress or is discarded when reliable entries fill the queue. Reliable events and terminal records may evict Progress, never reliable data; an all-reliable queue backpressures its observation sink until drain or shutdown. One drain at a time owns a task; a competing drain supersedes and wakes the incumbent, waits within its bound, then returns the typed busy result. A progress-only drain may linger once for 150 ms from first availability without extending that deadline.
-
-A drain containing only eligible successful results and optional Progress may
-collect further results for at most 25 ms from its first observation of that
-eligible queue. Eligible COPY results retain the execution-only rule: succeeded,
-with no reason, recording issue, omitted or retained detail. Eligible integrity
-results belong to the admitted ordinary Baseline/Verify/Rebaseline mode or linked
-Verify, with matching phase, recorded row/location identity, `ok` recording,
-`applied` or `noop` disposition, no reason/detail and no omitted detail.
-Baseline/Rebaseline accepts `baselined`; ordinary Verify accepts `baselined`
-or `verified`; linked Verify accepts `verified`.
-One fixed deadline covers the collected results, does not extend with later
-arrivals and remains capped by the outer drain deadline; a prequeued eligible
-backlog may incur that same single wait. Other reliable events, failures or
-recording issues, Gap, terminal, recovery, a full queue, close, and supersession
-bypass collection immediately. Results remain individually ordered reliable
-events; filesystem mutations and durable recording are never batched by the adapter.
+The host retains the exact terminal record and any Terminal event.
+A listing reports the session active until release. Even first attachment
+by list must present the terminal snapshot. On presentation failure retry
+the same frozen value. Only successful presentation permits the browser
+to acknowledge the matching task, session and terminal revision via
+`release_terminal_session`. A pending Close waits for release. A lost
+release reply uses original-command recovery.
 
 Terminal release and explicit task close are distinct operations. Releasing an exact terminal session unsubscribes/closes that session after terminal delivery while retaining the reviewed task; closing explicitly retires the task. No uncertainty route disposes of a task implicitly. Implemented ownership and cleanup sequencing are in `INTERFACES.md`.
 
@@ -95,22 +92,20 @@ existing event fields. PRESENTATION and DESKTOP_UI own view/interaction semantic
 ### Authoritative task snapshots
 
 The Python desktop adapter owns task presentation reduction and progress
-estimation. Each drain response carries one detached, bounded snapshot with
-an independent internal wire version, exact task/session identity and a safe
-revision. `task_port.py` owns the drain wrapper; `web/task_snapshot.py` owns the
-snapshot fields and reduces captured observations under the drain's existing
-task owner. Browser
-admission checks version, identity, revision, canonical scalars and renderable
-shape before one atomic adoption. It does not replay progress or attempt rules.
-The current internal snapshot version is 5; browser admission refuses version 4
-and earlier rather than translating them. It publishes derived display facts,
-active item identity, separate latest settled execution and integrity item
-IDs, the session lifecycle, and session progress and control capabilities. It
-omits raw Progress, phase authority, attempt counters and duplicate aggregate
-percentages. Each
-settled ID comes from its reliable outcome in the admitted prefix. A new Gap
-clears both IDs. Terminal delivery retains them, as does replay of an older Gap
-when the reducer is already ahead.
+estimation. `web/task_snapshot.py` owns the state under the task lock.
+Each publication carries exact task/session identity and a safe revision.
+The browser validates identity, v6 shape, revision, lifecycle and result
+before invoking task code once per changed observation. The page reads
+display facts, active and latest settled operation and integrity IDs,
+and progress and control capabilities. No raw Progress or outcome map
+crosses with this observation. A new Gap clears both IDs. Terminal
+delivery retains them.
+
+`verify_entered` keeps evidence of a brief linked verification through
+completion. A zero-item final phase alone cannot establish entry.
+`lifecycle_changes` distinguishes a round trip from unchanged controls.
+`loss_count` invalidates stale windows and Follow even if the minimum
+missed sequence is unchanged. All three are local to the session.
 
 `lifecycle_state` is the session's current lifecycle state, any of the ten
 session states: the last reduced state event, `pending` before any, and the
@@ -124,17 +119,10 @@ inferring one from the capabilities.
 `"none"`; it is null once the lifecycle is terminal. `can_pause`, `can_resume`
 and `can_stop` restate the dispatcher's control matrix for `lifecycle_state`
 and the kind's pause support: pause only while running, resume from paused or
-interrupted, stop from any nonterminal state except canceling. Recovery adopts
-the session record's state and start time before reducing the replayed tail, so
-a later state change in that tail still wins; recovery alone brings
-`lifecycle_state` to the record's state, including a start swallowed by the
-Gap. The replayed tail also holds state events older than the record, so a
-recovery drain taken before the whole tail is queued can return an older
-lifecycle, with its capabilities, which the next drain corrects. This is an
-accepted limit (user decision, 2026-11-29): forced, it lasted 11 to 13 ms on
-an unloaded machine and about a quarter second under synthetic GIL load, and
-it never occurred unforced
-([EV-0047](../evidence/EV-0047/README.md)). These fields are presentation, not authority: between state events they
+interrupted, stop from any nonterminal state except canceling. The observer restores lifecycle from the current record on
+resubscription. A replayed state can temporarily precede the record
+until the tail catches up (historical [EV-0047](../evidence/EV-0047/README.md)).
+These fields are presentation, not authority: between state events they
 reflect the last reduced state, and the dispatcher still decides each command.
 Browser admission refuses combinations the matrix cannot produce for the
 lifecycle. Desktop pages and the rail take control availability from the
@@ -142,14 +130,8 @@ capability fields
 ([DESKTOP_UI](DESKTOP_UI.md#live-execution-controls)). Unknown progress is
 indeterminate only while the lifecycle is running, pausing or canceling.
 
-Snapshot bytes participate in the same complete response ceiling as the event
-prefix. Reduction and byte admission are staged from captured values; failure
-cannot advance retained presentation state, pop unadmitted queue entries or
-earn a terminal receipt. A non-leading recovery Gap ends the applicable prefix;
-a matching leading replay Gap permits the available tail. Lost delivery may
-leave native presentation ahead of the page: re-observation preserves the
-newer native facts instead of reducing old events again. An old replay Gap
-records uncertainty and rebases estimates without discarding newer progress.
+A failed response cannot spend evidence or authorize release. Late
+responses from retired reads cannot replace a newer observation.
 Snapshot revision is local to its session: replacing a Plan session with an
 execution session retires the prior snapshot before adopting the new session's
 independent revisions. Renderers use only a snapshot bound to the current session;
@@ -172,9 +154,7 @@ item without an observed inactive event; that does not settle the former item.
 Matching reliable outcomes clear activity, including automatic verification
 joined by operation identity. New phase, Gap and terminal reset temporal state.
 Progress estimates use one monotonic sample history and exact byte subtraction.
-The sink stamps the accepted queued Progress; coalescing replaces that sample
-time without moving the independent first-availability linger deadline. Byte
-admission/retry uses the stored sample, not drain or browser-delivery time.
+The sink samples Progress during reduction, independently of page reads.
 DESKTOP_UI owns their visible presentation policy.
 
 Progress-comparison conflicts are presentation faults, not terminal authority:
@@ -184,10 +164,6 @@ delivery. Log a bounded internal diagnostic without event content. Only these
 semantic comparison faults are contained; malformed values, identity/sequence,
 response byte limits and terminal-record contradictions still fail strictly.
 
-Transport cursor/replay, callback failure and terminal delivery remain browser
-responsibilities. A terminal snapshot alone does not authorize session release:
-the matching terminal record must be successfully presented through the existing
-delivery path. Retry retains the exact terminal presentation and snapshot.
 Local drafts, focus, scrolling, command recovery handles and pending feedback
 remain page-owned. None of these views grant mutable execution authority.
 For terminal presentation a matching snapshot is the sole source of session
@@ -196,17 +172,11 @@ window results are a fallback only without that snapshot. Window-only counts
 and trash details remain independently owned and require the matching captured
 execution session; they cannot override snapshot result axes. The page does
 not duplicate bridge revision admission or cache another terminal result copy.
-The drain callback receives the snapshot with the last applicable update, or
-`(null, snapshot)` for an empty catch-up. Raw-event diagnostics ignore that
-snapshot-only notification rather than counting it as an event sample.
-
 The pinned pywebview return callback parses each serialized native response into
 a private JavaScript value. Direct returns and original-result observations
 adopt that value after the existing validation without another deep copy.
-Drain snapshots are frozen recursively in place before presentation. Terminal
-retry shares its frozen retained snapshot, but still gives each callback a fresh
-copy of the retained terminal update so a failed renderer cannot alter the
-next attempt. Shared completion-event messages still require capture before
+Snapshots are frozen recursively in place before presentation and retry.
+Shared completion-event messages still require capture before
 another listener can change them. These ownership boundaries preserve native
 receipt custody and acknowledgment ordering.
 
@@ -214,7 +184,7 @@ receipt custody and acknowledgment ordering.
 
 Origin and readiness authorization occur before command dispatch. Document replacement cannot roll back an admitted action. A genuine replacement permanently retires this window's command authority; canceled navigation and same-document history leave it intact. Initial readiness, effect receipts, worker custody and normal close retain their owners. [INTERFACES.md](INTERFACES.md#logging-and-host-startup) owns the unsupported-reload presentation and restart contract. The allowlist, exact payload validation, native picker confinement, hostile-text sinks, and logging privacy are bridge security requirements; external text remains text, never markup, a URL, code, or path authority.
 
-A mutating user gesture with an effect receipt mints one `command_id`. Duplicate intent lookup precedes live revision checks and outside work. The same id with changed intent is `command_conflict`; a new id alone may reach mutable authority. Application receipt replay means no repeated effect, not necessarily identical response bytes: it can return the current allowed projection. Desktop communication recovery instead observes the original transport request and its captured response; it does not submit another mutation. Reads and drain recovery retain their own finite retry rules.
+A mutating user gesture with an effect receipt mints one `command_id`. Duplicate intent lookup precedes live revision checks and outside work. The same id with changed intent is `command_conflict`; a new id alone may reach mutable authority. Application receipt replay means no repeated effect, not necessarily identical response bytes: it can return the current allowed projection. Desktop communication recovery instead observes the original transport request and its captured response; it does not submit another mutation. Reads and observation recovery retain their own finite retry rules.
 
 A command against a revisioned selection, lifecycle, view, projection, or result carries only the applicable expected revision. For new work, the guard and scope freeze occur under their one owner so checked intent and admitted scope cannot diverge. A conflict is a typed no-effect response; the browser rehydrates rather than guessing stale intent. Do not repeat an accepted filesystem, recorder, or lifecycle effect because a response was lost.
 
@@ -277,8 +247,7 @@ remaining budget. Temporary encoding and lookahead are bounded to one chunk;
 there is no whole-response serialization or extra source enumeration.
 Ordinary responses validate
 owned views while projecting JSON primitives. Continuation storage keeps its
-separately validated typed snapshot; task drains validate the complete admitted
-typed prefix before queue consumption and project only after that handoff.
+separately validated typed snapshot. Task observations use ordinary response admission.
 The browser detaches native data at its adoption boundary and validates identity
 before acknowledging result custody. A matching final response that fails
 validation is acknowledged as an unusable, fixed outcome; this cleanup does not
@@ -329,7 +298,7 @@ audit writer ([DISPATCHER](DISPATCHER.md)); it must not hold a responsive thread
 validates the request and admitted context before starting one command worker.
 Ordinary `BridgeDispatcher.dispatch()` and `CommandSpec.invoke()` remain
 synchronous. Custom rows default to direct delivery, as do bootstrap, picker,
-list, drain and cosmetic commands. A picker display path is not subject to the
+list, observation and cosmetic commands. A picker display path is not subject to the
 smaller completion-message wall. Mutation wrappers retain their original request
 while observing delayed or unavailable results; read-only probe deadlines remain.
 
@@ -449,7 +418,7 @@ stays pending while communication is unresolved and is the sole result-adoption
 path. Explicit
 **Check** runs another bounded read-only
 observation round; it creates neither a new mutation nor a second adoption owner.
-Interactive picker wait, startup, drain, shutdown and resource deadlines
+Interactive picker wait, startup, observation, shutdown and resource deadlines
 retain their separate contracts. Successful pending Close is a real lifecycle
 receipt; later settlement actions remain distinct from retrying its observation.
 Automatic Close continuation requires both that exact pending receipt and terminal
@@ -564,7 +533,6 @@ service shutdown retryable.
 | `admission_busy` | NamiSync is busy starting or cleaning up a session. Try again in a moment. |
 | `maintenance_pending` | Renderer maintenance is still pending. Retry or restart NamiSync. |
 | `database_maintenance` | Database maintenance is in progress. Wait for it to end, then start this again. |
-| `drain_busy` | That desktop task already has an event request in progress. |
 | `observation_conflict` | That desktop task is already observing different work. |
 | `bridge_busy` | NamiSync is busy. Try this action again. |
 | `bridge_unavailable` | NamiSync is closing or this desktop page is no longer trusted. |
@@ -655,8 +623,8 @@ BOOTSTRAP rows, commands require OPEN.
 | `start_execution` | `{task_id:TaskId,request_id:HexId,command_id:HexId,expected_revision:SafeInt,destructive_acknowledged:boolean}` | task/session start or `{disposition:"in-flight"\|"frozen"\|"conflict"\|"confirmation-required",revision:SafeInt,state:"reviewing"\|"committing"\|"committed",session:null\|{request_id:HexId,session_id:HexId}}` | observed original result; 5 s feedback; no mutation replay |
 | `control_execution` | `{task_id:TaskId,session_id:HexId,action:"pause"\|"resume"\|"cancel"}` | `{code:string,session_id:HexId,before:null\|string,after:null\|string,detail:string,accepted:boolean}` | observed original result; 5 s feedback; no mutation replay |
 | `control_all_tasks` | `{action:"pause"\|"resume"}` | `{paused:SafeInt,held:SafeInt,already_pausing:SafeInt,still_running:SafeInt,resumed:SafeInt}`; Pause all reports `resumed:0`, Resume all only `resumed` | async-small; observed original result; 5 s feedback; no mutation replay |
-| `next_events` | `{task_id:TaskId,session_id:HexId,drain_id:HexId,replay_from:null\|positive-integer}` | `{task_id:TaskId,session_id:HexId,drain_id:HexId,updates:array}` | 30 s client / 25 s server; recovery mints a new drain id |
-| `release_terminal_session` | `{task_id:TaskId,session_id:HexId}` | `{task_id:TaskId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
+| `read_task_snapshot` | `{task_id:TaskId,session_id:HexId,after_revision:null\|SafeInt}` | Complete task snapshot v6 | 30 s client / 25 s server, repeatable read |
+| `release_terminal_session` | `{task_id:TaskId,session_id:HexId,terminal_revision:PositiveSafeInt}` | `{task_id:TaskId,session_id:HexId}` | observed original result; 5 s feedback; no mutation replay |
 | `close_task` | `{task_id:TaskId,session_id:null\|HexId}` | `{task_id:TaskId,session_id:null\|HexId,disposition:"pending"\|"closed"}` | observed original result; 5 s feedback; no mutation replay |
 | `read_cosmetic_section` | `{section:"appearance",value_version:1,applied_presentation_revision:SafeInt\|null}` | `{section:"appearance",value_version:1,revision:SafeInt,dirty:boolean,value:{theme:Theme}}` | 5 s; one identical-payload retry |
 | `replace_cosmetic_section` | `{section:"appearance",value_version:1,expected_revision:SafeInt,value:{theme:Theme}}` | same cosmetic snapshot plus `disposition:"applied"\|"noop"\|"conflict"` | current-state recovery; 5 s feedback; no mutation replay |
@@ -1061,29 +1029,28 @@ does not replace fresh admission when selecting or starting.
 `create_task` publishes a process-live shell with no session, request, plan, or
 result. `list_tasks` observes published blank and session-backed tasks within
 the current document; an active session is reported as `active`, while a
-delivered terminal record keeps its actual terminal state before and after
-session release. Blank close uses the exact null-session owner path. A live
+session with a retained final record stays active in the list until
+release acknowledges presentation. A released session lists its terminal state. Blank close uses the exact null-session owner path. A live
 session close first requests task-bound cancellation and returns `pending`; the
-card remains until terminal delivery permits a later exact close to return `closed`.
+card remains until terminal release permits a later exact close to return `closed`.
 Terminal-session release and task close remain distinct operations. The browser
 rejects stale document, navigation, and list generations before adopting task
 state.
 
 After active update delivery exhausts its automatic recovery budget, the browser
-retains the exact drain in a suspended state. The task's explicit Retry updates
-action restarts observation with a fresh drain id and non-null replay sequence
-after the last successfully presented event; it does not restart domain work.
+suspends reads for that session. Retry updates asks for the current
+snapshot immediately, even if its revision has not changed.
 Controls remain unavailable until current recovery delivery is validated. Close
 can still request cancellation for that exact retained session, and a pending
 Close permits observation recovery so terminal delivery can finish retirement.
 Terminal presentation and session-release retries retain their own owners.
 
 Once exact terminal Close begins, the browser fences that task/session pair from
-new drains and replacement work until the close receipt is known. An uncertain
+new snapshot reads and replacement work until the close receipt is known. An uncertain
 result retains the same fence and only observation of that original Close may recover it;
 `task_unavailable` cannot be treated as proof of completion or used to mint a
 new intent. A `pending` receipt clears the terminal-retirement fence and resumes
-ordinary draining because cancellation has not yet retired the task. A `closed`
+snapshot reads because cancellation has not yet retired the task. A `closed`
 receipt removes the task. Backend retirement independently rejects Plan view,
 selection, Execute and Plan-again admission after terminal retirement begins.
 
@@ -1256,7 +1223,7 @@ rejects without replay or observation; its caller reads the presets again.
 ## Current cosmetic channel
 
 Appearance is the sole current mutable cosmetic section. It is exact, bounded, and non-semantic: accepted appearance changes do not alter settings policy, service/registry/planner state, plan fingerprints, tasks, or sessions. The browser reconciles uncertain replacement, known result or conflict through canonical current-section reads; it does not retain or observe the original replacement result. A fresh explicit change uses the displayed revision and never automatically repeats an unknown mutation. Native material, high-contrast precedence, accent, and reduced-motion behavior remain system-owned presentation rules in `DESKTOP_UI.md`; the bridge only carries the typed section snapshot. Reads/replacements reject another section, another value version, unknown members, a non-JavaScript-safe revision, or a theme outside the three declared values before persistence or UI mutation.
-Concurrent handlers synchronize effect admission, drains and retirement without holding adapter locks across workflow I/O. INTERFACES owns implemented lifecycle. Prospective generation pins, replacement leases and publication seals are not prescribed here.
+Concurrent handlers synchronize effect admission, reads and retirement without holding adapter locks across workflow I/O. INTERFACES owns implemented lifecycle. Prospective generation pins, replacement leases and publication seals are not prescribed here.
 
 ## Remaining future outcomes
 
@@ -1288,19 +1255,21 @@ selected runtime and pins the `calibration-a` corpus hash. It provides Tier-1
 drift evidence. Terminal result graphs, whole-Job deltas and whole-runtime
 resource acceptance are outside the frozen v1 claim.
 
-The v4 installed-wheel timing and custody runs are retained historical diagnostic evidence. They do not establish current-source Tier-2 timing acceptance (see the R3 collection below) or alter the frozen v1 calibration. In particular, `sh_g_8_acceptance=incomplete-without-custody` remains incomplete evidence, not a pass. The selected `python -m tools performance bridge-event installed --json build/bridge-event.json` case remains diagnostic: it measures archived-HEAD product bytes with a labeled working-tree driver and reports incomplete native attempts with raw child context. Its v5 page decodes fixture byte strings to bounded numeric samples, checks item-free terminal facts, and uses the ordered ItemOutcome stream as the independent item witness. A rejected report stops sample admission and publishes the first browser failure before Close; synthetic workers honor cancellation so host cleanup can settle. A timed-out historical launch alone does not establish its cause. Reproduce frozen custody only from the EV-0054 re-verification commit, with its calibration runner and validated artifacts. Any changed bridge transport must run its affected ordinary checks; new acceptance requires predeclared profile, authority, artifact, and validator rather than a favorable observation.
+The v4 installed-wheel timing and custody runs are retained historical diagnostic evidence. They do not establish current-source Tier-2 timing acceptance (see the R3 collection below) or alter the frozen v1 calibration. In particular, `sh_g_8_acceptance=incomplete-without-custody` remains incomplete evidence, not a pass. The selected `python -m tools performance bridge-event installed --json build/bridge-event.json` case remains diagnostic: it measures archived-HEAD product bytes with a labeled working-tree driver and reports incomplete native attempts with raw child context. The timing harness compares ordered host reductions with the first
+displayed revision covering each publication. A rejected report stops sample admission and publishes the first browser failure before Close; synthetic workers honor cancellation so host cleanup can settle. A timed-out historical launch alone does not establish its cause. Reproduce frozen custody only from the EV-0054 re-verification commit, with its calibration runner and validated artifacts. Any changed bridge transport must run its affected ordinary checks; new acceptance requires predeclared profile, authority, artifact, and validator rather than a favorable observation.
 
-Useful failure checks remain mandatory: a valid event must not be stranded by a singular response overflow; an explicit Gap must not be hidden by terminal truth; a malformed batch must not partially apply; an uncertain replay must not repeat an effect; origin refusal and hostile-name rendering must make no handler or DOM authority; and a bounded queue must preserve reliable tail/terminal reconciliation under overflow.
-
-Historical decision, gate, and delivery narrative is retained in `obsolete/M1_BRIDGE.md`. It is provenance only and cannot reactivate retired mechanisms or prescribe unrealized shapes.
+Required challenges include upstream overflow, bounded responses,
+malformed snapshots, stale identity, lost replies, repeated reads, failed
+rendering, terminal reconciliation and Close. Gap evidence must survive
+terminal delivery. Keep origin refusal and hostile-name rendering checks.
 
 ## Focused measurement profile
 
 [PERFORMANCE](PERFORMANCE.md#reference-profile-and-collection) owns the retained
 reference profile, sample aggregation and event fixture. Reliable/terminal
 delivery retains 100 ms p95 / 250 ms maximum with no Gap; replaceable progress
-retains 1 s p95 / 2 s maximum with coalesced monotonicity. Current-source timing
-acceptance passed the predeclared five-child
+retains 1 s p95 / 2 s maximum with coalesced monotonicity. The prior transport
+passed the predeclared five-child
 [R3 collection](PERFORMANCE.md#r3-acceptance-result--2026-11-09) at `cbb07d5f`,
 validated by `tools.performance.br_g_42` (now `release_timing`); changed bridge transport, driver,
 runtime or profile requires renewal.
@@ -1315,7 +1284,7 @@ acceptance.
 
 A new or changed transport representation retains the protected contract,
 artifact/validator identity, realistic corpus, source/runtime/dependency admission,
-ordered 128/64/64 queues, no-Gap, cleanup and terminal witnesses. The committed
-runners and artifact validators under tests remain unchanged by this migration.
+128 replay entries and 64 subscriber entries, one bounded desktop state
+per session, ordered host reduction, no-Gap, cleanup and terminal witnesses.
 PRESENTATION owns its projection/gesture budgets and HISTORY owns its query
 budgets under the recorded profile. None is aggregate task-graph certification.

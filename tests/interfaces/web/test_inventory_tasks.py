@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import replace
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -19,11 +18,12 @@ from namisync.interfaces.task_port import (
 from namisync.workflows import PlanSortColumn, SortDirection
 from namisync.workflows.views import SessionEventView
 from tests.interfaces.web._drain_fixtures import (
-    _drain_until_record,
+    _wait_terminal_snapshot,
+    _release_terminal,
     _event,
     _inventory_read_registry,
     _make_registry,
-    _mark_terminal_drained,
+    _publish_terminal,
     _record,
     _start,
     _wait_terminal,
@@ -41,7 +41,7 @@ from tests.interfaces.web._drain_fixtures import (
 def test_inventory_summary_carries_bounded_producing_scope(paths, roots, kind, path):
     registry, service, start, projection = _inventory_read_registry(
         selected_paths=paths, subtree_roots=roots)
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     assert registry.open_inventory_view(start.task_id)["scan_scope"] == {"kind": kind, "path": path}
 
 
@@ -50,7 +50,7 @@ def test_inventory_anchor_admits_only_current_ordinary_scope_without_reads_or_bi
     from namisync.interfaces.web.drain import _InventoryIntegrityState
     from namisync.workflows import CopiedSubjectScope
     registry, service, start, projection = _inventory_read_registry(path=r"folder\one.txt")
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     view = registry.open_inventory_view(start.task_id)
     task = registry._tasks[start.task_id]
     task.session_id, task.request_id, task.session_kind = "8" * 32, "9" * 32, "verify"
@@ -83,7 +83,7 @@ def test_inventory_read_open_waits_for_release_then_windows_need_no_full_reread(
     with pytest.raises(TaskUnavailableError):
         registry.open_inventory_view(start.task_id)
     assert service.projection_calls == 0
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     summary = registry.open_inventory_view(start.task_id)
     assert not summary["scan_complete"] and summary["warning_count"] == 1
     assert registry.open_inventory_view(start.task_id) == {**summary, "disposition": "current"}
@@ -116,7 +116,7 @@ def test_inventory_read_open_waits_for_release_then_windows_need_no_full_reread(
 @pytest.mark.parametrize("blocked", ["dirty", "loading", "unreleased", "prior-publication"])
 def test_inventory_selection_requires_current_settled_publication(blocked):
     registry, service, start, projection = _inventory_read_registry()
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     registry.open_inventory_view(start.task_id)
     task = registry._tasks[start.task_id]
     if blocked == "dirty":
@@ -148,7 +148,7 @@ def test_inventory_selection_initializes_once_and_preserves_empty_choices(activi
     registry, service, start, projection = _inventory_read_registry()
     task = registry._tasks[start.task_id]
     task.session_kind = "inventory"
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     initial = registry.open_inventory_view(start.task_id)
     assert initial["selected_file_count"] == 1
     cleared = registry.set_inventory_selection(start.task_id, start.request_id,
@@ -176,12 +176,11 @@ def test_inventory_real_integrity_and_refresh_preserve_subset_missing_and_new_fi
     (root / "two.bin").write_bytes(b"two")
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
-        ids = iter(f"{index:032x}" for index in range(100, 200))
+        registry = _make_registry(service, snapshot_wait=0.1)
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            _drain_until_record(registry, start.task_id, start.session_id, ids)
-            registry.release_terminal_session(start.task_id, start.session_id)
+            _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
             return registry.open_inventory_view(start.task_id)
         shell = registry.create_task_shell("1" * 32)
         scan = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
@@ -228,18 +227,15 @@ def test_inventory_selection_real_scan_release_view_and_close(tmp_path):
     runtime, location_id = _runtime(tmp_path, _Resolver(mount), scanner, {})
     dispatcher = _dispatcher(runtime)
     service = make_service(runtime=runtime, dispatcher=dispatcher, observer=SessionObserver(dispatcher))
-    registry = _make_registry(service, drain_wait=0.1)
+    registry = _make_registry(service, snapshot_wait=0.1)
     try:
         shell = registry.create_task_shell("1" * 32)
         start = registry.start_setup_inventory(shell.task_id,
             LocationCandidate.remembered(location_id, selected_mount=str(mount)),
             command_id="2" * 32, wire_intent=("inventory", "root"))
         _wait_terminal(dispatcher, start.session_id)
-        for value in range(100, 150):
-            registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
-            if registry._tasks[start.task_id].delivered_terminal_record is not None:
-                break
-        registry.release_terminal_session(start.task_id, start.session_id)
+        _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+        _release_terminal(registry, start.task_id, start.session_id)
         assert registry.open_inventory_view(start.task_id)["selected_file_count"] == 2
         cleared = registry.set_inventory_selection(start.task_id, start.request_id,
             expected_revision=0, node_id=None, selected=False)
@@ -275,7 +271,7 @@ def test_inventory_selection_real_scan_release_view_and_close(tmp_path):
 
 def test_inventory_structural_folder_detail_uses_guarded_snapshot_without_ledger_read():
     registry, service, start, projection = _inventory_read_registry(path=r"Parent\Nested\file.txt")
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     registry.open_inventory_view(start.task_id)
     folder = next(node for node in projection.nodes if node.rel_path == r"Parent\Nested")
     value = registry.get_inventory_detail(start.task_id, expected_revision=0, node_id=folder.node_id)
@@ -288,7 +284,7 @@ def test_inventory_structural_folder_detail_uses_guarded_snapshot_without_ledger
 @pytest.mark.parametrize("change", ["removed", "renamed", "generation", "view", "close"])
 def test_inventory_current_detail_refuses_stale_location_path_and_view(change):
     registry, service, start, projection = _inventory_read_registry()
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     registry.open_inventory_view(start.task_id)
     node_id = projection.node_id_by_row_id["1"]
     if change == "removed":
@@ -316,7 +312,7 @@ def test_inventory_current_detail_refuses_stale_location_path_and_view(change):
 
 def test_inventory_projection_failure_leaves_released_task_and_no_partial_view():
     registry, service, start, projection = _inventory_read_registry()
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     def refuse(*args):
         raise ValueError("projection refused")
     service.get_task_inventory_projection = refuse
@@ -330,7 +326,7 @@ def test_inventory_projection_failure_leaves_released_task_and_no_partial_view()
 @pytest.mark.parametrize("close_during_build", [False, True])
 def test_inventory_open_serializes_construction_and_fences_close(close_during_build):
     registry, service, start, projection = _inventory_read_registry()
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     entered, release = Event(), Event()
     original = service.get_task_inventory_projection
     def blocked(*args):
@@ -392,14 +388,11 @@ def test_inventory_refresh_real_service_releases_replaces_and_replays_old_starts
     dispatcher = _dispatcher(runtime)
     service = make_service(runtime=runtime, dispatcher=dispatcher,
                            observer=SessionObserver(dispatcher))
-    registry = _make_registry(service, drain_wait=0.1)
+    registry = _make_registry(service, snapshot_wait=0.1)
     def finish(start):
         _wait_terminal(dispatcher, start.session_id)
-        for value in range(100, 150):
-            registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
-            if registry._tasks[start.task_id].delivered_terminal_record is not None:
-                break
-        registry.release_terminal_session(start.task_id, start.session_id)
+        _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+        _release_terminal(registry, start.task_id, start.session_id)
     try:
         shell = registry.create_task_shell("1" * 32)
         first = registry.start_setup_inventory(shell.task_id,
@@ -441,7 +434,7 @@ def test_inventory_refresh_real_service_releases_replaces_and_replays_old_starts
         assert registry.get_inventory_window(first.task_id, expected_revision=0, offset=0, limit=1)["rows"]
         finish(second)
         if offline:
-            assert registry._tasks[first.task_id].delivered_terminal_record.state == "refused"
+            assert registry._tasks[first.task_id].terminal_record.state == "refused"
             with pytest.raises(TaskUnavailableError):
                 registry.open_inventory_view(first.task_id)
             assert service._task_inventory_details[first.task_id][0] == first.request_id
@@ -489,14 +482,11 @@ def test_inventory_visibility_real_service_retains_actual_partial_prefix_and_clo
     runtime, location_id = _runtime(tmp_path, _Resolver(mount), scanner, {})
     dispatcher = _dispatcher(runtime)
     service = make_service(runtime=runtime, dispatcher=dispatcher, observer=SessionObserver(dispatcher))
-    registry = _make_registry(service, drain_wait=0.1)
+    registry = _make_registry(service, snapshot_wait=0.1)
     def finish(start):
         _wait_terminal(dispatcher, start.session_id)
-        for value in range(100, 150):
-            registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
-            if registry._tasks[start.task_id].delivered_terminal_record is not None:
-                break
-        registry.release_terminal_session(start.task_id, start.session_id)
+        _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+        _release_terminal(registry, start.task_id, start.session_id)
         registry.open_inventory_view(start.task_id)
     try:
         shell = registry.create_task_shell("1" * 32)
@@ -597,15 +587,12 @@ def test_inventory_visibility_rerun_writes_nothing_and_a_replay_never_applies_la
     runtime, location_id = _runtime(tmp_path, _Resolver(mount), scanner, {})
     dispatcher = _dispatcher(runtime)
     service = make_service(runtime=runtime, dispatcher=dispatcher, observer=SessionObserver(dispatcher))
-    registry = _make_registry(service, drain_wait=0.1)
+    registry = _make_registry(service, snapshot_wait=0.1)
 
     def finish(start):
         _wait_terminal(dispatcher, start.session_id)
-        for value in range(100, 150):
-            registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
-            if registry._tasks[start.task_id].delivered_terminal_record is not None:
-                break
-        registry.release_terminal_session(start.task_id, start.session_id)
+        _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+        _release_terminal(registry, start.task_id, start.session_id)
         registry.open_inventory_view(start.task_id)
 
     def ledger():
@@ -669,16 +656,14 @@ def _released_inventory_task(tmp_path):
     dispatcher = _dispatcher(runtime)
     service = make_service(runtime=runtime, dispatcher=dispatcher, observer=SessionObserver(dispatcher))
     service._lifecycle = TaskLifecycle(task_capacity=1)
-    registry = _make_registry(service, drain_wait=0.1)
+    registry = _make_registry(service, snapshot_wait=0.1)
     shell = registry.create_task_shell("1" * 32)
     start = registry.start_setup_inventory(shell.task_id,
         LocationCandidate.remembered(location_id, selected_mount=str(mount)),
         command_id="2" * 32, wire_intent=("inventory", "root"))
     _wait_terminal(dispatcher, start.session_id)
-    for value in range(100, 150):
-        registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
-        if registry._tasks[start.task_id].delivered_terminal_record is not None:
-            break
+    _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     return registry, service, runtime, start
 
 
@@ -910,8 +895,8 @@ def test_inventory_visibility_uses_shared_capacity_and_close_prunes_original_res
 def test_inventory_visibility_refuses_prior_publication_for_new_scan_even_after_release():
     registry, service, start, projection = _inventory_visibility_registry()
     current = _refresh(registry, start)
-    _mark_terminal_drained(registry, current, replace(_record(kind="inventory", supports_pause=False), session_id=current.session_id))
-    registry.release_terminal_session(start.task_id, current.session_id)
+    _publish_terminal(registry, current, replace(_record(kind="inventory", supports_pause=False), session_id=current.session_id))
+    _release_terminal(registry, start.task_id, current.session_id)
     with pytest.raises(TaskUnavailableError):
         _visibility(registry, current)
     assert service.visibility_calls == []
@@ -939,7 +924,7 @@ def _inventory_refresh_registry():
         index = len(service.refresh_calls) + 1000
         return TaskStartView(task_id, f"{index:032x}", f"{index + 1000:032x}")
     service.start_task_inventory_refresh = refresh
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     registry.open_inventory_view(start.task_id)
     return registry, service, start, projection
 
@@ -987,7 +972,7 @@ def test_inventory_refresh_failed_admission_restores_prior_delivery_and_retains_
             _refresh(registry, start)
         task = registry._tasks[start.task_id]
         assert task.request_id == start.request_id and task.session_id == start.session_id
-        assert task.session_released and task.delivered_terminal_record is not None
+        assert task.session_released and task.terminal_record is not None
         assert not task.transition and task.prior_delivery is None
         assert registry._inventory_views[start.task_id] is prior
     assert calls == [start.request_id]
@@ -1025,8 +1010,8 @@ def test_inventory_refresh_failed_replacement_keeps_readable_view_and_preserves_
         sort_direction=SortDirection.DESCENDING, collapse_node_id=folder_id, collapsed=True)
     prior = registry._inventory_views[start.task_id]
     fresh = _refresh(registry, start, revision=1)
-    _mark_terminal_drained(registry, fresh, replace(_record(kind="inventory", supports_pause=False), session_id=fresh.session_id))
-    registry.release_terminal_session(start.task_id, fresh.session_id)
+    _publish_terminal(registry, fresh, replace(_record(kind="inventory", supports_pause=False), session_id=fresh.session_id))
+    _release_terminal(registry, start.task_id, fresh.session_id)
     original = service.get_task_inventory_projection
     def refuse(*args):
         raise ValueError("replacement refused")
@@ -1052,8 +1037,8 @@ def test_inventory_refresh_shared_capacity_refuses_before_scan_and_close_prunes_
     assert sync_entries >= 1
     for index in range(drain_module._INVENTORY_COMMAND_CAPACITY):
         start = _refresh(registry, start, revision=index, command_id=f"{index + 3000:032x}")
-        _mark_terminal_drained(registry, start, replace(_record(kind="inventory", supports_pause=False), session_id=start.session_id))
-        registry.release_terminal_session(start.task_id, start.session_id)
+        _publish_terminal(registry, start, replace(_record(kind="inventory", supports_pause=False), session_id=start.session_id))
+        _release_terminal(registry, start.task_id, start.session_id)
         registry.open_inventory_view(start.task_id)
     assert len(registry._start_responses) == sync_entries + drain_module._INVENTORY_COMMAND_CAPACITY
     calls = len(service.refresh_calls)
@@ -1092,7 +1077,7 @@ def test_inventory_refresh_concurrent_identical_original_has_one_scan_and_late_s
     assert errors == [] and len(results) == 2 and results[0] == results[1]
     assert len(service.refresh_calls) == 1
     old_sink(replace(_record(kind="inventory", supports_pause=False), session_id=start.session_id))
-    assert registry._tasks[start.task_id].queue == deque()
+    assert registry._tasks[start.task_id].terminal_record is None
     with pytest.raises(TaskIntentConflictError):
         registry.refresh_inventory(start.task_id, start.request_id, expected_revision=0,
             node_id=None, command_id="5" * 32, wire_intent=("different",))
@@ -1101,8 +1086,8 @@ def test_inventory_refresh_concurrent_identical_original_has_one_scan_and_late_s
 def test_inventory_refresh_replacement_does_not_lose_a_concurrent_view_gesture():
     registry, service, start, projection = _inventory_refresh_registry()
     fresh = _refresh(registry, start)
-    _mark_terminal_drained(registry, fresh, replace(_record(kind="inventory", supports_pause=False), session_id=fresh.session_id))
-    registry.release_terminal_session(start.task_id, fresh.session_id)
+    _publish_terminal(registry, fresh, replace(_record(kind="inventory", supports_pause=False), session_id=fresh.session_id))
+    _release_terminal(registry, start.task_id, fresh.session_id)
     original = service.get_task_inventory_projection
     def changing(*args):
         registry.update_inventory_view(start.task_id, expected_revision=0, search_query="one",
@@ -1127,18 +1112,15 @@ def test_inventory_ordinary_native_selection_results_refresh_and_close(tmp_path,
     (root / "two.bin").write_bytes(b"more bytes")
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            for value in range(100, 160):
-                registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
-                if registry._tasks[start.task_id].delivered_terminal_record is not None:
-                    break
+            _wait_terminal_snapshot(registry, start.task_id, start.session_id)
             state = registry._tasks[start.task_id].ordinary_integrity
             if state is not None and state.session_id == start.session_id and not state.complete:
                 assert state.gap == (mode != "baseline")
                 assert len(state.items) == (2 if mode == "baseline" else 0)
-            registry.release_terminal_session(start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
         shell = registry.create_task_shell("1" * 32)
         first = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
             command_id="2" * 32, wire_intent=("inventory", str(root)))
@@ -1220,13 +1202,13 @@ def test_inventory_refresh_publishes_modified_evidence_and_retains_prior_verifie
     path.write_bytes(b"unchanged bytes")
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         ids = iter(f"{index:032x}" for index in range(100, 200))
 
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            _drain_until_record(registry, start.task_id, start.session_id, ids)
-            registry.release_terminal_session(start.task_id, start.session_id)
+            _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
             summary = registry.open_inventory_view(start.task_id)
             window = registry.get_inventory_window(start.task_id,
                 expected_revision=summary["view_revision"], offset=0, limit=256)
@@ -1275,12 +1257,11 @@ def test_execution_inventory_real_ledger_read_selection_and_close(tmp_path, monk
     (source / "one.txt").write_text("execution bytes", encoding="utf-8")
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
-        ids = iter(f"{index:032x}" for index in range(100, 200))
+        registry = _make_registry(service, snapshot_wait=0.1)
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            _drain_until_record(registry, start.task_id, start.session_id, ids)
-            registry.release_terminal_session(start.task_id, start.session_id)
+            _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
         planned = _start(registry, "1" * 32, source=str(source), target=str(target),
             options=registry.read_setup_options())
         finish(planned)
@@ -1378,12 +1359,11 @@ def test_execution_inventory_visibility_preserves_original_review(tmp_path, refr
         missing_scan = service.start_inventory(root_path=str(target))
         _wait_terminal(service._dispatcher, missing_scan.session_id)
         service.close_session(missing_scan.session_id)
-        registry = _make_registry(service, drain_wait=0.1)
-        ids = iter(f"{index:032x}" for index in range(100, 300))
+        registry = _make_registry(service, snapshot_wait=0.1)
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            _drain_until_record(registry, start.task_id, start.session_id, ids)
-            registry.release_terminal_session(start.task_id, start.session_id)
+            _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
         planned = _start(registry, "1" * 32, source=str(source), target=str(target),
             options=registry.read_setup_options())
         finish(planned)
@@ -1443,17 +1423,15 @@ def test_execution_copied_verify_uses_ordinary_current_state_and_repeats(tmp_pat
         (source / "folder").mkdir()
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
-        ids = iter(f"{index:032x}" for index in range(100, 400))
+        registry = _make_registry(service, snapshot_wait=0.1)
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            updates = _drain_until_record(registry, start.task_id, start.session_id, ids)
-            items = [update.event.body["item_id"] for update in updates
-                     if update.update_type == "event" and update.event.body_type == "IntegrityOutcome"]
-            snapshot = registry._tasks[start.task_id].presentation_state.snapshot()
-            assert snapshot["last_settled_integrity_item_id"] == (items[-1] if items else None)
+            snapshot = _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            integrity = registry._tasks[start.task_id].ordinary_integrity
+            if integrity is not None and integrity.items:
+                assert snapshot["last_settled_integrity_item_id"] == f"{integrity.location_id}:{next(reversed(integrity.items))}"
             assert snapshot["active_item"] is None
-            registry.release_terminal_session(start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
             return registry.open_inventory_view(start.task_id)
         shell = registry.create_task_shell("1" * 32)
         planned = registry.start_setup_plan(shell.task_id,
@@ -1461,8 +1439,8 @@ def test_execution_copied_verify_uses_ordinary_current_state_and_repeats(tmp_pat
             replace(service.read_setup_options(), verify_after_execute=linked),
             command_id="2" * 32, wire_intent=("plan", linked))
         _wait_terminal(service._dispatcher, planned.session_id)
-        _drain_until_record(registry, planned.task_id, planned.session_id, ids)
-        registry.release_terminal_session(planned.task_id, planned.session_id)
+        _wait_terminal_snapshot(registry, planned.task_id, planned.session_id)
+        _release_terminal(registry, planned.task_id, planned.session_id)
         execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
             expected_revision=0, destructive_acknowledged=False, command_id="3" * 32,
             wire_intent=("execute",))
@@ -1552,7 +1530,7 @@ def test_execution_copied_verify_uses_ordinary_current_state_and_repeats(tmp_pat
                 assert transition_summaries == [before_tasks]
                 failed_sinks[0](replace(_event(2), session_id="f" * 32))
                 assert registry.list_tasks() == before_tasks
-                assert registry._tasks[planned.task_id].queue == deque()
+                assert registry._tasks[planned.task_id].presentation_state.session_id == started.session_id
                 assert registry.get_inventory_window(planned.task_id,
                     expected_revision=view["view_revision"], offset=0, limit=256)["integrity"] == overlay
                 assert registry.get_plan_window(planned.task_id,
@@ -1630,16 +1608,15 @@ def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, m
         (source / f"{index}.txt").write_text(f"bytes {index}", encoding="utf-8")
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
-        ids = iter(f"{index:032x}" for index in range(100, 300))
+        registry = _make_registry(service, snapshot_wait=0.1)
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            _drain_until_record(registry, start.task_id, start.session_id, ids)
+            _wait_terminal_snapshot(registry, start.task_id, start.session_id)
             manual_state = registry._tasks[start.task_id].ordinary_integrity
             if manual_state is not None:
                 assert manual_state.gap and not manual_state.complete
                 assert manual_state.items == {}
-            registry.release_terminal_session(start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
         planned = _start(registry, "1" * 32, source=str(source), target=str(target),
             options=registry.read_setup_options())
         finish(planned)
@@ -1742,14 +1719,11 @@ def test_inventory_ordinary_live_control_terminal_repair_and_zero_replacement(tm
     (root / "one.bin").write_bytes(b"ordinary bytes")
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            for value in range(100, 160):
-                registry.drain(start.task_id, start.session_id, f"{value:032x}", replay_from=None)
-                if registry._tasks[start.task_id].delivered_terminal_record is not None:
-                    break
-            registry.release_terminal_session(start.task_id, start.session_id)
+            _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            _release_terminal(registry, start.task_id, start.session_id)
             return registry.open_inventory_view(start.task_id)
         shell = registry.create_task_shell("1" * 32)
         first = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),

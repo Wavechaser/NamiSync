@@ -1,4 +1,4 @@
-"""Independent presentation facts for the admitted task-update prefix."""
+"""Independent presentation facts for host-owned observations."""
 
 from __future__ import annotations
 
@@ -17,10 +17,9 @@ from namisync.core.integrity import IntegrityOutcome, IntegrityResult
 from namisync.core.session import (
     OperationResult, PhaseResult, PhaseStatus, SessionId, SessionState,
 )
-from namisync.interfaces.task_port import TaskEventUpdateView, TaskRecordUpdateView
-from namisync.interfaces.web.task_snapshot import TaskPresentationState, TaskSnapshotStage
+from namisync.interfaces.web.task_snapshot import TaskPresentationState
 from namisync.workflows.views import (
-    SessionRecordView, operation_result_view, session_event_view,
+    SessionEventView, SessionRecordView, operation_result_view, session_event_view,
 )
 
 
@@ -32,13 +31,12 @@ ATTEMPT_A = "a" * 32
 ATTEMPT_B = "b" * 32
 
 
-def _event(sequence: int, body: object) -> TaskEventUpdateView:
-    view = session_event_view(Envelope(
+def _event(sequence: int, body: object) -> SessionEventView:
+    return session_event_view(Envelope(
         SessionId(SESSION), sequence,
         datetime(2026, 1, 1, tzinfo=timezone.utc),
         CORE_EVENT_SCHEMA_VERSION, body,
     ))
-    return TaskEventUpdateView("event", view)
 
 
 def _progress(
@@ -195,7 +193,7 @@ def test_integrity_cursor_uses_reliable_outcomes_without_active_progress(
     ), 0)
     state = state.advance(_event(2, PhaseChanged(phase)), 0)
 
-    def outcome(sequence: int, item: str) -> TaskEventUpdateView:
+    def outcome(sequence: int, item: str) -> SessionEventView:
         return _event(sequence, IntegrityOutcome(
             item, None, None, "fast.bin", IntegrityResult.VERIFIED, phase=phase,
         ))
@@ -304,7 +302,7 @@ def test_replay_of_old_prefix_keeps_newer_native_revision_and_rate() -> None:
     assert state.snapshot()["revision"] > ahead["revision"]
 
 
-def _record() -> TaskRecordUpdateView:
+def _record() -> SessionRecordView:
     result = OperationResult(
         SessionState.FAILED,
         recording=RecordingStatus.DEGRADED,
@@ -315,11 +313,11 @@ def _record() -> TaskRecordUpdateView:
         bytes_total=100,
         recording_issues=(TaskRecordingIssue(TaskRecordingIssueReason.FINAL_FLUSH_FAILED),),
     )
-    return TaskRecordUpdateView("record", SessionRecordView(
+    return SessionRecordView(
         SESSION, "sync-execution", "failed", True,
         "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:01+00:00",
         "2026-01-01T00:00:02+00:00", operation_result_view(result),
-    ))
+    )
 
 
 def test_gap_and_terminal_preserve_independent_axes_without_item_completeness() -> None:
@@ -359,14 +357,29 @@ def test_published_snapshot_detaches_progress_and_nested_terminal_facts() -> Non
     assert fresh["terminal_result"]["recording_issues"][0]["reason"] != "changed"
 
 
-def test_stage_does_not_change_retained_state_until_prefix_is_accepted() -> None:
-    original = _state()
-    stage = TaskSnapshotStage(original, 1.0)
-    candidate = stage.consider(_event(1, _progress(done=20)))
-    assert original.snapshot()["revision"] == 0
-    assert stage.snapshot()["revision"] == 0
-    stage.accept(candidate)
-    assert stage.state.progress["bytes_done"] == "20"
+def test_sampling_preserves_verify_entry_repeated_losses_and_control_round_trip() -> None:
+    state = _state().advance(_event(1, StateChanged(SessionState.RUNNING)), 0)
+    before = state.snapshot()
+    for sequence, body in enumerate((
+        StateChanged(SessionState.PAUSED), StateChanged(SessionState.RUNNING),
+        PhaseChanged("verify"), Gap(4), Gap(4),
+    ), start=2):
+        state = state.advance(_event(sequence, body), 1)
+    after = state.advance(_record(), 2).snapshot()
+    assert after["verify_entered"] and after["phase"] is None
+    assert after["loss_count"] == 2 and after["gap_first_missed_seq"] == 4
+    assert state.lifecycle_state == before["lifecycle_state"]
+    assert state.lifecycle_changes == before["lifecycle_changes"] + 2
+    assert after["lifecycle_changes"] == state.lifecycle_changes + 1
+
+
+def test_terminal_zero_item_phase_alone_does_not_prove_verify_entry() -> None:
+    record = _record()
+    phase = replace(record.result.phases[0], phase="verify")
+    for count in (0, 1):
+        result = replace(record.result, phases=(replace(phase, items_done=count),))
+        terminal = replace(record, result=result)
+        assert _state().advance(terminal, 0).snapshot()["verify_entered"] is bool(count)
 
 
 def test_progress_conflict_is_sticky_but_terminal_replay_mismatch_stays_strict() -> None:
@@ -380,10 +393,10 @@ def test_progress_conflict_is_sticky_but_terminal_replay_mismatch_stays_strict()
     assert state.snapshot()["terminal_result"] is not None
     assert state.snapshot()["progress_inconsistent"] is True
 
-    changed = TaskRecordUpdateView("record", replace(
-        _record().record,
+    changed = replace(
+        _record(),
         ended_at="2026-01-01T00:00:03+00:00",
-    ))
+    )
     with pytest.raises(ValueError, match="terminal replay changed"):
         state.advance(changed, 4)
 
@@ -412,7 +425,7 @@ def test_capabilities_agree_with_the_dispatcher_control_matrix(
     ).advance(_event(1, StateChanged(state)), 0)
     snapshot = reduced.snapshot()
 
-    assert snapshot["wire_version"] == 5
+    assert snapshot["wire_version"] == 6
     assert "control_state" not in snapshot
     assert snapshot["lifecycle_state"] == state.value
     assert snapshot["can_pause"] is accepted(ControlAction.PAUSE)

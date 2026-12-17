@@ -305,7 +305,7 @@ async function listAgain(summary) {
 }
 
 function endPlanning() {
-  cell.update({ update_type: "record" }, { session_id: PLAN_ACTIVE.session_id, session_state: "completed",
+  cell.update({ session_id: PLAN_ACTIVE.session_id, session_state: "completed",
     lifecycle_state: "completed", phase: null, active_item: null, presentation: { item_percent: null } });
 }
 
@@ -909,7 +909,7 @@ const gapSnapshot = (seq) => ({ session_id: EXECUTION_SESSION,
 async function gapWhileShown() {
   const { task } = await freshReview();
   const mark = cell.calls.length;
-  cell.update(null, gapSnapshot(1));
+  cell.update(gapSnapshot(1));
   await settle();
   return { reads: loadsSince(mark), unconfirmed: task.review.inventoryViewUnconfirmed };
 }
@@ -927,7 +927,7 @@ async function lostMutationDuringLoad() {
   // A Gap starts a load beside the pending mutation.
   cell.hold = isLoad;
   const mark = cell.calls.length;
-  cell.update(null, gapSnapshot(1));
+  cell.update(gapSnapshot(1));
   await settle();
   cell.loseMutation(new Error("lost highlight reply"));
   await settle();
@@ -1488,7 +1488,7 @@ async function hiddenRelease() {
   probe.select(OTHER);
   await settle();
   const mark = cell.calls.length;
-  cell.update({ update_type: "record" }, { session_id: active.session_id, session_state: "completed",
+  cell.update({ session_id: active.session_id, session_state: "completed",
     lifecycle_state: "completed", phase: null, active_item: null, presentation: { item_percent: null } });
   cell.acceptRelease(TASK, active.session_id);
   await settle();

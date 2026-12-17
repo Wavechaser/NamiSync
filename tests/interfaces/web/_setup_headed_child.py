@@ -1593,9 +1593,6 @@ class _AmbiguousRegistry:
     def __getattr__(self, name: str) -> object:
         return getattr(self._inner, name)
 
-    def bind_response_codec(self, response_codec: object) -> None:
-        self._inner.bind_response_codec(response_codec)
-
     def list_tasks(self) -> object:
         result = self._inner.list_tasks()
         self._recorder.observe("list_tasks", result)
@@ -1843,9 +1840,6 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             (arguments.source.resolve(), arguments.target.resolve()),
             recorder,
         )
-        from namisync.interfaces.web.commands import _TaskResponseCodecBinder
-        if not isinstance(registry, _TaskResponseCodecBinder):
-            raise RuntimeError("headed registry wrapper does not preserve response-codec binding")
         result = original_commands(**{**kwargs, "picker": picker, "registry": registry})
         return result if plan_again_trace is None else traced_plan_again_commands(
             result, plan_again_trace,

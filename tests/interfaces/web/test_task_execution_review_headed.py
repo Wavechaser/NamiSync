@@ -276,25 +276,24 @@ def test_real_composed_registry_commands_copy_and_bind_distinct_run(tmp_path: Pa
         context = ReadinessContext(CommandPhase.OPEN, 1)
         phase.bind(registry)
         deadline = time.monotonic() + 10
-        drain_ordinal = 0
-        def drain_until_terminal(session_id: str) -> object:
-            nonlocal drain_ordinal
-            while True:
-                task = next(item for item in registry.list_tasks().tasks if item.task_id == phase.plan["task_id"])
-                if task.session_state in {"completed", "completed-degraded"}:
-                    return task
-                if time.monotonic() >= deadline:
-                    pytest.fail(f"real session did not settle: {task}")
-                drain_ordinal += 1
-                commands["next_events"].invoke({
+        def present_terminal(session_id: str) -> None:
+            revision = None
+            while time.monotonic() < deadline:
+                snapshot = commands["read_task_snapshot"].invoke({
                     "task_id": phase.plan["task_id"], "session_id": session_id,
-                    "drain_id": f"{drain_ordinal:032x}", "replay_from": None,
+                    "after_revision": revision,
                 }, context=context)
+                revision = snapshot["revision"]
+                if snapshot["terminal_result"] is not None:
+                    assert snapshot["session_state"] == "completed"
+                    commands["release_terminal_session"].invoke({
+                        "task_id": phase.plan["task_id"], "session_id": session_id,
+                        "terminal_revision": revision,
+                    }, context=context)
+                    return
+            pytest.fail("real session did not settle")
 
-        task = drain_until_terminal(phase.plan["session_id"])
-        commands["release_terminal_session"].invoke({
-            "task_id": task.task_id, "session_id": task.session_id,
-        }, context=context)
+        present_terminal(phase.plan["session_id"])
         opened = commands["open_plan_view"].invoke(
             {"task_id": phase.plan["task_id"]}, context=context,
         )
@@ -304,10 +303,7 @@ def test_real_composed_registry_commands_copy_and_bind_distinct_run(tmp_path: Pa
             "destructive_acknowledged": False,
         }, context=context)
         assert execution.request_id != phase.plan["request_id"]
-        task = drain_until_terminal(execution.session_id)
-        commands["release_terminal_session"].invoke({
-            "task_id": phase.plan["task_id"], "session_id": execution.session_id,
-        }, context=context)
+        present_terminal(execution.session_id)
         retained = commands["open_plan_view"].invoke(
             {"task_id": phase.plan["task_id"]}, context=context,
         )

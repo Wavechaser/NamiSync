@@ -21,8 +21,8 @@ before **any** further B work, including B6 and B20. Keep the existing row
 ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-exit).
 The [second pass](#further-simplification) completed S10 through S14
 on 2026-12-17, including the shared removal token. Review effort follows
-consequence. Stop before S15 for the user's decision on snapshot-driven
-transport. The existing observation protocol remains in place.
+consequence. S15 selected snapshot-driven transport after measurement.
+Installed timing and final acceptance are pending.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1714,7 +1714,7 @@ tests it will delete. It closes only when they are gone. Update the owning
 contracts first. Keep the Segment S guarantees above. A file move or an
 extra layer over the same decisions does not count as simplification.
 The S14 investigation led to a separate implementation decision for the
-shared removal token. S15 implementation still needs a separate decision.
+shared removal token. The S15 decision is recorded below.
 
 Across S10–S14 (`547da279` to `a438aa23`), nonblank product lines fell
 by 130, tests grew by 143 and tools by 6, for a net increase of 19.
@@ -1742,39 +1742,26 @@ No universal second round. The user will clarify procedures separately.
 Keep [SCOPE](procedures/SCOPE.md#review-rounds) stops, [TESTS](TESTS.md)
 gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
 
-- **M2-S15 Desktop observation** (decision after S14). Recommend
-  **B, snapshot-driven application**, as the next design to test. Retire
-  raw event delivery to task and review code. Keep C open for a separate
-  decision on transport. Neither change is authorized by this study.
+- **M2-S15 Desktop observation** (active, user direction 2026-12-17).
+  **Selected C** after comparing A and a bounded C candidate against
+  `75275191`. At 360 results/s a simulated two-second page stall left
+  655 of 720 live outcomes missing under A and none under C. Stalling
+  the host observer still produced a visible gap under both. B would
+  keep the browser pressure that caused the first loss. See the
+  [measurements and costs](PERFORMANCE.md#s15-transport-diagnostics).
+  Keep ordered backend events, history, original-command recovery,
+  dispatcher replay and subscriber limits 128/64, the custody ceiling
+  and the installed timing limits. No change to sync or Follow policy.
 
   | Choice | What reaches the application | What the choice buys and costs |
   | --- | --- | --- |
-  | A. [Current drain](BRIDGE.md#current-event-and-drain-protocol) | Individual events and record, with a snapshot on the last applicable update or empty catch-up | No migration. Keeps two ways to infer phase and loss, partial application before callback failure and per-event invalidation. No identified user action requires the raw stream. |
+  | A. Prior drain | Individual events and record, with a snapshot on the last applicable update or empty catch-up | No migration. Keeps two ways to infer phase and loss, partial application before callback failure and per-event invalidation. No identified user action requires the raw stream. |
   | B. Snapshot-driven application | One coherent observation per applicable delivery, including loss and terminal status. Ordered events still cross the bridge. | Removes partially delivered batches of page callbacks. A single callback can still fail. Keeps prefix admission, cursor, replay, transport validation and most timing tools. No wire saving. Reject a design that just repackages each event. |
   | C. Snapshot-driven transport | The same application facts from a repeatable read of current host state. No event stream to the browser. | Removes consuming reads and recovery caused by losing their replies. Can decouple live result capture from page stalls. Requires continuous host reduction, a new terminal handoff and replacement evidence. |
 
-  **Why investigate C now?** An external reviewer reported the following
-  diagnostic using the event hub, observer and task state with a simulated
-  page. No raw samples or driver accompanied the report. These counts
-  describe missing live results, not lost files or final ledger rows.
-
-  | Results/s | Page stall | Missing live results |
-  | --- | --- | --- |
-  | 100 | 1 s / 2 s | 0 / 73 of 400 |
-  | 300 | 0.5 s / 2 s | 24 / 474 of 900 |
-  | 1,000 | 0.25 s | 128 of 3,000 |
-  | 300 and 1,000, queue never blocking | 2 s | 0 |
-
-  In `drain.py`, reliable offers wait when 64 slots remain full after
-  removing progress. That can stall the observer until upstream events
-  are dropped. The reviewer reported a persistent history gap warning
-  even after released rows were restored. A restored result and incomplete
-  history can both be true. B retains this pressure. C could prevent
-  browser-induced loss without hiding genuine loss upstream.
   The [4 KiB run](PERFORMANCE.md#integrated-direct-target-writes--2026-09-30)
-  copied 1,000 files in a median 2.789 s, making 360 results/s a useful
-  stress input. Neither installed page stalls of that duration nor a net
-  benefit from C have been demonstrated.
+  copied 1,000 files in a median 2.789 s. This supports the stress rate.
+  Installed stall frequency remains unknown.
 
   **What the user would lose under B or C**
 
@@ -1795,88 +1782,28 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   release. Test that route without opening Details first. Keeping the
   switch needs one entry fact, not every phase event.
 
-  **A limit of latest state.** Both A and B already sample capabilities
-  by snapshot. If a round trip to the same state can leave Cancel armed
-  or a control stuck, keep a bounded indication of lifecycle change, or
-  redesign those holds before sampling more sparsely. Check both surfaces
-  against [live controls](DESKTOP_UI.md#live-execution-controls). A byte
-  update alone cannot retire a refusal or prove a command outcome.
+  **Implementation.** [The bridge](BRIDGE.md#task-observation-protocol)
+  returns one immutable revision per read. The host retains Verify
+  entry, counts losses and lifecycle changes, and repairs observation
+  independently of any lost browser reply. The page can retire a
+  Cancel confirmation across a Pause and Resume without treating
+  progress as evidence that a command ran. A replaced session retires
+  its own observation even with a delayed release ([BUG-0431](BUGS.md#bug-0431)).
 
-  **B boundary.** In `bridge.js`, validate the entire response before
-  calling task code. Publish only the applicable prefix's observation.
-  Stop at Gap and replay from first missed. Only a matching leading
-  recovery Gap admits its available tail. Numeric holes alone are legal.
-  Keep the last accepted cursor until application adoption succeeds.
-  Retry a failed observation without duplicating task effects. Keep exact
-  terminal presentation retry separate from transport acknowledgement.
-  The page receives no raw record or event. The bridge still verifies
-  record and snapshot agreement and calls release after terminal adoption.
-
-  Prefer deriving Verify entry and loss and lifecycle change counters
-  in the host snapshot so the page can keep the same inputs under C.
-  In B bind these facts to the admitted prefix. A later observation
-  must not leak through a Gap, and replay must not count a transition
-  twice. Scope comparisons to one session. Keep a counter only where
-  repeated loss or a round trip demonstrably changes a page decision.
-
-  This removes event inspection from `observeDrain` in `task_record.js`,
-  `observeReviewUpdate` in `review_commands.js` and `acceptTaskUpdate` in
-  `task_commands.js`.
-  Replace their raw-event fixtures with observation cases, including empty
-  catch-up and stale session replacement. Keep raw ordering and hostile
-  input tests at the transport boundary. The installed bridge-event
-  benchmark and headed transport gate use `startTaskDrain` directly.
-  Preserve their transport observations without keeping a second production
-  delivery path. Recheck the Plan timing driver's record milestone.
-
-  **C boundary.** In `drain.py`, `_offer` already captures review evidence,
-  but `TaskSnapshotStage` advances presentation only as `bridge.py`
-  admits a prefix. Reading that snapshot repeatedly would leave the
-  reliable queue full. Reduce under the host session owner independently
-  of browser reads. Keep ordered backend events and history in all three
-  designs. A read returns a bounded, coherent version for that task and
-  session. Reading twice consumes nothing, proves no presentation and
-  triggers no effect. A retry may return a newer version.
-
-  | Failure today | What disappears with C | Replacement obligation and challenge |
+  | Prior failure | What disappears with C | Replacement obligation and challenge |
   | --- | --- | --- |
   | A reply is lost after dequeue. Replay may itself encounter a Gap. | No browser sequence cursor, fresh replay request, event deduplication or re-observation to reconstruct that reply. Drop browser replay tests specific to this loss. | Drop a response, reread, then deliver the older one last. Reject wrong sessions and regressions. Preserve loss across missed reads and reveal stalled observation. Never retry a mutation as a read. |
   | A byte limit splits a prefix, a competing drain supersedes its owner or a callback fails midway. | No maximal-prefix staging, partial queue consumption, consuming-reader exclusion, wrapper loop or per-event cursor rollback. Delete those specific tests. | Bound the complete response, outstanding reads and wakeups. Fail malformed state before adoption. Challenge simultaneous readers, timeout, cancellation, no change, oversized result and failed render. Reapplying a version must not repeat navigation or commands. |
   | A slow browser fills the adapter queue and blocks reliable delivery. | Continuous reduction can remove the browser-facing queue, progress linger and collection timers. Moving the same drain loop to Python earns no such credit. | Stall the browser through completion. Verify bounded state, producer responsiveness, retained item evidence and terminal access. Host observer ejection or failure still needs detection, lifecycle repair and an honest Gap. |
   | Terminal delivery is coupled to a consumed record. | No terminal replay through an event prefix. A failed read cannot spend the result. | Keep the immutable record and any Terminal evidence until exact release. A separate release after successful presentation must identify the same terminal state. Exercise first attachment via list, repeated read, failed presentation and release/Close races. |
 
-  **Critical seams.** `session_observer._run` resubscribes after stream
-  exhaustion or supplies a finished record. Browser recovery currently
-  also restores lifecycle via `_recover`. C must repair a missed state
-  transition even with no browser. `_task_summary` uses delivered records
-  and `startTaskDrain` can release immediately on initial terminal state.
-  Marking an offered record delivered would bypass presentation on that
-  path. Preserve `service._reconcile_terminal_delivery` and original
-  release recovery. Transport cleanup acknowledgement is separate.
-
-  **Proposed trial, pending user decision.** Compare A and C at 360
-  results/s with a two-second page stall through completion. Require
-  complete live evidence without a stall-induced warning. Separately
-  inject real upstream loss and require disclosure. Retain the final
-  result through lost replies, failed rendering, first attachment by
-  list and Close races. Compare time to displayed final status on the
-  same workload. The reviewer proposed no slowdown and at least 400
-  fewer net product lines. Agree on measurement tolerance and counting
-  boundaries before treating either as a gate. Account separately for
-  the cost of migrating custody, timing and headed tests.
-
-  **Decision test.** Prefer C only if a bounded trial actually deletes
-  those browser-loss and queue mechanisms while passing the challenges
-  above. Compare ordinary and maximum workloads with a slow or absent page.
-  Measure time to controls and final status, CPU, retained bytes and cleanup.
-  In B rerun affected [BR-G-42 and SH-G-8](BRIDGE.md#evidence-and-ongoing-checks)
-  checks. In C replace browser event timestamps and item-order witnesses
-  with host order and loss checks plus published-state-to-display timing.
-  Replace affected installed and headed drivers, malformed-batch cases and
-  adapter queue evidence. Changing the required 128/64/64 queue shape
-  needs explicit contract and evidence approval first. Preserve upstream
-  custody, calibration, byte limits and terminal checks. EV-0054 stays
-  historical. No new measurement claim.
+  **Scope and checks.** Host, bridge, task and review observation,
+  direct consumers, fixtures, installed and custody drivers and contracts
+  travel together. Against `75275191` the net nonblank reductions are
+  992 product lines (400 target), 2,880 test lines and 159 tool lines.
+  The [live checks](PERFORMANCE.md#live-checks) replace browser event
+  timestamps and prefix witnesses with host order, loss, state custody
+  and publication-to-display checks. EV-0054 remains historical.
 
   **S10/S11.** Keep observation and recovery alive with neither review
   loaded. An observation revision cannot certify ledger freshness. Follow

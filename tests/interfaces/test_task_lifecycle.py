@@ -41,13 +41,7 @@ from namisync.interfaces.task_lifecycle import (
     TaskLifecycle,
 )
 from namisync.interfaces.task_port import TaskLifecyclePort
-from namisync.interfaces.web.bridge import (
-    BridgeResponseTooLargeError,
-    _admit_task_drain_response_prefix,
-    _consume_task_drain_response,
-    _peek_task_drain_response,
-)
-from namisync.interfaces.web.drain import TaskRegistry, _TaskDrainResponseCodec
+from namisync.interfaces.web.drain import TaskRegistry
 from namisync.workflows import PLAN_KIND, LocationCandidate
 from namisync.workflows.views import (
     SessionEventView,
@@ -423,7 +417,7 @@ def _gap_event(
     )
 
 
-def test_disc_b2_adapter_shutdown_wakes_offer_before_service_observer_release(
+def test_disc_b2_adapter_reduces_without_browser_before_shutdown_and_observer_release(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -445,16 +439,7 @@ def test_disc_b2_adapter_shutdown_wakes_offer_before_service_observer_release(
         dispatcher,
     )
     shutdown_order: list[str] = []
-    registry = TaskRegistry(
-        service,
-        response_codec=_TaskDrainResponseCodec(
-            BridgeResponseTooLargeError,
-            _admit_task_drain_response_prefix,
-            _peek_task_drain_response,
-            _consume_task_drain_response,
-        ),
-        drain_wait=0.05,
-    )
+    registry = TaskRegistry(service, snapshot_wait=0.05)
     source = tmp_path / "source"
     target = tmp_path / "target"
     source.mkdir()
@@ -470,18 +455,6 @@ def test_disc_b2_adapter_shutdown_wakes_offer_before_service_observer_release(
     )
     assert workflow_entered.wait(1)
     task = registry._tasks[start.task_id]
-    deadline = monotonic() + 1
-    while monotonic() < deadline:
-        with task.condition:
-            if len(task.queue) >= 2:
-                break
-            task.condition.wait(0.01)
-    registry.drain(
-        start.task_id,
-        start.session_id,
-        "c" * 32,
-        replay_from=None,
-    )
     sink = task.sink(task.generation)
     for sequence in range(100, 164):
         sink(_task_event(start.session_id, sequence))
@@ -497,11 +470,11 @@ def test_disc_b2_adapter_shutdown_wakes_offer_before_service_observer_release(
     producer.start()
     try:
         assert offer_entered.wait(1)
-        assert not offer_returned.wait(0.05)
+        assert offer_returned.wait(1)
+        assert task.presentation_state.last_reduced_sequence == 164
         generation = task.generation
         registry.begin_close()
-        assert offer_returned.wait(1)
-        shutdown_order.append("adapter.offer.withdrawn")
+        shutdown_order.append("adapter.closed")
         producer.join(1)
         with task.condition:
             assert task.closing
@@ -521,7 +494,7 @@ def test_disc_b2_adapter_shutdown_wakes_offer_before_service_observer_release(
     shutdown_order.append("service.close.complete")
     assert service._observer._subscriptions == {}
     assert shutdown_order == [
-        "adapter.offer.withdrawn",
+        "adapter.closed",
         "service.close.complete",
     ]
 

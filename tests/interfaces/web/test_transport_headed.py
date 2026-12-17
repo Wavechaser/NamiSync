@@ -68,7 +68,7 @@ _TRANSPORT_FINAL_KEYS = frozenset(
         "drain_exited",
         "exit_code",
         "final_document_url",
-        "next_event_responses",
+        "snapshot_responses",
         "raw_dispatch_bodies",
     }
 )
@@ -382,7 +382,7 @@ def test_transport_gate_assets_keep_test_implementation_outside_package() -> Non
     assert 'targeted === null ? milliseconds : 500' in transport
     assert "pickFolder(" in scripts
     assert "startPlan(" in scripts
-    assert '"next_events"' in scripts
+    assert '"read_task_snapshot"' in scripts
     assert "renderText(" in scripts
     assert 'id="host-status"' in (_TEST_ASSETS / "index.html").read_text(
         encoding="utf-8"
@@ -1236,7 +1236,7 @@ def test_br_g_32_origin_recheck_rejects_dispatch_independently(
 
 @pytest.mark.headed
 @pytest.mark.native_desktop
-def test_br_g_33_real_next_events_is_concurrent_and_shutdown_wakes_it(
+def test_br_g_33_real_read_task_snapshot_is_concurrent_and_shutdown_wakes_it(
     headed_transport_evidence: _HeadedTransportEvidence,
 ) -> None:
     result = headed_transport_evidence.transport().result
@@ -1246,10 +1246,9 @@ def test_br_g_33_real_next_events_is_concurrent_and_shutdown_wakes_it(
         "drain_exited": False,
         "drain_settled": False,
     }
-    assert result["drain_exit"] == {
-        "type": "TaskUnavailableError",
-        "message": "task is closing",
-    }
+    assert result["drain_exit"] == [
+        {"type": "TaskUnavailableError", "message": "task is unavailable"}
+    ] * 2
     assert result["drain_exited"] is True
 
 
@@ -1267,22 +1266,14 @@ def test_br_g_33_real_webview2_recovers_only_from_explicit_transport_evidence(
         "name": "BridgeCommandError",
         "code": "internal_error",
     }
-    assert browser["accepted_types"] == [
-        "StateChanged",
-        "Progress",
-        "Gap",
-        "Gap",
-        "PhaseChanged",
-        "ItemOutcome",
-        "IntegrityOutcome",
-        "record",
-    ]
-    assert browser["accepted_sequences"] == [1, 3, 4, 4, 5, 6, 7]
+    revisions = browser["accepted_revisions"]
+    assert revisions == sorted(set(revisions))
+    assert browser["accepted_states"] == ["active"] * (len(revisions) - 1) + ["completed"]
     assert browser["busy_refusals"] == []
     assert browser["malformed_refusal"] == {
         "name": "BridgeTransportError"
     }
-    assert browser["callback_release_order"] == ["record", "release"]
+    assert browser["callback_release_order"] == ["failed", "presented", "release"]
     assert browser["automatic_close_calls"] == 0
     assert browser["replacement_registration"] is True
     assert browser["timer_faults"] == {
@@ -1294,52 +1285,18 @@ def test_br_g_33_real_webview2_recovers_only_from_explicit_transport_evidence(
         "ready_listeners": 1,
     }
 
-    nested = browser["nested_record"]
-    assert nested["session_id"] == "d" * 32
-    assert nested["kind"] == "sync-plan"
-    assert nested["state"] == "completed"
-    assert "items" not in nested["result"]
-    assert nested["result"]["bytes_done"] == "7"
-    assert nested["result"]["bytes_total"] == "7"
-    assert browser["nested_items"] == [
-        {
-            "item_type": "operation",
-            "phase": "execute",
-            "item_id": "1" * 32,
-            "kind": "copy",
-            "path": evidence.corpus,
-            "result": "succeeded",
-            "reason": None,
-            "detail": {
-                "message": evidence.corpus,
-                "durability_warnings": ["海", "é", "U0001f30a"],
-            },
-            "recording": "ok",
-            "recording_reason": None,
-            "recording_detail": None,
-            "detail_omitted_count": 0,
-        },
-        {
-            "item_type": "integrity",
-            "phase": "verify",
-            "item_id": "integrity-hostile",
-            "row_id": "row-hostile",
-            "location_id": "location-hostile",
-            "kind": "integrity",
-            "path": evidence.corpus,
-            "result": "verified",
-            "reason": None,
-            "detail": evidence.corpus,
-            "read_strategy": "windows-unbuffered",
-            "recording": "ok",
-            "record_disposition": "applied",
-            "detail_omitted_count": 0,
-        },
-    ]
-    assert [phase["phase"] for phase in nested["result"]["phases"]] == [
-        "execute",
-        "verify",
-    ]
+    terminal = browser["terminal_snapshot"]
+    assert terminal["session_id"] == "d" * 32
+    assert terminal["revision"] == revisions[-1]
+    assert terminal["gap_first_missed_seq"] == 4
+    assert terminal["loss_count"] == 1
+    assert terminal["verify_entered"] is True
+    assert terminal["last_settled_operation_id"] == "1" * 32
+    assert terminal["last_settled_integrity_item_id"] == "integrity-hostile"
+    nested = terminal["terminal_result"]
+    assert "items" not in nested
+    assert nested["bytes_done"] == nested["bytes_total"] == "7"
+    assert [phase["phase"] for phase in nested["phases"]] == ["execute", "verify"]
     assert browser["nested_dom"] == {
         "observed": evidence.corpus,
         "element_children": 0,
@@ -1347,11 +1304,11 @@ def test_br_g_33_real_webview2_recovers_only_from_explicit_transport_evidence(
         "hostile_marker_defined": False,
     }
 
-    assert server["drain_cursors"][:4] == [
-        {"role": "main", "replay_from": None},
-        {"role": "main", "replay_from": 1},
-        {"role": "main", "replay_from": None},
-        {"role": "main", "replay_from": 4},
+    assert server["snapshot_reads"][:2] == [{"role": "main", "after_revision": None}] * 2
+    lost = [item for item in result["snapshot_responses"] if item["kind"] == "lost_terminal"]
+    assert lost == [{"role": "main", "kind": "lost_terminal", "revision": revisions[-1]}]
+    assert server["registry_release_calls"][0] == [
+        terminal["task_id"], terminal["session_id"], terminal["revision"],
     ]
     assert server["interactive_failures"] == 1
     assert server["malformed_attempts"] == 7
@@ -1364,9 +1321,8 @@ def test_br_g_33_real_webview2_recovers_only_from_explicit_transport_evidence(
 
     response_kinds = [
         (item["role"], item["kind"])
-        for item in result["next_event_responses"]
+        for item in result["snapshot_responses"]
     ]
-    assert ("busy", "drain_busy") in response_kinds
     assert ("busy", "bridge_busy") in response_kinds
     assert ("busy", "success") in response_kinds
     malformed = [

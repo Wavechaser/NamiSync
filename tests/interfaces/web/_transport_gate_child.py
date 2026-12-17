@@ -95,6 +95,7 @@ class _Report:
 @dataclass(slots=True)
 class _DrainProbe:
     entered: threading.Event = field(default_factory=threading.Event)
+    readers: int = 0
     exited: threading.Event = field(default_factory=threading.Event)
 
 
@@ -120,12 +121,12 @@ class _BrowserGateControl:
     sinks: dict[str, object] = field(default_factory=dict)
     task_roles: dict[str, str] = field(default_factory=dict)
     main_stale_response_held: bool = False
-    busy_drain_refused: bool = False
+    lost_terminal: bool = False
     busy_bridge_refused: bool = False
     malformed_attempts: int = 0
     interactive_failures: int = 0
-    drain_cursors: list[dict[str, object]] = field(default_factory=list)
-    registry_release_calls: list[list[str]] = field(default_factory=list)
+    snapshot_reads: list[dict[str, object]] = field(default_factory=list)
+    registry_release_calls: list[list[object]] = field(default_factory=list)
     registry_close_calls: list[list[str]] = field(default_factory=list)
 
     @property
@@ -200,7 +201,14 @@ class _BrowserGateControl:
             raise RuntimeError("main browser gate sink is unavailable")
         session_id = self.controlled_session("main")[1]
         sink(_event(session_id, 4, "Gap", {"first_missed_seq": 4}))
-        sink(_event(session_id, 5, "PhaseChanged", {"phase": "retained-海"}))
+        sink(_event(session_id, 5, "PhaseChanged", {"phase": self.hostile}))
+
+    def finish_main(self) -> None:
+        with self.lock:
+            sink = self.sinks["main"]
+        session_id = self.controlled_session("main")[1]
+        _deliver_result_items(sink, session_id, self.hostile)
+        sink(_terminal_record(session_id))
 
     def status(self) -> dict[str, object]:
         with self.lock:
@@ -254,22 +262,6 @@ def _deliver_initial_events(sink: object, session_id: str) -> None:
                 "item_bytes_total": None,
             },
         )
-    )
-
-
-def _nonterminal_record(session_id: str):
-    from namisync.workflows import PLAN_KIND
-    from namisync.workflows.views import SessionRecordView
-
-    return SessionRecordView(
-        session_id,
-        PLAN_KIND,
-        "running",
-        False,
-        "2026-08-13T00:00:00+00:00",
-        "2026-08-13T00:00:01+00:00",
-        None,
-        None,
     )
 
 
@@ -427,6 +419,7 @@ def _test_spec(
         if phase in {
             "arm_start_uncertainty",
             "emit_gap",
+            "finish_main",
             "interactive_failure",
             "status",
         } and set(payload) == {"phase"}:
@@ -548,6 +541,10 @@ def _test_spec(
             assert browser_gate is not None
             browser_gate.emit_gap()
             return {"accepted": True}
+        if value.phase == "finish_main":
+            assert browser_gate is not None
+            browser_gate.finish_main()
+            return {"accepted": True}
         if value.phase == "interactive_failure":
             assert browser_gate is not None
             with browser_gate.lock:
@@ -593,8 +590,8 @@ def _test_spec(
 
 def _valid_browser_report(value: object) -> bool:
     if type(value) is not dict or set(value) != {
-        "accepted_types",
-        "accepted_sequences",
+        "accepted_states",
+        "accepted_revisions",
         "callback_release_order",
         "automatic_close_calls",
         "busy_refusals",
@@ -603,8 +600,7 @@ def _valid_browser_report(value: object) -> bool:
         "interactive_refusal",
         "malformed_refusal",
         "nested_dom",
-        "nested_items",
-        "nested_record",
+        "terminal_snapshot",
         "replacement_registration",
     }:
         return False
@@ -612,19 +608,16 @@ def _valid_browser_report(value: object) -> bool:
     timer_faults = value["timer_faults"]
     nested_dom = value["nested_dom"]
     return (
-        type(value["accepted_types"]) is list
-        and all(type(item) is str for item in value["accepted_types"])
-        and type(value["accepted_sequences"]) is list
-        and all(type(item) is int for item in value["accepted_sequences"])
-        and value["callback_release_order"] == ["record", "release"]
+        type(value["accepted_states"]) is list
+        and all(type(item) is str for item in value["accepted_states"])
+        and type(value["accepted_revisions"]) is list
+        and all(type(item) is int for item in value["accepted_revisions"])
+        and value["callback_release_order"] == ["failed", "presented", "release"]
         and type(value["automatic_close_calls"]) is int
         and type(value["busy_refusals"]) is list
         and type(value["interactive_refusal"]) is dict
         and type(value["malformed_refusal"]) is dict
-        and type(value["nested_items"]) is list
-        and len(value["nested_items"]) == 2
-        and all(type(item) is dict for item in value["nested_items"])
-        and type(value["nested_record"]) is dict
+        and type(value["terminal_snapshot"]) is dict
         and value["replacement_registration"] is True
         and type(timer_faults) is dict
         and set(timer_faults) == {"start_plan", "main_drain"}
@@ -687,7 +680,6 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
     )
     original_execute = bridge.BridgeDispatcher._execute_prepared_command
     original_start_task_setup_plan = NamiSyncService.start_task_setup_plan
-    original_reobserve_task = NamiSyncService.reobserve_task
     original_release_task_session = NamiSyncService.release_task_session
     original_close_task = NamiSyncService.close_task
     original_log_renderer = host._log_startup_renderer
@@ -869,17 +861,14 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         if (
             browser_gate is not None
             and request is not None
-            and request.get("command") == "next_events"
+            and request.get("command") == "read_task_snapshot"
             and type(request.get("payload")) is dict
         ):
             task_id = request["payload"].get("task_id")
             role = browser_gate.role_for_task(task_id)
             if role == "busy":
                 with browser_gate.lock:
-                    inject_busy = (
-                        browser_gate.busy_drain_refused
-                        and not browser_gate.busy_bridge_refused
-                    )
+                    inject_busy = not browser_gate.busy_bridge_refused
                     if inject_busy:
                         browser_gate.busy_bridge_refused = True
                 if inject_busy:
@@ -890,7 +879,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
                     )
                     recorder.append("raw_dispatch_bodies", command_json)
                     recorder.append(
-                        "next_event_responses",
+                        "snapshot_responses",
                         {"role": role, "kind": "bridge_busy"},
                     )
                     return response
@@ -906,8 +895,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
                         "result": {
                             "task_id": "task-" + ("f" * 32),
                             "session_id": request["payload"].get("session_id"),
-                            "drain_id": request["payload"].get("drain_id"),
-                            "updates": [],
+                            "revision": 0,
                         },
                     }
                     kind = "authority_mismatch"
@@ -920,7 +908,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
                 )
                 recorder.append("raw_dispatch_bodies", command_json)
                 recorder.append(
-                    "next_event_responses",
+                    "snapshot_responses",
                     {"role": role, "kind": kind},
                 )
                 return response
@@ -939,10 +927,10 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         if (
             browser_gate is not None
             and request is not None
-            and request.get("command") == "next_events"
+            and request.get("command") == "read_task_snapshot"
             and type(request.get("payload")) is dict
             and browser_gate.role_for_task(task_id) == "main"
-            and request["payload"].get("replay_from") is None
+            and request["payload"].get("after_revision") is None
         ):
             with browser_gate.lock:
                 hold_stale = not browser_gate.main_stale_response_held
@@ -950,6 +938,21 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
                     browser_gate.main_stale_response_held = True
             if hold_stale and not browser_gate.main_recovery_entered.wait(5):
                 raise RuntimeError("stale drain recovery did not enter")
+        if (
+            browser_gate is not None and browser_gate.role_for_task(task_id) == "main"
+            and type(command_response) is dict and type(command_response.get("result")) is dict
+            and command_response["result"].get("terminal_result") is not None
+        ):
+            with browser_gate.lock:
+                drop = not browser_gate.lost_terminal
+                browser_gate.lost_terminal = True
+            if drop:
+                recorder.append("raw_dispatch_bodies", command_json)
+                recorder.append("snapshot_responses", {
+                    "role": "main", "kind": "lost_terminal",
+                    "revision": command_response["result"]["revision"],
+                })
+                return None
         is_transport_ack = (
             type(command_json) is str
             and (
@@ -962,7 +965,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             if '"phase":"off_origin_attempt"' in command_json:
                 recorder.set("off_origin_response", command_response)
                 recorder.publish_ready()
-        if request is not None and request.get("command") == "next_events":
+        if request is not None and request.get("command") == "read_task_snapshot":
             role = None if browser_gate is None else browser_gate.role_for_task(task_id)
             kind = "success"
             if (
@@ -973,7 +976,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
                 if type(error) is dict and type(error.get("code")) is str:
                     kind = error["code"]
             recorder.append(
-                "next_event_responses",
+                "snapshot_responses",
                 {"role": role, "kind": kind},
             )
         return response
@@ -991,76 +994,45 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
         registry = original_task_registry(service)
         if drain_probe is None:
             return registry
-        original_drain = registry.drain_for_bridge
+        original_snapshot = registry.read_task_snapshot
         original_release = registry.release_terminal_session
         original_close_task = registry.close_task
 
-        def observed_drain(
-            task_id: str,
-            session_id: str,
-            drain_id: str,
-            *,
-            replay_from: int | None,
+        def observed_snapshot(
+            task_id: str, session_id: str, *, after_revision: int | None,
         ) -> object:
-            is_concurrency_probe = session_id == "b" * 32
             role = None if browser_gate is None else browser_gate.role_for_task(task_id)
             if browser_gate is not None and role is not None:
                 with browser_gate.lock:
-                    browser_gate.drain_cursors.append(
-                        {
-                            "role": role,
-                            "replay_from": replay_from,
-                        }
-                    )
-                if role == "main" and replay_from == 1:
-                    browser_gate.main_recovery_entered.set()
-                if role == "busy":
-                    with browser_gate.lock:
-                        inject_drain_busy = not browser_gate.busy_drain_refused
-                        if inject_drain_busy:
-                            browser_gate.busy_drain_refused = True
-                    if inject_drain_busy:
-                        from namisync.interfaces.web.drain import DrainBusyError
-
-                        raise DrainBusyError("injected headed drain contention")
-            if is_concurrency_probe:
-                drain_probe.entered.set()
-                recorder.set("drain_entered", True)
+                    browser_gate.snapshot_reads.append({"role": role, "after_revision": after_revision})
+                    if role == "main" and browser_gate.main_stale_response_held:
+                        browser_gate.main_recovery_entered.set()
+            concurrency = session_id == "b" * 32
+            if concurrency:
+                with browser_gate.lock:
+                    drain_probe.readers += 1
+                    if drain_probe.readers == 2:
+                        drain_probe.entered.set()
             try:
-                result = original_drain(
-                    task_id,
-                    session_id,
-                    drain_id,
-                    replay_from=replay_from,
-                )
+                return original_snapshot(task_id, session_id, after_revision=after_revision)
             except BaseException as error:
-                if is_concurrency_probe:
-                    recorder.set(
-                        "drain_exit",
-                        {"type": type(error).__name__, "message": str(error)},
-                    )
+                if concurrency:
+                    recorder.append("drain_exit", {"type": type(error).__name__, "message": str(error)})
                 raise
-            else:
-                if is_concurrency_probe:
-                    recorder.set(
-                        "drain_exit",
-                        {"type": "return", "update_count": len(result.updates)},
-                    )
-                return result
             finally:
-                if is_concurrency_probe:
+                if concurrency:
                     drain_probe.exited.set()
                     recorder.set("drain_exited", True)
 
-        def release_terminal_session(task_id: str, session_id: str) -> object:
+        def release_terminal_session(task_id: str, session_id: str, terminal_revision: int) -> object:
             if browser_gate is not None and browser_gate.is_controlled_session(
                 session_id
             ):
                 with browser_gate.lock:
                     browser_gate.registry_release_calls.append(
-                        [task_id, session_id]
+                        [task_id, session_id, terminal_revision]
                     )
-            return original_release(task_id, session_id)
+            return original_release(task_id, session_id, terminal_revision)
 
         def close_task(task_id: str, session_id: str) -> object:
             if browser_gate is not None and browser_gate.is_controlled_session(
@@ -1072,7 +1044,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
                     )
             return original_close_task(task_id, session_id)
 
-        registry.drain_for_bridge = observed_drain  # type: ignore[method-assign]
+        registry.read_task_snapshot = observed_snapshot  # type: ignore[method-assign]
         registry.release_terminal_session = release_terminal_session  # type: ignore[method-assign]
         registry.close_task = close_task  # type: ignore[method-assign]
         return registry
@@ -1165,48 +1137,6 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             command_id=command_id,
             signature=signature,
             delivery_factory=delivery_factory,
-        )
-
-    def reobserve_task(
-        service: object,
-        task_id: str,
-        session_id: str,
-        sink: object,
-        from_sequence: int,
-    ) -> object:
-        if browser_gate is not None and session_id == browser_gate.controlled_session(
-            "busy"
-        )[1]:
-            if from_sequence != 1:
-                raise RuntimeError("unexpected busy browser gate replay cursor")
-            return _terminal_record(session_id)
-        if browser_gate is not None and session_id == browser_gate.controlled_session(
-            "main"
-        )[1]:
-            with browser_gate.lock:
-                browser_gate.sinks["main"] = sink
-            if from_sequence == 1:
-                _deliver_initial_events(sink, session_id)
-                return _nonterminal_record(session_id)
-            if from_sequence == 4:
-                sink(_event(session_id, 4, "Gap", {"first_missed_seq": 4}))
-                sink(
-                    _event(
-                        session_id,
-                        5,
-                        "PhaseChanged",
-                        {"phase": "retained-海"},
-                    )
-                )
-                _deliver_result_items(sink, session_id, browser_gate.hostile)
-                return _terminal_record(session_id)
-            raise RuntimeError("unexpected main browser gate replay cursor")
-        return original_reobserve_task(
-            service,
-            task_id,
-            session_id,
-            sink,
-            from_sequence,
         )
 
     def release_task_session(
@@ -1328,9 +1258,6 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
                 )
             )
             stack.enter_context(
-                patch.object(NamiSyncService, "reobserve_task", reobserve_task)
-            )
-            stack.enter_context(
                 patch.object(
                     NamiSyncService,
                     "release_task_session",
@@ -1371,7 +1298,7 @@ def _run(arguments: argparse.Namespace, recorder: _Recorder) -> int:
             recorder.set(
                 "browser_gate_server",
                 {
-                    "drain_cursors": list(browser_gate.drain_cursors),
+                    "snapshot_reads": list(browser_gate.snapshot_reads),
                     "registry_release_calls": list(
                         browser_gate.registry_release_calls
                     ),

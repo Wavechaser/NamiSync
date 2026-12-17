@@ -807,7 +807,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // The server's capabilities decide which control is offered; the
     // dispatcher still decides each request.
     reviewStatus.render({
-      owner: `${record.taskId(value)}\u0000${record.sessionId(value)}`, sessionKind: record.sessionKind(value),
+      owner: record.controlOwner(value), sessionKind: record.sessionKind(value),
       subject: sessionSubject(record.sessionKind(value)), ...toggleModel, cancelBlocked: controlBlocked,
       check: recovery?.canCheck === true
         ? { disabled: recovery.checking === true || (startAttempt !== null && !startAttempt.running) } : null,

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timezone
-from threading import Condition, Event, Thread
+from threading import Condition, Event
 from time import monotonic, sleep
 from types import MappingProxyType
 
@@ -21,18 +20,10 @@ from namisync.core.session import OperationResult, SessionId, SessionState
 from namisync.dispatcher import Dispatcher
 from namisync.interfaces import service as service_module
 from namisync.interfaces.service import PlanSession
-from namisync.interfaces.web.bridge import (
-    BridgeResponseTooLargeError,
-    _admit_task_drain_response_prefix,
-    _consume_task_drain_response,
-    _peek_task_drain_response,
-)
-from namisync.interfaces.web import drain as drain_module
 from namisync.interfaces.web.drain import TaskRegistry
 from namisync.interfaces.task_port import (
     _PlanSelectionSummary,
     TaskCloseView,
-    TaskDrainView,
     TaskSessionReleaseView,
     TaskSetupLocationView,
     TaskSetupSnapshotView,
@@ -77,7 +68,6 @@ SETUP_OPTIONS = SetupOptionsView(
 SESSION = "2" * 32
 
 
-DRAIN = "3" * 32
 
 
 def _plan_selection_summary(
@@ -397,114 +387,12 @@ class _Service:
 
 
 def _make_registry(lifecycle, **kwargs) -> TaskRegistry:
-    return TaskRegistry(
-        lifecycle,
-        response_codec=drain_module._TaskDrainResponseCodec(
-            BridgeResponseTooLargeError,
-            _admit_task_drain_response_prefix,
-            _peek_task_drain_response,
-            _consume_task_drain_response,
-        ),
-        **kwargs,
-    )
+    return TaskRegistry(lifecycle, **kwargs)
 
 
-def _registry(
-    service=None,
-    *,
-    clock=monotonic,
-    drain_wait=0.2,
-    progress_linger=drain_module._PROGRESS_LINGER_SECONDS,
-):
+def _registry(service=None, *, clock=monotonic, snapshot_wait=0.2):
     service = service or _Service()
-    return _make_registry(
-        service,
-        clock=clock,
-        drain_wait=drain_wait,
-        progress_linger=progress_linger,
-    ), service
-
-
-@dataclass
-class _ProgressWait:
-    clock: _ManualClock
-    registry: TaskRegistry
-    service: _Service
-    task_id: str
-    baseline_calls: int
-    thread: Thread
-    done: Event
-    results: list[TaskDrainView]
-    errors: list[BaseException]
-
-    def finish(self) -> TaskDrainView:
-        assert self.done.wait(1)
-        self.thread.join(1)
-        assert not self.errors
-        assert len(self.results) == 1
-        return self.results[0]
-
-    def stop(self) -> None:
-        if self.thread.is_alive():
-            self.registry.begin_close()
-            self.thread.join(1)
-
-
-@contextmanager
-def _progress_wait(
-    *,
-    drain_wait: float = 25.0,
-    progress_linger: float = 10.0,
-    progress_sequence: int | None = 2,
-) -> Iterator[_ProgressWait]:
-    clock = _ManualClock()
-    registry, service = _registry(
-        clock=clock,
-        drain_wait=drain_wait,
-        progress_linger=progress_linger,
-    )
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    if progress_sequence is not None:
-        service.sink(_event(progress_sequence, "Progress"))
-    baseline_calls = clock.calls
-    done = Event()
-    results: list[TaskDrainView] = []
-    errors: list[BaseException] = []
-
-    def drain() -> None:
-        try:
-            results.append(
-                registry.drain(
-                    start.task_id,
-                    SESSION,
-                    "5" * 32,
-                    replay_from=None,
-                )
-            )
-        except BaseException as error:
-            errors.append(error)
-        finally:
-            done.set()
-
-    thread = Thread(target=drain)
-    thread.start()
-    waiting = _ProgressWait(
-        clock,
-        registry,
-        service,
-        start.task_id,
-        baseline_calls,
-        thread,
-        done,
-        results,
-        errors,
-    )
-    try:
-        clock.wait_for_calls(baseline_calls + 2)
-        yield waiting
-    finally:
-        waiting.stop()
+    return _make_registry(service, clock=clock, snapshot_wait=snapshot_wait), service
 
 
 def _setup_snapshot(
@@ -569,55 +457,37 @@ def _wait_terminal(dispatcher: Dispatcher, session_id: str) -> None:
     raise AssertionError(f"session did not reach terminal truth: {session_id}")
 
 
-def _drain_until_record(
-    registry: TaskRegistry,
-    task_id: str,
-    session_id: str,
-    drain_ids,
-):
-    updates = []
-    for _ in range(8):
-        batch = registry.drain(
-            task_id,
-            session_id,
-            next(drain_ids),
-            replay_from=None,
-        )
-        updates.extend(batch.updates)
-        if any(update.update_type == "record" for update in batch.updates):
-            return updates
-    raise AssertionError("terminal task record was not drained")
+def _wait_terminal_snapshot(registry: TaskRegistry, task_id: str, session_id: str):
+    revision = None
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        snapshot = registry.read_task_snapshot(task_id, session_id, after_revision=revision)
+        if snapshot["terminal_result"] is not None:
+            return snapshot
+        revision = snapshot["revision"]
+    raise AssertionError("terminal task snapshot was not observed")
 
 
-def _mark_terminal_drained(
+def _release_terminal(registry, task_id, session_id):
+    snapshot = registry.read_task_snapshot(task_id, session_id, after_revision=None)
+    assert snapshot["terminal_result"] is not None
+    return registry.release_terminal_session(task_id, session_id, snapshot["revision"])
+
+
+def _publish_terminal(
     registry: TaskRegistry,
     start,
     terminal_record: SessionRecordView | None = None,
-) -> None:
+):
     task = registry._tasks[start.task_id]
-    with task.condition:
-        execution = task.execution_session_id == start.session_id
-        task.terminal_record = terminal_record or replace(
-            _record(
-                kind=EXECUTION_KIND if execution else PLAN_KIND,
-                supports_pause=execution,
-            ),
-            session_id=start.session_id,
-            started_at="2026-01-01T00:00:00+00:00" if execution else None,
-        )
-        task.terminal_pending = True
-        task.condition.notify_all()
-    for index in range(2):
-        drained = registry.drain(
-            start.task_id,
-            start.session_id,
-            DRAIN if index == 0 else "9" * 32,
-            replay_from=None,
-        )
-        if any(update.update_type == "record" for update in drained.updates):
-            return
-        assert drained.updates and drained.updates[-1].event.body_type == "Gap"
-    raise AssertionError("terminal task record was not drained")
+    execution = task.execution_session_id == start.session_id
+    record = terminal_record or replace(
+        _record(kind=EXECUTION_KIND if execution else PLAN_KIND, supports_pause=execution),
+        session_id=start.session_id,
+        started_at="2026-01-01T00:00:00+00:00" if execution else None,
+    )
+    task.sink(task.generation)(record)
+    return _wait_terminal_snapshot(registry, start.task_id, start.session_id)
 
 
 def _inventory_read_registry(*, selected_paths=(), subtree_roots=(), path="one.txt"):
@@ -655,5 +525,5 @@ def _inventory_read_registry(*, selected_paths=(), subtree_roots=(), path="one.t
     registry, service = _registry(Service())
     start = _start(registry)
     registry._tasks[start.task_id].task_kind = "inventory"
-    _mark_terminal_drained(registry, start, replace(_record(kind="inventory", supports_pause=False), session_id=start.session_id))
+    _publish_terminal(registry, start, replace(_record(kind="inventory", supports_pause=False), session_id=start.session_id))
     return registry, service, start, projection

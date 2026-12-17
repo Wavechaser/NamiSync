@@ -6,7 +6,8 @@ from dataclasses import asdict, dataclass, field, replace
 from math import exp, isfinite
 from copy import deepcopy
 
-from namisync.interfaces.task_port import TaskEventUpdateView, TaskRecordUpdateView, TaskUpdateView
+from namisync.interfaces.task_port import TaskDeliveryUpdate
+from namisync.workflows.views import SessionEventView, SessionRecordView
 
 
 _RATE_HORIZON_SECONDS = 5.0
@@ -97,6 +98,9 @@ class TaskPresentationState:
     throughput_bytes_per_second: float | None = None
     eta_seconds: float | None = None
     gap_first_missed_seq: int | None = None
+    verify_entered: bool = False
+    loss_count: int = 0
+    lifecycle_changes: int = 0
     progress_inconsistent: bool = False
     terminal_result: dict[str, object] | None = None
     started_at: str | None = None
@@ -118,7 +122,7 @@ class TaskPresentationState:
         )
 
     def recover_lifecycle(self, state: str, started: bool) -> TaskPresentationState:
-        """Adopt the record read by recovery before its replayed tail is reduced.
+        """Adopt the record read on stream replacement before its tail is reduced.
 
         The record is read before the replay subscription opens, so it is newer
         than every reduced event; a later StateChanged in the tail reduces over it.
@@ -131,13 +135,23 @@ class TaskPresentationState:
         recovered = replace(self, lifecycle_state=state, started=self.started or started)
         if recovered == self:
             return self
-        return replace(recovered, revision=self.revision + 1)
+        return replace(recovered, revision=self.revision + 1,
+                       lifecycle_changes=self.lifecycle_changes + int(self.lifecycle_state != state))
 
-    def advance(self, update: TaskUpdateView, now: float) -> TaskPresentationState:
-        """Apply one byte-admitted update; old replay cannot regress newer facts."""
+    def lose_history(self, first_missed: int) -> TaskPresentationState:
+        minimum = self.gap_first_missed_seq
+        return replace(
+            self._clear_progress(), revision=self.revision + 1,
+            gap_first_missed_seq=first_missed if minimum is None else min(minimum, first_missed),
+            loss_count=self.loss_count + 1,
+            last_settled_operation_id=None, last_settled_integrity_item_id=None,
+        )
 
-        if type(update) is TaskRecordUpdateView:
-            record = update.record
+    def advance(self, update: TaskDeliveryUpdate, now: float) -> TaskPresentationState:
+        """Apply one host observation; old replay cannot regress newer facts."""
+
+        if type(update) is SessionRecordView:
+            record = update
             if self.terminal_result is not None or self.session_state != "active":
                 if (
                     self.session_state != record.state
@@ -152,14 +166,20 @@ class TaskPresentationState:
             return replace(
                 self._clear_progress(), revision=self.revision + 1,
                 session_state=record.state, lifecycle_state=record.state,
+                lifecycle_changes=self.lifecycle_changes + int(self.lifecycle_state != record.state),
+                verify_entered=self.verify_entered or bool(result and any(
+                    phase.phase == "verify" and phase.items_done > 0 for phase in result.phases
+                )),
                 terminal_result=axes,
                 started_at=record.started_at, ended_at=record.ended_at,
             )
 
-        if type(update) is not TaskEventUpdateView:
+        if type(update) is not SessionEventView:
             raise TypeError("task snapshot update has invalid type")
-        event = update.event
+        event = update
         body = event.body
+        if self.session_state != "active":
+            return self
         if event.body_type == "Gap":
             missed = body["first_missed_seq"]
             minimum = missed if self.gap_first_missed_seq is None else min(missed, self.gap_first_missed_seq)
@@ -167,19 +187,12 @@ class TaskPresentationState:
                 if minimum == self.gap_first_missed_seq:
                     return self
                 return replace(
-                    self, revision=self.revision + 1, gap_first_missed_seq=minimum,
+                    self, revision=self.revision + 1, gap_first_missed_seq=minimum, loss_count=self.loss_count + 1,
                     sample_at=None, sample_bytes_done=None, smoothed_rate=None,
                     throughput_bytes_per_second=None, eta_seconds=None,
                 )
-            return replace(
-                self._clear_progress(), revision=self.revision + 1,
-                gap_first_missed_seq=minimum,
-                last_settled_operation_id=None,
-                last_settled_integrity_item_id=None,
-            )
+            return self.lose_history(missed)
         if event.sequence <= self.last_reduced_sequence:
-            return self
-        if self.session_state != "active":
             return self
         state = replace(self, last_reduced_sequence=event.sequence)
         kind = event.body_type
@@ -211,6 +224,7 @@ class TaskPresentationState:
                 raise ValueError("task state change names an unknown state")
             state = replace(
                 state, lifecycle_state=value,
+                lifecycle_changes=self.lifecycle_changes + int(value != self.lifecycle_state),
                 started=state.started or value in _STARTED_STATES,
             )
             if value in {"running", "pausing", "paused", "canceling"}:
@@ -221,9 +235,9 @@ class TaskPresentationState:
                 )
         elif kind == "Terminal":
             state = state._clear_progress()
-        if state == self:
-            return self
-        return replace(state, revision=self.revision + 1)
+        return replace(state, revision=self.revision + 1,
+                       verify_entered=self.verify_entered or state.phase == "verify"
+                       or (kind == "IntegrityOutcome" and body["phase"] == "verify"))
 
     def _advance_progress(self, body: object, now: float) -> TaskPresentationState:
         progress = {key: body[key] for key in (
@@ -324,7 +338,10 @@ class TaskPresentationState:
         lifecycle = self.lifecycle_state
         live = self.session_state == "active" and lifecycle not in _TERMINAL_STATES
         return {
-            "wire_version": 5,
+            "wire_version": 6,
+            "verify_entered": self.verify_entered,
+            "loss_count": self.loss_count,
+            "lifecycle_changes": self.lifecycle_changes,
             "task_id": self.task_id,
             "session_id": self.session_id,
             "revision": self.revision,
@@ -358,26 +375,3 @@ class TaskPresentationState:
             "can_resume": live and lifecycle in _RESUMABLE_STATES,
             "can_stop": live and lifecycle in _STOPPABLE_STATES,
         }
-
-
-@dataclass(slots=True)
-class TaskSnapshotStage:
-    """Reduce captured drain updates without mutating the retained task."""
-
-    state: TaskPresentationState
-    progress_sample_at: float | None
-    replay_from: int | None = None
-
-    def consider(self, update: TaskUpdateView) -> TaskPresentationState:
-        progress = type(update) is TaskEventUpdateView and update.event.body_type == "Progress"
-        if progress and self.progress_sample_at is None:
-            raise RuntimeError("queued Progress lacks its acceptance sample")
-        now = self.progress_sample_at if progress else 0.0
-        assert now is not None
-        return self.state.advance(update, now)
-
-    def accept(self, candidate: TaskPresentationState) -> None:
-        self.state = candidate
-
-    def snapshot(self) -> dict[str, object]:
-        return self.state.snapshot()

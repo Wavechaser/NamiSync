@@ -45,9 +45,6 @@ from namisync.interfaces.service import (
 )
 from namisync.interfaces.web.bridge import (
     BridgeResponseTooLargeError,
-    _admit_task_drain_response_prefix,
-    _consume_task_drain_response,
-    _peek_task_drain_response,
     snapshot_bridge_response_result,
 )
 from namisync.interfaces.web.commands import (
@@ -68,21 +65,17 @@ from namisync.interfaces.web.commands import (
 from namisync.interfaces.web.drain import (
     TaskCloseRequestView,
     TaskCloseView,
-    TaskDrainView,
-    TaskEventUpdateView,
     TaskIntentConflictError,
     TaskListView,
-    TaskRecordUpdateView,
     TaskRegistry,
     TaskSessionReleaseView,
     TaskShellView,
     TaskStartView,
     TaskSummaryView,
     TaskSetupSnapshotView,
-    _TaskDrainResponseCodec,
 )
 from namisync.interfaces.web.slots import FolderSlotTable, SlotUnavailableError
-from namisync.interfaces.web.task_snapshot import TaskPresentationState, TaskSnapshotStage
+from namisync.interfaces.web.task_snapshot import TaskPresentationState
 from namisync.interfaces.task_port import TaskSetupLocationView
 from namisync.interfaces.web.readiness import CommandPhase, ReadinessContext
 from namisync.workflows import (
@@ -126,7 +119,7 @@ SESSION_ID = "5" * 32
 
 def _task_snapshot(task_id: str = TASK_ID, session_id: str = SESSION_ID) -> dict[str, object]:
     return TaskPresentationState(task_id, session_id, supports_pause=False).snapshot()
-DRAIN_ID = "d6" * 16
+
 BOOTSTRAP_CONTEXT = ReadinessContext(CommandPhase.BOOTSTRAP, 7)
 OPEN_CONTEXT = ReadinessContext(CommandPhase.OPEN, 7)
 SETUP_OPTIONS = SetupOptionsView(
@@ -562,46 +555,9 @@ class _Service:
             return service_module.BulkControlView(1, 2, 3, 4, 0)
         return service_module.BulkControlView(0, 0, 0, 0, 5)
 
-    def drain(
-        self,
-        task_id: str,
-        session_id: str,
-        drain_id: str,
-        *,
-        replay_from: int | None,
-    ) -> TaskDrainView:
-        self.calls.append(
-            ("drain", task_id, session_id, drain_id, replay_from)
-        )
-        return TaskDrainView(task_id, session_id, drain_id, (), _task_snapshot(task_id, session_id))
-
-    def drain_for_bridge(
-        self,
-        task_id: str,
-        session_id: str,
-        drain_id: str,
-        *,
-        replay_from: int | None,
-    ) -> object:
-        from namisync.interfaces.web.bridge import (
-            _admit_task_drain_response_prefix,
-        )
-
-        result = self.drain(
-            task_id,
-            session_id,
-            drain_id,
-            replay_from=replay_from,
-        )
-        if type(result) is not TaskDrainView:
-            return result
-        return _admit_task_drain_response_prefix(
-            result.task_id,
-            result.session_id,
-            result.drain_id,
-            result.updates,
-            TaskSnapshotStage(TaskPresentationState(result.task_id, result.session_id, supports_pause=False), 0.0),
-        )
+    def read_task_snapshot(self, task_id, session_id, *, after_revision):
+        self.calls.append(("snapshot", task_id, session_id, after_revision))
+        return _task_snapshot(task_id, session_id)
 
     def request_task_close(
         self,
@@ -615,8 +571,9 @@ class _Service:
         self,
         task_id: str,
         session_id: str,
+        terminal_revision: int,
     ) -> TaskSessionReleaseView:
-        self.calls.append(("release", task_id, session_id))
+        self.calls.append(("release", task_id, session_id, terminal_revision))
         return TaskSessionReleaseView(task_id, session_id)
 
 
@@ -694,34 +651,6 @@ def _commands(*, picker=lambda: None):
         slots,
         service,
     )
-
-
-def test_production_command_composition_binds_transport_response_codec_when_supported() -> None:
-    class Registry(_Service):
-        def __init__(self) -> None:
-            super().__init__()
-            self.bindings: list[object] = []
-
-        def bind_response_codec(self, response_codec: object) -> None:
-            self.bindings.append(response_codec)
-
-    registry = Registry()
-    production_command_specs(
-        picker=lambda: None,
-        slots=_Slots(),
-        registry=registry,
-        cosmetics=_Cosmetics(),
-        shell_ready=lambda _generation: None,
-        readiness_echo=lambda _generation, _challenge: False,
-    )
-
-    assert len(registry.bindings) == 1
-    codec = registry.bindings[0]
-    assert type(codec) is _TaskDrainResponseCodec
-    assert codec.response_too_large_error is BridgeResponseTooLargeError
-    assert codec.admit is _admit_task_drain_response_prefix
-    assert codec.peek is _peek_task_drain_response
-    assert codec.consume is _consume_task_drain_response
 
 
 def test_move_reveal_command_routes_only_compact_revisioned_group_identity() -> None:
@@ -1302,7 +1231,7 @@ def test_async_small_real_command_projections_have_exact_bounded_completion_shap
         ),
         (
             "release_terminal_session",
-            {"task_id": TASK_ID, "session_id": SESSION_ID},
+            {"task_id": TASK_ID, "session_id": SESSION_ID, "terminal_revision": 1},
             {"task_id": TASK_ID, "session_id": SESSION_ID},
             393,
         ),
@@ -2937,22 +2866,12 @@ def test_br_g_32_start_plan_replays_before_volatile_slots_are_resolved(
         )
 
 
-def test_br_g_33_next_events_delegates_exact_authority_and_returns_typed_view() -> None:
+def test_snapshot_read_delegates_exact_identity_and_revision() -> None:
     commands, slots, registry = _commands()
-
-    result = _invoke(commands["next_events"],
-        {
-            "task_id": TASK_ID,
-            "session_id": SESSION_ID,
-            "drain_id": DRAIN_ID,
-            "replay_from": 17,
-        }
-    )
-
-    assert result == TaskDrainView(TASK_ID, SESSION_ID, DRAIN_ID, (), _task_snapshot())
-    assert registry.calls == [
-        ("drain", TASK_ID, SESSION_ID, DRAIN_ID, 17)
-    ]
+    result = _invoke(commands["read_task_snapshot"],
+        {"task_id": TASK_ID, "session_id": SESSION_ID, "after_revision": 0})
+    assert result == _task_snapshot()
+    assert registry.calls == [("snapshot", TASK_ID, SESSION_ID, 0)]
     assert slots.resolved == []
 
 
@@ -2994,11 +2913,11 @@ def test_terminal_session_release_delegates_and_echoes_exact_identity() -> None:
     commands, slots, registry = _commands()
 
     result = _invoke(commands["release_terminal_session"],
-        {"task_id": TASK_ID, "session_id": SESSION_ID}
+        {"task_id": TASK_ID, "session_id": SESSION_ID, "terminal_revision": 1}
     )
 
     assert result == TaskSessionReleaseView(TASK_ID, SESSION_ID)
-    assert registry.calls == [("release", TASK_ID, SESSION_ID)]
+    assert registry.calls == [("release", TASK_ID, SESSION_ID, 1)]
     assert slots.resolved == []
 
 
@@ -3029,7 +2948,7 @@ def test_terminal_session_release_refuses_mismatched_registry_result(
 
     with pytest.raises(RuntimeError, match="invalid release data"):
         _invoke(commands["release_terminal_session"],
-            {"task_id": TASK_ID, "session_id": SESSION_ID}
+            {"task_id": TASK_ID, "session_id": SESSION_ID, "terminal_revision": 1}
         )
 
 
@@ -3071,38 +2990,34 @@ def test_task_close_refuses_invalid_or_mismatched_registry_result(
         {
             "task_id": TASK_ID,
             "session_id": SESSION_ID,
-            "drain_id": DRAIN_ID,
-            "replay_from": None,
+            "after_revision": None,
             "cursor": 1,
         },
         {
             "task_id": SESSION_ID,
             "session_id": SESSION_ID,
-            "drain_id": DRAIN_ID,
-            "replay_from": None,
+            "after_revision": None,
         },
         {
             "task_id": TASK_ID,
             "session_id": "task-" + "5" * 32,
-            "drain_id": DRAIN_ID,
-            "replay_from": None,
+            "after_revision": None,
         },
         *[
             {
                 "task_id": TASK_ID,
                 "session_id": SESSION_ID,
-                "drain_id": DRAIN_ID,
-                "replay_from": value,
+                "after_revision": value,
             }
-            for value in (False, 0, -1, 1.5, "1")
+            for value in (False, 2**53, -1, 1.5, "1")
         ],
     ],
 )
-def test_br_g_33_next_events_refuses_nonexact_payloads(payload: object) -> None:
+def test_br_g_33_read_task_snapshot_refuses_nonexact_payloads(payload: object) -> None:
     commands, _slots, registry = _commands()
 
     with pytest.raises(CommandPayloadError):
-        _invoke(commands["next_events"], payload)
+        _invoke(commands["read_task_snapshot"], payload)
 
     assert registry.calls == []
 
@@ -3111,16 +3026,18 @@ def test_br_g_33_next_events_refuses_nonexact_payloads(payload: object) -> None:
     "result",
     [
         object(),
-        TaskDrainView("task-" + "9" * 32, SESSION_ID, DRAIN_ID, (), _task_snapshot("task-" + "9" * 32)),
-        TaskDrainView(TASK_ID, "9" * 32, DRAIN_ID, (), _task_snapshot(session_id="9" * 32)),
-        TaskDrainView(TASK_ID, SESSION_ID, "9" * 32, (), _task_snapshot()),
+        _task_snapshot("task-" + "9" * 32),
+        _task_snapshot(session_id="9" * 32),
+        dict(_task_snapshot(), wire_version=5),
+        dict(_task_snapshot(), revision=True),
+        dict(_task_snapshot(), revision=2**53),
     ],
 )
-def test_br_g_33_next_events_refuses_invalid_or_mismatched_registry_result(
+def test_br_g_33_read_task_snapshot_refuses_invalid_or_mismatched_registry_result(
     result: object,
 ) -> None:
     class InvalidRegistry(_Service):
-        def drain(self, *args: object, **kwargs: object) -> object:
+        def read_task_snapshot(self, *args: object, **kwargs: object) -> object:
             del args, kwargs
             return result
 
@@ -3133,13 +3050,12 @@ def test_br_g_33_next_events_refuses_invalid_or_mismatched_registry_result(
         readiness_echo=lambda _generation, _challenge: False,
     )
 
-    with pytest.raises(RuntimeError, match="invalid drain data"):
-        _invoke(commands["next_events"],
+    with pytest.raises(RuntimeError, match="invalid snapshot data"):
+        _invoke(commands["read_task_snapshot"],
             {
                 "task_id": TASK_ID,
                 "session_id": SESSION_ID,
-                "drain_id": DRAIN_ID,
-                "replay_from": None,
+                "after_revision": None,
             }
         )
 
@@ -3593,22 +3509,6 @@ def test_task_summary_rejects_mismatched_execution_identity(task_kind, session_k
 
 
 def test_br_g_33_codec_approves_only_exact_adapter_task_views() -> None:
-    event = SessionEventView(
-        SESSION_ID,
-        9,
-        "2026-08-12T10:00:00+00:00",
-        5,
-        "StateChanged",
-        {"state": "running"},
-    )
-    drain = TaskDrainView(
-        TASK_ID,
-        SESSION_ID,
-        DRAIN_ID,
-        (TaskEventUpdateView("event", event),),
-        _task_snapshot(),
-    )
-
     assert ADAPTER_PUBLIC_VIEW_DATACLASSES == {
         TaskStartView,
         TaskShellView,
@@ -3617,53 +3517,8 @@ def test_br_g_33_codec_approves_only_exact_adapter_task_views() -> None:
         TaskCloseRequestView,
         TaskCloseView,
         TaskSessionReleaseView,
-        TaskDrainView,
-        TaskEventUpdateView,
-        TaskRecordUpdateView,
     }
-    assert dispatch_result(drain)["result"] == {
-        "task_id": TASK_ID,
-        "session_id": SESSION_ID,
-        "drain_id": DRAIN_ID,
-        "updates": [
-            {
-                "update_type": "event",
-                "event": {
-                    "session_id": SESSION_ID,
-                    "sequence": 9,
-                    "at": "2026-08-12T10:00:00+00:00",
-                    "schema_version": 5,
-                    "body_type": "StateChanged",
-                    "body": {"state": "running"},
-                },
-            }
-        ],
-        "snapshot": _task_snapshot(),
-    }
-    result = operation_result_view(OperationResult(SessionState.COMPLETED))
-    record = SessionRecordView(
-        SESSION_ID,
-        PLAN_KIND,
-        "completed",
-        False,
-        "2026-08-12T10:00:00+00:00",
-        None,
-        "2026-08-12T10:00:00+00:00",
-        result,
-    )
-    assert dispatch_result(TaskRecordUpdateView("record", record))["result"] == {
-        "update_type": "record",
-        "record": {
-            "session_id": SESSION_ID,
-            "kind": "sync-plan",
-            "state": "completed",
-            "supports_pause": False,
-            "created_at": "2026-08-12T10:00:00+00:00",
-            "started_at": None,
-            "ended_at": "2026-08-12T10:00:00+00:00",
-            "result": dispatch_result(result)["result"],
-        },
-    }
+    assert dispatch_result(_task_snapshot())["result"] == _task_snapshot()
 
 
 @pytest.mark.parametrize(
@@ -3705,82 +3560,24 @@ def _invalid_task_update_views():
     )
     record = _valid_task_record()
     return [
-        TaskEventUpdateView("event", replace(event, sequence=True)),
-        TaskEventUpdateView("event", replace(event, sequence=0)),
-        TaskEventUpdateView("event", replace(event, session_id="1" * 32)),
-        TaskRecordUpdateView("record", replace(record, result=None)),
-        TaskRecordUpdateView("record", replace(record, state="pending", ended_at=None, result=None)),
-        TaskRecordUpdateView("record", replace(record, session_id="1" * 32)),
-        TaskRecordUpdateView("record", replace(record, state="failed")),
-        TaskRecordUpdateView("record", replace(record, result=replace(record.result, bytes_done=0))),
+        replace(event, sequence=True),
+        replace(event, sequence=0),
+        replace(event, session_id="1" * 32),
+        replace(record, result=None),
+        replace(record, state="pending", ended_at=None, result=None),
+        replace(record, session_id="1" * 32),
+        replace(record, state="failed"),
+        replace(record, result=replace(record.result, bytes_done=0)),
         object(),
     ]
 
 
 @pytest.mark.parametrize("update", _invalid_task_update_views())
-def test_next_events_rechecks_exact_nested_task_data(update) -> None:
-    commands, _, service = _commands()
-    returned = TaskDrainView(TASK_ID, SESSION_ID, DRAIN_ID, (update,), _task_snapshot())
-    service.drain = lambda *args, **kwargs: returned
-    with pytest.raises(RuntimeError, match="invalid drain data"):
-        _invoke(commands["next_events"], {
-            "task_id": TASK_ID, "session_id": SESSION_ID,
-            "drain_id": DRAIN_ID, "replay_from": None,
-        })
+def test_invalid_observations_are_refused_before_reduction(update) -> None:
+    from namisync.interfaces.task_port import _validate_task_observation
 
-
-@pytest.mark.parametrize("update", _invalid_task_update_views())
-def test_task_serializer_rechecks_nested_data(update) -> None:
-    returned = TaskDrainView(TASK_ID, SESSION_ID, DRAIN_ID, (update,), _task_snapshot())
-    assert dispatch_result(returned)["error"]["code"] == "internal_error"
-
-
-def test_task_serializer_rechecks_body_mutated_after_command_return() -> None:
-    commands, _, service = _commands()
-    event = SessionEventView(
-        SESSION_ID, 1, "2026-08-12T10:00:00+00:00", 5,
-        "StateChanged", {"state": "running"},
-    )
-    returned = TaskDrainView(
-        TASK_ID, SESSION_ID, DRAIN_ID, (TaskEventUpdateView("event", event),),
-        _task_snapshot(),
-    )
-    service.drain = lambda *args, **kwargs: returned
-    accepted = _invoke(commands["next_events"], {
-        "task_id": TASK_ID, "session_id": SESSION_ID,
-        "drain_id": DRAIN_ID, "replay_from": None,
-    })
-    assert accepted.updates == returned.updates
-    assert accepted.task_id == returned.task_id
-    assert accepted.session_id == returned.session_id
-    assert accepted.drain_id == returned.drain_id
-    assert accepted.snapshot["revision"] == 1
-    assert returned.snapshot["revision"] == 0
-    assert accepted is not returned
-    event.body["state"] = "invented"
-    assert dispatch_result(accepted)["result"]["updates"][0]["event"]["body"] == {
-        "state": "running"
-    }
-
-
-def test_task_serializer_does_not_recertify_trusted_event_body() -> None:
-    event = SessionEventView(
-        SESSION_ID, 1, "producer timestamp", 5,
-        "StateChanged", {"state": "producer-owned", "detail": {"kept": True}},
-    )
-    returned = TaskDrainView(
-        TASK_ID, SESSION_ID, DRAIN_ID, (TaskEventUpdateView("event", event),),
-        _task_snapshot(),
-    )
-
-    assert dispatch_result(returned)["result"]["updates"][0]["event"] == {
-        "session_id": SESSION_ID,
-        "sequence": 1,
-        "at": "producer timestamp",
-        "schema_version": 5,
-        "body_type": "StateChanged",
-        "body": {"state": "producer-owned", "detail": {"kept": True}},
-    }
+    with pytest.raises((TypeError, ValueError)):
+        _validate_task_observation(update, expected_session_id=SESSION_ID)
 
 
 @pytest.mark.parametrize("changes", [

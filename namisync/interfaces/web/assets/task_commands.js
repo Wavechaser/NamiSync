@@ -169,7 +169,7 @@ export function createTaskCommands(commands) {
     task.attempts.drain.stopDrain = startTaskDrain(
       task.id,
       sessionId,
-      (update, snapshot) => acceptTaskUpdate(task, sessionId, update, snapshot),
+      snapshot => acceptTaskUpdate(task, sessionId, snapshot),
       (error, retry) => acceptTaskRefusal(task, sessionId, error, retry),
       {
         terminal: taskSessionState(task) !== "active",
@@ -182,17 +182,16 @@ export function createTaskCommands(commands) {
     task.attempts.drain.drainUnavailable = false;
   }
 
-  function acceptTaskUpdate(task, sessionId, update, snapshot = null) {
+  function acceptTaskUpdate(task, sessionId, snapshot) {
     const before = task.snapshot;
     const previousControl = taskControlState(task);
-    if (tasks.get(task.id) !== task || !observeDrain(task, sessionId, update, snapshot)) return;
-    const paint = observeReviewUpdate(task, before, previousControl, update, snapshot);
+    if (tasks.get(task.id) !== task || !observeDrain(task, sessionId, snapshot)) return;
+    const paint = observeReviewUpdate(task, before, previousControl, snapshot);
     if (paint === "scheduled") return;
-    if (update?.update_type === "record") {
+    if (snapshot.session_state !== "active") {
       clearRecovery(task);
       taskMutation.renew();
       commands.session.observeSessionCommands(task, before);
-      continuePendingClose(task);
       renderTasks();
       if (isTerminalState(taskSessionState(task))) {
         void commands.setup.loadTaskSetup(task);
@@ -468,7 +467,7 @@ export function createTaskCommands(commands) {
   function continuePendingClose(task) {
     const attempt = task.attempts.close;
     if (attempt?.state === "waiting" && current(task, attempt.sessionId)
-        && isTerminalState(taskSessionState(task))) return sendClose(task, true);
+        && task.snapshot.sessionReleased) return sendClose(task, true);
   }
 
   async function sendClose(task, continuation) {
@@ -521,12 +520,15 @@ export function createTaskCommands(commands) {
   }
 
   function observeCustody(task, previous) {
-    if (task.snapshot.sessionId !== previous.sessionId) {
+    const changed = task.snapshot.sessionId !== previous.sessionId;
+    if (changed) {
       task.attempts.close = null;
       task.causes.closeMessage = null;
-      task.attempts.drain.releaseRecovery = null;
-      clearRecovery(task);
-    } else if (task.snapshot.sessionReleased && !previous.sessionReleased) {
+    }
+    if (changed || (task.snapshot.sessionReleased && !previous.sessionReleased)) {
+      // The list confirms release, but only the original reply retires native custody.
+      const recovery = task.attempts.drain.releaseRecovery;
+      if (checkableOutcome(recovery)) void recovery.check();
       task.attempts.drain.releaseRecovery = null;
       clearRecovery(task);
     }
@@ -607,6 +609,7 @@ export function createTaskCommands(commands) {
     task.attempts.drain.releaseRecovery = null;
     clearRecovery(task);
     taskMutation.renew();
+    continuePendingClose(task);
     refreshAfterRelease(task);
   }
 

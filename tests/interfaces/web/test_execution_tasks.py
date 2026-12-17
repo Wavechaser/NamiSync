@@ -24,7 +24,6 @@ from namisync.interfaces.web.drain import ObservationConflictError, TaskRegistry
 from namisync.interfaces.task_port import (
     TaskIntentConflictError,
     TaskCloseView,
-    TaskRecordUpdateView,
     TaskSessionReleaseView,
     TaskStartView,
     TaskTerminalDelivery,
@@ -47,13 +46,13 @@ from namisync.workflows import (
 )
 from namisync.workflows.views import SessionRecordView, operation_result_view
 from tests.interfaces.web._drain_fixtures import (
-    DRAIN,
     _Service,
-    _drain_until_record,
+    _wait_terminal_snapshot,
+    _release_terminal,
     _event,
     _execution_event,
     _make_registry,
-    _mark_terminal_drained,
+    _publish_terminal,
     _plan_selection_summary,
     _record,
     _registry,
@@ -172,8 +171,8 @@ def _start_execution_overlay(
     service = service or _ExecutionOverlayService()
     registry, _ = _registry(service)
     planned = _start(registry)
-    _mark_terminal_drained(registry, planned)
-    registry.release_terminal_session(planned.task_id, planned.session_id)
+    _publish_terminal(registry, planned)
+    _release_terminal(registry, planned.task_id, planned.session_id)
     registry.open_plan_view(planned.task_id)
     execution = registry.start_execution(
         planned.task_id,
@@ -198,8 +197,7 @@ def test_m1_7_fast_refused_execution_reaches_task_drain_and_release(
     target.mkdir()
     (source / "copy.txt").write_text("copy", encoding="utf-8")
     service = NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db")
-    registry = _make_registry(service, drain_wait=0.2)
-    drain_ids = iter(f"{index:032x}" for index in range(100, 120))
+    registry = _make_registry(service, snapshot_wait=0.2)
 
     def refuse_execution(_review, world, **_kwargs):
         return Verdict(False, (
@@ -222,13 +220,12 @@ def test_m1_7_fast_refused_execution_reaches_task_drain_and_release(
             options=registry.read_setup_options(),
         )
         _wait_terminal(service._dispatcher, planned.session_id)
-        _drain_until_record(
+        _wait_terminal_snapshot(
             registry,
             planned.task_id,
             planned.session_id,
-            drain_ids,
         )
-        registry.release_terminal_session(planned.task_id, planned.session_id)
+        _release_terminal(registry, planned.task_id, planned.session_id)
 
         original_dependencies = service._runtime._deps
 
@@ -268,23 +265,18 @@ def test_m1_7_fast_refused_execution_reaches_task_drain_and_release(
             assert registry.open_plan_view(planned.task_id)["selection_state"] == "reviewing"
             return
         _wait_terminal(service._dispatcher, execution.session_id)
-        updates = _drain_until_record(
+        updates = _wait_terminal_snapshot(
             registry,
             execution.task_id,
             execution.session_id,
-            drain_ids,
         )
-        terminal = next(
-            update.record
-            for update in updates
-            if type(update) is TaskRecordUpdateView
-        )
-
+        assert updates["session_state"] == "refused"
+        terminal = registry._tasks[execution.task_id].terminal_record
         assert terminal.kind == EXECUTION_KIND
         assert terminal.supports_pause is True
         assert terminal.state == "refused"
         assert terminal.result is not None
-        registry.release_terminal_session(execution.task_id, execution.session_id)
+        _release_terminal(registry, execution.task_id, execution.session_id)
         summary = registry.list_tasks().tasks[0]
         assert summary.session_state == "refused"
         assert summary.session_released is True
@@ -309,8 +301,8 @@ def test_m1_7_execution_reuses_plan_task_and_preserves_original_start_replay() -
     plan_command = "4" * 32
     wire_intent = _start_wire_intent()
     plan_start = _start(registry, plan_command)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
 
     execution = registry.start_execution(
         plan_start.task_id,
@@ -347,8 +339,8 @@ def test_m1_7_execution_reuses_plan_task_and_preserves_original_start_replay() -
 def test_m1_7_execution_refuses_changed_request_snapshot_before_submission() -> None:
     registry, service = _registry()
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
 
     with pytest.raises(TaskUnavailableError):
         registry.start_execution(
@@ -371,8 +363,8 @@ def test_m1_7_execution_refuses_changed_request_snapshot_before_submission() -> 
 def test_m1_7_execution_controls_require_exact_current_task_session() -> None:
     registry, service = _registry()
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
     execution = registry.start_execution(
         plan_start.task_id,
         request_id=plan_start.request_id,
@@ -521,8 +513,8 @@ def test_m1_8_pre_execution_window_does_not_read_retained_execution() -> None:
     service = _ExecutionOverlayService()
     registry, _ = _registry(service)
     planned = _start(registry)
-    _mark_terminal_drained(registry, planned)
-    registry.release_terminal_session(planned.task_id, planned.session_id)
+    _publish_terminal(registry, planned)
+    _release_terminal(registry, planned.task_id, planned.session_id)
     summary = registry.open_plan_view(planned.task_id)
 
     window = registry.get_plan_window(
@@ -556,14 +548,14 @@ def test_m1_8_execution_times_follow_the_matching_terminal_record() -> None:
     assert before["started_at"] is None
     assert before["ended_at"] is None
 
-    _mark_terminal_drained(registry, execution)
-    delivered = registry._tasks[planned.task_id].delivered_terminal_record
+    _publish_terminal(registry, execution)
+    delivered = registry._tasks[planned.task_id].terminal_record
     assert delivered is not None
     assert delivered.started_at is not None
     assert delivered.ended_at is not None
     assert registry.open_plan_view(planned.task_id)["execution"]["ended_at"] is None
 
-    registry.release_terminal_session(execution.task_id, execution.session_id)
+    _release_terminal(registry, execution.task_id, execution.session_id)
     summary = registry.open_plan_view(planned.task_id)
     retained = summary["execution"]
     assert retained["started_at"] == delivered.started_at
@@ -601,8 +593,8 @@ def test_m1_8_unrun_execution_retains_completion_without_a_start() -> None:
         "2026-01-01T00:00:03+00:00",
         refused_result,
     )
-    _mark_terminal_drained(registry, execution, refused_record)
-    registry.release_terminal_session(execution.task_id, execution.session_id)
+    _publish_terminal(registry, execution, refused_record)
+    _release_terminal(registry, execution.task_id, execution.session_id)
     retained = registry.open_plan_view(planned.task_id)["execution"]
     assert retained["result"] == refused_result
     assert retained["started_at"] is None
@@ -653,8 +645,8 @@ def test_m1_8_retained_window_skips_full_detail_conversion_and_detail_reads_it(
     registry, service, planned, execution = _start_execution_overlay()
     assert service.execution_sink is not None
     service.execution_sink(_execution_event(execution.session_id, 2, Gap(6)))
-    _mark_terminal_drained(registry, execution)
-    registry.release_terminal_session(execution.task_id, execution.session_id)
+    _publish_terminal(registry, execution)
+    _release_terminal(registry, execution.task_id, execution.session_id)
     summary = registry.open_plan_view(planned.task_id)
     original = drain_module.result_item_view
     converted: list[object] = []
@@ -721,12 +713,12 @@ def test_m1_8_execution_release_retries_summary_capture_after_custody_release() 
             return super().read_task_execution_summary(task_id)
 
     registry, service, planned, execution = _start_execution_overlay(Service())
-    _mark_terminal_drained(registry, execution)
+    snapshot = _publish_terminal(registry, execution)
     with pytest.raises(RuntimeError, match="temporarily unavailable"):
-        registry.release_terminal_session(execution.task_id, execution.session_id)
+        registry.release_terminal_session(execution.task_id, execution.session_id, snapshot["revision"])
     assert registry._tasks[planned.task_id].session_released is False
 
-    released = registry.release_terminal_session(execution.task_id, execution.session_id)
+    released = registry.release_terminal_session(execution.task_id, execution.session_id, snapshot["revision"])
     assert released == TaskSessionReleaseView(execution.task_id, execution.session_id)
     assert service.summary_reads == 2
     assert len([
@@ -745,8 +737,8 @@ def test_m1_8_retained_window_rejects_a_changed_captured_run() -> None:
             )
 
     registry, _service, planned, execution = _start_execution_overlay(Service())
-    _mark_terminal_drained(registry, execution)
-    registry.release_terminal_session(execution.task_id, execution.session_id)
+    _publish_terminal(registry, execution)
+    _release_terminal(registry, execution.task_id, execution.session_id)
     summary = registry.open_plan_view(planned.task_id)
     with pytest.raises(RuntimeError, match="task binding"):
         registry.get_plan_window(
@@ -757,35 +749,14 @@ def test_m1_8_retained_window_rejects_a_changed_captured_run() -> None:
         )
 
 
-def test_m1_8_live_overlay_survives_reobserve_generation_change() -> None:
+def test_m1_8_live_overlay_survives_repeated_snapshot_reads() -> None:
     registry, service, planned, execution = _start_execution_overlay()
     assert service.execution_sink is not None
     service.execution_sink(
         _execution_event(execution.session_id, 2, service.operation_item)
     )
-    service.reobserve_result = SessionRecordView(
-        execution.session_id,
-        EXECUTION_KIND,
-        "pending",
-        True,
-        "2026-01-01T00:00:00+00:00",
-        None,
-        None,
-        None,
-    )
-    registry.drain(
-        planned.task_id,
-        execution.session_id,
-        DRAIN,
-        replay_from=None,
-    )
-    recovered = registry.drain(
-        planned.task_id,
-        execution.session_id,
-        "6" * 32,
-        replay_from=1,
-    )
-    assert recovered.updates == ()
+    snapshot = registry.read_task_snapshot(planned.task_id, execution.session_id, after_revision=None)
+    assert registry.read_task_snapshot(planned.task_id, execution.session_id, after_revision=None) == snapshot
     summary = registry.open_plan_view(planned.task_id)
     window = registry.get_plan_window(
         planned.task_id,
@@ -811,8 +782,8 @@ def test_m1_8_retained_window_revalidates_after_outside_read() -> None:
 
     service = Service()
     registry, _service, planned, execution = _start_execution_overlay(service)
-    _mark_terminal_drained(registry, execution)
-    registry.release_terminal_session(execution.task_id, execution.session_id)
+    _publish_terminal(registry, execution)
+    _release_terminal(registry, execution.task_id, execution.session_id)
     summary = registry.open_plan_view(planned.task_id)
     results: list[dict[str, object]] = []
     errors: list[BaseException] = []
@@ -865,8 +836,8 @@ def test_m1_8_exact_detail_close_race_cannot_publish_stale_data() -> None:
 
     service = Service()
     registry, _service, planned, execution = _start_execution_overlay(service)
-    _mark_terminal_drained(registry, execution)
-    registry.release_terminal_session(execution.task_id, execution.session_id)
+    _publish_terminal(registry, execution)
+    _release_terminal(registry, execution.task_id, execution.session_id)
     summary = registry.open_plan_view(planned.task_id)
     errors: list[BaseException] = []
 
@@ -900,8 +871,8 @@ def test_m1_8_retained_window_rejects_foreign_returned_operation() -> None:
             return RetainedExecutionItemWindow(task_id, self.run_id, (foreign,))
 
     registry, _service, planned, execution = _start_execution_overlay(Service())
-    _mark_terminal_drained(registry, execution)
-    registry.release_terminal_session(execution.task_id, execution.session_id)
+    _publish_terminal(registry, execution)
+    _release_terminal(registry, execution.task_id, execution.session_id)
     summary = registry.open_plan_view(planned.task_id)
     with pytest.raises(RuntimeError, match="operation item has invalid data"):
         registry.get_plan_window(
@@ -915,8 +886,8 @@ def test_m1_8_retained_window_rejects_foreign_returned_operation() -> None:
 def test_exhausted_plan_view_refuses_before_execution_attachment():
     registry, service = _registry()
     plan = _start(registry)
-    _mark_terminal_drained(registry, plan)
-    registry.release_terminal_session(plan.task_id, plan.session_id)
+    _publish_terminal(registry, plan)
+    _release_terminal(registry, plan.task_id, plan.session_id)
     registry.open_plan_view(plan.task_id)
     view = registry._plan_views[plan.task_id]
     view.view_revision = drain_module.MAX_JAVASCRIPT_SAFE_INTEGER
@@ -941,13 +912,13 @@ def test_cached_plan_projects_direct_execution_without_task_custody(tmp_path):
     (source / "one.txt").write_text("copy")
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         ids = iter(f"{index:032x}" for index in range(100, 400))
         plan = _start(registry, next(ids), source=str(source), target=str(target),
                       options=service.read_setup_options())
         _wait_terminal(service._dispatcher, plan.session_id)
-        _drain_until_record(registry, plan.task_id, plan.session_id, ids)
-        registry.release_terminal_session(plan.task_id, plan.session_id)
+        _wait_terminal_snapshot(registry, plan.task_id, plan.session_id)
+        _release_terminal(registry, plan.task_id, plan.session_id)
         assert registry.open_plan_view(plan.task_id)["selection_state"] == "reviewing"
         direct = service.start_execution(plan.request_id)
         _wait_terminal(service._dispatcher, direct.session_id)
@@ -961,8 +932,8 @@ def test_cached_plan_projects_direct_execution_without_task_custody(tmp_path):
 def test_m1_7_reopen_retains_view_identity_and_execution_commit_revision() -> None:
     registry, service = _registry()
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
 
     opened = registry.open_plan_view(plan_start.task_id)
     changed = registry.update_plan_view(
@@ -1045,8 +1016,8 @@ def test_supported_long_paths_remain_readable_through_production_plan_window(cas
 
     registry, service = _registry(Service())
     started = _start(registry)
-    _mark_terminal_drained(registry, started)
-    registry.release_terminal_session(started.task_id, started.session_id)
+    _publish_terminal(registry, started)
+    _release_terminal(registry, started.task_id, started.session_id)
     registry.open_plan_view(started.task_id)
     revision = 0
     if group_case:
@@ -1143,8 +1114,8 @@ def test_new_plan_view_collapses_move_groups_and_reopen_preserves_expansion() ->
 
     registry, service = _registry(Service())
     started = _start(registry)
-    _mark_terminal_drained(registry, started)
-    registry.release_terminal_session(started.task_id, started.session_id)
+    _publish_terminal(registry, started)
+    _release_terminal(registry, started.task_id, started.session_id)
     opened = registry.open_plan_view(started.task_id)
     assert opened["collapsed_count"] == 1
     window = registry.get_plan_window(started.task_id, expected_revision=0,
@@ -1239,8 +1210,8 @@ def _plan_scope_registry():
     service = Service()
     registry, _ = _registry(service)
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _publish_terminal(registry, start)
+    _release_terminal(registry, start.task_id, start.session_id)
     opened = registry.open_plan_view(start.task_id)
     return registry, service, start, opened
 
@@ -1376,8 +1347,8 @@ def test_m1_7_execution_publication_failure_restores_released_plan_delivery() ->
     service = Service()
     registry, _ = _registry(service)
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
     before = registry.list_tasks().tasks[0]
 
     with pytest.raises(RuntimeError, match="task start failed"):
@@ -1406,13 +1377,12 @@ def test_execution_claim_losing_eligibility_after_registry_checks_is_unavailable
     (source / "one.txt").write_text("execution bytes", encoding="utf-8")
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
-        ids = iter(f"{index:032x}" for index in range(100, 200))
+        registry = _make_registry(service, snapshot_wait=0.1)
         planned = _start(registry, "1" * 32, source=str(source), target=str(target),
             options=registry.read_setup_options())
         _wait_terminal(service._dispatcher, planned.session_id)
-        _drain_until_record(registry, planned.task_id, planned.session_id, ids)
-        registry.release_terminal_session(planned.task_id, planned.session_id)
+        _wait_terminal_snapshot(registry, planned.task_id, planned.session_id)
+        _release_terminal(registry, planned.task_id, planned.session_id)
 
         settling, allow_settlement = Event(), Event()
         reconcile = service._reconcile_terminal_delivery
@@ -1424,8 +1394,9 @@ def test_execution_claim_losing_eligibility_after_registry_checks_is_unavailable
             return reconcile(*args)
 
         service._reconcile_terminal_delivery = gated_reconcile
-        repeat = Thread(target=registry.release_terminal_session,
-            args=(planned.task_id, planned.session_id))
+        delivery = registry._terminal_delivery_locked(registry._tasks[planned.task_id])
+        repeat = Thread(target=service.release_task_session,
+            args=(planned.task_id, planned.session_id, delivery))
         repeat.start()
         try:
             assert settling.wait(5)
@@ -1449,14 +1420,13 @@ def _released_real_plan(tmp_path, service):
     source.mkdir()
     target.mkdir()
     (source / "one.txt").write_text("plan bytes", encoding="utf-8")
-    registry = _make_registry(service, drain_wait=0.1)
-    ids = iter(f"{index:032x}" for index in range(100, 200))
+    registry = _make_registry(service, snapshot_wait=0.1)
     planned = _start(registry, "1" * 32, source=str(source), target=str(target),
         options=registry.read_setup_options())
     _wait_terminal(service._dispatcher, planned.session_id)
-    _drain_until_record(registry, planned.task_id, planned.session_id, ids)
-    registry.release_terminal_session(planned.task_id, planned.session_id)
-    return registry, planned, source, ids
+    _wait_terminal_snapshot(registry, planned.task_id, planned.session_id)
+    _release_terminal(registry, planned.task_id, planned.session_id)
+    return registry, planned, source
 
 
 def test_plan_again_replay_meeting_a_pending_task_settlement_is_unavailable(tmp_path) -> None:
@@ -1464,12 +1434,13 @@ def test_plan_again_replay_meeting_a_pending_task_settlement_is_unavailable(tmp_
 
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry, planned, _, ids = _released_real_plan(tmp_path, service)
+        registry, planned, _ = _released_real_plan(tmp_path, service)
         wire_intent = ("plan-again", planned.task_id, None, None)
         again = registry.start_plan_again(planned.task_id, source_mount=None,
             target_mount=None, command_id="4" * 32, wire_intent=wire_intent)
         _wait_terminal(service._dispatcher, again.session_id)
-        _drain_until_record(registry, again.task_id, again.session_id, ids)
+        _wait_terminal_snapshot(registry, again.task_id, again.session_id)
+        _release_terminal(registry, again.task_id, again.session_id)
         drop_details = service._drop_runtime_details
 
         def failing_drop(*_args):
@@ -1500,7 +1471,7 @@ def test_start_replay_with_changed_intent_is_an_intent_conflict(tmp_path, flavou
 
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        _, planned, source, _ = _released_real_plan(tmp_path, service)
+        _, planned, source = _released_real_plan(tmp_path, service)
         changed = ("changed", flavour)
         with pytest.raises(TaskIntentConflictError):
             if flavour == "setup-plan":
@@ -1526,8 +1497,8 @@ def test_m1_7_execution_failure_before_attach_stays_raw_and_releases_the_plan() 
     service = Service()
     registry, _ = _registry(service)
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
 
     with pytest.raises(RuntimeError, match="claim refused before attach"):
         registry.start_execution(
@@ -1569,8 +1540,8 @@ def test_execution_rollback_completes_joiners_and_reconciles_original(monkeypatc
 
     registry, _ = _registry(Service())
     plan = _start(registry)
-    _mark_terminal_drained(registry, plan)
-    registry.release_terminal_session(plan.task_id, plan.session_id)
+    _publish_terminal(registry, plan)
+    _release_terminal(registry, plan.task_id, plan.session_id)
     task = registry._tasks[plan.task_id]
     allow_recovery = Event()
     wait = registry._await_start_response
@@ -1629,19 +1600,19 @@ def test_execution_rollback_completes_joiners_and_reconciles_original(monkeypatc
     else:
         assert summary.session_id == "b" * 32
         assert execute().session_id == summary.session_id
-        assert task.queue[0].session_id == summary.session_id
+        assert task.presentation_state.session_id == summary.session_id
     assert calls == [plan.task_id]
 
 
 @pytest.mark.parametrize("action", ["release_terminal_session", "close_task"])
-def test_prior_session_waiter_leaves_when_execution_recovery_is_pending(action, monkeypatch):
+def test_prior_session_close_or_release_during_execution_recovery(action, monkeypatch):
     waiting = Event()
     refused = Event()
 
     class Service(_Service):
         def start_task_execution(self, task_id, request_id, **kwargs):
             worker.start()
-            assert waiting.wait(3)
+            assert (waiting if action == "close_task" else refused).wait(3)
             kwargs["delivery_factory"](task_id)
             raise RuntimeError("lost reply")
 
@@ -1650,8 +1621,9 @@ def test_prior_session_waiter_leaves_when_execution_recovery_is_pending(action, 
 
     registry, _ = _registry(Service())
     plan = _start(registry)
-    _mark_terminal_drained(registry, plan)
-    registry.release_terminal_session(plan.task_id, plan.session_id)
+    _publish_terminal(registry, plan)
+    _release_terminal(registry, plan.task_id, plan.session_id)
+    revision = registry._tasks[plan.task_id].presentation_state.revision
     condition = registry._tasks[plan.task_id].condition
     wait = condition.wait
 
@@ -1660,8 +1632,13 @@ def test_prior_session_waiter_leaves_when_execution_recovery_is_pending(action, 
         return wait(timeout)
 
     def prior_session():
-        with pytest.raises(TaskUnavailableError):
-            getattr(registry, action)(plan.task_id, plan.session_id)
+        if action == "close_task":
+            with pytest.raises(TaskUnavailableError):
+                registry.close_task(plan.task_id, plan.session_id)
+        else:
+            assert registry.release_terminal_session(plan.task_id, plan.session_id, revision) == (
+                TaskSessionReleaseView(plan.task_id, plan.session_id)
+            )
         refused.set()
 
     monkeypatch.setattr(condition, "wait", observe)
@@ -1691,8 +1668,8 @@ def test_m1_7_execution_response_failure_recovers_admitted_receipt() -> None:
     service = Service()
     registry, _ = _registry(service)
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
 
     recovered = registry.start_execution(
         plan_start.task_id,
@@ -1769,8 +1746,8 @@ def test_m1_7_close_first_fences_plan_consumers_and_execution() -> None:
     service = Service()
     registry, _ = _registry(service)
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
     opened = registry.open_plan_view(plan_start.task_id)
     close_results: list[TaskCloseView] = []
     close_errors: list[BaseException] = []
@@ -1862,8 +1839,8 @@ def test_m1_7_reserved_execution_wins_before_close(
     service = Service()
     registry, _ = _registry(service)
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
     task = registry._tasks[plan_start.task_id]
     close_waiting = Event()
     condition_type = type(task.condition)
@@ -1931,8 +1908,8 @@ def test_m1_7_close_first_refuses_fresh_plan_again_without_new_work() -> None:
     service = Service()
     registry, _ = _registry(service)
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
     close_entered = Event()
     allow_close = Event()
     original_close = service.close_task
@@ -2004,8 +1981,8 @@ def test_m1_7_plan_again_reservation_settles_before_close(
     service = Service()
     registry, _ = _registry(service)
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
     old = registry._tasks[plan_start.task_id]
     close_waiting = Event()
     condition_type = type(old.condition)
@@ -2086,8 +2063,8 @@ def test_m1_7_exact_plan_again_replays_after_source_task_close() -> None:
     service = Service()
     registry, _ = _registry(service)
     plan_start = _start(registry)
-    _mark_terminal_drained(registry, plan_start)
-    registry.release_terminal_session(plan_start.task_id, plan_start.session_id)
+    _publish_terminal(registry, plan_start)
+    _release_terminal(registry, plan_start.task_id, plan_start.session_id)
     wire_intent = (plan_start.task_id, None, None)
     admitted = registry.start_plan_again(
         plan_start.task_id,
@@ -2121,14 +2098,14 @@ def _execute_setup_task(registry, service, root: Path, index: int, ids) -> tuple
         replace(service.read_setup_options(), verify_after_execute=False),
         command_id=next(ids), wire_intent=("setup-plan", index))
     _wait_terminal(service._dispatcher, planned.session_id)
-    _drain_until_record(registry, planned.task_id, planned.session_id, ids)
-    registry.release_terminal_session(planned.task_id, planned.session_id)
+    _wait_terminal_snapshot(registry, planned.task_id, planned.session_id)
+    _release_terminal(registry, planned.task_id, planned.session_id)
     execution = registry.start_execution(
         planned.task_id, request_id=planned.request_id, expected_revision=0,
         destructive_acknowledged=False, command_id=next(ids), wire_intent=("execute", index))
     _wait_terminal(service._dispatcher, execution.session_id)
-    _drain_until_record(registry, planned.task_id, execution.session_id, ids)
-    registry.release_terminal_session(planned.task_id, execution.session_id)
+    _wait_terminal_snapshot(registry, planned.task_id, execution.session_id)
+    _release_terminal(registry, planned.task_id, execution.session_id)
     return planned, execution
 
 
@@ -2136,7 +2113,7 @@ def test_executed_sync_tasks_leave_inventory_command_capacity_free(tmp_path: Pat
     ids = iter(f"{index:032x}" for index in range(1000, 100000))
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         executed = [_execute_setup_task(registry, service, tmp_path, index, ids) for index in range(26)]
         assert len(registry._start_responses) == 52
 
@@ -2161,13 +2138,13 @@ def test_inventory_capacity_frees_only_by_closing_a_task_that_used_inventory(tmp
             task_id, request_id, expected_revision=view["view_revision"], node_id=None,
             command_id=next(ids), wire_intent=("refresh", next(ids)))
         _wait_terminal(service._dispatcher, started.session_id)
-        _drain_until_record(registry, task_id, started.session_id, ids)
-        registry.release_terminal_session(task_id, started.session_id)
+        _wait_terminal_snapshot(registry, task_id, started.session_id)
+        _release_terminal(registry, task_id, started.session_id)
         return started
 
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         (used, used_execution), (idle, _), (other, other_execution) = [
             _execute_setup_task(registry, service, tmp_path, index, ids) for index in range(3)]
         request_id = used_execution.request_id
@@ -2199,7 +2176,7 @@ def test_sync_start_entries_stay_within_two_per_task_at_the_task_cap(tmp_path: P
     ids = iter(f"{index:032x}" for index in range(1000, 100000))
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         executed = [
             _execute_setup_task(registry, service, tmp_path, index, ids)
             for index in range(TASK_EFFECT_CAPACITY - 1)
@@ -2213,8 +2190,8 @@ def test_sync_start_entries_stay_within_two_per_task_at_the_task_cap(tmp_path: P
             planned.task_id, source_mount=None, target_mount=None,
             command_id=next(ids), wire_intent=("plan-again",))
         _wait_terminal(service._dispatcher, again.session_id)
-        _drain_until_record(registry, again.task_id, again.session_id, ids)
-        registry.release_terminal_session(again.task_id, again.session_id)
+        _wait_terminal_snapshot(registry, again.task_id, again.session_id)
+        _release_terminal(registry, again.task_id, again.session_id)
         again_execution = registry.start_execution(
             again.task_id, request_id=again.request_id, expected_revision=0,
             destructive_acknowledged=False, command_id=next(ids), wire_intent=("execute-plan-again",))

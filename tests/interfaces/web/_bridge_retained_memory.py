@@ -10,6 +10,7 @@ from enum import Enum
 from types import MappingProxyType
 
 from namisync.core.events import Envelope, Terminal
+from namisync.interfaces.web.task_snapshot import TaskPresentationState
 from namisync.workflows.views import SessionEventView, SessionRecordView
 
 
@@ -96,7 +97,8 @@ def measure_retained_bridge_state(
     replay_after, subscriber_after, dispatcher_results_after = (
         _dispatcher_snapshots(dispatcher)
     )
-    _require_quiescent("adapter queues", adapter_roots, adapter_after)
+    if tuple(map(id, adapter_roots)) != tuple(map(id, adapter_after)):
+        raise RuntimeError("retained-state fixture is not quiescent: host snapshots changed")
     _require_quiescent("replay queues", replay_roots, replay_after)
     _require_quiescent(
         "subscriber queues",
@@ -116,9 +118,9 @@ def measure_retained_bridge_state(
 
     replay, _ = _size_transport(replay_roots)
     subscriber, _ = _size_transport(subscriber_roots)
-    adapter, _ = _size_transport(adapter_roots)
+    adapter, _ = _size_transport((), adapter_roots)
     transport, terminal_results = _size_transport(
-        (*replay_roots, *subscriber_roots, *adapter_roots),
+        (*replay_roots, *subscriber_roots), adapter_roots,
     )
 
     terminal = _DeepSizer()
@@ -130,8 +132,8 @@ def measure_retained_bridge_state(
         terminal.add(result)
 
     return {
-        "adapter_queue_bytes": adapter.total,
-        "adapter_queue_objects": len(adapter.identities),
+        "host_state_bytes": adapter.total,
+        "host_state_objects": len(adapter.identities),
         "replay_queue_bytes": replay.total,
         "replay_queue_objects": len(replay.identities),
         "subscriber_queue_bytes": subscriber.total,
@@ -145,16 +147,19 @@ def measure_retained_bridge_state(
 
 def _adapter_snapshots(
     registry: object,
-) -> tuple[tuple[_QueueSnapshot, ...], tuple[SessionRecordView, ...]]:
+) -> tuple[tuple[object, ...], tuple[SessionRecordView, ...]]:
     with registry._condition:
         tasks = tuple(registry._tasks.values())
     roots = []
     records = []
     for task in tasks:
         with task.condition:
-            roots.append(_snapshot_queue(task.queue))
+            roots.append(task.presentation_state)
+            if task.terminal_event is not None:
+                roots.append(task.terminal_event)
             if task.terminal_record is not None:
                 records.append(task.terminal_record)
+                roots.append(task.terminal_record)
     return tuple(roots), tuple(records)
 
 
@@ -216,6 +221,7 @@ def _require_quiescent(
 
 def _size_transport(
     roots: tuple[_QueueSnapshot, ...],
+    host: tuple[object, ...] = (),
 ) -> tuple[_DeepSizer, tuple[object, ...]]:
     sizer = _DeepSizer()
     terminal_results = []
@@ -223,6 +229,8 @@ def _size_transport(
         sizer.add_known_shallow(root.identity, root.shallow_bytes)
         for item in root.items:
             _add_transport_item(sizer, item, terminal_results)
+    for item in host:
+        _add_transport_item(sizer, item, terminal_results)
     return sizer, tuple(terminal_results)
 
 
@@ -231,6 +239,14 @@ def _add_transport_item(
     item: object,
     terminal_results: list[object],
 ) -> None:
+    if isinstance(item, TaskPresentationState):
+        if sizer.add_shallow(item):
+            for field in fields(item):
+                if field.name != "terminal_result":
+                    sizer.add(getattr(item, field.name))
+        if item.terminal_result is not None:
+            terminal_results.append(item.terminal_result)
+        return
     if isinstance(item, Envelope) and isinstance(item.body, Terminal):
         if sizer.add_shallow(item):
             for name in item.__dataclass_fields__:

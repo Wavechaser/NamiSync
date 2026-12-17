@@ -21,9 +21,7 @@ from namisync.core.planning import OperationKind
 from namisync.core.events import CORE_EVENT_SCHEMA_VERSION, Envelope, ItemOutcome
 from namisync.core.evidence import Outcome
 from namisync.core.session import SessionId
-from namisync.interfaces.task_port import TaskEventUpdateView
 from _bridge_result_support import dispatch_result
-from namisync.interfaces.web.drain import TaskDrainView
 from namisync.interfaces.web.task_snapshot import TaskPresentationState
 from namisync.workflows.views import session_event_view
 from tools.performance import plan as benchmark
@@ -171,7 +169,7 @@ def test_headed_fixture_publishes_stable_exact_task_summaries_once(
             "f" * 32,
             registry._clock,
             session_id=row["plan_session_id"],
-            delivered_terminal_record=SimpleNamespace(state="completed"),
+            terminal_record=SimpleNamespace(state="completed"),
             session_released=True,
             task_kind="sync-plan",
             request_id=row["request_id"],
@@ -825,24 +823,20 @@ def test_large_plan_task_snapshot_does_not_publish_an_outcome_map(
     for sequence, operation in enumerate(artifact.plan.operations, 1):
         # Real public event projections exercise identity turnover across the
         # existing large corpus; task presentation must not retain its items.
-        update = TaskEventUpdateView("event", session_event_view(Envelope(
+        update = session_event_view(Envelope(
             SessionId(session_id), sequence, observed_at, CORE_EVENT_SCHEMA_VERSION,
             ItemOutcome(str(operation.op_id), operation.kind,
                         operation.target_rel_path, Outcome.SUCCEEDED),
-        )))
+        ))
         state = state.advance(update, float(sequence))
         if first_population is None:
             first_population = population(asdict(state))
     assert population(asdict(state)) == first_population
-    response = dispatch_result(TaskDrainView(
-        state.task_id, session_id, "d3" * 16, (), state.snapshot(),
-    ))
+    response = dispatch_result(state.snapshot())
     assert response["ok"] is True
-    published = response["result"]
-    assert published["updates"] == []
-    assert published["snapshot"] == state.snapshot()
-    assert published["snapshot"]["terminal_result"] is None
-    snapshot = dict(published["snapshot"])
+    assert response["result"] == state.snapshot()
+    snapshot = dict(response["result"])
+    assert snapshot["terminal_result"] is None
     assert snapshot.pop("last_settled_operation_id") == str(artifact.plan.operations[-1].op_id)
     assert not any(str(operation.op_id) in json.dumps(snapshot)
                    for operation in (artifact.plan.operations[0], artifact.plan.operations[-1]))

@@ -1,6 +1,8 @@
+import { liveSnapshot, terminalSnapshot } from "./task_fixture.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { linkedAssetSource } from "./asset_modules.mjs";
+import { dirname } from "node:path";
+import { assetModules } from "./asset_modules.mjs";
 import { TestEventTarget } from "./_event_target.mjs";
 
 
@@ -82,6 +84,7 @@ const requests = [];
 const releaseRequests = [];
 const closeRequests = [];
 const observedLifecycle = [];
+const acknowledgments = new Set();
 const retainedLifecycleResponses = new Map();
 let releaseFailuresRemaining = 0;
 let closeFailuresRemaining = 0;
@@ -93,6 +96,7 @@ testWindow.pywebview = {
   api: {
     dispatch(requestJson) {
       if (requestJson.startsWith("ack:")) {
+        acknowledgments.add(requestJson.slice(4));
         return Promise.resolve(true);
       }
       if (requestJson.startsWith("observe:")) {
@@ -124,6 +128,7 @@ testWindow.pywebview = {
         assert.deepEqual(Object.keys(request.payload).sort(), [
           "session_id",
           "task_id",
+          ...(request.command === "release_terminal_session" ? ["terminal_revision"] : []),
         ]);
         const isRelease = request.command === "release_terminal_session";
         (isRelease ? releaseRequests : closeRequests).push(invocation);
@@ -196,8 +201,6 @@ testWindow.pywebview = {
 
 const modulePath = process.argv[2];
 assert.ok(modulePath, "bridge module path is required");
-const recordKind = process.argv[4] ?? "sync-plan";
-assert.ok(["sync-plan", "verify"].includes(recordKind));
 const crossBoundaryFixtureArgument = process.argv[3];
 const crossBoundaryFixture = crossBoundaryFixtureArgument === undefined
   ? null
@@ -206,129 +209,25 @@ const crossBoundaryFixture = crossBoundaryFixtureArgument === undefined
       ? crossBoundaryFixtureArgument
       : await readFile(crossBoundaryFixtureArgument, "utf8"),
   );
-const source = linkedAssetSource(await readFile(modulePath, "utf8"), modulePath);
-const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-const bridge = await import(moduleUrl);
+const graph = await assetModules(dirname(modulePath));
+const bridge = await graph.load("bridge.js");
 bridge.markBridgeOperational();
 
 const session = (digit) => digit.repeat(32);
 const task = (digit) => `task-${digit.repeat(32)}`;
-const at = "2026-08-12T00:00:00+00:00";
-const event = (sessionId, sequence, bodyType = "StateChanged", body = { state: "running" }) => ({
-  update_type: "event",
-  event: {
-    session_id: sessionId,
-    sequence,
-    at,
-    schema_version: 5,
-    body_type: bodyType,
-    body,
-  },
-});
-const operationResult = Object.freeze({
-  headline: "success",
-  filesystem: "completed",
-  integrity: "verified",
-  recording: "ok",
-  audit: "ok",
-  disposition: "ran",
-  canceled: false,
-  phases: [],
-  bytes_done: "0",
-  bytes_total: "0",
-  error: null,
-  recording_degraded_items: 0,
-  recording_issues: [],
-  omitted_detail_count: 0,
-  presentation_omitted_detail_count: 0,
-  review_refusal: null,
-});
-const coreOperationResult = Object.freeze({
-  status: "completed",
-  recording: "ok",
-  audit: "ok",
-  disposition: "ran",
-  canceled: false,
-  phases: [],
-  bytes_done: "0",
-  bytes_total: "0",
-  error: null,
-  recording_degraded_items: 0,
-  recording_issues: [],
-  omitted_detail_count: 0,
-  review_fact_limit: null,
-});
-const terminalRecord = (sessionId, result = operationResult) => ({
-  update_type: "record",
-  record: {
-    session_id: sessionId,
-    kind: recordKind,
-    state: "completed",
-    supports_pause: recordKind === "verify",
-    created_at: at,
-    started_at: at,
-    ended_at: at,
-    result,
-  },
-});
-
-const snapshotRevisions = new Map();
-
-function snapshotFor(pending, updates, overrides = {}) {
-  const taskId = pending.request.payload.task_id;
-  const sessionId = pending.request.payload.session_id;
-  const revision = (snapshotRevisions.get(taskId) ?? -1) + 1;
-  snapshotRevisions.set(taskId, revision);
-  const record = updates.findLast((update) => update.update_type === "record")?.record;
-  const terminalResult = record?.result ?? null;
-  return {
-    wire_version: 5,
-    task_id: taskId,
-    session_id: sessionId,
-    revision,
-    session_state: record?.state ?? "active",
-    lifecycle_state: record?.state ?? "pending",
-    phase: null,
-    active_item: null,
-    last_settled_operation_id: null,
-    last_settled_integrity_item_id: null,
-    progress_inconsistent: false,
-    presentation: {
-      item_percent: null,
-      items_done: null,
-      items_total: null,
-      throughput_bytes_per_second: null,
-      eta_seconds: null,
-      value: 0,
-      determinate: false,
-      indeterminate: true,
-    },
-    gap_first_missed_seq: null,
-    terminal_result: terminalResult,
-    started_at: record?.started_at ?? null,
-    ended_at: record?.ended_at ?? null,
-    session_progress: record === undefined ? "none" : null,
-    can_pause: false,
-    can_resume: false,
-    can_stop: record === undefined,
-    ...overrides,
-  };
+function success(pending, overrides = {}) {
+  const {request} = pending;
+  const {task_id, session_id, after_revision} = request.payload;
+  pending.resolve({ schema_version: 1, request_id: request.request_id, ok: true,
+    result: liveSnapshot(session_id, "pending", {
+      task_id, revision: (after_revision ?? -1) + 1, ...overrides,
+    }),
+  });
 }
 
-function success(pending, updates, snapshotOverrides = {}) {
-  const { request } = pending;
-  pending.resolve({
-    schema_version: 1,
-    request_id: request.request_id,
-    ok: true,
-    result: {
-      task_id: request.payload.task_id,
-      session_id: request.payload.session_id,
-      drain_id: request.payload.drain_id,
-      updates,
-      snapshot: snapshotFor(pending, updates, snapshotOverrides),
-    },
-  });
+function finish(pending, revision = 7) {
+  const {task_id, session_id} = pending.request.payload;
+  success(pending, terminalSnapshot(task_id, session_id, revision));
 }
 
 function refusal(pending, code, message) {
@@ -352,15 +251,9 @@ async function nextRequest(index) {
     "request_id",
     "schema_version",
   ]);
-  assert.equal(pending.request.command, "next_events");
+  assert.equal(pending.request.command, "read_task_snapshot");
   assert.match(pending.request.request_id, /^[0-9a-f]{32}$/);
-  assert.deepEqual(Object.keys(pending.request.payload).sort(), [
-    "drain_id",
-    "replay_from",
-    "session_id",
-    "task_id",
-  ]);
-  assert.match(pending.request.payload.drain_id, /^[0-9a-f]{32}$/);
+  assert.deepEqual(Object.keys(pending.request.payload).sort(), ["after_revision", "session_id", "task_id"]);
   return pending;
 }
 
@@ -410,323 +303,14 @@ requests.splice(inventoryAnchorIndex, 1);
 await assert.rejects(bridge.getInventoryItemAnchor(task("a"), session("b"), 7, "x".repeat(1025)), TypeError);
 await assert.rejects(bridge.getInventoryItemAnchor(task("a"), session("b"), 7, "é".repeat(512) + "x"), TypeError);
 
-// Numeric holes are legal, and a terminal record suppresses rearm.
-const acceptedOne = [];
-const refusedOne = [];
-const stopOne = bridge.startTaskDrain(
-  task("a"),
-  session("1"),
-  (update) => acceptedOne.push(update),
-  (error) => refusedOne.push(error),
-);
-const one0 = await nextRequest(0);
-assert.equal(one0.request.payload.replay_from, null);
-success(one0, [
-  event(session("1"), 1),
-  event(session("1"), 3, "Progress", {
-    phase: "execute",
-    items_done: 3,
-    items_total: 3,
-    bytes_done: "0",
-    bytes_total: null,
-    current_path: null,
-    item_id: null,
-    item_type: null,
-    item_attempt_id: null,
-    item_bytes_done: null,
-    item_bytes_total: null,
-  }),
-]);
-const one1 = await nextRequest(1);
-assert.equal(one1.request.payload.replay_from, null);
-assert.deepEqual(
-  acceptedOne.map((update) => update.event.sequence),
-  [1, 3],
-);
-success(one1, [
-  event(session("1"), 4),
-  event(session("1"), 6),
-  event(session("1"), 7, "Terminal", { result: coreOperationResult }),
-  terminalRecord(session("1")),
-]);
-await turns();
-assert.deepEqual(
-  acceptedOne.map((update) =>
-    update.update_type === "event" ? update.event.body_type : "record"),
-  [
-    "StateChanged",
-    "Progress",
-    "StateChanged",
-    "StateChanged",
-    "Terminal",
-    "record",
-  ],
-);
-assert.deepEqual(
-  acceptedOne
-    .filter((update) => update.update_type === "event")
-    .map((update) => update.event.sequence),
-  [1, 3, 4, 6, 7],
-);
-assert.equal(refusedOne.length, 0);
-const countAfterTerminal = requests.length;
-await turns();
-assert.equal(requests.length, countAfterTerminal);
-
-// An ordinary Gap stops its batch. The matching leading recovery Gap permits
-// only the later recovery tail, without treating sequence holes as loss.
-const acceptedTwo = [];
-const stopTwo = bridge.startTaskDrain(
-  task("b"),
-  session("2"),
-  (update) => acceptedTwo.push(update),
-  assert.fail,
-);
-const two0 = await nextRequest(countAfterTerminal);
-success(two0, [
-  event(session("2"), 10, "Gap", { first_missed_seq: 10 }),
-  event(session("2"), 11),
-]);
-const two1 = await nextRequest(countAfterTerminal + 1);
-assert.equal(two1.request.payload.replay_from, 10);
-assert.deepEqual(
-  acceptedTwo.map((update) => update.event.body_type),
-  ["Gap"],
-);
-success(two1, [
-  event(session("2"), 10, "Gap", { first_missed_seq: 10 }),
-  event(session("2"), 12),
-]);
-const two2 = await nextRequest(countAfterTerminal + 2);
-assert.equal(two2.request.payload.replay_from, null);
-assert.deepEqual(
-  acceptedTwo.map((update) => update.event.body_type),
-  ["Gap", "Gap", "StateChanged"],
-);
-assert.deepEqual(
-  acceptedTwo.map((update) => update.event.sequence),
-  [10, 10, 12],
-);
-success(two2, [terminalRecord(session("2"))]);
-await turns();
-assert.deepEqual(
-  acceptedTwo.map((update) =>
-    update.update_type === "event" ? update.event.body_type : "record"),
-  ["Gap", "Gap", "StateChanged", "record"],
-);
-stopTwo();
-
-// Mismatched authority and malformed batches are rejected before any callback.
-// Malformed cases include an extra union key, out-of-order event sequences,
-// unknown bodies, arbitrary record results, and the exact 64-update cap.
-const acceptedThree = [];
-const stopThree = bridge.startTaskDrain(
-  task("c"),
-  session("3"),
-  (update) => acceptedThree.push(update),
-  assert.fail,
-);
-const three0 = await nextRequest(countAfterTerminal + 3);
-three0.resolve({
-  schema_version: 1,
-  request_id: three0.request.request_id,
-  ok: true,
-  result: {
-    task_id: task("f"),
-    session_id: three0.request.payload.session_id,
-    drain_id: three0.request.payload.drain_id,
-    updates: [],
-  },
-});
-const threeIdentityRecovery = await nextRequest(countAfterTerminal + 4);
-assert.equal(threeIdentityRecovery.request.payload.replay_from, 1);
-assert.equal(acceptedThree.length, 0);
-success(threeIdentityRecovery, [
-  event(session("3"), 1),
-  { ...terminalRecord(session("3")), extra: true },
-]);
-const three1 = await nextRequest(requests.length);
-assert.equal(three1.request.payload.replay_from, 1);
-assert.equal(acceptedThree.length, 0);
-success(three1, [event(session("3"), 10), event(session("3"), 5)]);
-const three2 = await nextRequest(requests.length);
-assert.equal(three2.request.payload.replay_from, 1);
-assert.equal(acceptedThree.length, 0);
-success(three2, [event(session("3"), 1, "UnknownBody", {})]);
-const three3 = await nextRequest(requests.length);
-assert.equal(three3.request.payload.replay_from, 1);
-assert.equal(acceptedThree.length, 0);
-success(three3, [
-  {
-    ...terminalRecord(session("3")),
-    record: {
-      ...terminalRecord(session("3")).record,
-      result: { headline: "not an OperationResultView" },
-    },
-  },
-]);
-const three4 = await nextRequest(requests.length);
-assert.equal(three4.request.payload.replay_from, 1);
-assert.equal(acceptedThree.length, 0);
-success(
-  three4,
-  Array.from({ length: 65 }, (_, index) =>
-    event(session("3"), index + 1)),
-);
-const three5 = await nextRequest(requests.length);
-assert.equal(three5.request.payload.replay_from, 1);
-assert.equal(acceptedThree.length, 0);
-stopThree();
-
-// A result-free terminal record must not acknowledge a co-batched reliable
-// prefix, advance its cursor, or release stream custody.
-const nullRecordSession = "87".repeat(16);
-const nullRecordTask = `task-${"65".repeat(16)}`;
-const acceptedNullRecord = [];
-const nullRecordReleases = releaseRequests.length;
-const stopNullRecord = bridge.startTaskDrain(
-  nullRecordTask, nullRecordSession,
-  (update) => acceptedNullRecord.push(update), assert.fail,
-);
-let nullRecordRecovery = await nextRequest(requests.length);
-for (const record of [
-  terminalRecord(nullRecordSession, null),
-  terminalRecord(nullRecordSession, { ...operationResult, bytes_done: 0 }),
-  {
-    ...terminalRecord(nullRecordSession),
-    record: { ...terminalRecord(nullRecordSession).record, state: "failed" },
-  },
-]) {
-  const recoveryIndex = requests.length;
-  success(nullRecordRecovery, [
-    event(nullRecordSession, 1),
-    event(nullRecordSession, 2, "PhaseChanged", { phase: "execute" }),
-    record,
-  ]);
-  await turns();
-  assert.equal(acceptedNullRecord.length, 0);
-  assert.equal(releaseRequests.length, nullRecordReleases);
-  nullRecordRecovery = await nextRequest(recoveryIndex);
-  assert.equal(nullRecordRecovery.request.payload.replay_from, 1);
-}
-success(nullRecordRecovery, [
-  event(nullRecordSession, 1),
-  event(nullRecordSession, 2, "PhaseChanged", { phase: "execute" }),
-  terminalRecord(nullRecordSession),
-]);
-await turns();
-assert.deepEqual(acceptedNullRecord.map((update) => update.update_type), [
-  "event", "event", "record",
-]);
-assert.equal(releaseRequests.length, nullRecordReleases + 1);
-stopNullRecord();
-
-// Live session events retain one browser-owned transport envelope. Event-body
-// semantics belong to the trusted Python producer; malformed transport rejects
-// the whole batch before callback delivery or replay-cursor movement.
-const transportEventSession = "98".repeat(16);
-const transportEventTask = `task-${"76".repeat(16)}`;
-const acceptedTransportEvents = [];
-const refusedTransportEvents = [];
-let transportEventRequestIndex = requests.length;
-const stopTransportEvents = bridge.startTaskDrain(
-  transportEventTask,
-  transportEventSession,
-  (update) => { if (update !== null) acceptedTransportEvents.push(update); },
-  (error) => refusedTransportEvents.push(error),
-);
-const canonicalTransportUpdate = event(
-  transportEventSession,
-  1,
-  "StateChanged",
-  { producer_owned: true },
-);
-canonicalTransportUpdate.event.at = 42;
-const secondTransportEnvelope = {
-  ...canonicalTransportUpdate.event,
-  sequence: 2,
-};
-const invalidTransportEnvelopes = [
-  ["non-object envelope", null],
-  [
-    "wrong schema version",
-    { ...secondTransportEnvelope, schema_version: 4 },
-  ],
-  [
-    "wrong session",
-    { ...secondTransportEnvelope, session_id: "87".repeat(16) },
-  ],
-  ["zero sequence", { ...secondTransportEnvelope, sequence: 0 }],
-  [
-    "unsafe sequence",
-    {
-      ...secondTransportEnvelope,
-      sequence: Number.MAX_SAFE_INTEGER + 1,
-    },
-  ],
-  ["non-object body", { ...secondTransportEnvelope, body: [] }],
-  [
-    "unsafe Gap cursor",
-    event(transportEventSession, 2, "Gap", {
-      first_missed_seq: Number.MAX_SAFE_INTEGER + 1,
-    }).event,
-  ],
-  ["extra envelope key", { ...secondTransportEnvelope, extra: null }],
-];
-
-for (const [label, invalidEnvelope] of invalidTransportEnvelopes) {
-  const malformed = await nextRequest(transportEventRequestIndex);
-  transportEventRequestIndex += 1;
-  assert.equal(malformed.request.payload.replay_from, null, label);
-  const invalidUpdate = {
-    update_type: "event",
-    event: invalidEnvelope,
-  };
-  success(malformed, [canonicalTransportUpdate, invalidUpdate]);
-
-  const recovery = await nextRequest(transportEventRequestIndex);
-  transportEventRequestIndex += 1;
-  assert.equal(recovery.request.payload.replay_from, 1, label);
-  assert.equal(acceptedTransportEvents.length, 0, label);
-  assert.equal(refusedTransportEvents.length, 0, label);
-  success(recovery, []);
-  await turns();
-}
-
-const validTransportRequest = await nextRequest(transportEventRequestIndex);
-assert.equal(validTransportRequest.request.payload.replay_from, null);
-success(validTransportRequest, [canonicalTransportUpdate]);
-await turns();
-assert.equal(refusedTransportEvents.length, 0);
-assert.equal(acceptedTransportEvents.length, 1);
-assert.deepEqual(
-  acceptedTransportEvents[0].event.body,
-  { producer_owned: true },
-);
-assert.equal(acceptedTransportEvents[0].event.at, 42);
-stopTransportEvents();
-
-// Task snapshots are native presentation facts. The browser accepts their exact
-// identity and scalar values without replaying event semantics in this probe.
+// Never advance on an invalid snapshot or paint the same revision twice.
 const snapshotSession = "13".repeat(16);
 const snapshotTask = `task-${"24".repeat(16)}`;
 const acceptedSnapshots = [];
 const refusedSnapshots = [];
-const stopSnapshots = bridge.startTaskDrain(
-  snapshotTask, snapshotSession,
-  (update, snapshot) => acceptedSnapshots.push({ update, snapshot }),
-  (error) => refusedSnapshots.push(error),
-);
-const activeProgress = {
-  phase: "execute", items_done: 1, items_total: 3,
-  bytes_done: "9007199254740993", bytes_total: "9223372036854775807",
-  item_id: "35".repeat(16), item_type: "operation",
-  item_attempt_id: "46".repeat(16),
-  item_bytes_done: "4", item_bytes_total: "8",
-};
-const activeItem = Object.fromEntries([
-  "item_id", "item_type",
-].map((key) => [key, activeProgress[key]]));
+const stopSnapshots = bridge.startTaskDrain(snapshotTask, snapshotSession,
+  snapshot => acceptedSnapshots.push(snapshot), error => refusedSnapshots.push(error));
+const activeItem = {item_id:"35".repeat(16), item_type:"operation"};
 const activePresentation = {
   item_percent: 50,
   items_done: 1, items_total: 3,
@@ -740,35 +324,28 @@ const activeFacts = {
   presentation: activePresentation,
 };
 const snapshot0 = await nextRequest(requests.length);
-success(snapshot0, [
-  event(snapshotSession, 1, "StateChanged", { state: "running" }),
-  event(snapshotSession, 2, "Progress", {
-    ...activeProgress, current_path: "observed.bin",
-  }),
-], activeFacts);
+assert.equal(snapshot0.request.payload.after_revision, null);
+success(snapshot0, activeFacts);
 const snapshot1 = await nextRequest(requests.length);
-assert.equal(acceptedSnapshots.length, 2);
-assert.equal(acceptedSnapshots[0].snapshot, null,
-  "only the final callback adopts one response snapshot");
-assert.equal(acceptedSnapshots[1].update.event.body.bytes_done,
-  "9007199254740993", "Scalar64 stays exact text");
-assert.deepEqual(acceptedSnapshots[1].snapshot.active_item, activeItem);
-assert.equal(acceptedSnapshots[1].snapshot.last_settled_operation_id, activeFacts.last_settled_operation_id);
-assert.equal(acceptedSnapshots[1].snapshot.last_settled_integrity_item_id, activeFacts.last_settled_integrity_item_id);
-assert.equal(acceptedSnapshots[1].snapshot.session_progress, "none");
-assert.deepEqual([acceptedSnapshots[1].snapshot.can_pause, acceptedSnapshots[1].snapshot.can_resume,
-  acceptedSnapshots[1].snapshot.can_stop], [false, false, true]);
-assert.ok(Object.isFrozen(acceptedSnapshots[1].snapshot));
-assert.ok(Object.isFrozen(acceptedSnapshots[1].snapshot.active_item));
-assert.equal(refusedSnapshots.length, 0);
-
-// Empty catch-up can publish a newer revision without manufacturing an update.
-success(snapshot1, [], activeFacts);
-const snapshot2 = await nextRequest(requests.length);
-assert.equal(acceptedSnapshots.at(-1).update, null);
-assert.equal(acceptedSnapshots.at(-1).snapshot.revision, 1);
-const acceptedBeforeInvalidSnapshot = acceptedSnapshots.length;
+assert.equal(snapshot1.request.payload.after_revision, 0);
+assert.equal(acceptedSnapshots.length, 1);
+assert.deepEqual(acceptedSnapshots[0].active_item, activeItem);
+assert.ok(Object.isFrozen(acceptedSnapshots[0].active_item));
+success(snapshot1, {...activeFacts, revision:0});
+let pendingSnapshot = await nextRequest(requests.length);
+assert.equal(acceptedSnapshots.length, 1);
+success(pendingSnapshot, {...activeFacts, revision:3});
+pendingSnapshot = await nextRequest(requests.length);
+assert.equal(acceptedSnapshots.at(-1).revision, 3, "a read may skip revisions");
 const invalidSnapshots = [
+  ["retired wire v5", {wire_version:5}],
+  ["events", {updates:[]}],
+  ["wrong Verify fact", {verify_entered:1}],
+  ["missing lifecycle count", {lifecycle_changes:undefined}],
+  ["invalid loss", {loss_count:-1}],
+  ["null terminal result", {session_state:"completed", lifecycle_state:"completed",
+    session_progress:null, can_stop:false, ended_at:"2026-08-12T00:00:00+00:00", phase:null, active_item:null}],
+  ["premature result", {terminal_result:terminalSnapshot(snapshotTask, snapshotSession, 3).terminal_result}],
   ["foreign task", { task_id: task("f") }],
   ["foreign session", { session_id: session("f") }],
   ["retired wire version", { wire_version: 2 }],
@@ -806,143 +383,74 @@ const invalidSnapshots = [
       items_done: Number.MAX_SAFE_INTEGER + 1 },
   }],
 ];
-let pendingSnapshot = snapshot2;
-let nextSnapshotSequence = 3;
 for (const [label, invalid] of invalidSnapshots) {
-  const updates = [
-    event(snapshotSession, nextSnapshotSequence, "StateChanged", { state: "running" }),
-    event(snapshotSession, nextSnapshotSequence + 1, "StateChanged", { state: "paused" }),
-  ];
-  success(pendingSnapshot, updates, { ...activeFacts, ...invalid });
+  const revision = acceptedSnapshots.at(-1).revision;
+  const count = acceptedSnapshots.length;
+  success(pendingSnapshot, { ...activeFacts, ...invalid });
   const retry = await nextRequest(requests.length);
-  assert.equal(retry.request.payload.replay_from, nextSnapshotSequence, label);
-  assert.equal(acceptedSnapshots.length, acceptedBeforeInvalidSnapshot
-    + (nextSnapshotSequence - 3), `${label} cannot deliver the valid sibling`);
-  success(retry, updates, activeFacts);
+  assert.equal(retry.request.payload.after_revision, revision, label);
+  assert.equal(acceptedSnapshots.length, count, label);
+  success(retry, activeFacts);
   pendingSnapshot = await nextRequest(requests.length);
-  assert.deepEqual(acceptedSnapshots.slice(-2).map(({ update }) =>
-    update.event.sequence), [nextSnapshotSequence, nextSnapshotSequence + 1]);
-  nextSnapshotSequence += 2;
+  assert.equal(acceptedSnapshots.at(-1).revision, revision + 1);
 }
 assert.equal(refusedSnapshots.length, 0);
-success(pendingSnapshot, [terminalRecord(snapshotSession)], {
-  last_settled_operation_id: activeFacts.last_settled_operation_id,
-  last_settled_integrity_item_id: activeFacts.last_settled_integrity_item_id,
-});
+const final = terminalSnapshot(snapshotTask, snapshotSession, acceptedSnapshots.at(-1).revision + 1);
+success(pendingSnapshot, {...final, last_settled_operation_id:activeFacts.last_settled_operation_id,
+  last_settled_integrity_item_id:activeFacts.last_settled_integrity_item_id});
 await turns();
-assert.equal(acceptedSnapshots.at(-1).snapshot.active_item, null);
-assert.equal(acceptedSnapshots.at(-1).snapshot.last_settled_operation_id,
-  activeFacts.last_settled_operation_id, "terminal delivery retains the settled operation cursor");
-assert.equal(acceptedSnapshots.at(-1).snapshot.last_settled_integrity_item_id,
-  activeFacts.last_settled_integrity_item_id, "terminal delivery retains the settled integrity cursor");
+assert.equal(acceptedSnapshots.at(-1).active_item, null);
+assert.equal(acceptedSnapshots.at(-1).last_settled_operation_id, activeFacts.last_settled_operation_id);
+assert.equal(acceptedSnapshots.at(-1).last_settled_integrity_item_id, activeFacts.last_settled_integrity_item_id);
 stopSnapshots();
 
-// The cross-boundary fixture supplies both event envelopes and snapshots from
-// the real Python executor and task adapter. No JavaScript producer model is used.
 if (crossBoundaryFixture !== null) {
-  assert.equal(crossBoundaryFixture.batches.length,
-    crossBoundaryFixture.snapshots.length);
+  const {task_id, session_id, snapshots, expected_active_ids} = crossBoundaryFixture;
   const adopted = [];
-  const stopCrossBoundary = bridge.startTaskDrain(
-    crossBoundaryFixture.task_id,
-    crossBoundaryFixture.session_id,
-    (update, snapshot) => {
-      if (snapshot !== null) adopted.push({ update, snapshot });
-    },
-    assert.fail,
-  );
-  for (let index = 0; index < crossBoundaryFixture.batches.length; index += 1) {
-    const pending = await nextRequest(requests.length);
-    success(pending, crossBoundaryFixture.batches[index],
-      crossBoundaryFixture.snapshots[index]);
-  }
+  const stop = bridge.startTaskDrain(task_id, session_id, snapshot => adopted.push(snapshot), assert.fail);
+  for (const snapshot of snapshots) success(await nextRequest(requests.length), snapshot);
   await turns();
-  assert.deepEqual(adopted.slice(0, 2).map(({ snapshot }) =>
-    snapshot.active_item?.item_id), crossBoundaryFixture.expected_active_ids);
-  assert.equal(adopted.at(-1).snapshot.active_item, null);
-  stopCrossBoundary();
+  assert.deepEqual(adopted, snapshots);
+  assert.deepEqual(adopted.slice(0, expected_active_ids.length).map(s => s.active_item?.item_id), expected_active_ids);
+  assert.equal(adopted.at(-1).active_item, null);
+  stop();
 }
-// A second busy result in one uninterrupted generation suspends the exact
-// browser entry until explicit replay or stop.
-const definitiveBusyRefusals = [];
-const definitiveBusyRetries = [];
-const definitiveBusyRecovered = [];
-const stopDefinitiveBusy = bridge.startTaskDrain(
-  task("8"),
-  session("8"),
-  (update, snapshot) => {
-    assert.equal(update, null);
-    assert.equal(snapshot.task_id, task("8"));
-  },
-  (error, retry) => {
-    definitiveBusyRefusals.push(error);
-    definitiveBusyRetries.push(retry);
-  },
-  null,
-  null,
-  () => definitiveBusyRecovered.push(true),
-);
-const busy0 = await nextRequest(requests.length);
-refusal(
-  busy0,
-  "drain_busy",
-  "That desktop task already has an event request in progress.",
-);
-const busy1 = await nextRequest(requests.length);
-refusal(
-  busy1,
-  "drain_busy",
-  "That desktop task already has an event request in progress.",
-);
-await turns();
-assert.equal(definitiveBusyRefusals.length, 1);
-assert.equal(definitiveBusyRefusals[0].code, "drain_busy");
-assert.equal(typeof definitiveBusyRetries[0], "function");
-for (const control of [bridge.controlExecution, bridge.controlIntegrity]) {
-  assert.throws(() => control(task("8"), session("8"), "cancel"), TypeError,
-    "suspended observation withdraws per-session command admission");
-}
-definitiveBusyRetries[0]();
-for (const control of [bridge.controlExecution, bridge.controlIntegrity]) {
-  assert.throws(() => control(task("8"), session("8"), "cancel"), TypeError,
-    "retry intent cannot restore command admission before validated recovery");
-}
-const busyRecovery = await nextRequest(requests.length);
-assert.equal(busyRecovery.request.payload.replay_from, 1);
-success(busyRecovery, []);
-await turns();
-assert.deepEqual(definitiveBusyRecovered, [true]);
-stopDefinitiveBusy();
-const stopFourReplacement = bridge.startTaskDrain(
-  task("8"),
-  session("8"),
-  assert.fail,
-  assert.fail,
-);
-await nextRequest(requests.length);
-stopFourReplacement();
-stopDefinitiveBusy();
 
-// A consumer can synchronously stop observation after one accepted event.
-// The rest of that response must not escape the retired task epoch.
-const acceptedStoppedTail = [];
-let stopStoppedTail;
-stopStoppedTail = bridge.startTaskDrain(
-  task("0"),
-  session("0"),
-  (update) => {
-    acceptedStoppedTail.push(update);
-    stopStoppedTail();
-  },
-  assert.fail,
-);
-const stoppedTail = await nextRequest(requests.length);
-success(stoppedTail, [event(session("0"), 1), event(session("0"), 2)]);
+const refusals = [];
+let recovered = 0;
+const stopSuspended = bridge.startTaskDrain(task("8"), session("8"), () => {},
+  (error, retry) => refusals.push({error, retry}), null, null, () => recovered++);
+const interrupted = await nextRequest(requests.length);
+success(interrupted);
+refusal(await nextRequest(requests.length), "observation_conflict", "That desktop task is already observing different work.");
 await turns();
-assert.deepEqual(acceptedStoppedTail.map((update) => update.event.sequence), [1]);
+assert.equal(refusals.length, 1);
+for (const control of [bridge.controlExecution, bridge.controlIntegrity]) {
+  assert.throws(() => control(task("8"), session("8"), "cancel"), TypeError);
+}
+refusals[0].retry();
+for (const control of [bridge.controlExecution, bridge.controlIntegrity]) {
+  assert.throws(() => control(task("8"), session("8"), "cancel"), TypeError);
+}
+const recovery = await nextRequest(requests.length);
+assert.equal(recovery.request.payload.after_revision, null, "manual retry requests current state immediately");
+success(recovery, {revision:0});
+await turns();
+assert.equal(recovered, 1);
+stopSuspended();
 
-// Consumer failure suspends before rearm and preserves the failed event for
-// exact manual replay. Duplicate task registration is refused synchronously.
+// Close retires a pending read. Neither rendering nor release can escape.
+const retired = [];
+const beforeClose = releaseRequests.length;
+bridge.startTaskDrain(task("0"), session("0"), snapshot => retired.push(snapshot), assert.fail);
+const late = await nextRequest(requests.length);
+await bridge.closeTask(task("0"), session("0"));
+finish(late);
+await turns();
+assert.equal(retired.length, 0);
+assert.equal(releaseRequests.length, beforeClose);
+
+// A failed live callback does not advance the last adopted revision.
 const callbackRefusals = [];
 const callbackRetries = [];
 let callbackAttempts = 0;
@@ -963,46 +471,19 @@ assert.throws(
   TypeError,
 );
 const six0 = await nextRequest(requests.length);
-success(six0, [event(session("6"), 1)]);
+success(six0);
 await turns();
 assert.equal(callbackRefusals.length, 1);
 assert.equal(callbackRefusals[0].name, "BridgeTransportError");
 assert.ok(!callbackRefusals[0].message.includes("private"));
 assert.equal(typeof callbackRetries[0], "function");
 callbackRetries[0]();
-const sixReplay = await nextRequest(requests.length);
-assert.equal(sixReplay.request.payload.replay_from, 1);
-success(sixReplay, [event(session("6"), 1)]);
+const retryLive = await nextRequest(requests.length);
+assert.equal(retryLive.request.payload.after_revision, null);
+success(retryLive, {revision:4});
 await turns();
-assert.equal(callbackAttempts, 2, "failed presentation is replayed once");
+assert.equal(callbackAttempts, 2, "failed presentation is retried on the latest state");
 stopSix();
-
-// A terminal record consumed by native response admission but lost in the
-// browser is recovered through a manual non-null replay of the exact session.
-const manualTerminalUpdates = [];
-const manualTerminalRetries = [];
-const manualTerminalReleaseBase = releaseRequests.length;
-const stopManualTerminal = bridge.startTaskDrain(
-  task("5"), session("5"),
-  (update) => manualTerminalUpdates.push(update),
-  (_error, retry) => manualTerminalRetries.push(retry),
-);
-const manual0 = await nextRequest(requests.length);
-success(manual0, [event(session("5"), 1)]);
-const manual1 = await nextRequest(requests.length);
-refusal(manual1, "drain_busy", "That desktop task already has an event request in progress.");
-const manual2 = await nextRequest(requests.length);
-refusal(manual2, "drain_busy", "That desktop task already has an event request in progress.");
-await turns();
-assert.equal(manualTerminalRetries.length, 1);
-manualTerminalRetries[0]();
-const manualRecovery = await nextRequest(requests.length);
-assert.equal(manualRecovery.request.payload.replay_from, 2);
-success(manualRecovery, [terminalRecord(session("5"))]);
-await turns();
-assert.deepEqual(manualTerminalUpdates.map((update) => update.update_type), ["event", "record"]);
-assert.equal(releaseRequests.length, manualTerminalReleaseBase + 1);
-stopManualTerminal();
 
 // Failure while minting an attempt id is surfaced once from the queued arm,
 // does not become an unhandled rejection, and retains exact retry authority.
@@ -1035,65 +516,38 @@ const stopSevenReplacement = bridge.startTaskDrain(
 await nextRequest(requests.length);
 stopSevenReplacement();
 
-// A terminal callback failure retains the validated record and task authority,
-// mutates no native lifetime, and its retry presents the same record before one
-// terminal-session release. Automatic terminal cleanup never closes the task.
-const terminalCallbackAttempts = [];
-const terminalCallbackSnapshots = [];
-const terminalCallbackRefusals = [];
-const terminalCallbackReleaseStart = releaseRequests.length;
-const terminalCallbackCloseStart = closeRequests.length;
-const terminalCallbackDrainStart = requests.length;
-const stopTerminalCallback = bridge.startTaskDrain(
-  task("3"),
-  session("c"),
-  (update, snapshot) => {
-    terminalCallbackAttempts.push(update);
-    terminalCallbackSnapshots.push(snapshot);
-    if (terminalCallbackAttempts.length === 1) {
-      update.record.state = "failed";
-      assert.throws(() => { snapshot.terminal_result.headline = "failure"; }, TypeError);
-      throw new Error("private terminal renderer detail");
-    }
-  },
-  (error) => terminalCallbackRefusals.push(error),
-);
-const terminalCallback0 = await nextRequest(terminalCallbackDrainStart);
-success(terminalCallback0, [terminalRecord(session("c"))]);
+// A listing is not presentation. A lost read retries unchanged; a failed
+// terminal renderer retries its exact immutable value before one release.
+const presented = [];
+const failures = [];
+const beforeRelease = releaseRequests.length;
+const stopTerminalCallback = bridge.startTaskDrain(task("3"), session("c"),
+  snapshot => {
+    presented.push(snapshot);
+    if (presented.length === 1) throw new Error("private");
+  }, error => failures.push(error), {terminal:true, sessionReleased:false});
+const lost = await nextRequest(requests.length);
+lost.reject(new Error("lost"));
+const retry = await nextRequest(requests.length);
+assert.deepEqual(retry.request.payload, lost.request.payload);
+finish(retry, 9);
 await turns();
-assert.equal(terminalCallbackAttempts.length, 1);
-assert.equal(terminalCallbackRefusals.length, 1);
-assert.equal(terminalCallbackRefusals[0].name, "TerminalPresentationError");
-assert.equal(typeof terminalCallbackRefusals[0].retry, "function");
-assert.ok(!terminalCallbackRefusals[0].message.includes("private"));
-assert.equal(releaseRequests.length, terminalCallbackReleaseStart);
-assert.equal(closeRequests.length, terminalCallbackCloseStart);
-terminalCallbackRefusals[0].retry();
+assert.equal(releaseRequests.length, beforeRelease);
+assert.equal(failures[0].name, "TerminalPresentationError");
+assert.throws(() => bridge.startTaskDrain(task("3"), session("f"), assert.fail, assert.fail), TypeError,
+  "a replacement cannot retire an unpresented terminal snapshot");
+assert.ok(!failures[0].message.includes("private"));
+assert.ok(Object.isFrozen(presented[0].terminal_result));
+failures[0].retry();
+failures[0].retry();
 await turns(20);
-assert.equal(terminalCallbackAttempts.length, 2);
-assert.equal(terminalCallbackSnapshots.length, 2);
-for (const snapshot of terminalCallbackSnapshots) {
-  assert.ok(Object.isFrozen(snapshot));
-  assert.equal(snapshot.session_state, "completed");
-  assert.equal(snapshot.terminal_result.headline, "success");
-  assert.equal(snapshot.active_item, null);
-}
-assert.notEqual(terminalCallbackAttempts[0], terminalCallbackAttempts[1]);
-assert.equal(terminalCallbackAttempts[0].record.state, "failed");
-assert.equal(terminalCallbackAttempts[1].record.state, "completed");
-assert.equal(releaseRequests.length, terminalCallbackReleaseStart + 1);
-assert.equal(closeRequests.length, terminalCallbackCloseStart);
+assert.equal(presented.length, 2);
+assert.equal(presented[0], presented[1]);
+assert.equal(releaseRequests.length, beforeRelease + 1);
+assert.equal(releaseRequests.at(-1).request.payload.terminal_revision, 9);
 stopTerminalCallback();
-const stopTerminalReplacement = bridge.startTaskDrain(
-  task("3"),
-  session("c"),
-  assert.fail,
-  assert.fail,
-);
-await nextRequest(requests.length);
-stopTerminalReplacement();
 
-// A terminal record is presented before session release begins. Lost lifecycle
+// A terminal snapshot is presented before session release begins. Lost lifecycle
 // returns are recovered by observing their original results without resubmission.
 const acceptedRelease = [];
 const releaseRefusals = [];
@@ -1103,7 +557,7 @@ const closeCountBeforeRelease = closeRequests.length;
 const releaseObserveBefore = observedLifecycle.length;
 releaseFailuresRemaining = 1;
 inspectReleaseDispatch = (request) => {
-  assert.equal(acceptedRelease.at(-1)?.update_type, "record");
+  assert.equal(acceptedRelease.at(-1)?.revision, 7);
   assert.equal(request.payload.task_id, task("1"));
   assert.equal(request.payload.session_id, session("a"));
 };
@@ -1111,19 +565,19 @@ const releaseDrainIndex = requests.length;
 const stopRelease = bridge.startTaskDrain(
   task("1"),
   session("a"),
-  (update) => acceptedRelease.push(update),
+  snapshot => acceptedRelease.push(snapshot),
   (error) => releaseRefusals.push(error),
   null,
   (taskId, sessionId) => confirmedReleases.push({ taskId, sessionId }),
 );
 const release0 = await nextRequest(releaseDrainIndex);
-success(release0, [terminalRecord(session("a"))]);
+finish(release0);
 await turns(30);
 inspectReleaseDispatch = null;
 assert.equal(releaseRequests.length, releaseCountBefore + 1);
 assert.deepEqual(
   releaseRequests.slice(releaseCountBefore).map((item) => item.request.payload),
-  [{ task_id: task("1"), session_id: session("a") }],
+  [{ task_id: task("1"), session_id: session("a"), terminal_revision: 7 }],
 );
 const releaseChecks = observedLifecycle.slice(releaseObserveBefore);
 assert.ok(releaseChecks.length >= 1 && releaseChecks.length <= 3);
@@ -1196,8 +650,8 @@ refusal(
   "NamiSync is busy. Try this action again.",
 );
 const saturation1 = await nextRequest(saturationRequestIndex + 1);
-assert.equal(saturation1.request.payload.replay_from, 1);
-success(saturation1, [terminalRecord(session("6"))]);
+assert.equal(saturation1.request.payload.after_revision, null);
+finish(saturation1);
 await turns(30);
 assert.ok(scheduledDelays.slice(saturationDelayIndex).includes(50));
 assert.equal(releaseRequests.length, releaseCountBeforeSaturation + 1);
@@ -1207,6 +661,54 @@ saturationRefusals[0].retry();
 await turns(20);
 assert.equal(releaseRequests.length, releaseCountBeforeSaturation + 2);
 stopSaturation();
+
+// A task list can confirm release before its lost reply is recoverable.
+// A new admitted session must replace the old reader without replaying release.
+{
+  const {createTaskCommands} = await graph.load("task_commands.js");
+  const tasks = new Map();
+  const id = task("9");
+  const noop = () => {};
+  const app = createTaskCommands({
+    tasks, nav:{location:{taskId:id}}, currentTask:() => tasks.get(id), renderTasks:noop,
+    session:{observeSessionCommands:noop, settleUnlistedExecution:noop}, setup:{loadTaskSetup:noop},
+    resetReviewSession:noop, adoptReviewSession:noop, readAdoptedReview:noop,
+    observeReviewUpdate:() => "rail", resumeReviewReads:noop, refreshAfterRelease:noop,
+  });
+  const releases = releaseRequests.length;
+  releaseFailuresRemaining = 1;
+  releaseObservationUnavailable = true;
+  const plan = {task_id:id, request_id:session("b"), session_id:session("9")};
+  const owner = app.adoptTaskStart(plan, "sync-plan");
+  finish(await nextRequest(requests.length));
+  await waitUntil(() => owner.attempts.drain.releaseRecovery?.state === "unavailable");
+  const releaseId = releaseRequests.at(-1).request.request_id;
+  assert.equal(acknowledgments.has(releaseId), false);
+  assert.throws(() => bridge.startTaskDrain(id, plan.session_id, assert.fail, assert.fail), TypeError);
+  const listIndex = requests.length;
+  const listing = app.refreshTasks();
+  await waitUntil(() => requests.length > listIndex);
+  const list = requests[listIndex];
+  assert.equal(list.request.command, "list_tasks");
+  releaseObservationUnavailable = false;
+  list.resolve({schema_version:1, request_id:list.request.request_id, ok:true, result:{tasks:[{
+    ...plan, plan_request_id:plan.request_id, task_kind:"sync-plan", session_kind:"sync-plan",
+    execution_session_id:null, session_state:"completed", session_released:true,
+  }]}});
+  await listing;
+  assert.equal(owner.snapshot.sessionReleased, true);
+  const next = {task_id:id, request_id:session("a"), session_id:session("a")};
+  app.adoptTaskStart(next, "sync-execution");
+  const read = await nextRequest(requests.length);
+  assert.equal(read.request.payload.session_id, next.session_id);
+  assert.ok(acknowledgments.has(releaseId), "list confirmation recovers the original release receipt");
+  success(read);
+  await turns(30);
+  assert.equal(owner.snapshot.snapshot.session_id, next.session_id);
+  assert.equal(owner.snapshot.sessionReleased, false);
+  assert.equal(releaseRequests.length, releases + 1);
+  owner.attempts.drain.stopDrain();
+}
 
 // Unavailable observation retains the original release and exposes only an
 // original-result check as delay status, not a recovery refusal.
@@ -1226,7 +728,7 @@ const stopExhaustedRelease = bridge.startTaskDrain(
   (_taskId, _sessionId, status) => exhaustedReleaseDelays.push(status),
 );
 const exhaustedRelease0 = await nextRequest(exhaustedReleaseDrainStart);
-success(exhaustedRelease0, [terminalRecord(session("d"))]);
+finish(exhaustedRelease0);
 await waitUntil(
   () => exhaustedReleaseDelays.at(-1)?.state === "unavailable",
   "exhausted release did not expose its qualified observation state",
@@ -1279,7 +781,7 @@ await nextRequest(requests.length);
 stopClosedReplacement();
 
 // Persistent malformed transport responses consume a finite exponential
-// recovery budget. Every retry keeps the exact recovery cursor, then one fixed
+// recovery budget. Every retry keeps the exact last accepted revision, then one fixed
 // refusal suspends the browser entry instead of spinning in microtasks.
 const persistentRefusals = [];
 const persistentDelayIndex = scheduledDelays.length;
@@ -1293,7 +795,7 @@ const stopPersistent = bridge.startTaskDrain(
 for (let attempt = 0; attempt < 7; attempt += 1) {
   const pending = await nextRequest(persistentRequestIndex + attempt);
   if (attempt > 0) {
-    assert.equal(pending.request.payload.replay_from, 1);
+    assert.equal(pending.request.payload.after_revision, null);
   }
   pending.resolve(null);
   await turns(12);
@@ -1318,10 +820,6 @@ const stopPersistentReplacement = bridge.startTaskDrain(
 await nextRequest(requests.length);
 stopPersistentReplacement();
 
-stopOne();
-stopOne();
-stopTwo();
-stopThree();
 stopSix();
 stopSeven();
 stopRelease();

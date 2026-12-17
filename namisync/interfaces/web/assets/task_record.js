@@ -59,32 +59,24 @@ export function observeExecution(task, planId, execution) {
   return true;
 }
 
-export function observeDrain(task, id, update, value) {
+export function observeDrain(task, id, value) {
   const facts = task.snapshot;
-  if (facts.sessionId !== id || (value && value.session_id !== id)
-      || (value?.session_state === "active" && sessionState(task) !== "active")) return false;
-  const execution = facts.sessionKind === "sync-execution";
-  const changes = {};
-  if (value) {
-    changes.snapshot = value;
-    changes.progressPresentation = {
-      phase: value.phase,
-      activeItem: value.active_item,
-      itemPercent: value.presentation.item_percent,
-      lastSettledOperationId: value.last_settled_operation_id,
-      lastSettledIntegrityItemId: value.last_settled_integrity_item_id,
-    };
-    if (execution) changes.executionSnapshot = value;
-  } else if (update?.event?.body_type === "Gap") changes.progressPresentation = null;
-  if (execution) {
-    if ("progressPresentation" in changes) changes.executionPresentation = changes.progressPresentation;
-    if (value?.phase === "verify" || value?.last_settled_integrity_item_id != null
-        || (update?.event?.body_type === "PhaseChanged" && update.event.body.phase === "verify")
-        || value?.terminal_result?.phases?.some((phase) => phase.phase === "verify" && phase.items_done > 0)) {
-      changes.linkedVerificationStarted = true;
-    }
+  if (facts.sessionId !== id || value.session_id !== id
+      || (value.session_state === "active" && sessionState(task) !== "active")) return false;
+  const progressPresentation = {
+    phase: value.phase,
+    activeItem: value.active_item,
+    itemPercent: value.presentation.item_percent,
+    lastSettledOperationId: value.last_settled_operation_id,
+    lastSettledIntegrityItemId: value.last_settled_integrity_item_id,
+  };
+  const changes = { snapshot: value, progressPresentation };
+  if (facts.sessionKind === "sync-execution") {
+    changes.executionSnapshot = value;
+    changes.executionPresentation = progressPresentation;
+    if (value.verify_entered) changes.linkedVerificationStarted = true;
   }
-  if (Object.keys(changes).length) publish(task, changes);
+  publish(task, changes);
   return true;
 }
 
@@ -249,6 +241,11 @@ export function lifecycleControlState(value) {
     return value.session_progress === "none" ? "held" : "paused";
   }
   return lifecycle;
+}
+
+// Cancel belongs to one lifecycle, even when the next snapshot returns to Running.
+export function controlOwner(task) {
+  return `${taskId(task)}\u0000${sessionId(task)}\u0000${currentSnapshot(task)?.lifecycle_changes ?? 0}`;
 }
 
 // The lifecycle the task's controls word, derived from the current session's

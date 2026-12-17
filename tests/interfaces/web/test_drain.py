@@ -13,7 +13,6 @@ from weakref import ref
 
 import pytest
 
-from _bridge_result_support import dispatch_result
 
 from _event_v5_fixtures import maximum_reliable_envelope
 from namisync.core.events import (
@@ -35,16 +34,8 @@ from namisync.dispatcher import (
 from namisync.dispatcher import event_bus as event_bus_module
 from namisync.interfaces import service as service_module
 from namisync.interfaces.service import NamiSyncService, PlanSession
-from namisync.interfaces.web.bridge import (
-    BRIDGE_SCHEMA_VERSION,
-    BridgeResponseTooLargeError,
-    _admit_task_drain_response_prefix,
-    _consume_task_drain_response,
-    _peek_task_drain_response,
-)
 from namisync.interfaces.web import drain as drain_module
 from namisync.interfaces.web.drain import (
-    DrainBusyError,
     ObservationConflictError,
     TaskRegistry,
 )
@@ -56,9 +47,6 @@ from namisync.interfaces.task_port import (
     TaskDatabaseMaintenanceError,
     TaskIntentConflictError,
     TaskCloseView,
-    TaskDrainView,
-    TaskEventUpdateView,
-    TaskRecordUpdateView,
     TaskSessionReleaseView,
     TaskShellView,
     TaskStartOutcome,
@@ -75,19 +63,18 @@ from namisync.workflows import (
 )
 from namisync.workflows.views import SessionEventView, SessionRecordView
 from tests.interfaces.web._drain_fixtures import (
-    DRAIN,
     REQUEST,
     SESSION,
     SETUP_OPTIONS,
     _ManualClock,
     _Service,
-    _drain_until_record,
+    _wait_terminal_snapshot,
     _event,
     _execution_event,
     _inventory_read_registry,
     _make_registry,
-    _mark_terminal_drained,
-    _progress_wait,
+    _publish_terminal,
+    _release_terminal,
     _record,
     _registry,
     _setup_snapshot,
@@ -380,7 +367,7 @@ def test_repeated_busy_task_close_is_pending_without_duplicate_cancel_event(
     )
     monkeypatch.setattr(service_module, "_dispatcher", lambda _runtime: dispatcher)
     service = NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db")
-    registry = _make_registry(service, drain_wait=0.1)
+    registry = _make_registry(service, snapshot_wait=0.1)
     source = tmp_path / "source"
     target = tmp_path / "target"
     source.mkdir()
@@ -395,55 +382,23 @@ def test_repeated_busy_task_close_is_pending_without_duplicate_cancel_event(
             options=registry.read_setup_options(),
         )
         assert entered.wait(1)
-        registry.drain(
-            started.task_id,
-            started.session_id,
-            "6" * 32,
-            replay_from=None,
-        )
+
 
         first = registry.request_task_close(started.task_id, started.session_id)
         assert canceling_delivery_entered.wait(1)
-        before_delivery = registry.drain(
-            started.task_id,
-            started.session_id,
-            "7" * 32,
-            replay_from=None,
-        )
-        assert not any(
-            type(update) is TaskEventUpdateView
-            and update.event.body_type == "StateChanged"
-            and update.event.body == {"state": "canceling"}
-            for update in before_delivery.updates
-        )
+        before_delivery = registry.read_task_snapshot(started.task_id, started.session_id, after_revision=None)
+        assert before_delivery["lifecycle_state"] != "canceling"
         assert dispatcher.get(SessionId(started.session_id)).state is SessionState.CANCELING
 
         release_canceling_delivery.set()
         assert canceling_offered.wait(1)
-        canceled = registry.drain(
-            started.task_id,
-            started.session_id,
-            "8" * 32,
-            replay_from=None,
-        )
+        canceled = registry.read_task_snapshot(started.task_id, started.session_id, after_revision=None)
         second = registry.request_task_close(started.task_id, started.session_id)
-        repeated = registry.drain(
-            started.task_id,
-            started.session_id,
-            "9" * 32,
-            replay_from=None,
-        )
-
+        repeated = registry.read_task_snapshot(started.task_id, started.session_id, after_revision=canceled["revision"])
         assert first.disposition == second.disposition == "pending"
         assert dispatcher.get(SessionId(started.session_id)).state is SessionState.CANCELING
-        assert [
-            update.event.body
-            for update in canceled.updates
-            if type(update) is TaskEventUpdateView
-            and update.event.body_type == "StateChanged"
-            and update.event.body == {"state": "canceling"}
-        ] == [{"state": "canceling"}]
-        assert repeated.updates == ()
+        assert canceled["lifecycle_state"] == "canceling"
+        assert repeated == canceled
         assert registry.list_tasks().tasks[0].task_id == started.task_id
     finally:
         release_canceling_delivery.set()
@@ -452,445 +407,52 @@ def test_repeated_busy_task_close_is_pending_without_duplicate_cancel_event(
         service.close(timeout=2)
 
 
-def test_task_response_codec_binding_is_exact_idempotent_and_conflict_safe() -> None:
-    class Admit:
-        def __call__(self, *args, **kwargs):
-            return _admit_task_drain_response_prefix(*args, **kwargs)
-
-        def __eq__(self, other: object) -> bool:
-            del other
-            raise AssertionError("codec binding invoked collaborator equality")
-
-    registry = TaskRegistry(_Service())
-    admit = Admit()
-    response_codec = drain_module._TaskDrainResponseCodec(
-        BridgeResponseTooLargeError,
-        admit,
-        _peek_task_drain_response,
-        _consume_task_drain_response,
-    )
-    registry.bind_response_codec(response_codec)
-    registry.bind_response_codec(
-        drain_module._TaskDrainResponseCodec(
-            BridgeResponseTooLargeError,
-            admit,
-            _peek_task_drain_response,
-            _consume_task_drain_response,
-        )
-    )
-
-    with pytest.raises(TypeError, match="codec must be exact"):
-        registry.bind_response_codec(object())  # type: ignore[arg-type]
-
-    with pytest.raises(RuntimeError, match="already bound"):
-        registry.bind_response_codec(
-            drain_module._TaskDrainResponseCodec(
-                BridgeResponseTooLargeError,
-                Admit(),
-                _peek_task_drain_response,
-                _consume_task_drain_response,
-            )
-        )
-    assert registry._response_codec is response_codec
-
-
-@pytest.mark.parametrize("operation", ("drain", "drain_for_bridge"))
-def test_task_drain_fails_closed_before_response_codec_binding(
-    operation: str,
-) -> None:
-    registry = TaskRegistry(_Service())
-
-    with pytest.raises(RuntimeError, match="response codec is not bound"):
-        getattr(registry, operation)(
-            "task-" + "1" * 32,
-            SESSION,
-            DRAIN,
-            replay_from=None,
-        )
-
-
-def test_maximum_reliable_head_drains_alone_below_the_bridge_response_wall() -> None:
+def test_maximum_reliable_event_never_crosses_the_snapshot_bridge() -> None:
     registry, service = _registry()
     start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
     value = maximum_reliable_envelope()
-    event = SessionEventView(
-        SESSION,
-        2,
-        str(value["at"]),
-        CORE_EVENT_SCHEMA_VERSION,
-        str(value["body_type"]),
-        value["body"],  # type: ignore[arg-type]
-    )
+    event = SessionEventView(SESSION, 2, str(value["at"]), CORE_EVENT_SCHEMA_VERSION,
+                             str(value["body_type"]), value["body"])
     service.sink(event)
-
-    drained = registry.drain(
-        start.task_id,
-        SESSION,
-        "5" * 32,
-        replay_from=None,
-    )
-    response = {
-        "schema_version": BRIDGE_SCHEMA_VERSION,
-        "request_id": "6" * 32,
-        "ok": True,
-        "result": dispatch_result(drained)["result"],
-    }
-    encoded = json.dumps(
-        response,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-
-    assert len(drained.updates) == 1
-    assert drained.updates[0].event == event  # type: ignore[union-attr]
-    assert len(encoded) < 8_388_608
-    registry.begin_close()
+    snapshot = registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
+    assert snapshot["last_settled_operation_id"] == event.body["item_id"]
+    assert len(json.dumps(snapshot)) < 2048
+    assert "path" not in snapshot
 
 
-def test_drain_keeps_an_oversized_reliable_tail_for_the_next_response() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    initial = registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    value = maximum_reliable_envelope()
-    for sequence in range(2, 10):
-        service.sink(SessionEventView(
-            SESSION,
-            sequence,
-            str(value["at"]),
-            CORE_EVENT_SCHEMA_VERSION,
-            str(value["body_type"]),
-            dict(value["body"]),  # type: ignore[arg-type]
-        ))
-
-    first = registry.drain(
-        start.task_id,
-        SESSION,
-        "5" * 32,
-        replay_from=None,
-    )
-    second = registry.drain(
-        start.task_id,
-        SESSION,
-        "6" * 32,
-        replay_from=None,
-    )
-    updates = (*first.updates, *second.updates)
-
-    assert 0 < len(first.updates) < 8
-    assert all(update.update_type == "event" for update in updates)
-    assert first.snapshot["revision"] == initial.snapshot["revision"] + len(first.updates)
-    assert second.snapshot["revision"] == initial.snapshot["revision"] + len(updates)
-    assert "item_outcomes" not in first.snapshot
-    assert "item_outcomes" not in second.snapshot
-    assert [
-        update.event.sequence  # type: ignore[union-attr]
-        for update in updates
-    ] == list(range(2, 10))
-    registry.begin_close()
-
-
-def test_drain_response_prefix_owns_each_source_before_advancing(monkeypatch) -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    first = _event(2)
-    second = _event(3)
-    service.sink(first)
-    service.sink(second)
-    original = drain_module._tag_update
-    tagged = []
-
-    def hostile_tag(update):
-        if tagged:
-            object.__setattr__(tagged[0], "body_type", "Gap")
-        tagged.append(update)
-        return original(update)
-
-    monkeypatch.setattr(drain_module, "_tag_update", hostile_tag)
-    admitted = registry.drain(start.task_id, SESSION, "5" * 32, replay_from=None)
-
-    assert [update.event.body_type for update in admitted.updates] == [
-        "StateChanged",
-        "StateChanged",
-    ]
-    assert len(tagged) == 2 and tagged[0].body_type == "Gap"
-    assert admitted.snapshot["revision"] == 3
-    assert admitted.snapshot["gap_first_missed_seq"] is None
-    registry.begin_close()
-
-
-def test_progress_rate_uses_sink_time_after_coalescing_and_failed_capture(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_progress_rate_uses_offer_time_even_with_no_reader() -> None:
     clock = _ManualClock()
-    registry, service = _registry(clock=clock, progress_linger=1.0)
+    registry, service = _registry(clock=clock)
     start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
+    for index in range(4):
+        clock.advance_to(index + 1)
+        service.sink(_execution_event(SESSION, index + 2, Progress("execute", 0, 2, index * 10, 100, None)))
+    clock.advance_to(100)
+    snapshot = registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
+    assert snapshot["revision"] == 5
+    assert snapshot["presentation"]["throughput_bytes_per_second"] == pytest.approx(10.0)
 
-    clock.advance_to(1.0)
-    service.sink(_execution_event(SESSION, 2, Progress("execute", 0, 2, 0, 100, None)))
-    clock.advance_to(2.0)
-    registry.drain(start.task_id, SESSION, "5" * 32, replay_from=None)
-
-    clock.advance_to(3.0)
-    service.sink(_execution_event(SESSION, 3, Progress("execute", 0, 2, 20, 100, None)))
-    clock.advance_to(4.0)
-    service.sink(_execution_event(SESSION, 4, Progress("execute", 0, 2, 30, 100, None)))
-    task = registry._tasks[start.task_id]
-    assert task.progress_available_at == 3.0
-    assert task.progress_sample_at == 4.0
-    assert [update.sequence for update in task.queue] == [4]
-
-    clock.advance_to(100.0)
-    before = task.presentation_state
-    queued = tuple(task.queue)
-    with monkeypatch.context() as patch:
-        patch.setattr("namisync.interfaces.web.bridge.MAX_BRIDGE_RESPONSE_JSON_BYTES", 100)
-        with pytest.raises(RuntimeError, match="response ceiling"):
-            registry.drain_for_bridge(start.task_id, SESSION, "6" * 32, replay_from=None)
-    assert task.progress_sample_at == 4.0
-    assert task.presentation_state is before
-    assert tuple(task.queue) == queued
-
-    clock.advance_to(200.0)
-    drained = registry.drain(start.task_id, SESSION, "7" * 32, replay_from=None)
-    assert [update.event.sequence for update in drained.updates] == [4]
-    assert drained.snapshot["revision"] == before.revision + 1
-    assert drained.snapshot["presentation"]["throughput_bytes_per_second"] == pytest.approx(10.0)
-    assert task.progress_sample_at is None
-    registry.begin_close()
-
-
-def test_progress_sample_survives_a_byte_excluded_tail(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    clock = _ManualClock()
-    registry, service = _registry(clock=clock, progress_linger=1.0)
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    clock.advance_to(1.0)
-    service.sink(_execution_event(SESSION, 2, Progress("execute", 0, 2, 0, 100, None)))
-    clock.advance_to(2.0)
-    registry.drain(start.task_id, SESSION, "5" * 32, replay_from=None)
-
-    reliable = _event(3)
-    service.sink(reliable)
-    clock.advance_to(3.0)
-    service.sink(_execution_event(SESSION, 4, Progress("execute", 0, 2, 20, 100, None)))
-    task = registry._tasks[start.task_id]
-    first_only = TaskDrainView(
-        start.task_id, SESSION, "6" * 32,
-        (TaskEventUpdateView("event", reliable),),
-        task.presentation_state.advance(TaskEventUpdateView("event", reliable), None).snapshot(),
-    )
-    first_bytes = len(json.dumps({
-        "schema_version": BRIDGE_SCHEMA_VERSION,
-        "request_id": "0" * 32,
-        "ok": True,
-        "result": dispatch_result(first_only)["result"],
-    }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-    clock.advance_to(100.0)
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            "namisync.interfaces.web.bridge.MAX_BRIDGE_RESPONSE_JSON_BYTES",
-            first_bytes,
-        )
-        partial = registry.drain(start.task_id, SESSION, "6" * 32, replay_from=None)
-    assert [update.event.sequence for update in partial.updates] == [3]
-    assert [update.sequence for update in task.queue] == [4]
-    assert task.progress_sample_at == 3.0
-
-    clock.advance_to(200.0)
-    service.sink(_execution_event(
-        SESSION, 5, ItemOutcome("operation-" + "a" * 32, "copy", "file.bin", Outcome.SUCCEEDED),
-    ))
-    tail = registry.drain(start.task_id, SESSION, "7" * 32, replay_from=None)
-    assert [update.event.sequence for update in tail.updates] == [4, 5]
-    # A reliable successor wakes the progress-only tail without changing its sample.
-    assert task.presentation_state.sample_at == 3.0
-    registry.begin_close()
 
 
 def test_inconsistent_progress_does_not_block_terminal_delivery(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    registry, service = _registry(progress_linger=0.001)
+    registry, service = _registry()
     start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
     service.sink(_execution_event(SESSION, 2, Progress("execute", 0, 2, 20, 100, None)))
-    registry.drain(start.task_id, SESSION, "5" * 32, replay_from=None)
-
     service.sink(_execution_event(SESSION, 3, Progress("execute", 0, 2, 10, 100, None)))
     service.sink(_event(4, "Terminal"))
     service.sink(_record())
-    drained = registry.drain(start.task_id, SESSION, "6" * 32, replay_from=None)
-    assert [update.update_type for update in drained.updates] == [
-        "event", "event", "record",
-    ]
-    assert drained.snapshot["progress_inconsistent"] is True
-    assert drained.snapshot["session_state"] == "completed"
-    assert drained.snapshot["terminal_result"] is not None
-    assert registry._tasks[start.task_id].delivered_terminal_record is not None
+    snapshot = registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
+    assert snapshot["progress_inconsistent"] is True
+    assert snapshot["session_state"] == "completed"
+    assert snapshot["terminal_result"] is not None
     assert [record.message for record in caplog.records if "progress presentation" in record.message] == [
         "task progress presentation became inconsistent",
     ]
-    registry.release_terminal_session(start.task_id, SESSION)
+    registry.release_terminal_session(start.task_id, SESSION, snapshot["revision"])
     registry.begin_close()
 
-
-def test_drain_uses_one_stable_source_population_during_reentrant_capture() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    first = _event(2)
-    service.sink(first)
-    service.sink(_event(3))
-    conflicts = []
-
-    class ReentrantBody(dict):
-        armed = True
-
-        def items(self):
-            if self.armed:
-                self.armed = False
-                try:
-                    service.sink(_event(4))
-                except ObservationConflictError as error:
-                    conflicts.append(error)
-            return super().items()
-
-    object.__setattr__(first, "body", ReentrantBody(first.body))
-
-    current = registry.drain(
-        start.task_id,
-        SESSION,
-        "5" * 32,
-        replay_from=None,
-    )
-    service.sink(_event(4))
-    successor = registry.drain(
-        start.task_id,
-        SESSION,
-        "6" * 32,
-        replay_from=None,
-    )
-
-    assert [
-        update.event.sequence  # type: ignore[union-attr]
-        for update in current.updates
-    ] == [2, 3]
-    assert [
-        update.event.sequence  # type: ignore[union-attr]
-        for update in successor.updates
-    ] == [4]
-    assert len(conflicts) == 1
-    assert type(conflicts[0]) is ObservationConflictError
-    registry.begin_close()
-
-
-def test_full_drain_refuses_reentrant_reliable_offer_without_waiting() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    first = _event(2)
-    service.sink(first)
-    for sequence in range(3, 66):
-        service.sink(_event(sequence))
-    conflicts = []
-
-    class ReentrantBody(dict):
-        armed = True
-
-        def items(self):
-            if self.armed:
-                self.armed = False
-                try:
-                    service.sink(_event(66))
-                except ObservationConflictError as error:
-                    conflicts.append(error)
-            return super().items()
-
-    object.__setattr__(first, "body", ReentrantBody(first.body))
-
-    current = registry.drain(
-        start.task_id,
-        SESSION,
-        "5" * 32,
-        replay_from=None,
-    )
-    service.sink(_event(66))
-    successor = registry.drain(
-        start.task_id,
-        SESSION,
-        "6" * 32,
-        replay_from=None,
-    )
-
-    assert len(current.updates) == 64
-    assert [
-        update.event.sequence  # type: ignore[union-attr]
-        for update in successor.updates
-    ] == [66]
-    assert len(conflicts) == 1
-    assert type(conflicts[0]) is ObservationConflictError
-    registry.begin_close()
-
-
-def test_drain_refuses_reentrant_drain_without_superseding_capture() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    first = _event(2)
-    service.sink(first)
-    service.sink(_event(3))
-    conflicts = []
-
-    class ReentrantBody(dict):
-        armed = True
-
-        def items(self):
-            if self.armed:
-                self.armed = False
-                try:
-                    registry.drain(
-                        start.task_id,
-                        SESSION,
-                        "7" * 32,
-                        replay_from=None,
-                    )
-                except ObservationConflictError as error:
-                    conflicts.append(error)
-            return super().items()
-
-    object.__setattr__(first, "body", ReentrantBody(first.body))
-
-    current = registry.drain(
-        start.task_id,
-        SESSION,
-        "5" * 32,
-        replay_from=None,
-    )
-    service.sink(_event(4))
-    successor = registry.drain(
-        start.task_id,
-        SESSION,
-        "6" * 32,
-        replay_from=None,
-    )
-
-    assert [
-        update.event.sequence  # type: ignore[union-attr]
-        for update in current.updates
-    ] == [2, 3]
-    assert [
-        update.event.sequence  # type: ignore[union-attr]
-        for update in successor.updates
-    ] == [4]
-    assert len(conflicts) == 1
-    assert type(conflicts[0]) is ObservationConflictError
-    registry.begin_close()
 
 
 def _envelope_item_id(run_index: int, tick: int, item_index: int) -> str:
@@ -903,6 +465,7 @@ class _IntegratedRun:
     release: Event
     progress_count: int = 0
     reliable_count: int = 0
+    first_blocked: Event | None = None
     flood_done: Event | None = None
     finish: Event | None = None
 
@@ -936,6 +499,8 @@ class _IntegratedInvocation:
                     outcome=Outcome.SUCCEEDED,
                 )
             )
+            if index == 0 and state.first_blocked is not None:
+                assert state.first_blocked.wait(2)
         if state.flood_done is not None:
             state.flood_done.set()
         if state.finish is not None:
@@ -1025,6 +590,59 @@ def test_failed_application_admission_discards_provisional_delivery_state() -> N
     assert set(registry._start_responses) == {_PLAN_AGAIN_SOURCE_COMMAND}
 
 
+@pytest.mark.parametrize("already_finished", (True, False))
+def test_failed_observer_reattaches_only_after_host_failure(tmp_path, monkeypatch, already_finished):
+    run = _IntegratedRun(Event(), Event(), reliable_count=1, finish=Event())
+    dispatcher = Dispatcher({PLAN_KIND: WorkflowRegistration(
+        lambda _: PreparedSession("repair"), lambda _: _IntegratedInvocation("repair", run),
+    )})
+    monkeypatch.setattr(service_module, "_dispatcher", lambda _: dispatcher)
+    offer = drain_module._TaskState._offer
+    failed = Event()
+
+    def lose_first_item(task, generation, update):
+        if getattr(update, "body_type", None) == "ItemOutcome" and not failed.is_set():
+            failed.set()
+            raise RuntimeError("observer delivery failed")
+        offer(task, generation, update)
+
+    monkeypatch.setattr(drain_module._TaskState, "_offer", lose_first_item)
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
+        registry = _make_registry(service, snapshot_wait=0.1)
+        try:
+            start = _start(registry, source=str(source), target=str(target),
+                           options=registry.read_setup_options())
+            task = registry._tasks[start.task_id]
+            run.release.set()
+            with task.condition:
+                assert task.condition.wait_for(lambda: task.observer_failed, timeout=2)
+                generation = task.generation
+            if already_finished:
+                run.finish.set()
+                _wait_terminal(dispatcher, start.session_id)
+            value = registry.read_task_snapshot(start.task_id, start.session_id, after_revision=None)
+            assert value["loss_count"] >= 1 and value["gap_first_missed_seq"] is not None
+            if not already_finished:
+                assert value["lifecycle_state"] == "running"
+                with task.condition:
+                    assert task.condition.wait_for(
+                        lambda: task.presentation_state.last_settled_operation_id == f"{1:032x}", timeout=2)
+            run.finish.set()
+            final = _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            assert final["session_state"] == "completed" and final["loss_count"] >= 1
+            assert task.generation == generation + 1
+            assert registry.read_task_snapshot(start.task_id, start.session_id, after_revision=None) == final
+            assert task.generation == generation + 1
+            _release_terminal(registry, start.task_id, start.session_id)
+        finally:
+            run.release.set()
+            run.finish.set()
+            registry.begin_close()
+
+
 def test_br_g_33_integrated_admission_and_visible_overflow_gap(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1035,11 +653,13 @@ def test_br_g_33_integrated_admission_and_visible_overflow_gap(
     overflow_release = Event()
     overflow_finish = Event()
     overflow_done = Event()
+    blocked = Event()
     runs = {
         "overflow": _IntegratedRun(
             Event(),
             overflow_release,
             reliable_count=260,
+            first_blocked=blocked,
             flood_done=overflow_done,
             finish=overflow_finish,
         ),
@@ -1082,8 +702,17 @@ def test_br_g_33_integrated_admission_and_visible_overflow_gap(
         return result
 
     monkeypatch.setattr(service._observer, "adopt", instrumented_adopt)
-    registry = _make_registry(service, drain_wait=1.0)
-    drain_ids = iter(f"{index:032x}" for index in range(100, 500))
+    registry = _make_registry(service, snapshot_wait=1.0)
+    resume = Event()
+    offer = drain_module._TaskState._offer
+
+    def block_first_outcome(task, generation, update):
+        if getattr(update, "body_type", None) == "ItemOutcome" and not blocked.is_set():
+            blocked.set()
+            assert resume.wait(3)
+        offer(task, generation, update)
+
+    monkeypatch.setattr(drain_module._TaskState, "_offer", block_first_outcome)
 
     def roots(name: str) -> tuple[str, str]:
         source = tmp_path / "sources" / name
@@ -1095,7 +724,6 @@ def test_br_g_33_integrated_admission_and_visible_overflow_gap(
     try:
         assert dispatcher._replay_capacity == 128
         assert dispatcher._subscriber_capacity == 64
-        assert drain_module._CAPACITY == 64
 
         source, target = roots("overflow")
         setup_options = registry.read_setup_options()
@@ -1129,103 +757,29 @@ def test_br_g_33_integrated_admission_and_visible_overflow_gap(
         assert not start_errors
         overflow = start_results[0]
         assert runs["overflow"].entered.wait(1)
-        pending = registry.drain(
-            overflow.task_id,
-            overflow.session_id,
-            next(drain_ids),
-            replay_from=None,
-        )
-        pending_events = [
-            (update.event.body_type, update.event.body)
-            for update in pending.updates
-            if update.update_type == "event"
-        ]
-        assert pending_events[0] == ("StateChanged", {"state": "pending"})
-        assert not any(body_type == "Gap" for body_type, _body in pending_events)
-
-        assert dispatcher.get(overflow.session_id).result is None
+        pending = registry.read_task_snapshot(overflow.task_id, overflow.session_id, after_revision=None)
+        assert pending["session_state"] == "active"
+        assert pending["loss_count"] == 0
         overflow_release.set()
-        assert overflow_done.wait(2)
+        assert blocked.wait(2) and overflow_done.wait(2)
         assert dispatcher.get(overflow.session_id).result is None
-
-        accepted_item_ids: set[str] = set()
-        ordinary_gap = None
-        first_batch = registry.drain(
-            overflow.task_id,
-            overflow.session_id,
-            next(drain_ids),
-            replay_from=None,
-        )
-        # A scheduling lead can surface the Gap as this entire first batch.
-        assert first_batch.updates
-        for _ in range(4):
-            batch = (
-                first_batch
-                if ordinary_gap is None and _ == 0
-                else registry.drain(
-                    overflow.task_id,
-                    overflow.session_id,
-                    next(drain_ids),
-                    replay_from=None,
-                )
-            )
-            for update in batch.updates:
-                if update.update_type != "event":
-                    continue
-                if update.event.body_type == "Gap":
-                    ordinary_gap = update.event
-                    break
-                if update.event.body_type == "ItemOutcome":
-                    accepted_item_ids.add(update.event.body["item_id"])
-            if ordinary_gap is not None:
-                break
-        assert ordinary_gap is not None
-        first_missed = ordinary_gap.body["first_missed_seq"]
-
-        recovery = registry.drain(
-            overflow.task_id,
-            overflow.session_id,
-            next(drain_ids),
-            replay_from=first_missed,
-        )
-        recovered_events = [
-            update.event for update in recovery.updates if update.update_type == "event"
-        ]
-        assert len(recovery.updates) == 64
-        assert recovered_events[0].body_type == "Gap"
-        assert recovered_events[0].body == {"first_missed_seq": first_missed}
-        retained_tail = [
-            event for event in recovered_events[1:] if event.body_type == "ItemOutcome"
-        ]
-        assert retained_tail
-        assert retained_tail[0].sequence > first_missed
-        accepted_item_ids.update(event.body["item_id"] for event in retained_tail)
-        emitted_item_ids = {f"{index + 1:032x}" for index in range(260)}
-        assert emitted_item_ids - accepted_item_ids
-
+        resume.set()
+        task = registry._tasks[overflow.task_id]
+        with task.condition:
+            assert task.condition.wait_for(
+                lambda: task.presentation_state.last_settled_operation_id == f"{260:032x}", timeout=2)
+        recovered = registry.read_task_snapshot(overflow.task_id, overflow.session_id, after_revision=None)
+        assert recovered["gap_first_missed_seq"] is not None
+        assert recovered["loss_count"] >= 1
+        assert recovered["lifecycle_state"] == "running"
         overflow_finish.set()
         _wait_terminal(dispatcher, overflow.session_id)
-        terminal_updates = _drain_until_record(
-            registry,
-            overflow.task_id,
-            overflow.session_id,
-            drain_ids,
-        )
-        terminal = next(
-            update.record
-            for update in terminal_updates
-            if update.update_type == "record"
-        )
-        assert terminal.state == "completed"
-        assert terminal.result is not None
-        full_result = dispatcher.get(overflow.session_id).result
-        assert full_result is not None
-        assert len(full_result.items) == 260
-        assert any(
-            update.update_type == "event" and update.event.body_type == "Terminal"
-            for update in terminal_updates
-        )
+        terminal = _wait_terminal_snapshot(registry, overflow.task_id, overflow.session_id)
+        assert terminal["session_state"] == "completed"
+        assert terminal["loss_count"] == recovered["loss_count"]
+        assert len(dispatcher.get(overflow.session_id).result.items) == 260
     finally:
+        resume.set()
         adopt_release.set()
         overflow_release.set()
         overflow_finish.set()
@@ -1265,18 +819,17 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
     service = NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db")
     real_adopt = service._observer.adopt
     adopted_session_ids = []
-    observed_adapter_queue_lengths = []
     observed_dispatcher_queue_lengths = []
+    offer = drain_module._TaskState._offer
 
-    class _ObservedAdapterQueue(deque):
-        def __init__(self, values=()):
-            super().__init__(values)
-            observed_adapter_queue_lengths.append(len(self))
+    def observe(task, generation, update):
+        offer(task, generation, update)
+        if getattr(update, "body_type", None) == "ItemOutcome":
+            delivered_reliable[update.session_id].append(update.body["item_id"])
+        elif getattr(update, "body_type", None) == "Progress":
+            delivered_progress[update.session_id].append(update.body["items_done"])
 
-        def append(self, value):
-            super().append(value)
-            observed_adapter_queue_lengths.append(len(self))
-
+    monkeypatch.setattr(drain_module._TaskState, "_offer", observe)
     class _ObservedDispatcherQueue(deque):
         def __init__(self, values=()):
             super().__init__(values)
@@ -1286,8 +839,6 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
             super().append(value)
             observed_dispatcher_queue_lengths.append(len(self))
 
-    def observed_adapter_deque(values=()):
-        return _ObservedAdapterQueue(values)
 
     real_event_stream_init = event_bus_module.EventStream.__init__
 
@@ -1295,7 +846,6 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
         real_event_stream_init(stream, *args, **kwargs)
         stream._items = _ObservedDispatcherQueue(stream._items)
 
-    monkeypatch.setattr(drain_module, "deque", observed_adapter_deque)
     monkeypatch.setattr(
         event_bus_module.EventStream,
         "__init__",
@@ -1319,12 +869,7 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
         return result
 
     monkeypatch.setattr(service._observer, "adopt", instrumented_adopt)
-    registry = _make_registry(
-        service,
-        drain_wait=0.1,
-        progress_linger=0.001,
-    )
-    drain_ids = iter(f"{index:032x}" for index in range(100, 2_000))
+    registry = _make_registry(service, snapshot_wait=0.1)
     starts = []
     delivered_reliable: dict[str, list[str]] = {}
     delivered_progress: dict[str, list[int]] = {}
@@ -1345,9 +890,7 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
                 options=registry.read_setup_options(),
             )
             starts.append(start)
-            task = registry._tasks[start.task_id]
-            with task.condition:
-                task.queue = _ObservedAdapterQueue(task.queue)
+
             delivered_reliable[start.session_id] = []
             delivered_progress[start.session_id] = []
             assert runs[name].entered.wait(1)
@@ -1357,7 +900,6 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
         }
         assert len(adopted_session_ids) == 4
         assert dispatcher._subscriber_capacity == 64
-        assert drain_module._CAPACITY == 64
         assert all(
             dispatcher.get(start.session_id).state is SessionState.RUNNING
             for start in starts
@@ -1376,59 +918,18 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
                 remaining = fixture_deadline - monotonic()
                 assert remaining > 0 and run.tick_emitted[tick].wait(remaining)
             for index, start in enumerate(starts):
-                expected_ids = {
-                    _envelope_item_id(index, tick, item_index)
-                    for item_index in range(
-                        reliable_pattern[(index + tick) % 4]
+                last = _envelope_item_id(index, tick, reliable_pattern[(index + tick) % 4] - 1)
+                task = registry._tasks[start.task_id]
+                with task.condition:
+                    assert task.condition.wait_for(
+                        lambda: task.presentation_state and task.presentation_state.last_settled_operation_id == last,
+                        timeout=max(0, fixture_deadline - monotonic()),
                     )
-                }
-                seen_this_tick: set[str] = set()
-                while seen_this_tick != expected_ids:
-                    assert monotonic() < fixture_deadline
-                    batch = registry.drain(
-                        start.task_id,
-                        start.session_id,
-                        next(drain_ids),
-                        replay_from=None,
-                    )
-                    for update in batch.updates:
-                        if update.update_type == "record":
-                            terminal_records[start.session_id] = update.record
-                            continue
-                        event = update.event
-                        assert event.body_type != "Gap"
-                        if event.body_type == "ItemOutcome":
-                            item_id = event.body["item_id"]
-                            delivered_reliable[start.session_id].append(item_id)
-                            if item_id in expected_ids:
-                                seen_this_tick.add(item_id)
-                        elif event.body_type == "Progress":
-                            delivered_progress[start.session_id].append(
-                                event.body["items_done"]
-                            )
-                assert seen_this_tick == expected_ids
-
         for start in starts:
-            if start.session_id not in terminal_records:
-                updates = _drain_until_record(
-                    registry,
-                    start.task_id,
-                    start.session_id,
-                    drain_ids,
-                )
-                for update in updates:
-                    if update.update_type == "record":
-                        terminal_records[start.session_id] = update.record
-                    elif update.event.body_type == "Progress":
-                        delivered_progress[start.session_id].append(
-                            update.event.body["items_done"]
-                        )
-                    elif update.event.body_type == "ItemOutcome":
-                        delivered_reliable[start.session_id].append(
-                            update.event.body["item_id"]
-                        )
-                    else:
-                        assert update.event.body_type != "Gap"
+            terminal = _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            assert terminal["loss_count"] == 0
+            assert terminal["session_state"] == "completed"
+            terminal_records[start.session_id] = registry._tasks[start.task_id].terminal_record
 
         assert sum(run.progress_emitted for run in runs.values()) == 6_000
         assert sum(run.reliable_emitted for run in runs.values()) == 600
@@ -1468,8 +969,6 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
         assert set(terminal_records) == {
             start.session_id for start in starts
         }
-        assert observed_adapter_queue_lengths
-        assert 1 <= max(observed_adapter_queue_lengths) <= 64
         assert observed_dispatcher_queue_lengths
         assert 1 <= max(observed_dispatcher_queue_lengths) <= 64
     finally:
@@ -1480,7 +979,7 @@ def test_sh_g_8_br_g_42_normal_event_envelope_is_bounded_and_lossless(
         service.close(timeout=2)
 
 
-def test_sh_g_8_observation_attaches_before_start_returns_and_pending_is_drained() -> None:
+def test_sh_g_8_observation_attaches_and_reduces_before_start_returns() -> None:
     registry, service = _registry()
     service.release_start.clear()
     results = []
@@ -1492,11 +991,9 @@ def test_sh_g_8_observation_attaches_before_start_returns_and_pending_is_drained
     service.release_start.set()
     thread.join(1)
     start = results[0]
-    drained = registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-
+    snapshot = registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
     assert start.task_id == "task-" + "a" * 32
-    assert [item.event.sequence for item in drained.updates] == [1]
-    assert all(item.update_type == "event" for item in drained.updates)
+    assert snapshot["revision"] == 1 and snapshot["lifecycle_state"] == "running"
 
 
 def test_start_response_is_singleflight_and_changed_intent_conflicts() -> None:
@@ -1644,7 +1141,7 @@ def _assert_failed_start_discarded(
             None,
             None,
         )
-        assert not task.queue
+        assert task.presentation_state is None
 
 
 @pytest.mark.parametrize("flavour", _FAILED_START_FLAVOURS)
@@ -1714,14 +1211,14 @@ def test_event_before_failed_setup_start_does_not_block_retry() -> None:
     task = registry._tasks[shell_id]
     stale_sinks[0](replace(_event(2), session_id="e" * 32))
     with task.condition:
-        assert not task.queue
+        assert task.presentation_state is None
 
     retried = _start(registry)
 
     assert retried == TaskStartView(shell_id, REQUEST, SESSION)
     with task.condition:
         assert task.session_id == SESSION
-        assert [update.session_id for update in task.queue] == [SESSION]
+        assert task.presentation_state.session_id == SESSION
 
 
 @pytest.mark.parametrize(
@@ -1806,443 +1303,13 @@ def test_concurrent_failed_start_retires_private_exception_graph() -> None:
     _assert_source_transition_reset(registry, source)
 
 
-def test_br_g_33_recovered_progress_bypasses_progress_linger() -> None:
-    class Service(_Service):
-        def reobserve(self, session_id, sink, from_sequence):
-            self.reobserve_calls.append((session_id, sink, from_sequence))
-            sink(_event(from_sequence, "Progress"))
-            return self.reobserve_result
-
-    clock = _ManualClock()
-    service = Service()
-    registry, _ = _registry(
-        service,
-        clock=clock,
-        drain_wait=25.0,
-        progress_linger=10.0,
-    )
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    recovered = registry.drain(
-        start.task_id,
-        SESSION,
-        "5" * 32,
-        replay_from=2,
-    )
-
-    assert service.reobserve_calls[0][2] == 2
-    assert [update.event.sequence for update in recovered.updates] == [2]
-
-
-def test_br_g_33_progress_coalescing_keeps_numeric_holes_without_recovery() -> None:
-    with _progress_wait() as waiting:
-        waiting.service.sink(_event(4, "Progress"))
-        waiting.service.sink(_event(5))
-        result = waiting.finish()
-
-        assert [update.event.sequence for update in result.updates] == [4, 5]
-        assert all(
-            update.event.body_type != "Gap" for update in result.updates
-        )
-        assert waiting.service.reobserve_calls == []
-
-
-def test_br_g_33_progress_coalesces_and_reliable_never_drops_or_reorders() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-
-    for sequence in range(2, 1002):
-        service.sink(_event(sequence, "Progress"))
-    service.sink(_event(1002, "StateChanged"))
-    drained = registry.drain(start.task_id, SESSION, "5" * 32, replay_from=None)
-
-    assert [(item.event.sequence, item.event.body_type) for item in drained.updates] == [
-        (1001, "Progress"),
-        (1002, "StateChanged"),
-    ]
-    assert service.reobserve_calls == []
-
-
-def test_br_g_33_progress_yields_to_a_full_reliable_queue() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    for sequence in range(2, 66):
-        service.sink(_event(sequence))
-
-    service.sink(_event(66, "Progress"))
-    drained = registry.drain(start.task_id, SESSION, "5" * 32, replay_from=None)
-
-    assert len(drained.updates) == 64
-    assert all(item.event.body_type != "Progress" for item in drained.updates)
-
-
-def test_br_g_33_reliable_capacity_blocks_until_drain_and_close_wakes() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    for sequence in range(2, 66):
-        service.sink(_event(sequence))
-    offered = Event()
-
-    def offer() -> None:
-        service.sink(_event(66))
-        offered.set()
-
-    producer = Thread(target=offer)
-    producer.start()
-    assert not offered.wait(0.05)
-    first = registry.drain(start.task_id, SESSION, "5" * 32, replay_from=None)
-    assert offered.wait(1)
-    producer.join(1)
-    second = registry.drain(start.task_id, SESSION, "6" * 32, replay_from=None)
-
-    assert [item.event.sequence for item in first.updates] == list(range(2, 66))
-    assert [item.event.sequence for item in second.updates] == [66]
-
-    for sequence in range(67, 131):
-        service.sink(_event(sequence))
-    blocked = Event()
-    closer_producer = Thread(
-        target=lambda: (service.sink(_event(131)), blocked.set())
-    )
-    closer_producer.start()
-    assert not blocked.wait(0.05)
-    registry.begin_close()
-    assert blocked.wait(1)
-    closer_producer.join(1)
-
-
-def test_br_g_33_superseding_drain_consumes_nothing_and_busy_waits_for_release() -> None:
-    with _progress_wait(drain_wait=1.0) as waiting:
-        with pytest.raises(DrainBusyError):
-            waiting.registry.drain(
-                waiting.task_id,
-                SESSION,
-                "6" * 32,
-                replay_from=None,
-            )
-        superseded = waiting.finish()
-        waiting.clock.advance_to(10.0)
-        after = waiting.registry.drain(
-            waiting.task_id,
-            SESSION,
-            "7" * 32,
-            replay_from=None,
-        )
-
-        assert superseded.updates == ()
-        assert [item.event.sequence for item in after.updates] == [2]
-
-
-def test_br_g_33_competing_recovery_cannot_reobserve_before_busy_refusal() -> None:
-    with _progress_wait(drain_wait=1.0) as waiting:
-        with pytest.raises(DrainBusyError):
-            waiting.registry.drain(
-                waiting.task_id,
-                SESSION,
-                "6" * 32,
-                replay_from=2,
-            )
-
-        assert waiting.finish().updates == ()
-        assert waiting.service.reobserve_calls == []
-
-
-def test_br_g_33_recovery_clears_uncertain_queue_and_calls_facade_outside_lock() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    service.sink(_event(2))
-    service.release_reobserve.clear()
-    results = []
-    recovery = Thread(
-        target=lambda: results.append(
-            registry.drain(
-                start.task_id,
-                SESSION,
-                "5" * 32,
-                replay_from=2,
-            )
-        )
-    )
-    recovery.start()
-    assert service.reobserve_entered.wait(1)
-    acquired = registry._tasks[start.task_id].condition.acquire(timeout=0.2)
-    assert acquired
-    registry._tasks[start.task_id].condition.release()
-    service.release_reobserve.set()
-    recovery.join(1)
-
-    assert service.reobserve_calls[0][2] == 2
-    assert results[0].updates == ()
-
-
-def test_br_g_33_terminal_recovery_enqueues_record_and_stops_at_truth() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    terminal = _record()
-    service.reobserve_result = terminal
-
-    drained = registry.drain(
-        start.task_id,
-        SESSION,
-        "5" * 32,
-        replay_from=2,
-    )
-
-    assert len(drained.updates) == 1
-    assert drained.updates[0].update_type == "record"
-    assert drained.updates[0].record == terminal
-
-
-def test_br_g_33_gap_retained_tail_and_terminal_record_remain_ordered() -> None:
-    class Service(_Service):
-        def reobserve(self, session_id, sink, from_sequence):
-            self.reobserve_calls.append((session_id, sink, from_sequence))
-            sink(
-                SessionEventView(
-                    session_id,
-                    2,
-                    "2026-01-01T00:00:00+00:00",
-                    CORE_EVENT_SCHEMA_VERSION,
-                    "Gap",
-                    {"first_missed_seq": 2},
-                )
-            )
-            sink(
-                SessionEventView(
-                    session_id,
-                    4,
-                    "2026-01-01T00:00:00+00:00",
-                    CORE_EVENT_SCHEMA_VERSION,
-                    "StateChanged",
-                    {"state": "running"},
-                )
-            )
-            return self.reobserve_result
-
-    service = Service()
-    terminal = _record()
-    service.reobserve_result = terminal
-    registry, _ = _registry(service)
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-
-    drained = registry.drain(
-        start.task_id,
-        SESSION,
-        "5" * 32,
-        replay_from=2,
-    )
-
-    assert [update.update_type for update in drained.updates] == [
-        "event",
-        "event",
-        "record",
-    ]
-    assert [
-        update.event.body_type for update in drained.updates[:2]
-    ] == ["Gap", "StateChanged"]
-    assert drained.updates[0].event.body == {"first_missed_seq": 2}
-    assert drained.updates[2].record == terminal
-
-
-def test_br_g_33_terminal_recovery_never_exceeds_the_queue_or_batch_cap() -> None:
-    class Service(_Service):
-        def reobserve(self, session_id, sink, from_sequence):
-            self.reobserve_calls.append((session_id, sink, from_sequence))
-            for sequence in range(2, 66):
-                sink(_event(sequence))
-            return _record()
-
-    service = Service()
-    registry, _ = _registry(service)
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-
-    replay = registry.drain(
-        start.task_id,
-        SESSION,
-        "5" * 32,
-        replay_from=2,
-    )
-    before_terminal = monotonic()
-    terminal = registry.drain(
-        start.task_id,
-        SESSION,
-        "6" * 32,
-        replay_from=None,
-    )
-    terminal_elapsed = monotonic() - before_terminal
-
-    assert len(replay.updates) == 64
-    assert all(update.update_type == "event" for update in replay.updates)
-    assert len(terminal.updates) == 1
-    assert terminal.updates[0].update_type == "record"
-    assert terminal_elapsed < 0.1
-
-
-def test_br_g_33_synchronous_recovery_cannot_deadlock_at_reliable_capacity() -> None:
-    class Service(_Service):
-        def reobserve(self, session_id, sink, from_sequence):
-            del session_id, from_sequence
-            for sequence in range(2, 67):
-                sink(_event(sequence))
-            return _record(terminal=False)
-
-    service = Service()
-    registry, _ = _registry(service)
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-
-    with pytest.raises(ObservationConflictError) as raised:
-        registry.drain(
-            start.task_id,
-            SESSION,
-            "5" * 32,
-            replay_from=2,
-        )
-
-    assert str(raised.value) == "task observation recovery conflicted"
-    assert raised.value.__cause__ is None
-    assert raised.value.__context__ is None
-
-    assert not registry._tasks[start.task_id].queue
-    assert registry._tasks[start.task_id].terminal_record is None
-
-
-@pytest.mark.parametrize(
-    ("exception_base", "expected_type", "expected_message"),
-    (
-        (Exception, RuntimeError, "task observation recovery failed"),
-        (
-            ObservationConflictError,
-            ObservationConflictError,
-            "task observation recovery conflicted",
-        ),
-        (
-            TaskUnavailableError,
-            TaskUnavailableError,
-            "task became unavailable during observation recovery",
-        ),
-        (
-            KeyboardInterrupt,
-            KeyboardInterrupt,
-            "task observation recovery was interrupted",
-        ),
-        (
-            SystemExit,
-            KeyboardInterrupt,
-            "task observation recovery was interrupted",
-        ),
-        (
-            GeneratorExit,
-            KeyboardInterrupt,
-            "task observation recovery was interrupted",
-        ),
-    ),
-    ids=(
-        "exception",
-        "observation-conflict",
-        "task-unavailable",
-        "keyboard-interrupt",
-        "system-exit",
-        "generator-exit",
-    ),
-)
-def test_br_g_33_failed_recovery_retires_private_graph_and_invalidates_callbacks(
-    exception_base: type[BaseException],
-    expected_type: type[BaseException],
-    expected_message: str,
-) -> None:
-    graph_references: list[object] = []
-
-    class Service(_Service):
-        recovery_sink = None
-
-        def reobserve(self, session_id, sink, from_sequence):
-            del session_id, from_sequence
-            self.recovery_sink = sink
-            _raise_private_failure(
-                graph_references,
-                exception_base=exception_base,
-                hostile_text=True,
-            )
-
-    service = Service()
-    registry, _ = _registry(service)
-    start = _start(registry)
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-
-    with pytest.raises(expected_type) as raised:
-        registry.drain(
-            start.task_id,
-            SESSION,
-            "5" * 32,
-            replay_from=2,
-        )
-    assert str(raised.value) == expected_message
-    assert raised.value.__cause__ is None
-    assert raised.value.__context__ is None
-    service.recovery_sink(_event(2))
-
-    assert not registry._tasks[start.task_id].queue
-    task = registry._tasks[start.task_id]
-    assert not task.transition
-    assert task.active_drain is None
-    gc.collect()
-    assert graph_references
-    assert all(reference() is None for reference in graph_references)
-
-
-def test_br_g_33_task_session_mismatch_and_concurrent_recovery_are_named() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    with pytest.raises(TaskUnavailableError):
-        registry.drain(start.task_id, "9" * 32, DRAIN, replay_from=None)
-
-    service.release_reobserve.clear()
-    errors = []
-    first = Thread(
-        target=lambda: registry.drain(
-            start.task_id,
-            SESSION,
-            "5" * 32,
-            replay_from=2,
-        )
-    )
-    first.start()
-    assert service.reobserve_entered.wait(1)
-    with pytest.raises(ObservationConflictError):
-        registry.drain(
-            start.task_id,
-            SESSION,
-            "6" * 32,
-            replay_from=2,
-        )
-    service.release_reobserve.set()
-    first.join(1)
-
-
-def test_br_g_33_shutdown_wakes_blocked_drain_without_domain_cleanup() -> None:
-    with _progress_wait(drain_wait=1.0) as waiting:
-        waiting.registry.begin_close()
-        assert waiting.done.wait(1)
-        waiting.thread.join(1)
-
-        assert len(waiting.errors) == 1
-        assert isinstance(waiting.errors[0], TaskUnavailableError)
-        assert waiting.service.lifecycle_calls == []
-
 
 def test_br_g_33_close_task_delegates_terminal_fact_and_retires_delivery() -> None:
     registry, service = _registry()
     start = _start(registry)
 
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
     delivery = TaskTerminalDelivery(
         replace(_record(), session_id=start.session_id)
     )
@@ -2250,11 +1317,12 @@ def test_br_g_33_close_task_delegates_terminal_fact_and_retires_delivery() -> No
 
     assert closed == TaskCloseView(start.task_id, start.session_id)
     assert service.lifecycle_calls == [
+        ("release_task_session", start.task_id, start.session_id, delivery),
         ("close_task", start.task_id, start.session_id, delivery),
     ]
     assert start.task_id not in registry._tasks
     with pytest.raises(TaskUnavailableError):
-        registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
+        registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
 
 
 @pytest.mark.parametrize("notices", (False, True))
@@ -2279,7 +1347,7 @@ def test_supported_long_inventory_paths_cross_production_window_and_detail_bridg
     projection = build_inventory_projection(1, () if notices else rows, warnings if notices else ())
     service.get_task_inventory_projection = lambda *_: (projection, details)
     service.detail = inventory_current_detail(rows[0])
-    registry.release_terminal_session(start.task_id, start.session_id)
+    _release_terminal(registry, start.task_id, start.session_id)
     registry.open_inventory_view(start.task_id)
     commands = production_command_specs(picker=lambda: None, slots=SimpleNamespace(), registry=registry,
         cosmetics=SimpleNamespace(), shell_ready=lambda _: None, readiness_echo=lambda *_: True)
@@ -2314,7 +1382,7 @@ def test_terminal_session_release_refuses_before_record_delivery() -> None:
     start = _start(registry)
 
     with pytest.raises(TaskUnavailableError, match="terminal record"):
-        registry.release_terminal_session(start.task_id, start.session_id)
+        registry.release_terminal_session(start.task_id, start.session_id, 1)
 
     assert service.lifecycle_calls == []
     assert start.task_id in registry._tasks
@@ -2325,12 +1393,9 @@ def test_terminal_session_release_retains_start_response_replay() -> None:
     command_id = "4" * 32
     wire_intent = _start_wire_intent()
     start = _start(registry, command_id)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
 
-    released = registry.release_terminal_session(
-        start.task_id,
-        start.session_id,
-    )
+    released = registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
     assert released == TaskSessionReleaseView(start.task_id, start.session_id)
     assert service.lifecycle_calls == [
@@ -2348,7 +1413,7 @@ def test_terminal_session_release_retains_start_response_replay() -> None:
     assert command_id in registry._start_responses
     assert registry.replay_start(command_id, wire_intent) == start
     with pytest.raises(TaskUnavailableError):
-        registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
+        registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
 
 
 def test_bulk_control_routes_to_the_lifecycle_and_refuses_after_close() -> None:
@@ -2372,10 +1437,10 @@ def test_bulk_control_routes_to_the_lifecycle_and_refuses_after_close() -> None:
 def test_terminal_session_release_lost_response_replay_is_idempotent() -> None:
     registry, service = _registry()
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
 
-    first = registry.release_terminal_session(start.task_id, start.session_id)
-    replay = registry.release_terminal_session(start.task_id, start.session_id)
+    first = registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
+    replay = registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
     summary = registry.list_tasks().tasks[0]
 
     assert first == replay == TaskSessionReleaseView(
@@ -2384,20 +1449,17 @@ def test_terminal_session_release_lost_response_replay_is_idempotent() -> None:
     )
     assert summary.session_state == "completed"
     assert summary.session_released is True
-    assert [call[0] for call in service.lifecycle_calls] == [
-        "release_task_session",
-        "release_task_session",
-    ]
-    assert service.lifecycle_calls[0][1:] == service.lifecycle_calls[1][1:]
+    assert [call[0] for call in service.lifecycle_calls] == ["release_task_session"]
 
 
 def test_delayed_terminal_release_converges_from_close_receipt() -> None:
     registry, service = _registry()
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
     registry.close_task(start.task_id, start.session_id)
 
-    released = registry.release_terminal_session(start.task_id, start.session_id)
+    released = registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
     close_replay = registry.request_task_close(start.task_id, start.session_id)
 
     assert released == TaskSessionReleaseView(start.task_id, start.session_id)
@@ -2407,14 +1469,14 @@ def test_delayed_terminal_release_converges_from_close_receipt() -> None:
         "closed",
     )
     assert start.task_id not in registry._tasks
-    assert [call[0] for call in service.lifecycle_calls] == ["close_task"]
+    assert [call[0] for call in service.lifecycle_calls] == ["release_task_session", "close_task"]
 
 
 def test_explicit_close_after_terminal_release_delegates_both_operations() -> None:
     registry, service = _registry()
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
-    registry.release_terminal_session(start.task_id, start.session_id)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
     closed = registry.close_task(start.task_id, start.session_id)
 
@@ -2446,19 +1508,17 @@ def test_release_failure_retains_delivery_state_for_high_level_retry() -> None:
     service = Service()
     registry, _ = _registry(service)
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
 
     with pytest.raises(Exception, match="private failure") as raised:
-        registry.release_terminal_session(start.task_id, start.session_id)
+        registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
     assert all(reference() is None for reference in graph_references[3:])
     task = registry._tasks[start.task_id]
-    assert task.delivered_terminal_record is not None
-    released = registry.release_terminal_session(
-        start.task_id,
-        start.session_id,
-    )
+    assert task.terminal_record is not None
+    assert registry.read_task_snapshot(start.task_id, SESSION, after_revision=None) == snapshot
+    released = registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
     assert released == TaskSessionReleaseView(start.task_id, start.session_id)
     assert [call[0] for call in service.lifecycle_calls] == [
@@ -2490,7 +1550,8 @@ def test_close_failure_retains_delivery_state_for_high_level_retry() -> None:
     service = Service()
     registry, _ = _registry(service)
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
     with pytest.raises(OSError, match="close failure"):
         registry.close_task(start.task_id, start.session_id)
@@ -2501,6 +1562,7 @@ def test_close_failure_retains_delivery_state_for_high_level_retry() -> None:
         start.session_id,
     ) == TaskCloseView(start.task_id, start.session_id)
     assert [call[0] for call in service.lifecycle_calls] == [
+        "release_task_session",
         "close_task",
         "close_task",
     ]
@@ -2525,7 +1587,7 @@ def test_release_and_close_race_delegates_each_high_level_operation_once() -> No
     service = Service()
     registry, _ = _registry(service)
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
     released = []
     closed = []
     errors = []
@@ -2533,28 +1595,23 @@ def test_release_and_close_race_delegates_each_high_level_operation_once() -> No
     def release() -> None:
         try:
             released.append(
-                registry.release_terminal_session(start.task_id, start.session_id)
+                registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
             )
         except BaseException as error:
             errors.append(error)
 
-    def close() -> None:
-        try:
-            closed.append(registry.close_task(start.task_id, start.session_id))
-        except BaseException as error:
-            errors.append(error)
-
     releasing = Thread(target=release)
-    closing = Thread(target=close)
     releasing.start()
     assert service.release_entered.wait(1)
-    closing.start()
+    assert registry.request_task_close(start.task_id, start.session_id).disposition == "pending"
+    duplicate = Thread(target=release)
+    duplicate.start()
     service.allow_release.set()
+    duplicate.join(1)
     releasing.join(1)
-    closing.join(1)
-
+    closed.append(registry.close_task(start.task_id, start.session_id))
     assert errors == []
-    assert released == [TaskSessionReleaseView(start.task_id, start.session_id)]
+    assert released == [TaskSessionReleaseView(start.task_id, start.session_id)] * 2
     assert closed == [TaskCloseView(start.task_id, start.session_id)]
     assert sorted(call[0] for call in service.lifecycle_calls) == [
         "close_task",
@@ -2562,412 +1619,12 @@ def test_release_and_close_race_delegates_each_high_level_operation_once() -> No
     ]
 
 
-def test_release_settles_a_stale_failed_recovery_without_deadlock() -> None:
-    graph_references: list[object] = []
 
-    class Service(_Service):
-        def reobserve(self, session_id, sink, from_sequence):
-            self.reobserve_calls.append((session_id, sink, from_sequence))
-            self.reobserve_entered.set()
-            assert self.release_reobserve.wait(2)
-            _raise_private_failure(
-                graph_references,
-                hostile_text=True,
-            )
-
-    service = Service()
-    service.release_reobserve.clear()
-    registry, _ = _registry(service)
-    start = _start(registry)
-    _mark_terminal_drained(registry, start)
-    drain_errors = []
-    release_results = []
-    release_errors = []
-
-    def recover() -> None:
-        try:
-            registry.drain(
-                start.task_id,
-                start.session_id,
-                "6" * 32,
-                replay_from=1,
-            )
-        except BaseException as error:
-            drain_errors.append(error)
-
-    def release() -> None:
-        try:
-            release_results.append(
-                registry.release_terminal_session(start.task_id, start.session_id)
-            )
-        except BaseException as error:
-            release_errors.append(error)
-
-    recovering = Thread(target=recover)
-    releasing = Thread(target=release)
-    recovering.start()
-    assert service.reobserve_entered.wait(1)
-    task = registry._tasks[start.task_id]
-    assert task.terminal_record is None
-    assert task.delivered_terminal_record is not None
-    releasing.start()
-    service.release_reobserve.set()
-    recovering.join(1)
-    releasing.join(1)
-
-    assert not recovering.is_alive()
-    assert not releasing.is_alive()
-    assert len(drain_errors) == 1
-    assert type(drain_errors[0]) is RuntimeError
-    assert str(drain_errors[0]) == "task observation recovery failed"
-    assert drain_errors[0].__cause__ is None
-    assert drain_errors[0].__context__ is None
-    assert release_errors == []
-    assert release_results == [
-        TaskSessionReleaseView(start.task_id, start.session_id)
-    ]
-    assert [call[0] for call in service.lifecycle_calls] == [
-        "release_task_session",
-    ]
-    gc.collect()
-    assert graph_references
-    assert all(reference() is None for reference in graph_references)
-
-
-def test_release_settles_stale_successful_recovery_with_one_lifecycle_call() -> None:
-    class Service(_Service):
-        def reobserve(self, session_id, sink, from_sequence):
-            self.reobserve_calls.append((session_id, sink, from_sequence))
-            self.reobserve_entered.set()
-            assert self.release_reobserve.wait(2)
-            return _record(terminal=False)
-
-    service = Service()
-    service.release_reobserve.clear()
-    registry, _ = _registry(service)
-    start = _start(registry)
-    _mark_terminal_drained(registry, start)
-    drain_errors: list[BaseException] = []
-    release_results = []
-
-    def recover() -> None:
-        try:
-            registry.drain(
-                start.task_id,
-                start.session_id,
-                "6" * 32,
-                replay_from=1,
-            )
-        except BaseException as error:
-            drain_errors.append(error)
-
-    def release() -> None:
-        release_results.append(
-            registry.release_terminal_session(start.task_id, start.session_id)
-        )
-
-    recovering = Thread(target=recover)
-    releasing = Thread(target=release)
-    recovering.start()
-    assert service.reobserve_entered.wait(1)
-    releasing.start()
-    service.release_reobserve.set()
-    recovering.join(1)
-    releasing.join(1)
-
-    assert not recovering.is_alive()
-    assert not releasing.is_alive()
-    assert len(drain_errors) == 1
-    assert type(drain_errors[0]) is TaskUnavailableError
-    assert str(drain_errors[0]) == (
-        "task became unavailable during observation recovery"
-    )
-    assert drain_errors[0].__cause__ is None
-    assert drain_errors[0].__context__ is None
-    assert release_results == [
-        TaskSessionReleaseView(start.task_id, start.session_id)
-    ]
-    assert [call[0] for call in service.lifecycle_calls] == [
-        "release_task_session",
-    ]
-
-
-def test_close_and_delayed_release_race_converges_through_close_receipt() -> None:
-    class Service(_Service):
-        def __init__(self) -> None:
-            super().__init__()
-            self.close_entered = Event()
-            self.allow_close = Event()
-            self.release_entered = Event()
-            self.allow_release_failure = Event()
-
-        def close_task(self, task_id, session_id, delivery, detach):
-            self.lifecycle_calls.append(
-                ("close_task", task_id, session_id, delivery)
-            )
-            self.close_entered.set()
-            assert self.allow_close.wait(2)
-            detach()
-            return TaskCloseView(task_id, session_id)
-
-        def release_task_session(self, task_id, session_id, delivery):
-            self.lifecycle_calls.append(
-                ("release_task_session", task_id, session_id, delivery)
-            )
-            self.release_entered.set()
-            assert self.allow_release_failure.wait(2)
-            raise TaskUnavailableError("application association is retired")
-
-    service = Service()
-    registry, _ = _registry(service)
-    start = _start(registry)
-    _mark_terminal_drained(registry, start)
-    closed: list[TaskCloseView] = []
-    released: list[TaskSessionReleaseView] = []
-    errors: list[BaseException] = []
-
-    def release() -> None:
-        try:
-            released.append(
-                registry.release_terminal_session(
-                    start.task_id,
-                    start.session_id,
-                )
-            )
-        except BaseException as error:
-            errors.append(error)
-
-    closing = Thread(
-        target=lambda: closed.append(
-            registry.close_task(start.task_id, start.session_id)
-        )
-    )
-    releasing = Thread(target=release)
-    closing.start()
-    assert service.close_entered.wait(1)
-    releasing.start()
-    assert service.release_entered.wait(1)
-    service.allow_close.set()
-    closing.join(1)
-    assert not closing.is_alive()
-    service.allow_release_failure.set()
-    releasing.join(1)
-
-    assert errors == []
-    assert closed == [TaskCloseView(start.task_id, start.session_id)]
-    assert released == [TaskSessionReleaseView(start.task_id, start.session_id)]
-    assert [call[0] for call in service.lifecycle_calls] == [
-        "close_task",
-        "release_task_session",
-    ]
-
-
-def test_release_waits_for_close_detach_publication() -> None:
-    class Service(_Service):
-        def __init__(self) -> None:
-            super().__init__()
-            self.retired = Event()
-            self.allow_detach = Event()
-            self.release_entered = Event()
-
-        def close_task(self, task_id, session_id, delivery, detach):
-            self.lifecycle_calls.append(
-                ("close_task", task_id, session_id, delivery)
-            )
-            # The lifecycle has retired the task; the adapter is not detached.
-            self.retired.set()
-            assert self.allow_detach.wait(2)
-            detach()
-            return TaskCloseView(task_id, session_id)
-
-        def release_task_session(self, task_id, session_id, delivery):
-            self.lifecycle_calls.append(
-                ("release_task_session", task_id, session_id, delivery)
-            )
-            self.release_entered.set()
-            raise TaskUnavailableError("application association is retired")
-
-    service = Service()
-    registry, _ = _registry(service)
-    start = _start(registry)
-    _mark_terminal_drained(registry, start)
-    release_done = Event()
-    closed: list[TaskCloseView] = []
-    released: list[TaskSessionReleaseView] = []
-    errors: list[BaseException] = []
-
-    def release() -> None:
-        try:
-            released.append(
-                registry.release_terminal_session(start.task_id, start.session_id)
-            )
-        except BaseException as error:
-            errors.append(error)
-        finally:
-            release_done.set()
-
-    closing = Thread(
-        target=lambda: closed.append(
-            registry.close_task(start.task_id, start.session_id)
-        )
-    )
-    releasing = Thread(target=release)
-    closing.start()
-    assert service.retired.wait(1)
-    releasing.start()
-    assert service.release_entered.wait(1)
-    assert not release_done.wait(0.05)
-    service.allow_detach.set()
-    closing.join(1)
-    releasing.join(1)
-
-    assert errors == []
-    assert closed == [TaskCloseView(start.task_id, start.session_id)]
-    assert released == [TaskSessionReleaseView(start.task_id, start.session_id)]
-
-
-def test_release_waiting_for_close_publication_wakes_on_close_failure() -> None:
-    class Service(_Service):
-        def __init__(self) -> None:
-            super().__init__()
-            self.close_entered = Event()
-            self.allow_close_failure = Event()
-            self.release_entered = Event()
-
-        def close_task(self, task_id, session_id, delivery, detach):
-            self.lifecycle_calls.append(
-                ("close_task", task_id, session_id, delivery)
-            )
-            self.close_entered.set()
-            assert self.allow_close_failure.wait(2)
-            raise OSError("injected close failure")
-
-        def release_task_session(self, task_id, session_id, delivery):
-            self.lifecycle_calls.append(
-                ("release_task_session", task_id, session_id, delivery)
-            )
-            self.release_entered.set()
-            raise TaskUnavailableError("application association is retired")
-
-    service = Service()
-    registry, _ = _registry(service)
-    start = _start(registry)
-    _mark_terminal_drained(registry, start)
-    close_errors: list[BaseException] = []
-    release_errors: list[BaseException] = []
-    release_done = Event()
-
-    def close() -> None:
-        try:
-            registry.close_task(start.task_id, start.session_id)
-        except BaseException as error:
-            close_errors.append(error)
-
-    def release() -> None:
-        try:
-            registry.release_terminal_session(start.task_id, start.session_id)
-        except BaseException as error:
-            release_errors.append(error)
-        finally:
-            release_done.set()
-
-    closing = Thread(target=close)
-    releasing = Thread(target=release)
-    closing.start()
-    assert service.close_entered.wait(1)
-    releasing.start()
-    assert service.release_entered.wait(1)
-    assert not release_done.wait(0.05)
-    service.allow_close_failure.set()
-    closing.join(1)
-    releasing.join(1)
-
-    assert len(close_errors) == 1
-    assert type(close_errors[0]) is OSError
-    assert len(release_errors) == 1
-    assert type(release_errors[0]) is TaskUnavailableError
-
-
-def test_shutdown_wakes_release_waiting_for_close_publication() -> None:
-    class Service(_Service):
-        def __init__(self) -> None:
-            super().__init__()
-            self.close_entered = Event()
-            self.allow_close = Event()
-            self.release_entered = Event()
-
-        def close_task(self, task_id, session_id, delivery, detach):
-            self.lifecycle_calls.append(
-                ("close_task", task_id, session_id, delivery)
-            )
-            self.close_entered.set()
-            assert self.allow_close.wait(2)
-            detach()
-            return TaskCloseView(task_id, session_id)
-
-        def release_task_session(self, task_id, session_id, delivery):
-            self.lifecycle_calls.append(
-                ("release_task_session", task_id, session_id, delivery)
-            )
-            self.release_entered.set()
-            raise TaskUnavailableError("application association is retired")
-
-    service = Service()
-    registry, _ = _registry(service)
-    start = _start(registry)
-    _mark_terminal_drained(registry, start)
-    close_results: list[TaskCloseView] = []
-    close_errors: list[BaseException] = []
-    release_errors: list[BaseException] = []
-    release_done = Event()
-
-    def close() -> None:
-        try:
-            close_results.append(
-                registry.close_task(start.task_id, start.session_id)
-            )
-        except BaseException as error:
-            close_errors.append(error)
-
-    def release() -> None:
-        try:
-            registry.release_terminal_session(start.task_id, start.session_id)
-        except BaseException as error:
-            release_errors.append(error)
-        finally:
-            release_done.set()
-
-    closing = Thread(target=close)
-    releasing = Thread(target=release)
-    closing.start()
-    assert service.close_entered.wait(1)
-    releasing.start()
-    assert service.release_entered.wait(1)
-    assert not release_done.wait(0.05)
-    registry.begin_close()
-    assert release_done.wait(1)
-    assert len(release_errors) == 1
-    assert type(release_errors[0]) is TaskUnavailableError
-    response = registry._start_responses["4" * 32]
-    assert response.delivery_retiring
-    service.allow_close.set()
-    closing.join(1)
-    releasing.join(1)
-    assert not closing.is_alive()
-    assert not releasing.is_alive()
-    assert close_errors == []
-    assert close_results == [TaskCloseView(start.task_id, start.session_id)]
-    assert registry._close_receipts[(start.task_id, start.session_id)] == (
-        close_results[0]
-    )
-    assert "4" * 32 not in registry._start_responses
-
-
-def test_close_task_refuses_before_terminal_record_is_drained() -> None:
+def test_close_task_refuses_before_terminal_acknowledgement() -> None:
     registry, service = _registry()
     start = _start(registry)
 
-    with pytest.raises(TaskUnavailableError, match="terminal record"):
+    with pytest.raises(TaskUnavailableError, match="acknowledged"):
         registry.close_task(start.task_id, start.session_id)
 
     assert service.lifecycle_calls == []
@@ -3098,7 +1755,8 @@ def test_session_close_frees_its_slot_only_after_detach() -> None:
     service = Service()
     registry, _ = _registry(service)
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
     assert registry.close_task(start.task_id, start.session_id) == TaskCloseView(
         start.task_id, start.session_id,
@@ -3164,7 +1822,8 @@ def test_close_refuses_a_lifecycle_that_returns_without_detaching() -> None:
 
     registry, _ = _registry(Service())
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
     with pytest.raises(RuntimeError, match="did not detach"):
         registry.close_task(start.task_id, start.session_id)
@@ -3181,7 +1840,8 @@ def test_session_fault_after_detach_replays_the_close_tombstone() -> None:
     service = Service()
     registry, _ = _registry(service)
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
     with pytest.raises(OSError, match="after detach"):
         registry.close_task(start.task_id, start.session_id)
@@ -3191,7 +1851,7 @@ def test_session_fault_after_detach_replays_the_close_tombstone() -> None:
     assert registry.close_task(start.task_id, start.session_id) == TaskCloseView(
         start.task_id, start.session_id,
     )
-    assert [call[0] for call in service.lifecycle_calls] == ["close_task"]
+    assert [call[0] for call in service.lifecycle_calls] == ["release_task_session", "close_task"]
 
 
 def test_failed_candidate_discard_does_not_block_later_start() -> None:
@@ -3478,7 +2138,8 @@ def test_close_failure_retires_private_graph_before_high_level_retry() -> None:
     service = Service()
     registry, _ = _registry(service)
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
     with pytest.raises(Exception, match="private failure") as raised:
         registry.close_task(start.task_id, start.session_id)
@@ -3502,6 +2163,7 @@ def test_close_failure_retires_private_graph_before_high_level_retry() -> None:
         start.session_id,
     ) == TaskCloseView(start.task_id, start.session_id)
     assert [call[0] for call in service.lifecycle_calls] == [
+        "release_task_session",
         "close_task",
         "close_task",
     ]
@@ -3529,7 +2191,8 @@ def test_invalid_close_result_clears_publication_marker_for_retry() -> None:
     service = Service()
     registry, _ = _registry(service)
     start = _start(registry)
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
     with pytest.raises(RuntimeError, match="invalid close data"):
         registry.close_task(start.task_id, start.session_id)
@@ -3547,12 +2210,13 @@ def test_close_task_lost_response_retry_is_exact_and_idempotent() -> None:
     registry, service = _registry()
     start = _start(registry)
 
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
     first = registry.close_task(start.task_id, start.session_id)
     replay = registry.close_task(start.task_id, start.session_id)
 
     assert first == replay == TaskCloseView(start.task_id, start.session_id)
-    assert [call[0] for call in service.lifecycle_calls] == ["close_task"]
+    assert [call[0] for call in service.lifecycle_calls] == ["release_task_session", "close_task"]
     with pytest.raises(TaskUnavailableError):
         registry.close_task(start.task_id, "9" * 32)
 
@@ -3586,7 +2250,8 @@ def test_concurrent_task_close_is_one_response_flight_and_echoes_both_callers(
         except BaseException as error:
             errors.append(error)
 
-    _mark_terminal_drained(registry, start)
+    snapshot = _publish_terminal(registry, start)
+    registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
     first = Thread(target=close)
     second = Thread(target=close)
     first.start()
@@ -3602,7 +2267,7 @@ def test_concurrent_task_close_is_one_response_flight_and_echoes_both_callers(
         TaskCloseView(start.task_id, start.session_id),
         TaskCloseView(start.task_id, start.session_id),
     ]
-    assert [call[0] for call in service.lifecycle_calls] == ["close_task"]
+    assert [call[0] for call in service.lifecycle_calls] == ["release_task_session", "close_task"]
 
 
 def test_application_task_capacity_and_adapter_response_replay_converge() -> None:
@@ -3643,7 +2308,8 @@ def test_application_task_capacity_and_adapter_response_replay_converge() -> Non
     with pytest.raises(TaskUnavailableError, match="capacity"):
         _start(registry, third_command, source="source-3", target="target-3")
 
-    _mark_terminal_drained(registry, first)
+    _publish_terminal(registry, first)
+    _release_terminal(registry, first.task_id, first.session_id)
     registry.close_task(first.task_id, first.session_id)
     admitted = _start(
         registry, third_command, source="source-3", target="target-3",
@@ -3703,7 +2369,8 @@ def test_repeated_task_close_bounds_active_state_and_close_receipts() -> None:
             source=f"source-{value}",
             target=f"target-{value}",
         )
-        _mark_terminal_drained(registry, started)
+        _publish_terminal(registry, started)
+        _release_terminal(registry, started.task_id, started.session_id)
         closed.append(registry.close_task(started.task_id, started.session_id))
 
     assert registry._tasks == {}
@@ -3787,73 +2454,20 @@ def test_task_offer_rejects_wrong_task_record_capability(
 
 
 @pytest.mark.parametrize("update", _malformed_task_updates())
-def test_task_offer_validates_before_queue_or_custody_mutation(update) -> None:
+def test_task_offer_validates_before_snapshot_or_custody_mutation(update) -> None:
     registry, service = _registry()
     start = _start(registry)
     task = registry._tasks[start.task_id]
     service.sink(_event(2, "Progress"))
-    before = (
-        tuple(task.queue), task.progress_available_at, task.terminal_record,
-        task.terminal_pending, task.delivered_terminal_event,
-        task.delivered_terminal_record,
-    )
-
+    before = (task.presentation_state, task.terminal_record, task.terminal_event)
     with pytest.raises((TypeError, ValueError, ObservationConflictError)):
         service.sink(update)
-
-    assert (
-        tuple(task.queue), task.progress_available_at, task.terminal_record,
-        task.terminal_pending, task.delivered_terminal_event,
-        task.delivered_terminal_record,
-    ) == before
+    assert before == (task.presentation_state, task.terminal_record, task.terminal_event)
     with pytest.raises(TaskUnavailableError):
-        registry.release_terminal_session(start.task_id, SESSION)
-    assert service.lifecycle_calls == []
+        registry.release_terminal_session(start.task_id, SESSION, before[0].revision)
+    assert not service.lifecycle_calls
 
 
-@pytest.mark.parametrize("pending_record", [False, True])
-def test_task_drain_validates_whole_candidate_before_consuming(pending_record) -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    task = registry._tasks[start.task_id]
-    mutable = _event(2)
-    service.sink(mutable)
-    service.sink(_event(3, "Progress"))
-    terminal = _record()
-    if pending_record:
-        task.terminal_record = terminal
-        task.terminal_pending = True
-    else:
-        service.sink(terminal)
-    # This mutation bypasses offer admission, as a retained collaborator can.
-    object.__setattr__(mutable, "sequence", 0)
-    before = (
-        tuple(task.queue), task.progress_available_at, task.terminal_record,
-        task.terminal_pending, task.delivered_terminal_event,
-        task.delivered_terminal_record,
-    )
-
-    with pytest.raises((TypeError, ValueError)):
-        registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-
-    assert (
-        tuple(task.queue), task.progress_available_at, task.terminal_record,
-        task.terminal_pending, task.delivered_terminal_event,
-        task.delivered_terminal_record,
-    ) == before
-    assert task.active_drain is None
-    with pytest.raises(TaskUnavailableError):
-        registry.release_terminal_session(start.task_id, SESSION)
-    assert service.lifecycle_calls == []
-
-    object.__setattr__(mutable, "sequence", 2)
-    drained = registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    assert [update.event.sequence for update in drained.updates[:-1]] == [1, 2, 3]
-    assert drained.updates[-1].record == terminal
-    registry.release_terminal_session(start.task_id, SESSION)
-    assert [call[0] for call in service.lifecycle_calls] == [
-        "release_task_session",
-    ]
 
 
 @pytest.mark.parametrize("record", [
@@ -3867,20 +2481,40 @@ def test_task_recovery_rejects_malformed_current_record_without_receipt(record) 
     start = _start(registry)
     service.reobserve_result = record
     with pytest.raises(RuntimeError) as raised:
-        registry.drain(start.task_id, SESSION, DRAIN, replay_from=1)
-    assert str(raised.value) == "task observation recovery failed"
+        service.sink.fail(SESSION)
+        registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
+    assert str(raised.value) == "task observation unavailable"
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
     task = registry._tasks[start.task_id]
-    assert not task.queue
+    assert task.presentation_state.loss_count == 1
     assert task.terminal_record is None
-    assert not task.terminal_pending
-    assert task.delivered_terminal_event is None
-    assert task.delivered_terminal_record is None
-    assert task.active_drain is None and not task.transition
+    assert task.terminal_event is None
+    assert task.observer_failed and not task.transition
     with pytest.raises(TaskUnavailableError):
-        registry.release_terminal_session(start.task_id, SESSION)
+        registry.release_terminal_session(start.task_id, SESSION, 2)
     assert service.lifecycle_calls == []
+
+
+def test_interrupted_repair_invalidates_stale_sink_and_drops_private_failure():
+    references = []
+
+    class Service(_Service):
+        def reobserve(self, session_id, sink, from_sequence):
+            self.sink = sink
+            _raise_private_failure(references, exception_base=KeyboardInterrupt, hostile_text=True)
+
+    registry, service = _registry(Service())
+    start = _start(registry)
+    service.sink.fail(SESSION)
+    with pytest.raises(KeyboardInterrupt, match="task observation interrupted") as failure:
+        registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
+    service.sink(_record())
+    task = registry._tasks[start.task_id]
+    assert task.terminal_record is None and task.observer_failed
+    assert failure.value.__cause__ is None and failure.value.__context__ is None
+    gc.collect()
+    assert all(reference() is None for reference in references)
 
 
 def test_task_recovery_drops_malformed_current_graph_before_reconciliation() -> None:
@@ -3895,18 +2529,17 @@ def test_task_recovery_drops_malformed_current_graph_before_reconciliation() -> 
     start = _start(registry)
 
     with pytest.raises(RuntimeError) as raised:
-        registry.drain(start.task_id, SESSION, DRAIN, replay_from=1)
+        service.sink.fail(SESSION)
+        registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
 
-    assert str(raised.value) == "task observation recovery failed"
+    assert str(raised.value) == "task observation unavailable"
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
     task = registry._tasks[start.task_id]
-    assert not task.queue
+    assert task.presentation_state.loss_count == 1
     assert task.terminal_record is None
-    assert not task.terminal_pending
-    assert task.delivered_terminal_event is None
-    assert task.delivered_terminal_record is None
-    assert task.active_drain is None and not task.transition
+    assert task.terminal_event is None
+    assert task.observer_failed and not task.transition
     assert service.lifecycle_calls == []
     gc.collect()
     assert graph_references
@@ -3922,45 +2555,25 @@ def test_result_free_reobservation_is_not_a_terminal_delivery_receipt(record) ->
     registry, service = _registry()
     start = _start(registry)
     service.reobserve_result = record
-    assert not registry.drain(
-        start.task_id, SESSION, DRAIN, replay_from=1,
-    ).updates
+    service.sink.fail(SESSION)
+    assert registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)["terminal_result"] is None
     task = registry._tasks[start.task_id]
-    assert task.delivered_terminal_event is None
-    assert task.delivered_terminal_record is None
+    assert task.terminal_event is None
+    assert task.terminal_record is None
     with pytest.raises(TaskUnavailableError):
-        registry.release_terminal_session(start.task_id, SESSION)
+        registry.release_terminal_session(start.task_id, SESSION, 2)
     assert service.lifecycle_calls == []
 
-
-def test_invalid_pending_terminal_preserves_queued_events_and_pending_flag() -> None:
-    registry, service = _registry()
-    start = _start(registry)
-    task = registry._tasks[start.task_id]
-    task.terminal_record = replace(_record(), result=None)
-    task.terminal_pending = True
-    before = tuple(task.queue)
-    with pytest.raises((TypeError, ValueError)):
-        registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-    assert tuple(task.queue) == before
-    assert task.terminal_pending
-    assert task.delivered_terminal_event is None
-    assert task.delivered_terminal_record is None
-    assert task.active_drain is None
-    with pytest.raises(TaskUnavailableError):
-        registry.release_terminal_session(start.task_id, SESSION)
-    assert service.lifecycle_calls == []
 
 
 def test_terminal_event_alone_does_not_earn_release_receipt() -> None:
     registry, service = _registry()
     start = _start(registry)
     service.sink(_event(2, "Terminal"))
-    assert len(registry.drain(
-        start.task_id, SESSION, DRAIN, replay_from=None,
-    ).updates) == 2
+    snapshot = registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
+    assert snapshot["terminal_result"] is None
     with pytest.raises(TaskUnavailableError):
-        registry.release_terminal_session(start.task_id, SESSION)
+        registry.release_terminal_session(start.task_id, SESSION, 2)
     assert service.lifecycle_calls == []
 
 
@@ -3971,7 +2584,7 @@ def test_concurrent_setup_refusal_leaves_shell_ready_for_explicit_retry(tmp_path
     target.mkdir()
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         shell = registry.create_task_shell("1" * 32)
         options = registry.read_setup_options()
         entered, release = Event(), Event()
@@ -4040,13 +2653,13 @@ def test_database_maintenance_refuses_task_starts_definitively(tmp_path):
     refused = "^database maintenance is in progress$"
     with NamiSyncService(ledger, history) as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         ids = iter(f"{index:032x}" for index in range(100, 200))
 
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            _drain_until_record(registry, start.task_id, start.session_id, ids)
-            registry.release_terminal_session(start.task_id, start.session_id)
+            snapshot = _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
         def unchanged(task_id, session_id, request_id):
             task = registry._tasks[task_id]
@@ -4116,14 +2729,14 @@ def test_plan_reviewed_before_a_ledger_replacement_is_refused_at_start(tmp_path)
     ledger = tmp_path / "ledger.db"
     with NamiSyncService(ledger, tmp_path / "history.db") as service:
         service.initialize_database_contracts()
-        registry = _make_registry(service, drain_wait=0.1)
+        registry = _make_registry(service, snapshot_wait=0.1)
         ids = iter(f"{index:032x}" for index in range(100, 200))
 
         def finish(start):
             _wait_terminal(service._dispatcher, start.session_id)
-            updates = _drain_until_record(registry, start.task_id, start.session_id, ids)
-            registry.release_terminal_session(start.task_id, start.session_id)
-            return updates
+            snapshot = _wait_terminal_snapshot(registry, start.task_id, start.session_id)
+            registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
+            return snapshot
 
         planned = _start(registry, next(ids), source=str(source), target=str(target),
             options=registry.read_setup_options())
@@ -4133,11 +2746,10 @@ def test_plan_reviewed_before_a_ledger_replacement_is_refused_at_start(tmp_path)
         execution = registry.start_execution(planned.task_id, request_id=planned.request_id,
             expected_revision=0, destructive_acknowledged=False,
             command_id=next(ids), wire_intent=("execute",))
-        terminal = next(update.record for update in finish(execution)
-                        if type(update) is TaskRecordUpdateView)
+        terminal = finish(execution)
         retained = registry.open_plan_view(planned.task_id)
 
-    assert terminal.state == "refused"
+    assert terminal["session_state"] == "refused"
     assert retained["selection_state"] == "committed"
     assert retained["execution"]["result"].disposition == "unrun"
     assert retained["execution"]["refusal"] == {"origin": "commitment", "codes": []}
@@ -4160,12 +2772,15 @@ def test_running_snapshot_offers_pause_only_for_a_pausable_kind(
 ) -> None:
     registry, _ = _registry()
     start = _start(registry)
-    registry._tasks[start.task_id].session_kind = kind
+    task = registry._tasks[start.task_id]
+    task.session_kind = kind
+    task.presentation_state = None
+    task.sink(task.generation)(_event(1))
 
-    drained = registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
+    drained = registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
 
-    assert drained.updates[0].event.body["state"] == "running"
-    assert _capabilities(drained.snapshot) == ("continuation", can_pause, False, True)
+    assert drained["lifecycle_state"] == "running"
+    assert _capabilities(drained) == ("continuation", can_pause, False, True)
 
 
 class _LostRunningService(_Service):
@@ -4188,6 +2803,7 @@ class _LostRunningService(_Service):
 
     def reobserve(self, session_id, sink, from_sequence):
         self.reobserve_calls.append((session_id, sink, from_sequence))
+        sink.recover(self.reobserve_result)
         sink(_execution_event(SESSION, 400, Gap(from_sequence)))
         for sequence, state in self.tail:
             sink(_execution_event(SESSION, sequence, StateChanged(state)))
@@ -4218,14 +2834,11 @@ def test_recovery_adopts_the_session_record_beneath_the_replayed_tail(
     service = _LostRunningService(states, tail)
     registry, _ = _registry(service)
     start = _start(registry)
-    registry._tasks[start.task_id].session_kind = EXECUTION_KIND
-    registry.drain(start.task_id, SESSION, DRAIN, replay_from=None)
-
-    recovered = registry.drain(
-        start.task_id, SESSION, "5" * 32, replay_from=len(states) + 1,
-    )
-
-    assert recovered.updates[0].event.body_type == "Gap"
-    # Recovery alone brings the wire lifecycle to the record's state.
-    assert recovered.snapshot["lifecycle_state"] == lifecycle
-    assert _capabilities(recovered.snapshot) == expected
+    task = registry._tasks[start.task_id]
+    task.session_kind = EXECUTION_KIND
+    task.presentation_state = replace(task.presentation_state, supports_pause=True)
+    service.sink.fail(SESSION)
+    recovered = registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
+    assert recovered["gap_first_missed_seq"] == len(states) + 1
+    assert recovered["lifecycle_state"] == lifecycle
+    assert _capabilities(recovered) == expected

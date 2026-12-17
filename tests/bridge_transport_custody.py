@@ -15,8 +15,8 @@ REPOSITORY_ROOT = Path(__file__).parents[1]
 CHILD = Path(__file__).parent / "interfaces" / "web" / "_bridge_transport_custody.py"
 LIVE_PYTHON = (3, 15, 2)
 MEASUREMENT_KEYS = {
-    "adapter_queue_bytes",
-    "adapter_queue_objects",
+    "host_state_bytes",
+    "host_state_objects",
     "replay_queue_bytes",
     "replay_queue_objects",
     "subscriber_queue_bytes",
@@ -121,7 +121,7 @@ def _validate_measurement(
     ):
         raise ValueError("custody byte/object measurements are invalid")
     for prefix in (
-        "adapter_queue",
+        "host_state",
         "replay_queue",
         "subscriber_queue",
         "terminal_artifact",
@@ -136,12 +136,14 @@ def _validate_measurement(
     if measurement["transport_custody_bytes"] <= 0:
         raise ValueError("transport custody measurement is missing")
     component_bytes = [
-        measurement[f"{role}_queue_bytes"]
-        for role in ("replay", "subscriber", "adapter")
+        measurement["host_state_bytes"],
+        measurement["replay_queue_bytes"],
+        measurement["subscriber_queue_bytes"],
     ]
     union_bytes = measurement["transport_custody_bytes"]
     if (
-        union_bytes < max(component_bytes)
+        measurement["host_state_objects"] < 4
+        or union_bytes < max(component_bytes)
         or union_bytes > sum(component_bytes)
         or (strict_shared and union_bytes >= sum(component_bytes))
     ):
@@ -195,7 +197,7 @@ def _validate_run_artifact(
     }
     if set(value) != required:
         raise ValueError("custody run artifact fields do not match schema")
-    if value["schema_version"] != 1:
+    if value["schema_version"] != 2:
         raise ValueError("custody run artifact schema version is unsupported")
     if value["gate"] != "SH-G-8 transport custody":
         raise ValueError("custody run artifact gate is invalid")
@@ -378,6 +380,7 @@ def _validate_run_artifact(
     if set(ordinary) != {
         "emissions",
         "root_container_type",
+        "host_states",
         "delivered",
         "no_gap",
         "progress_per_task",
@@ -389,6 +392,7 @@ def _validate_run_artifact(
     } or set(maximum) != {
         "emissions",
         "root_container_type",
+        "host_states",
         "no_gap",
         "queue_lengths",
         "observed_queue_high_water",
@@ -397,13 +401,14 @@ def _validate_run_artifact(
         "cleanup_delivery",
     }:
         raise ValueError("custody fixture fields do not match schema")
+    if ordinary["host_states"] != 4 or maximum["host_states"] != 4:
+        raise ValueError("custody host state count drifted")
     if ordinary["root_container_type"] != "collections.deque" or maximum[
         "root_container_type"
     ] != "collections.deque":
         raise ValueError("custody roots are not built-in deques")
     if ordinary["custody_sampling"] != (
-        "60 exact-body producer-quiescent checkpoints plus terminal "
-        "transport projection"
+        "60 producer-quiescent host snapshots plus terminal projection"
     ) or maximum["custody_sampling"] != (
         "exact producer-quiescent maximum no-Gap shape"
     ):
@@ -432,7 +437,6 @@ def _validate_run_artifact(
     exact_shape = {
         "replay": [128, 128, 128, 128],
         "subscriber": [64, 64, 64, 64],
-        "adapter": [64, 64, 64, 64],
     }
     if maximum.get("queue_lengths") != exact_shape:
         raise ValueError("maximum custody queue shape drifted")
@@ -455,13 +459,11 @@ def _validate_run_artifact(
         if type(queue_high_water) is not dict or set(queue_high_water) != {
             "replay",
             "subscriber",
-            "adapter",
         }:
             raise ValueError("custody queue high-water schema drifted")
         for role, expected_maximum in (
             ("replay", 128),
             ("subscriber", 64),
-            ("adapter", 64),
         ):
             evidence = queue_high_water[role]
             if (
@@ -484,7 +486,6 @@ def _validate_run_artifact(
     if ordinary["observed_checkpoint_peak"] != {
         "replay": {"per_queue": [128, 128, 128, 128], "maximum": 128},
         "subscriber": {"per_queue": [0, 0, 0, 0], "maximum": 0},
-        "adapter": {"per_queue": [4, 4, 4, 4], "maximum": 4},
     }:
         raise ValueError("ordinary custody checkpoint shape drifted")
     for fixture, field, strict_shared in (
