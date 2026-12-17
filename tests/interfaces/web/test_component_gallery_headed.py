@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import inspect
 import json
 import math
 import re
@@ -869,9 +868,6 @@ def test_component_gallery_harness_uses_packaged_page_and_test_owned_script() ->
     assert "evaluate_js" not in child
     assert "CallDevToolsProtocolMethodAsync" in child
     assert '"Emulation.setEmulatedMedia"' in child
-    assert 'protocol("DOM.enable", {}, dom_enabled)' in child
-    assert 'protocol("CSS.enable", {}, css_enabled)' in child
-    assert 'protocol("DOM.getDocument", {"depth": 0}, document_ready)' in child
     assert "def begin_injection_on_ui()" in child
     assert "native.BeginInvoke(injection_start)" in child
     assert "component gallery injection left the UI thread" not in child
@@ -1185,8 +1181,6 @@ def test_component_gallery_a1_native_failure_keeps_measurement_location(
 
 
 def test_component_gallery_media_modes_are_exact_and_scenario_bounded() -> None:
-    source = inspect.getsource(component_gallery_child)
-
     assert set(component_gallery_child._MEDIA_FEATURES) == set(_MODES)
     assert dict(component_gallery_child._MEDIA_FEATURES["light"])[
         "prefers-color-scheme"
@@ -1203,9 +1197,6 @@ def test_component_gallery_media_modes_are_exact_and_scenario_bounded() -> None:
     assert dict(component_gallery_child._MEDIA_FEATURES["reduced"])[
         "prefers-reduced-motion"
     ] == "reduce"
-    assert "--data-dir" in source
-    assert "--evidence-dir" in source
-    assert "--scenario" in source
 
 
 @pytest.mark.parametrize(

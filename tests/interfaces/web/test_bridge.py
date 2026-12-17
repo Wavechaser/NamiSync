@@ -1420,7 +1420,6 @@ def test_br_g_32_native_return_retains_handler_capacity_until_worker_exit(
         assert all("native serialization failed" in script for script in return_scripts)
     assert close_done.is_set()
     assert close_errors == []
-    assert bridge._admitted == 0
 
 
 @pytest.mark.parametrize(
@@ -1508,7 +1507,6 @@ def test_pinned_pywebview_native_return_is_generation_contained(
     assert effects == [{"value": "native return"}]
     assert len(evaluations) == expected_evaluations
     assert failures == expected_failures
-    assert bridge._admitted == 0
 
 
 def test_br_g_32_native_return_requires_worker_exit_and_exact_browser_receipt() -> None:
@@ -1782,11 +1780,11 @@ def test_br_g_32_direct_dispatch_does_not_reserve_native_worker_lifetime() -> No
 
     for _ in range(bridge_module._MAX_ADMITTED_HANDLERS + 1):
         assert bridge.dispatch(command)["ok"] is True
-    assert bridge._admitted == 0
+    bridge.wait_for_handlers(1.0)
     native = bridge._dispatch_native(command)
     assert native["response_token"] is None
     assert native["response"]["error"]["code"] == "internal_error"
-    assert bridge._admitted == 0
+    bridge.wait_for_handlers(1.0)
 
 
 def test_observe_direct_original_at_saturation_without_repeating_effect(

@@ -175,9 +175,7 @@ globalThis.flowBridge = (name, args) => {
 
 const modules = await assetModules(assetRoot, {
   // Only the later review and table cases still need internal read triggers.
-  ...await reviewProbeAssets(assetRoot, `
-    requestReviewRead, PLAN_SURFACE, INVENTORY_SURFACE, readPlanDetail, refreshInventoryOverlay
-  `),
+  ...await reviewProbeAssets(assetRoot, "readPlan, readInventory", "readPlanDetail, refreshInventoryOverlay"),
   "bridge.js": bridgeDouble("globalThis.flowBridge", assetRoot),
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter: () => Promise.resolve('ready') });",
   "view_selector.js": `export const createViewSelector = (_name, change) => {
@@ -226,7 +224,7 @@ const shownWindow = (task) => surface === "plan" ? plan(task)?.window
 const VIEW_COMMAND = surface === "plan" ? "updatePlanView" : "updateInventoryView";
 const pages = () => probe.pages[surface];
 const forceRead = (app, task) =>
-  app.requestReviewRead(surface === "plan" ? app.PLAN_SURFACE : app.INVENTORY_SURFACE, task, "invalidated");
+  surface === "plan" ? app.readPlan(task) : app.readInventory(task, "invalidated");
 
 async function readViewport(task) {
   if (surface === "plan") {
@@ -251,7 +249,7 @@ async function searchAfterMergedLoad() {
   void readViewport(task);
   await settle();
   cell.hold = isLoad;
-  void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  void app.readPlan(task);
   await settle();
   const load = cell.held;
   const shown = plan(task);
@@ -435,7 +433,7 @@ async function failureDuringLoad() {
   const { app, task } = await freshReview();
   await holdSearch(task);
   cell.extraHold = isLoad;
-  void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  void app.readPlan(task);
   await settle();
   const mark = cell.calls.length;
   cell.held.reject(new Error("held reply failed"));
@@ -563,7 +561,7 @@ async function reloadAfterFailedLoad() {
   {
     const { app, task } = await freshReview();
     cell.refuse = isLoad;
-    await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+    await app.readPlan(task);
     await settle();
     const mark = cell.calls.length;
     pages().onReloadPlan(task);
@@ -627,7 +625,7 @@ async function returnRecoveryAfterSessionChange() {
 async function retryMergedInPlace() {
   const { app, task } = await freshReview();
   cell.refuse = isLoad;
-  await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  await app.readPlan(task);
   await settle();
   const shown = review(task);
   const before = shown.reload?.message?.code ?? null;
@@ -647,11 +645,11 @@ async function retryMergedInPlace() {
 async function forcedLoadDuringLoad() {
   const { app, task } = await freshReview();
   cell.hold = isLoad;
-  void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  void app.readPlan(task);
   await settle();
   server.execution = REFUSED_EXECUTION;
   const mark = cell.calls.length;
-  void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  void app.readPlan(task);
   await settle();
   const atRequest = loadsSince(mark);
   cell.held.resolve(cell.held.value);
@@ -669,7 +667,7 @@ async function mergedLoadRefusal() {
   void readViewport(task);
   await settle();
   server.execution = REFUSED_EXECUTION;
-  await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  await app.readPlan(task);
   await settle();
   return { merged: review(task) === shown, message: review(task).message?.code ?? null };
 }
@@ -683,7 +681,7 @@ async function mergedKeepsMessage() {
   void readViewport(task);
   await settle();
   const { cause } = await modules.load("causes.js");
-  const read = app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  const read = app.readPlan(task);
   shown.message = cause("plan_view_changed");
   await read;
   await settle();
@@ -700,7 +698,7 @@ async function failedLoadOpensOnce() {
   await settle();
   cell.refuse = isLoad;
   const mark = cell.calls.length;
-  await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  await app.readPlan(task);
   await settle();
   // The host's view moves on, so a window reread would find the shown one stale.
   server.planRevision += 1;
@@ -719,7 +717,7 @@ async function closeFailureResumes() {
     const { app, task } = await freshReview();
     const before = review(task);
     cell.hold = isLoad;
-    void app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+    void app.readPlan(task);
     await settle();
     probe.close(TASK);
     await settle();
@@ -783,7 +781,7 @@ async function closeOutcomeHoldsAfterReturnRead() {
     const { app, task } = await freshReview();
     if (key === "storedFailure" || key === "returnReadFails") {
       cell.refuse = isLoad;
-      await app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+      await app.readInventory(task, "invalidated");
       await settle();
     }
     const mark = cell.calls.length;
@@ -1077,7 +1075,7 @@ async function changedThenSelect() {
   // A stored failure, then a return whose window read answers stale.
   const direct = async () => {
     cell.refuse = isLoad;
-    await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated"); await settle();
+    await app.readPlan(task); await settle();
     replies.getPlanWindow = (...args) => { replies.getPlanWindow = original; return { ...original(...args), disposition: "stale" }; };
     probe.select(OTHER); await settle();
     probe.select(TASK); await settle();
@@ -1168,7 +1166,7 @@ async function reloadDuringDelayedReveal() {
 async function reloadDuringPlanAgain() {
   const { app, task } = await freshReview();
   cell.refuse = isLoad;
-  await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+  await app.readPlan(task);
   await settle();
   const shown = review(task);
   cell.hold = viewportRead;

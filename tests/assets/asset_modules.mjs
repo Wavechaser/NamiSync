@@ -11,13 +11,14 @@ export function linkedAssetSource(source, assetPath) {
     (_, keyword, name) => `${keyword}${JSON.stringify(pathToFileURL(join(dirname(assetPath), name)).href)}`);
 }
 
-// Keep the test hooks on the factory instance created by this app. The flow
-// matrix loads multiple apps against one copy of the commands module.
-export async function reviewProbeAssets(assetRoot, members, shell = "") {
-  const commands = await readFile(join(assetRoot, "review_commands.js"), "utf8");
+// Use the callbacks and readers this app composed. Only races that need
+// access inside the factory patch it, once per app in the flow matrix.
+export async function reviewProbeAssets(assetRoot, shell, races = "") {
   const app = await readFile(join(assetRoot, "app.js"), "utf8");
+  if (!races) return { "app.js": app + `\nexport const reviewProbe = { ${shell} };` };
+  const commands = await readFile(join(assetRoot, "review_commands.js"), "utf8");
   return {
-    "review_commands.js": commands.replace(/^  return \{$/m, `  return {\n    probe: { ${members} },`),
+    "review_commands.js": commands.replace(/^  return \{$/m, `  return {\n    probe: { ${races} },`),
     "app.js": app.replace("} = createReviewCommands({", "  probe: reviewHooks,\n} = createReviewCommands({")
       + `\nexport const reviewProbe = { ...reviewHooks, ${shell} };`,
   };

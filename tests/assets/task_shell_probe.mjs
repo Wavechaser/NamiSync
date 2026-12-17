@@ -659,15 +659,16 @@ const viewSelectorSource = `
 
 const appModules = await assetModules(assetRoot, {
   ...await reviewProbeAssets(assetRoot, `
+    viewToken: () => nav.view.token, refreshTasks, readPlan, taskFunctionOptions
+  `, `
     planReads: (task) => tableReadOwner(task),
-    forceReview: (task) => requestReviewRead(PLAN_SURFACE, task, "invalidated"),
-    queuePlanFollow: review => queueReviewFollow(review, PLAN_SURFACE), taskFunctions: taskFunctionOptions,
+    queuePlanFollow: review => queueReviewFollow(review, PLAN_SURFACE),
     followInSettings(review) {
       const shown = taskPageShown;
       taskPageShown = () => false;
       try { queueReviewFollow(review, PLAN_SURFACE); } finally { taskPageShown = shown; }
     }
-  `, "viewToken: () => nav.view.token, refreshTasks"),
+  `),
   "bridge.js": `export * from ${JSON.stringify(bridgeUrl)};`,
   "readiness.js": readinessSource, "appearance.js": appearanceSource, "theme.js": themeSource,
   "settings.js": "export const installSetupDefaults = () => ({ open() {} });",
@@ -2429,7 +2430,7 @@ globalThis.planReviewHarness.callbacks.onWindow(postTerminalReview, 256);
 await until(() => planWindows.length === activeWindowBase + 1);
 assert.equal(readsFor(postTerminalReview).foregroundReaders, 1);
 const activeReloadOpenBase = planOpens.length;
-globalThis.taskHarness.forceReview(liveTask);
+globalThis.taskHarness.readPlan(liveTask);
 await until(() => planOpens.length === activeReloadOpenBase + 1);
 planOpens.at(-1).resolve(postTerminalReview.summary);
 await until(() => planWindows.length === activeWindowBase + 2);
@@ -2456,7 +2457,7 @@ assert.equal(postTerminalReview.window.offset, 256,
 for (const retired of [false, true]) {
   const readsBefore = planWindows.length;
   const opensBefore = planOpens.length;
-  globalThis.taskHarness.forceReview(liveTask);
+  globalThis.taskHarness.readPlan(liveTask);
   await until(() => planOpens.length === opensBefore + 1);
   globalThis.planReviewHarness.callbacks.onWindow(postTerminalReview, 512);
   planWindows[readsBefore].resolve(executionWindow(postTerminalReview.summary, 512, 7, failedResult));
@@ -4200,7 +4201,7 @@ const planDisposeBase = globalThis.planReviewHarness.disposeCount;
 const planParent = globalThis.planReviewHarness.element.parentNode;
 {
   // app.js owns the task function view model; the title strip's selector renders it.
-  const taskFunctions = globalThis.taskHarness.taskFunctions;
+  const taskFunctions = globalThis.taskHarness.taskFunctionOptions;
   const option = (id, label, available, current, reason = null) => ({ id, label, available, current, reason });
   // Reasons on the Plan page's normal view; routing cases at the end of this probe.
   const unrun = taskFixture({ taskKind: "sync-plan", workPane: "plan", executionExists: false, executionSessionId: null });
@@ -4676,7 +4677,7 @@ previousOpen.reject(new Error("late response to an active planning read"));
 await turns();
 limitDrain.acceptRelease(limitTask.id, limitSession);
 taskButton(limitTask.label).click();
-globalThis.taskHarness.forceReview(limitTask);
+globalThis.taskHarness.readPlan(limitTask);
 await turns();
 assert.equal(planOpens.length, limitOpenCount, "a typed refusal has no Plan to reload or retry");
 assert.equal(limitTask.causes.error, null, "the obsolete open failure cannot replace the typed refusal");
@@ -4695,7 +4696,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   const raceOpen = planOpens.at(-1);
   const raceOpens = planOpens.length;
   // A forced load asked for during the load is remembered (U6); the refusal drops it.
-  globalThis.taskHarness.forceReview(raceTask);
+  globalThis.taskHarness.readPlan(raceTask);
   drains.get(raceTask.id).acceptUpdate(pageSnapshot(raceTask.id, raceSession, {session_state: "refused", terminal_result: limitResult}));
   const raceWindows = planWindows.length;
   raceOpen.resolve(planSummary({task_id: raceTask.id, request_id: raceSession}));
@@ -5574,7 +5575,7 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
   // shown page displays, and it is available. Uses the real panels.js routing
   // and app.js view model in a separate work panel.
   const { createWorkPanel } = await panelModules.load("panels.js");
-  const taskFunctions = globalThis.taskHarness.taskFunctions;
+  const taskFunctions = globalThis.taskHarness.taskFunctionOptions;
   const work = createWorkPanel({}, { onWindow() {} }, new HTMLElement("div"), {});
   const plan = globalThis.planReviewHarness;
   const inventory = globalThis.inventoryReviewHarness;

@@ -118,6 +118,18 @@ Use an explicit neighborhood for shared payloads, views, events, persistence
 contracts, or composition behavior. Selection never expands dependencies
 automatically.
 
+### Revising tests
+
+Judge the check against product behavior. When a correct change breaks a
+test, name its independent guarantee and check it through the least
+implementation-dependent observation that can actually detect the failure.
+Prefer user actions, bridge calls and published results. Adjust expected
+values for a changed contract and remove incidental assumptions about
+spelling or structure. Keep internal observations for otherwise invisible
+bounds, fault injection or race ordering. Verify that a fault reached its
+intended boundary and left the other protections intact. Retire a duplicate
+only when the surviving check catches the same consequential failure.
+
 ### 4. Ordinary repository
 
 Create the project `.venv` with the exact Windows x64 release interpreter in

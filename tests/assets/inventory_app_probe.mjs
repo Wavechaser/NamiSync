@@ -244,14 +244,12 @@ globalThis.inventoryCall = (name, args) => {
 };
 globalThis.inventoryRenders = renders;
 globalThis.inventoryConfirmations = [];
-// Review, navigation and window internals remain for the S5 and S6 cases.
+// Keep precise navigation and automatic refresh races that panel callbacks cannot schedule.
 const modules = await assetModules(process.argv[2], {
-  ...await reviewProbeAssets(process.argv[2], `
-    requestReviewRead, INVENTORY_SURFACE,
-    changeInventoryView, loadInventoryWindow, readNavigationWindow, readInventoryDetail,
-    readPlanDetail, readExecutionDetail, changeInventorySelection, queueRowHighlight,
-    refreshInventoryOverlay, planFollowTarget, refreshExecutionWindow, scheduleAutomaticReview
-  `, "runInventoryAction, createBlankTask"),
+  ...await reviewProbeAssets(process.argv[2], "readInventory, scheduleAutomaticReview", `
+    readNavigationWindow, readPlanDetail,
+    refreshInventoryOverlay, refreshExecutionWindow
+  `),
   "bridge.js": bridgeDouble("globalThis.inventoryCall"),
   "readiness.js": "export const installReadinessReceiver = () => ({ revision: () => 0, whenReceivedAfter() {} });",
   "appearance.js": "export const installAppearanceReceiver = () => {};",
@@ -267,6 +265,7 @@ const modules = await assetModules(process.argv[2], {
   };`,
   "rail.js": `export const createTaskRail = (callbacks) => {
     globalThis.probe.rail(callbacks);
+    globalThis.probe.create = callbacks.onCreate;
     return { element: new HTMLElement('nav'), render(...args) {
       globalThis.causeHolderCheck(args);
       globalThis.probe.render(...args);
@@ -387,7 +386,7 @@ assert.equal(calls.filter(([name]) => name === "open").length, cleanOpenCount + 
 assert.equal(calls.filter(([name]) => name === "window").length, cleanWindowCount);
 delayedOpen = defer();
 const navigatingOpen = delayedOpen;
-const navigatingRead = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+const navigatingRead = app.readInventory(task, "invalidated");
 delayedOpen = null;
 probe.settings(); probe.select(taskId); await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, cleanOpenCount + 3,
@@ -403,13 +402,13 @@ assert.equal(calls.length, readsBeforeLateOpen, "a retired opening cannot dispat
 assertSameNode(task.review.inventoryReview, review, "the retired reply cannot replace the current review");
 delayedOpen = defer();
 const coalescedOpen = delayedOpen;
-const coalescedRead = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+const coalescedRead = app.readInventory(task, "invalidated");
 const readingDigest = taskStatusDigest(task);
 assert.equal(readingDigest.title, "Inventory scan completed", "a read cannot relabel terminal work as Scanning");
 assert.equal(readingDigest.progress.indeterminate, false);
 const beforeCoalesced = calls.filter(([name]) => name === "open").length;
-void app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
-void app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+void app.readInventory(task, "invalidated");
+void app.readInventory(task, "invalidated");
 await tick();
 assert.equal(calls.filter(([name]) => name === "open").length, beforeCoalesced);
 delayedOpen = null;
@@ -420,7 +419,7 @@ review = task.review.inventoryReview;
 const gapReads = calls.filter(([name]) => name === "open").length;
 delayedOpen = defer();
 const beforeGap = delayedOpen;
-const gapRead = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+const gapRead = app.readInventory(task, "invalidated");
 const gapSnapshot = {session_id:sessionId, session_state:"completed", lifecycle_state:"completed", session_progress:null,
   phase:"inventory", active_item:null, gap_first_missed_seq:1,
   presentation:{value:100, determinate:true, indeterminate:false, item_percent:null}};
@@ -446,7 +445,7 @@ assert.equal(calls.filter(([name]) => name === "open").length, hiddenReleaseOpen
 review = task.review.inventoryReview;
 delayedOpen = defer();
 const obsoleteSessionOpen = delayedOpen;
-const obsoleteSessionRead = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+const obsoleteSessionRead = app.readInventory(task, "invalidated");
 delayedOpen = null;
 await listTask({...taskSnapshot, session_id:"6".repeat(32), session_state:"completed", session_released:true});
 await tick();
@@ -469,23 +468,23 @@ assert.equal(calls.filter(([name]) => name === "open").length, suspendedOpens + 
 review = task.review.inventoryReview;
 delayedView = defer();
 const retiredViewCommand = delayedView;
-const retiredViewChange = app.changeInventoryView(review, {searchQuery:"settled-after-navigation"});
+probe.pages.inventory.onViewChange(review, {searchQuery:"settled-after-navigation"});
 probe.settings(); probe.select(taskId); await tick();
 const publicationBeforeLateView = task.review.inventoryReview;
 delayedView = null;
 viewRevision += 1; query = "settled-after-navigation";
-retiredViewCommand.resolve(summary()); await retiredViewChange; await tick();
+retiredViewCommand.resolve(summary()); await tick();
 assert.notEqual(task.review.inventoryReview, publicationBeforeLateView,
   "settlement after navigation rereads even when an earlier navigation read already finished");
 assert.equal(task.review.inventoryReview.summary.search_query, query);
 assert.equal(calls.filter(([name]) => name === "view").length, 1,
   "freshness reconciliation cannot replay the original view command");
 viewRevision = 0; query = "";
-await app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+await app.readInventory(task, "invalidated");
 review = task.review.inventoryReview;
 delayedOpen = defer();
 const retainedOpen = delayedOpen;
-const oldOpen = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+const oldOpen = app.readInventory(task, "invalidated");
 probe.settings();
 retainedOpen.resolve(summary()); await oldOpen;
 assert.equal(task.review.inventoryReview, review, "navigation rejects a stale publication read");
@@ -493,7 +492,7 @@ delayedOpen = null;
 probe.select(taskId); await tick();
 review = task.review.inventoryReview;
 delayedOpen = defer();
-const failedOpen = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+const failedOpen = app.readInventory(task, "invalidated");
 const failedRead = delayedOpen;
 delayedOpen = null;
 failedRead.resolve(Promise.reject(new Error("ledger unavailable")));
@@ -505,7 +504,7 @@ assert.equal(task.causes.inventoryError, null);
 assert.equal(review.reload?.message?.code, "view_unavailable");
 assert.match(wording(review.reload.message), /Reload/);
 assert.equal(task.review.inventoryReloadAvailable, false);
-await app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+await app.readInventory(task, "invalidated");
 review = task.review.inventoryReview;
 assert.equal(task.causes.inventoryError, null);
 assert.equal(task.review.inventoryReloadAvailable, false);
@@ -513,11 +512,11 @@ assert.equal(Boolean(review.reload), false);
 const real = review.window.rows.find((row) => row.row_id === "1");
 const warning = review.window.rows.find((row) => row.warning !== null);
 const folder = review.window.rows.find((row) => row.row_kind === "folder");
-await app.readInventoryDetail(review, warning.node_id);
+probe.pages.inventory.onDetail(review, warning.node_id); await tick(false);
 assert.equal(review.detail.row, warning);
 assert.equal(calls.filter(([name]) => name === "detail").length, 1);
 assert.deepEqual(review.detail.response, fixture.snapshots[warning.node_id]);
-await app.readInventoryDetail(review, folder.node_id);
+probe.pages.inventory.onDetail(review, folder.node_id); await tick(false);
 assert.equal(calls.filter(([name]) => name === "detail").length, 2);
 assert.deepEqual(review.detail.response, fixture.snapshots[folder.node_id]);
 const beforeContext = calls.filter(([name]) => name === "refresh").length;
@@ -530,12 +529,12 @@ assert.equal(calls.filter(([name]) => name === "refresh").length, beforeContext 
 assert.equal(calls.findLast(([name]) => name === "refresh")[5], real.node_id,
   "explicit current row acts on itself while another row owns details");
 refuseRefresh = false;
-await app.readInventoryDetail(review, folder.node_id);
+probe.pages.inventory.onDetail(review, folder.node_id); await tick(false);
 delayedDetail = defer();
-const oldDetail = app.readInventoryDetail(review, real.node_id);
+probe.pages.inventory.onDetail(review, real.node_id);
 assert.equal(review.detail.state, "loading");
 probe.settings();
-delayedDetail.resolve(fixture.detail); await oldDetail;
+delayedDetail.resolve(fixture.detail); await tick(false);
 assert.equal(review.detail, null, "navigation must retire detail before reply");
 delayedDetail = null;
 probe.select(taskId); await tick();
@@ -543,10 +542,10 @@ review = task.review.inventoryReview;
 const staleReview = review;
 delayedWindow = defer();
 const retainedWindow = delayedWindow;
-const oldWindow = app.loadInventoryWindow(review, 0);
-const obsoleteQueuedWindow = app.loadInventoryWindow(review, 64);
+const oldWindow = probe.pages.inventory.onWindow(review, 0);
+const obsoleteQueuedWindow = probe.pages.inventory.onWindow(review, 64);
 delayedWindow = null;
-await app.changeInventoryView(review, { searchQuery: "evidence" });
+probe.pages.inventory.onViewChange(review, { searchQuery: "evidence" }); await tick(false);
 assert.equal(await obsoleteQueuedWindow, null, "view action retires queued viewport work before its direct window read");
 assert.equal(review.summary.search_query, "evidence");
 assert.equal(review.detail, null);
@@ -559,15 +558,15 @@ assert.equal(staleReview, review);
 // obsolete viewport read drains. Task custody still serializes new viewports.
 delayedWindow = defer();
 const priorPublicationRead = delayedWindow;
-const priorPublicationWindow = app.loadInventoryWindow(review, 12);
-const priorQueuedWindow = app.loadInventoryWindow(review, 24);
+const priorPublicationWindow = probe.pages.inventory.onWindow(review, 12);
+const priorQueuedWindow = probe.pages.inventory.onWindow(review, 24);
 delayedWindow = null;
-await app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+await app.readInventory(task, "invalidated");
 assert.equal(await priorQueuedWindow, null);
 assert.notEqual(task.review.inventoryReview, review);
 review = task.review.inventoryReview;
 const replacementCalls = calls.filter(([name]) => name === "window").length;
-const replacementWindow = app.loadInventoryWindow(review, 48);
+const replacementWindow = probe.pages.inventory.onWindow(review, 48);
 probe.pages.inventory.onWindowCancelled(staleReview);
 assert.equal(calls.filter(([name]) => name === "window").length, replacementCalls);
 priorPublicationRead.resolve(windowResponse(0, 12));
@@ -579,7 +578,7 @@ assert.equal(calls.filter(([name]) => name === "window").length, replacementCall
 // highlight endpoint queued behind the physical read.
 delayedWindow = defer();
 const viewportRead = delayedWindow;
-const retiredViewport = app.loadInventoryWindow(review, 12);
+const retiredViewport = probe.pages.inventory.onWindow(review, 12);
 const navigationRevision = review.summary.view_revision;
 const endpointRead = app.readNavigationWindow(task, true,
   () => task.review.inventoryReview === review && review.summary.view_revision === navigationRevision,
@@ -616,7 +615,7 @@ for (const [block, unblock] of [
   }],
   [() => {
     delayedView = defer();
-    void app.changeInventoryView(review, {searchQuery:query});
+    probe.pages.inventory.onViewChange(review, {searchQuery:query});
     assert.equal(review.pending, "view");
   }, () => {
     delayedView.resolve(summary());
@@ -636,8 +635,8 @@ for (const [block, unblock] of [
 ]) {
   delayedWindow = defer();
   const heldRead = delayedWindow;
-  const held = app.loadInventoryWindow(review, 12);
-  const queued = app.loadInventoryWindow(review, 24);
+  const held = probe.pages.inventory.onWindow(review, 12);
+  const queued = probe.pages.inventory.onWindow(review, 24);
   const reads = calls.filter(([name]) => name === "window").length;
   block();
   const priorNotice = review.message;
@@ -650,14 +649,14 @@ for (const [block, unblock] of [
   await unblock(); await tick(false);
 }
 delayedWindow = defer();
-const failedWindow = app.loadInventoryWindow(review, 12);
+const failedWindow = probe.pages.inventory.onWindow(review, 12);
 delayedWindow.resolve(Promise.reject(new Error("current window rejection")));
 assert.equal(await failedWindow, null);
 assert.match(wording(review.reload?.message), /Inventory rows unavailable.*Reload/);
 assert.equal(Boolean(review.reload), true);
 delayedWindow = null;
 const recoveryRenderCount = renders.length;
-assert.equal((await app.loadInventoryWindow(review, 24)).window.offset, 24, "a rejected read releases viewport custody");
+assert.equal((await probe.pages.inventory.onWindow(review, 24)).window.offset, 24, "a rejected read releases viewport custody");
 assert.equal(Boolean(review.reload), false);
 assert.equal(review.message, null, "successful viewport retry retires its recovery message");
 assert.ok(renders.length > recoveryRenderCount, "successful viewport retry immediately updates the action row");
@@ -665,17 +664,17 @@ for (const source of ["view", "detail"]) {
   const broadReload = {source, message:WHOLE_REVIEW_RELOAD_SENTINEL};
   review.reload = broadReload;
   delayedWindow = defer();
-  const narrowFailure = app.loadInventoryWindow(review, 12);
+  const narrowFailure = probe.pages.inventory.onWindow(review, 12);
   delayedWindow.reject(new Error("narrow window failure"));
   assert.equal(await narrowFailure, null);
   assert.equal(review.reload, broadReload, "a window failure cannot downgrade broader recovery");
   delayedWindow = null;
-  await app.loadInventoryWindow(review, 24);
+  await probe.pages.inventory.onWindow(review, 24);
   assert.equal(review.reload, broadReload, "a successful viewport cannot settle the broader reload");
 }
 review.reload = null;
 delayedWindow = defer();
-const conflictedWindow = app.loadInventoryWindow(review, 12);
+const conflictedWindow = probe.pages.inventory.onWindow(review, 12);
 const retainedWindowAfterConflict = review.window;
 delayedWindow.resolve({ ...windowResponse(review.summary.view_revision, 12), disposition: "conflict" });
 assert.equal(await conflictedWindow, null);
@@ -684,13 +683,13 @@ assert.match(wording(review.reload?.message), /Inventory changed.*Reload/);
 delayedWindow = null;
 const independentFeedback = cause("inventory_view_changed");
 review.message = independentFeedback;
-await app.loadInventoryWindow(review, 24);
+await probe.pages.inventory.onWindow(review, 24);
 assert.equal(review.message, independentFeedback, "viewport recovery preserves newer unrelated feedback");
 review.message = null;
 delayedWindow = defer();
 const failedSupersededRead = delayedWindow;
-const supersededWindow = app.loadInventoryWindow(review, 12);
-const latestAfterFailure = app.loadInventoryWindow(review, 24);
+const supersededWindow = probe.pages.inventory.onWindow(review, 12);
+const latestAfterFailure = probe.pages.inventory.onWindow(review, 24);
 delayedWindow = null;
 failedSupersededRead.resolve(Promise.reject(new Error("superseded window rejection")));
 assert.equal(await supersededWindow, null);
@@ -699,8 +698,8 @@ assert.equal(review.message, null);
 
 delayedWindow = defer();
 const navigationRead = delayedWindow;
-const navigationWindow = app.loadInventoryWindow(review, 12);
-const navigationQueued = app.loadInventoryWindow(review, 24);
+const navigationWindow = probe.pages.inventory.onWindow(review, 12);
+const navigationQueued = probe.pages.inventory.onWindow(review, 24);
 const navigationReads = calls.filter(([name]) => name === "window").length;
 probe.settings();
 assert.equal(await navigationQueued, null);
@@ -712,13 +711,13 @@ probe.select(taskId); await tick();
 review = task.review.inventoryReview;
 delayedView = defer();
 const retainedView = delayedView;
-const firstQuery = app.changeInventoryView(review, { searchQuery: "one" });
+probe.pages.inventory.onViewChange(review, { searchQuery: "one" });
 await tick();
 assert.equal(wording(review.message), "Updating view…", "a view change states its pending message");
 assert.equal(Boolean(review.reload), false, "ordinary pending view update needs no reload");
 retainedView.onDelayed();
 assert.equal(Boolean(review.reload), true, "a delayed read offers explicit recovery");
-await app.changeInventoryView(review, { searchQuery: "two" });
+probe.pages.inventory.onViewChange(review, { searchQuery: "two" }); await tick(false);
 assert.equal(review.queuedSearchQuery, "two");
 const pendingViewOpens = calls.filter(([name]) => name === "open").length;
 const pendingViewList = globalThis.inventoryHarness.listTasks;
@@ -733,7 +732,7 @@ assertSameNode(task.review.inventoryReview, review, "unrelated task-list observa
 assert.equal(review.queuedSearchQuery, "two", "background refresh preserves the latest typed search");
 assert.equal(calls.filter(([name]) => name === "open").length, pendingViewOpens);
 delayedView = null; viewRevision += 1; query = "one";
-retainedView.resolve(summary()); await firstQuery; await tick();
+retainedView.resolve(summary()); await tick();
 assert.equal(review.summary.search_query, "two");
 assert.equal(review.pending, null);
 assert.equal(review.queuedSearchQuery, null);
@@ -743,9 +742,9 @@ assert.equal(Boolean(review.reload), false, "retired delayed callback cannot res
 delayedView = defer();
 delayedOpen = defer();
 const failedRecovery = delayedOpen;
-const failedView = app.changeInventoryView(review, {searchQuery:"two"});
+probe.pages.inventory.onViewChange(review, {searchQuery:"two"});
 delayedView.reject(new Error("view unavailable"));
-await failedView;
+await tick(false);
 assert.equal(Boolean(review.reload), false, "a failed view change reads its review again before offering Reload view");
 failedRecovery.reject(new Error("recovery read unavailable"));
 await tick();
@@ -753,7 +752,7 @@ delayedOpen = null;
 assert.equal(task.review.inventoryReview, review);
 assert.equal(Boolean(review.reload), true, "Reload view appears when the automatic read fails too");
 delayedView = null;
-await app.changeInventoryView(review, {searchQuery:"two"});
+probe.pages.inventory.onViewChange(review, {searchQuery:"two"}); await tick(false);
 assert.equal(Boolean(review.reload), false);
 {
   // Every render while a search is sent or queued shows that query pending or
@@ -764,11 +763,11 @@ assert.equal(Boolean(review.reload), false);
   globalThis.inventoryRenders = {push: () => seen.push([review.pending, review.queuedSearchQuery])};
   delayedView = defer();
   const typedView = delayedView;
-  const typed = app.changeInventoryView(review, {searchQuery:"three"});
+  probe.pages.inventory.onViewChange(review, {searchQuery:"three"});
   assert.ok(seen.length > 0 && seen.every(([pending]) => pending === "view"),
     `a typed search renders only as pending: ${JSON.stringify(seen)}`);
   review.follow = {enabled:true, programmatic:false, anchorIndex:null, reads:slot("follow")};
-  await app.changeInventoryView(review, {searchQuery:"four"});
+  probe.pages.inventory.onViewChange(review, {searchQuery:"four"}); await tick(false);
   assert.equal(review.queuedSearchQuery, "four");
   assert.equal(review.follow.enabled, false, "a search typed while a view change is pending turns Follow off");
   review.follow = {enabled:true, programmatic:false, anchorIndex:null, reads:slot("follow")};
@@ -776,7 +775,7 @@ assert.equal(Boolean(review.reload), false);
   delayedView = defer();
   const flushedView = delayedView;
   viewRevision += 1; query = "three";
-  typedView.resolve(summary()); await typed; await tick();
+  typedView.resolve(summary()); await tick();
   assert.ok(seen.length > 0 && seen.every(([pending, queued]) => pending === "view" || queued !== null),
     `the queued search renders only as queued or pending: ${JSON.stringify(seen)}`);
   assert.equal(review.pending, "view", "the queued search was sent");
@@ -788,12 +787,12 @@ assert.equal(Boolean(review.reload), false);
   review.follow = savedFollow;
 }
 delayedDetail = defer();
-const sessionDetail = app.readInventoryDetail(review, real.node_id);
+probe.pages.inventory.onDetail(review, real.node_id);
 const retainedDetail = delayedDetail;
 delayedWindow = defer();
 const sessionWindowRead = delayedWindow;
-const sessionWindow = app.loadInventoryWindow(review, 12);
-const sessionQueued = app.loadInventoryWindow(review, 24);
+const sessionWindow = probe.pages.inventory.onWindow(review, 12);
+const sessionQueued = probe.pages.inventory.onWindow(review, 24);
 await listTask({ task_id: taskId, session_id: "4".repeat(32), session_state: "active",
   session_released: false, task_kind: "inventory", request_id: review.summary.request_id,
   plan_request_id: null, session_kind: "inventory" });
@@ -807,14 +806,14 @@ assert.equal(await sessionWindow, null);
 assert.equal(calls.filter(([name]) => name === "window").length, sessionWindowCount);
 assert.equal(review.message, null);
 retainedDetail.resolve({ ...fixture.detail, view_revision: review.summary.view_revision });
-await sessionDetail;
+await tick(false);
 assert.equal(review.detail, null, "changed session invalidates old details");
 complete(task); await tick();
 review = task.review.inventoryReview;
 const acknowledgedRow = fixture.views.acknowledged.window.rows.find((row) => row.row_id === "2");
 review.detail = { row: acknowledgedRow, state: "current", response: null };
 delayedVisibility = defer();
-const restoreOriginal = app.runInventoryAction(review, "restore", acknowledgedRow.node_id);
+probe.pages.inventory.onVisibility(review, "restore", acknowledgedRow.node_id);
 const restoreCall = calls.findLast(([name]) => name === "restore");
 assert.deepEqual(restoreCall.slice(1, 3), [taskId, task.snapshot.requestId]);
 assert.equal(restoreCall[4], review.summary.view_revision);
@@ -830,7 +829,7 @@ const restoreResult = { task_id: taskId, request_id: task.snapshot.requestId, ac
   expected_revision: review.summary.view_revision, total: 3, applied: 1, noop: 0,
   stale: 1, conflict: 1, unresolved_count: 0, disposition: "completed" };
 delayedVisibility.resolve(restoreResult);
-await restoreOriginal;
+await tick(false);
 delayedVisibility = null;
 assert.equal(task.attempts.inventoryAction.pending, false);
 assert.match(wording(task.attempts.inventoryAction.message), /1 stale, 1 conflicted, 0 unresolved/);
@@ -843,14 +842,14 @@ await tick();
 assert.equal(task.review.inventoryReview, review, "failed post-effect rebuild keeps prior publication");
 assert.equal(task.review.inventoryViewUnconfirmed, true);
 delayedOpen = null;
-await app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+await app.readInventory(task, "invalidated");
 review = task.review.inventoryReview;
 assert.equal(task.review.inventoryViewUnconfirmed, false);
 review.detail = { row: acknowledgedRow, state: "current", response: null };
-await app.runInventoryAction(review, "acknowledge", acknowledgedRow.node_id);
+probe.pages.inventory.onVisibility(review, "acknowledge", acknowledgedRow.node_id); await tick(false);
 assert.match(wording(task.attempts.inventoryAction.message), /1 applied, 0 already set, 1 stale, 0 conflicted, 1 unresolved/);
 review = task.review.inventoryReview;
-await app.changeInventorySelection(review, null, true);
+probe.pages.inventory.onSelect(review, null, true); await tick(false);
 await listTask({...taskSnapshot, session_id:"5".repeat(32), request_id:"5".repeat(32),
   session_state:"refused", session_released:true});
 probe.settings(); probe.select(taskId); await tick();
@@ -859,8 +858,8 @@ assert.notEqual(review.summary.request_id, task.snapshot.requestId);
 assert.ok(review.summary.selected_file_count > 0);
 review.detail = { row: acknowledgedRow, state: "current", response: null };
 const beforeStaleActions = calls.length;
-await app.runInventoryAction(review, "restore", acknowledgedRow.node_id);
-await app.changeInventorySelection(review, null, false);
+probe.pages.inventory.onVisibility(review, "restore", acknowledgedRow.node_id); await tick(false);
+probe.pages.inventory.onSelect(review, null, false); await tick(false);
 probe.pages.inventory.onStart(review, "verify", null); await tick(false);
 assert.equal(calls.length, beforeStaleActions,
   "reopening a prior publication cannot admit visibility, selection or Integrity");
@@ -974,7 +973,7 @@ await listTask({ task_id: taskId, session_id: "c".repeat(32), session_state: "re
 await tick();
 const retainedBeforeRefusal = task.review.inventoryReview;
 delayedOpen = defer();
-const refusedOpen = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+const refusedOpen = app.readInventory(task, "invalidated");
 delayedOpen.resolve(Promise.reject(Object.assign(new Error("details unavailable"), { code: "task_unavailable" })));
 await refusedOpen;
 assert.equal(task.review.inventoryReview, retainedBeforeRefusal);
@@ -985,7 +984,7 @@ assert.match(wording(task.causes.inventoryError), /select Refresh inventory\.$/,
 assert.equal(task.review.inventoryReloadAvailable, false, "refused scan requires Refresh instead");
 assert.equal(task.attempts.inventoryAction.message, null, "refused scan retains no pending-result promise");
 delayedOpen = defer();
-const transportFailedOpen = app.requestReviewRead(app.INVENTORY_SURFACE, task, "invalidated");
+const transportFailedOpen = app.readInventory(task, "invalidated");
 delayedOpen.resolve(Promise.reject(new Error("transport unavailable")));
 await transportFailedOpen;
 // U9: beside the retained review the retry guidance is Reload view alone.
@@ -996,13 +995,13 @@ delayedOpen = null;
 
 review = task.review.inventoryReview;
 delayedDetail = defer();
-const closeDetail = app.readInventoryDetail(review, real.node_id);
+probe.pages.inventory.onDetail(review, real.node_id);
 const retainedCloseDetail = delayedDetail;
 delayedWindow = defer();
 const closeWindowRead = delayedWindow;
 const beforeCloseReads = calls.filter(([name]) => name === "window").length;
-const closeWindow = app.loadInventoryWindow(review, 12);
-const closeQueued = app.loadInventoryWindow(review, 24);
+const closeWindow = probe.pages.inventory.onWindow(review, 12);
+const closeQueued = probe.pages.inventory.onWindow(review, 24);
 const closeReads = calls.filter(([name]) => name === "window").length;
 assert.equal(closeReads, beforeCloseReads + 1, "close witness holds a current viewport bridge read");
 probe.close(taskId); await tick();
@@ -1013,7 +1012,7 @@ closeWindowRead.resolve(Promise.reject(new Error("retired closed-task window")))
 assert.equal(await closeWindow, null);
 assert.equal(calls.filter(([name]) => name === "window").length, closeReads);
 retainedCloseDetail.resolve({ ...fixture.detail, view_revision: review.summary.view_revision });
-await closeDetail;
+await tick(false);
 assert.equal(review.detail, null, "Close invalidates outstanding details");
 assert.ok(renders.some((value) => value === task));
 assert.equal(typeof probe.pages.inventory.onReload, "function");
@@ -1101,22 +1100,33 @@ update(executionTask, executionSessionId,
     presentation:{...executeProgressSnapshot.presentation, value:10}});
 assert.equal(executionTask.review.workPane, "plan", "later verification progress respects a manual return to Plan");
 probe.switchPane("verify");
-assert.equal(app.planFollowTarget(executionTask), "5".repeat(32),
+const verifyAnchors = [];
+globalThis.inventoryHarness.getPlanOperationAnchor = (_task, _session, view_revision, id) => {
+  verifyAnchors.push(id);
+  return Promise.resolve({disposition:"current", view_revision, node_id:null, index:null});
+};
+await tick(false);
+executionReview = executionTask.review.review;
+probe.pages.plan.onNavigateCurrent(executionReview, false);
+await tick(false);
+assert.deepEqual(verifyAnchors, ["5".repeat(32)],
   "linked Verify keeps its last real verification target between files");
 update(executionTask, executionSessionId,
   {...executeProgressSnapshot, phase:null, gap_first_missed_seq:7, lifecycle_state:"paused"});
-assert.equal(app.planFollowTarget(executionTask), null, "a new Gap retires the linked verification target");
+assert.equal(executionReview.follow.hasTarget, false, "a new Gap retires the linked verification target");
 update(executionTask, executionSessionId,
   {...executeProgressSnapshot, verify_entered:true, phase:"verify", gap_first_missed_seq:8, lifecycle_state:"paused",
     active_item:{item_id:"6".repeat(32), item_type:"operation"}});
 update(executionTask, executionSessionId,
   {...executeProgressSnapshot, verify_entered:true, phase:"verify", gap_first_missed_seq:8, lifecycle_state:"running",
     last_settled_integrity_item_id:"6".repeat(32)});
-assert.equal(app.planFollowTarget(executionTask), "6".repeat(32),
+probe.pages.plan.onNavigateCurrent(executionReview, false);
+await tick(false);
+assert.deepEqual(verifyAnchors, ["5".repeat(32), "6".repeat(32)],
   "fresh active verification evidence in a recovered snapshot remains the next between-file target");
 update(executionTask, executionSessionId,
   {...executeProgressSnapshot, verify_entered:true, phase:null, gap_first_missed_seq:8, loss_count:2});
-assert.equal(app.planFollowTarget(executionTask), null, "a second loss with unchanged first gap clears linked navigation");
+assert.equal(executionReview.follow.hasTarget, false, "a second loss with unchanged first gap clears linked navigation");
 await tick();
 executionReview = executionTask.review.review;
 assert.equal(executionReview.follow.enabled, false, "reopening a linked run retains the Follow choice");
@@ -1204,9 +1214,9 @@ let d1Review = {...fixture.views.default, summary:{...fixture.views.default.summ
 d1Task.review.inventoryReview = d1Review;
 const selectionCalls = calls.filter(([name]) => name === "select").length;
 delayedSelection = defer();
-const unavailableSelection = app.changeInventorySelection(d1Review, null, false);
+probe.pages.inventory.onSelect(d1Review, null, false);
 delayedSelection.resolve(Promise.reject(new Error("selection transport unavailable")));
-await unavailableSelection;
+await tick(false);
 delayedSelection = null;
 await tick();
 assert.equal(calls.filter(([name]) => name === "select").length, selectionCalls + 1,
@@ -1215,12 +1225,12 @@ assert.equal(d1Task.review.inventoryReview, d1Review,
   "transport uncertainty adopts authoritative state without discarding tree custody");
 d1Review = d1Task.review.inventoryReview;
 selectionDisposition = "conflict";
-await app.changeInventorySelection(d1Review, null, false);
+probe.pages.inventory.onSelect(d1Review, null, false); await tick(false);
 assert.equal(calls.filter(([name]) => name === "select").length, selectionCalls + 2);
 assert.match(wording(d1Review.message), /changed elsewhere/i);
 selectionDisposition = "current";
 const selectionRevision = d1Review.summary.view_revision;
-await app.changeInventorySelection(d1Review, null, true);
+probe.pages.inventory.onSelect(d1Review, null, true); await tick(false);
 assert.equal(calls.filter(([name]) => name === "select").length, selectionCalls + 3);
 assert.deepEqual(calls.findLast(([name]) => name === "select").slice(1),
   [d1TaskId, d1RequestId, selectionRevision, null, true]);
@@ -1562,12 +1572,12 @@ globalThis.inventoryHarness.getPlanWindow = (...args) => {
   calls.push(["plan-window", ...args]); return freshWindow.promise;
 };
 planSummaryResponse = cacheSummary;
-const staleDetailWork = app.readExecutionDetail(cacheReview, cacheRow);
+probe.pages.plan.onExecutionDetail(cacheReview, cacheRow);
 const beforeVisibleRelease = calls.length;
 release(cacheOwner, cacheOwner.snapshot.sessionId);
 assert.equal(cacheReview.executionDetail, null, "scan release retires pending evidence detail");
 staleDetail.resolve({disposition:"current", evidence:{state:"recorded-copy", content:{digest:"old"}}});
-await staleDetailWork;
+await tick(false);
 assert.equal(cacheReview.executionDetail, null, "a retired response cannot reinstall the old digest");
 freshWindow.resolve({...cacheReview.window}); await tick();
 cacheReview = cacheOwner.review.review;
@@ -1620,14 +1630,14 @@ globalThis.inventoryHarness.getPlanDetail = () => { const held = defer(); planRe
 globalThis.inventoryHarness.getExecutionDetail = () => { const held = defer(); evidenceReplies.push(held); return held.promise; };
 const reloadBefore = cacheReview.reload;
 const olderPlan = app.readPlanDetail(cacheReview, cacheRow);
-const olderEvidence = app.readExecutionDetail(cacheReview, cacheRow);
+probe.pages.plan.onExecutionDetail(cacheReview, cacheRow);
 const newerPlan = app.readPlanDetail(cacheReview, cacheRow);
-const newerEvidence = app.readExecutionDetail(cacheReview, cacheRow);
+probe.pages.plan.onExecutionDetail(cacheReview, cacheRow);
 const newerPlanDetail = cacheReview.planDetail, newerEvidenceDetail = cacheReview.executionDetail;
 assert.deepEqual([planReplies.length, evidenceReplies.length], [2, 2], "each detail read reaches the host");
 const rendersBefore = renders.length;
 planReplies[0].resolve({disposition:"conflict"}); await olderPlan;
-evidenceReplies[0].resolve({disposition:"conflict"}); await olderEvidence;
+evidenceReplies[0].resolve({disposition:"conflict"}); await tick(false);
 assert.equal(renders.length, rendersBefore, "an overtaken detail read does not repaint");
 assert.equal(cacheReview.reload, reloadBefore, "an overtaken Plan detail read asks for no reload");
 assert.ok(cacheReview.planDetail === newerPlanDetail && newerPlanDetail.state === "loading",
@@ -1635,7 +1645,7 @@ assert.ok(cacheReview.planDetail === newerPlanDetail && newerPlanDetail.state ==
 assert.ok(cacheReview.executionDetail === newerEvidenceDetail, "an overtaken execution detail read retires no newer detail");
 assert.equal(cacheOwner.review.executionWindowDirty, false, "an overtaken execution detail read marks no window dirty");
 planReplies[1].resolve({disposition:"current", view_revision:cacheReview.summary.view_revision}); await newerPlan;
-evidenceReplies[1].resolve({disposition:"current", evidence:{state:"superseded", content:null}}); await newerEvidence;
+evidenceReplies[1].resolve({disposition:"current", evidence:{state:"superseded", content:null}}); await tick(false);
 assert.deepEqual([newerPlanDetail.state, newerEvidenceDetail.state], ["current", "current"]);
 globalThis.inventoryHarness.getPlanDetail = priorPlanDetail;
 globalThis.inventoryHarness.getExecutionDetail = priorEvidence;
@@ -1691,10 +1701,14 @@ globalThis.inventoryHarness.setInventoryHighlightedSelection = (taskId, requestI
   return Promise.resolve({...authoritativeHighlight, disposition:highlight === authoritativeHighlight.highlight_revision
     ? "current" : "conflict"});
 };
+function highlight(review, ...gesture) {
+  probe.pages.inventory.onHighlight(review, ...gesture);
+  return review.highlightQueue;
+}
 // A held Shift+Down extends the range from the pending target, or its painted focus.
 const extendDown = (review, nodeAt = index => completeRows.find(row => row.visible_index === index)?.node_id ?? null) => {
   const from = probe.pages.inventory.onTravelTarget(review) ?? review.summary.highlight_focus_visible_index;
-  return app.queueRowHighlight(review, "extend", nodeAt(from + 1), true, true, from + 1, from);
+  return highlight(review, "extend", nodeAt(from + 1), true, from + 1, from);
 };
 heldHighlight = defer();
 let highlightWork = extendDown(alignedReview);
@@ -1724,23 +1738,23 @@ await highlightWork;
 assert.equal(alignedReview.summary.highlight_revision, 2, "retired keyboard receipt cannot paint");
 assert.equal(alignedReview.highlightReceipt.highlight_revision, 3, "admitted mutation retains custody");
 assert.equal(alignedReview.keyboardRevealWindow, null);
-const reconciled = await app.loadInventoryWindow(alignedReview, 239);
+const reconciled = await probe.pages.inventory.onWindow(alignedReview, 239);
 assert.equal(alignedReview.summary.highlight_revision, 2, "an uncommitted page cannot change checkbox scope");
 Object.assign(alignedReview, reconciled);
 assert.equal(alignedReview.summary.highlight_revision, 3, "fresh scroll reconciles the retained receipt");
 assert.equal(alignedReview.keyboardRevealWindow, null, "receipt reconciliation cannot reclaim keyboard focus");
 assert.notEqual(alignedReview.stagedRevision, interruptedReceipt.highlight_revision,
   "reconciliation cannot stage a retired range");
-app.queueRowHighlight(alignedReview, "clear", null, true);
-await app.queueRowHighlight(alignedReview, "toggle", endpoint(272), true);
+highlight(alignedReview, "clear", null);
+await highlight(alignedReview, "toggle", endpoint(272));
 
 heldHighlight = defer();
 highlightWork = extendDown(alignedReview);
 await tick();
 const selectedAt = alignedReview.summary.highlight_revision;
-const rangeWork = app.changeInventorySelection(alignedReview, null, true, true);
+probe.pages.inventory.onHighlightedSelect(alignedReview, true);
 heldHighlight.resolve(heldHighlight.receipt); heldHighlight = null;
-await highlightWork; await rangeWork;
+await highlightWork; await tick(false);
 assert.equal(rangeSelections.at(-1).highlight, selectedAt, "range checkbox retains its displayed highlight revision");
 assert.equal(alignedReview.summary.selected_file_count, 0);
 assert.match(wording(alignedReview.message), /Highlight the intended items again/);
@@ -1755,8 +1769,8 @@ heldOverlay = defer();
 const overlayReceipt = heldOverlay;
 const overlayWork = app.refreshInventoryOverlay(alignedTask);
 await tick();
-app.queueRowHighlight(alignedReview, "clear", null, true);
-await app.queueRowHighlight(alignedReview, "toggle", endpoint(279), true);
+highlight(alignedReview, "clear", null);
+await highlight(alignedReview, "toggle", endpoint(279));
 overlayReceipt.resolve(staleOverlay);
 await overlayWork;
 assert.equal(alignedReview.window.highlight_revision, authoritativeHighlight.highlight_revision,
@@ -1768,7 +1782,7 @@ heldOverlay = defer();
 const oldOffsetReceipt = heldOverlay;
 const oldOffsetWork = app.refreshInventoryOverlay(alignedTask);
 await tick();
-Object.assign(alignedReview, await app.loadInventoryWindow(alignedReview, 239));
+Object.assign(alignedReview, await probe.pages.inventory.onWindow(alignedReview, 239));
 oldOffsetReceipt.resolve(alignedWindow(0));
 await oldOffsetWork;
 assert.equal(alignedReview.window.offset, 239, "a held overlay cannot roll the foreground viewport back");
@@ -1840,7 +1854,7 @@ for (const [kind, failReread] of [["window", false], ["detail", false], ["window
   }
   const rejectedWork = app.refreshInventoryOverlay(alignedTask);
   await tick();
-  Object.assign(alignedReview, await app.loadInventoryWindow(alignedReview, 239));
+  Object.assign(alignedReview, await probe.pages.inventory.onWindow(alignedReview, 239));
   const settledReads = rowReads.length;
   overlayFactRevision += 1;
   failNextWindow = failReread;
@@ -1874,7 +1888,7 @@ rejectedWindow = defer();
 const retiredOverlayRead = rejectedWindow;
 const retiredOverlayWork = app.refreshInventoryOverlay(alignedTask);
 await tick();
-Object.assign(alignedReview, await app.loadInventoryWindow(alignedReview, 239));
+Object.assign(alignedReview, await probe.pages.inventory.onWindow(alignedReview, 239));
 const retiredOverlayReads = rowReads.length;
 const retiredOverlayRevision = alignedReview.window.integrity.revision;
 alignedReview.activeNodeId = alignedReview.localNodeId;
@@ -1894,10 +1908,10 @@ assert.equal(alignedTask.review.inventoryReview.window.integrity.revision, overl
 // changes the server. Navigation must reconcile both known and lost receipts.
 for (const outcome of ["receipt", "lost"]) {
   const interruptedReview = alignedTask.review.inventoryReview;
-  app.queueRowHighlight(interruptedReview, "clear", null, true);
+  highlight(interruptedReview, "clear", null);
   heldHighlight = defer();
   const interruptedMutation = heldHighlight;
-  const interruptedWork = app.queueRowHighlight(interruptedReview, "toggle", endpoint(261), true);
+  const interruptedWork = highlight(interruptedReview, "toggle", endpoint(261));
   await tick();
   const mutationCount = rowMutations.length;
   probe.pages.inventory.onInterrupt(interruptedReview);
@@ -1921,14 +1935,14 @@ for (const outcome of ["receipt", "lost"]) {
     session_released:alignedTask.snapshot.sessionReleased, task_kind:alignedTask.snapshot.taskKind,
     request_id:alignedTask.snapshot.requestId, plan_request_id:null, session_kind:alignedTask.snapshot.sessionKind,
   }]});
-  const firstSearch = app.changeInventoryView(interruptedReview, {searchQuery:"first"});
+  probe.pages.inventory.onViewChange(interruptedReview, {searchQuery:"first"});
   await tick();
-  await app.changeInventoryView(interruptedReview, {searchQuery:"latest"});
+  probe.pages.inventory.onViewChange(interruptedReview, {searchQuery:"latest"}); await tick(false);
   await requestList();
   assertSameNode(alignedTask.review.inventoryReview, interruptedReview,
     `${outcome}: pending foreground custody does not depend on a confirmed cache`);
   assert.equal(interruptedReview.queuedSearchQuery, "latest");
-  searchResponse.resolve(authoritativeHighlight); await firstSearch; await tick();
+  searchResponse.resolve(authoritativeHighlight); await tick();
   assert.equal(interruptedReview.summary.search_query, "latest");
   assert.equal(searchCommands, 2, "the latest queued query receives exactly its own command");
   globalThis.inventoryHarness.updateInventoryView = previousUpdate;
@@ -2143,7 +2157,7 @@ followReview = followTask.review.inventoryReview;
 probe.pages.inventory.onNavigateCurrent(followReview, true); await tick();
 assert.equal(followReview.follow.enabled, true);
 delayedOpen = defer();
-const followReload = app.requestReviewRead(app.INVENTORY_SURFACE, followTask, "invalidated");
+const followReload = app.readInventory(followTask, "invalidated");
 const duringLoad = followAnchors.length;
 update(followTask, followTask.snapshot.sessionId, followSnapshot("1:2"));
 assert.equal(followAnchors.length, duringLoad, "loading retains current target without reading through the old owner");
@@ -2462,7 +2476,7 @@ function seedViewport(nodeId = "viewport-item") {
     activeRefreshTarget:{node_id:"keyboard-item", viewRevision:0, publication:restoreTask.snapshot.requestId}});
 }
 seedViewport();
-await app.requestReviewRead(app.INVENTORY_SURFACE, restoreTask, "invalidated");
+await app.readInventory(restoreTask, "invalidated");
 assert.deepEqual(viewportReads, [
   {offset:280, limit:1, anchor:"viewport-item"},
   {offset:320, limit:256, anchor:"keyboard-item"},
@@ -2472,12 +2486,12 @@ assert.equal(restoreTask.review.inventoryReview.scrollTop, 320 * 24 + 7,
 assert.equal(restoreTask.review.inventoryReview.activeNodeId, "keyboard-item");
 assert.equal(restoreTask.review.inventoryReview.passiveRevealWindow, restoreTask.review.inventoryReview.window);
 seedViewport(); anchorIndex = null; restoredTotal = 200; viewportReads.length = 0;
-await app.requestReviewRead(app.INVENTORY_SURFACE, restoreTask, "invalidated");
+await app.readInventory(restoreTask, "invalidated");
 assert.equal(restoreTask.review.inventoryReview.scrollTop, 190 * 24,
   "a deleted or filtered-out anchor falls back to the old offset clamped to the last page");
 assert.equal(viewportReads.at(-1).offset, 190);
 seedViewport(null); restoredTotal = 0; viewportReads.length = 0;
-await app.requestReviewRead(app.INVENTORY_SURFACE, restoreTask, "invalidated");
+await app.readInventory(restoreTask, "invalidated");
 assert.equal(restoreTask.review.inventoryReview.scrollTop, 0);
 assert.deepEqual(viewportReads.map(value => value.limit), [256], "no anchor needs no lookup");
 for (const leave of [() => probe.switchPane("plan"),
@@ -2485,7 +2499,7 @@ for (const leave of [() => probe.switchPane("plan"),
   probe.select(restoreTask.id); probe.switchPane("verify"); await tick();
   seedViewport(); restoredTotal = 600; heldRestore = defer(); viewportReads.length = 0;
   const retained = restoreTask.review.inventoryReview;
-  const pending = app.requestReviewRead(app.INVENTORY_SURFACE, restoreTask, "invalidated"); await tick();
+  const pending = app.readInventory(restoreTask, "invalidated"); await tick();
   assertSameNode(restoreTask.review.inventoryReview, retained, "lookup never publishes a first-page placeholder");
   leave();
   heldRestore.resolve({...fixture.views.maximum.window, anchor_node_id:"viewport-item",
@@ -2497,7 +2511,7 @@ for (const leave of [() => probe.switchPane("plan"),
 probe.select(restoreTask.id); probe.switchPane("verify"); await tick();
 seedViewport(null); heldRestore = defer();
 const finalReadReview = restoreTask.review.inventoryReview;
-const finalRead = app.requestReviewRead(app.INVENTORY_SURFACE, restoreTask, "invalidated"); await tick();
+const finalRead = app.readInventory(restoreTask, "invalidated"); await tick();
 probe.switchPane("plan");
 heldRestore.resolve({...fixture.views.maximum.window});
 await finalRead; heldRestore = null;
@@ -2513,7 +2527,7 @@ assertSameNode(restoreTask.review.inventoryReview, finalReadReview, "late final-
     ...fixture.views.maximum.summary, task_id:restoreTask.id, location_id:location,
     request_id:"9".repeat(32), visible_row_count:restoredTotal,
   });
-  await app.requestReviewRead(app.INVENTORY_SURFACE, restoreTask, "invalidated");
+  await app.readInventory(restoreTask, "invalidated");
   assert.equal(restoreTask.review.inventoryReview.summary.request_id, "9".repeat(32));
   assert.deepEqual(viewportReads, [
     {offset:280, limit:1, anchor:"viewport-item"},
@@ -2547,20 +2561,20 @@ globalThis.inventoryHarness.getInventoryDetail = (_taskId, revision, nodeId) => 
   return heldEvidence?.promise ?? Promise.resolve({...fixture.detail, view_revision:revision, node_id:nodeId});
 };
 probe.select(alignedTask.id); await tick();
-await app.requestReviewRead(app.INVENTORY_SURFACE, alignedTask, "invalidated"); await tick();
+await app.readInventory(alignedTask, "invalidated"); await tick();
 const priorDetailReview = alignedTask.review.inventoryReview;
-app.queueRowHighlight(priorDetailReview, "replace", detailRows[0].node_id, true);
+highlight(priorDetailReview, "replace", detailRows[0].node_id);
 await tick();
 assert.equal(priorDetailReview.detail.row.node_id, detailRows[0].node_id);
 heldEvidence = defer();
-const olderEvidence = app.readInventoryDetail(priorDetailReview, detailRows[0].node_id);
+probe.pages.inventory.onDetail(priorDetailReview, detailRows[0].node_id);
 detailSummary = {...detailSummary, view_revision:81, highlight_revision:11};
 const oldEvidenceReply = heldEvidence; heldEvidence = null;
-await app.requestReviewRead(app.INVENTORY_SURFACE, alignedTask, "invalidated"); await tick();
+await app.readInventory(alignedTask, "invalidated"); await tick();
 const refreshedDetail = alignedTask.review.inventoryReview.detail;
 assert.equal(refreshedDetail.response.view_revision, 81);
 assert.equal(refreshedDetail.row.node_id, detailRows[0].node_id);
-oldEvidenceReply.resolve({...fixture.detail, view_revision:80}); await olderEvidence;
+oldEvidenceReply.resolve({...fixture.detail, view_revision:80}); await tick(false);
 assertSameNode(alignedTask.review.inventoryReview.detail, refreshedDetail, "old detail cannot overwrite refreshed evidence");
 assert.ok(evidenceReads.some(read => read.revision === 81 && read.nodeId === detailRows[0].node_id));
 let heldMetadata = null;
@@ -2573,7 +2587,7 @@ globalThis.inventoryHarness.getInventoryWindow = (_taskId, revision, offset, lim
   return limit === 1 && heldMetadata !== null ? heldMetadata.promise : Promise.resolve(response);
 };
 const beforeOffwindowReload = alignedTask.review.inventoryReview;
-await app.requestReviewRead(app.INVENTORY_SURFACE, alignedTask, "invalidated"); await tick();
+await app.readInventory(alignedTask, "invalidated"); await tick();
 assert.notEqual(alignedTask.review.inventoryReview, beforeOffwindowReload);
 assert.equal(alignedTask.review.inventoryReview.detail?.row.node_id, detailRows[0].node_id,
   "refresh rereads off-window focused item metadata without replacing the displayed window");
@@ -2581,15 +2595,15 @@ assert.equal(alignedTask.review.inventoryReview.window.rows[0].node_id, detailRo
 assert.deepEqual(metadataReads.at(-1), {revision:81, offset:detailRows[0].visible_index, limit:1});
 heldMetadata = defer();
 const metadataReview = alignedTask.review.inventoryReview;
-const delayedMetadata = app.readInventoryDetail(metadataReview, detailRows[0].node_id);
+probe.pages.inventory.onDetail(metadataReview, detailRows[0].node_id);
 await tick();
 metadataReview.localNodeId = detailRows[1].node_id;
 metadataReview.summary = {...metadataReview.summary, highlight_focus_node_id:detailRows[1].node_id,
   highlight_focus_visible_index:detailRows[1].visible_index};
-await app.readInventoryDetail(metadataReview, detailRows[1].node_id);
+probe.pages.inventory.onDetail(metadataReview, detailRows[1].node_id); await tick(false);
 const newerFocusDetail = metadataReview.detail;
 heldMetadata.resolve({...fixture.views.default.window, view_revision:81,
-  rows:[detailRows[0]]}); await delayedMetadata; heldMetadata = null;
+  rows:[detailRows[0]]}); await tick(false); heldMetadata = null;
 assertSameNode(metadataReview.detail, newerFocusDetail, "delayed metadata cannot overwrite newer focus details");
 // Two off-window focus reads both hold a null detail until their rows arrive,
 // so only the detail read token tells the older read from the newer one.
@@ -2606,22 +2620,22 @@ const readsBefore = evidenceReads.length;
 metadataReview.localNodeId = olderRow.node_id;
 metadataReview.summary = {...metadataReview.summary, highlight_focus_node_id:olderRow.node_id,
   highlight_focus_visible_index:olderRow.visible_index};
-const olderFocus = app.readInventoryDetail(metadataReview, olderRow.node_id);
+probe.pages.inventory.onDetail(metadataReview, olderRow.node_id);
 metadataReview.localNodeId = newerRow.node_id;
 metadataReview.summary = {...metadataReview.summary, highlight_focus_node_id:newerRow.node_id,
   highlight_focus_visible_index:newerRow.visible_index};
-const newerFocus = app.readInventoryDetail(metadataReview, newerRow.node_id);
+probe.pages.inventory.onDetail(metadataReview, newerRow.node_id);
 assert.equal(heldFocusReads.length, 2, "each off-window focus reads its row");
 assert.equal(metadataReview.detail, null, "neither off-window read holds a row yet");
-heldFocusReads[0].resolve(focusWindow(olderRow)); await olderFocus;
-heldFocusReads[1].resolve(focusWindow(newerRow)); await newerFocus;
+heldFocusReads[0].resolve(focusWindow(olderRow)); await tick(false);
+heldFocusReads[1].resolve(focusWindow(newerRow)); await tick(false);
 assert.equal(metadataReview.detail?.row.node_id, newerRow.node_id, "the newer off-window focus read wins");
 assert.ok(!evidenceReads.slice(readsBefore).some(read => read.nodeId === olderRow.node_id),
   "the older off-window focus read reads no evidence");
 globalThis.inventoryHarness.getInventoryWindow = priorWindow;
 }
 detailSummary = {...detailSummary, view_revision:82, highlight_focus_visible_index:null};
-await app.requestReviewRead(app.INVENTORY_SURFACE, alignedTask, "invalidated"); await tick();
+await app.readInventory(alignedTask, "invalidated"); await tick();
 assert.equal(alignedTask.review.inventoryReview.detail, null, "a filter-suppressed focus has no stale details or invented neighbor");
 }
 // A reliable verification phase can arrive before the initial review load's
@@ -2698,15 +2712,15 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
       return originalClose(...args);
     };
     delayedVisibility = defer();
-    const sent = app.runInventoryAction(initialReview, "restore", null);
+    probe.pages.inventory.onVisibility(initialReview, "restore", null);
     probe.close(searchTaskId);
     assert.deepEqual(closed, [], "pending Restore holds Close");
     Object.assign(delayedVisibility.recovery, {state:"fixed-unknown", canCheck:false});
     delayedVisibility.reject(new OutcomeUnavailableError("invalid Restore response"));
-    await sent;
+    await tick(false);
     delayedVisibility = null;
     const before = calls.filter(([name]) => name === "restore").length;
-    await app.runInventoryAction(initialReview, "restore", null);
+    probe.pages.inventory.onVisibility(initialReview, "restore", null); await tick(false);
     assert.equal(calls.filter(([name]) => name === "restore").length, before);
     probe.close(searchTaskId);
     await tick();
@@ -2715,17 +2729,17 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     continue;
   }
   if (outcome === "search-first") {
-    const searching = app.changeInventoryView(initialReview, {searchQuery:"first"});
+    probe.pages.inventory.onViewChange(initialReview, {searchQuery:"first"});
     probe.pages.inventory.onStart(initialReview, "verify", trigger); await tick(false);
     assert.equal(startWrites.length, 0, "an in-flight view cannot race a new start");
-    viewReceipt.resolve({...current}); await searching;
+    viewReceipt.resolve({...current}); await tick(false);
     assert.equal(owner.review.inventoryReview.summary.search_query, "first");
     continue;
   }
   probe.pages.inventory.onStart(initialReview, "verify", trigger);
   assert.equal(startWrites.length, 1, "the fixture reaches real start submission");
-  await app.changeInventoryView(initialReview, {searchQuery:"first"});
-  await app.changeInventoryView(initialReview, {searchQuery:"latest"});
+  probe.pages.inventory.onViewChange(initialReview, {searchQuery:"first"}); await tick(false);
+  probe.pages.inventory.onViewChange(initialReview, {searchQuery:"latest"}); await tick(false);
   assert.deepEqual(searchWrites, [], "pending start admission defers search submission");
   assert.equal(initialReview.queuedSearchQuery, "latest");
   assert.equal(startWrites.length, 1);
@@ -2812,7 +2826,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   };
   const loaded = review.window;
   for (let index = 101; index <= 112; index += 1) {
-    app.queueRowHighlight(review, "replace", holdNode(index), true, true, index, index - 1);
+    highlight(review, "replace", holdNode(index), true, index, index - 1);
     assert.equal(review.localNodeId, holdNode(index), "each held step paints immediately");
     await advanceClock(33);
   }
@@ -2824,15 +2838,15 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
 
   // A fresh Ctrl after ordinary travel seeds the local row. A second Ctrl
   // keeps the existing set; Escape abandons the set without a host mutation.
-  await app.queueRowHighlight(review, "toggle", holdNode(115), true, false, undefined, 112, holdNode(112));
+  await highlight(review, "toggle", holdNode(115), false, undefined, 112, holdNode(112));
   assert.equal(review.stagedRevision, server.highlight_revision);
-  await app.queueRowHighlight(review, "toggle", holdNode(118), true, false, undefined, 115, holdNode(115));
-  app.queueRowHighlight(review, "clear", null, true);
+  await highlight(review, "toggle", holdNode(118), false, undefined, 115, holdNode(115));
+  highlight(review, "clear", null);
   assert.equal(review.stagedRevision, null);
   assert.equal(review.localNodeId, null);
   assert.deepEqual(mutations.map(({gesture, nodeId}) => [gesture, nodeId]), [
     ["replace", holdNode(112)], ["toggle", holdNode(115)], ["toggle", holdNode(118)]]);
-  await app.queueRowHighlight(review, "toggle", holdNode(112), true);
+  await highlight(review, "toggle", holdNode(112));
   assert.equal(mutations.at(-1).gesture, "replace", "Ctrl with no origin starts a new set");
 
   // A lost extension withdraws confirmation of a previously adopted range.
@@ -2878,8 +2892,8 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   // Shift from a detached local origin resolves both endpoints under the
   // same view. The stale host focus at 100 supplies neither endpoint.
   resetAt(100, 700);
-  app.queueRowHighlight(review, "replace", holdNode(103), true);
-  await app.queueRowHighlight(review, "extend", null, true, true, 104, 103);
+  highlight(review, "replace", holdNode(103));
+  await highlight(review, "extend", null, true, 104, 103);
   assert.deepEqual(sent.map(([, gesture, nodeId]) => [gesture, nodeId]), [
     ["replace", holdNode(103)], ["extend", holdNode(104)]]);
   assert.equal(review.localNodeId, holdNode(104));
@@ -2889,7 +2903,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   for (const gesture of ["toggle", "extend", "add-range"]) {
     resetAt(100, 0);
     land(103);
-    await app.queueRowHighlight(review, gesture, holdNode(101), true);
+    await highlight(review, gesture, holdNode(101));
     assert.equal(sent.length, 1);
     assert.notEqual(review.stagedRevision, server.highlight_revision);
     assert.deepEqual(refused(), [null, "highlight_changed_retry", "highlight_changed_retry"]);
@@ -2903,7 +2917,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     const shown = review.summary;
     if (where === "publication") otherPublication = true;
     else server = {...server, view_revision:server.view_revision + 1};
-    app.queueRowHighlight(review, "extend", where === "lookup" ? null : holdNode(101), true, true, 101, 100);
+    highlight(review, "extend", where === "lookup" ? null : holdNode(101), true, 101, 100);
     await settleRun();
     if (where === "publication") otherPublication = false;
     else server = {...server, view_revision:server.view_revision - 1};
@@ -2921,14 +2935,14 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     const readWindow = globalThis.inventoryHarness.getInventoryWindow;
     globalThis.inventoryHarness.getInventoryWindow = (_id, _revision, offset) =>
       Promise.resolve({...holdWindow(offset), rows:[]});
-    app.queueRowHighlight(review, "extend", null, true, true, 101, 100);
+    highlight(review, "extend", null, true, 101, 100);
     await settleRun();
     globalThis.inventoryHarness.getInventoryWindow = readWindow;
     assert.deepEqual([sent.length, ...refused()], [0, null, "inventory_changed", "inventory_changed"],
       "a lookup without the row: Reload view with the changed message");
     resetAt(100, 0);
     landAfter = true;
-    app.queueRowHighlight(review, "extend", holdNode(101), true, true, 101, 100);
+    highlight(review, "extend", holdNode(101), true, 101, 100);
     await settleRun();
     assert.deepEqual([sent.length, ...refused()], [1, null, "highlight_unavailable", "highlight_unavailable"],
       "a paint read of a newer highlight: Reload view with the unavailable message");
@@ -2936,11 +2950,11 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     resetAt(100, 700);
     sent.length = 0;
     holding = true;
-    const running = app.loadInventoryWindow(review, 0);
+    const running = probe.pages.inventory.onWindow(review, 0);
     await tick(false);
-    app.queueRowHighlight(review, "extend", null, true, true, 101, 100);
+    highlight(review, "extend", null, true, 101, 100);
     await tick(false);
-    const competing = app.loadInventoryWindow(review, 64);
+    const competing = probe.pages.inventory.onWindow(review, 64);
     await tick(false);
     holding = false;
     while (replies.length > 0) { replies.shift()(); await tick(false); }
@@ -3015,7 +3029,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   globalThis.inventoryHarness.createTask = () => created.promise;
   delayedSelection = defer();
   const heldSelection = delayedSelection;
-  const selection = app.changeInventorySelection(review, null, true);
+  probe.pages.inventory.onSelect(review, null, true);
   await tick(false);
   heldOpen = defer();
   const conflictRead = heldOpen;
@@ -3025,13 +3039,13 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   delayedSelection = null;
   heldOpen = null;
   assert.deepEqual(opens.slice(openBase), [leftId], "the conflict rereads the left page's publication");
-  const createWork = app.createBlankTask();
+  probe.create();
   created.resolve({task_id:createdId});
-  await createWork; await tick(false);
+  await tick(false);
   assert.ok(probe.task(createdId), "the create completed");
   const replyBase = windowReads.length;
   conflictRead.resolve({...summary(), task_id:leftId});
-  await selection; await tick(false);
+  await tick(false);
   assert.deepEqual(windowReads.slice(replyBase), [], "a held Inventory reply for the page a create left is not applied");
   assert.equal(review.summary, shownSummary);
   globalThis.inventoryHarness.createTask = priorCreate;

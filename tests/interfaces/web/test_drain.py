@@ -1320,7 +1320,7 @@ def test_br_g_33_close_task_delegates_terminal_fact_and_retires_delivery() -> No
         ("release_task_session", start.task_id, start.session_id, delivery),
         ("close_task", start.task_id, start.session_id, delivery),
     ]
-    assert start.task_id not in registry._tasks
+    assert registry.list_tasks().tasks == ()
     with pytest.raises(TaskUnavailableError):
         registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
 
@@ -1385,7 +1385,7 @@ def test_terminal_session_release_refuses_before_record_delivery() -> None:
         registry.release_terminal_session(start.task_id, start.session_id, 1)
 
     assert service.lifecycle_calls == []
-    assert start.task_id in registry._tasks
+    assert registry.list_tasks().tasks[0].task_id == start.task_id
 
 
 def test_terminal_session_release_retains_start_response_replay() -> None:
@@ -1408,9 +1408,9 @@ def test_terminal_session_release_retains_start_response_replay() -> None:
             ),
         ),
     ]
-    assert start.task_id in registry._tasks
+    summary = registry.list_tasks().tasks[0]
+    assert summary.task_id == start.task_id and summary.session_released
     assert not registry._tasks[start.task_id].retiring
-    assert command_id in registry._start_responses
     assert registry.replay_start(command_id, wire_intent) == start
     with pytest.raises(TaskUnavailableError):
         registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)
@@ -1468,7 +1468,7 @@ def test_delayed_terminal_release_converges_from_close_receipt() -> None:
         start.session_id,
         "closed",
     )
-    assert start.task_id not in registry._tasks
+    assert registry.list_tasks().tasks == ()
     assert [call[0] for call in service.lifecycle_calls] == ["release_task_session", "close_task"]
 
 
@@ -1485,7 +1485,7 @@ def test_explicit_close_after_terminal_release_delegates_both_operations() -> No
         "release_task_session",
         "close_task",
     ]
-    assert start.task_id not in registry._tasks
+    assert registry.list_tasks().tasks == ()
 
 
 def test_release_failure_retains_delivery_state_for_high_level_retry() -> None:
@@ -1515,8 +1515,6 @@ def test_release_failure_retains_delivery_state_for_high_level_retry() -> None:
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
     assert all(reference() is None for reference in graph_references[3:])
-    task = registry._tasks[start.task_id]
-    assert task.terminal_record is not None
     assert registry.read_task_snapshot(start.task_id, SESSION, after_revision=None) == snapshot
     released = registry.release_terminal_session(start.task_id, start.session_id, snapshot["revision"])
 
@@ -1525,7 +1523,7 @@ def test_release_failure_retains_delivery_state_for_high_level_retry() -> None:
         "release_task_session",
         "release_task_session",
     ]
-    assert start.task_id in registry._tasks
+    assert registry.list_tasks().tasks[0].task_id == start.task_id
     del raised
     gc.collect()
     assert all(reference() is None for reference in graph_references)
@@ -1556,7 +1554,7 @@ def test_close_failure_retains_delivery_state_for_high_level_retry() -> None:
     with pytest.raises(OSError, match="close failure"):
         registry.close_task(start.task_id, start.session_id)
 
-    assert start.task_id in registry._tasks
+    assert registry.list_tasks().tasks[0].task_id == start.task_id
     assert registry.close_task(
         start.task_id,
         start.session_id,
@@ -1566,7 +1564,7 @@ def test_close_failure_retains_delivery_state_for_high_level_retry() -> None:
         "close_task",
         "close_task",
     ]
-    assert start.task_id not in registry._tasks
+    assert registry.list_tasks().tasks == ()
 
 
 def test_release_and_close_race_delegates_each_high_level_operation_once() -> None:
@@ -1628,7 +1626,7 @@ def test_close_task_refuses_before_terminal_acknowledgement() -> None:
         registry.close_task(start.task_id, start.session_id)
 
     assert service.lifecycle_calls == []
-    assert start.task_id in registry._tasks
+    assert registry.list_tasks().tasks[0].task_id == start.task_id
 
 
 def _shell_registry(
@@ -1671,17 +1669,17 @@ def test_create_during_close_sees_capacity_until_the_registry_detaches() -> None
     assert detaching.wait(1)
     # Retired in the lifecycle, still attached in the registry: no slot is free.
     assert _slots(service) == (set(), {first.task_id})
-    assert set(registry._tasks) == {first.task_id}
+    assert {task.task_id for task in registry.list_tasks().tasks} == {first.task_id}
     with pytest.raises(TaskCapacityError):
         registry.create_task_shell("2" * 32)
-    assert set(registry._tasks) == {first.task_id}
+    assert {task.task_id for task in registry.list_tasks().tasks} == {first.task_id}
     allow_detach.set()
     closing.join(1)
 
     assert not closing.is_alive()
     assert closed == [TaskCloseRequestView(first.task_id, None, "closed")]
     second = registry.create_task_shell("2" * 32)
-    assert set(registry._tasks) == {second.task_id}
+    assert {task.task_id for task in registry.list_tasks().tasks} == {second.task_id}
     assert _slots(service) == ({second.task_id}, set())
 
 
@@ -1732,7 +1730,8 @@ def test_concurrent_close_answers_closed_only_after_the_slot_is_released(
         assert _slots(service) == (set(), {first.task_id})
         return
     assert outcomes["original"] == TaskCloseRequestView(first.task_id, None, "closed")
-    assert registry.create_task_shell("2" * 32).task_id in registry._tasks
+    second = registry.create_task_shell("2" * 32)
+    assert registry.list_tasks().tasks[0].task_id == second.task_id
 
 
 def test_session_close_frees_its_slot_only_after_detach() -> None:
@@ -1761,8 +1760,8 @@ def test_session_close_frees_its_slot_only_after_detach() -> None:
     assert registry.close_task(start.task_id, start.session_id) == TaskCloseView(
         start.task_id, start.session_id,
     )
-    assert start.task_id not in registry._tasks
-    assert "4" * 32 not in registry._start_responses
+    assert registry.list_tasks().tasks == ()
+    assert registry.replay_start("4" * 32, _start_wire_intent()) is None
 
 
 def test_detach_failure_holds_the_slot_and_reports_capacity_at_the_bound() -> None:
@@ -1807,12 +1806,13 @@ def test_shell_fault_after_detach_keeps_the_registry_consistent() -> None:
     with pytest.raises(RuntimeError, match="retirement fault"):
         registry.request_task_close(first.task_id, None)
 
-    assert first.task_id not in registry._tasks
+    assert registry.list_tasks().tasks == ()
     assert _slots(service) == (set(), set())
     assert registry.request_task_close(first.task_id, None) == TaskCloseRequestView(
         first.task_id, None, "closed",
     )
-    assert registry.create_task_shell("2" * 32).task_id in registry._tasks
+    second = registry.create_task_shell("2" * 32)
+    assert registry.list_tasks().tasks[0].task_id == second.task_id
 
 
 def test_close_refuses_a_lifecycle_that_returns_without_detaching() -> None:
@@ -1827,7 +1827,7 @@ def test_close_refuses_a_lifecycle_that_returns_without_detaching() -> None:
 
     with pytest.raises(RuntimeError, match="did not detach"):
         registry.close_task(start.task_id, start.session_id)
-    assert start.task_id in registry._tasks
+    assert registry.list_tasks().tasks[0].task_id == start.task_id
 
 
 def test_session_fault_after_detach_replays_the_close_tombstone() -> None:
@@ -1846,8 +1846,8 @@ def test_session_fault_after_detach_replays_the_close_tombstone() -> None:
     with pytest.raises(OSError, match="after detach"):
         registry.close_task(start.task_id, start.session_id)
 
-    assert start.task_id not in registry._tasks
-    assert "4" * 32 not in registry._start_responses
+    assert registry.list_tasks().tasks == ()
+    assert registry.replay_start("4" * 32, _start_wire_intent()) is None
     assert registry.close_task(start.task_id, start.session_id) == TaskCloseView(
         start.task_id, start.session_id,
     )
@@ -2092,7 +2092,6 @@ def test_same_command_retry_replaces_a_failed_original_its_owner_has_not_left() 
     assert type(outcomes["original"]) is RuntimeError
     assert str(outcomes["original"]) == "task start failed"
     assert type(outcomes["retry"]) is TaskStartView
-    assert registry._start_responses[command_id].result == outcomes["retry"]
     assert registry.replay_start(command_id, _start_wire_intent()) == outcomes["retry"]
 
 
@@ -2114,7 +2113,7 @@ def test_repeated_delivery_factory_cannot_replace_a_live_original() -> None:
     started = _start(registry)
 
     assert service.refused
-    assert registry._start_responses["4" * 32].result == started
+    assert registry.replay_start("4" * 32, _start_wire_intent()) == started
 
 
 def test_close_failure_retires_private_graph_before_high_level_retry() -> None:
@@ -2199,7 +2198,7 @@ def test_invalid_close_result_clears_publication_marker_for_retry() -> None:
 
     response = registry._start_responses["4" * 32]
     assert not response.delivery_retiring
-    assert start.task_id in registry._tasks
+    assert registry.list_tasks().tasks[0].task_id == start.task_id
     assert registry.close_task(
         start.task_id,
         start.session_id,
@@ -2673,7 +2672,8 @@ def test_database_maintenance_refuses_task_starts_definitively(tmp_path):
             with pytest.raises(TaskDatabaseMaintenanceError, match=refused):
                 registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
                     command_id=next(ids), wire_intent=("inventory", str(root)))
-        assert registry._tasks[shell.task_id].session_id is None
+        blank = registry.list_tasks().tasks[0]
+        assert blank.task_id == shell.task_id and blank.session_id is None
         first = registry.start_setup_inventory(shell.task_id, LocationCandidate.literal(str(root)),
             command_id=next(ids), wire_intent=("inventory", str(root)))
         finish(first)
@@ -2706,7 +2706,8 @@ def test_database_maintenance_refuses_task_starts_definitively(tmp_path):
                     expected_revision=0, destructive_acknowledged=False,
                     command_id=next(ids), wire_intent=("execute",))
         unchanged(planned.task_id, planned.session_id, planned.request_id)
-        assert registry._tasks[planned.task_id].execution_session_id is None
+        tasks = {task.task_id: task for task in registry.list_tasks().tasks}
+        assert tasks[planned.task_id].execution_session_id is None
         _, selection, _, _ = service.get_plan_projection(planned.request_id)
         assert (selection.state, selection.revision) == ("reviewing", 0)
         view = registry.open_plan_view(planned.task_id)

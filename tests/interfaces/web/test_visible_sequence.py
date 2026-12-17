@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import ast
+import gc
 import hashlib
 import json
 import re
+import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -41,7 +43,7 @@ from namisync.workflows.node_tree import (
 MODULE = Path(__file__).parents[3] / "namisync/interfaces/web/visible_sequence.py"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class _Node:
     node_id: str
     display: str
@@ -1111,19 +1113,13 @@ def test_br_g_34_node_field_accesses_have_a_linear_scaling_guard() -> None:
 
 
 def test_br_g_34_module_retains_no_active_sequence_or_cache_family() -> None:
-    parsed = ast.parse(MODULE.read_text(encoding="utf-8"))
-    assigned_names = {
-        target.id
-        for node in parsed.body
-        if isinstance(node, (ast.Assign, ast.AnnAssign))
-        for target in (
-            node.targets if isinstance(node, ast.Assign) else (node.target,)
-        )
-        if isinstance(target, ast.Name)
-    }
-
-    assert assigned_names == {
-        "_MAX_SEARCH_BYTES",
-        "_MAX_WINDOW_ROWS",
-        "_VisibleNodeT",
-    }
+    sequence = derive_visible_sequence(_nodes(), _parameters())
+    nodes = [weakref.ref(node) for node in sequence.nodes]
+    assert nodes and all(ref() is not None for ref in nodes)
+    del sequence
+    gc.collect()
+    assert all(ref() is None for ref in nodes)
+    # A module cache can retain just the full-tree indexes without any node.
+    for name, value in vars(visible_module).items():
+        if not name.startswith("__"):
+            assert not isinstance(value, (dict, list, set, MappingProxyType, CompactUnsignedIntegers)), name

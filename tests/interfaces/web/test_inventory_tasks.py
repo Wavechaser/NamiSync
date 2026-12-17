@@ -133,7 +133,8 @@ def test_inventory_selection_requires_current_settled_publication(blocked):
     with pytest.raises(TaskUnavailableError):
         registry.set_inventory_highlighted_selection(start.task_id, start.request_id,
             expected_revision=0, expected_highlight_revision=0, selected=True)
-    assert registry._inventory_views[start.task_id].selected_row_ids == frozenset()
+    rows = registry.get_inventory_window(start.task_id, expected_revision=0, offset=0, limit=256)["rows"]
+    assert rows and all(row["selection"] == "none" for row in rows)
 
 
 @pytest.mark.parametrize(("activity", "new_scan", "current_scan"), [
@@ -318,9 +319,9 @@ def test_inventory_projection_failure_leaves_released_task_and_no_partial_view()
     service.get_task_inventory_projection = refuse
     with pytest.raises(ValueError, match="refused"):
         registry.open_inventory_view(start.task_id)
-    assert registry._tasks[start.task_id].session_released
-    assert registry._inventory_views == {}
-    registry.close_task(start.task_id, start.session_id)
+    with pytest.raises(TaskUnavailableError):
+        registry.get_inventory_window(start.task_id, expected_revision=0, offset=0, limit=1)
+    assert registry.close_task(start.task_id, start.session_id).task_id == start.task_id
 
 
 @pytest.mark.parametrize("close_during_build", [False, True])
@@ -681,7 +682,7 @@ def test_real_session_close_releases_its_slot(tmp_path):
         registry.close_task(start.task_id, start.session_id)
         assert _lifecycle_slots(service) == (set(), set())
         created = registry.create_task_shell("3" * 32)
-        assert set(registry._tasks) == {created.task_id}
+        assert {task.task_id for task in registry.list_tasks().tasks} == {created.task_id}
         assert _lifecycle_slots(service) == ({created.task_id}, set())
     finally:
         service.close()
@@ -705,14 +706,14 @@ def test_real_session_close_holds_its_slot_until_the_registry_detaches(tmp_path)
         closing.start()
         assert detaching.wait(2)
         assert _lifecycle_slots(service) == (set(), {start.task_id})
-        assert set(registry._tasks) == {start.task_id}
+        assert {task.task_id for task in registry.list_tasks().tasks} == {start.task_id}
         with pytest.raises(TaskCapacityError):
             registry.create_task_shell("3" * 32)
         allow_detach.set()
         closing.join(2)
         assert not closing.is_alive() and len(closed) == 1
         created = registry.create_task_shell("3" * 32)
-        assert set(registry._tasks) == {created.task_id}
+        assert {task.task_id for task in registry.list_tasks().tasks} == {created.task_id}
         assert _lifecycle_slots(service) == ({created.task_id}, set())
     finally:
         allow_detach.set()
@@ -766,13 +767,15 @@ def test_inventory_row_selection_after_leaving_a_range_ignores_host_marks():
     row = registry.get_inventory_window(start.task_id, expected_revision=revision,
         offset=index, limit=1)["rows"][0]
     assert row["node_id"] == first and row["highlighted"]
-    view = registry._inventory_views[start.task_id]
     stale = registry.set_inventory_selection(start.task_id, start.request_id,
         expected_revision=0, node_id=first, selected=True)
-    assert stale["disposition"] == "conflict" and not view.selected_row_ids
-    registry.set_inventory_selection(start.task_id, start.request_id,
+    assert stale["disposition"] == "conflict" and stale["selected_file_count"] == 0
+    selected = registry.set_inventory_selection(start.task_id, start.request_id,
         expected_revision=revision, node_id=first, selected=True)
-    assert view.selected_row_ids == frozenset({"1"})
+    assert selected["selected_file_count"] == 1
+    row = registry.get_inventory_window(start.task_id, expected_revision=selected["view_revision"],
+        offset=index, limit=1)["rows"][0]
+    assert row["row_id"] == "1" and row["selection"] == "all"
 
 
 @pytest.mark.parametrize("scope", ["full", "folder", "leaf", "warning"])
@@ -793,7 +796,8 @@ def test_inventory_visibility_complete_scope_is_independent_of_filter_collapse_a
     result = _visibility(registry, start, revision=1, node_id=node)
     assert result["total"] == {"full": 301, "folder": 300, "leaf": 1}[scope]
     assert len(service.visibility_calls[0][2]["row_ids"]) == result["total"]
-    assert registry._inventory_views[start.task_id].view_revision == 2
+    summary = registry.open_inventory_view(start.task_id)
+    assert summary["disposition"] == "current" and summary["view_revision"] == 2
 
 
 def test_inventory_visibility_failed_rebuild_keeps_reads_but_blocks_effect_until_whole_reload():
@@ -811,7 +815,6 @@ def test_inventory_visibility_failed_rebuild_keeps_reads_but_blocks_effect_until
     assert _visibility(registry, start) == result and len(service.visibility_calls) == 1
     service.get_task_inventory_projection = original
     assert registry.open_inventory_view(start.task_id)["view_revision"] == 1
-    assert not registry._tasks[start.task_id].inventory_view_dirty
     _visibility(registry, start, revision=1, command_id="7" * 32)
     assert len(service.visibility_calls) == 2
 
@@ -825,8 +828,7 @@ def test_inventory_visibility_failed_effect_retains_its_category_and_releases_th
     for _ in range(2):  # the original, then its retained replay
         with pytest.raises(TaskUnavailableError, match="task became unavailable during start"):
             _visibility(registry, start)
-    task = registry._tasks[start.task_id]
-    assert not task.transition and not task.inventory_visibility_pending
+    assert not registry._tasks[start.task_id].inventory_visibility_pending
     service.change_task_inventory_visibility = original
     assert _visibility(registry, start, command_id="7" * 32)["applied"] == 4
 
@@ -869,8 +871,9 @@ def test_inventory_visibility_replay_waits_for_rebuild_and_preserves_concurrent_
     assert not first.is_alive() and not replay.is_alive()
     assert len(results) == 2 and results[0] == results[1]
     assert len(service.visibility_calls) == 1
-    assert registry._inventory_views[start.task_id].search_query == "outside"
-    assert registry._inventory_views[start.task_id].view_revision == 2
+    summary = registry.open_inventory_view(start.task_id)
+    assert summary["disposition"] == "current"
+    assert summary["search_query"] == "outside" and summary["view_revision"] == 2
 
 
 def test_inventory_visibility_uses_shared_capacity_and_close_prunes_original_results():
@@ -953,13 +956,14 @@ def test_inventory_refresh_resolves_only_server_domain_scope(scope):
         assert request["subtree_roots"] == (("folder",) if scope == "recursive" else ())
         assert request["location_id"] == 1
         assert registry.open_inventory_view(start.task_id)["request_id"] == start.request_id
-        assert registry._tasks[start.task_id].session_id == fresh.session_id
+        current = registry.read_task_snapshot(start.task_id, fresh.session_id, after_revision=None)
+        assert current["session_id"] == fresh.session_id
 
 
 @pytest.mark.parametrize("call_factory", [False, True])
 def test_inventory_refresh_failed_admission_restores_prior_delivery_and_retains_failure(call_factory):
     registry, service, start, projection = _inventory_refresh_registry()
-    prior = registry._inventory_views[start.task_id]
+    prior = registry.open_inventory_view(start.task_id)
     calls = []
     def refuse(task_id, request_id, **kwargs):
         calls.append(request_id)
@@ -974,7 +978,7 @@ def test_inventory_refresh_failed_admission_restores_prior_delivery_and_retains_
         assert task.request_id == start.request_id and task.session_id == start.session_id
         assert task.session_released and task.terminal_record is not None
         assert not task.transition and task.prior_delivery is None
-        assert registry._inventory_views[start.task_id] is prior
+        assert registry.open_inventory_view(start.task_id) == prior
     assert calls == [start.request_id]
     registry.close_task(start.task_id, start.session_id)
     assert registry._start_responses == {}
@@ -1008,7 +1012,8 @@ def test_inventory_refresh_failed_replacement_keeps_readable_view_and_preserves_
     registry.update_inventory_view(start.task_id, expected_revision=0, search_query="one",
         filters=frozenset({"present"}), sort_column=PlanSortColumn.SIZE,
         sort_direction=SortDirection.DESCENDING, collapse_node_id=folder_id, collapsed=True)
-    prior = registry._inventory_views[start.task_id]
+    prior = registry.get_inventory_window(start.task_id, expected_revision=1, offset=0, limit=256)
+    assert prior["rows"]
     fresh = _refresh(registry, start, revision=1)
     _publish_terminal(registry, fresh, replace(_record(kind="inventory", supports_pause=False), session_id=fresh.session_id))
     _release_terminal(registry, start.task_id, fresh.session_id)
@@ -1018,8 +1023,7 @@ def test_inventory_refresh_failed_replacement_keeps_readable_view_and_preserves_
     service.get_task_inventory_projection = refuse
     with pytest.raises(ValueError, match="refused"):
         registry.open_inventory_view(start.task_id)
-    assert registry._inventory_views[start.task_id] is prior
-    assert registry.get_inventory_window(start.task_id, expected_revision=1, offset=0, limit=1)["rows"]
+    assert registry.get_inventory_window(start.task_id, expected_revision=1, offset=0, limit=256) == prior
     service.get_task_inventory_projection = original
     current = registry.open_inventory_view(start.task_id)
     assert current["view_revision"] == 2 and current["request_id"] == fresh.request_id
@@ -1095,8 +1099,8 @@ def test_inventory_refresh_replacement_does_not_lose_a_concurrent_view_gesture()
             sort_direction=SortDirection.ASCENDING, collapse_node_id=None, collapsed=None)
         return original(*args)
     service.get_task_inventory_projection = changing
-    assert registry.open_inventory_view(start.task_id)["disposition"] == "conflict"
-    assert registry._inventory_views[start.task_id].request_id == start.request_id
+    conflict = registry.open_inventory_view(start.task_id)
+    assert conflict["disposition"] == "conflict" and conflict["request_id"] == start.request_id
     service.get_task_inventory_projection = original
     summary = registry.open_inventory_view(start.task_id)
     assert summary["view_revision"] == 2 and summary["search_query"] == "one"
@@ -1784,8 +1788,10 @@ def test_inventory_ordinary_live_control_terminal_repair_and_zero_replacement(tm
 
 @pytest.mark.parametrize("after_factory", [False, True])
 def test_inventory_ordinary_failed_admission_preserves_publication_and_exact_original(after_factory):
-    registry, service, start, projection = _inventory_refresh_registry()
+    registry, service, start, _ = _inventory_refresh_registry()
     registry.set_inventory_selection(start.task_id, start.request_id, expected_revision=0, node_id=None, selected=True)
+    prior = registry.get_inventory_window(start.task_id, expected_revision=1, offset=0, limit=256)
+    assert prior["rows"]
     calls = []
     def refuse(task_id, request_id, **kwargs):
         calls.append(kwargs)
@@ -1800,8 +1806,7 @@ def test_inventory_ordinary_failed_admission_preserves_publication_and_exact_ori
         attempt()
     assert len(calls) == 1 and calls[0]["selected_paths"] == (r"folder\one.txt",)
     assert registry._tasks[start.task_id].session_id == start.session_id
-    assert registry._tasks[start.task_id].session_released
-    assert registry._inventory_views[start.task_id].projection is projection
+    assert registry.get_inventory_window(start.task_id, expected_revision=1, offset=0, limit=256) == prior
     registry.set_inventory_selection(start.task_id, start.request_id, expected_revision=1, node_id=None, selected=False)
     with pytest.raises(RuntimeError):
         attempt()

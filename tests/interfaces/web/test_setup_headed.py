@@ -41,13 +41,6 @@ def test_setup_child_keeps_the_production_host_and_captures_real_screenshots() -
     assert '"_production_commands"' in source
     assert "CallDevToolsProtocolMethodAsync" in source
     assert '"Page.captureScreenshot"' in source
-    assert 'document.querySelector(".nami-plan-review")' in source
-    assert "[data-action=\"plan-again\"]" in source
-    assert '"original completed Plan review navigation"' in source
-    assert '"revisited completed Plan review"' in source
-    assert 'screenshot_dir / "plan-review.png"' in source
-    assert '"original frozen task navigation"' not in source
-    assert '.nami-setup__actions .nami-button:last-child' not in source
     assert 'observe("start_plan_again_error", type(error).__name__)' in source
     assert 'observe("start_plan_again_result", "started")' in source
     assert "evaluate_js" not in source

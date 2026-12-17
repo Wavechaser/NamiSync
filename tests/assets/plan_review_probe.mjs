@@ -3496,8 +3496,7 @@ globalThis.planScrollHarness = {
   getPlanAnchor: (...args) => planAnchorReply(...args),
 };
 const scrollOverrides = {
-  ...await reviewProbeAssets(assetRoot,
-    "changePlanSelection, changePlanView, requestReviewRead, PLAN_SURFACE", "panel"),
+  ...await reviewProbeAssets(assetRoot, "panel, planCallbacks, readPlan"),
   "bridge.js": viewportBridgeSource("planScrollHarness", [
     {task_id: summary.task_id, session_id: "4".repeat(32), session_state: "completed",
       session_released: true, task_kind: "sync-plan", request_id: summary.request_id,
@@ -3577,7 +3576,8 @@ const scrollReview = scrollTask.review.review;
   scrollReview.stagedRevision = 7;
   const offRange = scrollReview.window.rows[10];
   const highlightsBefore = inputHighlights.length;
-  await scrollApp.changePlanSelection(scrollReview, offRange, false);
+  scrollApp.planCallbacks.onSelect(scrollReview, offRange, false);
+  await settleScroll();
   assert.equal(inputHighlights.length, highlightsBefore, "an off-range checkbox does not clear or otherwise mutate highlighting");
   assert.deepEqual(inputSelections.at(-1).slice(0, 5),
     [scrollTask.id, rangeSummary.view_revision, rangeSummary.selection_revision, offRange.node_id, false],
@@ -3735,7 +3735,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   // Sorted: every row moves ten places down.
   view = {revision: originalSummary.view_revision + 1, total: 1000,
     node: (index) => (index + 990) % 1000, index: (node) => (node + 10) % 1000};
-  void scrollApp.changePlanView(scrollReview, {sortColumn: "size", sortDirection: "descending"});
+  scrollApp.planCallbacks.onViewChange(scrollReview, {sortColumn: "size", sortDirection: "descending"});
   await settleAll();
   assert.equal(scrollReview.summary.view_revision, view.revision);
   assert.equal(activeNode(), activeId, "sorted: the active row follows its node and stays marked");
@@ -3744,7 +3744,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   view = {revision: view.revision + 1, total: 1000,
     node: (index) => index === 900 ? 42 : index === 52 ? 900 : index === 42 ? 52 : index,
     index: (node) => node === 42 ? 900 : node === 900 ? 52 : node === 52 ? 42 : node};
-  void scrollApp.changePlanView(scrollReview, {sortColumn: "size", sortDirection: "ascending"});
+  scrollApp.planCallbacks.onViewChange(scrollReview, {sortColumn: "size", sortDirection: "ascending"});
   await settleAll();
   assert.equal(scrollReview.summary.view_revision, view.revision);
   assert.equal(activeNode(), null, "sorted out of the window: the active node is not marked on another row");
@@ -3766,7 +3766,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   // its anchor resolves to a visible ancestor, row 7, which is not the node.
   view = {revision: view.revision + 1, total: 999, node: (index) => index < 42 ? index : index + 1,
     index: (node) => node === 42 ? null : node < 42 ? node : node - 1, ancestor: 7};
-  void scrollApp.changePlanView(scrollReview, {filters: ["copy"]});
+  scrollApp.planCallbacks.onViewChange(scrollReview, {filters: ["copy"]});
   await settleAll();
   assert.equal(scrollReview.summary.view_revision, view.revision);
   assert.equal(activeNode(), null, "filtered out: no row is active");
@@ -3798,7 +3798,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   view = {revision: filtered.revision + 1, total: filtered.total, anchorFails: clicked,
     node: (index) => index === 100 ? clicked : index === clickedIndex ? displaced : filtered.node(index),
     index: (node) => node === clicked ? 100 : node === displaced ? clickedIndex : filtered.index(node)};
-  void scrollApp.changePlanView(scrollReview, {sortColumn: "size", sortDirection: "descending"});
+  scrollApp.planCallbacks.onViewChange(scrollReview, {sortColumn: "size", sortDirection: "descending"});
   await settleAll();
   assert.deepEqual([scrollReview.summary.view_revision, scrollReview.window.view_revision], [view.revision, view.revision],
     "a failing anchor read does not fail the view change");
@@ -4077,7 +4077,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
 
   // Recovery: a return to a view left unconfirmed rereads it, keeping row 8.
   rereadTask.review.planViewUnconfirmed = {};
-  await reread("recovery", () => scrollApp.requestReviewRead(scrollApp.PLAN_SURFACE, rereadTask, "return"));
+  await reread("recovery", () => scrollApp.readPlan(rereadTask, "return"));
   assert.equal(rereadTask.review.planViewUnconfirmed, null);
   assert.equal(activeNode(), nodeAt(8), "recovery keeps the active row");
   assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT, "recovery keeps the scroll position");
@@ -4091,7 +4091,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(activeNode(), nodeAt(410));
   await wheel(2);
   assert.equal(keys.getAttribute("aria-activedescendant"), null, "the active row is detached");
-  const detached = await reread("detached", () => scrollApp.requestReviewRead(scrollApp.PLAN_SURFACE, rereadTask, "invalidated"));
+  const detached = await reread("detached", () => scrollApp.readPlan(rereadTask));
   assert.equal(detached.activeNodeId, nodeAt(410), "a detached active row's node is kept");
   assert.equal(detached.window.anchor_visible_index, 410, "the reread's window anchors the carried node");
   assert.equal(keys.getAttribute("aria-activedescendant"), null);
@@ -4106,7 +4106,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   view = {revision: 1, total: 999, node: (index) => index < 411 ? index : index + 1,
     index: (node) => node === 411 ? null : node < 411 ? node : node - 1, ancestor: 2};
   served = {revision: served.revision, focus: null};
-  await reread("hidden", () => scrollApp.requestReviewRead(scrollApp.PLAN_SURFACE, rereadTask, "invalidated"));
+  await reread("hidden", () => scrollApp.readPlan(rereadTask));
   assert.equal(activeNode(), null, "hidden: no row is active");
   assert.equal(walk(keys).some((node) => node.dataset?.active === "true"), false);
   assert.equal(scrollViewport.scrollTop, top, "hidden: the scroll position is kept");

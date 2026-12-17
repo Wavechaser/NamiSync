@@ -2043,12 +2043,6 @@ def test_task_list_bounds_match_the_task_effect_capacity() -> None:
     assert len(TaskListView(summaries[:-1]).tasks) == TASK_EFFECT_CAPACITY
     with pytest.raises(ValueError, match="task list is invalid"):
         TaskListView(summaries)
-    assets = Path(bridge_module.__file__).parent / "assets"
-    causes = (assets / "causes.js").read_text(encoding="utf-8")
-    browser = (assets / "bridge.js").read_text(encoding="utf-8")
-    assert f"export const TASK_CAPACITY = {TASK_EFFECT_CAPACITY};" in causes
-    assert 'import { cause, ERROR_MESSAGES, TASK_CAPACITY } from "./causes.js";' in browser
-    assert "value.tasks.length <= TASK_CAPACITY &&" in browser
 
 
 def test_full_rail_refusal_text_is_fixed_and_follows_the_task_bound() -> None:
@@ -2058,14 +2052,6 @@ def test_full_rail_refusal_text_is_fixed_and_follows_the_task_bound() -> None:
     )
     assert bridge_module._ERROR_MESSAGES["task_capacity"] == expected
     assert ERRORS["task_capacity"] == expected
-    causes = (Path(bridge_module.__file__).parent / "assets" / "causes.js").read_text(
-        encoding="utf-8"
-    )
-    assert f"export const TASK_CAPACITY = {TASK_EFFECT_CAPACITY};" in causes
-    assert (
-        "task_capacity: `All ${TASK_CAPACITY} task slots are in use. "
-        "Close a finished task, then try again.`,"
-    ) in causes
 
 
 def test_bridge_admission_ceiling_fails_fast_and_releases_capacity() -> None:

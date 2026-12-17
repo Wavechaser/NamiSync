@@ -1711,19 +1711,20 @@ def test_sh_g_11_solid_controls_and_operation_filters_follow_tuned_states() -> N
     )
     assert "border-block-end-color: var(--color-button-edge-end);" in ordinary_controls
     assert "color: var(--color-neutral-foreground);" in ordinary_controls
-    ordinary_hover = _block(source, ".nami-button:hover,")
-    ordinary_pressed = _block(source, ".nami-button:active,")
-    assert "background: var(--color-button-fill-hover);" in ordinary_hover
-    assert "background: var(--color-button-fill-pressed);" in ordinary_pressed
-    assert "border-color: var(--color-button-edge-flat);" in ordinary_pressed
-    disabled_button = _block(
-        source,
-        ".nami-button:disabled,\n.nami-button:disabled:hover,\n"
-        ".nami-button:disabled:active,\n.nami-icon-button:disabled,\n"
-        ".nami-icon-button:disabled:hover,\n.nami-icon-button:disabled:active ",
-    )
-    assert "background: var(--color-button-fill-disabled);" in disabled_button
-    assert "border-color: var(--color-button-edge-flat);" in disabled_button
+    # Each button must carry its own state, whether grouped or styled separately.
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", source.split("@media (forced-colors: active)")[0])
+    states = {}
+    for selectors, body in rules:
+        for selector in selectors.split(","):
+            states.setdefault(selector.strip(), {}).update(
+                re.findall(r"([\w-]+)\s*:\s*([^;]+);", body)
+            )
+    for button in (".nami-button", ".nami-icon-button"):
+        assert states[button + ":hover"]["background"] == "var(--color-button-fill-hover)"
+        for state in (":active", ":disabled", ":disabled:hover", ":disabled:active"):
+            fill = "pressed" if state == ":active" else "disabled"
+            assert states[button + state]["background"] == f"var(--color-button-fill-{fill})"
+            assert states[button + state]["border-color"] == "var(--color-button-edge-flat)"
 
     primary_boundary = _block(source, ".nami-button--primary ")
     assert (

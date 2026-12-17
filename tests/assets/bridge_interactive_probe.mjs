@@ -539,9 +539,16 @@ testWindow.queueResults("list_tasks", fullList);
 assert.deepEqual(await bridge.listTasks(), fullList);
 const releasedVerify = fullList.tasks[0];
 const standalone = { ...releasedVerify, task_kind: "inventory", plan_request_id: null };
-const validInventory = { tasks: [{ ...standalone, execution_session_id: null }] };
+const validInventory = { tasks: [{
+  ...standalone, task_id: `task-${"f".repeat(32)}`, execution_session_id: null,
+  session_id: "e".repeat(32), request_id: "d".repeat(32),
+}] };
 testWindow.queueResults("list_tasks", validInventory);
 assert.deepEqual(await bridge.listTasks(), validInventory);
+const overCapacity = { tasks: [...fullList.tasks, ...validInventory.tasks] };
+assert.equal(new Set(overCapacity.tasks.map((task) => task.task_id)).size, overCapacity.tasks.length);
+testWindow.queueResults("list_tasks", overCapacity, overCapacity);
+await assert.rejects(bridge.listTasks(), { name: "BridgeTransportError" });
 for (const invalidTask of [
   { ...releasedVerify, execution_session_id: undefined },
   { ...releasedVerify, execution_session_id: null },

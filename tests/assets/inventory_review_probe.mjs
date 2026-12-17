@@ -1145,7 +1145,7 @@ globalThis.inventoryViewportHarness = {
   },
 };
 const appOverrides = {
-  ...await reviewProbeAssets(assetRoot, "requestReviewRead, INVENTORY_SURFACE", "panel"),
+  ...await reviewProbeAssets(assetRoot, "panel, readInventory"),
   "bridge.js": viewportBridgeSource("inventoryViewportHarness", [{
     task_id: fixture.views.maximum.summary.task_id, session_id: "3".repeat(32), session_state: "completed",
     session_released: true, task_kind: "inventory", request_id: fixture.views.maximum.summary.request_id,
@@ -1716,7 +1716,7 @@ assert.equal(liveDetailsToggle.ariaExpanded, "true");
 const retainedKeyboardListener = treeRoot.listeners.get("keydown")[0];
 treeRoot.focus();
 viewportReply = delayedViewport();
-const reloadingReview = app.requestReviewRead(app.INVENTORY_SURFACE, liveTask, "invalidated");
+const reloadingReview = app.readInventory(liveTask, "invalidated");
 await settle();
 assert.equal(liveDetailsToggle.ariaExpanded, "true", "a reread keeps expanded task details mounted");
 assertSameNode(document.activeElement, treeRoot, "a reread keeps tree focus");
@@ -1739,7 +1739,7 @@ treeRoot.focus();
 viewportReply = delayedViewport();
 globalThis.inventoryViewportHarness.openInventoryView = async () =>
   ({...fixture.views.maximum.summary, selected_file_count: 1});
-const focusMovedReload = app.requestReviewRead(app.INVENTORY_SURFACE, liveTask, "invalidated");
+const focusMovedReload = app.readInventory(liveTask, "invalidated");
 await settle();
 const searchDuringReload = walk(app.panel.element).find(value => value.type === "search");
 searchDuringReload.focus();

@@ -361,74 +361,55 @@ def test_transport_gate_assets_keep_test_implementation_outside_package() -> Non
         for path in sorted(_TEST_ASSETS.glob("*.js"))
     )
 
-    compile(child, str(_CHILD), "exec")
     assert _TEST_ASSETS.is_relative_to(Path(__file__).parents[2] / "assets")
-    assert '"test_report"' in child
-    assert 'const REPORT_COMMAND = "test_report";' in scripts
     assert "window.pywebview" not in scripts
     assert "evaluate_js" not in child
     assert "evaluate_js" not in scripts
+    assert "./bridge.js" in scripts
     assert "dispatchInteractive" in scripts
     assert "startTaskDrain" in scripts
-    assert 'import("./bridge.js")' in scripts
-    assert 'import("./bootstrap_test_bridge.js")' in scripts
     transport = (_TEST_ASSETS / "transport.js").read_text(encoding="utf-8")
     assert 'window.dispatchEvent(new Event("pywebviewready"));' not in transport
+    # The installed run observes both injected timers firing. The startup
+    # deadline must stay real even though it has the same length as feedback.
     assert 'timerFaultPhase = "start_plan_startup";' in transport
-    assert 'timerFaultPhase = "start_plan_feedback";' in transport
-    assert 'timerFaultPhase = "main_drain";' in transport
     assert 'timerFaultPhase === "start_plan_feedback" && milliseconds === 5000' in transport
     assert 'timerFaultPhase === "main_drain" && milliseconds === 30000' in transport
     assert 'targeted === null ? milliseconds : 500' in transport
     assert "pickFolder(" in scripts
     assert "startPlan(" in scripts
-    assert '"read_task_snapshot"' in scripts
     assert "renderText(" in scripts
-    assert 'id="host-status"' in (_TEST_ASSETS / "index.html").read_text(
-        encoding="utf-8"
-    )
-    assert 'id="host-status"' in (_TEST_ASSETS / "off_origin.html").read_text(
-        encoding="utf-8"
-    )
-    assert 'id="host-status"' in (
-        _TEST_ASSETS / "off_origin_start.html"
-    ).read_text(encoding="utf-8")
+    for name in ("index.html", "off_origin.html", "off_origin_start.html"):
+        assert 'id="host-status"' in (_TEST_ASSETS / name).read_text(encoding="utf-8")
 
     for name in ("transport.js", "off_origin_start.js"):
         startup = (_TEST_ASSETS / name).read_text(encoding="utf-8")
-        assert "installTestBridgeReadiness();" in startup
-        assert "await bootstrapTestBridge();" in startup
+        assert "bootstrap_test_bridge.js" in startup
+        assert "await bootstrapTestBridge(" in startup
         assert "installAppearanceReceiver(" not in startup
     assert "pywebviewready" not in bootstrap
     assert "appearance" not in bootstrap.casefold()
-    assert bootstrap.count("echoReadiness(challenge)") == 1
-    assert "attempt < 2" in bootstrap
     assert bootstrap.index("installReadinessReceiver(") < bootstrap.index(
         "await whenBridgeApiReady();"
-    )
-    assert bootstrap.index("await whenBridgeApiReady();") < bootstrap.index(
-        "await acknowledgeShellReady();"
-    )
-    assert bootstrap.index("await acknowledgeShellReady();") < bootstrap.index(
-        "await readiness.whenReceivedAfter(readinessBaseline);"
-    )
-    assert bootstrap.index(
-        "await readiness.whenReceivedAfter(readinessBaseline);"
-    ) < bootstrap.index("markBridgeOperational();")
+    ) < bootstrap.index("await acknowledgeShellReady();")
 
 
 def test_transport_gate_uses_shared_immutable_command_composition() -> None:
     source = _CHILD.read_text(encoding="utf-8")
-    helper = inspect.getsource(headed_command_extension)
-
     assert "headed_command_extension(" in source
-    assert '"test_report": _test_spec(' in source
-    assert "combined = MappingProxyType(" not in source
-    assert "original_commands(" in helper
-    assert "commands is not captured.get" in helper
-    assert "startup_gate is not captured.get" in helper
-    assert "register" not in source.casefold()
-    assert "extra_commands" not in source
+    host = SimpleNamespace(
+        _production_commands=lambda **_kwargs: {},
+        _bridge_dispatcher=lambda *_args: pytest.fail("dispatched a replacement table or gate"),
+    )
+    gate = object()
+    with headed_command_extension(host, lambda *_args: {"test_report": object()}):
+        commands = host._production_commands(
+            picker=object(), slots=object(), registry=object(), cosmetics=object(), startup_gate=gate,
+        )
+        with pytest.raises(RuntimeError):
+            host._bridge_dispatcher(object(), dict(commands), gate)
+        with pytest.raises(RuntimeError):
+            host._bridge_dispatcher(object(), commands, object())
 
 
 def test_picker_wait_stops_on_published_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -454,19 +435,10 @@ def test_transport_gate_native_picker_automation_is_exact_and_fail_closed() -> N
     selection_source = inspect.getsource(
         headed_host_child._select_folder_with_automation
     )
-    classifier_source = inspect.getsource(
-        headed_host_child._classify_folder_dialog_controls
-    )
     parent = Path(__file__).with_name("_headed_native.py").read_text(
         encoding="utf-8"
     )
 
-    assert 'automation_id == "1152"' in classifier_source
-    assert 'automation_id == "1"' in classifier_source
-    assert headed_host_child._EDIT_CONTROL_TYPE == "ControlType.Edit"
-    assert headed_host_child._BUTTON_CONTROL_TYPE == "ControlType.Button"
-    assert "ControlType.Edit" not in selection_source
-    assert "ControlType.Button" not in selection_source
     assert "ValuePattern.Pattern" in selection_source
     assert "_post_exact_folder_confirmation(" in selection_source
     assert "InvokePattern" not in selection_source

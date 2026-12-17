@@ -94,20 +94,11 @@ def test_shell_gate_child_preserves_the_production_stack_and_is_bounded() -> Non
     assert "original(window, *appearance_args, **appearance_kwargs)" in source
     assert '"Input.dispatchKeyEvent"' in source
     assert source.count('press("Tab", "Tab", 9,') == 2
-    assert 'document.querySelector("#theme-mode")' in source
-    assert 'selector?.querySelector(".nami-combobox__trigger")' in source
-    assert 'popup_role: popup?.getAttribute("role")' in source
-    assert 'const settings = document.querySelector(".nami-task-rail__settings");' in source
-    assert "settings.click(); settings.focus();" in source
-    assert "tab_to_theme(remaining - 1)" in source
-    assert "HTMLSelectElement" not in source
     assert '"Input.dispatchMouseEvent"' in source
     assert '"type": "mouseWheel"' in source
     assert "wheel(value, 112, after_scroll_wheel)" in source
     assert "root.style.blockSize = `${2 * ROW_H}px`;" in source
     assert "root.style.blockSize = `${4 * ROW_H}px`;" in source
-    assert "request: state.requests[0] ?? null" in source
-    assert "state.controller.dispose();" in source
     assert source.index("state.controller.dispose();") < source.index(
         "root.remove();"
     )
@@ -115,10 +106,6 @@ def test_shell_gate_child_preserves_the_production_stack_and_is_bounded() -> Non
     assert '"Accessibility.getFullAXTree"' in source
     assert "ZoomFactor = 2.0" in source
     assert 'await import("/data_table.js")' in source
-    assert 'parser.add_argument("--tree-fixture", required=True' in source
-    assert "resolved.read_bytes()" in source
-    assert 'content.decode("utf-8", errors="strict")' in source
-    assert "const fixtureText = __TREE_FIXTURE_TEXT__;" in source
     assert "await sha256(fixtureText)" in source
     assert "fingerprint === JSON.stringify(treeFingerprint(treeRoot))" in source
     assert source.index("controller.commitWindow(currentTwo") < source.index(

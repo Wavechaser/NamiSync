@@ -1273,23 +1273,12 @@ def test_title_selector_is_the_shells_one_task_function_selector() -> None:
         re.S,
     )
     assert header is not None
-    assert re.findall(r"<(h1|span|div|p)\b([^>]*)>", header.group("body")) == [
-        ("h1", ""),
-        (
-            "span",
-            ' class="nami-instance-badge nami-icon nami-icon--apps nami-icon--md"'
-            ' role="img" aria-label="Development"',
-        ),
-        ("div", ' id="title-selector" hidden'),
-        ("p", ' id="host-status" role="status" aria-live="polite" data-state="starting"'),
-    ]
-    assert assets["app.js"].count("createViewSelector(") == 1
-    assert "titleSelector.hidden = task === null || !panel.reviewShown;" in assets["app.js"]
+    title, badge, selector, status = re.findall(r"<(?:h1|span|div|p)\b[^>]*>", header.group("body"))
+    assert title.startswith("<h1") and "nami-instance-badge" in badge
+    assert 'id="title-selector"' in selector and " hidden" in selector
+    assert 'id="host-status"' in status
     for name in ("review_surface.js", "plan_review.js", "inventory_review.js", "panels.js"):
         assert re.search(r"taskFunction|onPaneChange|onTaskFunction", assets[name]) is None, name
-    # The reason is a tooltip that describes the option, never a title.
-    assert ".title" not in assets["view_selector.js"]
-    assert 'setAttribute("aria-describedby"' in assets["view_selector.js"]
 
 
 def test_development_badge_is_a_named_icon_shown_only_by_the_hosts_root_attribute() -> None:
