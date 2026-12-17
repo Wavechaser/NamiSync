@@ -12,6 +12,7 @@ import time
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from pathlib import Path
+from stat import S_ISDIR
 from typing import BinaryIO, Callable, Sequence
 from uuid import uuid4
 
@@ -581,7 +582,8 @@ def directory_snapshot(
                 (
                     str(path.relative_to(root)),
                     stat.st_mode,
-                    stat.st_size,
+                    # Windows can report 0 or allocated bytes for the same directory.
+                    None if S_ISDIR(stat.st_mode) else stat.st_size,
                     stat.st_mtime_ns,
                     digest,
                 )

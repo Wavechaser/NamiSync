@@ -113,6 +113,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Workspace and measurement integrity
 
+<a id="bug-0424"></a>
+
+- MINOR - FIXED (2026-12-17). Headed directory snapshot drift. Two
+  pre-launch reads of unchanged gallery directories reported sizes of
+  0 and 4,096 bytes with identical timestamps, blocking SH-G-2. The
+  isolation and transport probes compared directory allocation as if it
+  were file length. Their shared snapshot now ignores directory size
+  while retaining entry identity by path, mode, modification time and
+  file size and digest. A control changes a timestamp and rewrites a
+  file with different bytes of equal length.
+
 <a id="bug-0415"></a>
 
 - MINOR - FIXED (2026-12-16). Initial table timing could never start.

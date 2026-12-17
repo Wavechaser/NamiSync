@@ -19,6 +19,37 @@ from _headed_native import require_absolute_local_test_root
 PROJECT_ROOT = Path(__file__).parents[3]
 
 
+def test_snapshot_ignores_directory_allocation_but_keeps_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = tmp_path / "gallery"
+    folder.mkdir()
+    item = folder / "report"
+    item.write_bytes(b"one")
+    original = Path.lstat
+    size = 0
+    stamp = folder.lstat().st_mtime_ns
+
+    def observe(path):
+        info = original(path)
+        if path != folder:
+            return info
+        return SimpleNamespace(st_mode=info.st_mode, st_size=size, st_mtime_ns=stamp)
+
+    monkeypatch.setattr(Path, "lstat", observe)
+    deadline = native.scenario_deadline()
+    before = native.directory_snapshot(tmp_path, deadline=deadline)
+    size = 4096
+    assert native.directory_snapshot(tmp_path, deadline=deadline) == before
+    stamp += 1
+    assert native.directory_snapshot(tmp_path, deadline=deadline) != before
+    stamp -= 1
+    item.write_bytes(b"two")
+    after = native.directory_snapshot(tmp_path, deadline=deadline)
+    assert after[1][2] == before[1][2] == 3
+    assert after[1][4] != before[1][4]
+
+
 class _ExpiredElement(Exception):
     HResult = -2147220991
 
