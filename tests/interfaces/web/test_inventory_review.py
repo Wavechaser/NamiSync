@@ -238,7 +238,7 @@ def test_inventory_highlight_ranges_cross_windows_and_keep_checkbox_membership_s
     assert view.summary()["highlighted_count"] == 299
     highlight("add-range", first["node_id"])
     assert view.summary()["highlighted_count"] == 300
-    highlight("move_up_extend")
+    highlight("extend", view.window(expected_revision=view.view_revision, offset=0, limit=1)["rows"][0]["node_id"])
     assert view.summary()["highlight_focus_visible_index"] == 0
     _update(view, sort_column=PlanSortColumn.FILENAME, sort_direction=SortDirection.DESCENDING)
     assert view.summary()["highlighted_count"] == 2

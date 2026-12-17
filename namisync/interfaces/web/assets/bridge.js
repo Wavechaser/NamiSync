@@ -1165,12 +1165,9 @@ function mutateRowHighlight(command, taskId, expectedViewRevision, expectedHighl
   gesture, nodeId, validate, onDelayed) {
   requireTaskId(taskId, command);
   const endpoints = new Set(["replace", "toggle", "extend", "add-range"]);
-  const implicit = new Set([
-    "clear", "move_up", "move_down", "move_up_extend", "move_down_extend",
-  ]);
   if (!isNonnegativeInteger(expectedViewRevision)
       || !isNonnegativeInteger(expectedHighlightRevision)
-      || !(endpoints.has(gesture) || implicit.has(gesture))
+      || !(endpoints.has(gesture) || gesture === "clear")
       || (endpoints.has(gesture) ? !isNodeId(nodeId) : nodeId !== null)) {
     throw new TypeError("mutatePlanHighlight requires exact revisions and gesture");
   }

@@ -779,6 +779,11 @@ def test_plan_highlights_are_independent_revisioned_ranges_and_window_flags() ->
         gesture="add-range", node_id="copy",
     )
     assert added["highlighted_count"] == 3
+    cleared = state.mutate_highlight(
+        expected_view_revision=0, expected_highlight_revision=added["highlight_revision"], gesture="clear",
+    )
+    assert cleared["highlighted_count"] == 0
+    assert cleared["highlight_anchor_node_id"] is cleared["highlight_focus_node_id"] is None
 
 
 def test_plan_highlights_persist_through_collapse_and_clear_on_query_or_filter() -> None:
@@ -900,32 +905,6 @@ def test_multi_highlight_contributes_only_direct_operations(folder_operation):
         expected_highlight_revision=state.highlight_revision, gesture="replace", node_id="folder")
     assert set(scope()) == set(operations), "a singly highlighted folder retains recursive scope"
 
-
-def test_plan_highlight_arrow_gestures_seed_and_preserve_range() -> None:
-    state = PlanReviewState("task-" + "1" * 32, "a" * 32, _projection(),
-                            0, "source", "target")
-    first = state.mutate_highlight(
-        expected_view_revision=0, expected_highlight_revision=0,
-        gesture="move_down",
-    )
-    assert first["highlight_focus_node_id"] == "delete"
-    second = state.mutate_highlight(
-        expected_view_revision=0, expected_highlight_revision=1,
-        gesture="move_down_extend",
-    )
-    assert second["highlighted_count"] == 2
-    assert second["highlight_focus_node_id"] == "folder"
-    third = state.mutate_highlight(
-        expected_view_revision=0, expected_highlight_revision=2,
-        gesture="move_down_extend",
-    )
-    assert third["highlighted_count"] == 3
-    assert third["highlight_focus_node_id"] == "copy"
-    cleared = state.mutate_highlight(
-        expected_view_revision=0, expected_highlight_revision=3,
-        gesture="clear",
-    )
-    assert cleared["highlighted_count"] == 0
 
 
 def test_scoped_counts_use_container_own_operation_not_mixed_rollup() -> None:

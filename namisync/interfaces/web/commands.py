@@ -2715,20 +2715,17 @@ def _validate_mutate_plan_highlight(value: object) -> _MutatePlanHighlightPayloa
     gesture = value["gesture"]
     node_id = value["node_id"]
     endpoint_gestures = {"replace", "toggle", "extend", "add-range"}
-    implicit_gestures = {
-        "clear", "move_up", "move_down", "move_up_extend", "move_down_extend",
-    }
     if (
         type(task_id) is not str or _TASK_ID.fullmatch(task_id) is None
         or not _is_javascript_safe_integer(view_revision) or view_revision < 0
         or not _is_javascript_safe_integer(highlight_revision) or highlight_revision < 0
         or type(gesture) is not str
-        or gesture not in endpoint_gestures | implicit_gestures
+        or gesture not in endpoint_gestures | {"clear"}
         or (
             gesture in endpoint_gestures
             and (type(node_id) is not str or re.fullmatch(r"node-[0-9a-f]{32}", node_id) is None)
         )
-        or (gesture in implicit_gestures and node_id is not None)
+        or (gesture == "clear" and node_id is not None)
     ):
         raise CommandPayloadError("mutate_plan_highlight payload is invalid")
     return _MutatePlanHighlightPayload(

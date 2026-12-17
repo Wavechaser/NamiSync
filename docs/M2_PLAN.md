@@ -1854,44 +1854,35 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     release, Close, stale scope and original-command recovery.
     Product −110, tests +459, tools unchanged.
 
-- **M2-S11 Best-effort automatic Follow** (active). Keep
-  progress live. On a visible refresh opportunity use the latest target.
-  Mark it locally if visible, otherwise try a bounded relocation. Skip a
-  busy opportunity during user travel, an explicit read or a view change.
-  Drop obsolete automatic targets and the obligation to catch up on them.
-  - **Delivery boundary.** One change to the existing cadence and table
-    gesture owners. Remove the end-of-gesture callback through
-    `table_controller.js`, `data_table.js`, the two review pages and
-    `review_commands.js`. Expose the gesture in progress to the visible
-    review through the panel and app. Delete successor scheduling in the
-    review commands. Keep the distinction between a progress tick and an
-    evidence-only refresh so the latter cannot retry a missed jump.
-    Keep the current progress and evidence deadlines, window bound,
-    manual override and explicit Go. No travel or transport change.
-    Check the tree, both review components, task shell, Inventory app,
-    paired matrix, read-token witnesses, loading driver and installed
-    journeys. Challenge the assumption that a missed jump has no effect
-    on evidence by holding the anchor through the last update and release.
-  - **Final opportunity.** Updates can stop while Follow is on an old row.
-    Treat the update that reports a pause or the end of a run as one last
-    opportunity for the latest target. It is best effort under the same
-    rules. If it is skipped or fails, nothing is queued or retried, and
-    explicit Go remains. This also replaces the promised catch-up when
-    a user gesture ends. Update
-    [DESKTOP_UI](DESKTOP_UI.md#sorting-and-automatic-follow) first.
-  - **Gate.** On Plan and Inventory delay an anchor, advance the run and
-    scroll away. Pause and finish with the target outside the window, both
-    idle and during user travel. No stale jump, focus theft or selection
-    change. Preserve B15's other user gesture and active row rules,
-    explicit Go, Follow off and re-enable, Gap invalidation and terminal
-    evidence. Check the existing responsiveness and bounded-window criteria
-    before retiring scheduling machinery. A missed automatic jump never
-    discards task evidence.
+- **M2-S11 Best-effort automatic Follow** (complete, `06043f66`).
+  A busy gesture, foreground read or newer target drops the automatic
+  jump. Removed the gesture-end callback and successor scheduling.
+  Pause and terminal updates get one opportunity. Explicit Go, user
+  override, active row, cadence, Gap and evidence reads remain independent.
+  Diff review and 333 browser checks covered delayed targets and terminal
+  truth. The loading check and 13 installed journeys passed. After fixing
+  scroll override against a moving target, the two component paths, four
+  shell token cases and five affected installed journeys passed again.
+  Product −32, tests +188, tools unchanged.
 
-- **M2-S12 Local travel and staged ranges** (accepted, after S11).
+- **M2-S12 Local travel and staged ranges** (active).
   Keep ordinary focus, single-row highlighting and travel local to the
   table. Moving among loaded rows needs no host highlight mutation or
   replacement window. Crossing a window boundary needs a bounded read.
+  - **Delivery boundary.** First retire the four relative gestures from
+    both validators, `row_highlight.py`, BRIDGE, host review tests and
+    the old source scan. Check the remaining gesture vocabulary through
+    the command, bridge and host suites. Then migrate the shared tree,
+    Plan and Inventory pages, review commands and local detail reads
+    together. Align FEATURES, DESKTOP_UI, PRESENTATION, PERFORMANCE,
+    browser probes and static checks, installed review journeys and
+    the table-loading probe, driver and tests. Keep the current DTOs,
+    range resolution, selection admission, menu scope and S11 focus
+    and Follow rules. No selection or execution policy change.
+    Challenge Ctrl after leaving a set, Shift from a detached origin,
+    late old marks on reload and a changed disclosure under Space.
+    In addition to the gate below, require integrated review of selected
+    identities at host admission and installed keyboard interaction.
   - **Delete unused travel commands first.** No production caller sends
     `move_up`, `move_down`, `move_up_extend` or `move_down_extend`. Remove
     them from the bridge validator, host command, highlight owner,

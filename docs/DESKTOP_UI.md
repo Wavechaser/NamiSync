@@ -778,7 +778,7 @@ active row, kept while it is scrolled out of view or out of the window, else
 the first fully visible row. Home and End name the first and last rows. The
 table sends the row as a replace, or for Shift+Up and Shift+Down an extend;
 Shift+Home and Shift+End replace as Home and End do. The client sends no
-relative move; the bridge's `move_*` highlight gestures go unused. It pages
+relative move. It pages
 nothing in itself; the app's lookup reads a row outside the review's window.
 The active row moves only when the reply paints, as keyboard travel: the page
 repaints its rows in place and reveals the highlight rather than rebuilding them.

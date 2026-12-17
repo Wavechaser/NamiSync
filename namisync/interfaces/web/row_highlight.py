@@ -32,27 +32,12 @@ def apply_row_highlight(
     """Apply one admitted gesture; the caller owns lifecycle and revision admission."""
     if gesture not in {
         "clear", "replace", "toggle", "extend", "add-range",
-        "move_up", "move_down", "move_up_extend", "move_down_extend",
     }:
         raise ValueError("highlight gesture is unknown")
     if gesture == "clear":
         highlighted = frozenset()
         anchor = focus = None
     else:
-        if gesture.startswith("move_"):
-            current = state.highlight_focus_node_id
-            count = len(sequence.visible_source_positions) - 1
-            if current is None:
-                next_index = 0 if gesture.startswith("move_down") else count - 1
-            else:
-                current_index = highlight_visible_index(sequence, current)
-                if current_index is None:
-                    return "noop"
-                next_index = current_index + (1 if gesture.startswith("move_down") else -1)
-            if not 0 <= next_index < count:
-                return "noop"
-            node_id = sequence.nodes[sequence.visible_source_positions[next_index + 1]].node_id
-            gesture = "extend" if current is not None and gesture.endswith("_extend") else "replace"
         if node_id is None or highlight_visible_index(sequence, node_id) is None:
             raise ValueError("highlight node must be a visible row")
         if gesture == "replace":
