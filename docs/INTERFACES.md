@@ -1331,8 +1331,13 @@ the task and current session. Both reviews derive their hold from it,
 even across a replacement read. Host Close checks binding and custody.
 Pending waits for terminal progress, uncertainty retains recovery, refusal
 releases the hold and confirmed closure retires the task and its reads.
-Navigation alone retires no command. A replacement review preserves a
-pending control separately from a fixed outcome and independent Cancel.
+Navigation alone retires no command. Close checks the task's pending
+selection, Plan again, control and fixed outcome even with no review.
+An independent Cancel has its own attempt. A terminal or superseding
+session observation retires the prior session's control outcome even
+when a refused Cancel has already left the controls. A Plan selection
+submitted after planning ended retains its own outcome through observations
+of that completed Plan.
 The task retains the native session that accepted a protected selection
 or control request. Before Execute this is the Plan session. A fixed
 unreadable final response permits explicit Close on that exact pair,

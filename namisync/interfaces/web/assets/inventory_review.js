@@ -121,7 +121,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         check: "inventory-check-outcome", reload: "inventory-reload" },
       leading: [refresh, baselineGroup, verify, copiedVerify],
       clusterClass: "nami-inventory-review__actions", filesystemStatus: true,
-      onControl: (action) => { if (current !== null) callbacks.onControl?.(current, action); },
+      onControl: (action) => callbacks.onControl?.(current, action),
       onOutcome: (mode, control) => {
         if (task === null) return;
         if (mode === "reload") callbacks.onReload(task);
@@ -781,7 +781,9 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         ? record.currentSnapshot(value).terminal_result.error : "";
     const lifecycleSubject = sessionSubject(record.sessionKind(value)) ?? "Inventory scan";
     // The card's toggle model; the lifecycle wording names Resume only while it is usable.
-    const toggleModel = { controls: available && currentAuxiliary, control, pauseBlocked: Boolean(blocked() || record.drainUnavailable(value)) };
+    const controlBlocked = Boolean(record.closeHoldsReview(value) || current?.pending
+      || action?.pending || action?.accepted || record.drainUnavailable(value));
+    const toggleModel = { controls: currentAuxiliary, control, pauseBlocked: controlBlocked };
     const page = currentAuxiliary ? { ...toggleModel, details: available } : { bulkResume: view?.bulkResumeAvailable === true, details: available };
     const controlAdvice = record.sessionState(value) === "active"
       ? lifecycleAdvice(control.state, lifecycleSubject, page) : "";
@@ -805,7 +807,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     // dispatcher still decides each request.
     reviewStatus.render({
       owner: `${record.taskId(value)}\u0000${record.sessionId(value)}`, sessionKind: record.sessionKind(value),
-      subject: sessionSubject(record.sessionKind(value)), ...toggleModel, cancelBlocked: Boolean(blocked() || record.drainUnavailable(value)),
+      subject: sessionSubject(record.sessionKind(value)), ...toggleModel, cancelBlocked: controlBlocked,
       check: recovery?.canCheck === true
         ? { disabled: recovery.checking === true || (startAttempt !== null && !startAttempt.running) } : null,
       reload: reloadAvailable ? { disabled: Boolean(record.inventoryLoading(value) || record.closePending(value)) } : null,

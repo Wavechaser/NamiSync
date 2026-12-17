@@ -14,10 +14,11 @@ input.
 
 A bound review projects pending state and recovery from its task attempts
 and its own current operation. Superseding a view change retires that
-operation and its notices. A selection keeps its place through a requested
-reread. An unconfirmed protected mutation stays with the task across
-publication replacement. The command name and displayed text do not
-determine when work retires.
+operation and its notices. The task holds a submitted Plan selection
+(individual, matching scope or highlighted set) and its recovery through
+review replacement or eviction. Check observes the original attempt.
+Only the current review may adopt a returned window. Without a review,
+the status card still offers outcome checks and live session controls.
 
 Both pages send gestures to `review_commands.js`. It also handles session
 changes and navigation, so user and automatic reads share the same admission

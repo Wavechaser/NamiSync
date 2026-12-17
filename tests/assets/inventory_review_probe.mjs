@@ -347,6 +347,10 @@ for (const [control, label] of [[toggle, "Pause verification"], [cancelControl, 
 assert.equal(action("inventory-resume"), undefined, "Pause and Resume share one toggle");
 toggle.click();
 assert.deepEqual(controls.at(-1), [review, "pause"]);
+pane.render(taskWith(task, { inventoryReview: null, inventoryLoading: true }));
+assert.deepEqual([controlGroup.hidden, toggle.disabled], [false, false]);
+toggle.click();
+assert.deepEqual(controls.at(-1), [null, "pause"], "live Verify controls survive eviction");
 task.attempts.inventoryAction = {pending:false, accepted:true};
 pane.render(task);
 assert.equal(toggle.disabled, true,

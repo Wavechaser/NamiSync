@@ -57,8 +57,8 @@ export const taskShellBridgeSource = `
   export const startTaskDrain = (...args) => globalThis.taskHarness.startTaskDrain(...args);
   export const updatePlanView = (...args) => globalThis.taskHarness.updatePlanView(...args);
   export const mutatePlanHighlight = (...args) => globalThis.taskHarness.mutatePlanHighlight(...args);
-  export const controlIntegrity = () => { throw new Error("unused controlIntegrity"); };
-  export const mutatePlanScope = () => { throw new Error("unused mutatePlanScope"); };
+  export const controlIntegrity = (...args) => globalThis.taskHarness.controlIntegrity(...args);
+  export const mutatePlanScope = (...args) => globalThis.taskHarness.mutatePlanScope(...args);
   export const probeRecentPairs = () => { throw new Error("unused probeRecentPairs"); };
   export const startInventoryIntegrity = () => { throw new Error("unused startInventoryIntegrity"); };
   export const setInventorySelection = () => { throw new Error("unused setInventorySelection"); };

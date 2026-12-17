@@ -8,7 +8,7 @@ import {
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   closeHoldsReview, controlState as taskControlState,
   executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists,
-  originalExecution, selectionCommitted, sessionState as taskSessionState, startRecovery,
+  originalExecution, planCommand, selectionCommitted, sessionState as taskSessionState, startRecovery,
 } from "./task_record.js";
 import { taskControls } from "./task_status.js";
 import { checkableOutcome, fixedOutcome, taskStartFailureMessage } from "./task_commands.js";
@@ -44,13 +44,13 @@ export function createSessionCommands({
     };
   }
 
-  function canCancelAfterFixedReviewOutcome(task, review) {
+  function canCancelAfterFixedReviewOutcome(task) {
     const attempt = task.attempts.executionControlAttempt;
-    return review !== null && review.pending === "outcome"
-      && fixedOutcome(review.recovery)
-      && review.outcomeAction !== "cancel"
+    const outcome = task.attempts.reviewOutcome;
+    return fixedOutcome(outcome?.recovery) && outcome.sessionId === task.snapshot.sessionId
+      && outcome.actionName !== "cancel"
       && taskExecutionExists(task) && taskSessionState(task) === "active"
-      && task.snapshot.sessionId !== null && task.review.reviewSessionId === task.snapshot.sessionId
+      && task.snapshot.sessionId !== null && task.snapshot.sessionKind === "sync-execution"
       && !task.attempts.drain.drainUnavailable && !closeHoldsReview(task) && !fixedOutcome(startRecovery(task))
       && !fixedOutcome(task.attempts.drain.releaseRecovery) && !taskExecuteAttemptOpen(task)
       && taskControls(task).canStop
@@ -77,7 +77,7 @@ export function createSessionCommands({
     settleExecutionAdmission(task);
     if (await readPlan(task) !== "adopted" || !ownsTask(task)) return;
     const review = task.review.review;
-    if (selectionCommitted(task) || taskExecuteAttemptOpen(task) || review.pending !== null) return;
+    if (review === null || selectionCommitted(task) || taskExecuteAttemptOpen(task) || review.pending !== null) return;
     review.message = cause("execution_not_started");
     renderTasks();
   }
@@ -115,10 +115,15 @@ export function createSessionCommands({
         void readInventory(task, "refresh");
       }
     }
-    if (!control) return;
+    // A refused independent Cancel can leave the controls before the
+    // original Pause or Resume outcome reaches its session boundary.
+    const outcome = task.attempts.reviewOutcome;
+    if (outcome?.sessionId === before.sessionId && (changed || (ended && outcome.actionName !== "selection"))) {
+      task.attempts.reviewOutcome = null;
+    }
+    if (!control || control.sessionId !== before.sessionId) return;
     if (changed || ended) {
       task.attempts.executionControlAttempt = null;
-      if (task.attempts.reviewOutcome?.sessionId === control.sessionId) task.attempts.reviewOutcome = null;
     } else if (controlState !== null) {
       // A lifecycle may return to the state at submission. A retained
       // acceptance still fences an independent Cancel after that round trip.
@@ -185,6 +190,13 @@ export function createSessionCommands({
     renderTasks();
   }
 
+  function reportExecutionRefusal(task, message) {
+    task.attempts.executionAttempt = null;
+    if (task.review.review) task.review.review.message = message;
+    else task.causes.executionNotice = message;
+    renderTasks();
+  }
+
   async function submitReviewedExecution(task, attempt) {
     if (
       !ownsTask(task) || task.attempts.executionAttempt !== attempt
@@ -196,8 +208,7 @@ export function createSessionCommands({
       attempt.requestId,
       attempt.selectionRevision,
       attempt.destructiveAcknowledged,
-      ownedAttemptRecovery(attempt, () => ownsTask(task)
-        && task.attempts.executionAttempt === attempt && task.review.review !== null),
+      ownedAttemptRecovery(attempt, () => ownsTask(task) && task.attempts.executionAttempt === attempt),
     );
     attempt.submissionStarted = true;
     attempt.state = "submitting";
@@ -213,7 +224,7 @@ export function createSessionCommands({
       if (typeof result.task_id === "string") {
         adoptTaskStart(result, "sync-execution", "sync-plan");
         task.review.reviewSessionId = result.session_id;
-        if (attempt.review.follow !== null) {
+        if (task.review.review === attempt.review && attempt.review.follow !== null) {
           attempt.review.follow.eligible = followEligible(attempt.review);
           attempt.review.follow.enabled = attempt.review.follow.eligible;
           attempt.review.follow.reads.renew();
@@ -223,20 +234,15 @@ export function createSessionCommands({
         renderTasks();
         return;
       }
-      task.attempts.executionAttempt = null;
-      const currentReview = task.review.review;
-      if (currentReview === null) return;
       if (result.disposition === "preflight-refused") {
-        currentReview.message = executionRefusalMessage(result.refusal);
-        renderTasks();
+        reportExecutionRefusal(task, executionRefusalMessage(result.refusal));
         return;
       }
-      currentReview.message = result.disposition === "confirmation-required"
+      reportExecutionRefusal(task, result.disposition === "confirmation-required"
         ? cause("confirmation_mismatch")
         : result.disposition === "conflict"
           ? cause("selection_changed_execute")
-          : cause("execution_admission_running");
-      renderTasks();
+          : cause("execution_admission_running"));
       await readPlan(task);
     } catch (error) {
       if (!ownsTask(task) || task.attempts.executionAttempt !== attempt) return;
@@ -245,14 +251,11 @@ export function createSessionCommands({
         attempt.state = "uncertain";
         if (currentReview !== null) currentReview.message = null;
         readUncertainExecution(task);
+        renderTasks();
       } else {
-        task.attempts.executionAttempt = null;
-        if (currentReview !== null) {
-          currentReview.message = taskStartFailureMessage(error, currentReview.summary.preflight_ready
-            ? "execution_not_started" : "plan_refused");
-        }
+        reportExecutionRefusal(task, taskStartFailureMessage(error, (currentReview ?? attempt.review).summary.preflight_ready
+          ? "execution_not_started" : "plan_refused"));
       }
-      renderTasks();
     }
   }
 
@@ -265,16 +268,17 @@ export function createSessionCommands({
   async function controlReviewedExecution(review, actionName) {
     const task = currentReviewTask(review);
     const independentCancel = task !== null && actionName === "cancel"
-      && canCancelAfterFixedReviewOutcome(task, review);
+      && canCancelAfterFixedReviewOutcome(task);
     if (
-      task === null || closeHoldsReview(task) || (review.pending !== null && !independentCancel)
-      || !taskExecutionExists(task)
+      task === null || !taskShown(task) || closeHoldsReview(task)
+      || ((review?.pending ?? planCommand(task)) !== null && !independentCancel)
+      || !taskExecutionExists(task) || task.snapshot.sessionKind !== "sync-execution"
       || taskSessionState(task) !== "active" || task.snapshot.sessionId === null
-      || task.review.reviewSessionId !== task.snapshot.sessionId
+      || (review !== null && task.review.reviewSessionId !== task.snapshot.sessionId)
       || task.attempts.drain.drainUnavailable || task.attempts.executionControlAttempt?.pending
       || (fixedOutcome(task.attempts.executionControlAttempt?.recovery) && !independentCancel)
     ) return;
-    renewReviewAction(review);
+    if (review !== null) renewReviewAction(review);
     const sessionId = task.snapshot.sessionId;
     const attempt = {
       sessionId,
@@ -306,8 +310,7 @@ export function createSessionCommands({
       ) {
         if (independentCancel && error instanceof OutcomeUnavailableError) {
           attempt.refusal = null;
-        } else if (!independentCancel && task.review.review !== null
-            && retainReviewOutcome(task, error, attempt)) {
+        } else if (!independentCancel && retainReviewOutcome(task, error, attempt)) {
           attempt.refusal = null;
         } else {
           attempt.refusal = cause("control_refused", { action: actionName });
@@ -386,11 +389,9 @@ export function createSessionCommands({
         || (attempt.scope === "selected" && (review.summary.selected_file_count !== attempt.selectedCount
           || review.summary.hidden_selected_file_count !== attempt.hiddenSelectedCount))) {
       task.attempts.inventoryAction = null;
-      if (review !== null) {
-        review.message = cause("selection_changed_reloading");
-        renderTasks();
-        void readInventory(task, "invalidated");
-      }
+      if (review !== null) review.message = cause("selection_changed_reloading");
+      renderTasks();
+      if (review !== null || taskShown(task)) void readInventory(task, "invalidated");
       return;
     }
     attempt.submissionStarted = true;
@@ -430,7 +431,7 @@ export function createSessionCommands({
   async function controlInventoryIntegrity(review, actionName) {
     const task = currentInventoryTask(review);
     if (task === null || closeHoldsReview(task) || task.attempts.inventoryAction?.pending || task.attempts.inventoryAction?.accepted
-        || review.pending !== null || task.attempts.drain.drainUnavailable
+        || review?.pending != null || task.attempts.drain.drainUnavailable
         || taskSessionState(task) !== "active" || task.snapshot.sessionId === null
         || !["baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind)
         || !["pause", "resume", "cancel"].includes(actionName)) return;

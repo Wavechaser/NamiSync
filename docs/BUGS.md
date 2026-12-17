@@ -2305,6 +2305,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0426"></a>
+
+- MODERATE - FIXED (2026-12-17). Execution control outcome retention.
+  Close could stay blocked during Verify after an unreadable Pause or
+  Resume, a refused Cancel and a lifecycle change. Cause: the desktop
+  session observer retired the original outcome only alongside a control
+  attempt, which the lifecycle change could already have cleared. The
+  observer now retires the matching control outcome independently when
+  its session ends or changes. Task-shell cases cover both controls,
+  independent Cancel and the distinct completed Plan selection hold.
+
 <a id="bug-0414"></a>
 
 - MODERATE - FIXED (2026-12-16). Close refusal left a stale Plan load in charge.

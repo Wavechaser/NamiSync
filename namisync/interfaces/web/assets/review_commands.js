@@ -9,7 +9,7 @@ import { planReviewRefusal } from "./task_status.js";
 import {
   bindReview, closeHoldsReview, closePending, executeAttemptOpen as taskExecuteAttemptOpen,
   executionExists as taskExecutionExists, lifecycleControlState, linkedRun, selectionCommitted,
-  sessionState as taskSessionState, shownFunction,
+  planCommandRecovery, sessionState as taskSessionState, shownFunction,
 } from "./task_record.js";
 import { lease as leaseOf, slot } from "./read_token.js";
 import { cause } from "./causes.js";
@@ -450,7 +450,7 @@ export function createReviewCommands({
       // U3: no Plan read starts while a Close is pending. A first read for the
       // session waits for Settings to close, as Inventory's does (U10).
       const first = task.review.review === null || task.review.reviewSessionId !== task.snapshot.executionSessionId;
-      return (nav.location.taskId === task.id && !executionPaneVisible(task)) || task.review.review?.operation?.replaceable === false
+      return (nav.location.taskId === task.id && !executionPaneVisible(task)) || task.attempts.planSelection
         || (task.review.review === null && nav.location.taskId !== task.id) || (first && !taskPageShown())
         || closePending(task) ? "defer" : "start";
     },
@@ -1240,7 +1240,7 @@ export function createReviewCommands({
     // settles (changePlanSelection); a read that may start serves what was remembered.
     const wanted = strongestReason(load.wanted, reason);
     const remembered = gate === "defer"
-      && (closePending(task) || (!surface.inventory && review?.operation?.replaceable === false));
+      && (closePending(task) || (!surface.inventory && task.attempts.planSelection));
     if (remembered) load.wanted = wanted;
     else if (gate !== "defer") {
       reason = wanted;
@@ -1843,7 +1843,8 @@ export function createReviewCommands({
       }
       // The summary read here commits the selection before the review holds it.
       const started = taskExecutionExists(task) || summary.selection_state === "committed";
-      const message = planReviewMessage(task, summary);
+      const message = planReviewMessage(task, summary) ?? (started ? null : task.causes.executionNotice);
+      task.causes.executionNotice = null;
       const retainedFollow = task.review.reviewSessionId === sessionId ? task.review.review?.follow ?? null : null;
       const eligibleFollow = summary.search_query === "" && summary.filters.length === 0
         && summary.sort_column === "path" && summary.sort_direction === "ascending";
@@ -2359,16 +2360,17 @@ export function createReviewCommands({
       || selectionCommitted(task)
       || taskExecuteAttemptOpen(task)
     ) return;
-    beginReviewAction(review, "selection", cause("updating_selection"));
-    const selection = review.operation;
-    selection.sessionId = task.snapshot.sessionId;
-    selection.actionName = "selection";
-    const current = () => retainedReviewTask(review) === task && review.operation === selection;
+    renewReviewAction(review);
+    review.message = cause("updating_selection");
+    const selection = { sessionId: task.snapshot.sessionId, actionName: "selection", recovery: null };
+    task.attempts.planSelection = selection;
+    const owned = () => tasks.get(task.id) === task && task.attempts.planSelection === selection;
+    const current = () => owned() && task.review.review === review;
     const anchorNodeId = review.window.rows[0]?.node_id ?? null;
     const releaseForeground = tableReadOwner(task).beginForeground();
     renderTasks();
     const onDelayed = (recovery) => {
-      if (current()) {
+      if (owned()) {
         selection.recovery = recovery;
         renderTasks();
       }
@@ -2409,17 +2411,13 @@ export function createReviewCommands({
             ? cause("selection_committed")
             : null;
     } catch (error) {
-      if (current()) {
-        if (!retainReviewOutcome(task, error, selection)) {
-          review.message = cause("selection_refused");
-          review.operation = null;
-          void requestReviewRead(PLAN_SURFACE, task, "invalidated");
-        }
-        return;
+      if (owned() && !retainReviewOutcome(task, error, selection) && current()) {
+        review.message = cause("selection_refused");
+        void requestReviewRead(PLAN_SURFACE, task, "invalidated");
       }
     } finally {
-      if (current()) {
-        review.operation = null;
+      if (owned()) {
+        task.attempts.planSelection = null;
         renderTasks();
         // A read asked for while it was pending (Reload view) is served now, merged in place.
         if (task.review.reviewLoad.wanted !== null) void requestReviewRead(PLAN_SURFACE, task, "refresh");
@@ -2457,6 +2455,16 @@ export function createReviewCommands({
         void changePlanSelection(review, null, selected, true);
       },
       onRetryOutcome: (review) => { void retryReviewOutcome(review); },
+      onCheckPlan: async (task) => {
+        if (task !== currentTask() || !taskPageShown()) return;
+        const recovery = planCommandRecovery(task);
+        if (!checkableOutcome(recovery) || recovery.checking) return;
+        try {
+          await recovery.check();
+        } catch (_error) {
+          // The original command still owns its outcome.
+        }
+      },
       onReloadPlan: (task) => { void requestReviewRead(PLAN_SURFACE, task, "user"); },
       onExecutionDetail: (review, row) => { void readExecutionDetail(review, row); },
       onFollowOverride: disableReviewFollow,

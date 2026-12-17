@@ -188,7 +188,7 @@ function taskView(task, bulkResumeAvailable) {
   const setup = task.attempts.start.form === null ? null : setupView(task);
   return Object.freeze({
     bulkResumeAvailable,
-    canCancelAfterFixedReviewOutcome: canCancelAfterFixedReviewOutcome(task, task.review.review),
+    canCancelAfterFixedReviewOutcome: canCancelAfterFixedReviewOutcome(task),
     closeBlockReason: taskCloseBlockReason(task),
     canPlanAgain: canStartPlanAgain(task),
     setup,

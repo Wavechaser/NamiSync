@@ -7,7 +7,7 @@ import {
   controlState as taskControlState, createTaskRecord, observeSession, observeExecution, observeDrain,
   sessionState as taskSessionState, closeHoldsReview, closePending, closeManualReady, closeRecovery, startRecovery,
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
-  executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease,
+  executionExists as taskExecutionExists, executeAttemptOpen as taskExecuteAttemptOpen, observeRelease, planCommand,
 } from "./task_record.js";
 import { isTerminalState, taskRecoveryActions } from "./task_status.js";
 import { cause, causeCodes, TASK_CAPACITY } from "./causes.js";
@@ -425,12 +425,9 @@ export function createTaskCommands(commands) {
         ? cause("close_check_cancel")
         : cause("close_wait_cancel");
     }
-    if (!checkableOutcome(closeRecovery(task)) && !closeManualReady(task)
-        && task.review.review !== null && task.review.review.pending !== null
-        && !task.review.review.operation?.replaceable
-        && !fixedReviewForSession(task, task.attempts.reviewOutcome)) {
-      return checkableOutcome(task.review.review.recovery)
-        || checkableOutcome(task.attempts.executionControlAttempt?.recovery)
+    const command = planCommand(task);
+    if (command && !(command === task.attempts.reviewOutcome && fixedReviewForSession(task, command))) {
+      return checkableOutcome(command.recovery)
         ? cause("close_check_review")
         : cause("close_wait_review");
     }

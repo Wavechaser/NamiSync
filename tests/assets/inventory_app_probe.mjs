@@ -1360,6 +1360,15 @@ d1Task.review.inventoryReview = {...d1Review, summary:{...d1Review.summary, requ
   message:null, ...reviewSlots()};
 const currentD1Review = d1Task.review.inventoryReview;
 probe.pages.inventory.onStart(currentD1Review, "rebaseline", trigger); await tick(false);
+const evictedConfirmation = globalThis.inventoryConfirmations.at(-1).request;
+d1Task.review.inventoryReview = null;
+assert.equal(probe.views.get(d1Task.id).closeBlockReason?.code, "close_wait_inventory");
+evictedConfirmation.onConfirm();
+await tick();
+assert.equal(probe.views.get(d1Task.id).closeBlockReason, null, "retired consent releases Close without a review");
+assert.equal(calls.filter(([name]) => name === "integrity-start").length, startsBefore + 2);
+d1Task.review.inventoryReview = currentD1Review;
+probe.pages.inventory.onStart(currentD1Review, "rebaseline", trigger); await tick(false);
 const confirmation = globalThis.inventoryConfirmations.at(-1).request;
 assert.equal(confirmation.destructiveOperationCount, 3);
 assert.match(confirmation.countDetail, /2 hidden/);

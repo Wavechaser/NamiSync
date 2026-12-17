@@ -254,7 +254,7 @@ const createPlanReviewPanel = (...args) => {
 
 const calls = [];
 const callbacks = Object.fromEntries([
-  "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl", "onPlanAgain",
+  "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl", "onPlanAgain", "onCheckPlan",
   "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove", "onNavigationInterrupt",
 ].map((name) => [name, (...args) => calls.push([name, ...args])]));
 
@@ -3008,9 +3008,8 @@ for (const [lifecycle, headline, advisory, shown, toggleAction, animates] of [
   assert.ok(status.includes("Execution is paused.") && !/Resume/.test(status),
     `a refused Resume is not named: ${status}`);
 }
-// Before its review loads the page offers no controls: an active session is
-// worded by its own kind, a paused one points to the rail, and facts show only
-// item counts, which the status line does not already state.
+// Before a review loads the session still owns its controls. Planning
+// uses the rail and a running execution has its own card controls.
 const countedSnapshot = { presentation: { value: 0.3, determinate: true, indeterminate: false, items_done: 3,
   items_total: 10, throughput_bytes_per_second: null, eta_seconds: null } };
 for (const [kind, lifecycle, advisory, snapshot, counts] of [
@@ -3018,7 +3017,7 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
   ["sync-plan", "held", "Planning was paused before it started. Use Resume all to start it."],
   ["sync-plan", "running", "Planning is in progress."],
   ["sync-execution", "pending", "Execution is waiting to start. It starts automatically."],
-  ["sync-execution", "paused", "Execution is paused. Use Resume all to continue."],
+  ["sync-execution", "paused", "Execution is paused. Resume when ready."],
   ["sync-execution", "running", "Execution is in progress."],
   ["sync-execution", "running", "Execution is in progress.", countedSnapshot, "3 of 10 items."],
   ["sync-plan", "running", "Planning is in progress.", { progress_inconsistent: true },
@@ -3031,7 +3030,23 @@ for (const [kind, lifecycle, advisory, snapshot, counts] of [
   const facts = findByClass(livePanel.element, "nami-plan-review__status-summary");
   assert.deepEqual([facts.hidden, facts.textContent], counts ? [false, counts] : [true, ""],
     `${kind} ${lifecycle} facts${counts ? "" : " repeat nothing from the status line"}`);
-  assert.equal(findByDataset(livePanel.element, "control", "pause-resume").parentElement.hidden, true);
+  const toggle = findByDataset(livePanel.element, "control", "pause-resume");
+  assert.equal(toggle.parentElement.hidden, kind !== "sync-execution");
+  if (kind === "sync-execution" && lifecycle === "paused") {
+    toggle.dispatch("click");
+    assert.deepEqual(calls.at(-1), ["onControl", null, "resume"]);
+  }
+}
+{
+  const recovery = fakeRecoveryHandle({ canCheck: true, message: cause("outcome_unavailable") });
+  const task = taskWith(liveTask, { review: null, sessionKind: "sync-plan", sessionState: "completed",
+    error: null, executionExists: false, planSelection: { actionName: "selection", recovery } });
+  livePanel.render(task);
+  const check = findByDataset(livePanel.element, "control", "check");
+  assert.deepEqual([check.hidden, check.disabled], [false, false]);
+  check.dispatch("click");
+  assert.equal(calls.at(-1)[0], "onCheckPlan");
+  assertSameNode(calls.at(-1)[1], task);
 }
 for (const review of [null, liveReview]) {
   const lost = withControl(taskWith(liveTask, { review, error:null, sessionKind:"sync-execution", sessionState:"active",

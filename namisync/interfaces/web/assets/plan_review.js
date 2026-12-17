@@ -325,11 +325,12 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     status: {
       actions: { pause: "pause", resume: "resume", cancel: "cancel", check: "retry-outcome", reload: "plan-reload" },
       trailing: [planAgain, execute],
-      onControl: (action) => { if (current !== null) callbacks.onControl(current, action); },
+      onControl: (action) => callbacks.onControl(current, action),
       onOutcome: (mode, control) => {
         if (control.disabled) return;
         if (mode === "reload" && current?.reload == null) callbacks.onReloadPlan?.(currentTask);
         else if (current !== null) callbacks.onRetryOutcome?.(current);
+        else if (record.planCommand(currentTask)) callbacks.onCheckPlan?.(currentTask);
         else callbacks.onCheckStart?.();
       },
     },
@@ -948,27 +949,33 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       updateSetting(verifySetting, verifyIcon, verifyLabel, "arrow-sync", "", "muted");
       updateSetting(deletionSetting, deletionIcon, deletionLabel, "delete", "", "muted");
       const digest = taskStatusDigest(task, false, view);
-      const recovery = record.form(task)?.attempt?.recovery;
+      const command = record.planCommand(task);
+      const recovery = record.planCommandRecovery(task) ?? record.startRecovery(task);
+      const check = recovery?.canCheck === true;
+      const checkEnabled = check && !recovery.checking && (command !== null || record.form(task)?.attempt?.running === true);
       const control = taskControls(task);
-      // An active session (planning, or execution before its review loads) is
-      // worded by its own kind; this render offers no page controls.
+      const controls = record.sessionKind(task) === "sync-execution" && record.sessionState(task) === "active";
+      const pauseBlocked = command !== null || record.closeHoldsReview(task) || record.drainUnavailable(task);
+      const page = controls ? { controls, control, pauseBlocked } : { bulkResume: view?.bulkResumeAvailable === true };
       const lifecycle = record.error(task) == null && !refused && !recovery?.message && record.sessionState(task) === "active";
       // A failed first read offers Reload view; its direction prints only while Reload is usable.
       const reloadPlan = record.error(task)?.code === "plan_unavailable";
       const reloadUsable = reloadPlan && record.reviewLoading(task) !== true && record.closePending(task) !== true;
       reviewStatus.render({
-        owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), controls: false, control,
-        check: recovery?.canCheck === true
-          ? { disabled: recovery.checking === true || record.form(task)?.attempt?.running !== true } : null,
+        owner: `${record.taskId(task)}\u0000${record.sessionId(task)}`, sessionKind: record.sessionKind(task), controls, control,
+        pauseBlocked, cancelBlocked: pauseBlocked && !view?.canCancelAfterFixedReviewOutcome,
+        check: check ? { disabled: !checkEnabled } : null,
         reload: reloadPlan ? { disabled: !reloadUsable } : null,
         title: record.drainUnavailable(task) ? digest.title : record.error(task) ? "Plan unavailable" : digest.title,
         facts: lifecycle ? loadingFacts(task, digest.progress) : reloadPlan ? null
-          : wording(record.error(task)) ?? (recovery?.message ? "Waiting for the original start outcome." : digest.detail),
-        status: record.drainUnavailable(task) ? digest.detail : recoveryNotice(recovery, recovery?.canCheck === true && !recovery.checking && record.form(task)?.attempt?.running === true) ?? (reloadPlan
-          ? wording(record.error(task), reloadUsable ? null : "reload-busy")
-          : record.error(task) ? "Check the task settings and try again."
+          : wording(record.error(task)) ?? (recovery?.message && !command ? "Waiting for the original start outcome." : digest.detail),
+        status: record.drainUnavailable(task) ? digest.detail : joinDistinctText([
+          recoveryNotice(command?.recovery ?? recovery, checkEnabled), controlNotice(record.executionControlAttempt(task), checkEnabled),
+          wording(record.executionNotice(task)),
+          reloadPlan ? wording(record.error(task), reloadUsable ? null : "reload-busy") : null,
+        ]) || (record.error(task) ? "Check the task settings and try again."
           : refused ? "Create a new task with a smaller folder pair."
-            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", { bulkResume: view?.bulkResumeAvailable === true })
+            : lifecycle ? lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Planning", page)
               : "Wait for the plan before reviewing changes."),
         tone: record.drainUnavailable(task) ? digest.state : record.error(task) ? "attention" : digest.state,
         progress: { value: digest.progress.value, indeterminate: !record.error(task) && digest.progress.indeterminate },

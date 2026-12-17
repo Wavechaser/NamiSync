@@ -104,6 +104,7 @@ export function createTaskRecord(summary, label) {
       start: { form: null, setupRead: slot("setup-read") },
       executionAttempt: null,
       executionControlAttempt: null,
+      planSelection: null,
       reviewOutcome: null,
       inventoryAction: null,
       close: null,
@@ -152,7 +153,7 @@ export function createTaskRecord(summary, label) {
       },
     },
     // The messages the task states, each null or a cause; pages word them.
-    causes: { error: null, inventoryError: null, closeMessage: null },
+    causes: { error: null, inventoryError: null, executionNotice: null, closeMessage: null },
   };
   observeSession(task, summary);
   return task;
@@ -273,15 +274,23 @@ export const closeManualReady = (task) => task?.attempts.close?.state === "retry
 export const closeFailed = (task) => ["failed", "retry"].includes(task?.attempts.close?.state);
 export const closeHoldsReview = (task) => closePending(task) || task?.attempts.close?.state === "uncertain";
 
-// Only local presentation work belongs to a publication. Commands and
-// unconfirmed mutations survive replacement of the Plan review.
+// The command holding Plan actions, even without a loaded review. An
+// independent Cancel can coexist with the original fixed outcome.
+export function planCommand(task) {
+  const { start, executionAttempt, reviewOutcome, planSelection, executionControlAttempt: control } = task.attempts;
+  const again = start.form?.attempt;
+  if (again?.kind === "plan-again" && again.running) return again;
+  return executionAttempt ?? reviewOutcome ?? planSelection
+    ?? (control?.pending && !control.independent && control.sessionId === sessionId(task) ? control : null);
+}
+
+export function planCommandRecovery(task) {
+  const control = executionControlAttempt(task);
+  return control?.independent && control.recovery?.canCheck ? control.recovery : planCommand(task)?.recovery;
+}
+
 export function bindReview(task, review) {
   const plan = () => task.review.review === review;
-  const control = () => {
-    const attempt = task.attempts.executionControlAttempt;
-    return attempt?.pending && !attempt.independent && attempt.sessionId === task.snapshot.sessionId
-      ? attempt : null;
-  };
   return Object.defineProperties(review, {
     pending: { get() {
       if (closeHoldsReview(task)) return "close";
@@ -292,13 +301,14 @@ export function bindReview(task, review) {
         if (execution) return execution.state === "confirming" ? "confirmation"
           : execution.state === "uncertain" ? "outcome" : "execute";
         if (task.attempts.reviewOutcome) return "outcome";
-        if (control()) return control().actionName;
+        const command = planCommand(task);
+        if (command) return command.actionName;
       }
       return review.operation?.kind ?? null;
     } },
     recovery: { get() {
-      return plan() ? task.attempts.reviewOutcome?.recovery ?? control()?.recovery
-        ?? review.operation?.recovery ?? null : null;
+      const command = plan() ? planCommand(task) : null;
+      return command?.actionName ? command.recovery ?? null : null;
     } },
     outcomeAction: { get() { return plan() ? task.attempts.reviewOutcome?.actionName ?? null : null; } },
   });
@@ -336,4 +346,5 @@ export const executionPresentation = (task) => task?.snapshot.executionPresentat
 // The messages the task states.
 export const error = (task) => task?.causes.error;
 export const inventoryError = (task) => task?.causes.inventoryError;
+export const executionNotice = (task) => task?.causes.executionNotice;
 export const closeMessage = (task) => task?.causes.closeMessage;

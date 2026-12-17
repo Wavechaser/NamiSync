@@ -1249,9 +1249,9 @@ pausing, paused, canceling. Paused before the session
 first ran (`session_progress` `"none"`) reads held; interrupted keeps the paused
 wording. A terminal lifecycle on a still-active session reads finishing with
 no controls. Once the record lands, a page can point to Details when the
-review offers it. Before Plan's review loads it
-offers no controls and words the active session by its own kind, planning or
-execution. A failed first read of the selected task's Plan reads Plan unavailable
+review offers it. While either review is absent, its card still offers
+the current session's controls and Check for an outstanding command.
+Planning and scanning use rail controls. A failed first read of the selected task's Plan reads Plan unavailable
 with Reload view, which reads it again: "Plan unavailable. Select Reload view to
 retry." prints only while Reload view is usable. A failed reload of a read review
 keeps that review shown and offers Reload view the same way, also while an
@@ -1356,7 +1356,10 @@ lost request outcome and Reload view when a view response is lost, which the
 status line names: "View response unavailable. Select Reload view to retry."
 Both can show at once. A lost control outcome's recovery message replaces only
 that control's own request message (Pause requested…); other messages, such as
-a lost view response, stay. Plan's one retry handler serves both controls, so
+a lost view response, stay. Without a Plan review, Check follows the task
+command even if the page also offers Reload. A refusal received while
+unloaded stays on the card until the next review can display it. With a
+loaded review, Plan's one retry handler serves both controls, so
 Plan offers one, named by what that handler does first: it checks a lost control
 outcome (an independent Cancel's once the review's own outcome is fixed), then
 reloads a view awaiting reload, then checks the review's own outcome, and

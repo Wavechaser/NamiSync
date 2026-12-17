@@ -127,6 +127,7 @@ const planAnchors = [];
 const planHighlights = [];
 const planExecutions = [];
 const executionControls = [];
+const integrityControls = [];
 const bulkControls = [];
 const planAgainStarts = [];
 const setupReads = [];
@@ -220,6 +221,10 @@ globalThis.taskHarness = {
     calls.push(["select-highlighted", ...args.slice(0, -1)]);
     return deferred(planSelections, args.at(-1));
   },
+  mutatePlanScope(...args) {
+    calls.push(["select-scope", ...args.slice(0, -1)]);
+    return deferred(planSelections, args.at(-1));
+  },
   startExecution(...args) {
     assert.equal(typeof args.at(-1), "function", "execution admission exposes delay feedback");
     calls.push(["execute-plan", ...args.slice(0, -1)]);
@@ -235,6 +240,9 @@ globalThis.taskHarness = {
     calls.push(["control-execution", ...args.slice(0, -1)]);
     const promise = deferred(executionControls, args.at(-1));
     return promise;
+  },
+  controlIntegrity(...args) {
+    return deferred(integrityControls, args.at(-1));
   },
   planAgain(...args) {
     assert.equal(typeof args.at(-1), "function", "plan-again exposes delay feedback");
@@ -3051,6 +3059,35 @@ await until(() => planWindows.length === unknownWindowBase + 1);
 planWindows.at(-1).resolve(planWindow(unknownSummary));
 await until(() => unknownReviewTask.review.review !== null);
 taskButton(unknownReviewTask.label).click();
+for (const gesture of ["onScopeSelect", "onHighlightedSelect", "onSelect"]) {
+  const review = unknownReviewTask.review.review;
+  const sent = planSelections.length;
+  if (gesture === "onSelect") probe.pages.plan.onSelect(review, review.window.rows[0], true);
+  else probe.pages.plan[gesture](review, true);
+  await until(() => planSelections.length === sent + 1);
+  probe.select(TASK_B);
+  unknownReviewTask.review.review = null;
+  const closeBase = closes.length;
+  probe.close(unknownReviewTask.id);
+  assert.equal(closes.length, closeBase, "evicting the review cannot release a selection hold");
+  let checks = 0;
+  planSelections.at(-1).notify({ state: "unavailable", canCheck: true,
+    message: EXECUTION_CHECK_SENTINEL, check: async () => { checks += 1; } });
+  assert.equal(renderedView(unknownReviewTask).closeBlockReason?.code, "close_check_review");
+  probe.select(unknownReviewTask.id);
+  probe.pages.plan.onCheckPlan(unknownReviewTask);
+  assert.equal(checks, 1, "Check observes the original selection with no review");
+  assert.equal(planSelections.length, sent + 1);
+  const opens = planOpens.length;
+  planSelections.at(-1).resolve({ ...unknownSummary, disposition: "applied" });
+  await until(() => planOpens.length === opens + 1);
+  assert.equal(renderedView(unknownReviewTask).closeBlockReason, null, "settlement releases Close");
+  planOpens.at(-1).resolve(unknownSummary);
+  const windows = planWindows.length;
+  await until(() => planWindows.length === windows + 1);
+  planWindows.at(-1).resolve(planWindow(unknownSummary));
+  await until(() => unknownReviewTask.review.review !== null);
+}
 const unknownReview = unknownReviewTask.review.review;
 const unknownSelectionBase = planSelections.length;
 globalThis.planReviewHarness.callbacks.onSelect(unknownReview, unknownReview.window.rows[0], true);
@@ -3511,6 +3548,43 @@ for (const [moves, expected] of [[["pausing", "completed"], null], [["paused", "
   await until(() => review.pending === null);
   assert.equal(controlNotice(task.attempts.executionControlAttempt), expected,
     `${moves}: the last live lifecycle decides whether the reply is stated`);
+  await closeControlOrderTask(task);
+}
+for (const action of ["pause", "resume"]) {
+  const task = await openActiveUnknownOutcomeTask("6");
+  if (action === "resume") moveLifecycle(task, "paused");
+  const review = task.review.review;
+  probe.pages.plan.onControl(review, action);
+  if (action === "resume") task.review.review = null;
+  executionControls.at(-1).notify({ state: "fixed-unknown", canCheck: false, message: ORDER_FIXED_SENTINEL });
+  executionControls.at(-1).reject(new OutcomeUnavailableErrorType(null, false));
+  await until(() => renderedView(task).canCancelAfterFixedReviewOutcome);
+  probe.pages.plan.onControl(task.review.review, "cancel");
+  assert.equal(task.attempts.executionControlAttempt.independent, true);
+  executionControls.at(-1).resolve({ accepted: false, detail: "Cancel refused." });
+  await until(() => !task.attempts.executionControlAttempt.pending);
+  moveLifecycle(task, action === "pause" ? "paused" : "running");
+  assert.equal(task.attempts.executionControlAttempt, null);
+  assert.equal(task.attempts.reviewOutcome.actionName, action);
+  const session = task.snapshot.sessionId;
+  const execution = drains.get(task.id);
+  execution.acceptUpdate({ update_type: "record", record: { state: "completed" } },
+    pageSnapshot(task.id, session, { session_state: "completed", session_progress: null }));
+  assert.equal(task.attempts.reviewOutcome, null, "completion retires the original control after a refused Cancel");
+  await showListed({ task_id: task.id, session_id: "d".repeat(32), session_kind: "verify",
+    session_state: "active", session_released: false, task_kind: "sync-plan",
+    plan_request_id: task.snapshot.planRequestId, request_id: "b".repeat(32), execution_session_id: session });
+  assert.equal(renderedView(task).closeBlockReason, null, "Verify cannot inherit the old control's hold");
+  globalThis.taskHarness.selector.onSelect("verify");
+  const sent = integrityControls.length;
+  globalThis.inventoryReviewHarness.callbacks.onControl(null, "cancel");
+  assert.equal(integrityControls.length, sent + 1, "Verify accepts controls before its review loads");
+  execution.acceptUpdate({ update_type: "record", record: { state: "completed" } },
+    pageSnapshot(task.id, session, { session_state: "completed", session_progress: null }));
+  assert.equal(renderedView(task).closeBlockReason?.code, "close_wait_inventory",
+    "a late execution record cannot release Verify's pending command");
+  integrityControls.at(-1).resolve({ accepted: false, detail: "Cancel refused." });
+  await until(() => renderedView(task).closeBlockReason === null);
   await closeControlOrderTask(task);
 }
 for (const order of ["reply-first", "lifecycle-first", "fixed-cancel"]) {
@@ -5308,6 +5382,30 @@ assert.match(taskStatusDigest(limitTask).detail, /120,000 plan items/);
     request_id: admission.id, selection_state: "committed", preflight_ready: true, preflight_refusal_count: 0,
     warning_count: 0, view_revision: 5, execution: { ...admission.ready.execution, execution_revision: 1,
       session_id: admission.executionSession, result } });
+  {
+    const { task, executionBase, checks, ready } = await unresolvedAdmission("lost reply");
+    task.review.review = null;
+    const attempt = planExecutions.at(-1);
+    attempt.notify({ state: "unavailable", canCheck: true, message: cause("outcome_unavailable") });
+    probe.pages.plan.onCheckPlan(task);
+    assert.equal(checks(), 1);
+    assert.equal(planExecutions.length, executionBase + 1);
+    attempt.resolve({ disposition: "preflight-refused",
+      refusal: { origin: "preflight", codes: ["insufficient_space"] } });
+    await turns();
+    assert.equal(renderedView(task).closeBlockReason, null, "an unloaded Execute refusal releases Close");
+    assert.equal(task.causes.executionNotice?.code, "execution_refused");
+    const opens = planOpens.length;
+    const windows = planWindows.length;
+    probe.pages.plan.onReloadPlan(task);
+    await until(() => planOpens.length === opens + 1);
+    planOpens.at(-1).resolve(ready);
+    await until(() => planWindows.length === windows + 1);
+    planWindows.at(-1).resolve(planWindow(ready));
+    await until(() => task.review.review !== null);
+    assert.equal(task.review.review.message?.code, "execution_refused");
+    assert.equal(task.causes.executionNotice, null);
+  }
   // The settled facts: the execution exists, no admission is left, its Check
   // outcome and Close fence are gone, the card words the execution, and no
   // Execute or Check request was sent.
