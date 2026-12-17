@@ -1588,7 +1588,7 @@ def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, m
     from namisync.core.integrity import IntegrityMode
     from namisync.workflows.runtime import LocalWorkflowRuntime
     from _inventory_fixtures import _wait_for
-    started, release = Event(), Event()
+    started, release, gap_delivered = Event(), Event(), Event()
     calls = []
     original = None
     def gated(selection, context, recorder):
@@ -1633,8 +1633,10 @@ def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, m
                 sink = factory(task_id)
                 def accept(update):
                     if type(update) is SessionEventView and update.body_type in {"PhaseChanged", "IntegrityOutcome"}:
-                        update = replace(update, body_type="Gap", body={"first_missed_seq": update.sequence})
-                    sink(update)
+                        sink(replace(update, body_type="Gap", body={"first_missed_seq": update.sequence}))
+                        gap_delivered.set()
+                    else:
+                        sink(update)
                 return accept
             return original_start(task_id, execution_session_id, **{**kwargs, "delivery_factory": delivery})
         monkeypatch.setattr(service, "start_task_inventory_integrity", lossy_start)
@@ -1679,7 +1681,9 @@ def test_copied_dispatcher_partial_pause_and_terminal_reconciliation(tmp_path, m
                     wire_intent=("verify-live",))
 
         try:
-            assert started.wait(5)
+            # Admission waits for volume custody. The observer runs independently.
+            assert started.wait(10)
+            assert gap_delivered.wait(5)
             browse_live("txt")
             assert registry.control_integrity(planned.task_id, manual.session_id, "pause").accepted
             release.set()

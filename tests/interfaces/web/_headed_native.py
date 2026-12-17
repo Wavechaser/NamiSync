@@ -1,19 +1,21 @@
-"""Bounded Win32 probes used only by real headed child-process tests."""
+"""Bounded Win32 probes for headed child processes and Node tests."""
 
 from __future__ import annotations
 
 import ctypes
 import hashlib
 import json
+import msvcrt
 import os
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from pathlib import Path
 from stat import S_ISDIR
-from typing import BinaryIO, Callable, Sequence
+from typing import Callable, Sequence
 from uuid import uuid4
 
 from _headed_evidence import EvidenceReader
@@ -150,9 +152,6 @@ def start_headed_process(
     cwd: Path,
     environment: dict[str, str],
     deadline: ScenarioDeadline,
-    job_memory_limit_bytes: int | None = None,
-    stdout: BinaryIO | None = None,
-    stderr: BinaryIO | None = None,
 ) -> HeadedProcess:
     """Start a command behind a pre-launch gate inside a hard Job Object."""
 
@@ -164,7 +163,7 @@ def start_headed_process(
     if not gate:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        job = create_headed_job(job_memory_limit_bytes)
+        job = create_headed_job()
     except BaseException:
         kernel32.CloseHandle(gate)
         raise
@@ -186,8 +185,8 @@ def start_headed_process(
             wrapper_command,
             cwd=cwd,
             env=environment,
-            stdout=subprocess.PIPE if stdout is None else stdout,
-            stderr=subprocess.PIPE if stderr is None else stderr,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
         )
         if process.poll() is not None:
@@ -755,6 +754,124 @@ def _find_window(
         ):
             return handle
     return None
+
+
+class _StartupInfo(ctypes.Structure):
+    _fields_ = [
+        ("cb", wintypes.DWORD), ("reserved", wintypes.LPWSTR),
+        ("desktop", wintypes.LPWSTR), ("title", wintypes.LPWSTR),
+        *[(field, wintypes.DWORD) for field in
+          ("x", "y", "width", "height", "columns", "lines", "fill", "flags")],
+        ("show", wintypes.WORD), ("reserved_size", wintypes.WORD),
+        ("reserved_data", wintypes.LPVOID),
+        ("stdin", wintypes.HANDLE), ("stdout", wintypes.HANDLE), ("stderr", wintypes.HANDLE),
+        ("attributes", wintypes.LPVOID),
+    ]
+
+
+class _ProcessInfo(ctypes.Structure):
+    _fields_ = [
+        ("process", wintypes.HANDLE), ("thread", wintypes.HANDLE),
+        ("pid", wintypes.DWORD), ("tid", wintypes.DWORD),
+    ]
+
+
+def run_suspended(
+    args: Sequence[str], *, cwd: Path, streams: tuple, desktop: str | None = None,
+    environment: dict[str, str] | None = None, memory_limit: int | None = None,
+    deadline: ScenarioDeadline | None = None,
+) -> int:
+    """Run a private-desktop test suite or a file-backed probe under one Job."""
+    timeout = None if deadline is None else deadline.remaining()
+    kernel = _kernel32()
+    kernel.InitializeProcThreadAttributeList.argtypes = [
+        wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.c_size_t),
+    ]
+    kernel.UpdateProcThreadAttribute.argtypes = [
+        wintypes.LPVOID, wintypes.DWORD, ctypes.c_size_t, wintypes.LPVOID,
+        ctypes.c_size_t, wintypes.LPVOID, wintypes.LPVOID,
+    ]
+    kernel.DeleteProcThreadAttributeList.argtypes = [wintypes.LPVOID]
+    kernel.CreateProcessW.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.LPVOID, wintypes.LPVOID, wintypes.BOOL,
+        wintypes.DWORD, wintypes.LPVOID, wintypes.LPCWSTR,
+        ctypes.POINTER(_StartupInfo), ctypes.POINTER(_ProcessInfo),
+    ]
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel.ResumeThread.argtypes = [wintypes.HANDLE]
+    kernel.ResumeThread.restype = wintypes.DWORD
+
+    with ExitStack() as handles:
+        startup = _StartupInfo(cb=ctypes.sizeof(_StartupInfo), desktop=desktop)
+        process = _ProcessInfo()
+
+        def close_process():
+            if process.process:
+                # Also covers interruption while the child is still suspended
+                # before Job assignment. Its descendants belong to the Job.
+                if kernel.WaitForSingleObject(process.process, 0) == 258:
+                    kernel.TerminateProcess(process.process, 1)
+                    kernel.WaitForSingleObject(process.process, 100)
+                kernel.CloseHandle(process.process)
+            if process.thread:
+                kernel.CloseHandle(process.thread)
+
+        handles.callback(close_process)
+        job = create_headed_job(memory_limit)
+        handles.callback(kernel.CloseHandle, job)
+        command = ctypes.create_unicode_buffer(subprocess.list2cmdline(args))
+        block = None
+        if environment is not None:
+            block = ctypes.create_unicode_buffer("".join(
+                f"{key}={environment[key]}\0" for key in sorted(environment, key=str.upper)
+            ))
+        with ExitStack() as pipes:
+            for name, stream in zip(("stdin", "stdout", "stderr"), streams, strict=True):
+                fd = os.dup(stream.fileno())
+                pipes.callback(os.close, fd)
+                os.set_inheritable(fd, True)
+                setattr(startup, name, msvcrt.get_osfhandle(fd))
+            startup.flags = subprocess.STARTF_USESTDHANDLES
+            # Restrict inheritance to the three streams, as subprocess does.
+            size = ctypes.c_size_t()
+            kernel.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
+            attributes = ctypes.create_string_buffer(size.value)
+            if not kernel.InitializeProcThreadAttributeList(attributes, 1, 0, ctypes.byref(size)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            pipes.callback(kernel.DeleteProcThreadAttributeList, attributes)
+            startup.attributes = ctypes.addressof(attributes)
+            stdio = (wintypes.HANDLE * 3)(startup.stdin, startup.stdout, startup.stderr)
+            if not kernel.UpdateProcThreadAttribute(
+                attributes, 0, 0x20002, stdio, ctypes.sizeof(stdio), None, None,  # HANDLE_LIST
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
+            # EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED
+            flags = subprocess.CREATE_NO_WINDOW | 0x80000 | 0x400 | 0x4
+            if not kernel.CreateProcessW(None, command, None, None, True, flags, block,
+                                         str(cwd), ctypes.byref(startup), ctypes.byref(process)):
+                raise ctypes.WinError(ctypes.get_last_error())
+        if not kernel.AssignProcessToJobObject(job, process.process):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if kernel.ResumeThread(process.thread) == 0xFFFFFFFF:
+            raise ctypes.WinError(ctypes.get_last_error())
+        # A finite wait lets Python handle Ctrl+C; closing the Job reaps descendants.
+        while True:
+            interval = 250
+            if deadline is not None:
+                remaining = deadline.expires_at - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(args, timeout)
+                interval = min(interval, max(1, int(remaining * 1000)))
+            wait = kernel.WaitForSingleObject(process.process, interval)
+            if wait != 258:
+                break
+        if wait != 0:
+            raise ctypes.WinError(ctypes.get_last_error())
+        code = wintypes.DWORD()
+        if not kernel.GetExitCodeProcess(process.process, ctypes.byref(code)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return code.value
 
 
 def create_headed_job(memory_limit: int | None = None) -> int:

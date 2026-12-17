@@ -447,8 +447,8 @@ def _start(
     )
 
 
-def _wait_terminal(dispatcher: Dispatcher, session_id: str) -> None:
-    deadline = monotonic() + 5
+def _wait_terminal(dispatcher: Dispatcher, session_id: str, *, timeout: float = 5) -> None:
+    deadline = monotonic() + timeout
     while monotonic() < deadline:
         record = dispatcher.get(session_id)
         if record.result is not None:

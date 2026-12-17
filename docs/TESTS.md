@@ -149,10 +149,11 @@ The collision review behind this opt-in found these shared resources:
   queue behind each other.
 - `tests/dispatcher/test_custody.py` uses fixed mutex names. They can collide
   only between two suite runs at the same time, never within one run.
-- The web drain deadline cases are load-sensitive. They allow five seconds for
-  dispatcher terminal settlement, a test-containment deadline rather than a
-  product latency requirement; all terminal and subsequent delivery assertions
-  remain required.
+- Dispatcher settlement normally gets five seconds. Allow ten seconds for
+  the repeated capacity Refresh and copied Verify admission that can queue
+  for volume custody. The latter waits separately for the injected Gap to
+  reach the observer. These containment deadlines leave product timing and
+  all outcome assertions unchanged.
 - Workers send reports as strict UTF-8. `tests/conftest.py` therefore escapes
   lone surrogates in captured output on workers, but a failure message that
   contains one can still end a worker.
@@ -365,9 +366,12 @@ additional product guarantees. Keep accessible markup and security-boundary
 checks, plus the native/browser command-policy mirror. Optional Plan-again
 tracing records the product's eligibility decision without reproducing it.
 
-Frontend static Node probes use `run_node_probe`: a prelaunch Windows Job caps
-their process tree at 512 MiB, keeps the caller's timeout and bounds file-backed
-diagnostic reads. Native headed launches retain their own defaults. Fake-DOM
+Frontend static Node probes use `run_node_probe`. Node and private-desktop
+pytest share a suspended launcher. Only the three standard streams pass to
+the child. Assign the Job before resuming. For Node keep the caller's
+timeout, cap the tree at 512 MiB and read at most 1 MiB per diagnostic
+stream plus one overflow byte. Close the Job before cleaning up the assets.
+Native headed launches retain their own defaults. Fake-DOM
 identity assertions use a shared exact-reference helper with scalar diagnostics;
 custom inspection also keeps ordinary object inspection concise. Keep graph fields
 enumerable so structural comparisons retain their meaning. Node's assertion

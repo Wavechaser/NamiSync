@@ -2137,7 +2137,8 @@ def test_inventory_capacity_frees_only_by_closing_a_task_that_used_inventory(tmp
         started = registry.refresh_inventory(
             task_id, request_id, expected_revision=view["view_revision"], node_id=None,
             command_id=next(ids), wire_intent=("refresh", next(ids)))
-        _wait_terminal(service._dispatcher, started.session_id)
+        # Each Refresh independently queues for cross-worker volume custody.
+        _wait_terminal(service._dispatcher, started.session_id, timeout=10)
         _wait_terminal_snapshot(registry, task_id, started.session_id)
         _release_terminal(registry, task_id, started.session_id)
         return started

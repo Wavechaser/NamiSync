@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Mapping, Sequence
 
-from _headed_native import scenario_deadline, start_headed_process, terminate_process_tree
+from _headed_native import run_suspended, scenario_deadline
 
 
 ASSET_ROOT = "namisync/interfaces/web/assets/"
@@ -128,23 +128,15 @@ def run_node_probe(
     environment = os.environ.copy()
     with (
         tempfile.TemporaryDirectory(prefix="namisync-node-") as asset_work,
+        open(os.devnull, "rb") as stdin,
         tempfile.TemporaryFile() as stdout,
         tempfile.TemporaryFile() as stderr,
     ):
         environment["NAMISYNC_TEST_ASSET_WORK"] = asset_work
-        child = start_headed_process(
-            actual_command,
-            cwd=Path.cwd(),
-            environment=environment,
-            deadline=deadline,
-            job_memory_limit_bytes=_NODE_JOB_MEMORY_BYTES,
-            stdout=stdout,
-            stderr=stderr,
+        returncode = run_suspended(
+            actual_command, cwd=Path.cwd(), streams=(stdin, stdout, stderr),
+            environment=environment, memory_limit=_NODE_JOB_MEMORY_BYTES, deadline=deadline,
         )
-        try:
-            returncode = child.process.wait(timeout=deadline.remaining())
-        finally:
-            terminate_process_tree(child, deadline=deadline)
         output = []
         for name, stream in (("stdout", stdout), ("stderr", stderr)):
             stream.seek(0)
