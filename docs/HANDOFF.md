@@ -5,30 +5,28 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## S10 review correction and S15 evidence — 2026-12-17, against `bbdf9c19`
+## S15 snapshot transport and timing provenance — 2026-12-17, against `de545f68`
 
-**Next** — Wait for the user's [S15 decision](M2_PLAN.md#further-simplification).
-The external reviewer's simulated page stalls justify testing C. B can
-move page decisions onto host facts while keeping the current transport,
-but still lets the browser stall the observer. No queue change, trial or
-threshold approved. Segment B remains paused.
+**Next** — [S16](M2_PLAN.md#further-simplification) remains proposed.
+Wait for scope before proceeding. Segment B remains paused.
 
-**Done** — [BUG-0430](BUGS.md#bug-0430) fixes selection feedback after
-switching tasks. Removed the unused Execute notice path. Follow remains
-best effort. The delayed-anchor probe shows a missed jump with fresh
-evidence. Production frequency remains unknown. The user declined the
-empty Plan wording change. [BUG-0428](BUGS.md#bug-0428) remains open.
+**Done** — `2f2fb526` implemented C, including release recovery
+([BUG-0431](BUGS.md#bug-0431)). See [the trial and renewal](PERFORMANCE.md#s15-transport-diagnostics).
+`de545f68` makes Windows build and WebView2 versions advisory within
+the supported profile. Investigate suspected regressions after updates.
 
-**Verified** — 220 frontend tests passed, then 49 focused tests passed
-after adding the committed execution session case and preserving its
-refusal. Independent diff and integrated review passed. Bug catalog
-validation and diff checks passed.
+**Verified** — Independent diff and integrated review, 13 installed
+background journeys and six native transport checks passed across runs.
+Serial ordinary suite had 9,064 passes, five skips and six failures in
+one obsolete browser validator harness. All six passed after migration.
+SH-G-8 custody passed. [EV-0062](../evidence/EV-0062/README.md) records
+five History and five installed bridge passes at `ba9815d`. All 61
+timing and provenance tests passed. Rechecking the same ten reports
+added metadata only. Evidence manifest and diff checks passed.
 
-**In flight** — None. Local commits on `milestone2`. Existing Claude
-worktree and earlier build files untouched.
+**In flight** — None. Commits local on `milestone2`. Existing Claude
+worktree and unrelated build files untouched.
 
-**Not verified** — No new full suite, headed or timing run. The external
-reviewer reported 9,153 and 9,154 ordinary passes with different failures
-(Plan sort, copied Verify, deep-root start), all passing alone. No clean
-full run or confirmed shared cause. The S15 simulation was not reproduced
-here. No installed stall or C performance gain established.
+**Not verified** — No second full serial run or all-55 headed run.
+The page stall was simulated. Production stall frequency and Follow
+landing rate remain unknown. [BUG-0428](BUGS.md#bug-0428) remains open.
