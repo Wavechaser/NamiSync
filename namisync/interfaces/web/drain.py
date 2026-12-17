@@ -71,6 +71,8 @@ from .task_snapshot import TaskPresentationState
 # bounded by the application task cap at one start and one execution per task.
 _INVENTORY_COMMAND_CAPACITY = 48
 _CLOSE_RECEIPT_CAPACITY = 48
+# One fixed hold per waiting read, so small-file runs do not cost a read per file.
+_UPDATE_BATCH_SECONDS = 0.025
 _OPAQUE_ID = re.compile(r"[0-9a-f]{32}")
 _TASK_ID = re.compile(r"task-[0-9a-f]{32}")
 _LOG = logging.getLogger(__name__)
@@ -2485,13 +2487,20 @@ class TaskRegistry:
         if repair:
             self._repair_observer(task, session_id, generation, state.last_reduced_sequence + 1)
 
+        def interrupted() -> bool:
+            return (task.closing or task.transition or task.session_id != session_id
+                    or task.observer_failed or task.terminal_record is not None)
+
         with task.condition:
-            task.condition.wait_for(
-                lambda: task.closing or task.transition or task.session_id != session_id
-                or task.observer_failed or task.terminal_record is not None
-                or task._presentation(session_id).revision != after_revision,
+            changed = task.condition.wait_for(
+                lambda: interrupted() or task._presentation(session_id).revision != after_revision,
                 self._snapshot_wait,
             )
+            if changed and after_revision is not None:
+                task.condition.wait_for(
+                    lambda: interrupted() or task._presentation(session_id).urgent_revision > after_revision,
+                    _UPDATE_BATCH_SECONDS,
+                )
             self._require_live_locked(task, session_id)
             if task.transition or task.observer_failed:
                 raise ObservationConflictError("task observation interrupted")

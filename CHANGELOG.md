@@ -29,7 +29,7 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   An update within the supported profile no longer forces a new
   collection. Investigate suspected regressions after updates.
 
-#### Keep task results while the page is busy (2026-12-17)
+#### Keep task results while the page is busy (2026-12-17 – 2026-12-18)
 
 - Read the latest task state from the host. A delayed page can skip
   intermediate progress without blocking the host's collection of results.
@@ -38,6 +38,8 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   immediately. A delayed release reply can no longer block updates for
   a new session on the same task.
 - Clear an armed Cancel across a Pause and Resume between page updates.
+- Batch progress and item results for up to 25 ms, so copying many small
+  files no longer costs about one page read per file.
 
 #### Simplify desktop reviews, Setup and task creation (2026-12-17)
 

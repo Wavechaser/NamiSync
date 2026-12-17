@@ -23,7 +23,9 @@ with a null byte limit. The displayed value comes from the terminal fact.
 
 `read_task_snapshot` reads one session's current state. A null revision
 requests it immediately. At the current revision a reader can wait up to
-25 seconds for a change. A terminal result returns immediately. A future
+25 seconds for a change. It then holds progress and item results once for
+at most 25 ms, so a small-file run does not cost a read per file. Any
+other change ends the hold. A terminal result returns immediately. A future
 revision is invalid. The browser keeps one outstanding read per session
 with a 30-second deadline. Multiple readers spend nothing and cannot
 supersede each other. A timeout or lost reply needs only a reread.

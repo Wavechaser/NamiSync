@@ -3223,7 +3223,11 @@ entries to fit a batch; use explicit record offsets/limits.
   drain/command/host regressions cover cadence, stale custody, races, ordering,
   and unchanged cursor behavior. With an active long poll, the first detailed
   progress value intentionally may wait the full 150 ms; command receipt and
-  reliable running-state feedback bypass it.
+  reliable running-state feedback bypass it. Recurred at `2f2fb526`, when
+  snapshot reads dropped this deadline and the later 25 ms result batching,
+  and small-file copies again cost about one read per file. Fixed
+  (2026-12-18) with one fixed 25 ms hold in the host read for progress and
+  item results. Tests cover the hold and each change that ends it.
 <a id="bug-0184"></a>
 
 - MINOR - FIXED (2026-08-14). Measurement-boundary conflation. The headed

@@ -28,6 +28,10 @@ _STARTED_STATES = frozenset({"running", "pausing"})
 _WORKING_STATES = frozenset({"running", "pausing", "canceling"})
 
 
+# Frequent facts a waiting read may batch briefly; every other change ends its hold.
+_BATCHED_EVENTS = frozenset({"Progress", "ItemOutcome", "IntegrityOutcome"})
+
+
 class ProgressPresentationError(ValueError):
     """A structurally valid Progress event conflicts with prior display facts."""
 
@@ -82,6 +86,7 @@ class TaskPresentationState:
     task_id: str
     session_id: str
     revision: int = 0
+    urgent_revision: int = 0
     last_reduced_sequence: int = 0
     session_state: str = "active"
     phase: str | None = None
@@ -135,13 +140,13 @@ class TaskPresentationState:
         recovered = replace(self, lifecycle_state=state, started=self.started or started)
         if recovered == self:
             return self
-        return replace(recovered, revision=self.revision + 1,
+        return replace(recovered, revision=self.revision + 1, urgent_revision=self.revision + 1,
                        lifecycle_changes=self.lifecycle_changes + int(self.lifecycle_state != state))
 
     def lose_history(self, first_missed: int) -> TaskPresentationState:
         minimum = self.gap_first_missed_seq
         return replace(
-            self._clear_progress(), revision=self.revision + 1,
+            self._clear_progress(), revision=self.revision + 1, urgent_revision=self.revision + 1,
             gap_first_missed_seq=first_missed if minimum is None else min(minimum, first_missed),
             loss_count=self.loss_count + 1,
             last_settled_operation_id=None, last_settled_integrity_item_id=None,
@@ -164,7 +169,7 @@ class TaskPresentationState:
             result = record.result
             axes = None if result is None else asdict(result)
             return replace(
-                self._clear_progress(), revision=self.revision + 1,
+                self._clear_progress(), revision=self.revision + 1, urgent_revision=self.revision + 1,
                 session_state=record.state, lifecycle_state=record.state,
                 lifecycle_changes=self.lifecycle_changes + int(self.lifecycle_state != record.state),
                 verify_entered=self.verify_entered or bool(result and any(
@@ -187,7 +192,8 @@ class TaskPresentationState:
                 if minimum == self.gap_first_missed_seq:
                     return self
                 return replace(
-                    self, revision=self.revision + 1, gap_first_missed_seq=minimum, loss_count=self.loss_count + 1,
+                    self, revision=self.revision + 1, urgent_revision=self.revision + 1,
+                    gap_first_missed_seq=minimum, loss_count=self.loss_count + 1,
                     sample_at=None, sample_bytes_done=None, smoothed_rate=None,
                     throughput_bytes_per_second=None, eta_seconds=None,
                 )
@@ -236,6 +242,7 @@ class TaskPresentationState:
         elif kind == "Terminal":
             state = state._clear_progress()
         return replace(state, revision=self.revision + 1,
+                       urgent_revision=self.urgent_revision if kind in _BATCHED_EVENTS else self.revision + 1,
                        verify_entered=self.verify_entered or state.phase == "verify"
                        or (kind == "IntegrityOutcome" and body["phase"] == "verify"))
 

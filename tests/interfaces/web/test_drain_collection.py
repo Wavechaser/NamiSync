@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from time import monotonic
 
 import pytest
 
@@ -72,6 +73,66 @@ def test_concurrent_readers_wake_without_competing_for_delivery(monkeypatch, act
             assert accepted["revision"] == snapshot["revision"] + 1
             assert accepted["session_state"] == ("active" if action == "progress" else "completed")
     assert not service.reobserve_calls
+
+
+def test_waiting_read_batches_ordinary_updates_in_one_fixed_hold(monkeypatch):
+    registry, service = _registry(snapshot_wait=5)
+    start = _start(registry)
+    task = registry._tasks[start.task_id]
+    revision = registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)["revision"]
+    service.sink(_event(2, "Progress"))
+    holds = []
+    wait_for = task.condition.wait_for
+
+    def held(predicate, timeout):
+        holds.append(timeout)
+        if len(holds) == 2:
+            # Arrivals inside the hold join it without extending or ending it.
+            service.sink(_event(3, "Progress"))
+            assert not predicate()
+            return False
+        return wait_for(predicate, timeout)
+
+    monkeypatch.setattr(task.condition, "wait_for", held)
+    batched = registry.read_task_snapshot(start.task_id, SESSION, after_revision=revision)
+    assert batched["revision"] == revision + 2
+    assert holds == [5, 0.025]
+
+
+@pytest.mark.parametrize("change", ["StateChanged", "Gap", "Terminal", "record", "failure", "shutdown"])
+def test_urgent_change_ends_the_batch_hold(monkeypatch, change):
+    monkeypatch.setattr("namisync.interfaces.web.drain._UPDATE_BATCH_SECONDS", 5)
+    registry, service = _registry(snapshot_wait=5)
+    start = _start(registry)
+    task = registry._tasks[start.task_id]
+    revision = registry.read_task_snapshot(start.task_id, SESSION, after_revision=None)["revision"]
+    service.sink(_event(2, "Progress"))
+    holding = Event()
+    wait = task.condition.wait
+
+    def entered(timeout):
+        holding.set()
+        return wait(timeout)
+
+    monkeypatch.setattr(task.condition, "wait", entered)
+    with ThreadPoolExecutor(1) as pool:
+        read = pool.submit(registry.read_task_snapshot, start.task_id, SESSION, after_revision=revision)
+        assert holding.wait(1) and not read.done()
+        began = monotonic()
+        if change == "record":
+            service.sink(_record())
+        elif change == "failure":
+            service.sink.fail(SESSION)
+        elif change == "shutdown":
+            registry.begin_close()
+        else:
+            service.sink(_event(3, change))
+        if change in ("failure", "shutdown"):
+            with pytest.raises(ObservationConflictError if change == "failure" else TaskUnavailableError):
+                read.result(2)
+        else:
+            assert read.result(2)["revision"] == revision + 2
+        assert monotonic() - began < 2
 
 
 def test_lost_terminal_response_first_attachment_and_close_hold():

@@ -1008,6 +1008,26 @@ medians were 63.3–68.6 and 8.1–8.4 µs, 14,623 / 1,206 bytes.
 The prototype included an extra item revision. Only aggregate timings
 survived. This excludes native scheduling, rendering and release.
 
+### Batched snapshot reads — 2026-12-18
+
+A diagnostic of reads during a real copy. Copy 1,000 files of 4 KiB in ten
+directories (1,010 operations) on the reference machine through the service,
+task registry and bridge, with durable recording and Verify off. A simulated
+page reads back to back on a new thread per call, adds one acknowledgement
+thread and waits 1 ms. One fresh process per run, eight runs per variant in
+rotated order. Medians below. No WebView, rendering or native marshalling.
+
+| Variant | Reads | Reads/s | Host CPU, s | Copy, ms/file (range) |
+| --- | ---: | ---: | ---: | --- |
+| Event drain, `75275191` | 237 | 30 | 4.35 | 8.09 (7.38–8.34) |
+| Snapshots, `b2fd852a` | 1,066 | 129 | 4.69 | 8.27 (7.28–8.84) |
+| Snapshots with the 25 ms hold | 221 | 29 | 4.02 | 7.59 (7.20–8.38) |
+| No page | 0 | 0 | 3.98 | 7.85 (7.14–9.73) |
+
+Every run kept all 1,010 results without a Gap. Copy-time ranges overlap,
+so this supports fewer reads and less host CPU, not faster copying. An
+earlier WebView comparison of the same 25 ms window is in `5c7e40cd`.
+
 ### BR-G-42 renewal — predeclared 2026-12-17
 
 The user approved Windows 11 Pro build 26300 for BR-G-42 after an
