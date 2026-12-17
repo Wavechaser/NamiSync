@@ -21,7 +21,9 @@ before **any** further B work, including B6 and B20. Keep the existing row
 ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-exit).
 The [second pass](#further-simplification) opened with the S14 and S15
 investigations on 2026-12-17. Review effort follows consequence. The user
-is considering S15 before accepting S10.
+authorized S10 through S14 in order, including the shared removal token.
+Keep the current observation protocol through S14 and stop before S15
+for the user's decision on snapshot-driven transport.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1712,8 +1714,8 @@ retired, the effect on the user and the functions, state, transitions and
 tests it will delete. It closes only when they are gone. Update the owning
 contracts first. Keep the Segment S guarantees above. A file move or an
 extra layer over the same decisions does not count as simplification.
-S15 and S14 close on investigations. Any implementation they suggest
-needs a separate decision.
+The S14 investigation led to a separate implementation decision for the
+shared removal token. S15 implementation still needs a separate decision.
 
 **Investigation standard for S14 and S15** (user direction, 2026-12-17).
 For each difference, identify the user's loss, whether an ordinary action
@@ -1735,7 +1737,7 @@ No universal second round. The user will clarify procedures separately.
 Keep [SCOPE](procedures/SCOPE.md#review-rounds) stops, [TESTS](TESTS.md)
 gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
 
-- **M2-S15 Desktop observation** (decision open before S10). Recommend
+- **M2-S15 Desktop observation** (decision after S14). Recommend
   **B, snapshot-driven application**, as the next design to test. Retire
   raw event delivery to task and review code. Keep C open for a separate
   decision on transport. Neither change is authorized by this study.
@@ -1835,7 +1837,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   can use the latest target and invalidate on loss. Its scheduling policy
   remains S11's decision.
 
-- **M2-S10 Cached lazy review loading** (proposed, after S15). Give Plan
+- **M2-S10 Cached lazy review loading** (active, after S9). Give Plan
   and Inventory one rule for leaving and returning. Replace hidden page
   refreshes, queued reasons for rereading and restoration of individual
   deferred reads with a revision check on return.
@@ -1874,8 +1876,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     - **Details.** Inventory reads live ledger data by row and verifies
       the path key. Neither summary versions the shared ledger. Keep the
       selected identity and reread visible details on both surfaces.
-      No proposed wire addition. Recheck against the user's S15 decision
-      before relying on any delivery for in-flight invalidation.
+      Keep existing delivery for in-flight invalidation. No wire addition.
   - **Proposed implementation order and boundaries.** First change
     [FEATURES](FEATURES.md) and [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes)
     with the respective behavior. Keep [INTERFACES](INTERFACES.md#desktop-ownership-traces)
@@ -1968,7 +1969,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes)
     and the A13c cases S9 retained.
 
-- **M2-S11 Best-effort automatic Follow** (proposed, after S10). Keep
+- **M2-S11 Best-effort automatic Follow** (accepted, after S10). Keep
   progress live. On a visible refresh opportunity use the latest target.
   Mark it locally if visible, otherwise try a bounded relocation. Skip a
   busy opportunity during user travel, an explicit read or a view change.
@@ -1989,7 +1990,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     before retiring scheduling machinery. A missed automatic jump never
     discards task evidence.
 
-- **M2-S12 Local travel and staged ranges** (proposed, after S11).
+- **M2-S12 Local travel and staged ranges** (accepted, after S11).
   Keep ordinary focus, single-row highlighting and travel local to the
   table. Moving among loaded rows needs no host highlight mutation or
   replacement window. Crossing a window boundary needs a bounded read.
@@ -2022,7 +2023,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     reads for a held arrow. If local travel needs a second competing range
     authority, revisit the design before changing [FEATURES](FEATURES.md).
 
-- **M2-S13 Preset feedback and advisory availability** (proposed, after S10).
+- **M2-S13 Preset feedback and advisory availability** (accepted, after S12).
   Simplify the Presets card and Recent pairs together. Separate a listing
   read from a check of whether its folders appear available.
   - **Probe once up front** for each list when first needed. Reuse the
@@ -2059,8 +2060,8 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     the editor. No stale overwrite, repeated write or lost outcome while
     the editor stays open. B20 Update remains separate.
 
-- **M2-S14 Task creation and rail membership** (investigated before S10,
-  decision before B9/B10). Recommend keeping immediate adoption when
+- **M2-S14 Task creation and rail membership** (shared removal token
+  accepted for implementation after S13). Keep immediate adoption when
   uncontested. Retire the fast path after unrelated removals below
   saturation. Currently `task_commands.js` records up to 128 distinct
   removed IDs per outstanding request solely to distinguish an unseen
@@ -2073,7 +2074,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     A late Plan again preserved a listed Execute or Verify session.
     These are baseline observations, not measurements of the alternatives.
 
-  | Difference the user would notice | Consequence and proposed decision | Obligations removed or retained |
+  | Difference the user would notice | Consequence and decision | Obligations removed or retained |
   | --- | --- | --- |
   | An unseen child appears later if another task closed while its reply was outstanding. A closed child may take a read to rule out. | Accept the delay. Instant classification of an unrelated closure has little value. Showing a ghost invites wasted edits. Reuse an exact listed child first. For an absent child after removal, require a fresh accepted list. | Drop `pendingCreations`, `watchCreation` sets, registration and cleanup, removal fan-out, saturation and the need to probe its threshold. Keep capacity tests, closed-child and interrupted-list races. |
   | Always waiting for a list would delay even an uncontested Create and every new batch shell. A failed list could strand a confirmed blank or prevent a pair starting. | Direct access to a newly created task and one-gesture batch completion have value even when listing fails. Keep receipt adoption when absence is unambiguous. Treat neither a failed list nor a late receipt as proof of membership after removal. | Always listing also deletes the fast path and its proof, but requires recovery on every creation. Today plain Create adds no list, Plan again normally lists after adoption and batch lists at the end. |
@@ -2082,7 +2083,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   | A confirmed creation may be missing from the rail. A lost receipt may leave the user unsure whether to create again. | Keep those cases distinct to avoid duplicates. On confirmation followed by list failure, say creation succeeded and membership is unknown. Offer a list retry. On lost delivery use Check when available, leave fixed uncertainty explicit. | No guessing from the newest task or replaying Create or Plan again. Keep original-result recovery and failed-list feedback. A list establishes membership only. |
   | The rail can show fewer than 128 tasks but still refuse creation. | Keep an honest capacity refusal. `task_lifecycle.py` counts reserved and retiring slots too. Inferring free slots from visible rows could prompt futile retries. | Keep host admission, refusal expiry and full-rail recovery. No second slot count or host membership revision. |
 
-  **Smallest candidate.** Capture one shared removal token at submission,
+  **Accepted design.** Capture one shared removal token at submission,
   renewed by `removeTask` on confirmed Close or authoritative omission.
   Compare only for an absent child. An unchanged token permits adoption
   from its exact receipt. Fence older lists on adoption. A changed token
@@ -2100,8 +2101,8 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   acceptance, session admission, terminal delivery and release. Reusing it
   would remove even the dedicated token but let an unrelated task
   finishing block a batch child on list failure. The capacity token also
-  changes on failed admissions. Prefer the narrower trigger unless those
-  extra stalls are acceptable. Recheck selection, Close and list adoption
+  changes on failed admissions. The narrower trigger avoids both kinds
+  of extra stalls. Recheck selection, Close and list adoption
   after S10, replacement identity at B9 and filtering at B10. Filtering
   must never count as removal.
 
