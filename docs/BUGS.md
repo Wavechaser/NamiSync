@@ -83,6 +83,19 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## DEVELOPMENT TOOLS
 
+### Bridge event timing
+
+<a id="bug-0433"></a>
+
+- MINOR - FIXED (2026-12-18). Process exit race. A process that exited after
+  its memory was read but before it was identified stopped memory sampling
+  for the rest of the run. Two of five installed runs at `11c67a86` lost
+  their evidence this way, though their latency passed. Cause: the sampler
+  checked membership before its last per-process reads. All reads now
+  precede that check, and a failed pass retries after 5 ms. A process that
+  stays but cannot be read still fails the evidence. WebView2's brief unzip
+  helper is the likely process; the lost runs never identified it.
+
 ### Headed transport
 
 <a id="bug-0425"></a>

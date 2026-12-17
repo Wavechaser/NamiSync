@@ -1257,6 +1257,64 @@ def test_bridge_event_benchmark_sampler_contains_diagnostic_api_failures() -> No
     assert result["samples"][1]["diagnostic_error"] is None
 
 
+@pytest.mark.parametrize("failed_read", ["private", "metadata", "resources"])
+@pytest.mark.parametrize("exits", [True, False])
+def test_bridge_event_benchmark_sampler_retries_when_a_process_exits_mid_read(
+    monkeypatch, failed_read, exits,
+) -> None:
+    benchmark = _benchmark_module()
+    live = {123}
+
+    class Process:
+        pid = 123
+
+        @staticmethod
+        def process_ids():
+            return set(live)
+
+    def fails(process_id, read):
+        if process_id != 456 or read != failed_read:
+            return False
+        if exits:
+            live.discard(456)
+        return True
+
+    monkeypatch.setattr(
+        benchmark, "_process_private_bytes",
+        lambda pid: None if fails(pid, "private") else 100,
+    )
+    monkeypatch.setattr(
+        benchmark, "_process_metadata",
+        lambda pid, *, root_process_id: None if fails(pid, "metadata") else {
+            "command_role": "python-host" if pid == 123 else "webview2-utility:test",
+            "creation_time_100ns": 1, "image_name": "python.exe", "process_id": pid,
+        },
+    )
+    monkeypatch.setattr(
+        benchmark, "_process_resource_snapshot",
+        lambda pids: None if any([fails(pid, "resources") for pid in pids]) else {
+            pid: {"handle_count": 1, "thread_count": 1} for pid in pids
+        },
+    )
+    sampler = benchmark._JobPrivateMemorySampler(Process())
+    sampler.sample("baseline")
+    live.add(456)
+    sampler._next_resource_sample_at = 0.0
+    sampler.sample("fixture")
+    live.discard(456)
+    sampler.sample("fixture")
+    sampler._fixture_ended_at_seconds = benchmark.time.perf_counter() - sampler._started_at
+    result = sampler.result()
+
+    assert result["all_samples_complete"] is exits
+    assert result["samples"][-1]["process_ids"] == [123]
+    assert result["samples"][-1]["private_bytes"] == 100
+    if exits:
+        assert set(result["processes"]) == {"123"}
+    else:
+        assert 456 in result["samples"][1]["missing_process_ids"]
+
+
 def test_bridge_event_benchmark_resource_failure_retries_at_one_hz(
     monkeypatch,
 ) -> None:

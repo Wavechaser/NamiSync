@@ -851,79 +851,77 @@ class _JobPrivateMemorySampler:
             )
 
     def _sample(self, phase: str, sampled_at: float) -> None:
-        process_ids: tuple[int, ...] = ()
         private_bytes: int | None = None
         private_bytes_by_process: dict[str, int] = {}
-        missing_process_ids: tuple[int, ...] = ()
+        resources_due = sampled_at >= self._next_resource_sample_at
+        # A process can exit between reads, and stays listed but unreadable while
+        # it does. Pause, then retry until one pass sees unchanged membership.
         for _ in range(3):
             before = tuple(sorted(self._process.process_ids()))
             values = {
                 process_id: _process_private_bytes(process_id)
                 for process_id in before
             }
-            after = tuple(sorted(self._process.process_ids()))
-            missing = tuple(
+            metadata = {
+                str(process_id): _process_metadata(
+                    process_id,
+                    root_process_id=self._process.pid,
+                )
+                for process_id in before
+                if str(process_id) not in self._processes
+            }
+            missing_process_ids = tuple(
                 process_id
                 for process_id, value in values.items()
-                if value is None
+                if value is None or metadata.get(str(process_id), value) is None
             )
-            if before == after and not missing:
-                process_ids = before
-                private_bytes = sum(int(value) for value in values.values())
+            resources = (
+                _process_resource_snapshot(before)
+                if resources_due and not missing_process_ids
+                else None
+            )
+            process_ids = tuple(sorted(self._process.process_ids()))
+            if before == process_ids and not missing_process_ids:
                 private_bytes_by_process = {
                     str(process_id): int(value)
                     for process_id, value in values.items()
                 }
-                missing_process_ids = ()
+                private_bytes = sum(private_bytes_by_process.values())
                 break
-            process_ids = after
-            missing_process_ids = missing
+            time.sleep(0.005)
         elapsed_seconds = sampled_at - self._started_at
         if private_bytes is not None:
-            for process_id in process_ids:
-                key = str(process_id)
-                if key not in self._processes:
-                    metadata = _process_metadata(
-                        process_id,
-                        root_process_id=self._process.pid,
-                    )
-                    if metadata is None:
-                        raise RuntimeError(
-                            f"process metadata unavailable for PID {process_id}"
-                        )
-                    self._processes[key] = metadata
-            if private_bytes is not None:
-                if process_ids != self._previous_process_ids:
-                    previous = set(self._previous_process_ids)
-                    current = set(process_ids)
-                    self._topology_transitions.append(
+            self._processes.update(metadata)
+            if process_ids != self._previous_process_ids:
+                previous = set(self._previous_process_ids)
+                current = set(process_ids)
+                self._topology_transitions.append(
+                    {
+                        "elapsed_seconds": elapsed_seconds,
+                        "exited_process_ids": sorted(previous - current),
+                        "joined_process_ids": sorted(current - previous),
+                    }
+                )
+                self._previous_process_ids = process_ids
+            if resources_due:
+                self._next_resource_sample_at = (
+                    sampled_at + _RESOURCE_SAMPLE_SECONDS
+                )
+                if resources is None:
+                    missing_process_ids = process_ids
+                    private_bytes = None
+                    private_bytes_by_process = {}
+                else:
+                    self._resource_samples.append(
                         {
                             "elapsed_seconds": elapsed_seconds,
-                            "exited_process_ids": sorted(previous - current),
-                            "joined_process_ids": sorted(current - previous),
+                            "phase": phase,
+                            "processes": {
+                                str(process_id): values
+                                for process_id, values in resources.items()
+                            },
                         }
                     )
-                    self._previous_process_ids = process_ids
-                if sampled_at >= self._next_resource_sample_at:
-                    self._next_resource_sample_at = (
-                        sampled_at + _RESOURCE_SAMPLE_SECONDS
-                    )
-                    resources = _process_resource_snapshot(process_ids)
-                    if resources is None:
-                        missing_process_ids = (*missing_process_ids, *process_ids)
-                        private_bytes = None
-                        private_bytes_by_process = {}
-                    else:
-                        self._resource_samples.append(
-                            {
-                                "elapsed_seconds": elapsed_seconds,
-                                "phase": phase,
-                                "processes": {
-                                    str(process_id): values
-                                    for process_id, values in resources.items()
-                                },
-                            }
-                        )
         self._samples.append(
             {
                 "diagnostic_error": None,
