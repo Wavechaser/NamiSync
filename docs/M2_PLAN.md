@@ -1715,10 +1715,15 @@ extra layer over the same decisions does not count as simplification.
 S15 and S14 close on investigations. Any implementation they suggest
 needs a separate decision.
 
-The user brought S14 and S15 forward on 2026-12-17. Both investigations
-use the desktop at `a425c223`. S9's final test corrections leave these
-product paths unchanged. No implementation or procedure change follows
-from an investigation alone.
+**Investigation standard for S14 and S15** (user direction, 2026-12-17).
+For each difference, identify the user's loss, whether an ordinary action
+could lead to a wrong or unsafe decision, the behavior's independent value,
+which requirement could go and which implementation, test and recovery
+obligations would disappear. Justify retained complexity on the same basis.
+The user brought both investigations forward. Rechecked the original
+`a425c223` desktop against `bba21382`. The drain, transport, Setup,
+Inventory frontend and review matrix baseline passed 334 focused checks.
+Alternatives are design assessments. Product, tests and tools Δ 0.
 
 **Review effort** (user decision, 2026-12-17). Judge the consequence of
 being wrong even within one component. A transient preset hint can have
@@ -1730,76 +1735,105 @@ No universal second round. The user will clarify procedures separately.
 Keep [SCOPE](procedures/SCOPE.md#review-rounds) stops, [TESTS](TESTS.md)
 gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
 
-- **M2-S15 Desktop observation** (investigated, product decision open
-  before S10). The first comparison at `64d7a4e4` favored retaining the
-  [drain protocol](BRIDGE.md#current-event-and-drain-protocol) for parity.
-  The user asked which observations the desktop itself needs. Product,
-  tests and tools Δ 0. No change to current guarantees pending decision.
-  - **Recommendation for the page.** Keep reliable ingestion, validation,
-    recovery and custody in the host and bridge. Investigate retiring the
-    page's callback for every intermediate event first. Give task commands
-    the latest coherent progress and controls, any loss since last delivery,
-    invalidation of affected reads and the exact terminal handoff. Keep
-    command receipts and Check independent. The user needs correct controls,
-    a visible warning for incomplete evidence and a way to inspect settled
-    results. No identified gesture needs the intermediate item order,
-    every path, timestamp or intermediate percentage. Preserve the existing
-    inputs to history and diagnostic consumers.
-  - **Decisions that change the experience.** If Verify starts and ends
-    between updates, the user still needs its outcome, phase errors and
-    access to Integrity. Today the entry flag also enables early access
-    and separates Execute and Verify headlines in `plan_review.js`.
-    A zero-item phase alone does not prove entry. Retain that fact while
-    those distinctions depend on it. Automatically switching panes for a phase already
-    over is optional under this proposal. Dropping that switch could leave
-    Sync selected until the user opens Integrity. For loss,
-    one warning and invalidation per affected delivery could replace one
-    reset per Gap. Never hide a later loss behind an unchanged minimum or
-    carry a stale Follow target across it. Keep recorded Gap bounds and
-    incomplete evidence visible in review.
-    Challenge a reduced callback with loss followed by recovery, a control
-    changing during a delayed reply and a terminal render that throws.
-    Simplifying the page this way alone saves no wire bytes.
-  - **Consumers.** `drain.py` reduces results and loss into bounded review
-    reads at offer time. The page can use snapshot progress, controls and
-    latest active or settled targets. But `sync.py` can enter linked Verify
-    and fail before its first item between paints. `task_record.js` latches
-    that entry from PhaseChanged even if the final phase is empty.
-    `review_commands.js` invalidates execution reads on updates and resets
-    Follow on Gap. The minimum missed sequence cannot distinguish every
-    later loss. Preserve progress inconsistency diagnostics and the host's
-    bounded log. `task_commands.js` settles controls and continues Close
-    on the exact record. The Plan timing driver also waits for the record.
-  - **Delivery.** With observation attached before start, `bridge.py`
-    fits the snapshot and up to 64 ordered updates within 8 MiB.
-    `drain.py` consumes only that prefix and retains terminal evidence.
-    `bridge.js` validates before callbacks and presents the snapshot with
-    the last applicable update or on empty catch-up. Progress holes are
-    legal. Stop at Gap, replay from first missed and accept the available
-    tail after a matching leading Gap. On lost delivery use a fresh drain
-    ID and the last accepted non-Gap sequence plus one. Native return
-    acknowledgement frees transport storage only. If terminal presentation
-    throws, retry the retained record and snapshot locally before release.
-    A snapshot or Terminal event alone cannot surrender dispatcher custody.
-  - **Separate transport cost.** Omitting raw events on the wire could remove browser wrapper
-    validation and per-event callbacks, but would move ordered continuity,
-    loss and replay, phase entry and invalidation into host summaries.
-    Still require bounded delivery, exact terminal proof and release.
-    The installed bridge-event driver needs timestamps, item order,
-    Progress, lifecycle and terminal events. Replace affected BR-G-42 timing
-    evidence and headed transport ordering and malformed-input tests before
-    changing that stream. For SH-G-8 keep the native live guard if unchanged.
-    Any changed representation still needs ordered 128/64/64 queues,
-    no Gap, cleanup and terminal witnesses. Changed custody also needs
-    both workload shapes, calibration identity and byte ceiling under
-    new authority.
-    [EV-0054](BRIDGE.md#evidence-and-ongoing-checks) remains historical.
-  - **Either way.** S10 keeps task observation independent of loaded
-    reviews. A progress snapshot cannot certify cached evidence. S11 may
-    sample the latest target on visible opportunities including pause and
-    end, resetting on loss. Neither requires painting each item. Checked
-    against the drain manager and Inventory app probes, including failed
-    presentation and reliable phase entry. No new timing or custody claim.
+- **M2-S15 Desktop observation** (decision open before S10). Recommend
+  **B, snapshot-driven application**, as the next design to test. Retire
+  raw event delivery to task and review code. Keep C open for a separate
+  decision on transport. Neither change is authorized by this study.
+
+  | Choice | What reaches the application | What the choice buys and costs |
+  | --- | --- | --- |
+  | A. [Current drain](BRIDGE.md#current-event-and-drain-protocol) | Individual events and record, with a snapshot on the last applicable update or empty catch-up | No migration. Keeps two ways to infer phase and loss, partial application before callback failure and per-event invalidation. No identified user action requires the raw stream. |
+  | B. Snapshot-driven application | One coherent observation per applicable delivery, including loss and terminal status. Ordered events still cross the bridge. | Removes partially delivered batches of page callbacks. A single callback can still fail. Keeps prefix admission, cursor, replay, transport validation and most timing tools. No wire saving. Reject a design that just repackages each event. |
+  | C. Snapshot-driven transport | The same application facts from a repeatable read of current host state. No event stream to the browser. | Removes consuming reads and recovery caused by losing their replies. Requires continuous host reduction, a new terminal handoff and replacement evidence. No demonstrated net cost or performance win yet. |
+
+  **What the user would lose under B or C**
+
+  | Difference | Consequence and decision | What can go and what still needs proof |
+  | --- | --- | --- |
+  | A already samples paths and percentages. B can keep that cadence. C may skip more Follow positions. | No identified action depends on seeing each. Keep current phase, active and latest settled subjects, pause/end status, responsive controls and inspectable results. Progress cannot establish success. | Drop application dispatch and window invalidation per item. Check one invalidation per affected delivery, including unchanged visible totals. Preserve bounded row reads, omission and inconsistent-progress warnings. No catch-up scroll requirement introduced here. |
+  | A linked Verify can start and fail before the first item between observations. | A forced jump can disrupt reading, but staying on Sync can make a failed verification look like success. Keep the jump unless Sync itself clearly shows the outcome. | Keep entry evidence for early Integrity access and phase classification. In B derive it from admitted phase evidence, in C retain it during reduction. Never infer entry from a zero-item phase alone. |
+  | Multiple gaps may give one warning. | Repeated resets have no independent value. Missing evidence must remain visible. An unchanged first missed sequence can conceal another loss and leave stale rows or Follow targets. | Drop per-Gap page branches. Invalidate once for affected observations, keep recorded bounds and uncertainty. Test a second loss with the same minimum and a recovered tail. A lost browser reply alone need not mean host evidence was lost. |
+  | A transient Pause or Resume state may be skipped. | The page already receives capabilities by snapshot. Keep current controls and original command recovery. A return to Running cannot prove which command ran or justify another submission. | No transition animation or per-event command settlement. Test Pause then Resume all between reads with a delayed reply or armed Cancel. Retain dispatcher admission and command identity. |
+  | Final status may wait for another read or a presentation retry. | Delay is preferable to a false success or lost result. Retain exact terminal evidence, differentiated outcomes and release only after successful presentation. | Never derive release from a lifecycle label, Terminal event or percentage. Test a lost final response, render failure, list adoption, Close and a lost release reply separately. |
+
+  **Why keep the Verify switch for now?** In `plan_review.js` the Sync
+  status card can say “Execution completed” while Integrity shows a
+  verification error. Details alone are too easy to miss. Retiring the
+  switch would remove the same-batch navigation expectation in
+  `inventory_app_probe.mjs` but require a visible failure, mismatch or
+  incomplete warning on Sync and access to the original result after
+  release. Test that route without opening Details first. Keeping the
+  switch needs one entry fact, not every phase event.
+
+  **A limit of latest state.** Both A and B already sample capabilities
+  by snapshot. If a round trip to the same state can leave Cancel armed
+  or a control stuck, keep a bounded indication of lifecycle change, or
+  redesign those holds before sampling more sparsely. Check both surfaces
+  against [live controls](DESKTOP_UI.md#live-execution-controls). A byte
+  update alone cannot retire a refusal or prove a command outcome.
+
+  **B boundary.** In `bridge.js`, validate the entire response before
+  calling task code. Publish only the applicable prefix's observation.
+  Stop at Gap and replay from first missed. Only a matching leading
+  recovery Gap admits its available tail. Numeric holes alone are legal.
+  Keep the last accepted cursor until application adoption succeeds.
+  Retry a failed observation without duplicating task effects. Keep exact
+  terminal presentation retry separate from transport acknowledgement.
+  The page receives no raw record or event. The bridge still verifies
+  record and snapshot agreement and calls release after terminal adoption.
+
+  This removes event inspection from `observeDrain` in `task_record.js`,
+  `observeReviewUpdate` in `review_commands.js` and `acceptTaskUpdate` in
+  `task_commands.js`.
+  Replace their raw-event fixtures with observation cases, including empty
+  catch-up and stale session replacement. Keep raw ordering and hostile
+  input tests at the transport boundary. The installed bridge-event
+  benchmark and headed transport gate use `startTaskDrain` directly.
+  Preserve their transport observations without keeping a second production
+  delivery path. Recheck the Plan timing driver's record milestone.
+
+  **C boundary.** In `drain.py`, `_offer` already captures review evidence,
+  but `TaskSnapshotStage` advances presentation only as `bridge.py`
+  admits a prefix. Reading that snapshot repeatedly would leave the
+  reliable queue full. Reduce under the host session owner independently
+  of browser reads. Keep ordered backend events and history in all three
+  designs. A read returns a bounded, coherent version for that task and
+  session. Reading twice consumes nothing, proves no presentation and
+  triggers no effect. A retry may return a newer version.
+
+  | Failure today | What disappears with C | Replacement obligation and challenge |
+  | --- | --- | --- |
+  | A reply is lost after dequeue. Replay may itself encounter a Gap. | No browser sequence cursor, fresh replay request, event deduplication or re-observation to reconstruct that reply. Drop browser replay tests specific to this loss. | Drop a response, reread, then deliver the older one last. Reject wrong sessions and regressions. Preserve loss across missed reads and reveal stalled observation. Never retry a mutation as a read. |
+  | A byte limit splits a prefix, a competing drain supersedes its owner or a callback fails midway. | No maximal-prefix staging, partial queue consumption, consuming-reader exclusion, wrapper loop or per-event cursor rollback. Delete those specific tests. | Bound the complete response, outstanding reads and wakeups. Fail malformed state before adoption. Challenge simultaneous readers, timeout, cancellation, no change, oversized result and failed render. Reapplying a version must not repeat navigation or commands. |
+  | A slow browser fills the adapter queue and blocks reliable delivery. | Continuous reduction can remove the browser-facing queue, progress linger and collection timers. Moving the same drain loop to Python earns no such credit. | Stall the browser through completion. Verify bounded state, producer responsiveness, retained item evidence and terminal access. Host observer ejection or failure still needs detection, lifecycle repair and an honest Gap. |
+  | Terminal delivery is coupled to a consumed record. | No terminal replay through an event prefix. A failed read cannot spend the result. | Keep the immutable record and any Terminal evidence until exact release. A separate release after successful presentation must identify the same terminal state. Exercise first attachment via list, repeated read, failed presentation and release/Close races. |
+
+  **Critical seams.** `session_observer._run` resubscribes after stream
+  exhaustion or supplies a finished record. Browser recovery currently
+  also restores lifecycle via `_recover`. C must repair a missed state
+  transition even with no browser. `_task_summary` uses delivered records
+  and `startTaskDrain` can release immediately on initial terminal state.
+  Marking an offered record delivered would bypass presentation on that
+  path. Preserve `service._reconcile_terminal_delivery` and original
+  release recovery. Transport cleanup acknowledgement is separate.
+
+  **Decision test.** Prefer C only if a bounded trial actually deletes
+  those browser-loss and queue mechanisms while passing the challenges
+  above. Compare ordinary and maximum workloads with a slow or absent page.
+  Measure time to controls and final status, CPU, retained bytes and cleanup.
+  In B rerun affected [BR-G-42 and SH-G-8](BRIDGE.md#evidence-and-ongoing-checks)
+  checks. In C replace browser event timestamps and item-order witnesses
+  with host order and loss checks plus published-state-to-display timing.
+  Replace affected installed and headed drivers, malformed-batch cases and
+  adapter queue evidence. Changing the required 128/64/64 queue shape
+  needs explicit contract and evidence approval first. Preserve upstream
+  custody, calibration, byte limits and terminal checks. EV-0054 stays
+  historical. No new measurement claim.
+
+  **S10/S11.** Keep observation and recovery alive with neither review
+  loaded. An observation revision cannot certify ledger freshness. Follow
+  can use the latest target and invalidate on loss. Its scheduling policy
+  remains S11's decision.
 
 - **M2-S10 Cached lazy review loading** (proposed, after S15). Give Plan
   and Inventory one rule for leaving and returning. Replace hidden page
