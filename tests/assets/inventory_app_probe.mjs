@@ -200,7 +200,7 @@ taskSnapshot = { task_id: taskId, session_id: sessionId, session_state: "active"
   plan_request_id: null, session_kind: "inventory" };
 // Each unrelated Plan again completion prompts the shell to list tasks without
 // moving the selected page. Hold them before starting the foreground races.
-const backgroundPlans = Array.from({ length: 52 }, (_, index) => {
+const backgroundPlans = Array.from({ length: 54 }, (_, index) => {
   const id = (1000 + index).toString(16).padStart(32, "0");
   return { task_id:"task-" + id, session_id:id, request_id:id, plan_request_id:id,
     task_kind:"sync-plan", session_kind:"sync-plan", session_state:"completed",
@@ -274,7 +274,8 @@ const modules = await assetModules(process.argv[2], {
   };`,
   "panels.js": `export const createWorkPanel = (...args) => {
     globalThis.probe.panels(...args);
-    return { element: new HTMLElement('section'), render(task) { globalThis.inventoryRenders.push(task); }, renderSettings() {} };
+    return { element: new HTMLElement('section'), userGesture: () => globalThis.probe.travel,
+      render(task) { globalThis.inventoryRenders.push(task); }, renderSettings() {} };
   };`,
 });
 const { slot } = await modules.load("read_token.js");
@@ -1141,11 +1142,12 @@ for (let index = 2; index <= 20; index += 1) {
 }
 assert.deepEqual(linkedAnchors, [linkedId(1)], "fast linked outcomes share one pending paint");
 executionPaint();
-assert.deepEqual(linkedAnchors, [linkedId(1)], "the next paint keeps the captured automatic read");
+assert.deepEqual(linkedAnchors, [linkedId(1)], "the next paint admits no competing automatic read");
 firstLinkedRead.resolve({disposition:"current", index:40});
 await tick(); await tick();
-assert.deepEqual(linkedAnchors, [linkedId(1), linkedId(20)], "linked Follow catches up once to the latest reliable outcome");
-assert.ok(linkedWindows.includes(36) && linkedWindows.includes(296));
+assert.deepEqual(linkedAnchors, [linkedId(1), linkedId(20)], "the due tick uses the latest linked outcome");
+assert.ok(!linkedWindows.includes(36), "a superseded linked anchor cannot request its window");
+assert.ok(linkedWindows.includes(296));
 assert.equal(executionReview.follow.scrollOffset, 296);
 assert.equal(executionReview.follow.scrollExplicit, false, "an automatic Follow write is not explicit");
 assert.equal(executionTask.snapshot.executionPresentation.activeItem, null);
@@ -1960,6 +1962,9 @@ globalThis.inventoryHarness.getInventoryItemAnchor = (taskId, sessionId, revisio
     node_id:real.node_id, index:itemId.endsWith(":1") ? 40 : 300});
 };
 const followWindow = (revision, offset) => ({...fixture.views.maximum.window,
+  integrity:followTask.snapshot.sessionReleased ? {session_id:followTask.snapshot.sessionId,
+    request_id:followTask.snapshot.requestId, location_id:followTask.review.inventoryReview.summary.location_id,
+    mode:"verify", revision:1, complete:true, gap:false, outcome:"completed", items:[]} : null,
   view_revision:revision, highlight_revision:followTask.review.inventoryReview.summary.highlight_revision,
   offset, rows:fixture.views.maximum.window.rows.slice(0, Math.min(256, fixture.views.maximum.window.total - offset))
     .map((row, index) => ({...row, visible_index:offset + index}))});
@@ -1980,14 +1985,19 @@ for (let index = 20; index > 1; index -= 1) {
   update(followTask, followTask.snapshot.sessionId, null, followSnapshot(null, "integrity", `1:${index}`));
 }
 assert.equal(followAnchors.length, 1, "fast ordinary outcomes keep one automatic read in flight");
+await tick();
 heldFollowAnchor = null;
 oldFollow.resolve({disposition:"current", view_revision:followTask.review.inventoryReview.summary.view_revision,
   node_id:real.node_id, index:40});
 await tick(); await tick();
+assert.equal(followAnchors.length, 1, "a busy tick leaves no Follow read queued");
+assert.ok(!followWindows.includes(36), "a superseded automatic anchor cannot request its window");
+assert.equal(followTask.snapshot.progressPresentation.lastSettledIntegrityItemId, "1:2");
+update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+await tick();
 assert.equal(followAnchors.length, 2);
 assert.deepEqual(followAnchors.map(value => value.itemId), ["1:1", "1:2"]);
 assert.ok(followWindows.includes(296), "Follow requests four rows of context before the target");
-assert.ok(followWindows.includes(36), "a captured automatic read lands even when outcomes keep advancing");
 let followReview = followTask.review.inventoryReview;
 assert.equal(followReview.follow.anchorIndex, 300, "context offset never replaces the target index");
 followReview.window = followWindow(followReview.summary.view_revision, 300);
@@ -2028,40 +2038,8 @@ assert.equal(followReview.follow.hasTarget, true, "a settled-file handoff retain
 probe.pages.inventory.onNavigateCurrent(followReview, false); await tick();
 assert.equal(followReview.follow.scrollOffset, 296, "Go remains usable in the gap between files");
 assert.equal(followReview.follow.scrollExplicit, true, "Go in the gap writes explicitly");
-// The end of a user's scroll gesture that skipped a Follow tick writes the
-// cached target again, only while Follow is on and the target is current.
 followReview.follow.scrollOffset = null;
-probe.pages.inventory.onGestureEnd(followReview);
-assert.equal(followReview.follow.scrollOffset, null, "with Follow off a gesture's end writes nothing");
-followReview.follow.enabled = true;
-const cachedAnchorKey = followReview.follow.anchorKey;
-followReview.follow.anchorKey = `${cachedAnchorKey}:stale`;
-probe.pages.inventory.onGestureEnd(followReview);
-assert.equal(followReview.follow.scrollOffset, null, "a gesture's end writes no target from another view or item at once");
-followReview.follow.anchorKey = cachedAnchorKey;
-const rendersBeforeResume = renders.length;
-probe.pages.inventory.onGestureEnd(followReview);
-assert.deepEqual([followReview.follow.scrollOffset, followReview.follow.scrollExplicit], [296, false],
-  "with Follow on a gesture's end writes the current target as Follow");
-assert.ok(renders.length > rendersBeforeResume, "the resumed Follow offset is rendered");
-async function checkGestureEnd(offset) {
-  followReview.follow.scrollOffset = null;
-  followReview.window = followWindow(followReview.summary.view_revision, offset < 256 ? 256 : 0);
-  const windowsBefore = followWindows.length;
-  probe.pages.inventory.onGestureEnd(followReview);
-  for (let turn = 0; turn < 6; turn += 1) await tick();
-  assert.deepEqual([followReview.follow.scrollOffset, followWindows.slice(windowsBefore).includes(offset)], [offset, true],
-    `a ${taskSessionState(followTask)} session's gesture end reads and writes a target outside the loaded window`);
-}
-{
-  // A target outside the loaded window, as after the user's scroll replaced
-  // it, is read again as Follow reads it, whether or not updates continue.
-  const savedWindow = followReview.window;
-  await checkGestureEnd(296);
-  followReview.window = savedWindow;
-  followReview.follow.scrollOffset = null;
-}
-followReview.follow.enabled = false;
+probe.travel = true;
 followReview.follow.anchorKey = null;
 followReview.follow.anchorIndex = null;
 heldFollowAnchor = defer();
@@ -2075,7 +2053,8 @@ clickedAnchor.resolve({disposition:"current", view_revision:followReview.summary
   node_id:real.node_id, index:300});
 await tick();
 assert.ok(followReview.follow.anchorKey.endsWith(":1:2"), "Go finishes for the real item captured by the click");
-assert.equal(followReview.follow.scrollOffset, 296);
+assert.equal(followReview.follow.scrollOffset, 296, "explicit Go remains available during travel");
+probe.travel = false;
 heldFollowAnchor = defer();
 const supersededAnchor = heldFollowAnchor;
 probe.pages.inventory.onNavigateCurrent(followReview, false);
@@ -2098,18 +2077,37 @@ const enabledExplicit = heldFollowAnchor;
 const beforeEnabledExplicit = followAnchors.length;
 probe.pages.inventory.onNavigateCurrent(followReview, true);
 update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+await tick();
 heldFollowAnchor = null;
 enabledExplicit.resolve({disposition:"current", view_revision:followReview.summary.view_revision,
   node_id:real.node_id, index:40});
 await tick(); await tick();
-assert.deepEqual(followAnchors.slice(beforeEnabledExplicit).map(value => value.itemId), ["1:1", "1:2"],
-  "enabled Follow catches up once after the captured explicit jump settles");
+assert.deepEqual(followAnchors.slice(beforeEnabledExplicit).map(value => value.itemId), ["1:1"],
+  "progress during explicit Go leaves no automatic successor");
+assert.equal(followReview.follow.anchorIndex, 40);
+update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+await tick();
 assert.equal(followReview.follow.anchorIndex, 300);
 await tick();
 probe.pages.inventory.onFollowOverride(followReview, 300, 310);
 assert.equal(followReview.follow.enabled, true);
+heldFollowAnchor = defer();
+followReview.follow.scrollOffset = null;
+update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:1"));
+await tick();
+assert.equal(followAnchors.at(-1).itemId, "1:1");
+const beforeScrollAway = followWindows.length;
+probe.travel = true;
+update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:3"));
 probe.pages.inventory.onFollowOverride(followReview, 0, 10);
 assert.equal(followReview.follow.enabled, false);
+heldFollowAnchor.resolve({disposition:"current", index:40});
+heldFollowAnchor = null;
+await tick();
+probe.travel = false;
+await tick();
+assert.ok(!followWindows.slice(beforeScrollAway).includes(36), "scrolling away retires the delayed automatic jump");
+assert.equal(followReview.follow.scrollOffset, null);
 const offReads = followReview.follow.reads.token;
 probe.pages.inventory.onFollowOverride(followReview, 0, 10);
 assert.equal(followReview.follow.reads.token, offReads,
@@ -2309,20 +2307,66 @@ followReview = followTask.review.inventoryReview;
   followReview.follow.enabled = true;
 }
 
-update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
-update(followTask, followTask.snapshot.sessionId, null,
-  {...followSnapshot(null, "integrity", "1:1"), session_state:"completed"});
-assert.equal(followReview.follow.hasTarget, false, "terminal settlement retires current-item navigation");
-await tick(); await tick();
-assert.equal(followReview.follow.anchorIndex, 40, "enabled Inventory Follow lands on the final settled row");
-assert.equal(followReview.follow.scrollOffset, 36);
-await checkGestureEnd(36);
 async function nextFollowSession(sessionId) {
   await listTask({...taskSnapshot, session_id:sessionId});
-  followTask.review.inventoryReview = followReview;
-  followTask.review.inventoryReviewSessionId = sessionId;
-  followTask.review.inventoryViewUnconfirmed = true;
+  await tick();
+  followReview = followTask.review.inventoryReview;
 }
+function finishFollow() {
+  update(followTask, followTask.snapshot.sessionId, {update_type:"record"},
+    {...followSnapshot(null, "integrity", "1:1"), session_state:"completed",
+      lifecycle_state:"completed", session_progress:null});
+  assert.equal(followReview.follow.hasTarget, false, "terminal settlement retires current-item navigation");
+}
+for (const traveling of [false, true]) {
+  if (traveling) await nextFollowSession("ba".repeat(16));
+  followReview.window = followWindow(followReview.summary.view_revision, 0);
+  followReview.follow.scrollOffset = null;
+  const base = followAnchors.length;
+  probe.travel = traveling;
+  update(followTask, followTask.snapshot.sessionId, null, {...followSnapshot("1:2"), lifecycle_state:"paused"});
+  await tick();
+  probe.travel = false;
+  await tick();
+  assert.equal(controlState(followTask), "paused");
+  assert.equal(followReview.follow.scrollOffset, traveling ? null : 296, "pause offers one idle jump");
+  assert.equal(followAnchors.length, base + (traveling ? 0 : 1));
+  if (traveling) {
+    probe.pages.inventory.onNavigateCurrent(followReview, false); await tick();
+    assert.equal(followReview.follow.scrollOffset, 296, "Go can reach the skipped pause target");
+  }
+  followReview.follow.scrollOffset = null;
+  probe.travel = traveling;
+  finishFollow();
+  await tick();
+  probe.travel = false;
+  await tick();
+  assert.equal(followReview.follow.scrollOffset, traveling ? null : 36, "only an idle terminal update can land");
+  assert.equal(followTask.snapshot.progressPresentation.lastSettledIntegrityItemId, "1:1");
+  release(followTask, followTask.snapshot.sessionId); await tick();
+  assert.deepEqual(followAnchors.slice(base).map(value => value.itemId), traveling ? ["1:2"] : ["1:2", "1:1"],
+    "the release reads evidence without retrying a missed jump");
+  assert.equal(followTask.review.inventoryReview.window.integrity.complete, true);
+}
+await nextFollowSession("bc".repeat(16));
+heldFollowAnchor = defer();
+const beforeFinalAnchor = followAnchors.length;
+update(followTask, followTask.snapshot.sessionId, null, followSnapshot("1:2"));
+await tick();
+assert.equal(followAnchors.length, beforeFinalAnchor + 1);
+const beforeLastWindows = followWindows.length;
+finishFollow();
+release(followTask, followTask.snapshot.sessionId); await tick();
+const finalReview = followTask.review.inventoryReview;
+assert.equal(finalReview.window.integrity.complete, true, "a delayed jump cannot hold back released evidence");
+heldFollowAnchor.resolve({disposition:"current", index:300});
+heldFollowAnchor = null;
+await tick(); await tick();
+assert.equal(followAnchors.length, beforeFinalAnchor + 1, "the last busy update has no successor");
+assert.ok(followWindows.slice(beforeLastWindows).every(offset => offset === 0));
+assert.equal(finalReview.follow.scrollOffset, null);
+assert.equal(finalReview.window.integrity.session_id, followTask.snapshot.sessionId);
+
 await nextFollowSession("b1".repeat(16));
 followReview.window = followWindow(followReview.summary.view_revision, 0);
 followTask.review.inventoryViewUnconfirmed = true;

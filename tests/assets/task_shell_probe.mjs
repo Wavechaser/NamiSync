@@ -592,6 +592,7 @@ const planReviewSource = `
     globalThis.planReviewHarness.element = element;
     return {
       element,
+      userGesture: () => globalThis.planReviewHarness.traveling === true,
       render(task, view) {
         globalThis.planReviewHarness.reviewRenders.push(task);
         globalThis.planReviewHarness.reviewViews.push(view);
@@ -665,11 +666,11 @@ const appModules = await assetModules(assetRoot, {
   ...await reviewProbeAssets(assetRoot, `
     planReads: (task) => tableReadOwner(task),
     forceReview: (task) => requestReviewRead(PLAN_SURFACE, task, "invalidated"),
-    queuePlanFollow, taskFunctions: taskFunctionOptions,
+    queuePlanFollow: review => queueReviewFollow(review, PLAN_SURFACE), taskFunctions: taskFunctionOptions,
     followInSettings(review) {
       const shown = taskPageShown;
       taskPageShown = () => false;
-      try { queuePlanFollow(review); } finally { taskPageShown = shown; }
+      try { queueReviewFollow(review, PLAN_SURFACE); } finally { taskPageShown = shown; }
     }
   `, "viewToken: () => nav.view.token, refreshTasks"),
   "bridge.js": `export * from ${JSON.stringify(bridgeUrl)};`,
@@ -2108,15 +2109,16 @@ assert.equal(planWindows.length, followWindowBase + 2,
   "disjoint viewport settlement cannot re-admit its older intent after newer Follow admission");
 assert.equal(liveReview.window.offset, 1280);
 assert.equal(readsFor(liveReview).foregroundReaders, 0);
-// The end of the user's scroll gesture has Plan's Follow write its cached target.
+// A gesture that retains the current target keeps Follow on without
+// moving a user's chosen position at gesture end.
 liveReview.follow.scrollOffset = null;
-const resumedRenders = [];
-globalThis.planReviewHarness.onRender = (task) => { resumedRenders.push(task.review.review?.follow?.scrollOffset); };
-globalThis.planReviewHarness.callbacks.onGestureEnd(liveReview);
-delete globalThis.planReviewHarness.onRender;
-assert.deepEqual([liveReview.follow.scrollOffset, liveReview.follow.scrollExplicit], [1280, false],
-  "with Follow on a gesture's end writes Plan's current target as Follow");
-assert.ok(resumedRenders.includes(1280), "the resumed Follow offset reaches Plan's review render");
+globalThis.planReviewHarness.traveling = true;
+globalThis.planReviewHarness.callbacks.onFollowOverride(liveReview, 1280, 1289);
+globalThis.taskHarness.queuePlanFollow(liveReview);
+globalThis.planReviewHarness.traveling = false;
+await turns();
+assert.equal(liveReview.follow.enabled, true);
+assert.equal(liveReview.follow.scrollOffset, null);
 liveReview.follow.anchorKey = null;
 liveReview.follow.anchorIndex = null;
 liveReview.follow.scrollOffset = null;
@@ -2240,6 +2242,20 @@ liveReview.window = contextWindow;
   globalThis.taskHarness.queuePlanFollow(liveReview);
   flushExecutionPaint();
   assert.equal(liveReview.follow.scrollOffset, null, "same-target ticks preserve manual position");
+  // The gesture skips relocation as the current row moves from 1281 to
+  // 1280. Manual override must compare the viewport with the current row.
+  globalThis.planReviewHarness.traveling = true;
+  sendCursor({ last_settled_integrity_item_id: first });
+  liveTask.review.executionWindowDirty = false;
+  flushExecutionPaint();
+  assert.equal(liveReview.follow.scrollOffset, null, "a new loaded target cannot move a gesture");
+  globalThis.planReviewHarness.callbacks.onFollowOverride(liveReview, 1271, 1280);
+  assert.equal(liveReview.follow.enabled, true, "keeping the new target in sight preserves Follow");
+  globalThis.planReviewHarness.callbacks.onFollowOverride(liveReview, 1281, 1290);
+  assert.equal(liveReview.follow.enabled, false, "keeping only the previous target in sight disables Follow");
+  globalThis.planReviewHarness.traveling = false;
+  globalThis.planReviewHarness.callbacks.onNavigateCurrent(liveReview, true);
+  assert.equal(liveReview.follow.enabled, true);
   assert.equal(planAnchors.length, anchorCount);
   assert.equal(planWindows.length, windowCount);
   for (const outcome of ["success", "failure"]) {
@@ -4752,7 +4768,7 @@ const noopOperation = (index) => index.toString(16).padStart(32, "0");
 const noopSummary = planSummary({task_id: noopTaskId, request_id: noopRequestId,
   selection_state: "committed", visible_row_count: 2048,
   execution: {...committedReview.execution, session_id: noopSessionId}});
-const noopWindow = (offset, result = null) => ({
+const noopWindow = (offset, result = null, sessionId = noopSessionId) => ({
   ...executionWindow(noopSummary, offset, result === null ? 1 : 2, result),
   rows: Array.from({length: Math.min(5, 2048 - offset)}, (_, index) => ({
     ...executionWindow(noopSummary, offset, result === null ? 1 : 2, result).rows[0],
@@ -4760,7 +4776,7 @@ const noopWindow = (offset, result = null) => ({
     visible_index: offset + index, operation_kind: "noop", presentation_kind: "noop",
   })),
   execution: {...executionWindow(noopSummary, offset, result === null ? 1 : 2, result).execution,
-    session_id: noopSessionId},
+    session_id: sessionId},
 });
 const noopOpenBase = planOpens.length;
 const noopInitialWindowBase = planWindows.length;
@@ -4849,6 +4865,9 @@ assert.equal(noopTask.review.review.follow.scrollOffset, null, "cached automatic
   await advanceClock(1);
   assert.equal(planAnchors.length, anchors + 1);
   assert.equal(calls.at(-1).at(-1), noopOperation(1501));
+  // The latest target is unchanged. The late window dispatch, not
+  // the original anchor lookup, starts the next full-read interval.
+  await advanceClock(300);
   planAnchors.at(-1).resolve({disposition:"current", index:1501});
   await turns();
   planWindows.at(-1).resolve(noopWindow(1497));
@@ -4864,7 +4883,7 @@ assert.equal(noopTask.review.review.follow.scrollOffset, null, "cached automatic
   noopDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(noopTaskId, noopSessionId,
     {phase:"execute", last_settled_operation_id:noopOperation(1500)}));
   await advanceClock(249);
-  assert.equal(planWindows.length, windows, "loaded Plan has no full read through 499ms");
+  assert.equal(planWindows.length, windows, "late automatic window dispatch retains its own 500ms budget");
   await advanceClock(1);
   assert.equal(planWindows.length, windows + 1);
   assert.equal(planAnchors.length, anchors + 1);
@@ -4899,7 +4918,8 @@ assert.equal(noopTask.review.review.follow.scrollOffset, null, "cached automatic
   planWindows.at(-1).resolve(noopWindow(1497));
   await turns();
 
-  // A delayed anchor moves the read deadline when its actual window dispatches.
+  // Hold an obsolete target past the next read opportunity. The latest
+  // evidence still refreshes, but neither missed target owes a jump.
   const delayedAnchors = planAnchors.length;
   noopDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(noopTaskId, noopSessionId,
     {phase:"execute", last_settled_operation_id:noopOperation(1800)}));
@@ -4910,20 +4930,20 @@ assert.equal(noopTask.review.review.follow.scrollOffset, null, "cached automatic
     {phase:"execute", last_settled_operation_id:noopOperation(200)}));
   await advanceClock(300);
   assert.ok(reviewRenders.length > paintsWhileReading, "a slow anchor read cannot delay local progress painting");
+  await advanceClock(200);
+  const stalledWindows = planWindows.length;
+  noopTask.review.review.follow.scrollOffset = null;
   planAnchors.at(-1).resolve({disposition:"current", index:1800});
   await turns();
-  planWindows.at(-1).resolve(noopWindow(1796));
-  await turns();
-  await advanceClock(499);
-  assert.equal(planAnchors.length, delayedAnchors + 1,
-    "late automatic window dispatch retains its own 500ms budget");
-  await advanceClock(1);
-  assert.equal(planAnchors.length, delayedAnchors + 2);
-  assert.equal(calls.at(-1).at(-1), noopOperation(200));
-  planAnchors.at(-1).resolve({disposition:"current", index:200});
-  await turns();
-  planWindows.at(-1).resolve(noopWindow(196));
-  await turns();
+  await advanceClock(500);
+  assert.equal(planAnchors.length, delayedAnchors + 1, "a busy tick schedules no successor anchor");
+  assert.equal(planWindows.length, stalledWindows + 1);
+  assert.deepEqual(calls.at(-1), ["plan-window", noopTaskId, noopSummary.view_revision, 1497, 256]);
+  planWindows.at(-1).resolve(noopWindow(1497));
+  await advanceClock(1000);
+  assert.equal(planAnchors.length, delayedAnchors + 1);
+  assert.equal(noopTask.review.review.follow.scrollOffset, null);
+  assert.equal(noopTask.review.executionWindowDirty, false);
 
   const failuresBefore = planAnchors.length;
   noopDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(noopTaskId, noopSessionId,
@@ -4943,10 +4963,55 @@ assert.equal(noopTask.review.review.follow.scrollOffset, null, "cached automatic
 }
 
 const terminalNoopResult = executionResult({headline: "all-noop"});
+// Pause crosses the read deadline immediately. A gesture skips the
+// relocation, while the paused result window still refreshes.
+{
+  const review = noopTask.review.review;
+  const publish = (lifecycle, index) => noopDrain.acceptUpdate(stateUpdate(lifecycle),
+    pageSnapshot(noopTaskId, noopSessionId, {phase: "execute", lifecycle_state: lifecycle,
+      last_settled_operation_id: noopOperation(index)}));
+  const anchors = planAnchors.length;
+  const windows = planWindows.length;
+  globalThis.planReviewHarness.traveling = true;
+  publish("paused", 1600);
+  assert.equal(planAnchors.length, anchors, "no automatic jump during a gesture at pause");
+  await until(() => planWindows.length === windows + 1);
+  planWindows.at(-1).resolve(noopWindow(1497));
+  globalThis.planReviewHarness.traveling = false;
+  await advanceClock(1000);
+  assert.equal(planAnchors.length, anchors, "ending travel cannot retry the paused landing");
+  assert.equal(review.follow.scrollOffset, null);
+  assert.equal(noopTask.review.executionWindowDirty, false);
+  globalThis.planReviewHarness.callbacks.onNavigateCurrent(review, false);
+  assert.equal(planAnchors.length, anchors + 1, "Go remains available while paused");
+  planAnchors.at(-1).resolve({ disposition:"current", index:1600 });
+  await until(() => planWindows.length === windows + 2);
+  planWindows.at(-1).resolve(noopWindow(1596));
+  await until(() => review.followRead == null);
+  assert.equal(review.follow.scrollOffset, 1596);
+  assert.equal(review.follow.scrollExplicit, true);
+  review.follow.scrollOffset = null;
+  publish("running", 1600);
+  await until(() => planWindows.length === windows + 3);
+  planWindows.at(-1).resolve(noopWindow(1596));
+  await turns();
+  publish("paused", 1700);
+  assert.equal(planAnchors.length, anchors + 2, "idle pause can relocate immediately");
+  planAnchors.at(-1).resolve({ disposition:"current", index:1700 });
+  await until(() => planWindows.length === windows + 4);
+  planWindows.at(-1).resolve(noopWindow(1696));
+  await until(() => review.followRead == null);
+  assert.deepEqual([review.follow.scrollOffset, review.follow.scrollExplicit], [1696, false]);
+  review.follow.scrollOffset = null;
+  publish("running", 1700);
+  await until(() => planWindows.length === windows + 5);
+  planWindows.at(-1).resolve(noopWindow(1696));
+  await turns();
+}
 const terminalNoopAnchorBase = planAnchors.length;
 const terminalNoopWindowBase = planWindows.length;
 noopDrain.acceptUpdate(executionDirtyUpdate, pageSnapshot(noopTaskId, noopSessionId,
-  {phase: "execute", last_settled_operation_id: noopOperation(2047)}));
+  {phase: "execute", lifecycle_state: "running", last_settled_operation_id: noopOperation(2047)}));
 assert.equal(executionPaints.size, 1);
 noopDrain.acceptUpdate({update_type: "record", record: {kind: "sync-execution",
   state: "completed", result: terminalNoopResult}}, pageSnapshot(noopTaskId, noopSessionId,
@@ -4994,6 +5059,98 @@ if (noopTask.review.executionWindowRefreshRunning) {
 assert.equal(noopTask.review.review.window.offset, 256, "release reload preserves newer user viewport navigation");
 assert.equal(noopTask.review.review.follow.enabled, false);
 assert.equal(planAnchors.length, noopReleaseAnchorBase, "release reload does not re-enable automatic landing");
+
+// A late location and a terminal update each race a user's viewport.
+// Holding the anchor across release must leave final evidence readable.
+for (const scenario of ["gesture", "release"]) {
+  const session = (scenario === "gesture" ? "41" : "42").repeat(16);
+  const id = `task-${session}`;
+  const summary = {...noopSummary, task_id:id, execution:{...noopSummary.execution, session_id:session}};
+  const task = await showListed({ task_id:id, session_id:session, session_state:"active", session_released:false,
+    task_kind:"sync-plan", session_kind:"sync-execution", request_id:session, plan_request_id:noopRequestId });
+  const drain = drains.get(id);
+  const windows = planWindows.length;
+  const anchors = planAnchors.length;
+  const selections = planSelections.length;
+  probe.select(id);
+  planOpens.at(-1).resolve(summary);
+  await until(() => planWindows.length === windows + 1);
+  planWindows.at(-1).resolve(noopWindow(0, null, session));
+  await until(() => !task.review.reviewLoading);
+  const review = task.review.review;
+  review.activeNodeId = review.window.rows[0].node_id;
+  const current = review.activeNodeId;
+  const focus = document.activeElement = selectorElement;
+  drain.acceptUpdate(executionDirtyUpdate, pageSnapshot(id, session, {phase:"execute",
+    lifecycle_state:"running", last_settled_operation_id:noopOperation(700)}));
+  await until(() => planAnchors.length === anchors + 1);
+  const anchor = planAnchors.at(-1);
+  drain.acceptUpdate(executionDirtyUpdate, pageSnapshot(id, session, {phase:"execute",
+    lifecycle_state:"running", last_settled_operation_id:noopOperation(800)}));
+  if (scenario === "gesture") {
+    globalThis.planReviewHarness.traveling = true;
+    globalThis.planReviewHarness.callbacks.onFollowOverride(review, 256, 260);
+    globalThis.planReviewHarness.callbacks.onWindow(review, 256);
+    anchor.resolve({disposition:"current", index:700});
+    await until(() => planWindows.length === windows + 2);
+    assert.deepEqual(calls.at(-1), ["plan-window", id, summary.view_revision, 256, 256]);
+    planWindows.at(-1).resolve(noopWindow(256, null, session));
+    await until(() => !task.review.planReads.busy);
+    assert.equal(review.window.offset, 256);
+    assert.equal(review.follow.enabled, false);
+    // Start the terminal gesture with Follow on so the gesture alone
+    // suppresses the automatic jump.
+    review.follow.enabled = true;
+  }
+  const terminalWindows = planWindows.length;
+  drain.acceptUpdate({update_type:"record", record:{state:"completed", result:terminalNoopResult}},
+    pageSnapshot(id, session, {session_state:"completed", last_settled_operation_id:noopOperation(2047),
+      terminal_result:terminalNoopResult}));
+  const offset = review.window.offset;
+  if (scenario === "release") {
+    const opens = planOpens.length;
+    drain.acceptRelease(id, session);
+    await until(() => planOpens.length === opens + 1);
+    planOpens.at(-1).resolve({...summary, execution:{...summary.execution, result:terminalNoopResult}});
+  }
+  await until(() => planWindows.length === terminalWindows + 1);
+  assert.deepEqual(calls.filter(([name]) => name === "plan-window").at(-1),
+    ["plan-window", id, summary.view_revision, offset, 256], "terminal evidence follows the user's viewport");
+  if (scenario === "release") {
+    assert.deepEqual(calls.at(-1), ["plan-anchor", id, summary.view_revision, current]);
+    planAnchors.at(-1).resolve({disposition:"current", node_id:current, index:0});
+  }
+  planWindows.at(-1).resolve(noopWindow(offset, terminalNoopResult, session));
+  globalThis.planReviewHarness.traveling = false;
+  await turns();
+  assert.equal(task.snapshot.executionSnapshot.terminal_result, terminalNoopResult, "the terminal snapshot never waits for a jump");
+  if (scenario === "release") {
+    anchor.resolve({disposition:"current", index:700});
+    await until(() => planWindows.length === terminalWindows + 2);
+    assert.deepEqual(calls.at(-1), ["plan-window", id, summary.view_revision, offset, 256],
+      "foreground retirement refreshes only the current viewport");
+    planWindows.at(-1).resolve(noopWindow(offset, terminalNoopResult, session));
+    await until(() => !task.review.executionWindowRefreshRunning);
+  }
+  await advanceClock(1000);
+  const targets = () => calls.filter(([name, task]) => name === "plan-operation-anchor" && task === id)
+    .map(call => call.at(-1));
+  assert.deepEqual(targets(), [noopOperation(700)], "no missed automatic jump is retried");
+  assert.equal(task.review.review.follow.scrollOffset, null);
+  assert.equal(task.review.review.activeNodeId, current);
+  assert.equal(task.review.review.window.execution.result, terminalNoopResult);
+  assert.equal(planSelections.length, selections);
+  assert.equal(document.activeElement, focus);
+  delete document.activeElement;
+  const beforeGo = planWindows.length;
+  globalThis.planReviewHarness.callbacks.onNavigateCurrent(task.review.review, false);
+  assert.deepEqual(targets(), [noopOperation(700), noopOperation(2047)], "Go remains available for the final Plan target");
+  planAnchors.at(-1).resolve({disposition:"current", index:2047});
+  await until(() => planWindows.length === beforeGo + 1);
+  planWindows.at(-1).resolve(noopWindow(2043, terminalNoopResult, session));
+  await until(() => task.review.review.followRead == null);
+  assert.deepEqual([task.review.review.follow.scrollOffset, task.review.review.follow.scrollExplicit], [2043, true]);
+}
 deferAnchor = false;
 
 const limitSession = "7a".repeat(16);

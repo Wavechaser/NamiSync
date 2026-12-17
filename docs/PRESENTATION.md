@@ -322,7 +322,7 @@ never rendered. If the row has disappeared or no longer matches the view, the
 old scroll offset is clamped to the new row extent and retained viewport height.
 Viewport restoration is passive: its anchor does not become the active row or
 take focus. The active row retains its separate anchor, and enabled integrity
-Follow remains responsible for revealing current work after load. Task, pane,
+Follow may reveal current work after load. Task, pane,
 session and reload generations retire late restoration reads.
 
 `table_controller.js` owns the common viewport geometry, coverage, request
@@ -648,8 +648,7 @@ window supplies its visible index directly. Follow scrolls to that row without
 another anchor/window lookup, retaining up to four preceding rows where the
 loaded window permits. This shortcut does not infer collapsed ancestors or node
 identities. Missing targets retain authoritative anchor lookup and its existing
-request-ownership rules. Local Plan landings retire older viewport demand before
-publishing, so a late scroll response cannot replace or retry past the jump.
+request-ownership rules. Automatic landings yield to foreground reads and user travel.
 Explicit Go still retires competing Follow demand, without canceling highlight
 or selection work. Hidden Settings admits no Follow landing.
 During ordinary baseline, verify and rebaseline, compatible Inventory windows
@@ -693,9 +692,11 @@ Linked Verify changes to the Inventory publication on release. Existing Plan nod
 BRIDGE owns the exact read-only requests.
 
 One app-local Follow transaction uses the shared table reader for anchor and
-bounded window lookup. Each domain supplies identity and adoption rules. One
-captured automatic jump can finish while targets advance. Its successor samples
-the latest target, so a burst cannot cancel each jump or build a queue per item.
+bounded window lookup. Each domain supplies identity and adoption rules. An
+automatic jump requires the same current target through adoption. A skipped
+or obsolete jump has no successor. A new progress update, pause or terminal
+transition offers the latest target subject to the same checks. Explicit Go
+keeps the target chosen by the user. Evidence reads proceed independently.
 Pane, session, view, gap and user-intent changes retire the exact request. Plan and
 Inventory share one active-row rule: the active row is a node that only the
 user's input in the table, a painted keyboard reply and a view change's anchor

@@ -394,7 +394,6 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       manualScroll: (first, last) => {
         if (current !== null) callbacks.onFollowOverride?.(current, first, last);
       },
-      gestureEnded: () => { if (current !== null) callbacks.onGestureEnd?.(current); },
       decorateRow,
       reuseRow: (rowElement, row, previous) => {
         if (!(reuseRows || reuseHighlight) || !sameRow(previous, row, reuseHighlight ? "highlighted" : null)) {
@@ -954,5 +953,5 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
     baselineMenu.reconcile();
   }
 
-  return Object.freeze({ element: pane, render, suspend: surface.suspend, dispose });
+  return Object.freeze({ element: pane, render, suspend: surface.suspend, dispose, userGesture: () => tree?.userGesture() });
 }

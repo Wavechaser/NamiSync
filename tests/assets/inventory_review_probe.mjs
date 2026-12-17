@@ -2685,7 +2685,7 @@ assert.equal(settledPresence.querySelector(".nami-file-state-label").textContent
 tailPane.dispose();
 
 // A passive selection receipt keeps the live outer viewport and focused checkbox.
-const highlightCalls = [], highlightedSelections = [], followCalls = [], followOverrides = [], gestureEnds = [];
+const highlightCalls = [], highlightedSelections = [], followCalls = [], followOverrides = [];
 const alignedDetails = [], alignedSelections = [], alignedRefreshes = [];
 const alignedReview = {...fixture.views.maximum, pending:null, message:null, detail:null,
   queuedSearchQuery:null, scrollTop:0, action:slot("review-action")};
@@ -2703,7 +2703,6 @@ const alignedPane = createInventoryReviewPanel({
   onHighlightedSelect:(...args) => highlightedSelections.push(args),
   onNavigateCurrent:(...args) => followCalls.push(args),
   onFollowOverride:(...args) => followOverrides.push(args),
-  onGestureEnd:(...args) => gestureEnds.push(args),
   onDetail:(...args) => alignedDetails.push(args), onWindow:async () => alignedTail,
   onSelect:(...args) => alignedSelections.push(args),
   onRefresh:(...args) => alignedRefreshes.push(args),
@@ -2756,16 +2755,15 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
   alignedPane.render(alignedTask);
 }
 {
-  // A Follow tick during the user's gesture writes nothing; the gesture's end
-  // tells the app once, which writes Follow's current target if it is on.
   const top = alignedViewport.scrollTop;
   alignedViewport.dispatch("wheel");
+  assert.equal(alignedPane.userGesture(), true);
   alignedReview.follow = {scrollOffset:top / 24 + 3, scrollExplicit:false};
   alignedPane.render(alignedTask);
   assert.equal(alignedViewport.scrollTop, top, "a Follow tick writes nothing during the user's gesture");
   while (frames.length) frames.shift()();
   await Promise.resolve();
-  assert.deepEqual(gestureEnds, [[alignedReview]], "the end of a gesture that skipped a Follow tick tells the app once");
+  assert.equal(alignedViewport.scrollTop, top, "ending travel never replays a missed jump");
   delete alignedReview.follow;
 }
 {

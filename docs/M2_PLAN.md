@@ -1837,143 +1837,41 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   can use the latest target and invalidate on loss. Its scheduling policy
   remains S11's decision.
 
-- **M2-S10 Cached lazy review loading** (active, after S9). Give Plan
-  and Inventory one rule for leaving and returning. Replace hidden page
-  refreshes, queued reasons for rereading and restoration of individual
-  deferred reads with a revision check on return.
-  - **Return contract study** (`a425c223`, 2026-12-17, no implementation).
-    Recommend one test for reuse. Reopen only the displayed surface.
-    Require the same retained task, publication, relevant session and
-    release state, matching view and highlight revisions, confirmed scope
-    and evidence that every cached value is unchanged. A missing
-    revision, pending write, failed opening or stale response cannot
-    authorize a hit. Return is a new read even if the user comes back to
-    the same task before the old reply. Compare against the revisions of
-    the cached data, never a newer summary attached to older rows.
-    - **Plan.** `open_plan_view` in `drain.py` decorates the held summary
-      with selection phase and execution. Check Plan request, selection
-      revision and phase, execution identity and revision too. Adopt the
-      current summary even on a window hit. An unchanged
-      pre-execution window can hit. Execution outcomes and Gap bounds can
-      advance the execution revision. Release changes the source of
-      retained facts. Later Verify can change current ledger evidence
-      without advancing that revision. `read_task_execution_evidence` in
-      workflow runtime reads current target evidence through the repository.
-      Refresh executed windows on return, including after another task
-      writes the ledger. Keep original outcomes distinct.
-    - **Inventory.** `open_inventory_view` can return the prior publication
-      during a scan. Compare its request and location with the cached view
-      and check the current task request separately before enabling actions.
-      Selection and replacement advance the view revision. A stable scan
-      window without an overlay can hit. `_InventoryIntegrityState` advances
-      on items, Gap and terminal replacement. Only window and real-row
-      detail replies carry that evidence revision. Reopen cannot certify
-      it. Refresh when an overlay is possible, including a changed session
-      or release with a formerly empty result. The prior scan cannot
-      authorize Integrity, selection or visibility after a request change.
-      Keep [Refresh](BRIDGE.md) available with the current released task
-      request and retained view revision when the root returns.
-    - **Details.** Inventory reads live ledger data by row and verifies
-      the path key. Neither summary versions the shared ledger. Keep the
-      selected identity and reread visible details on both surfaces.
-      Keep existing delivery for in-flight invalidation. No wire addition.
-  - **Proposed implementation order and boundaries.** First change
-    [FEATURES](FEATURES.md) and [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes)
-    with the respective behavior. Keep [INTERFACES](INTERFACES.md#desktop-ownership-traces)
-    and [DESKTOP_UI](DESKTOP_UI.md) aligned. Use separate reviewed commits
-    for command custody with the Close regression, then visible loading
-    with the rail and both surfaces. No Follow policy, travel, membership,
-    host admission or transport change.
-    - In `task_record.js`, `review_commands.js`, `session_commands.js` and
-      `task_commands.js`, move the submitted Plan selection out of
-      `review.operation`. Derive holds and Check from the task for individual,
-      scope and highlighted mutations. Simulating eviction of a review
-      holding a checkable selection changed the Close reason from
-      `close_check_review` to none. Audit Execute, confirmation, Plan
-      again, Integrity, independent Cancel and unlisted admission recovery
-      with both review objects absent. A module probe seeded fixed unknown
-      Pause and refused Cancel. After a paused observation cleared the
-      control, completion and Verify left `close_wait_review`. The early
-      return in `observeSessionCommands` skips outcome retirement. Resume
-      reproduced the same block. Omitting the intervening lifecycle change
-      cleared it. Challenge the fix with a newer session's own pending action.
-    - In the same assets plus `app.js`, `task_status.js`, `panels.js`,
-      `plan_review.js` and `inventory_review.js`, remove `REVIEW_REASONS`,
-      `strongestReason`, queued `wanted`, the `carriesOn` split, both-surface
-      return fan-out in `resumeReviewReads` and hidden release reads.
-      Replace A13c U6/U7 hidden replay and continuation expectations with
-      one visible reconciliation. Keep U3 Close holds, U5 deliberate search
-      and Follow behavior, U8–U10 visible retry and single failure feedback,
-      and no resend of a search already submitted. Preserve the visible
-      latest change and recompute refusal during a load (U6). Challenge
-      unsent input during destination
-      reveal and a failed reload after leaving. Other incidental wording
-      and historical mutant gaps stay outside this row.
-    - **Evidence.** The baseline review matrix, Inventory frontend and
-      Inventory and execution task suites passed 229 checks. Adapt the
-      paired matrix, Inventory app, Plan and Inventory review, execution,
-      parity and task shell probes with their Python drivers. Check task
-      fixtures, gallery, frontend ownership scans, headed execution helper
-      and table loading driver for dependencies on retired state. Apply
-      the gate below through those probes, host admission tests and affected
-      installed journeys and loading checks. Recheck the S14 races after
-      adoption changes. Independent diff and integrated review cover scope,
-      command recovery and terminal truth.
-  - **On return.** Reopen the view and compare revisions. Reuse the cache
-    only when every relevant revision matches. Otherwise refresh the latest
-    state once, in as many bounded reads as that needs. Refresh when the
-    revisions cannot confirm freshness, including after an unresolved view
-    change. Prefer that extra read to tracking hidden changes in the
-    browser or a separate rule for either surface. New changes during
-    a refresh still invalidate old replies.
-  - **Commands leave the review first.** A pending Plan selection and its
-    recovery live on the review, where Close looks for them. Move them to
-    the task before a review may be dropped. Audit the remaining command,
-    Close and outcome paths that read a review.
-  - **Application state stays live.** Task and session commands continue
-    observation, Gap handling, outcome recovery, settlement and release.
-    The rail and controls must remain truthful with neither review loaded.
-    The rail's item and byte counts and its "Needs target space" title come
-    only from the loaded review. Use plainer rail text instead of adding
-    wire facts. The page keeps the full result.
-  - **Stuck Close.** An unknown Pause or Resume outcome can outlive its
-    session. A refused Cancel and a later lifecycle change clear the control
-    first, so ending the run no longer clears the outcome. Close then stays
-    blocked after Verify starts. Reproduced at module level and older than
-    Segment S. Retire the outcome with its session in
-    `observeSessionCommands`, and record it in BUGS with the fix.
-  - **Keep intent.** Retain search text including unsent edits, filters,
-    sort, expansion, active item, reading position, the Follow choice and
-    staged range where still meaningful. Checked membership stays with its
-    host owner. Never transfer scope to another publication by position.
-    [FEATURES](FEATURES.md) promises that Plan/Verify navigation retains
-    details. Change that first to retaining the selected row and reading
-    its details again when needed.
-  - **Retire presentation on leave.** A task switch, pane switch or
-    Settings visit retires the old page's right to paint or take focus.
-    Its last bounded window and details may be cached or dropped. No
-    hidden page owes a read, retry or paint. A submitted operation still
-    settles under its owner. Confirmed Close discards the task's intent
-    and cache after settlement. Refused Close reconciles what is visible.
-  - **Gate.** Exercise both surfaces with a cache hit, eviction, multiple
-    hidden changes, late replies, a failed refresh and Close during a read.
-    Leave during a pending or unknown Plan selection, drop the review and
-    confirm that Close still waits and Check still works. Cover the stuck
-    Close sequence. A failed refresh offers explicit retry through Reload
-    view wherever possible. Mark stale content or withhold it. Wait for
-    confirmed scope before enabling actions that depend on it. Keep
-    independent session controls and outcome checks usable. Verify that
-    a changed scope prevents action both before refresh and at host
-    admission. No replay of an uncertain action or separate recovery for
-    an obsolete display. Reconcile
-    [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes)
-    and the A13c cases S9 retained.
+- **M2-S10 Cached lazy review loading** (complete). `105551a7` moved
+  Plan selection and recovery to the task and retired old session outcomes
+  independently ([BUG-0426](BUGS.md#bug-0426)). `e106b723` removed hidden
+  refreshes, queued reasons and Plan-only continuation. Reopen only the
+  visible page. Reuse confirmed stable windows, reread current evidence
+  and details, preserve unsent searches, and gate scope while stale.
+  The rail uses general wording. Session controls work through a failed
+  Plan reload ([BUG-0427](BUGS.md#bug-0427)). Follow scheduling, travel,
+  membership, admission policy and transport stayed separate.
+  - **Checks.** All 333 browser and interaction checks, 42 Setup race
+    cases, the loading fixture check and 13 installed private-desktop
+    journeys passed. The installed rerun covered both scanner-busy
+    failures after restoring Planning before publication. Independent
+    diff review and 352 integrated checks covered a held search across return,
+    release, Close, stale scope and original-command recovery.
+    Product −110, tests +459, tools unchanged.
 
-- **M2-S11 Best-effort automatic Follow** (accepted, after S10). Keep
+- **M2-S11 Best-effort automatic Follow** (active). Keep
   progress live. On a visible refresh opportunity use the latest target.
   Mark it locally if visible, otherwise try a bounded relocation. Skip a
   busy opportunity during user travel, an explicit read or a view change.
   Drop obsolete automatic targets and the obligation to catch up on them.
+  - **Delivery boundary.** One change to the existing cadence and table
+    gesture owners. Remove the end-of-gesture callback through
+    `table_controller.js`, `data_table.js`, the two review pages and
+    `review_commands.js`. Expose the gesture in progress to the visible
+    review through the panel and app. Delete successor scheduling in the
+    review commands. Keep the distinction between a progress tick and an
+    evidence-only refresh so the latter cannot retry a missed jump.
+    Keep the current progress and evidence deadlines, window bound,
+    manual override and explicit Go. No travel or transport change.
+    Check the tree, both review components, task shell, Inventory app,
+    paired matrix, read-token witnesses, loading driver and installed
+    journeys. Challenge the assumption that a missed jump has no effect
+    on evidence by holding the anchor through the last update and release.
   - **Final opportunity.** Updates can stop while Follow is on an old row.
     Treat the update that reports a pause or the end of a run as one last
     opportunity for the latest target. It is best effort under the same

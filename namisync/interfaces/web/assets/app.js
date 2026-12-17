@@ -103,6 +103,7 @@ const {
   planCallbacks, inventoryCallbacks,
 } = createReviewCommands({
   tasks, nav, renderTasks, currentTask, taskPageShown,
+  userGesture: () => panel.userGesture?.(),
   observeOriginalExecution: (...args) => taskCommands.observeOriginalExecution(...args),
   observeSessionCommands: (...args) => observeSessionCommands(...args),
   retryIndependentCancelOutcome: (...args) => retryIndependentCancelOutcome(...args),

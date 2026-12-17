@@ -7,7 +7,8 @@ import {
 } from "./bridge.js";
 import { planReviewRefusal } from "./task_status.js";
 import {
-  admissionUncertain, bindReview, closeHoldsReview, closePending, executeAttemptOpen as taskExecuteAttemptOpen,
+  admissionUncertain, bindReview, closeHoldsReview, closePending, controlState as taskControlState,
+  executeAttemptOpen as taskExecuteAttemptOpen,
   executionExists as taskExecutionExists, lifecycleControlState, linkedRun, selectionCommitted,
   planCommandRecovery, sessionState as taskSessionState, shownFunction,
 } from "./task_record.js";
@@ -16,7 +17,7 @@ import { cause } from "./causes.js";
 import { checkableOutcome, fixedOutcome } from "./task_commands.js";
 
 export function createReviewCommands({
-  tasks, nav, renderTasks, currentTask, taskPageShown, observeOriginalExecution,
+  tasks, nav, renderTasks, currentTask, taskPageShown, userGesture, observeOriginalExecution,
   observeSessionCommands, retryIndependentCancelOutcome,
 }) {
   function retireInventoryNavigation(review, retireAction = false) {
@@ -235,8 +236,17 @@ export function createReviewCommands({
   function disableReviewFollow(review, first = null, last = null) {
     if (review?.follow == null || review.follow.programmatic === true) return;
     if (!review.follow.enabled && review.followRead == null) return;
-    const target = review.follow.anchorIndex;
-    if (first !== null && Number.isSafeInteger(target) && target >= first && target <= last) return;
+    if (first !== null) {
+      const task = currentTask();
+      if (!task) return;
+      const adapter = visibleSurface(task);
+      const target = adapter.target(task);
+      // Progress can move while the gesture prevents automatic jumps.
+      const index = target === null ? review.follow.anchorIndex
+        : loadedFollowTarget(task, review, adapter, target)?.visible_index
+          ?? (cachedFollowTarget(task, review, adapter, target) ? review.follow.anchorIndex : null);
+      if (Number.isSafeInteger(index) && index >= first && index <= last) return;
+    }
     review.follow.enabled = false;
     review.follow.reads.renew();
     renderTasks();
@@ -348,9 +358,7 @@ export function createReviewCommands({
     if (task.review.inventoryReview === null) return;
     const review = task.review.inventoryReview;
     const follow = inventoryFollow(task, review);
-    if (!follow.hasTarget && review.followRead?.explicit) cancelReviewFollow(review);
-    if (inventoryFollowTarget(task) === null) cancelReviewFollow(review);
-    else if (follow.enabled && follow.eligible) queueReviewFollow(review, INVENTORY_SURFACE);
+    if (follow.enabled && follow.eligible && inventoryFollowTarget(task) !== null) queueReviewFollow(review, INVENTORY_SURFACE);
   }
 
   function cancelReviewFollow(review) {
@@ -419,8 +427,10 @@ export function createReviewCommands({
         void readPlanDetail(review, { node_id: nodeId });
       }
       if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
-      if (task.review.review?.follow?.enabled && task.review.review.follow.eligible
-          && planFollowTarget(task) !== null) queuePlanFollow(task.review.review);
+      if (taskSessionState(task) === "active" && taskControlState(task) === "running"
+          && review?.follow?.enabled && review.follow.eligible && planFollowTarget(task) !== null) {
+        queueReviewFollow(review, PLAN_SURFACE);
+      }
     },
   });
   const INVENTORY_SURFACE = Object.freeze({
@@ -474,7 +484,7 @@ export function createReviewCommands({
     },
     after(task, run) {
       if (run.current()) syncInventoryDetail(task.review.inventoryReview);
-      followInventory(task);
+      if (taskSessionState(task) === "active" && taskControlState(task) === "running") followInventory(task);
       if (task.review.inventoryOverlayDirty) retryInventoryOverlay(task);
     },
     updateView: updateInventoryView, delayed: "view_delayed",
@@ -500,10 +510,6 @@ export function createReviewCommands({
     },
   });
 
-  function queuePlanFollow(review, enableFollow = false, explicit = false) {
-    queueReviewFollow(review, PLAN_SURFACE, enableFollow, explicit);
-  }
-
   function navigationWindowOffset(index) { return Math.max(0, index - 4); }
 
   function loadedFollowTarget(task, review, adapter, itemId) {
@@ -523,22 +529,6 @@ export function createReviewCommands({
       && Number.isSafeInteger(review.follow.anchorIndex)
       && review.follow.anchorIndex >= review.window.offset
       && review.follow.anchorIndex < review.window.offset + review.window.rows.length;
-  }
-
-  // The table skipped a Follow tick during the user's scroll gesture, which has
-  // now ended: while Follow is still on, write its current target where a tick
-  // for that loaded target would. A target that is not the cached, loaded one is
-  // read as Follow's tick reads it, so Follow catches up even if no update follows.
-  function resumeReviewFollow(review, adapter) {
-    const task = adapter.owner(review);
-    if (task === null || !review.follow?.enabled || !followEligible(review)) return;
-    if (!cachedFollowTarget(task, review, adapter, adapter.target(task))) {
-      queueReviewFollow(review, adapter);
-      return;
-    }
-    review.follow.scrollOffset = Math.max(review.window.offset, navigationWindowOffset(review.follow.anchorIndex));
-    review.follow.scrollExplicit = false;
-    renderTasks();
   }
 
   function automaticFollowIsLocal(task) {
@@ -603,7 +593,7 @@ export function createReviewCommands({
         if (task.review.review?.follow != null) {
           updatePlanFollow(task);
           if (!task.review.review.follow.hasTarget) cancelReviewFollow(task.review.review);
-          else if (follow && land && task.review.review.follow.enabled && task.review.review.follow.eligible) queuePlanFollow(task.review.review);
+          else if (follow && land && task.review.review.follow.enabled && task.review.review.follow.eligible) queueReviewFollow(task.review.review, PLAN_SURFACE);
         }
       } else {
         if (follow && land) followInventory(task);
@@ -629,6 +619,8 @@ export function createReviewCommands({
     const task = adapter.owner(review);
     if (task === null || !taskPageShown() || closePending(task) || adapter.loading(task) || review.pending !== null
         || adapter.session(task) === null || review.follow == null) return;
+    const owner = tableReadOwner(task, adapter.inventory);
+    if (!explicit && (owner.busy || userGesture())) return;
     if (!explicit && taskSessionState(task) === "active" && !task.review.cadence.automaticReviewRunning) {
       scheduleAutomaticReview(task, true);
       return;
@@ -644,7 +636,6 @@ export function createReviewCommands({
       return;
     }
     if (enableFollow) review.follow.enabled = review.follow.eligible;
-    if (!explicit && review.followRead?.token === review.follow.reads.token) return;
     const sessionId = adapter.session(task);
     const viewRevision = review.summary.view_revision;
     const lease = leaseOf(review.action, nav.view, task.review.pane);
@@ -679,14 +670,13 @@ export function createReviewCommands({
     if (review.followRead?.key === anchorKey && review.followRead.token === followToken
         && review.followRead.explicit) return;
     review.followRead?.job.cancel();
-    const owner = tableReadOwner(task, adapter.inventory);
     const release = owner.beginForeground();
     const current = () => adapter.owner(review) === task
       && taskPageShown() && !closePending(task) && !adapter.loading(task) && review.pending === null
       && lease()
       && adapter.session(task) === sessionId && review.summary.view_revision === viewRevision
       && review.follow.reads.token === followToken
-      && (explicit || (review.follow.enabled && review.follow.eligible && adapter.target(task) !== null));
+      && (explicit || (review.follow.enabled && review.follow.eligible && !userGesture() && adapter.target(task) === operationId));
     const job = owner.request(current, async (stillCurrent) => {
       const anchor = review.follow.anchorKey === anchorKey && Number.isSafeInteger(review.follow.anchorIndex)
         ? {disposition: "current", index: review.follow.anchorIndex}
@@ -704,7 +694,6 @@ export function createReviewCommands({
       if (result === null || review.followRead !== request || !current()) return;
       const {anchor, window, demand} = result;
       if (window === null) {
-        if (!explicit && adapter.target(task) !== operationId) return;
         review.follow.message = cause("follow_excluded", { subject: adapter.subject });
         review.message = review.follow.message;
       } else {
@@ -720,21 +709,13 @@ export function createReviewCommands({
       }
       renderTasks();
     }).catch(() => {
-      if (review.followRead === request && current() && (explicit || adapter.target(task) === operationId)) {
+      if (review.followRead === request && current()) {
         review.follow.message = cause("follow_unavailable", { subject: adapter.subject });
         review.message = review.follow.message;
         renderTasks();
       }
     }).finally(() => {
-      const owned = review.followRead === request;
-      if (owned) review.followRead = null;
-      // A changed target joins the next cadence cycle instead of chaining reads.
-      const next = adapter.target(task);
-      if (owned && current() && review.follow.enabled && review.follow.eligible
-          && next !== null && next !== operationId) {
-        if (taskSessionState(task) === "active") scheduleAutomaticReview(task, true);
-        else queueReviewFollow(review, adapter);
-      }
+      if (review.followRead === request) review.followRead = null;
       release();
     });
   }
@@ -2339,8 +2320,7 @@ export function createReviewCommands({
       onReloadPlan: (task) => { void requestReviewRead(PLAN_SURFACE, task, "user"); },
       onExecutionDetail: (review, row) => { void readExecutionDetail(review, row); },
       onFollowOverride: disableReviewFollow,
-      onGestureEnd: (review) => { resumeReviewFollow(review, PLAN_SURFACE); },
-      onNavigateCurrent: (review, enableFollow) => { queuePlanFollow(review, enableFollow, true); },
+      onNavigateCurrent: (review, enableFollow) => { queueReviewFollow(review, PLAN_SURFACE, enableFollow, true); },
       onRevealMove: (review, nodeId) => { void revealPlanMoveDestination(review, nodeId); },
     },
     inventoryCallbacks: {
@@ -2358,7 +2338,6 @@ export function createReviewCommands({
       onSelectionConflict: selectionConflict,
       onInterrupt: interruptPlanHighlight,
       onFollowOverride: disableReviewFollow,
-      onGestureEnd: (review) => { resumeReviewFollow(review, INVENTORY_SURFACE); },
       onNavigateCurrent: (review, enableFollow) => { queueReviewFollow(review, INVENTORY_SURFACE, enableFollow, true); },
     },
   };

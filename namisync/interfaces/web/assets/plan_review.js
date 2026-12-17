@@ -519,7 +519,6 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       manualScroll: (first, last) => {
         if (current === review) callbacks.onFollowOverride(review, first, last);
       },
-      gestureEnded: () => { if (current === review) callbacks.onGestureEnd?.(review); },
       decorateRow: (rowElement, row) => decorateRow(review, rowElement, row),
       reuseRow: (rowElement, row, previous) => reuseRow(review, rowElement, row, previous),
       toggle: (nodeId, expanded) => {
@@ -1259,5 +1258,5 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   ensureHeader();
-  return Object.freeze({ element, render, suspend: surface.suspend, dispose });
+  return Object.freeze({ element, render, suspend: surface.suspend, dispose, userGesture: () => tree?.userGesture() });
 }

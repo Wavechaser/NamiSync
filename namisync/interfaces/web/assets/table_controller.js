@@ -152,15 +152,9 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     }
     return value;
   }
-  // A Follow tick writes nothing during the user's gesture, so it cannot snap
-  // back; the gesture notes only that it skipped one (see endGesture). An
-  // explicit write, such as Go to current or a move reveal, writes at once and
-  // leaves the gesture as it is.
+  // Explicit Go writes immediately without ending the user's gesture.
   function setFollowScrollTop(value, explicit = false) {
-    if (!explicit && userGesture()) {
-      gesture.skippedFollow = true;
-      return;
-    }
+    if (!explicit && userGesture()) return;
     setScrollTop(boundedFollowTop(value, measuredHeight > 0 ? measuredHeight : height()));
     pendingFollowTop = value;
     schedule();
@@ -181,7 +175,7 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   function beginGesture(kind, key = null) {
     pendingFollowTop = null;
     gesture ??= {input: false, keyUser: false, key: null, holds: new Set(), scrolled: false,
-      quiet: 0, since: null, skippedFollow: false};
+      quiet: 0, since: null};
     if (key === null) {
       cancelNavigation();
       gesture.input = true;
@@ -200,15 +194,10 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     if (gesture !== null && !gestureIsUser()) endGesture();
     return gesture !== null;
   }
-  // A gesture that skipped a Follow tick tells the page when it ends, after the
-  // current task so it never re-enters a render; the page, which owns Follow,
-  // writes its current target if Follow is still on.
   function endGesture() {
     if (gesture === null) return;
     for (const kind of [...gesture.holds]) release(kind, false);
-    const {skippedFollow} = gesture;
     gesture = null;
-    if (skippedFollow) queueMicrotask(() => { if (!disposed) callbacks.gestureEnded?.(); });
   }
   // A press or touch is held until the document sees its release. A window
   // blur releases every hold, as a release outside the window can go unseen.
@@ -359,7 +348,7 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
   }
   return Object.freeze({beginWindowRequest, finishWindowRequest, acceptsWindow, setWindow,
     commitWindow, requestKeyboard, invalidateInternalRequest, cancelNavigation,
-    revealRow, setScrollTop, setFollowScrollTop, resetTravel, reset, bounds, schedule, dispose,
+    userGesture, revealRow, setScrollTop, setFollowScrollTop, resetTravel, reset, bounds, schedule, dispose,
     get total() { return total; },
     get keyboardIndex() { return pending?.kind === "keyboard" ? pending.index : null; }});
 }

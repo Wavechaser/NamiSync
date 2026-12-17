@@ -3124,11 +3124,9 @@ const moveRoot = moveDocument.createElement("div");
 moveRoot.clientHeight = 4 * ROW_H;
 const moveRequests = [];
 const moveOverrides = [];
-let moveGestureEnds = 0;
 const moveTree = createTree(moveRoot, {
   requestIndex: (...value) => moveRequests.push(value),
   manualScroll: (...value) => moveOverrides.push(value),
-  gestureEnded: () => { moveGestureEnds += 1; },
 });
 moveTree.commitWindow(moveTree.beginWindowRequest(), {...fixtureWindow(0, 8), total: 8});
 moveDocument.defaultView.flushAnimationFrame();
@@ -3143,7 +3141,6 @@ assert.equal(moveRoot.scrollTop, 42 * ROW_H);
 assert.deepEqual([moveRequests, moveOverrides], [[], []]);
 endGesture(moveDocument);
 await Promise.resolve();
-assert.equal(moveGestureEnds, 0, "a gesture that skipped no Follow tick tells the page nothing");
 moveRoot.dispatch("wheel");
 moveTree.setPassiveScrollOffset(41);
 assert.equal(moveRoot.scrollTop, 42 * ROW_H, "a Follow tick writes nothing during the user's gesture");
@@ -3151,16 +3148,13 @@ moveTree.setScrollTop(43 * ROW_H);
 moveRoot.dispatch("scroll");
 assert.deepEqual(moveOverrides, [], "a page's scroll during the user's gesture is not the user's");
 endGesture(moveDocument);
-assert.equal(moveGestureEnds, 0, "the page hears of the gesture's end only after the current task");
 await Promise.resolve();
-assert.deepEqual([moveRoot.scrollTop, moveGestureEnds], [43 * ROW_H, 1],
-  "the gesture's end writes no skipped Follow tick and tells the page once");
+assert.equal(moveRoot.scrollTop, 43 * ROW_H, "ending travel does not replay a skipped jump");
 assert.deepEqual([moveRequests, moveOverrides], [[], []]);
 moveRoot.dispatch("wheel");
 moveTree.setPassiveScrollOffset(40);
 moveTree.dispose();
 await Promise.resolve();
-assert.equal(moveGestureEnds, 1, "a disposed table tells the page nothing");
 
 // Keyboard travel that scrolls is the user's scroll: its scroll event reports
 // manualScroll with the bounds it reached, as the page's Follow rule needs.
@@ -3285,8 +3279,6 @@ for (const nested of [false, true]) {
         state.overrides.push([first, last]);
         if (state.target < first || state.target > last) state.follow = false;
       },
-      // The page writes its current target when the gesture ends, if Follow is on.
-      gestureEnded: () => followTick(),
     }, ROW_H, viewport);
     tree.commitWindow(tree.beginWindowRequest(), fixtureWindow(0, 64));
     root.focus();
@@ -3428,8 +3420,7 @@ for (const nested of [false, true]) {
     assert.equal(list.state.follow, false, `the wheel's quiet window outlasts ${frames} ${label}`);
     list.tree.dispose();
   }
-  // A Follow tick during the gesture is skipped, not kept: when the gesture
-  // ends the page writes its target as it is then, only while Follow is on.
+  // The next update may move the table after the gesture ends.
   {
     const list = gestureList();
     assert.equal(list.key(" ", treeItems(list.root)[followed].children.at(-1)), false);
@@ -3439,8 +3430,9 @@ for (const nested of [false, true]) {
     list.state.target = followed + 5;
     endGesture(list.document);
     await Promise.resolve();
-    assert.equal(list.viewport.scrollTop, (followed + 5) * ROW_H,
-      "the gesture's end has the page write its current Follow target");
+    assert.equal(list.viewport.scrollTop, followed * ROW_H, "no gesture-end catch-up");
+    list.followTick();
+    assert.equal(list.viewport.scrollTop, (followed + 5) * ROW_H, "a new tick can land");
     list.tree.dispose();
   }
   for (const [label, leave] of [

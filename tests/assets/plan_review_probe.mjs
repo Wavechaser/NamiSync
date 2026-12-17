@@ -1918,7 +1918,6 @@ const moveCalls = [];
 const movePanel = createPlanReviewPanel({ ...Object.fromEntries([
   "onViewChange", "onWindow", "onSelect", "onScopeSelect", "onExecute", "onControl",
   "onPlanAgain", "onHighlight", "onHighlightedSelect", "onExecutionDetail", "onFollowOverride", "onNavigateCurrent", "onRevealMove",
-  "onGestureEnd",
 ].map((name) => [name, (...args) => moveCalls.push([name, ...args])])) });
 const moveRow = { ...row, row_kind: "prior-group", operation_kind: null,
   selection: "disabled", selectable_operation_count: 0, selected_operation_count: 0,
@@ -1969,6 +1968,7 @@ assert.equal(moveReview.moveScrollOffset, null, "the move viewport instruction i
 // During the user's wheel gesture a Follow tick writes nothing, while Go to
 // current (an explicit Follow write) and a move reveal write at once.
 moveViewport.dispatch("wheel");
+assert.equal(movePanel.userGesture(), true);
 moveReview.follow = { ...moveReview.follow, scrollOffset: 2, scrollExplicit: false };
 movePanel.render(taskWith(task, { review: moveReview }));
 assert.equal(moveViewport.scrollTop, 0, "a Follow tick writes nothing during the user's gesture");
@@ -1980,8 +1980,7 @@ movePanel.render(taskWith(task, { review: moveReview }));
 assert.equal(moveViewport.scrollTop, 3 * ROW_HEIGHT, "a move reveal writes during the user's gesture");
 for (let frame = 0; frame < 8; frame += 1) document.defaultView.flushAnimationFrame();
 await Promise.resolve();
-assert.deepEqual(moveCalls.filter(([name]) => name === "onGestureEnd"), [["onGestureEnd", moveReview]],
-  "the end of a gesture that skipped a Follow tick tells the app once");
+assert.equal(moveViewport.scrollTop, 3 * ROW_HEIGHT, "ending the gesture never undoes the explicit move");
 movePanel.dispose();
 {
   // A follow window the app publishes in the same view is passive: the first

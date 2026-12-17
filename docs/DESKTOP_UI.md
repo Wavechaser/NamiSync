@@ -917,9 +917,10 @@ changes; only turning it on resumes. A row key's reveal of the active row
 counts as keyboard travel here. Travel that keeps the target in view leaves it on;
 a gesture whose first scroll keeps it but a later one leaves it turns it off,
 as does a target that advances out of view while the user scrolls. A Follow
-update during the user's gesture is skipped; when the gesture ends, Follow writes
-its current target if it is still on, reading the target first when it is not
-loaded. Go and move jumps write at once and leave
+update during a gesture, foreground read or view change is skipped. Ending
+the gesture does not trigger a jump. Each opportunity uses the latest target.
+Pause and terminal updates each offer a last attempt under the same rules.
+An obsolete or failed automatic jump is dropped. Go and move jumps write at once and leave
 the rest of the gesture the user's. Programmatic
 scroll, pause and task navigation do not silently change the choice. Repeated loaded-target progress does not reposition;
 explicit Go does.

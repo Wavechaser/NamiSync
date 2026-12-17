@@ -204,8 +204,6 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     // the reply's keyboard reveal brings the target into view.
     manualScroll: (first, last) => callbacks.manualScroll?.(first, last),
     travelScroll: (first, last) => callbacks.manualScroll?.(first, last),
-    // The user's gesture that skipped a Follow tick has ended.
-    gestureEnded: () => callbacks.gestureEnded?.(),
   });
   // A review's left viewport: the record viewportRecord() returns (the review
   // the table shows) keeps scrollTop, the position the table last showed,
@@ -792,7 +790,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   // setScrollTop is a page's own scroll of the viewport: the table writes it,
   // so its scroll is never the user's.
   return Object.freeze({beginWindowRequest: table.beginWindowRequest, commitWindow,
-    commitPassiveWindow, refreshWindow, setPassiveScrollOffset, restoreViewport,
+    userGesture: table.userGesture, commitPassiveWindow, refreshWindow, setPassiveScrollOffset, restoreViewport,
     activePlace: () => ({nodeId: activeNodeId, visibleIndex: activeVisibleIndex}),
     setScrollTop: table.setScrollTop, setEmptyText,
     acceptsWindow: table.acceptsWindow, finishWindowRequest: table.finishWindowRequest,
