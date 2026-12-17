@@ -23,6 +23,14 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Plan a second desktop simplification pass (2026-12-17)
+
+- Appended [S10–S16](docs/M2_PLAN.md#further-simplification) after S9.
+  The proposals cover cached reviews with live session observation,
+  best-effort Follow, local travel with staged ranges, advisory availability
+  for presets and recent pairs, and another verification review. Task
+  creation and bridge delivery each start with an investigation.
+
 #### Desktop consolidation (2026-12-16 – 2026-12-17)
 
 - S1 aligned recurrence review with the consequence of a failure and

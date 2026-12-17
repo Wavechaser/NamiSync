@@ -329,8 +329,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 Segment B is paused for [desktop simplification](docs/M2_PLAN.md#segment-s--simplify-the-desktop).
 Plan and Inventory now share review commands. The desktop follows each
 original request through delayed replies and keeps preset edits with
-their original draft. The size requirements are met. The window frame and
-data isolation checks remain open.
+their original draft. The first pass met its size requirements at the S9
+measurement. Window frame and data isolation checks remain open. A
+[second pass](docs/M2_PLAN.md#further-simplification) is proposed to
+simplify review loading, table navigation, Setup feedback and testing.
 
 ### M2 Segment B
 
