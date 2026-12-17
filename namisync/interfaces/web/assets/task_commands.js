@@ -310,13 +310,17 @@ export function createTaskCommands(commands) {
       capacityToken,
     };
     createAttempt = attempt;
+    let delayed = false;
     renderTasks();
     try {
       const task = await createTaskShell((recovery) => {
         if (createAttempt === attempt) {
           attempt.recovery = recovery;
-          if (recovery.state === "settled") renderHostCause(cause("host_ready"));
-          else if (recovery.message !== null) renderHostCause(recovery.message);
+          const message = recovery.message;
+          if (message !== null) {
+            delayed = true;
+            renderHostCause(message);
+          } else if (delayed && recovery.state === "settled") renderHostCause(cause("host_ready"));
           renderTasks();
         }
       });

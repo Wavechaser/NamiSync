@@ -2672,6 +2672,11 @@ const retainedExecution = {
     createButton().click();
     await until(() => creates.length === base + 1);
     if (taskId !== undefined) {
+      const previous = status.textContent;
+      status.textContent = "Packaged popup gate passed";
+      creates[base].notify({state:"settled", canCheck:false, message:null});
+      assert.equal(status.textContent, "Packaged popup gate passed", "a quick Create owns no delay notice");
+      status.textContent = previous;
       creates[base].resolve({ task_id: taskId });
       await until(() => probe.task(taskId));
       await turns();
