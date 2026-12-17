@@ -487,8 +487,8 @@ const capacityTask = taskStatusDigest(taskFixture({
 assert.deepEqual(
   { title: capacityTask.title, state: capacityTask.state, detail: capacityTask.detail },
   {
-    title: "Needs target space", state: "degraded",
-    detail: "Execution stopped: more target space is needed.",
+    title: "Execution failed", state: "error",
+    detail: "Execution failed.",
   },
 );
 const terminalSnapshot = (terminalResult, sessionId = railCapacityExecution.session_id) => ({
@@ -527,8 +527,8 @@ const matchingCapacityTask = taskStatusDigest(taskFixture({
   executionExists: true, snapshot: terminalSnapshot({ ...railCapacityResult }),
   review: { window: { execution: railCapacityExecution } },
 }));
-assert.equal(matchingCapacityTask.title, "Needs target space",
-  "same-session terminal window counts preserve capacity guidance");
+assert.equal(matchingCapacityTask.title, "Execution failed",
+  "rail guidance is independent of the loaded window");
 const activeAgainstTerminalWindow = taskStatusDigest(taskFixture({
   sessionKind: "sync-execution",
   sessionId: railCapacityExecution.session_id, sessionState: "active",
@@ -545,7 +545,7 @@ const inconsistentTask = taskStatusDigest(taskFixture({
   snapshot: { ...terminalSnapshot(railCapacityResult), progress_inconsistent: true },
   review: { window: { execution: railCapacityExecution } },
 }));
-assert.equal(inconsistentTask.title, "Needs target space");
+assert.equal(inconsistentTask.title, "Execution failed");
 assert.ok(inconsistentTask.detail.includes("Some progress updates were inconsistent."));
 
 const mixedResult = result({

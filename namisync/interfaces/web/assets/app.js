@@ -94,7 +94,7 @@ installAppearanceReceiver(
 const tasks = new Map();
 const nav = createNavigation((from, to) => leaveLocation(from, to));
 const {
-  leaveLocation, switchTaskPane, taskFunctionOptions, restorePlanDetail, resumeTaskReview,
+  leaveLocation, switchTaskPane, taskFunctionOptions,
   resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
   cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
   currentReviewTask, retainedReviewTask, currentInventoryTask, followEligible, executionRefusalMessage,
@@ -114,7 +114,7 @@ const taskCommands = createTaskCommands({
   },
   resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
   cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
-  readPlan, readInventory, resumeReviewReads,
+  readInventory, resumeReviewReads,
   // Task events can reach Setup and session commands only after composition.
   get setup() { return setup; },
   get session() { return session; },
@@ -253,13 +253,12 @@ function selectTask(taskId) {
     return;
   }
   nav.go({ page: "task", taskId });
+  void resumeReviewReads(task);
   renderTasks();
-  restorePlanDetail(task);
   readListedSession(task);
   void loadTaskSetup(task);
   // A sync started from another task adds recent pairs, so an open setup re-reads them.
   if (task.snapshot.taskKind === null) void loadDefaultSetup();
-  resumeTaskReview(task);
 }
 
 function currentTask() {

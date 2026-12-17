@@ -1095,14 +1095,14 @@ Retry accessible name. Forced-color enabled current cards use Highlight/Highligh
 and opposing marker; disabled GrayText; focus stays visible. Current selection is
 explicit aria-current/selected, not inferred from running state.
 
-Cards show current status digest rather than visible Task N, compact operation/
-binary-byte detail, source/target paths or -, and progress; internal ID is unchanged.
+Cards show current status digest rather than visible Task N, brief status detail, source/target paths or -, and progress; internal ID is unchanged.
 Labels reserve 3.5 em tracks with 2 px gaps, detail/path/progress end 18 px inside
 the right edge below close, with equal progress spacing. Subject-only activity never
 invents a source→target pair. Ready Plan progress is inert, planning indeterminate,
 execution uses authoritative progress, never selected rows. A Plan review is first
-read only for the selected task, including at adoption or enumeration; a read
-review keeps its own refreshes. A missing review never states an outcome or counts:
+read only for the selected task, including at adoption or enumeration; only the
+visible page refreshes. Plan counts and the capacity-specific failure
+headline belong on that page. The rail uses a general failure headline. A missing review never states an outcome or counts:
 an unselected built Plan not yet read reads Plan ready, "Select the task to review
 the plan.", and the selected one "Loading the plan…". An unselected card whose
 first Plan read failed reads "Plan unavailable. Select the task to retry.", and
@@ -1210,9 +1210,12 @@ fallback renews that token but is not a user move, so a New task started before
 it still opens its task. A static check (`test_frontend_static.py`) keeps the
 location and token there.
 
-Return view: a task review left for Settings or another task reopens where it
-was left, highlight and active row unchanged; app pages keep their view until reload;
-server-held views and drafts are never lost. The review record holds its left
+After a pane change, Settings visit or task switch, reopen only the visible
+review. Retain unsent searches and the user's place when still meaningful.
+Send an unsent edit after the view is confirmed. Never resend a submitted
+search. Reuse a window only under the [freshness rules](PRESENTATION.md#desktop-projection-lifetimes).
+Read details again. Hold actions that depend on the old scope until the
+view is confirmed. The review record holds its last visible
 viewport (`scrollTop`). The shared table (`data_table.js`, `createTree`'s
 `viewportRecord`) writes it on each scroll and when the page is disposed,
 except while the viewport is hidden, so a page left from behind its peer keeps

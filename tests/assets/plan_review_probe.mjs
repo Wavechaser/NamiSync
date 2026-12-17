@@ -1151,7 +1151,10 @@ await new Promise((resolve) => setTimeout(resolve, 175));
 assert.deepEqual(viewCalls(beforeDraft), [], "a hidden Plan retains its draft without submitting it");
 panel.render(task);
 await new Promise((resolve) => setTimeout(resolve, 10));
-assert.deepEqual(viewCalls(beforeDraft), [["onViewChange", review, {searchQuery:"originating plan query"}]]);
+assert.deepEqual(viewCalls(beforeDraft), [], "only the visible read sends the unsent draft");
+assert.equal(review.queuedSearchQuery, "originating plan query");
+assert.equal(search.value, review.queuedSearchQuery);
+review.queuedSearchQuery = null;
 review.summary = {...summary, search_query:"originating plan query"};
 panel.render(task);
 review.summary = summary;
@@ -1173,7 +1176,7 @@ panel.render(task);
 task.review.review = review;
 panel.render(task);
 assert.equal(search.value, summary.search_query);
-// Another task on the reused panel drops typed text; neither task receives it.
+// Another task never receives this draft. The original review keeps it until return.
 beforeDraft = calls.length;
 search.value = "dropped";
 search.dispatch("input");
@@ -1181,7 +1184,9 @@ panel.render(taskWith(task, { taskId: "another-task" }));
 assert.equal(search.value, summary.search_query, "another task resets typed text");
 panel.render(task);
 await new Promise((resolve) => setTimeout(resolve, 175));
-assert.deepEqual(viewCalls(beforeDraft), [], "a dropped draft searches neither task");
+assert.deepEqual(viewCalls(beforeDraft), [], "the toolbar cannot submit a hidden draft");
+assert.equal(review.queuedSearchQuery, "dropped");
+review.queuedSearchQuery = null;
 // A debounce that fires while search is refused waits, then sends once admitted.
 beforeDraft = calls.length;
 search.value = "deferred";
@@ -1205,7 +1210,7 @@ panel.render(task);
 review.summary = summary;
 panel.render(task);
 assert.equal(search.value, summary.search_query);
-// Dispose drops a waiting search; a later render of the same task sends nothing.
+// Dispose retains the draft for the return read.
 beforeDraft = calls.length;
 search.value = "abandoned";
 search.dispatch("input");
@@ -1216,8 +1221,9 @@ panel.dispose();
 review.pending = null;
 panel.render(task);
 await new Promise((resolve) => setTimeout(resolve, 10));
-assert.deepEqual(viewCalls(beforeDraft), [], "dispose drops a waiting search");
-assert.equal(search.value, summary.search_query);
+assert.deepEqual(viewCalls(beforeDraft), [], "dispose cancels the typing timer");
+assert.equal(search.value, "abandoned");
+review.queuedSearchQuery = null;
 // Clear searches at once, outside the submit repeat guard.
 const realNow = performance.now;
 const frozenNow = Math.floor(realNow.call(performance)); // whole ms: exact arithmetic
@@ -1240,7 +1246,7 @@ assert.equal(search.value, summary.search_query);
 // a Plan control request holds the review request slot.
 for (const [state, change, searchRefused, filtersRefused] of [
   ["control request", { pending: "pause" }, true, true], ["outcome", { pending: "outcome" }, true, true],
-  ["loading", { reviewLoading: true }, false, false], ["view read", { pending: "view" }, false, true],
+  ["loading", { reviewLoading: true }, false, true], ["view read", { pending: "view" }, false, true],
 ]) {
   review.pending = change.pending ?? null;
   panel.render(taskWith(task, { reviewLoading: change.reviewLoading === true }));

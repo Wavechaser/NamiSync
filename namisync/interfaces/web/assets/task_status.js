@@ -164,7 +164,7 @@ export function selectTaskExecution(task) {
     ? record.executionSnapshot(task)
     : record.sessionKind(task) === "sync-execution" && record.snapshot(task)?.session_id === executionSessionId
       ? record.snapshot(task) : null;
-  const retained = record.planReview(task)?.window?.execution ?? null;
+  const retained = record.planReview(task)?.window?.execution ?? record.originalExecution(task);
   if (!record.executionExists(task)) {
     return { snapshot, sessionState: snapshot?.session_state ?? record.executionSessionState(task) ?? record.sessionState(task) ?? null,
       execution: EMPTY_EXECUTION };
@@ -206,18 +206,10 @@ export function executionHeadline(result, capacityOnly = false) {
   })[result.headline] ?? "Execution needs review";
 }
 
-function terminalDigest(result, fallbackState, capacityOnly) {
+function terminalDigest(result, fallbackState) {
   if (result === null || typeof result !== "object") return null;
   if (result.disposition === "unrun") {
     return { title: executionHeadline(result), state: "error", detail: "Execution did not start. Plan again is available." };
-  }
-  if (capacityOnly) {
-    return {
-      title: executionHeadline(result, capacityOnly),
-      state: "degraded",
-      detail: "Execution stopped: more target space is needed.",
-      fallbackState,
-    };
   }
   const labels = {
     failed: "error", partial: "error", refused: "error", mismatch: "error",
@@ -367,18 +359,12 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   if (record.drainUnavailable(task) || finalizing || held || waiting || control.state === "paused") progress.indeterminate = false;
   const changing = executionState === "active" && ["pausing", "paused", "canceling"].includes(control.state);
   const activeTerminalResult = currentExecution ? execution?.result ?? null : null;
-  const terminal = terminalDigest(
-    activeTerminalResult,
-    executionState,
-    currentExecution && isCapacityOnlyExecution(execution),
-  );
+  const terminal = terminalDigest(activeTerminalResult, executionState);
   const ordinaryTerminal = ordinaryTerminalDigest(
     currentOrdinary === null ? null : snapshot?.terminal_result ?? null,
     executionState,
     currentOrdinary,
   );
-  const planItemCount = summary?.selected_operation_count ?? 0;
-  const planHasItems = (summary?.filter_counts?.all ?? 0) > 0;
   const releaseMessage = wording(record.releaseRecovery(task)?.message);
   let title = "New task";
   let state = "new";
@@ -430,8 +416,7 @@ export function taskStatusDigest(task, unselected = false, view = null) {
   else if (changing) detail = lifecycleGuidance(control.state, sessionSubject(record.sessionKind(task)) ?? "Task", { bulkResume: view?.bulkResumeAvailable === true });
   else if (scanning) detail = "Inventory scan in progress.";
   else if (planning) detail = "Planning in progress.";
-  else if (summary !== null && !record.executionExists(task)) detail = planItemCount === 0 && !planHasItems ? "Plan is empty."
-    : `${planItemCount} items, ${formatByteCount(summary.required_bytes)} required.`;
+  else if (summary !== null && !record.executionExists(task)) detail = "Review the plan before execution.";
   else if (unreadPlan) detail = unselected && record.reviewLoading(task) !== true
     ? "Select the task to review the plan." : "Loading the plan…";
   else if (terminal !== null) detail = terminal.detail;

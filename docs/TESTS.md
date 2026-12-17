@@ -183,9 +183,9 @@ For presets, exercise the card's status, late effects and failure handling
 through the editor and command probes. Keep wire and capacity bounds.
 Use paired Plan and Inventory races in `test_review_flow_matrix.py`
 for shared read behavior and intended differences. Assert the calls and
-published results directly. A retained Plan can still adopt execution
-evidence across Verify while a window or detail tied to the old session
-must retire. Challenge hidden reads, newer demand, reply order, and
+published results directly. Retire reads on leave.
+Check that return reopens only the visible page, including fresh execution
+evidence after Verify. Challenge cache reuse, newer demand, reply order and
 late success and failure after refused Close. Keep the explicit recovery
 and no-replay cases, including the lost mutation that invalidates an
 Inventory load. The initial table timing controls exercise the recorder

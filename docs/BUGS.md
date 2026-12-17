@@ -2305,6 +2305,17 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ### Application task lifecycle
 
+<a id="bug-0427"></a>
+
+- MODERATE - FIXED (2026-12-17). Execution control and review coupling.
+  When a task list confirmed a running Execute after a lost reply and
+  Plan reload failed, Pause was unavailable until a successful reread.
+  Cause: the page and command required the cached Plan to identify the
+  execution even though the current session already supplied controls.
+  Both now use the live task while refusing a review from a different
+  execution. Checked Pause after a failed read, replacement sessions,
+  independent Cancel, lost replies and controls without a review.
+
 <a id="bug-0426"></a>
 
 - MODERATE - FIXED (2026-12-17). Execution control outcome retention.

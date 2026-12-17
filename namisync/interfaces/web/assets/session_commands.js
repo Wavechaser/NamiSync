@@ -8,7 +8,7 @@ import {
   admissionUncertain as taskAdmissionUncertain, admissionUnresolved as taskAdmissionUnresolved,
   closeHoldsReview, controlState as taskControlState,
   executeAttemptOpen as taskExecuteAttemptOpen, executionExists as taskExecutionExists,
-  originalExecution, planCommand, selectionCommitted, sessionState as taskSessionState, startRecovery,
+  executionControlsCurrent, originalExecution, planCommand, planScopeReady, selectionCommitted, sessionState as taskSessionState, startRecovery,
 } from "./task_record.js";
 import { taskControls } from "./task_status.js";
 import { checkableOutcome, fixedOutcome, taskStartFailureMessage } from "./task_commands.js";
@@ -144,7 +144,7 @@ export function createSessionCommands({
     if (
       task === null || closeHoldsReview(task) || review.pending !== null
       // An accepted execution is never requested again, whatever summary is shown.
-      || selectionCommitted(task)
+      || !planScopeReady(task) || selectionCommitted(task)
       || taskExecuteAttemptOpen(task)
     ) return;
     const attempt = {
@@ -203,6 +203,12 @@ export function createSessionCommands({
       || !["confirming", "submitting"].includes(attempt.state)
     ) return;
     if (attempt.submissionStarted) return;
+    if (!planScopeReady(task) || task.review.review !== attempt.review
+        || attempt.review.summary.request_id !== attempt.requestId
+        || attempt.review.summary.selection_revision !== attempt.selectionRevision) {
+      reportExecutionRefusal(task, cause("selection_changed_elsewhere"));
+      return;
+    }
     const submit = () => startExecution(
       attempt.taskId,
       attempt.requestId,
@@ -274,8 +280,7 @@ export function createSessionCommands({
       || ((review?.pending ?? planCommand(task)) !== null && !independentCancel)
       || !taskExecutionExists(task) || task.snapshot.sessionKind !== "sync-execution"
       || taskSessionState(task) !== "active" || task.snapshot.sessionId === null
-      || (review !== null && task.review.reviewSessionId !== task.snapshot.sessionId)
-      || task.attempts.drain.drainUnavailable || task.attempts.executionControlAttempt?.pending
+      || !executionControlsCurrent(task) || task.attempts.executionControlAttempt?.pending
       || (fixedOutcome(task.attempts.executionControlAttempt?.recovery) && !independentCancel)
     ) return;
     if (review !== null) renewReviewAction(review);

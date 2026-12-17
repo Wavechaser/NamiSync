@@ -651,8 +651,8 @@ _TOKEN_WITNESSES = {
     "setup-read": ("task_shell_probe.mjs", "an older Setup read stays stale"),
     "inventory-detail": ("inventory_app_probe.mjs", "the newer off-window focus read wins"),
     # M2-B4: a create now yields only to a user move (navigation.js userMove), so
-    # a navigation reread is the view token's witness.
-    "view": ("inventory_app_probe.mjs", "a retired full read preserves one current navigation reread"),
+    # automatic fallback must retire the view without claiming a user move.
+    "view": ("task_shell_probe.mjs", "the task-list fallback selection renews the view token"),
     "pane": ("inventory_app_probe.mjs", "pane prevents a delayed explicit anchor from dispatching its old window"),
     "review-action": ("inventory_review_probe.mjs", "action invalidates the menu"),
     "window-request": ("inventory_app_probe.mjs", "the cancelled overlay read is reread"),
@@ -2176,8 +2176,8 @@ def test_a_reread_carries_the_users_place_through_one_helper_and_anchored_reader
     ("      activeNodeId: carried?.activeNodeId ?? null,\n        scrollTop: carried?.scrollTop,\n",
      "      activeNodeId: reviewOwner?.activeNodeId ?? null,\n        scrollTop: reviewOwner?.scrollTop,\n",
      "readPlanReview's new review reads nothing carried"),
-    ("readPlanWindow(task.id, summary.view_revision, 0, 256, carried?.activeNodeId ?? null)",
-     "readPlanWindow(task.id, summary.view_revision, 0, 256)", "readPlanReview does not anchor the carried node"),
+    ("readPlanWindow(task.id, summary.view_revision, offset, 256, carried?.activeNodeId ?? null)",
+     "readPlanWindow(task.id, summary.view_revision, offset, 256)", "readPlanReview does not anchor the carried node"),
 ])
 def test_the_review_reader_scan_flags_each_bypass(original: str, mutation: str, violation: str) -> None:
     sources = _source_assets()

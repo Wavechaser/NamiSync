@@ -7,7 +7,7 @@ import {
 } from "./bridge.js";
 import { planReviewRefusal } from "./task_status.js";
 import {
-  bindReview, closeHoldsReview, closePending, executeAttemptOpen as taskExecuteAttemptOpen,
+  admissionUncertain, bindReview, closeHoldsReview, closePending, executeAttemptOpen as taskExecuteAttemptOpen,
   executionExists as taskExecutionExists, lifecycleControlState, linkedRun, selectionCommitted,
   planCommandRecovery, sessionState as taskSessionState, shownFunction,
 } from "./task_record.js";
@@ -19,20 +19,6 @@ export function createReviewCommands({
   tasks, nav, renderTasks, currentTask, taskPageShown, observeOriginalExecution,
   observeSessionCommands, retryIndependentCancelOutcome,
 }) {
-  function restorePlanDetail(task) {
-    if (task.review.review !== null && task.review.reviewSessionId === task.snapshot.executionSessionId
-        && task.review.review.summary.highlight_focus_node_id !== null) {
-      void readPlanDetail(task.review.review, { node_id: task.review.review.summary.highlight_focus_node_id });
-    }
-  }
-
-  function resumeTaskReview(task) {
-    resumeReviewReads(task);
-    if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
-    if (["sync-execution", "baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind)) paintAutomaticReview(task);
-    else followInventory(task);
-  }
-
   function retireInventoryNavigation(review, retireAction = false) {
     if (review === null) return;
     interruptPlanHighlight(review);
@@ -47,6 +33,7 @@ export function createReviewCommands({
   }
 
   function demandInventoryOverlay(task) {
+    if (task !== currentTask() || !taskPageShown() || visibleSurface(task) !== INVENTORY_SURFACE) return;
     task.review.inventoryOverlayDemand.renew();
     task.review.inventoryOverlayDirty = true;
   }
@@ -78,21 +65,15 @@ export function createReviewCommands({
   }
 
   function readAdoptedReview(task, refreshExecution) {
-    if (
-      task.snapshot.taskKind === "sync-plan"
-      && (task.snapshot.sessionReleased || taskSessionState(task) === "active")
-    ) {
-      void requestReviewRead(PLAN_SURFACE, task, refreshExecution ? "invalidated" : "refresh");
-    }
-    if (task.snapshot.sessionReleased && (task.snapshot.taskKind === "inventory" || taskExecutionExists(task))) {
-      void requestReviewRead(INVENTORY_SURFACE, task, "refresh");
-    }
+    if (!task.snapshot.sessionReleased && task.snapshot.sessionKind !== "sync-execution"
+        && task.snapshot.sessionKind !== "sync-plan") return;
+    void requestReviewRead(visibleSurface(task), task, refreshExecution ? "invalidated" : "refresh");
   }
 
   function prepareReviewClose(task) {
     cancelAutomaticReview(task);
-    cancelReviewRead(INVENTORY_SURFACE, task, true);
-    cancelReviewRead(PLAN_SURFACE, task, true);
+    cancelReviewRead(INVENTORY_SURFACE, task);
+    cancelReviewRead(PLAN_SURFACE, task);
     retireInventoryNavigation(task.review.inventoryReview, true);
     if (task.review.review !== null) {
       renewReviewAction(task.review.review, true);
@@ -116,7 +97,7 @@ export function createReviewCommands({
         review.follow.scrollOffset = null;
       }
     }
-    if (execution) {
+    if (execution && currentTask() === task && taskPageShown() && executionPaneVisible(task)) {
       invalidateExecutionWindow(task);
     }
     if ((execution || integrity) && snapshot === null) {
@@ -210,6 +191,7 @@ export function createReviewCommands({
     if (task.review.review !== null) interruptPlanNavigation(task.review.review);
     task.review.workPane = "verify";
     task.review.pane.renew();
+    if (task.review.reviewLoading) void requestReviewRead(PLAN_SURFACE, task, "invalidated");
   }
 
   function switchTaskPane(task, paneName) {
@@ -218,54 +200,26 @@ export function createReviewCommands({
         || task.review.workPane === paneName || (paneName === "verify" && !verifyPaneAvailable(task))) return;
     nav.go({ pane: paneName });
     task.review.pane.renew();
-    if (paneName === "verify") {
-      if (task.review.review !== null) interruptPlanNavigation(task.review.review);
-      task.review.workPane = "verify";
-      updatePlanFollow(task);
-      if (executionPaneVisible(task)) {
-        paintAutomaticReview(task);
-        return;
-      }
-      renderTasks();
-      resumeReviewReads(task);
-      paintAutomaticReview(task);
-      return;
-    }
-    if (task.review.inventoryReview !== null) {
-      interruptPlanHighlight(task.review.inventoryReview);
-      cancelReviewWindow(task.review.inventoryReview);
-      if (task.review.inventoryReview.detail?.state === "loading") retireInventoryDetail(task.review.inventoryReview);
-    }
-    // A running execution's review shows on both panes, so this is no return to it.
-    const planShown = executionPaneVisible(task);
-    task.review.workPane = "plan";
+    task.review.workPane = paneName;
     updatePlanFollow(task);
-    if (task.snapshot.sessionKind === "sync-execution") paintAutomaticReview(task);
-    else {
-      renderTasks();
-      if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
-    }
-    if (!planShown) resumeReviewReads(task);
+    void resumeReviewReads(task);
+    renderTasks();
   }
 
-  // The one leave protocol, which navigation.js runs before every move: the task
-  // left stops its automatic review and, unless the move only switches its pane,
-  // its navigation and detail reads. A pane switch retires what the left pane
-  // was doing itself (switchTaskPane). A task already dropped has nothing to stop.
-  function leaveLocation(from, to) {
-    const task = from.taskId === null ? null : tasks.get(from.taskId) ?? null;
-    if (task === null) return;
+  function leaveLocation(from) {
+    const task = tasks.get(from.taskId);
+    if (!task) return;
     cancelAutomaticReview(task);
-    if (to.pane !== undefined) return;
-    if (task.review.review != null) {
-      interruptPlanNavigation(task.review.review);
-      retireExecutionDetail(task.review.review);
-      retirePlanDetail(task.review.review);
-    }
-    if (task.review.inventoryReview != null) {
-      interruptPlanHighlight(task.review.inventoryReview);
-      cancelReviewWindow(task.review.inventoryReview);
-      retireInventoryDetail(task.review.inventoryReview);
+    const surface = visibleSurface(task);
+    cancelReviewRead(surface, task);
+    const review = surface.review(task);
+    if (!review) return;
+    interruptPlanNavigation(review);
+    renewReviewAction(review, true);
+    if (surface.inventory) retireInventoryDetail(review);
+    else {
+      retireExecutionDetail(review);
+      retirePlanDetail(review);
     }
   }
 
@@ -423,9 +377,7 @@ export function createReviewCommands({
       adoptExecutionWindow(review, window);
       return true;
     },
-    // View change (changeReviewView). U7: a Plan view change carries on after
-    // the user navigates away or a new session starts.
-    review: task => task.review.review, carriesOn: true, interruptOnEntry: true,
+    review: task => task.review.review, interruptOnEntry: true,
     updateView: updatePlanView, delayed: "view_update_pending",
     readView: (task, review, summary, anchorNodeId) => readPlanWindowAtAnchor(task, review, summary, anchorNodeId, 0),
     adoptView(task, review, summary, window) {
@@ -441,43 +393,31 @@ export function createReviewCommands({
     // load that started after it reads the review again.
     unconfirmed: task => task.review.planViewUnconfirmed != null,
     unconfirm: task => { task.review.planViewUnconfirmed = {}; },
-    // Review reads (requestReviewRead). A review is first read only for the
-    // selected task; a read one keeps its refreshes while hidden.
     read: readPlanReview,
-    gate(task) {
+    gate(task, reason) {
       if (task.snapshot.taskKind !== "sync-plan" || task.snapshot.planRequestId === null
           || planReviewRefusal(task) !== null) return "refuse";
-      // U3: no Plan read starts while a Close is pending. A first read for the
-      // session waits for Settings to close, as Inventory's does (U10).
-      const first = task.review.review === null || task.review.reviewSessionId !== task.snapshot.executionSessionId;
-      return (nav.location.taskId === task.id && !executionPaneVisible(task)) || task.attempts.planSelection
-        || (task.review.review === null && nav.location.taskId !== task.id) || (first && !taskPageShown())
-        || closePending(task) ? "defer" : "start";
+      return (reason === "return" && admissionUncertain(task)) || task.attempts.planSelection || (!task.review.review && task.snapshot.sessionKind === "sync-plan"
+        && !task.snapshot.sessionReleased && taskSessionState(task) !== "active")
+        ? "defer" : "start";
     },
     // A review refreshes only once its session is released or active.
-    held: task => !(task.snapshot.sessionReleased || taskSessionState(task) === "active")
-      || (task.review.review !== null && (task.review.reviewSessionId === task.snapshot.executionSessionId
-        || task.snapshot.sessionKind === "verify")),
-    outcome(task, result) {
+    held: task => task.review.review !== null && (task.review.reviewSessionId === task.snapshot.executionSessionId
+        || task.snapshot.sessionKind === "verify"),
+    outcome(task) {
       const review = task.review.review;
-      if (result === "unread") {
-        review.reload = { source: "view", message: cause("review_unavailable") };
-        review.message = null;
-      } else if (result === "unconfirmed") {
-        if (task.causes.error?.code === "plan_unavailable") task.causes.error = null;
-        review.reload = viewUnavailable(task.snapshot.executionSessionId);
-      } else if (taskSessionState(task) !== "active" || !["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) {
-        // U9: a review still shown offers only Reload view; with none, the load's own cause.
-        if (review !== null) review.reload = viewUnavailable(task.snapshot.executionSessionId, review.reload);
-        else if (["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) task.causes.error = cause("plan_unavailable", { sessionId: task.snapshot.executionSessionId });
-      } else if (taskExecutionExists(task) && review != null
-          && review.summary.execution.session_id !== task.snapshot.executionSessionId) {
-        // A running execution's review was never read for it and still shows its
-        // pre-execution summary; Reload view reads it again.
-        review.reload = viewUnavailable(task.snapshot.executionSessionId, review.reload);
+      if (review) review.reload = viewUnavailable(task.snapshot.executionSessionId, review.reload);
+      // The first opening can precede publication while the scanner still runs.
+      else if (task.snapshot.sessionKind !== "sync-plan" || taskSessionState(task) !== "active") {
+        task.causes.error = cause("plan_unavailable", { sessionId: task.snapshot.executionSessionId });
       }
     },
     after(task) {
+      const review = task.review.review;
+      const nodeId = review?.summary.highlight_focus_node_id;
+      if (nodeId != null && review.summary.highlight_focus_visible_index !== null && !review.planDetail) {
+        void readPlanDetail(review, { node_id: nodeId });
+      }
       if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
       if (task.review.review?.follow?.enabled && task.review.review.follow.eligible
           && planFollowTarget(task) !== null) queuePlanFollow(task.review.review);
@@ -499,10 +439,8 @@ export function createReviewCommands({
       review.passiveRevealWindow = window;
       return true;
     },
-    review: task => task.review.inventoryReview, carriesOn: false, interruptOnEntry: false,
-    // Every view change waits for the load or an integrity start; Plan's queues only a search.
-    blocks: task => task.review.inventoryLoading
-      || (task.attempts.inventoryAction?.kind === "integrity-start" && task.attempts.inventoryAction.pending),
+    review: task => task.review.inventoryReview, interruptOnEntry: false,
+    blocks: task => (task.attempts.inventoryAction?.kind === "integrity-start" && task.attempts.inventoryAction.pending),
     unconfirmed: task => task.review.inventoryViewUnconfirmed,
     unconfirm: invalidateInventoryReview,
     read: readInventoryReview,
@@ -513,30 +451,21 @@ export function createReviewCommands({
       // Its own view change or highlight, pending under this navigation, reads after itself.
       const review = task.review.inventoryReview;
       const foreground = review?.inventoryForeground;
-      return (foreground?.sessionId === task.snapshot.sessionId && (review.pending !== null || review.highlightPending)
-          && foreground.navigation === nav.view.token && foreground.invalidation === task.review.inventoryInvalidation.token)
-        || nav.location.taskId !== task.id || !taskPageShown() || closePending(task)
-        || (task.snapshot.taskKind === "sync-plan" && task.review.workPane !== "verify") ? "defer" : "start";
+      return foreground?.sessionId === task.snapshot.sessionId && (review.pending !== null || review.highlightPending)
+        && foreground.navigation === nav.view.token && foreground.invalidation === task.review.inventoryInvalidation.token
+        ? "defer" : "start";
     },
     held: task => task.review.inventoryReview !== null && task.review.inventoryReviewSessionId === task.snapshot.sessionId
       && task.review.inventoryReview.reload == null
       && !task.review.inventoryReview.highlightPending,
     outcome(task, result, error) {
-      // An unread review keeps the load's own message.
-      if (result === "unread") return;
-      if (result === "unconfirmed") {
-        if (task.causes.inventoryError?.code === "inventory_unavailable") {
-          task.causes.inventoryError = null;
-          task.review.inventoryReloadAvailable = false;
-        }
-        task.review.inventoryReview.reload = viewUnavailable(task.snapshot.sessionId);
-        return;
-      }
       const refusedScan = error?.code === "task_unavailable"
         && taskSessionState(task) === "refused" && task.review.inventoryReview !== null
         && task.review.inventoryReview.summary.request_id !== task.snapshot.requestId;
       // U9: a review still shown offers only Reload view; with none, the load's own cause.
       if (!refusedScan && task.review.inventoryReview !== null) {
+        task.causes.inventoryError = null;
+        task.review.inventoryReloadAvailable = false;
         task.review.inventoryReview.reload = viewUnavailable(task.snapshot.sessionId);
         return;
       }
@@ -544,8 +473,9 @@ export function createReviewCommands({
       task.causes.inventoryError = refusedScan ? cause("inventory_refused_scan") : cause("inventory_unavailable", { sessionId: task.snapshot.sessionId });
     },
     after(task, run) {
-      if (run.current() && task.review.inventoryReview !== run.previous) syncInventoryDetail(task.review.inventoryReview);
+      if (run.current()) syncInventoryDetail(task.review.inventoryReview);
       followInventory(task);
+      if (task.review.inventoryOverlayDirty) retryInventoryOverlay(task);
     },
     updateView: updateInventoryView, delayed: "view_delayed",
     readView: (task, _review, summary) => readInventoryWindow(task.id, summary.view_revision, 0, 256),
@@ -568,8 +498,6 @@ export function createReviewCommands({
       review.reload = null;
       review.message = summary.disposition === "conflict" ? cause("inventory_view_changed") : null;
     },
-    // A view change that cannot carry on reads the review again when it was retired.
-    retired(task) { void requestReviewRead(INVENTORY_SURFACE, task, "invalidated"); },
   });
 
   function queuePlanFollow(review, enableFollow = false, explicit = false) {
@@ -818,15 +746,10 @@ export function createReviewCommands({
     } else if (task.snapshot.taskKind === "sync-plan" && taskExecutionExists(task)
         && ["inventory", "baseline", "verify", "rebaseline"].includes(task.snapshot.sessionKind)) {
       if (task.review.review !== null) retireExecutionDetail(task.review.review);
-      markExecutionWindowDirty(task);
+      invalidateExecutionWindow(task);
     }
     renderTasks();
-    if (task.snapshot.taskKind === "sync-plan" && ["sync-plan", "sync-execution"].includes(task.snapshot.sessionKind)) {
-      void requestReviewRead(PLAN_SURFACE, task, "invalidated");
-    }
-    if (task.snapshot.taskKind === "inventory" || taskExecutionExists(task)) {
-      void requestReviewRead(INVENTORY_SURFACE, task, "invalidated");
-    }
+    void requestReviewRead(visibleSurface(task), task, "invalidated");
   }
 
   function retireExecutionDetail(review) {
@@ -945,7 +868,7 @@ export function createReviewCommands({
       return;
     }
     const reads = tableReadOwner(task, true);
-    if (task.review.inventoryOverlayRunning || reads.busy) return;
+    if (task.review.inventoryLoading || task.review.inventoryOverlayRunning || reads.busy) return;
     task.review.inventoryOverlayRunning = true;
     let attemptedDemand = task.review.inventoryOverlayDemand.token;
     try {
@@ -1039,6 +962,7 @@ export function createReviewCommands({
     const sessionId = task.snapshot.sessionId;
     const lease = leaseOf(nav.view, task.review.pane);
     const previousReview = task.review.inventoryReview;
+    const demand = task.review.inventoryOverlayDemand.token;
     const retainedFollow = task.review.inventoryReview?.follow?.sessionId === sessionId ? task.review.inventoryReview.follow : null;
     retireInventoryNavigation(task.review.inventoryReview, true);
     task.review.inventoryViewUnconfirmed = true;
@@ -1049,14 +973,16 @@ export function createReviewCommands({
       && task.snapshot.sessionId === sessionId && nav.location.taskId === task.id
       && (task.snapshot.taskKind === "inventory" || task.review.workPane === "verify")
       && taskPageShown() && !closePending(task);
-    Object.assign(run, { current: stillCurrent, previous: previousReview,
-      // An invalidation or navigation during the load reads again after it.
-      again: () => nav.location.taskId !== task.id || !taskPageShown()
-        || (task.snapshot.taskKind !== "inventory" && task.review.workPane !== "verify") ? null
-        : task.review.inventoryInvalidation.token !== invalidation ? "invalidated" : !lease() ? "return" : null });
+    run.current = stillCurrent;
     try {
       const summary = await openInventoryView(task.id);
       if (!stillCurrent()) return "retired";
+      if (task.review.inventoryInvalidation.token !== invalidation) return "invalidated";
+      if (canReuse(INVENTORY_SURFACE, task, summary, run)) {
+        previousReview.summary = summary;
+        task.review.inventoryViewUnconfirmed = false;
+        return "adopted";
+      }
       const carried = carriedPresentation(INVENTORY_SURFACE, previousReview, summary);
       const viewport = carried === null ? undefined : previousReview.viewport;
       const rowHeight = viewport?.rowHeight;
@@ -1079,6 +1005,7 @@ export function createReviewCommands({
       const offset = viewport === undefined ? 0 : Math.floor(scrollTop / rowHeight);
       const window = await readInventoryWindow(task.id, summary.view_revision, offset, 256);
       if (!stillCurrent()) return "retired";
+      if (task.review.inventoryInvalidation.token !== invalidation) return "invalidated";
       if (window.disposition !== "current" || window.view_revision !== summary.view_revision) {
         task.causes.inventoryError = cause("inventory_changed");
         task.review.inventoryReloadAvailable = true;
@@ -1100,6 +1027,7 @@ export function createReviewCommands({
           viewRevision:summary.view_revision, publication:summary.request_id} : null,
       });
       inventoryFollow(task, task.review.inventoryReview);
+      task.review.inventoryOverlayDirty = demand !== task.review.inventoryOverlayDemand.token;
       task.review.inventoryReviewSessionId = sessionId;
       task.review.inventoryViewUnconfirmed = task.review.inventoryInvalidation.token !== invalidation;
       return "adopted";
@@ -1111,25 +1039,17 @@ export function createReviewCommands({
 
   // One view change for each review. The surface names what differs; the frame
   // owns the guards, so a change starts, adopts, fails and settles under one set.
-  // A change that carries on (Plan, U7) holds its retained review and action;
-  // one that does not also holds navigation, the session and the publication.
   function changePlanView(review, patch) { return changeReviewView(PLAN_SURFACE, review, patch); }
   function changeInventoryView(review, patch) { return changeReviewView(INVENTORY_SURFACE, review, patch); }
 
-  function viewOwner(surface, review) {
-    if (!surface.carriesOn) return surface.owner(review);
-    const task = tasks.get(review?.summary?.task_id) ?? null;
-    return task !== null && surface.review(task) === review ? task : null;
-  }
-
-  async function changeReviewView(surface, review, patch, queued = false) {
+  async function changeReviewView(surface, review, patch) {
     if (surface.interruptOnEntry) interruptPlanNavigation(review);
-    const task = queued ? viewOwner(surface, review) : surface.owner(review);
-    if (task === null || (!queued && !taskPageShown())) return;
+    const task = surface.owner(review);
+    if (task === null || !taskPageShown()) return;
     const search = Object.keys(patch).length === 1 && typeof patch.searchQuery === "string";
     // A search typed while the review loads is sent after it (flushReviewSearch);
-    // other Plan gestures are sent at once.
-    if ((search && surface.loading(task)) || surface.blocks?.(task)) {
+    // other gestures need a confirmed view.
+    if (surface.loading(task) || surface.blocks?.(task)) {
       if (search) review.queuedSearchQuery = patch.searchQuery;
       return;
     }
@@ -1148,7 +1068,7 @@ export function createReviewCommands({
     if (typeof patch.searchQuery === "string") review.queuedSearchQuery = null;
     if (leavesFollow && review.follow != null) { review.follow.enabled = false; review.follow.reads.renew(); }
     if (!surface.interruptOnEntry) interruptPlanNavigation(review);
-    const lease = surface.carriesOn ? leaseOf(review.action) : leaseOf(review.action, nav.view);
+    const lease = leaseOf(review.action, nav.view);
     const sessionId = task.snapshot.sessionId;
     const publication = review.summary.request_id;
     const anchorNodeId = review.window.rows[0]?.node_id ?? null;
@@ -1162,8 +1082,8 @@ export function createReviewCommands({
       collapsed: patch.collapseNodeId === undefined ? null : patch.collapsed,
     };
     const begun = surface.beginView?.(task, review, sessionId);
-    const current = () => viewOwner(surface, review) === task && lease()
-      && (surface.carriesOn || (task.snapshot.sessionId === sessionId && review.summary.request_id === publication));
+    const current = () => surface.owner(review) === task && lease()
+      && task.snapshot.sessionId === sessionId && review.summary.request_id === publication;
     const releaseForeground = tableReadOwner(task, surface.inventory).beginForeground();
     renderTasks();
     let recover = false;
@@ -1189,8 +1109,10 @@ export function createReviewCommands({
         recover = true;
       }
     } finally {
-      if (surface.retired !== undefined && tasks.get(task.id) === task && task.snapshot.sessionId === sessionId
-          && (!lease() || surface.review(task) !== review)) surface.retired(task);
+      if (!lease() && tasks.get(task.id) === task && task.snapshot.sessionId === sessionId) {
+        surface.unconfirm(task);
+        void requestReviewRead(surface, task, "invalidated");
+      }
       if (tasks.get(task.id) === task && surface.review(task) === review && review.action.token === action) {
         review.operation = null;
         renderTasks();
@@ -1203,125 +1125,83 @@ export function createReviewCommands({
     }
   }
 
-  // A read's identity survives settlement so a concurrent window refresh
-  // can tell that a newer load intervened. Only the strongest demand waits.
-  const REVIEW_REASONS = [null, "refresh", "return", "recovery", "invalidated", "user"];
-  const strongestReason = (a, b) => REVIEW_REASONS.indexOf(b) > REVIEW_REASONS.indexOf(a) ? b : a;
-  const reviewLoadFor = (surface, task) => surface.inventory ? task.review.inventoryLoad : task.review.reviewLoad;
+  function reviewLoadFor(surface, task) {
+    return surface.inventory ? task.review.inventoryLoad : task.review.reviewLoad;
+  }
 
-  function replaceReviewLoad(surface, task, load) {
-    // A retired retry cannot erase a failure from the same session.
-    load.failedSession = reviewLoadFor(surface, task).failedSession;
+  function cancelReviewRead(surface, task) {
+    const load = { running: false, failedSession: reviewLoadFor(surface, task).failedSession };
     if (surface.inventory) task.review.inventoryLoad = load;
     else task.review.reviewLoad = load;
+    return load;
   }
 
-  function cancelReviewRead(surface, task, resume = false) {
-    const load = reviewLoadFor(surface, task);
-    const wanted = resume ? strongestReason(load.wanted, load.reason) : null;
-    replaceReviewLoad(surface, task, { reason: null, wanted });
+  function visibleSurface(task) {
+    return task.snapshot.taskKind === "inventory" || !executionPaneVisible(task)
+      ? INVENTORY_SURFACE : PLAN_SURFACE;
   }
 
-  function requestReviewRead(surface, task, reason) {
-    if (task == null || tasks.get(task.id) !== task) return Promise.resolve("refused");
+  function resumeReviewReads(task, reason = "return") {
+    if (task) return requestReviewRead(visibleSurface(task), task, reason);
+  }
+
+  function canReuse(surface, task, summary, run) {
     const review = surface.review(task);
-    // Inventory's invalidation slot remembers a stronger request until it is read.
-    if (surface.inventory && reason !== "refresh" && reason !== "return") invalidateInventoryReview(task);
-    const gate = surface.gate(task);
-    const load = reviewLoadFor(surface, task);
-    // U6: a stronger request made during a load is remembered and served once
-    // when that load settles; the running load serves a refresh or return.
-    if (gate !== "refuse" && surface.loading(task)) {
-      if (!["refresh", "return"].includes(reason)) load.wanted = strongestReason(load.wanted, reason);
-      return Promise.resolve("deferred");
+    if (!run.reuse || !review || review.reload || review.pending !== null || review.highlightPending) return false;
+    const { summary: old, window } = review;
+    if (!Number.isSafeInteger(summary.view_revision) || !Number.isSafeInteger(summary.highlight_revision)
+        || summary.request_id !== old.request_id || summary.view_revision !== window.view_revision
+        || summary.highlight_revision !== window.highlight_revision || old.view_revision !== window.view_revision
+        || old.highlight_revision !== window.highlight_revision) return false;
+    if (surface.inventory) {
+      return task.snapshot.sessionKind === "inventory" && task.snapshot.sessionReleased
+        && task.snapshot.requestId === summary.request_id && summary.location_id === old.location_id
+        && !window.integrity && task.review.inventoryReviewSessionId === task.snapshot.sessionId;
     }
-    // A request a pending Close defers is remembered and served when the Close
-    // ends (resumeReviewReads), one a pending Plan selection defers when it
-    // settles (changePlanSelection); a read that may start serves what was remembered.
-    const wanted = strongestReason(load.wanted, reason);
-    const remembered = gate === "defer"
-      && (closePending(task) || (!surface.inventory && task.attempts.planSelection));
-    if (remembered) load.wanted = wanted;
-    else if (gate !== "defer") {
-      reason = wanted;
-      load.wanted = null;
-    }
-    // U10: a refresh reads only a review not yet held and no stored failure; a
-    // return also reads an unconfirmed view or a stored failure.
-    const failed = load.failedSession === surface.session(task);
-    let start = gate === "start" && (reason === "refresh" ? !surface.held(task) && !failed
-      : reason !== "return" || !surface.held(task) || failed || surface.unconfirmed(task));
-    // A return to a review that carried on (Plan) with its view unconfirmed
-    // recovers it; refreshes do not read it (U3). Inventory's return rereads it.
-    if (gate === "start" && reason === "return" && surface.carriesOn && surface.unconfirmed(task)) [start, reason] = [true, "recovery"];
-    if (start && reason === "recovery" && !reviewShown(surface, task)) start = false;
-    // A search queued on a review that carried on is sent on return; Inventory's return read sends its own.
-    if (!start && reason === "return" && surface.carriesOn && reviewShown(surface, task)) flushReviewSearch(surface, task);
-    const read = start ? runReviewRead(surface, task, reason) : Promise.resolve(gate === "refuse" ? "refused" : "deferred");
-    if (reason !== "user" || remembered) return read;
-    const requested = reviewLoadFor(surface, task);
-    // Only this Reload may announce that it left the same review unread.
-    return read.then((result) => {
-      if (tasks.get(task.id) === task && reviewLoadFor(surface, task) === requested
-          && !["adopted", "stale", "retired"].includes(result) && review !== null && surface.review(task) === review) {
-        surface.outcome(task, "unread");
-        renderTasks();
-      }
-      return result;
-    });
+    return task.snapshot.sessionKind === "sync-plan" && task.snapshot.sessionReleased
+      && review.releasedPlanSession === task.snapshot.sessionId
+      && !taskExecutionExists(task) && summary.execution.session_id === null
+      && Number.isSafeInteger(summary.selection_revision) && summary.selection_state === "reviewing"
+      && summary.execution.execution_revision === window.execution.execution_revision
+      && summary.selection_revision === old.selection_revision && summary.selection_state === old.selection_state;
   }
 
-  async function runReviewRead(surface, task, reason) {
-    const load = { reason, wanted: null };
-    replaceReviewLoad(surface, task, load);
-    const run = {
-      owns: () => tasks.get(task.id) === task && reviewLoadFor(surface, task) === load,
-      again: () => null, error: null,
-    };
-    let result;
-    try {
-      result = await surface.read(task, run);
-      if (!run.owns()) return "retired";
-      if (result === "adopted" && surface.unconfirmed(task)) result = "stale";
-      // U9: a read that settles with its own outcome retires a stored Reload view.
-      if (["adopted", "stale", "changed"].includes(result)
-          && surface.review(task)?.reload?.message?.code === "view_unavailable") surface.review(task).reload = null;
-    } finally {
-      if (run.owns()) {
-        load.reason = null;
-        if (result !== "retired") load.failedSession = result === "failed" || result === "changed"
-          ? surface.session(task) : undefined;
-        const again = strongestReason(load.wanted, run.again());
-        load.wanted = null;
-        if (again !== null) void requestReviewRead(surface, task, again);
-        // A rerun that started owns the outcome and the epilogue.
-        if (!surface.loading(task)) {
-          if (result === "failed") surface.outcome(task, result, run.error);
-          renderTasks();
-          surface.after(task, run);
-          // A search typed during the load is sent once the review it read is shown.
-          if (result === "adopted" && reviewShown(surface, task)) flushReviewSearch(surface, task);
-        }
-      }
+  async function requestReviewRead(surface, task, reason) {
+    if (!task || tasks.get(task.id) !== task) return "refused";
+    if (task !== currentTask() || !taskPageShown() || visibleSurface(task) !== surface || closePending(task)) return "deferred";
+    const gate = surface.gate(task, reason);
+    if (gate !== "start") return gate;
+    const prior = reviewLoadFor(surface, task);
+    if (prior.running) {
+      if (reason !== "refresh" && reason !== "return") prior.invalidated = true;
+      return "deferred";
     }
-    // U8: a recovery that leaves the view unconfirmed offers Reload view, unless a newer load owns it.
-    if (reason === "recovery" && run.owns() && surface.unconfirmed(task)
-        && reviewShown(surface, task)) {
-      surface.outcome(task, "unconfirmed");
-      renderTasks();
+    const failed = prior.failedSession === surface.session(task);
+    if (reason === "refresh" && (surface.held(task) || failed)) return "deferred";
+    const load = cancelReviewRead(surface, task);
+    load.running = true;
+    const run = { owns: () => reviewLoadFor(surface, task) === load && tasks.get(task.id) === task,
+      returning: reason === "return" };
+    run.reuse = reason === "return" && !failed && !surface.unconfirmed(task);
+    const result = await surface.read(task, run);
+    if (!run.owns()) return "retired";
+    load.running = false;
+    if (load.invalidated || result === "invalidated") return requestReviewRead(surface, task, "invalidated");
+    const review = surface.review(task);
+    if (result === "failed" || result === "changed") {
+      load.failedSession = surface.session(task);
+      surface.unconfirm(task);
+      surface.outcome(task, result, run.error);
+    } else if (result === "adopted") {
+      load.failedSession = undefined;
+      if (review?.reload?.message?.code === "view_unavailable") review.reload = null;
+    }
+    renderTasks();
+    if (result === "adopted") {
+      surface.after(task, run);
+      flushReviewSearch(surface, task);
     }
     return result;
-  }
-
-  // Every return to a task asks both of its reviews.
-  function resumeReviewReads(task) {
-    void requestReviewRead(PLAN_SURFACE, task, "return");
-    void requestReviewRead(INVENTORY_SURFACE, task, "return");
-  }
-
-  function reviewShown(surface, task) {
-    const review = surface.review(task);
-    return review !== null && surface.owner(review) === task && taskPageShown() && !closePending(task);
   }
 
   // Reload view after a failed load, for the session it failed in. It replaces an older
@@ -1333,11 +1213,11 @@ export function createReviewCommands({
 
   function flushReviewSearch(surface, task) {
     const review = surface.review(task);
-    if (review?.queuedSearchQuery == null || viewOwner(surface, review) !== task || surface.loading(task)
+    if (!taskPageShown() || review?.queuedSearchQuery == null || surface.owner(review) !== task || surface.loading(task)
         || surface.blocks?.(task) || surface.unconfirmed?.(task) || review.pending !== null) return;
     const query = review.queuedSearchQuery;
     review.queuedSearchQuery = null;
-    if (query !== review.summary.search_query) void changeReviewView(surface, review, {searchQuery: query}, true);
+    if (query !== review.summary.search_query) void changeReviewView(surface, review, {searchQuery: query});
   }
 
   function cancelReviewWindow(review) {
@@ -1761,7 +1641,7 @@ export function createReviewCommands({
 
   function currentReviewTask(review) {
     const task = currentTask();
-    return task !== null && executionPaneVisible(task) && task.review.review === review ? task : null;
+    return task !== null && taskPageShown() && executionPaneVisible(task) && task.review.review === review ? task : null;
   }
 
   function retainedReviewTask(review) {
@@ -1774,6 +1654,7 @@ export function createReviewCommands({
   // and reports its result; the owner settles the load.
   async function readPlanReview(task, run) {
     if (task.causes.error?.code === "plan_unavailable") task.causes.error = null;
+    const session = task.snapshot.sessionId;
     const unconfirmed = task.review.planViewUnconfirmed;
     const dirtyDemand = task.review.executionWindowDemand.token;
     let sessionId = task.snapshot.executionSessionId;
@@ -1782,21 +1663,22 @@ export function createReviewCommands({
     const reviewOwner = task.review.review;
     const reads = tableReadOwner(task);
     const ticket = reads.captureRefresh(dirtyDemand);
-    const current = () => run.owns() && !closePending(task)
+    const current = () => run.owns() && !closePending(task) && task.snapshot.sessionId === session
       && task.snapshot.executionSessionId === sessionId && task.snapshot.planRequestId === planRequestId;
-    // A pane bounce during the load reads again on return; a view change that
-    // failed during it is recovered after it.
-    run.again = () => task.review.pane.token !== paneToken && executionPaneVisible(task) ? "return"
-      : task.review.planViewUnconfirmed !== null && task.review.planViewUnconfirmed !== unconfirmed
-        && task.review.review !== null ? "recovery" : null;
     renderTasks();
     try {
       const summary = await openPlanView(task.id);
       if (!current()) return "retired";
+      if (summary.request_id !== planRequestId) return "changed";
       observeOriginalExecution(task, summary.request_id, summary.execution);
       sessionId = task.snapshot.executionSessionId;
+      if (canReuse(PLAN_SURFACE, task, summary, run)) {
+        reviewOwner.summary = summary;
+        return "adopted";
+      }
       const carried = carriedPresentation(PLAN_SURFACE, reviewOwner, summary);
-      const window = await readPlanWindow(task.id, summary.view_revision, 0, 256, carried?.activeNodeId ?? null);
+      const offset = carried && reviewOwner.window.view_revision === summary.view_revision ? reviewOwner.window.offset : 0;
+      const window = await readPlanWindow(task.id, summary.view_revision, offset, 256, carried?.activeNodeId ?? null);
       if (current() && planRequestId === summary.request_id
           && window.disposition === "current") {
         observeOriginalExecution(task, planRequestId, window.execution);
@@ -1811,30 +1693,17 @@ export function createReviewCommands({
         window.disposition !== "current" || window.view_revision !== summary.view_revision
         || window.highlight_revision !== summary.highlight_revision
       ) {
-        if (foregroundInvalidated) {
-          task.review.executionWindowDirty = true;
-          return "retired";
-        }
         task.review.executionWindowDirty = task.review.executionWindowDemand.token !== dirtyDemand;
         if (task.review.review === null) return "failed";
-        task.review.review.message = cause("execution_refresh_retry");
+        task.review.review.message = null;
         return "changed";
       }
-      if (foregroundInvalidated) {
+      if (foregroundInvalidated && !run.returning && reviewOwner.window.view_revision === summary.view_revision
+          && reviewOwner.window.highlight_revision === summary.highlight_revision
+          && reviewOwner.summary.selection_revision === summary.selection_revision) {
         task.review.executionWindowDirty = true;
         if (task.review.review !== reviewOwner || reviewOwner.summary.request_id !== summary.request_id) return "retired";
-        const current = reviewOwner.summary;
-        reviewOwner.summary = summary.view_revision > current.view_revision
-          || (summary.view_revision === current.view_revision
-            && summary.selection_revision >= current.selection_revision
-            && summary.highlight_revision >= current.highlight_revision)
-          ? summary
-          : {
-            ...current,
-            selection_state: summary.selection_state === "committed"
-              ? "committed" : current.selection_state,
-            execution: summary.execution,
-          };
+        reviewOwner.summary = summary;
         // A message written during the load stays unless the summary states one.
         reviewOwner.message = planReviewMessage(task, reviewOwner.summary) ?? reviewOwner.message;
         task.review.reviewSessionId = task.snapshot.executionSessionId;
@@ -1849,6 +1718,7 @@ export function createReviewCommands({
       const eligibleFollow = summary.search_query === "" && summary.filters.length === 0
         && summary.sort_column === "path" && summary.sort_direction === "ascending";
       task.review.review = bindReview(task, {
+        releasedPlanSession: task.snapshot.sessionReleased ? session : null,
         summary,
         window,
         reload: null,
@@ -2354,7 +2224,7 @@ export function createReviewCommands({
     await review.highlightQueue.catch(() => {});
     const task = currentReviewTask(review);
     if (
-      task === null || review.pending !== null
+      task === null || review.pending !== null || task.review.reviewLoading || task.review.planViewUnconfirmed
       || review.summary.request_id !== clicked.request_id
       || review.summary.view_revision !== clicked.view_revision
       || selectionCommitted(task)
@@ -2365,7 +2235,8 @@ export function createReviewCommands({
     const selection = { sessionId: task.snapshot.sessionId, actionName: "selection", recovery: null };
     task.attempts.planSelection = selection;
     const owned = () => tasks.get(task.id) === task && task.attempts.planSelection === selection;
-    const current = () => owned() && task.review.review === review;
+    const location = nav.view.token;
+    const current = () => owned() && currentReviewTask(review) === task && nav.view.token === location;
     const anchorNodeId = review.window.rows[0]?.node_id ?? null;
     const releaseForeground = tableReadOwner(task).beginForeground();
     renderTasks();
@@ -2413,21 +2284,21 @@ export function createReviewCommands({
     } catch (error) {
       if (owned() && !retainReviewOutcome(task, error, selection) && current()) {
         review.message = cause("selection_refused");
-        void requestReviewRead(PLAN_SURFACE, task, "invalidated");
+        PLAN_SURFACE.unconfirm(task);
       }
     } finally {
       if (owned()) {
+        const refresh = !current() || PLAN_SURFACE.unconfirmed(task);
         task.attempts.planSelection = null;
+        if (refresh) void requestReviewRead(PLAN_SURFACE, task, "invalidated");
         renderTasks();
-        // A read asked for while it was pending (Reload view) is served now, merged in place.
-        if (task.review.reviewLoad.wanted !== null) void requestReviewRead(PLAN_SURFACE, task, "refresh");
       }
       releaseForeground();
     }
   }
 
   return {
-    leaveLocation, switchTaskPane, taskFunctionOptions, restorePlanDetail, resumeTaskReview,
+    leaveLocation, switchTaskPane, taskFunctionOptions,
     resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
     cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
     currentReviewTask, retainedReviewTask, currentInventoryTask, followEligible, executionRefusalMessage,

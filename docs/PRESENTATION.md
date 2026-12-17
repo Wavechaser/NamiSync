@@ -22,11 +22,21 @@ the status card still offers outcome checks and live session controls.
 
 Both pages send gestures to `review_commands.js`. It also handles session
 changes and navigation, so user and automatic reads share the same admission
-and publication checks. Each surface retains one load identity with its reason, strongest queued
-request and failed session. Close retires both reads immediately. Refusal
-rechecks outstanding demand without waiting for obsolete replies. A retry
-retired by navigation preserves the previous failure. Returning or
-explicitly reloading may retry it. An ordinary refresh cannot.
+and publication checks. Leaving the task or pane, visiting
+Settings and requesting Close retire its read immediately. Only the visible
+page reopens on return or refused Close. A failed opening holds dependent
+actions and offers Reload view. Returning can also retry it. An ordinary
+refresh cannot. A late reply cannot paint, restore focus or displace a
+newer opening. A submitted command still settles on its task.
+
+Retain search edits, filters, sort, expansion, active row, viewport,
+Follow and meaningful staged ranges. Adopt the current summary and reuse
+a confirmed window only for the same publication and session with matching
+view and highlight revisions. Plan also needs unchanged selection and phase
+before execution. Inventory needs the same released scan and location
+without an integrity overlay. Reread executed rows, possible overlays and
+visible details because the summary cannot certify their freshness.
+Refresh in bounded windows when uncertain. Never carry scope by position.
 
 A preset listing revision changes available choices. Only a matching
 Apply may replace the originating draft at its captured revision.
@@ -428,10 +438,10 @@ paints immediately, and pending reads do not delay local progress. Immediate
 pane switches avoid a duplicate synchronous paint where the same path already
 performs the immediate automatic review paint.
 
-Full Plan reloads obey the same foreground ownership rule: a reload admitted
-before or during a user interaction cannot replace the review owning that
-interaction. Compatible authoritative summary facts reconcile in place without
-rolling back newer foreground revisions. Execution window reconciliation remains
+On return install a coherent summary and window even when an old foreground
+reply is outstanding. During a visible interaction a Plan reload can reconcile
+summary facts in place only for matching view, highlight and selection
+revisions. Execution window reconciliation remains
 pending until a read can be adopted at the retained offset after the interaction.
 Both background pumps and full Plan reload use the same freshness decision:
 retired ownership is silent; newer foreground work, demand or incompatible
@@ -546,9 +556,7 @@ result slot, readiness read or first-attempt claim.
 Plan/Verify navigation retains pane state while retiring pending reads from the
 pane being left. Current ordinary controls address only their current session;
 returning to Plan preserves its focused item, selection, follow and viewport.
-An auxiliary scan or ordinary-integrity release marks current execution evidence
-dirty and retires its cached or pending detail. Returning to Plan consumes the
-existing bounded refresh at the retained offset, even when the original
+Returning to Plan refreshes current evidence even when the original
 execution revision is unchanged. Original execution outcomes remain retained.
 Refresh retains its complete explicit scan scope and current activity request,
 including recovery from a displayed prior publication. It needs no exact-

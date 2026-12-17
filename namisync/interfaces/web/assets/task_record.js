@@ -122,8 +122,8 @@ export function createTaskRecord(summary, label) {
     review: {
       review: null,
       reviewSessionId: null,
-      reviewLoad: { reason: null, wanted: null },
-      get reviewLoading() { return this.reviewLoad.reason !== null; },
+      reviewLoad: { running: false },
+      get reviewLoading() { return this.reviewLoad.running; },
       planViewUnconfirmed: null,
       planReads: null,
       executionWindowDirty: false,
@@ -131,8 +131,8 @@ export function createTaskRecord(summary, label) {
       executionWindowRefreshRunning: false,
       inventoryReview: null,
       inventoryReviewSessionId: null,
-      inventoryLoad: { reason: null, wanted: null },
-      get inventoryLoading() { return this.inventoryLoad.reason !== null; },
+      inventoryLoad: { running: false },
+      get inventoryLoading() { return this.inventoryLoad.running; },
       inventoryInvalidation: slot("inventory-invalidation"),
       inventoryOverlayDemand: slot("inventory-overlay-demand"),
       inventoryOverlayRunning: false,
@@ -321,7 +321,6 @@ export const releaseRecovery = (task) => task?.attempts.drain.releaseRecovery;
 // The task's reviews and how they are shown.
 export const planReview = (task) => task?.review.review;
 export const inventoryReview = (task) => task?.review.inventoryReview;
-export const reviewSessionId = (task) => task?.review.reviewSessionId;
 export const workPane = (task) => task?.review.workPane;
 // A Sync task's own run not yet released: its Integrity shows on the Plan page
 // as linked verification rather than on the Integrity page.
@@ -337,6 +336,11 @@ export function shownFunction(task) {
 export const originalExecutionFact = (task) => task?.snapshot.originalExecutionFact;
 export const linkedVerificationStarted = (task) => task?.snapshot.linkedVerificationStarted;
 export const reviewLoading = (task) => task?.review.reviewLoading;
+export function executionControlsCurrent(task) {
+  const reviewed = task?.review.reviewSessionId;
+  return !drainUnavailable(task) && (reviewed == null || reviewed === executionSessionId(task));
+}
+export const planScopeReady = (task) => !reviewLoading(task) && !task?.review.planViewUnconfirmed;
 export const inventoryLoading = (task) => task?.review.inventoryLoading;
 export const inventoryViewUnconfirmed = (task) => task?.review.inventoryViewUnconfirmed;
 export const inventoryReloadAvailable = (task) => task?.review.inventoryReloadAvailable;

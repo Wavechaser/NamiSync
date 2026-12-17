@@ -35,41 +35,97 @@ def probe_runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict]:
     return runs
 
 
-def test_only_plan_keeps_its_first_read_and_refreshes_while_away(probe_runs: dict[str, dict]) -> None:
-    assert probe_runs["plan"]["witnesses"]["firstAway"] == {"adopted": True, "error": None}
-    assert probe_runs["inventory"]["witnesses"]["firstAway"] == {"adopted": False, "error": None}
-    assert probe_runs["plan"]["witnesses"]["hiddenRefresh"] == 1
-    assert probe_runs["inventory"]["witnesses"]["hiddenRefresh"] == 0
-    assert probe_runs["plan"]["witnesses"]["settingsRefresh"] == 1
-    assert probe_runs["inventory"]["witnesses"]["settingsRefresh"] == 0
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+@pytest.mark.parametrize("case", ["firstAway", "firstPaneFailure", "firstVerify", "firstVerifyFailure"])
+def test_first_read_replies_retire_on_leaving_or_session_change(
+        probe_runs: dict[str, dict], surface: str, case: str) -> None:
+    assert probe_runs[surface]["witnesses"][case] == {"adopted": False, "error": None}
 
 
-def test_failed_first_read_while_on_the_other_pane(probe_runs: dict[str, dict]) -> None:
-    assert probe_runs["plan"]["witnesses"]["firstPaneFailure"] == {"adopted": False, "error": "plan_unavailable"}
-    assert probe_runs["inventory"]["witnesses"]["firstPaneFailure"] == {"adopted": False, "error": None}
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+def test_hidden_reviews_do_not_read_and_return_reconciles_latest_changes(
+        probe_runs: dict[str, dict], surface: str) -> None:
+    results = probe_runs[surface]["witnesses"]
+    assert results["hiddenRefresh"] == results["settingsRefresh"] == 0
+    assert results["hiddenChanges"] == {
+        "whileAway": [], "opens": 1, "windows": [3], "query": "latest", "revision": 3}
 
 
-def test_verify_keeps_the_same_execution_but_replaces_inventory(probe_runs: dict[str, dict]) -> None:
-    plan = probe_runs["plan"]["witnesses"]
-    inventory = probe_runs["inventory"]["witnesses"]
-    assert plan["firstVerify"] == {"adopted": True, "error": None}
-    assert inventory["firstVerify"] == {"adopted": False, "error": None}
-    assert plan["firstVerifyFailure"] == inventory["firstVerifyFailure"] == {"adopted": False, "error": None}
-    assert plan["failedRefreshAcrossVerify"] == _STORED
-    assert inventory["failedRefreshAcrossVerify"] == {"loadError": None, "message": None, "reload": None}
-    assert plan["failedViewAcrossVerify"] == {"adopted": False, "reloads": 1, "replay": []}
-    assert inventory["failedViewAcrossVerify"] == {"adopted": False, "reloads": 0, "replay": []}
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+def test_hidden_release_is_observed_and_the_visible_return_loads_its_window(
+        probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["hiddenRelease"] == {
+        "whileAway": [], "released": True, "opens": 1, "windows": [0]}
+
+
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+@pytest.mark.parametrize(("case", "windows"), [("cachedReturn", []), ("evictedReturn", [0])])
+def test_return_reopens_the_visible_review_and_rereads_focused_detail(
+        probe_runs: dict[str, dict], surface: str, case: str, windows: list[int]) -> None:
+    assert probe_runs[surface]["witnesses"][case] == {
+        "whileAway": [], "opens": 1, "windows": windows, "otherOpens": 0,
+        "freshSummary": True, "sameWindow": not windows, "details": [True], "sameFocus": True}
+
+
+def test_plan_return_refreshes_the_window_after_selection_changes_or_execution(
+        probe_runs: dict[str, dict]) -> None:
+    common = {"opens": 1, "windows": [0], "sameWindow": False}
+    assert probe_runs["plan"]["witnesses"]["planCacheMiss"] == {
+        "selection": {**common, "selectionRevision": 1}, "execution": {**common, "selectionRevision": 0}}
+
+
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+def test_a_new_open_wins_after_return_before_the_old_open_settles(
+        probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["lateFirstOpen"] == [{
+        "opens": 1, "windows": [1], "newerAdopted": True, "same": True,
+        "loadError": None, "reload": None, "message": None,
+    }] * 2
+
+
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+def test_scope_actions_wait_for_a_successful_refresh_after_return(
+        probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["changedScopeAfterFailedReturn"] == {
+        "pending": 0, "failed": {"sent": 0, "loads": 1, **_STORED},
+        "recovered": {"loads": 2, "revision": 1, "loadError": None, "reload": None, "message": None},
+        "versionsSent": [1]}
+
+
+def test_prior_inventory_publication_cannot_admit_actions_after_request_changes(
+        probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["inventory"]["witnesses"]["priorInventoryPublication"] == {
+        "retainedPrior": True, "opens": 1, "windows": [0], "sent": []}
+
+
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+def test_a_retired_view_change_during_return_reconciles_without_replaying_the_search(
+        probe_runs: dict[str, dict], surface: str) -> None:
+    assert probe_runs[surface]["witnesses"]["retiredViewChangeFinishesDuringReturn"] == {
+        "opens": 2, "paintedByRetiredReply": False, "searches": ["held"], "query": "held", "revision": 1}
+
+
+def test_plan_return_publishes_the_current_summary_and_window_while_a_view_reply_is_held(
+        probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["planReturnWhileAppliedViewReplyIsHeld"] == {
+        "beforeReply": {"opens": 1, "windows": [1], "summary": 1, "window": 1},
+        "adoptedRetiredReply": False, "searches": ["held"], "query": "held", "revision": 1}
 
 
 @pytest.mark.parametrize("surface", ["plan", "inventory"])
 def test_verify_retires_old_rows_and_details(probe_runs: dict[str, dict], surface: str) -> None:
-    assert probe_runs[surface]["witnesses"]["rowsAcrossVerify"] == {"rows": False, "detail": False}
+    results = probe_runs[surface]["witnesses"]
+    assert results["rowsAcrossVerify"] == {"rows": False, "detail": False}
+    assert results["failedRefreshAcrossVerify"] == {"loadError": None, "message": None, "reload": None}
 
 
-@pytest.mark.parametrize("case", ["viewAcrossTasks", "viewAcrossSettings", "viewAcrossPane", "viewAcrossVerify"])
-def test_only_plan_finishes_its_view_change(probe_runs: dict[str, dict], case: str) -> None:
-    assert probe_runs["plan"]["witnesses"][case] == {"adopted": True, "reloads": 0, "replay": []}
-    assert probe_runs["inventory"]["witnesses"][case] == {"adopted": False, "reloads": 0, "replay": []}
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+@pytest.mark.parametrize("case", [
+    "viewAcrossTasks", "viewAcrossSettings", "viewAcrossPane", "viewAcrossVerify", "failedViewAcrossVerify",
+])
+def test_a_retired_view_change_cannot_paint_read_or_replay(
+        probe_runs: dict[str, dict], surface: str, case: str) -> None:
+    assert probe_runs[surface]["witnesses"][case] == {"adopted": False, "reloads": 0, "replay": []}
 
 
 @pytest.mark.parametrize("surface", ["plan", "inventory"])
@@ -120,11 +176,17 @@ def test_a_search_typed_during_a_pending_view_change_turns_follow_off(probe_runs
         "before": {"pending": "view", "follow": True}, "follow": False, "queued": "abc"}
 
 
-@pytest.mark.parametrize(("surface", "adopted"), [("plan", True), ("inventory", False)])
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
 def test_a_search_typed_during_a_load_hidden_by_settings_is_sent_on_return(
-        probe_runs: dict[str, dict], surface: str, adopted: bool) -> None:
+        probe_runs: dict[str, dict], surface: str) -> None:
     assert probe_runs[surface]["witnesses"]["searchAfterSettingsReturn"] == {
-        "adopted": adopted, "queuedAtEnd": "abc", "sent": ["abc"], "queuedAfter": None, "query": "abc"}
+        "adopted": False, "queuedAtEnd": "abc", "sent": ["abc"], "queuedAfter": None, "query": "abc"}
+
+
+def test_unsent_plan_search_survives_a_retired_reveal_and_failed_return(probe_runs: dict[str, dict]) -> None:
+    assert probe_runs["plan"]["witnesses"]["searchDuringRevealAndFailedReturn"] == {
+        "whileAway": [], "failed": {**_STORED, "searches": []}, "reveals": 1,
+        "searches": ["typed during reveal"], "query": "typed during reveal", "revealed": False}
 
 @pytest.mark.parametrize("surface", ("plan", "inventory"))
 def test_a_failed_view_change_reloads_once_without_a_message(probe_runs: dict[str, dict], surface: str) -> None:
@@ -191,9 +253,10 @@ def test_a_view_change_failing_while_away_reloads_on_return(probe_runs: dict[str
 # M2-A13c step 6, the review read owner. Each witness below except the ended
 # unreleased Reload and the session-changed return fails on base (0a512f03);
 # those two pin base behaviour the owner first broke.
-def test_plan_reload_after_a_failed_load_reads_once(probe_runs: dict[str, dict]) -> None:
+def test_first_unread_plan_waits_for_release_and_a_released_plan_reloads(probe_runs: dict[str, dict]) -> None:
     assert probe_runs["plan"]["witnesses"]["reloadAfterFailedLoad"] == {
-        "endedUnreleased": {"failed": "plan_unavailable", "reloads": 1, "shown": True},
+        "endedUnreleased": {"failed": "plan_unavailable", "reloads": 0, "shown": False},
+        "onRelease": {"reloads": 1, "shown": True},
         "endedReleased": {"reloads": 1, "reload": None}}
 
 
@@ -258,25 +321,15 @@ def test_a_failed_first_plan_read_retries_on_return_not_on_refresh(probe_runs: d
 
 
 def test_a_failed_reload_of_an_ended_unreleased_plan_review_shows_one_message(probe_runs: dict[str, dict]) -> None:
-    # The Reload's own unread notice is the one message; no plan_unavailable beside it.
     assert probe_runs["plan"]["witnesses"]["endedUnreleasedReloadFails"] == {
-        "reloads": 1, "loadError": None, "reload": "review_unavailable"}
+        "reloads": 1, "loadError": None, "reload": "view_unavailable"}
 
 
-# The read that settles "changed" shows only its own message (U9). Plan's
-# "Select the task to retry" is true: changedThenSelect follows it.
-_CHANGED = {
-    ("plan", "changedOnReturn"): {"loadError": None, "message": "execution_refresh_retry", "reload": None},
-    ("plan", "changedOnReload"): {"loadError": None, "message": None, "reload": "review_unavailable"},
-    ("inventory", "changedOnReturn"): {"loadError": "inventory_changed", "message": None, "reload": None},
-    ("inventory", "changedOnReload"): {"loadError": "inventory_changed", "message": None, "reload": None},
-}
-
-
-@pytest.mark.parametrize(("surface", "witness"), sorted(_CHANGED))
-def test_a_changed_read_after_a_stored_failure_shows_one_message(
+@pytest.mark.parametrize("surface", ["plan", "inventory"])
+@pytest.mark.parametrize("witness", ["changedOnReturn", "changedOnReload"])
+def test_a_read_that_finds_a_newer_view_keeps_one_explicit_retry(
         probe_runs: dict[str, dict], surface: str, witness: str) -> None:
-    assert probe_runs[surface]["witnesses"][witness] == {"failed": _STORED, "settled": _CHANGED[surface, witness]}
+    assert probe_runs[surface]["witnesses"][witness] == {"failed": _STORED, "settled": _STORED}
 
 
 @pytest.mark.parametrize("surface", ("plan", "inventory"))
@@ -296,9 +349,8 @@ def test_a_failed_first_read_does_not_hold_back_a_new_sessions_refresh(
 
 
 def test_a_highlight_mutation_lost_during_an_inventory_load_rereads_after_it(probe_runs: dict[str, dict]) -> None:
-    # Only the invalidation slot carries the loss to the load.
     assert probe_runs["inventory"]["witnesses"]["lostMutationDuringLoad"] == {
-        "sent": True, "adoptedUnconfirmed": True, "readAgain": 1, "reads": 2}
+        "sent": True, "adoptedInvalidated": False, "readAgain": 1, "reads": 2}
 
 
 def test_a_gap_under_a_shown_inventory_review_rereads_it_at_once(probe_runs: dict[str, dict]) -> None:
@@ -320,29 +372,15 @@ def test_an_inventory_view_reply_after_a_close_with_a_checkable_outcome_is_dropp
 
 def test_a_checkable_close_outcome_holds_an_inventory_review_adopted_on_return(
         probe_runs: dict[str, dict]) -> None:
-    # Fails on c2fe828f: the return read at Close end cleared the pending Close,
-    # so a view change and an integrity start were sent.
     held = {"sent": []}
     assert probe_runs["inventory"]["witnesses"]["closeOutcomeHoldsAfterReturnRead"] == {
         "withoutClose": {"returnReads": 0, "sent": ["updateInventoryView", "startInventoryIntegrity"]},
-        "control": {"returnReads": 0, **held}, "storedFailure": {"returnReads": 1, **held},
+        "control": {"returnReads": 1, **held}, "storedFailure": {"returnReads": 1, **held},
         "returnReadFails": {"returnReads": 1, **held}}
 
 
 def test_an_inventory_overlay_refresh_retired_by_navigation_rereads_on_return(probe_runs: dict[str, dict]) -> None:
-    # Step 7: fails on 83dfc4b3, where the retired refresh cleared its demand.
     assert probe_runs["inventory"]["witnesses"]["overlayDemandAfterNavigation"] == {"held": True, "onReturn": 1}
-
-
-def test_plan_reload_view_during_a_pending_selection_is_read_once_it_settles(probe_runs: dict[str, dict]) -> None:
-    # Fails on 68b32e9b: Reload renewed the review action, so the selection never
-    # cleared pending, and the deferred read was lost behind review_unavailable.
-    assert probe_runs["plan"]["witnesses"]["reloadDuringSelection"] == {
-        "before": "view_unavailable", "pendingAtReload": "selection",
-        "atReload": {"reads": 0, "pending": "selection", "loadError": None, "reload": None,
-                     "message": "updating_selection"},
-        "settled": {"reads": 1, "adopted": True, "pending": None, "loadError": None, "reload": None, "message": None},
-        "selectsAgain": 1}
 
 
 def test_plan_reload_view_retires_a_delayed_view_change(probe_runs: dict[str, dict]) -> None:
@@ -388,9 +426,10 @@ def test_an_inventory_close_during_a_selection_keeps_its_pending_close(probe_run
 
 
 def test_selecting_the_task_retries_a_plan_read_that_found_the_view_changed(probe_runs: dict[str, dict]) -> None:
-    # Fails on 68b32e9b: "Select the task to retry" read nothing when followed.
-    # The changed outcome counts as a stored failure (U10): selecting reads, a refresh does not.
-    expected = {"changed": "execution_refresh_retry", "refreshes": 0, "reads": 1, "message": None}
+    expected = {
+        "changed": "view_unavailable", "refreshes": 0, "reads": 1,
+        "loadError": None, "reload": None, "message": None,
+    }
     assert probe_runs["plan"]["witnesses"]["changedThenSelect"] == {"in-place": expected, "other": expected}
 
 

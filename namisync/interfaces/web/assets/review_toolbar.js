@@ -151,18 +151,23 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
   // view is { scope } without a review, else { scope, owner, query, queued,
   // viewPending, admits: { search, filters, navigation }, selected, counts,
   // matched, total, follow, searchLabel }. scope is the page's task and owner
-  // its review. Another scope drops the typing timer and any draft. A new
-  // owner in the same scope keeps the draft and sends unconfirmed text to it.
+  // its review. Leaving stores only unsent edits on that review. A replacement
+  // in the same scope may inherit the timer, never a submitted search.
   // While search is admitted, the draft clears once nothing is typed, waiting,
   // read or queued; the field then shows the server's query, including one a
   // conflict restored.
+  function preserveSearch() {
+    if (owner !== null && (timer !== null || deferred)) owner.queuedSearchQuery = field.value;
+    cancelTimer();
+    draft = deferred = false;
+  }
+
   function render(view) {
     const nextScope = view.scope;
     const next = view.owner ?? null;
     const replaced = next !== owner;
     if (nextScope !== scope) {
-      cancelTimer();
-      draft = deferred = false;
+      preserveSearch();
     } else if (replaced && timer !== null) {
       cancelTimer();
       deferred = true;
@@ -183,12 +188,12 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
     if (view.searchLabel !== undefined) setSearchLabel(view.searchLabel);
     searchAdmitted = view.admits.search === true;
     field.disabled = submit.disabled = clear.disabled = !searchAdmitted;
-    if (draft && replaced) {
+    if (draft && replaced && deferred) {
       if (field.value !== view.query && field.value !== view.queued) arm(SEARCH_DELAY_MS);
       else deferred = false;
     } else if (deferred && searchAdmitted) arm(0);
     if (draft && searchAdmitted && timer === null && !deferred && !view.viewPending && (view.queued ?? null) === null) draft = false;
-    if (!draft) field.value = view.query;
+    if (!draft) field.value = view.queued ?? view.query;
     clear.hidden = field.value === "";
     filtersDisabled = view.admits.filters !== true;
     filterMenu.render(view.selected, view.counts, filtersDisabled, view.matched, view.total);
@@ -222,8 +227,7 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
 
   function dispose() {
     filterMenu.dispose();
-    cancelTimer();
-    draft = deferred = false;
+    preserveSearch();
     owner = null;
     scope = undefined;
   }
@@ -232,8 +236,7 @@ export function createReviewToolbar({ filters, action, subject, searchLabel, onS
   // letting the debounce target a review the app no longer admits.
   function suspend() {
     filterMenu.close();
-    if (timer !== null) deferred = true;
-    cancelTimer();
+    preserveSearch();
     searchAdmitted = false;
   }
 

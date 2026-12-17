@@ -644,7 +644,7 @@ assert.deepEqual(viewChanges.slice(beforeActionSearch).map(([, change]) => chang
 task.attempts.inventoryAction = null;
 pane.render(task);
 // A reload that cancels the view read (review_commands.js readInventoryReview) keeps typed text
-// while loading and sends it once to the replacing review.
+// while loading. A submitted search is never replayed to the replacing review.
 {
   const fire = (from) => { for (const [id, timer] of [...timers]) if (id > from) { timers.delete(id); timer.callback(); } };
   const before = viewChanges.length;
@@ -659,11 +659,11 @@ pane.render(task);
   task.review.inventoryReview = fresh; task.review.inventoryLoading = false;
   fromTimer = timerId;
   pane.render(task);
-  assert.equal(search.value, "reloaded", "the replacing review keeps typed text");
+  assert.equal(search.value, fresh.summary.search_query, "the replacing review adopts the confirmed query");
   fire(fromTimer);
   assert.deepEqual(viewChanges.slice(before).map(([owner, change]) => [owner === fresh, change]),
-    [[false, { searchQuery: "reloaded" }], [true, { searchQuery: "reloaded" }]],
-    "typed text is resent once to the replacing review");
+    [[false, { searchQuery: "reloaded" }]],
+    "a search already submitted is never replayed");
   fresh.summary = { ...review.summary, search_query: "reloaded" };
   pane.render(task);
   task.review.inventoryReview = review;
@@ -695,7 +695,8 @@ assert.equal(search.value, "draft", "an unconfirmed draft survives a background 
 pane.dispose();
 assert.equal(timers.has(draftTimer), false, "dispose clears the typing timer");
 pane.render(task);
-assert.equal(search.value, review.summary.search_query, "a new owner starts from the server query");
+assert.equal(search.value, "draft", "the same review retains the unsent query");
+review.queuedSearchQuery = null;
 filterTrigger.click();
 filterItem("acknowledged").focus();
 filterItem("acknowledged").click();
@@ -1017,7 +1018,8 @@ assert.equal(switchingSearch.value, "originating inventory query");
 for (const [id, timer] of [...timers]) if (timer.delay === 0) {
   timers.delete(id); timer.callback();
 }
-assert.deepEqual(workSearches, [[switchingTask.review.inventoryReview, {searchQuery:"originating inventory query"}]]);
+assert.deepEqual(workSearches, [], "only the return read flushes a retained search");
+assert.equal(switchingTask.review.inventoryReview.queuedSearchQuery, switchingSearch.value);
 switchingControl.click();
 assert.equal(workControls.length, 0, "the first Cancel after returning only arms");
 work.renderSettings();

@@ -35,7 +35,7 @@ export function createTaskCommands(commands) {
     tasks, nav, currentTask, renderTasks, renderHostCause, clearCapacityNotice,
     resetReviewSession, adoptReviewSession, readAdoptedReview, prepareReviewClose, observeReviewUpdate,
     cancelAutomaticReview, scheduleAutomaticReview, paintAutomaticReview, refreshAfterRelease,
-    readPlan, readInventory, resumeReviewReads,
+    readInventory, resumeReviewReads,
   } = commands;
   // The full-rail text states a fact, so one state owns it: a task_capacity
   // refusal sets it, and a freed slot or a successful start clears it. A place
@@ -232,10 +232,7 @@ export function createTaskCommands(commands) {
     if (shown !== selected) nav.go({ taskId: shown, automatic: true });
     renderTasks();
     if (shown !== null) void commands.setup.loadTaskSetup(tasks.get(shown));
-    // Adoption reads a Plan review only for the selected task, so a selection made
-    // without selectTask reads the newly selected task's review here.
-    void readInventory(currentTask(), "refresh");
-    void readPlan(currentTask(), "refresh");
+    void resumeReviewReads(currentTask(), shown === selected ? "refresh" : "return");
     return true;
   }
 
@@ -385,7 +382,7 @@ export function createTaskCommands(commands) {
     removeTask(task);
     if (nav.location.taskId === taskId) {
       nav.go({ taskId: tasks.size === 0 ? null : taskArray()[0].id });
-      void readPlan(currentTask(), "refresh");
+      void resumeReviewReads(currentTask());
       if (currentTask()?.snapshot.taskKind === null) void commands.setup.loadDefaultSetup();
     }
   }

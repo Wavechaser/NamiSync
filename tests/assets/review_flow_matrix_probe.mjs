@@ -46,6 +46,9 @@ const PLAN_ACTIVE = { ...TASK_SUMMARY, session_id: "7".repeat(32), session_state
   session_kind: "sync-plan", request_id: PLAN_REQUEST, execution_session_id: null };
 
 const PLAN_ONLY = { ...PLAN_ACTIVE, session_state: "completed", session_released: true };
+const SCAN_ONLY = { ...TASK_SUMMARY, task_kind: "inventory", session_kind: "inventory",
+  plan_request_id: null, execution_session_id: null };
+const CACHEABLE = surface === "plan" ? PLAN_ONLY : SCAN_ONLY;
 const EXECUTING = { ...TASK_SUMMARY, session_state: "active", session_released: false };
 const EXECUTION = { execution_revision: 1, session_id: EXECUTION_SESSION, result: null,
   failed_operation_count: 0, disk_capacity_failure_count: 0, has_successful_copied_files: true,
@@ -55,7 +58,8 @@ const planExecution = () => cell.summary.session_kind === "sync-plan" ? unexecut
 let server = null;
 const planSummary = () => ({
   disposition: "opened", task_id: TASK, request_id: PLAN_REQUEST,
-  view_revision: server.planRevision, selection_revision: 0, selection_state: planExecution().session_id === null ? "reviewing" : "committed",
+  view_revision: server.planRevision, selection_revision: server.selectionRevision ?? 0,
+  selection_state: planExecution().session_id === null ? "reviewing" : "committed",
   highlight_revision: 0, highlight_anchor_node_id: FOCUS, highlight_focus_node_id: FOCUS,
   highlight_focus_visible_index: 0, highlighted_count: 1,
   source_path: "C:\\source", target_path: "D:\\target",
@@ -86,8 +90,11 @@ const planWindow = (revision, offset) => ({
   disposition: "current", view_revision: revision, highlight_revision: 0, offset, total: 1000,
   execution: planExecution(), rows: [planRow(FOCUS, offset, OPERATION), planRow(SIBLING, offset + 1, null)],
 });
-const inventorySummary = () => ({ ...inventory.summary, task_id: TASK, request_id: cell.summary.request_id,
+const inventorySummary = () => ({ ...inventory.summary, task_id: TASK,
+  request_id: server.inventoryPublication ?? cell.summary.request_id,
   selected_file_count: Math.max(1, inventory.summary.selected_file_count ?? 0),
+  ...(cell.summary.session_kind === "inventory" ? { highlight_focus_node_id: INVENTORY_NODE,
+    highlight_focus_visible_index: inventory.window.rows.find(row => row.node_id === INVENTORY_NODE).visible_index } : {}),
   view_revision: server.inventoryRevision, search_query: server.inventoryQuery });
 
 const NEVER = () => new Promise(() => {});
@@ -118,7 +125,10 @@ const replies = {
 let cell = null;
 globalThis.flowBridge = (name, args) => {
   if (name === "startTaskDrain") {
-    if (args[0] === TASK) cell.update = args[2];
+    if (args[0] === TASK) {
+      cell.update = args[2];
+      cell.acceptRelease = args[5];
+    }
     return () => {};
   }
   if (name === "whenBridgeApiReady" || name === "acknowledgeShellReady" || name === "markBridgeOperational") return;
@@ -280,7 +290,7 @@ async function freshReview(summary = TASK_SUMMARY, firstHold = null, refreshes =
   cell.hold = firstHold;
   probe.select(TASK);
   await settle();
-  if (surface === "inventory") { probe.pane("verify"); await settle(); }
+  if (surface === "inventory" && summary.task_kind !== "inventory") { probe.pane("verify"); await settle(); }
   return { app, task };
 }
 async function listAgain(summary) {
@@ -342,7 +352,7 @@ async function searchAfterSettingsReturn() {
   cell.held.resolve(cell.held.value);
   await settle();
   const queuedAtEnd = review(task)?.queuedSearchQuery ?? null;
-  const adopted = review(task).summary.__held === true;
+  const adopted = review(task)?.summary?.__held === true;
   probe.select(TASK);
   await settle();
   if (surface === "inventory") { probe.pane("verify"); await settle(); }
@@ -531,9 +541,8 @@ async function viewFailureWhileAway() {
   return results;
 }
 
-// Plan, step 6 review read owner: Reload after a failed load reads once. On a
-// session that ended before its release the failed load is the first one; on a
-// released ended session a review was read before (base read nothing there).
+// A terminal planning session without a held view must wait for release.
+// With a released view, the same Reload gesture recovers a failed read.
 async function reloadAfterFailedLoad() {
   const results = {};
   {
@@ -546,6 +555,10 @@ async function reloadAfterFailedLoad() {
     pages().onReloadPlan(task);
     await settle();
     results.endedUnreleased = { failed, reloads: loadsSince(mark), shown: review(task) !== null };
+    const released = cell.calls.length;
+    cell.acceptRelease(TASK, PLAN_ONLY.session_id);
+    await settle();
+    results.onRelease = { reloads: loadsSince(released), shown: review(task) !== null };
   }
   {
     const { app, task } = await freshReview();
@@ -901,9 +914,9 @@ async function gapWhileShown() {
   return { reads: loadsSince(mark), unconfirmed: task.review.inventoryViewUnconfirmed };
 }
 
-// Inventory: a highlight mutation lost while a load runs invalidates the view
-// only through its invalidation slot, so the load's adoption is unconfirmed
-// and the review is read again after it.
+// Inventory: a highlight mutation lost while a load runs invalidates the load
+// through the read token. The current release is read without the stale reply
+// ever being published.
 async function lostMutationDuringLoad() {
   const { task } = await freshReview();
   // The table's keyboard travel names a row of the shown window.
@@ -923,17 +936,17 @@ async function lostMutationDuringLoad() {
   cell.hold = isLoad;
   load?.resolve(load.value);
   await settle();
-  const result = { sent, adoptedUnconfirmed: integrity(task)?.summary?.__held === true && task.review.inventoryViewUnconfirmed,
+  const result = { sent, adoptedInvalidated: integrity(task)?.summary?.__held === true,
     readAgain: loadsSince(extra), reads: loadsSince(mark) };
   // Named for the read-token witness (test_frontend_static.py), which runs this probe alone.
-  if (sent && !(result.adoptedUnconfirmed && result.readAgain === 1)) {
+  if (!sent || result.adoptedInvalidated || result.readAgain !== 1) {
     throw new Error("a highlight mutation lost during a load reads the review again after it");
   }
   return result;
 }
 
-// Inventory: an overlay refresh retired by navigation keeps its demand, so the
-// return reads the overlay again, as Plan's execution window refresh does.
+// Inventory: a summary cannot certify current overlay evidence. The return
+// opens the view and reads a new window even if its view revision is unchanged.
 async function overlayDemandAfterNavigation() {
   const { app, task } = await freshReview({ ...TASK_SUMMARY, task_kind: "inventory", session_kind: "verify",
     plan_request_id: null, execution_session_id: null });
@@ -952,8 +965,7 @@ async function overlayDemandAfterNavigation() {
   return { held: held !== null, onReturn: cell.calls.slice(mark).filter(overlay).length };
 }
 
-// U9: a stored Reload view, then a read that settles with its own "changed"
-// message (on return, or on Reload view): that message is the only one.
+// A return or Reload that observes a stale window keeps a single retry.
 const messages = (task) => ({ loadError: loadError(task), reload: review(task)?.reload?.message?.code ?? null,
   message: review(task)?.message?.code ?? null });
 async function changedAfterStoredFailure(byReload) {
@@ -1013,45 +1025,52 @@ async function firstReadFailureSessions() {
   return { failed, kept, newSession, sameSession: { refresh, onReturn: loadsSince(mark) } };
 }
 
-// Plan, M2-A13c fix: Reload view (a stored failure) pressed while a selection
-// change is pending is not lost: it is read once the selection settles, and
-// the selection's own reply is adopted, so nothing stays pending.
-async function reloadDuringSelection() {
+// The return read may retain stale rows for orientation. Scope changes must
+// wait until the same rows and current host revision back the action.
+async function changedScopeAfterFailedReturn() {
+  const command = surface === "plan" ? "mutatePlanScope" : "setInventorySelection";
   const bridge = globalThis.flowBridge;
-  let selections = [];
-  globalThis.flowBridge = (name, args) => name !== "mutatePlanSelection" ? bridge(name, args)
-    : new Promise((resolve, reject) => { selections.push({ resolve, reject }); });
+  const sent = [];
+  globalThis.flowBridge = (name, args) => {
+    if (name !== command) return bridge(name, args);
+    sent.push(surface === "plan" ? args[1] : args[2]);
+    return NEVER();
+  };
   try {
-    const { app, task } = await freshReview(PLAN_ONLY);
-    cell.refuse = isLoad;
-    await app.requestReviewRead(app.PLAN_SURFACE, task, "invalidated");
+    const { task } = await freshReview(CACHEABLE);
+    const selectScope = (shown) => {
+      if (shown === null) return;
+      if (surface === "plan") pages().onScopeSelect(shown, false);
+      else pages().onSelect(shown, null, false);
+    };
+    probe.select(OTHER);
     await settle();
-    const before = review(task).reload?.message?.code ?? null;
-    pages().onSelect(review(task), focusedRow(task), false);
-    await settle();
-    const pendingAtReload = review(task).pending;
+    advanceView("changed scope");
+    cell.hold = isLoad;
     const mark = cell.calls.length;
-    pages().onRetryOutcome(review(task));
+    probe.select(TASK);
     await settle();
-    const atReload = { reads: loadsSince(mark), pending: review(task).pending, ...messages(task) };
-    let adopted = false;
-    globalThis.flowRendered = () => { if (review(task)?.summary?.__selection === true) adopted = true; };
-    selections[0].resolve({ ...replies.openPlanView(), disposition: "applied", __selection: true });
+    selectScope(review(task));
     await settle();
-    globalThis.flowRendered = () => {};
-    const settled = { reads: loadsSince(mark), adopted, pending: review(task).pending, ...messages(task) };
-    selections = [];
-    pages().onSelect(review(task), focusedRow(task), true);
+    const pending = sent.length;
+    cell.held.reject(new Error("return open failed"));
     await settle();
-    return { before, pendingAtReload, atReload, settled, selectsAgain: selections.length };
+    selectScope(review(task));
+    await settle();
+    const failed = { sent: sent.length, loads: loadsSince(mark), ...messages(task) };
+    if (surface === "plan") pages().onReloadPlan(task);
+    else pages().onReload(task);
+    await settle();
+    const recovered = { loads: loadsSince(mark), revision: review(task).summary.view_revision, ...messages(task) };
+    selectScope(review(task));
+    await settle();
+    return { pending, failed, recovered, versionsSent: sent };
   } finally {
     globalThis.flowBridge = bridge;
   }
 }
 
-// Plan, M2-A13c fix: after a stored failure, a return read that finds the view
-// changed says "Select the task to retry"; selecting the task (in place, or
-// from another task) reads the review once and the message clears.
+// Selecting the task reads once after a stale window and clears Reload view.
 async function changedThenSelect() {
   const { app, task } = await freshReview(TASK_SUMMARY, null, 2);
   const original = replies.getPlanWindow;
@@ -1063,7 +1082,7 @@ async function changedThenSelect() {
     probe.select(OTHER); await settle();
     probe.select(TASK); await settle();
     replies.getPlanWindow = original;
-    return messages(task).message;
+    return messages(task).reload;
   };
   const results = {};
   for (const from of ["in-place", "other"]) {
@@ -1075,7 +1094,7 @@ async function changedThenSelect() {
     if (from === "other") { probe.select(OTHER); await settle(); }
     mark = cell.calls.length;
     probe.select(TASK); await settle();
-    results[from] = { changed, refreshes, reads: loadsSince(mark), message: messages(task).message };
+    results[from] = { changed, refreshes, reads: loadsSince(mark), ...messages(task) };
   }
   return results;
 }
@@ -1220,8 +1239,7 @@ async function closeDuringSelection() {
   }
 }
 
-// A pane switch retires a successful load even when the same task stays selected.
-// Changing tasks and starting Verify have different effects on a Plan.
+// A location or relevant session change retires the old open.
 async function firstLoadAfter(move, fail = false) {
   const { task } = await freshReview(TASK_SUMMARY, isLoad, move === startVerify ? 1 : 0);
   await move();
@@ -1359,9 +1377,229 @@ async function lateReply(kind, failure) {
     reload: current.reload?.message?.code ?? null, message: current.message?.code ?? null };
 }
 
+const DETAIL_COMMAND = surface === "plan" ? "getPlanDetail" : "getInventoryDetail";
+const REVIEW_COMMANDS = new Set(["openPlanView", "getPlanWindow", "getPlanDetail", "getExecutionDetail",
+  "openInventoryView", "getInventoryWindow", "getInventoryDetail"]);
+const reviewCallsSince = (mark) => cell.calls.slice(mark)
+  .filter(call => call.args[0] === TASK && REVIEW_COMMANDS.has(call.name));
+const windowVersionsSince = (mark) => reviewCallsSince(mark).filter(call => call.name === WINDOW_COMMAND)
+  .map(call => call.args[1]);
+
+function advanceView(query) {
+  if (surface === "plan") {
+    server.planRevision += 1;
+    server.planQuery = query;
+  } else {
+    server.inventoryRevision += 1;
+    server.inventoryQuery = query;
+  }
+}
+
+async function cachedReturn(evict) {
+  const { task } = await freshReview(CACHEABLE);
+  const { summary, window } = review(task);
+  const mark = cell.calls.length;
+  probe.select(OTHER);
+  await settle();
+  if (evict) {
+    if (surface === "plan") task.review.review = null;
+    else task.review.inventoryReview = null;
+  }
+  const whileAway = reviewCallsSince(mark).map(call => call.name);
+  const returning = cell.calls.length;
+  probe.select(TASK);
+  await settle();
+  const shown = review(task);
+  return { whileAway, opens: loadsSince(returning), windows: windowVersionsSince(returning),
+    otherOpens: reviewCallsSince(returning).filter(call => call.name.startsWith("open") && !isLoad(call)).length,
+    freshSummary: shown.summary !== summary, sameWindow: shown.window === window,
+    details: reviewCallsSince(returning).filter(call => call.name === DETAIL_COMMAND)
+      .map(call => call.args[2] === summary.highlight_focus_node_id),
+    sameFocus: shown.summary.highlight_focus_node_id === summary.highlight_focus_node_id };
+}
+
+async function planCacheMiss(changedSelection) {
+  const { task } = await freshReview(changedSelection ? PLAN_ONLY : TASK_SUMMARY);
+  const prior = review(task).window;
+  probe.select(OTHER);
+  await settle();
+  if (changedSelection) server.selectionRevision = 1;
+  const returning = cell.calls.length;
+  probe.select(TASK);
+  await settle();
+  return { opens: loadsSince(returning), windows: windowVersionsSince(returning), sameWindow: review(task).window === prior,
+    selectionRevision: review(task).summary.selection_revision };
+}
+
+async function priorInventoryPublication() {
+  const bridge = globalThis.flowBridge;
+  const startCommands = new Set(["setInventorySelection", "startInventoryIntegrity", "acknowledgeInventory"]);
+  const sent = [];
+  globalThis.flowBridge = (name, args) => {
+    if (!startCommands.has(name)) return bridge(name, args);
+    sent.push(name);
+    return NEVER();
+  };
+  try {
+    const { task } = await freshReview(SCAN_ONLY, null, 1);
+    probe.select(OTHER);
+    await settle();
+    server.inventoryPublication = SCAN_ONLY.request_id;
+    await listAgain({ ...SCAN_ONLY, request_id: "a".repeat(32), session_id: "b".repeat(32) });
+    const mark = cell.calls.length;
+    probe.select(TASK);
+    await settle();
+    const shown = review(task);
+    const retainedPrior = shown.summary.request_id === SCAN_ONLY.request_id;
+    pages().onSelect(shown, null, false);
+    pages().onStart(shown, "verify", null);
+    pages().onVisibility(shown, "acknowledge", INVENTORY_NODE);
+    await settle();
+    return { retainedPrior, opens: loadsSince(mark), windows: windowVersionsSince(mark), sent };
+  } finally {
+    globalThis.flowBridge = bridge;
+  }
+}
+
+async function hiddenChanges() {
+  const { app, task } = await freshReview(CACHEABLE, null, 3);
+  const mark = cell.calls.length;
+  probe.settings();
+  await settle();
+  for (const query of ["first", "second", "latest"]) {
+    advanceView(query);
+    await listAgain(CACHEABLE);
+    await forceRead(app, task);
+  }
+  const whileAway = reviewCallsSince(mark).map(call => call.name);
+  const returning = cell.calls.length;
+  probe.select(TASK);
+  await settle();
+  return { whileAway, opens: loadsSince(returning), windows: windowVersionsSince(returning),
+    query: review(task).summary.search_query, revision: shownWindow(task).view_revision };
+}
+
+async function hiddenRelease() {
+  const active = surface === "plan" ? PLAN_ACTIVE : { ...SCAN_ONLY, session_state: "active", session_released: false };
+  const { task } = await freshReview(active);
+  probe.select(OTHER);
+  await settle();
+  const mark = cell.calls.length;
+  cell.update({ update_type: "record" }, { session_id: active.session_id, session_state: "completed",
+    lifecycle_state: "completed", phase: null, active_item: null, presentation: { item_percent: null } });
+  cell.acceptRelease(TASK, active.session_id);
+  await settle();
+  const whileAway = reviewCallsSince(mark).map(call => call.name);
+  const released = task.snapshot.sessionReleased;
+  const returning = cell.calls.length;
+  probe.select(TASK);
+  await settle();
+  return { whileAway, released, opens: loadsSince(returning), windows: windowVersionsSince(returning) };
+}
+
+// Bounce to the same task before its first open resolves. The second open
+// belongs to the location the user can see and wins whichever old reply lands.
+async function lateFirstOpen(failure) {
+  const { task } = await freshReview(CACHEABLE, isLoad);
+  const old = cell.held;
+  const mark = cell.calls.length;
+  probe.select(OTHER);
+  await settle();
+  advanceView("latest");
+  probe.select(TASK);
+  await settle();
+  const current = review(task);
+  if (failure) old.reject(new Error("old open failed"));
+  else old.resolve(old.value);
+  await settle();
+  return { opens: loadsSince(mark), windows: windowVersionsSince(mark),
+    newerAdopted: current?.summary.search_query === "latest", same: review(task) === current, ...messages(task) };
+}
+
+async function retiredViewChangeFinishesDuringReturn() {
+  const { task } = await freshReview(CACHEABLE);
+  await holdSearch(task);
+  const change = cell.held;
+  // This command reaches the host only after the return opens the old view.
+  if (surface === "plan") { server.planRevision = 0; server.planQuery = ""; }
+  else { server.inventoryRevision = 0; server.inventoryQuery = ""; }
+  probe.select(OTHER);
+  await settle();
+  cell.hold = isLoad;
+  const returning = cell.calls.length;
+  probe.select(TASK);
+  await settle();
+  const returningOpen = cell.held;
+  advanceView("held");
+  change.resolve(change.value);
+  await settle();
+  const paintedByRetiredReply = review(task)?.summary.__held === true;
+  returningOpen.resolve(returningOpen.value);
+  await settle();
+  return { opens: loadsSince(returning), paintedByRetiredReply, searches: sentSearches(0),
+    query: review(task)?.summary.search_query, revision: shownWindow(task)?.view_revision };
+}
+
+async function planReturnWhileAppliedViewReplyIsHeld() {
+  const { task } = await freshReview(PLAN_ONLY);
+  await holdSearch(task);
+  const change = cell.held;
+  probe.select(OTHER);
+  await settle();
+  const returning = cell.calls.length;
+  probe.select(TASK);
+  await settle();
+  const shown = review(task);
+  const beforeReply = { opens: loadsSince(returning), windows: windowVersionsSince(returning),
+    summary: shown?.summary.view_revision, window: shown?.window.view_revision };
+  change.resolve(change.value);
+  await settle();
+  return { beforeReply, adoptedRetiredReply: review(task)?.summary.__held === true, searches: sentSearches(0),
+    query: review(task)?.summary.search_query, revision: shownWindow(task)?.view_revision };
+}
+
+async function searchDuringRevealAndFailedReturn() {
+  const bridge = globalThis.flowBridge;
+  let reply, reveals = 0;
+  globalThis.flowBridge = (name, args) => {
+    if (name !== "revealPlanMove") return bridge(name, args);
+    reveals += 1;
+    return new Promise((resolve) => { reply = resolve; });
+  };
+  try {
+    const { task } = await freshReview();
+    pages().onRevealMove(review(task), SIBLING);
+    await settle();
+    pages().onViewChange(review(task), { searchQuery: "typed during reveal" });
+    await settle();
+    probe.settings();
+    await settle();
+    const away = cell.calls.length;
+    reply({ summary: { ...planSummary(), __reveal: true }, index: 0 });
+    await settle();
+    const whileAway = reviewCallsSince(away).map(call => call.name);
+    cell.refuse = isLoad;
+    probe.select(TASK);
+    await settle();
+    const failed = { ...messages(task), searches: sentSearches(0) };
+    pages().onReloadPlan(task);
+    await settle();
+    return { whileAway, failed, reveals, searches: sentSearches(0), query: review(task)?.summary.search_query,
+      revealed: review(task)?.summary.__reveal === true };
+  } finally {
+    globalThis.flowBridge = bridge;
+  }
+}
+
 const witnesses = {
   firstAway: await firstLoadAfter(() => probe.select(OTHER)),
   firstPaneFailure: await firstLoadAfter(switchPane, true),
+  cachedReturn: await cachedReturn(false), evictedReturn: await cachedReturn(true),
+  hiddenChanges: await hiddenChanges(),
+  hiddenRelease: await hiddenRelease(),
+  lateFirstOpen: [await lateFirstOpen(false), await lateFirstOpen(true)],
+  retiredViewChangeFinishesDuringReturn: await retiredViewChangeFinishesDuringReturn(),
+  changedScopeAfterFailedReturn: await changedScopeAfterFailedReturn(),
   firstVerify: await firstLoadAfter(startVerify),
   firstVerifyFailure: await firstLoadAfter(startVerify, true),
   rowsAcrossVerify: await rowsAcrossVerify(),
@@ -1391,6 +1629,9 @@ const witnesses = {
   newSessionAfterStoredFailure: await newSessionAfterStoredFailure(),
   firstReadFailureSessions: await firstReadFailureSessions(),
   ...(surface === "plan" ? { searchAfterMergedLoad: await searchAfterMergedLoad(),
+    planCacheMiss: { selection: await planCacheMiss(true), execution: await planCacheMiss(false) },
+    planReturnWhileAppliedViewReplyIsHeld: await planReturnWhileAppliedViewReplyIsHeld(),
+    searchDuringRevealAndFailedReturn: await searchDuringRevealAndFailedReturn(),
     failureDuringLoad: await failureDuringLoad(),
     staleWindowFailure: await staleWindowFailure(),
     firstReadFailure: await firstReadFailure(), endedUnreleasedReloadFails: await endedUnreleasedReloadFails(),
@@ -1401,13 +1642,14 @@ const witnesses = {
     retryMergedInPlace: await retryMergedInPlace(), forcedLoadDuringLoad: await forcedLoadDuringLoad(),
     mergedLoadRefusal: await mergedLoadRefusal(), mergedKeepsMessage: await mergedKeepsMessage(), failedLoadOpensOnce: await failedLoadOpensOnce(),
     closeFailureResumes: await closeFailureResumes(), firstReadUnderSettings: await firstReadUnderSettings(),
-    reloadDuringSelection: await reloadDuringSelection(), changedThenSelect: await changedThenSelect(),
+    changedThenSelect: await changedThenSelect(),
     reloadDuringPendingView: await reloadDuringPendingView(),
     reloadDuringDelayedReveal: await reloadDuringDelayedReveal(),
     reloadDuringPlanAgain: await reloadDuringPlanAgain(), closeDuringDelayedView: await closeDuringDelayedView() } : {
     closeDuringSelection: await closeDuringSelection(), gapWhileShown: await gapWhileShown(), lostMutationDuringLoad: await lostMutationDuringLoad(),
     overlayDemandAfterNavigation: await overlayDemandAfterNavigation(), viewReplyAfterFailedClose: await viewReplyAfterFailedClose(),
-    closeOutcomeHoldsAfterReturnRead: await closeOutcomeHoldsAfterReturnRead() }),
+    closeOutcomeHoldsAfterReturnRead: await closeOutcomeHoldsAfterReturnRead(),
+    priorInventoryPublication: await priorInventoryPublication() }),
   newerSearchWins: await newerSearchWins(),
   searchDuringPendingViewLeavesFollow: await searchDuringPendingViewLeavesFollow(),
   searchAfterSettingsReturn: await searchAfterSettingsReturn(),

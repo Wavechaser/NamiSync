@@ -605,7 +605,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       && rowStillHolds() && review.action.token === actionToken
       && review.summary.view_revision === viewRevision && record.selectionCommitted(owner) === selectionCommitted
       && record.sessionId(owner) === sessionId
-      && review.pending === null && !record.executeAttemptOpen(owner)
+      && record.planScopeReady(owner) && review.pending === null && !record.executeAttemptOpen(owner)
       && !record.closePending(owner) && record.closeRecovery(owner) == null
       && element.contains(rowElement);
     const actions = [{ id: "row-details", label: "Show details", run: () => {
@@ -847,7 +847,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   // admitted; the same rows with newer cells, repainted in place with pending
   // reads kept; any other window, at the current scroll position.
   function renderRows(review, task) {
-    const disabled = review.pending !== null || record.executeAttemptOpen(task);
+    const disabled = !record.planScopeReady(task) || review.pending !== null || record.executeAttemptOpen(task);
     const committed = record.selectionCommitted(task);
     const highlightRevision = review.summary.highlight_revision ?? review.window.highlight_revision ?? 0;
     const progress = rowProgress(task);
@@ -1012,7 +1012,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
       // Linked Verify keeps the Plan's filters fixed.
       admits: {
         search: (review.pending === null || review.pending === "view") && !attemptOpen,
-        filters: review.pending === null && !attemptOpen && !linkedVerify,
+        filters: !record.reviewLoading(task) && review.pending === null && !attemptOpen && !linkedVerify,
         navigation: !record.closePending(task) && !record.reviewLoading(task) && review.pending === null && !attemptOpen,
       },
       selected: review.summary.filters, counts: review.summary.filter_counts,
@@ -1051,7 +1051,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const executionState = record.executionExists(task) ? sessionState : null;
     const missingResult = record.sessionKind(task) === "verify" && record.executionExists(task)
       && execution.result == null;
-    const canExecuteSelection = review.summary.preflight_ready
+    const canExecuteSelection = record.planScopeReady(task) && review.summary.preflight_ready
       && review.summary.selected_operation_count > 0
       && !record.selectionCommitted(task);
     const digest = taskStatusDigest(task, false, view);
@@ -1120,14 +1120,14 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const progressBar = { value: executionProgress?.value ?? 0, hidden: settledExecute,
       lifecycle: executionState ?? "completed", indeterminate: !record.drainUnavailable(task) && !settledExecute && !isTerminalState(control.state) && executionProgress?.indeterminate === true };
     header.render({ sortColumn: review.summary.sort_column, sortDirection: review.summary.sort_direction,
-      disabled: review.pending !== null || attemptOpen, labels });
+      disabled: record.reviewLoading(task) || review.pending !== null || attemptOpen, labels });
     const scopeSelectable = review.summary.scope_selectable_operation_count;
     const scopeSelected = review.summary.scope_selected_operation_count;
     const scopeAvailable = Number.isSafeInteger(scopeSelectable)
       && Number.isSafeInteger(scopeSelected)
       && scopeSelectable > 0;
     const scopeFocused = document.activeElement === scopeCheckbox;
-    scopeCheckbox.disabled = review.pending !== null || attemptOpen
+    scopeCheckbox.disabled = !record.planScopeReady(task) || review.pending !== null || attemptOpen
       || record.selectionCommitted(task)
       || !scopeAvailable;
     if (scopeFocused && scopeCheckbox.disabled) {
@@ -1138,8 +1138,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     scopeCheckbox.indeterminate = scopeAvailable
       && scopeSelected > 0 && scopeSelected < scopeSelectable;
     const activeExecution = record.executionExists(task) && record.sessionKind(task) === "sync-execution" && record.sessionState(task) === "active";
-    const controlUnavailable = record.drainUnavailable(task)
-      || record.reviewSessionId(task) !== record.executionSessionId(task);
+    const controlUnavailable = !record.executionControlsCurrent(task);
     // This page's unresolved Execute admission, while its outcome can be checked.
     const checkExecution = record.admissionUnresolved(task)
       && record.executionAttempt(task).recovery?.canCheck === true
@@ -1188,6 +1187,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const starting = record.admissionUnresolved(task)
       || review.pending === "plan-again";
     const controlMessages = [
+      reviewReading ? "Refreshing the plan…" : null,
       recoveryNotice(primaryRecovery, checkEnabled), starting && primaryRecovery?.message ? null : wording(review.message),
       reloadOutcome && !outcomeDisabled && !reviewReading ? wording(review.reload?.message) : null,
       controlNotice(controlAttempt, checkEnabled),
