@@ -25,6 +25,10 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 #### Plan a second desktop simplification pass (2026-12-17)
 
+- Investigated which events the page needs and how delayed task creation
+  affects the rail. S10 traced when returning to a review needs fresh
+  ledger or integrity evidence and reproduced a stuck Close after Verify
+  starts. The S15 decision and S10 implementation remain open.
 - Appended [S10–S16](docs/M2_PLAN.md#further-simplification) after S9.
   The proposals cover cached reviews with live session observation,
   best-effort Follow, local travel with staged ranges, advisory availability
@@ -85,7 +89,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - S9 checks command recovery with notices removed or replaced. Paired
   Plan and Inventory tests exercise late replies and intentional differences.
   Browser tests compare wire errors with Python and retain exact examples
-  for recovery, confirmations and parameterized results.
+  for recovery, confirmations and parameterized results. The Integrity
+  control probe now checks that an unknown Cancel stays unresolved without
+  replay until the session ends.
 - A confirmed preset save closes its name row and says so even if Setup was
   edited while it was pending, and a folder recheck no longer hides why a
   save was refused (BUG-0422).

@@ -5,44 +5,34 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## S9 verified and second pass amended — 2026-12-17, against `f8e5f613`
+## Segment S second pass opened — 2026-12-17, against `c2642ba7`
 
-**Next** — The [S9 desktop checks](M2_PLAN.md#test-simplification-and-exit)
-passed. Settle the two open review findings below, then close S9. B remains
-paused. S10–S16 are [proposals](M2_PLAN.md#further-simplification). Decide
-the review effort for local display changes first, then S15, then S10.
+**Next** — The user is reconsidering what the desktop needs from S15
+and will clarify review procedures separately. [Further simplification](M2_PLAN.md#further-simplification)
+records the consequence-based review decision and the product choices
+still open. Wait for the S15 decision and S10 acceptance before product
+edits. B stays paused.
 
-**Review findings** — The S1–S9 review is finished. `d6e57a88` fixed its
-two preset regressions and S10 now owns the stuck Close. Two test findings
-are open. No test ends an Integrity Pause, Resume or Cancel with an unknown
-outcome, although the code reads correctly. About 70 cause wordings are only
-checked as nonempty, while [TESTS](TESTS.md) says recovery guidance is pinned.
+**Done** — `0ba8035f` closed S9 with the Integrity unknown-outcome case
+and wording checks. S14 (`818a1877`) recommends a shared removal token.
+S15 (`64d7a4e4`, revised in `90c1d5bd`) separates page needs from transport
+costs. S10 (`c2642ba7`) traced revision coverage and command custody.
+The stuck Close reproduced with Pause and Resume in module probes.
+A simulated eviction also lost the pending selection's Close hold.
+Neither is fixed yet.
 
-**Done** — `2b6ca81f` preserves a material startup failure when the
-host has already exited. `68f8e39e` removes unstable directory allocation
-sizes from snapshot comparisons, retaining directory timestamps and
-file lengths and hashes. `5bdf91d1` checks published failures while
-waiting for either native picker. Production code is unchanged.
-The second pass was then amended in the plan. Documentation only.
+**Verified** — 511 browser and transport checks passed, then all three
+affected tests passed on the final edits. Independent integrated review
+passed 202 focused checks. The S10 baseline passed 229 checks. The
+investigation reviewer passed 274 focused cases across runs. Counts
+overlap. S9 closed at 101,009 product and 367,963 overall.
 
-**Verified** — All 55 headed cases passed across runs. The full run at
-`68f8e39e` passed 45, including SH-G-2. Five frame cases lost foreground
-to the Windows taskbar. Five shared a picker wait timeout. At `5bdf91d1`
-all 24 frame and transport cases passed together, and 3,259 ordinary
-Interfaces checks passed with eight workers. Both size limits still
-hold by 116 product lines and three lines overall against `f928dbc2`.
-Both advisory goals were missed.
-
-**In flight** — The earlier capture failure receipt remains at `build/s5-frame-5576.json`
-while S9 is open. No pending edits in this task. The pre-existing
-worktree and branch `claude/m2-b12-b13-checkpoints-1350ee` remain untouched.
+**In flight** — No pending task edits or reviews. No new branch or
+worktree. The existing `claude/m2-b12-b13-checkpoints-1350ee` worktree
+and earlier capture receipt `build/s5-frame-5576.json` were left untouched.
 Nothing pushed.
 
-**Not verified** — The full ordinary suite was last run at `8d71512b`.
-One material host missed the five-second startup deadline. Two restored
-frame samples in another run had correct hit codes but the wrong receiver
-at adjacent button corners. The picker timeout
-followed a browser TypeError during hostile bootstrap before the first
-folder request. These failures did not recur on the affected reruns.
-Their underlying causes remain unknown. See [INTERFACES](INTERFACES.md#desktop-ownership-traces)
-for the creation fallback after 128 removals, exercised only under simulated churn.
+**Not verified** — No new full suite, headed, import or measurement run.
+S14 churn and S10 Close probes used simulated states. No production,
+protocol or procedure changes. Earlier headed failures passed on rerun
+but their underlying causes remain unknown.
