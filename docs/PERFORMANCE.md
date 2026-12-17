@@ -18,7 +18,7 @@ kept or promoted under the
 
 ## Reference profile and collection
 
-The BR-G-42 reference machine is Windows 11 Pro build 26300, i7-13700K
+The BR-G-42 reference machine is Windows 11 Pro x64, i7-13700K
 (16 cores/24 logical processors), 63.7 GiB RAM and WD_BLACK SN850X 4 TB NVMe
 for repository, fixtures and SQLite, on AC power with no unrelated sustained
 workload. The [release repair renewal](#r3-release-repair-renewal--predeclared-2026-11-10)
@@ -31,6 +31,12 @@ samples; cold maxima use at least five fresh-process or cold-projection
 samples. Record raw samples, source/runtime/profile, fixture seed, statistic,
 child count, p95 and maximum. These identify reference evidence, not exact-
 version launch admission. DEFENSE §7 governs changed-profile decisions.
+Record the actual OS build with every collection and WebView2 version
+when used. Keep both in retained summaries. Windows minor/build and
+WebView2 versions are advisory within the supported profile. A change
+alone needs no approval, benchmark update, recalibration or recollection
+and leaves existing acceptance in place. Investigate evidence of a
+regression after an update. Earlier results keep their measured identities.
 The five-child counts describe historical acceptance collections and any
 separately retained gate; a selected optional Plan/UI case below is a single
 diagnostic child, not a replacement aggregate.

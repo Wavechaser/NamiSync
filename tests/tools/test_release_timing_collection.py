@@ -13,7 +13,7 @@ def _observation(family):
             "summary_cold_reader_seconds": 1.7, "summary_warm_reader_seconds": 1.6,
             "item_page_samples_ms": [20.0] * 40, "event_page_samples_ms": [21.0] * 40}}
     return {"passed": True, "measurement_valid": True, "runtime_profile_match": True,
-            "archive_scope_clean": True, "tested_commit": REVISION,
+            "archive_scope_clean": True, "tested_commit": REVISION, "webview2": "159.0.4402.55",
             "reliable_and_terminal": {"count": 620, "p95_ms": 10.0, "maximum_ms": 40.0},
             "progress": {"count": 1490, "p95_ms": 45.0, "maximum_ms": 50.0}}
 
@@ -30,7 +30,7 @@ def collection(tmp_path):
             path.write_text(json.dumps({
                 "status": "complete", "family": family, "case": case,
                 "environment": {"driver_source": {"dirty": False, "revision": REVISION},
-                                "python": "3.15.2 (test)"},
+                                "python": "3.15.2 (test)", "platform": "Windows-11-10.0.26300-SP0"},
                 "observation": _observation(family),
             }), encoding="utf-8")
             runs.append({"family": family, "case": case, "child": child,
@@ -58,7 +58,22 @@ def test_release_timing_validation_passes_complete_collection(collection):
     assert len(event["report_sha256"]) == 5
 
 
+def test_release_timing_preserves_versions_in_report_order_without_pinning(collection):
+    _rewrite(collection, "bridge-event/installed-03.json",
+             lambda r: r["environment"].update(platform="Windows-11-10.0.28000-SP0"))
+    _rewrite(collection, "bridge-event/installed-04.json",
+             lambda r: r["observation"].update(webview2="160.0.1.1"))
+    verdict = release_timing.validate(collection)
+    assert verdict["passed"]
+    assert verdict["metrics"]["history/release"]["platform"] == ["Windows-11-10.0.26300-SP0"] * 5
+    event = verdict["metrics"]["bridge-event/installed"]
+    assert event["platform"][2] == "Windows-11-10.0.28000-SP0"
+    assert event["webview2"][3] == "160.0.1.1"
+
+
 @pytest.mark.parametrize(("relative", "change", "row"), [
+    ("history/release-01.json", lambda r: r["environment"].pop("platform"), "history/release"),
+    ("bridge-event/installed-01.json", lambda r: r["observation"].pop("webview2"), "bridge-event/installed"),
     ("history/release-02.json",
      lambda r: r["observation"]["readback"]["item_page_samples_ms"].append(1_000.1), "history/release"),
     ("history/release-03.json",

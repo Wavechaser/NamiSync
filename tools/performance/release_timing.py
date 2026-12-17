@@ -166,8 +166,17 @@ def validate(output: Path) -> dict:
             result = _history(reports, problems)
         else:
             result = _event(reports, index["revision"], problems)
+        platforms = [report["environment"].get("platform") for report in reports]
+        if not all(isinstance(value, str) and value for value in platforms):
+            problems.append("missing platform provenance")
+        if family == "bridge-event":
+            versions = [report["observation"].get("webview2") for report in reports]
+            if not all(isinstance(value, str) and value for value in versions):
+                problems.append("missing WebView2 provenance")
+            result["webview2"] = versions
         rows[f"{family}/{case}"] = {
             **result,
+            "platform": platforms,
             "children": len(reports),
             "report_sha256": [report["_sha256"] for report in reports],
             "passed": not problems,

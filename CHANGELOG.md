@@ -23,6 +23,12 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 ### M2 Segment S
 
+#### Keep benchmark environment history (2026-12-17)
+
+- Retain Windows builds and WebView2 versions with timing results.
+  An update within the supported profile no longer forces a new
+  collection. Investigate suspected regressions after updates.
+
 #### Keep task results while the page is busy (2026-12-17)
 
 - Read the latest task state from the host. A delayed page can skip

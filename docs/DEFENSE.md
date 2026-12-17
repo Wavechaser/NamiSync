@@ -1085,6 +1085,14 @@ may close a gate.
   profile checks after relevant changes; unchanged budgets need not be
   recalibrated merely because a runtime version changed. Evidence applies only
   to its recorded profile and does not silently certify an untested version.
+  Within a supported Windows major version, minor versions and build
+  numbers are measurement provenance. Record them and the WebView2
+  runtime version for WebView measurements. A version change in these
+  fields alone neither invalidates acceptance nor requires approval,
+  recalibration, benchmark edits or another collection. Investigate
+  evidence of a regression after an update and renew affected checks
+  when warranted. Keep historical results attributed to their actual
+  environments.
 - Empirical Tier 3 is required, after the consequence and enforceability
   decisions above, when calibration derives a release ceiling, release-gating
   acceptance authority failed or was invalidated, an empirical number outside the scoped SH-G-15 exception above, without

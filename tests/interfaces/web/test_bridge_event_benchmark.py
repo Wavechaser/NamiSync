@@ -44,6 +44,16 @@ def _benchmark_module():
     return module
 
 
+def test_reference_windows_records_build_without_pinning_it():
+    matches = _benchmark_module()._reference_windows
+    system = {"Caption": "Microsoft Windows 11 Pro", "OSArchitecture": "64-bit"}
+    assert not matches(system)
+    for build in ("26200", "26300", "28000"):
+        assert matches({**system, "BuildNumber": build})
+    assert not matches({**system, "BuildNumber": "26300", "Caption": "Microsoft Windows 10 Pro"})
+    assert not matches({**system, "BuildNumber": "26300", "OSArchitecture": "32-bit"})
+
+
 def _child_module():
     specification = importlib.util.spec_from_file_location(
         "bridge_event_benchmark_child_contract",

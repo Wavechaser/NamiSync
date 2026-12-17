@@ -121,7 +121,6 @@ _PROCESS_ID_OFFSET = 0x50
 _process_information_buffer = ctypes.create_string_buffer(1 << 20)
 _RESOURCE_SAMPLE_SECONDS = 1.0
 _RESOURCE_MAX_BLIND_INTERVAL_SECONDS = 1.25
-_REFERENCE_OS_BUILD = "26300"
 _REFERENCE_OS_CAPTION = "Microsoft Windows 11 Pro"
 _REFERENCE_OS_ARCHITECTURE = "64-bit"
 _REFERENCE_CPU = "13th Gen Intel(R) Core(TM) i7-13700K"
@@ -1342,6 +1341,16 @@ def _sample_summary(values: list[float]) -> dict[str, object]:
     }
 
 
+def _reference_windows(system: object) -> bool:
+    return (
+        type(system) is dict
+        and system.get("Caption") == _REFERENCE_OS_CAPTION
+        and system.get("OSArchitecture") == _REFERENCE_OS_ARCHITECTURE
+        and type(system.get("BuildNumber")) is str
+        and system["BuildNumber"].isdecimal()
+    )
+
+
 def _machine(benchmark_root: Path) -> dict[str, object]:
     memory = _MemoryStatusEx()
     memory.dwLength = ctypes.sizeof(memory)
@@ -1404,11 +1413,7 @@ def _machine(benchmark_root: Path) -> dict[str, object]:
     )
     on_ac_power = power.ACLineStatus == 1
     reference_profile = bool(
-        type(operating_system) is dict
-        and operating_system.get("Caption") == _REFERENCE_OS_CAPTION
-        and operating_system.get("BuildNumber") == _REFERENCE_OS_BUILD
-        and operating_system.get("OSArchitecture")
-        == _REFERENCE_OS_ARCHITECTURE
+        _reference_windows(operating_system)
         and type(processor) is dict
         and processor.get("Name") == _REFERENCE_CPU
         and processor.get("NumberOfCores") == _REFERENCE_PHYSICAL_CPUS
