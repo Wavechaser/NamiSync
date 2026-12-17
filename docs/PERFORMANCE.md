@@ -374,9 +374,10 @@ correlates that window with a completed, adopted setup read and checks that it
 covers index 20,032 through `ceil((20032 * 24 + measured viewport height) / 24) - 1`.
 It activates the first retained row outside timing, synchronously restores the
 setup scroll position after activation's normal reveal, focuses with preventScroll,
-and waits for its
-authoritative highlight/active identity and viewport coverage, including the
-completion of Inventory's pending highlight adoption, then dispatches ArrowUp
+and waits for the review's local active node, the tree's active descendant,
+the visible and accessible row highlight and viewport coverage to agree.
+Activation of this loaded row must issue no replacement window. Plain click
+and keyboard travel must issue no host highlight mutation. It then dispatches ArrowUp
 to target the validated setup offset minus one. Setup geometry and target
 and setup request identity are retained in the raw sample. The offset must stay
 unchanged through activation, with the original viewport and selected row checked
@@ -391,7 +392,7 @@ Initial timing begins at the first eligible production review load after fixture
 publication. Its bounded frame observer starts before window completion. Warm
 timing begins immediately before its first input; observation includes all eight
 burst frames. Landing requires the actual scroll viewport's first index to match
-the final target, or the exact active row index within the viewport for keyboard, with current owner,
+the final target, or the exact active and highlighted row within the viewport for keyboard, with current owner,
 matching DOM row identities, at most 256 rows and complete viewport coverage.
 The first two such actual recorded frames are coverage/paint-opportunity
 observations independently of outstanding requests. Coverage can therefore be
@@ -402,8 +403,9 @@ frame; `pending` describes the second visible frame and `settlement_pending` the
 final accounting boundary. Raw uncovered intervals end at the first paint
 opportunity. These observations do not measure actual compositor presentation. Raw uncovered
 frame intervals, request count/concurrency, offsets, action/view ownership and
-discarded responses identify remaining gaps. Plan's highlight RPC before a
-keyboard window read remains inside gesture-to-coverage time.
+discarded responses identify remaining gaps. Keyboard timing includes the
+bounded read across the window edge. Deferred Details reads do not determine
+when the row lands or when window accounting settles.
 
 Browser `performance.now()` measures the viewport-intent callback (or direct
 window call when no callback owns it) to native submission, direct call readiness

@@ -919,9 +919,9 @@ async function gapWhileShown() {
 // ever being published.
 async function lostMutationDuringLoad() {
   const { task } = await freshReview();
-  // The table's keyboard travel names a row of the shown window.
+  // Ctrl-click starts a range against the shown window.
   const row = integrity(task).window.rows[0];
-  pages().onHighlight(integrity(task), "replace", row.node_id, true, row.visible_index, null);
+  pages().onHighlight(integrity(task), "toggle", row.node_id, false, undefined, null, null);
   await settle();
   const sent = typeof cell.loseMutation === "function";
   // A Gap starts a load beside the pending mutation.
@@ -1398,6 +1398,9 @@ function advanceView(query) {
 async function cachedReturn(evict) {
   const { task } = await freshReview(CACHEABLE);
   const { summary, window } = review(task);
+  const clicked = surface === "plan" ? FOCUS : INVENTORY_NODE;
+  pages().onHighlight(review(task), "replace", clicked);
+  await settle();
   const mark = cell.calls.length;
   probe.select(OTHER);
   await settle();
@@ -1414,8 +1417,8 @@ async function cachedReturn(evict) {
     otherOpens: reviewCallsSince(returning).filter(call => call.name.startsWith("open") && !isLoad(call)).length,
     freshSummary: shown.summary !== summary, sameWindow: shown.window === window,
     details: reviewCallsSince(returning).filter(call => call.name === DETAIL_COMMAND)
-      .map(call => call.args[2] === summary.highlight_focus_node_id),
-    sameFocus: shown.summary.highlight_focus_node_id === summary.highlight_focus_node_id };
+      .map(call => call.args[2] === clicked),
+    sameFocus: shown.localNodeId === clicked };
 }
 
 async function planCacheMiss(changedSelection) {

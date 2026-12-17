@@ -53,8 +53,7 @@ _WAIT_REVIEW_DIAGNOSTIC = frozenset({
     "rowClickDispatched", "detailObserved",
     "clickedRowConnectedBeforeClick", "clickedRowConnectedAfterClick",
     "rowClickEventObserved", "highlightMutationAdmitted",
-    "highlightMutationCompleted", "postHighlightWindowAdmitted",
-    "postHighlightWindowCompleted", "currentMatchingRowHighlightedAtTimeout",
+    "currentMatchingRowHighlightedAtTimeout",
     "originalClickedRowConnectedAtTimeout", "executionDetailAdmitted",
     "executionDetailCompleted",
 })
@@ -125,8 +124,8 @@ class _ExecutionReviewPhase:
         self.release: dict[str, object] | None = None
         self.window: dict[str, object] | None = None
         self.detail: dict[str, object] | None = None
-        self.highlight_mutation: dict[str, object] | None = None
-        self.post_highlight_window: dict[str, object] | None = None
+        self.highlight_admissions = 0
+        self.plan_window_admissions = 0
         self.execution_detail_attempt: dict[str, object] | None = None
         self.inventory_open: dict[str, object] | None = None
         self.inventory_window: dict[str, object] | None = None
@@ -242,25 +241,10 @@ class _ExecutionReviewPhase:
             return
         if name == "refresh_inventory":
             self.refresh_admissions += 1
-        if name == "mutate_plan_highlight" and self.highlight_mutation is None:
-            self.highlight_mutation = {
-                "admitted": admitted, "completed": None,
-                "node_id": payload.node_id,
-                "expected_view_revision": payload.expected_view_revision,
-                "expected_highlight_revision": payload.expected_highlight_revision,
-                "result_view_revision": None, "result_highlight_revision": None,
-                "disposition": None,
-            }
-        elif name == "get_plan_window" and self.post_highlight_window is None:
-            mutation = self.highlight_mutation
-            if (mutation is not None and type(mutation.get("completed")) is int
-                    and payload.expected_revision == mutation.get("result_view_revision")):
-                self.post_highlight_window = {
-                    "admitted": admitted, "completed": None,
-                    "expected_view_revision": payload.expected_revision,
-                    "result_view_revision": None, "result_highlight_revision": None,
-                    "matches_mutation": False,
-                }
+        elif name == "mutate_plan_highlight":
+            self.highlight_admissions += 1
+        elif name == "get_plan_window":
+            self.plan_window_admissions += 1
         elif name == "get_execution_detail" and self.execution_detail_attempt is None:
             self.execution_detail_attempt = {
                 "admitted": admitted, "completed": None,
@@ -281,16 +265,6 @@ class _ExecutionReviewPhase:
         payload: object, result: object,
     ) -> None:
         if self.plan is None or payload.task_id != self.plan["task_id"]:
-            return
-        if name == "mutate_plan_highlight":
-            attempt = self.highlight_mutation
-            if attempt is not None and attempt["admitted"] == admitted:
-                attempt.update({
-                    "completed": completed,
-                    "result_view_revision": result.get("view_revision"),
-                    "result_highlight_revision": result.get("highlight_revision"),
-                    "disposition": result.get("disposition"),
-                })
             return
         if name == "start_execution":
             if payload.request_id != self.plan["request_id"]:
@@ -360,22 +334,6 @@ class _ExecutionReviewPhase:
                 raise ValueError("released session does not match execution or an observed activity")
             return
         if name == "get_plan_window" and self.release is not None:
-            trace = self.post_highlight_window
-            mutation = self.highlight_mutation
-            if (trace is not None and mutation is not None
-                    and trace["admitted"] == admitted):
-                matches = bool(
-                    result.get("disposition") == "current"
-                    and trace["expected_view_revision"] == mutation["result_view_revision"]
-                    and result.get("view_revision") == mutation["result_view_revision"]
-                    and result.get("highlight_revision") == mutation["result_highlight_revision"]
-                )
-                trace.update({
-                    "completed": completed,
-                    "result_view_revision": result.get("view_revision"),
-                    "result_highlight_revision": result.get("highlight_revision"),
-                    "matches_mutation": matches,
-                })
             execution = result.get("execution") if type(result) is dict else None
             rows = result.get("rows") if type(result) is dict else None
             visible_row = next((
@@ -853,8 +811,8 @@ class _ExecutionReviewPhase:
             return deepcopy({
                 "plan": self.plan, "execution": self.execution, "release": self.release,
                 "window": self.window, "detail": self.detail,
-                "highlight_mutation": self.highlight_mutation,
-                "post_highlight_window": self.post_highlight_window,
+                "highlight_admissions": self.highlight_admissions,
+                "plan_window_admissions": self.plan_window_admissions,
                 "execution_detail_attempt": self.execution_detail_attempt,
                 "inventory_open": self.inventory_open,
                 "inventory_window": self.inventory_window,
@@ -877,8 +835,7 @@ class _ExecutionReviewPhase:
     def diagnostic_trace(self) -> dict[str, object]:
         with self.lock:
             return deepcopy({
-                "highlight_mutation": self.highlight_mutation,
-                "post_highlight_window": self.post_highlight_window,
+                "highlight_admissions": self.highlight_admissions,
                 "execution_detail_attempt": self.execution_detail_attempt,
             })
 
@@ -1137,6 +1094,7 @@ _PAGE = r"""
   rows.dispatchEvent(new Event('scroll'));
   await until(() => rows.scrollTop > 0, 'nonzero execution viewport');
   window.__executionReviewProgress.scrollObserved = true;
+  const windowsBeforeClick = (await control()).exact.plan_window_admissions;
   const row = await until(() => {
     const listRect = rows.getBoundingClientRect();
     return [...rows.querySelectorAll('[data-node-id]')].find((value) => {
@@ -1206,9 +1164,14 @@ _PAGE = r"""
   const adoptedRow = await until(() => {
     observeDisconnection();
     return [...rows.querySelectorAll('[data-node-id]')]
-      .find(candidate => candidate.dataset.nodeId === focusedNodeId
+      .find(candidate => candidate === row && candidate.dataset.nodeId === focusedNodeId
+        && candidate.ariaSelected === 'true' && activeNodeId() === focusedNodeId
         && candidate.dataset.highlighted === 'true' && candidate.isConnected) ?? null;
   }, 'adopted-row');
+  const afterClick = (await control()).exact;
+  if (afterClick.highlight_admissions !== 0 || afterClick.plan_window_admissions !== windowsBeforeClick) {
+    throw new Error('loaded operation click requested a host highlight or window');
+  }
   observeDisconnection();
   scrollInteractionDiagnostic.afterDetail = interactionFact(adoptedRow);
   const rowActivationFocused = document.activeElement === treeRoot
@@ -1640,15 +1603,7 @@ def _drive(window: object, phase: _ExecutionReviewJourney, recorder: _Recorder, 
         clickedRowConnectedBeforeClick: progress.clickedRowConnectedBeforeClick === true,
         clickedRowConnectedAfterClick: progress.clickedRowConnectedAfterClick === true,
         rowClickEventObserved: progress.rowClickEventObserved === true,
-        highlightMutationAdmitted: state?.exact?.highlight_mutation?.node_id === clickedNodeId
-          && Number.isSafeInteger(state.exact.highlight_mutation.admitted),
-        highlightMutationCompleted: state?.exact?.highlight_mutation?.node_id === clickedNodeId
-          && Number.isSafeInteger(state.exact.highlight_mutation.completed),
-        postHighlightWindowAdmitted: state?.exact?.highlight_mutation?.node_id === clickedNodeId
-          && Number.isSafeInteger(state?.exact?.post_highlight_window?.admitted),
-        postHighlightWindowCompleted: state?.exact?.highlight_mutation?.node_id === clickedNodeId
-          && state?.exact?.post_highlight_window?.matches_mutation === true
-          && Number.isSafeInteger(state.exact.post_highlight_window.completed),
+        highlightMutationAdmitted: state?.exact?.highlight_admissions > 0,
         currentMatchingRowHighlightedAtTimeout: currentMatchingRow?.dataset.highlighted === 'true'
           && currentMatchingRow.getAttribute('aria-selected') === 'true',
         originalClickedRowConnectedAtTimeout: clickedRow?.isConnected === true,

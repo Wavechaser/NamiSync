@@ -930,11 +930,13 @@ window.addEventListener("error", (event) => {
   // The tree root owns focus; aria-activedescendant and data-active mark the active row.
   const planRoot = fresh.querySelector('.nami-plan-review__rows');
   const activeRow = () => document.getElementById(planRoot.getAttribute('aria-activedescendant') ?? '');
+  const activeHighlight = row => row?.isConnected && activeRow() === row
+    && row.dataset.active === "true" && row.dataset.highlighted === "true" && row.ariaSelected === "true";
   const highlightedRow = () => fresh.querySelector(`[data-node-id="${selectionNode}"]`);
-  highlightedRow().querySelector('.nami-file-row__name').click();
-  await until(() => highlightedRow()?.dataset.highlighted === "true"
-    && document.activeElement === planRoot && activeRow() === highlightedRow()
-    && highlightedRow().dataset.active === "true" && fresh.dataset.pending === "", "row highlight roundtrip");
+  const loadedRow = highlightedRow();
+  loadedRow.querySelector('.nami-file-row__name').click();
+  await until(() => loadedRow === highlightedRow() && activeHighlight(loadedRow)
+    && document.activeElement === planRoot && fresh.dataset.pending === "", "local row highlight");
   const focusViewport = fresh.querySelector('.nami-plan-review__list');
   const focusScrollOffset = (visibleIndex(highlightedRow()) + 2) * 24;
   focusViewport.scrollTop = focusScrollOffset;
@@ -980,13 +982,12 @@ window.addEventListener("error", (event) => {
   // Arrows on a row checkbox still drive the table.
   const childArrowRow = fresh.querySelector(`[data-node-id="${selectionNode}"]`);
   const childCheckbox = childArrowRow.querySelector('input[type="checkbox"]');
-  // The checkbox's focus makes its row active, and the active row moves only
-  // when the arrow's reply paints, to the row below it (M2-B15).
+  // The checkbox's focus makes its row active. Down moves to the row below it.
   const childArrowTarget = visibleIndex(childArrowRow) + 1;
   childCheckbox?.focus({focusVisible: true});
   childCheckbox?.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true}));
   await until(
-    () => activeRow() && visibleIndex(activeRow()) === childArrowTarget
+    () => childArrowRow.isConnected && activeHighlight(activeRow()) && visibleIndex(activeRow()) === childArrowTarget
       && fresh.dataset.pending === "",
     "ArrowDown from child checkbox",
   );
@@ -1025,8 +1026,7 @@ window.addEventListener("error", (event) => {
   for (const type of ["mousedown", "click"]) document.removeEventListener(type, observePointer, true);
   await until(() => {
     pointerRow = fresh.querySelector(`[data-node-id="${pointerNode}"]`);
-    return pointerRow?.isConnected && pointerRow.dataset.highlighted === "true"
-      && activeRow() === pointerRow && fresh.dataset.pending === "";
+    return activeHighlight(pointerRow) && fresh.dataset.pending === "";
   }, "pointer focus row");
   if (pointerEvents.map(({type}) => type).join() !== "mousedown,click"
       || !pointerEvents.every(({trusted}) => trusted)) throw new Error("Plan row press was not one trusted click");
@@ -1126,7 +1126,8 @@ window.addEventListener("error", (event) => {
   tabTarget.focus({focusVisible: true});
   window.__namiPlanTabStage = "arrow-ready";
   await until(() => window.__namiPlanTabAck === "arrow", "native Plan ArrowDown on a row control", 1200);
-  await until(() => activeRow() !== tabActive && fresh.dataset.pending === "", "ArrowDown from the active row's control");
+  await until(() => activeRow() !== tabActive && activeHighlight(activeRow())
+    && fresh.dataset.pending === "", "ArrowDown from the active row's control");
   if (document.activeElement !== planRoot) throw new Error("travel from a row control must return focus to the Plan root");
   const changedRows = fresh.querySelector(".nami-plan-review__rows").textContent;
   const freshExecute = fresh.querySelector('[data-action="execute"]');

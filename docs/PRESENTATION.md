@@ -224,29 +224,28 @@ selection refresh validates its own operation using the direct contribution
 (rollup minus immediate-child rollups), never the subtree total. Descendant
 eligibility cannot authorize an unavailable parent operation.
 
-Plan and Inventory share row highlighting, separate from checkbox selection. Plain clicks replace the
-highlighted set; Ctrl-click toggles; Shift-click extends from the retained
-anchor; Ctrl+Shift-click adds a range. Arrow keys move focus, Shift+arrows
-extend, and Escape clears. Every arrow, Home and End names an absolute visible
-index beside the table's travel origin; repeated arrows retain one latest
-desired visible index, clamped on every input. The endpoint uses the existing
-`replace` or `extend` gesture, with the node identity when the row is loaded;
-an off-window endpoint is resolved through a revisioned window read. This is
-not a deselection gesture, and Python continues to own range membership.
-The browser sends only a compact gesture endpoint with expected view/highlight revisions. Python
+Plan and Inventory share row highlighting, separate from checkbox selection. Plain clicks and
+ordinary keyboard travel replace the local highlight and abandon any
+staged range. Escape clears locally. Loaded movement needs no host command
+or window. Off-window movement reads one bounded window and moves on
+adoption. Coalesce held-arrow details for the last row. Ctrl-click toggles,
+Shift extends from the current anchor and Ctrl+Shift adds a range. Seed
+a new range from the local origin. Only a staged revision matching both
+summary and window admits host marks for painting and checkbox scope.
+For ranges the browser sends only a compact gesture endpoint with expected view/highlight revisions. Python
 resolves ranges against the full ordered visible view, including off-window rows;
 multiple highlighted rows contribute only their directly associated file or
 operation. A single highlighted folder retains matching descendant scope.
 When a target is outside the retained window, the
 browser requests that window before painting the returned focus/highlight flags.
-An off-window moving highlight requests up to 32 leading rows before the
+An off-window range extension requests up to 32 leading rows before the
 authoritative focus index, clamped at zero, within the unchanged 256-row limit.
 This provides leading coverage when browser focus reveals preceding rows;
-in-window and pointer highlight reads retain the displayed window offset.
+in-window and pointer range reads retain the displayed window offset.
 Window rows carry highlight flags; scrolling, sorting and collapse preserve them,
 while search/filter changes clear them. Manual scrolling leaves the highlight and
 active row in place; the next Up or Down names the row beside the active row,
-and the active row moves only when the reply paints. The captured highlight
+moving immediately for a loaded row or when its window lands. The captured highlight
 revision still fences a range extension. Pointer highlighting
 does not request a keyboard focus ring; `:focus-visible` remains the
 keyboard-only ring. Checkboxes change membership without changing
@@ -262,8 +261,7 @@ gesture on the folder now under the active row. A scroll page reflecting a
 pending step can await its receipt while the read still belongs to that
 view. Only an accepted page publishes its matching summary.
 Home/End in Plan and
-Inventory resolve the first/last visible row through the same bounded read and
-highlight queue.
+Inventory move to the first or last visible row with a bounded read if needed.
 
 A first Inventory view opened from a scan checks every indexed file,
 including files outside the current filter or window; folder checkboxes reflect

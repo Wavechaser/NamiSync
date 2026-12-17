@@ -1,3 +1,4 @@
+import { focusedIndex, focusedNode, highlightedRow, stagedRow } from "./row_highlight.js";
 import * as record from "./task_record.js";
 import { createTableHeader, createTree, selectPaintedRow } from "./data_table.js";
 import { decoratePlanRow, updatePlanRowExecution } from "./plan.js";
@@ -398,11 +399,11 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
   }
 
   function setRowHighlight(rowElement, row, review) {
-    const highlighted = row.highlighted === true;
+    const highlighted = highlightedRow(review, row);
     rowElement.dataset.highlighted = String(highlighted);
     rowElement.ariaSelected = String(highlighted);
     const checkbox = rowControls.get(rowElement).checkbox;
-    if (checkbox !== null) checkbox.ariaLabel = highlighted && review.summary.highlighted_count > 1
+    if (checkbox !== null) checkbox.ariaLabel = stagedRow(review, row) && review.summary.highlighted_count > 1
       ? "Select highlighted operations only" : `Select ${row.display}`;
   }
 
@@ -851,7 +852,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     const highlightRevision = review.summary.highlight_revision ?? review.window.highlight_revision ?? 0;
     const progress = rowProgress(task);
     rowState = {
-      disabled, committed, highlightRevision, progress, verificationView: record.workPane(task) === "verify",
+      disabled, committed, highlightRevision, localNodeId: review.localNodeId, stagedRevision: review.stagedRevision, progress, verificationView: record.workPane(task) === "verify",
       activeOperationId: progress?.activeItem?.item_id ?? null,
     };
     tree.setEmptyText(review.summary.filter_counts?.all === 0 ? "Plan is empty" : NO_MATCH_MESSAGE);
@@ -890,12 +891,13 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
           tree.commitPassiveWindow(generation, window);
         }
         else tree.commitWindow(generation, window, null, false);
-        if (reopening) tree.restoreViewport(review.scrollTop, review.summary.highlight_focus_visible_index);
+        if (reopening) tree.restoreViewport(review.scrollTop, focusedIndex(review));
         else if (previous === null) tree.setScrollTop(window.offset * ROW_HEIGHT);
       }
       committedWindow = window;
       admitted = null;
-    } else if (painted.highlightRevision !== highlightRevision || painted.disabled !== disabled
+    } else if (painted.localNodeId !== review.localNodeId || painted.stagedRevision !== review.stagedRevision
+        || painted.highlightRevision !== highlightRevision || painted.disabled !== disabled
         || painted.committed !== committed || painted.progress !== progress
         || painted.verificationView !== rowState.verificationView) {
       reuse = "same";
@@ -1227,7 +1229,7 @@ export function createPlanReviewPanel(callbacks, detailsState = { expanded: fals
     }
     if (focusedPlanRequestId !== review.summary.request_id) focusedPlanRow = null;
     focusedPlanRequestId = review.summary.request_id;
-    const focusNodeId = review.summary.highlight_focus_node_id;
+    const focusNodeId = focusedNode(review);
     if (focusNodeId === null) focusedPlanRow = null;
     else {
       const visibleFocus = review.window.rows.find((row) => row.node_id === focusNodeId);

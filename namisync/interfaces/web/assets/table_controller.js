@@ -55,12 +55,12 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     pendingFollowTop = null;
     resetTravel();
   }
-  function beginRequest(index, kind) {
+  function beginRequest(index, kind, start, from) {
     generation += 1;
     cancelPending();
     settled = null;
     pendingFollowTop = null;
-    pending = Object.freeze({generation, index, kind, direction,
+    pending = Object.freeze({generation, index, kind, direction, start, from,
       scrollTop: kind === "scroll" ? viewport.scrollTop : null,
       clientHeight: kind === "scroll" ? height() : null});
     return generation;
@@ -120,16 +120,23 @@ export function createTableController(viewport, rowHeight, topInset, callbacks) 
     else schedule();
     return true;
   }
-  function requestWindow(index, kind, start = Math.max(0, index - 32)) {
+  function requestWindow(index, kind, start = Math.max(0, index - 32), from) {
     if (kind === "scroll" && pending?.kind === "scroll" && pending.direction === direction) return;
-    const requestGeneration = beginRequest(index, kind);
+    // A held arrow can keep moving within the same requested review window.
+    // Plain trees and row-key reveals have no travel origin and own exact reads.
+    if (from !== undefined && pending?.from !== undefined
+        && index >= pending.start && index < pending.start + 256) {
+      pending = Object.freeze({...pending, index, from});
+      return;
+    }
+    const requestGeneration = beginRequest(index, kind, start, from);
     try { callbacks.requestIndex(index, requestGeneration, start); }
     catch (error) {
       if (pending?.generation === requestGeneration) clearPending();
       throw error;
     }
   }
-  function requestKeyboard(index) { resetTravel(); requestWindow(index, "keyboard"); }
+  function requestKeyboard(index, from) { resetTravel(); requestWindow(index, "keyboard", undefined, from); }
   function invalidateInternalRequest() {
     if (pending?.kind === "keyboard" || pending?.kind === "scroll") invalidate();
   }

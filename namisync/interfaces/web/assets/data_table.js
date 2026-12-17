@@ -1,6 +1,6 @@
 import { createIcon } from "./icons.js";
 import { renderFilesystemText, updateText } from "./render.js";
-import { keyboardHighlightGesture, pointerHighlightGesture } from "./row_highlight.js";
+import { keyboardHighlightGesture, pointerHighlightGesture, stagedRow } from "./row_highlight.js";
 import { createTableColumns } from "./table_columns.js";
 import { createTableController } from "./table_controller.js";
 
@@ -11,8 +11,12 @@ let nextTreeId = 1;
 export function selectPaintedRow(callbacks, review, window, nodeId, checked) {
   if (window === null || window !== review.window) return;
   const row = window.rows.find(value => value.node_id === nodeId);
-  if (row?.highlighted) callbacks.onHighlightedSelect?.(review, checked);
-  else if (row !== undefined) callbacks.onSelect?.(review, row, checked);
+  if (row === undefined) return;
+  if (review.stagedRevision != null && (review.stagedRevision !== window.highlight_revision
+      || review.stagedRevision !== review.summary.highlight_revision)) {
+    callbacks.onSelectionConflict?.(review);
+  } else if (stagedRow(review, row)) callbacks.onHighlightedSelect?.(review, checked);
+  else callbacks.onSelect?.(review, row, checked);
 }
 
 // The header row: one cell per column, given as {name, label, minimum} plus
@@ -149,8 +153,7 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   const highlight = optionalCallback(callbacks, "highlight");
   const resized = optionalCallback(callbacks, "resized");
   const interrupt = callbacks.interrupt === undefined ? null : optionalCallback(callbacks, "interrupt");
-  // The row the page's pending keyboard travel is heading for, or null; the
-  // page owns it for as long as that travel runs.
+  // The endpoint of a pending range extension, owned by the page.
   const pendingTravelTarget = optionalCallback(callbacks, "pendingTravelTarget");
   const emptyText = callbacks.emptyText ?? null;
   if (emptyText !== null && typeof emptyText !== "string") {
@@ -290,9 +293,15 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       element.addEventListener("click", (event) => {
         if (inRowControl(event.target)) return;
         if (callbacks.interactionAllowed?.() === false) return;
+        const from = activeVisibleIndex;
+        const origin = activeNodeId;
         acceptRenderedIntent(entry, callbacks.highlight === undefined);
         root.focus({preventScroll: true});
-        if (callbacks.highlight !== undefined) highlight(pointerHighlightGesture(event), row.node_id);
+        if (callbacks.highlight !== undefined) {
+          const gesture = pointerHighlightGesture(event);
+          if (gesture === "replace") highlight(gesture, row.node_id);
+          else highlight(gesture, row.node_id, false, undefined, from, origin);
+        }
         activate(row.node_id, event);
       });
       element.addEventListener("contextmenu", (event) => {
@@ -352,17 +361,26 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
       if (anchorMatches && window.anchor_visible_index === null) clearActive();
       else if (anchorMatches) activeVisibleIndex = window.anchor_visible_index;
       else if (viewChanged) activeVisibleIndex = null;
-      // Only a painted keyboard reply, or a plain table's own key travel, names
-      // a row to make active. A reply whose window lacks its focus node, and
-      // every other commit, leave the active node as it is.
+      // A range reply names a node. Plain travel names an index in the
+      // admitted window. A missing destination leaves the active row alone.
       let target = null;
       if (preferredNodeId !== null) {
         target = entries.find(entry => entry.row.node_id === preferredNodeId) ?? null;
-      } else if (requestKind === "keyboard" && pendingAction === null && callbacks.highlight === undefined) {
+      } else if (requestKind === "keyboard" && pendingAction === null) {
         target = renderedByIndex.get(admittedRequest.index) ?? null;
       }
       if (target !== null) {
         setActive(target, reveal && requestKind !== "scroll", true);
+        if (preferredNodeId === null && callbacks.highlight !== undefined) {
+          // Inventory adopts its window after commit returns. A newer input
+          // or window supersedes this step before the page can mark its row.
+          const pending = pendingRowAction = admittedRequest;
+          queueMicrotask(() => {
+            if (disposed || pendingRowAction !== pending) return;
+            pendingRowAction = null;
+            if (activeElement === target.element) highlight("replace", target.row.node_id, true, pending.index, pending.from);
+          });
+        }
         return;
       }
       attachActive();
@@ -384,7 +402,8 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
         if (current?.element === activeElement && current.row.node_id === pending.nodeId) {
           // Paging a folder back in can reconcile a late arrow. Its new
           // checkbox scope was never the target of the original Space.
-          if (pending.event.key === " " && pending.highlightRevision !== painted.highlightRevision) {
+          if (pending.event.key === " " && (pending.highlightRevision !== painted.highlightRevision
+              || pending.stagedRevision !== viewportRecord?.()?.stagedRevision)) {
             callbacks.selectionConflict?.();
           } else actOnActiveRow(pending.event, true);
         }
@@ -455,10 +474,9 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     root.removeAttribute("aria-activedescendant");
   }
 
-  // Moves the active row to a row in a table without a highlight callback;
-  // a table with one travels through travel(). A row outside the window is
-  // paged in first.
-  function navigateTo(visibleIndex) {
+  // A loaded step is local. On departure retire pending travel, then mark
+  // the destination only when its window commits.
+  function navigateTo(visibleIndex, from) {
     pendingRowKey = null;
     pendingRowAction = null;
     table.resetTravel();
@@ -468,16 +486,17 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     const rendered = renderedByIndex.get(visibleIndex);
     if (rendered !== undefined) {
       acceptRenderedIntent(rendered, true, true);
+      if (callbacks.highlight !== undefined) highlight("replace", rendered.row.node_id, true, visibleIndex, from);
       return;
     }
-    table.requestKeyboard(visibleIndex);
+    if (callbacks.highlight !== undefined) highlight("replace", null, true, visibleIndex, from);
+    table.requestKeyboard(visibleIndex, from);
   }
 
-  // Where keyboard travel starts: the row the page's pending travel is heading
-  // for, else the active row (kept while it is detached), else, with no active
-  // row, the first fully visible row.
+  // Start at the pending step or range endpoint, then the active row (even
+  // detached), then the first fully visible row.
   function travelOrigin() {
-    const pending = pendingTravelTarget() ?? null;
+    const pending = table.keyboardIndex ?? pendingTravelTarget();
     if (Number.isSafeInteger(pending) && pending >= 0 && pending < table.total) return pending;
     return activeVisibleIndex ?? firstVisibleIndex();
   }
@@ -492,21 +511,17 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
   // The one emitter of keyboard travel in a table with a highlight callback:
   // Up and Down, plain or Shift, name the row beside travelOrigin(), Home and
   // End the first or last row, and ArrowRight and ArrowLeft the active row's
-  // child or parent (`to`). Only Shift+Up and Shift+Down extend; the rest
-  // replace. Each carries {index, from: origin}, and the node when that row
-  // is rendered. The active row stays until the page
-  // paints the server's reply, which commits it with the highlight's node.
+  // child or parent (`to`). Only a range waits for the host's highlight.
   function travel({move, extend = false, to = null}) {
     const from = to === null ? travelOrigin() : activeVisibleIndex;
-    // Travel supersedes a pending keyboard or scroll read of the table's own.
-    table.invalidateInternalRequest();
     const total = table.total;
     if (total <= 0) return;
     const index = to !== null ? Math.max(0, Math.min(total - 1, to))
       : move === "first" ? 0 : move === "last" ? total - 1
         : from === null ? (move > 0 ? 0 : total - 1) : Math.max(0, Math.min(total - 1, from + move));
-    const rendered = renderedByIndex.get(index);
-    highlight(extend ? "extend" : "replace", rendered?.row.node_id ?? null, true, index, from);
+    if (!extend) return navigateTo(index, from);
+    table.invalidateInternalRequest();
+    highlight("extend", renderedByIndex.get(index)?.row.node_id ?? null, true, index, from);
   }
 
   function acceptRenderedIntent(entry, reveal = true, travel = false) {
@@ -644,7 +659,8 @@ export function createTree(root, callbacks = {}, rowHeight, viewport = root, top
     if (renderedByIndex.has(activeVisibleIndex) || activeVisibleIndex < 0 || activeVisibleIndex >= table.total) return "act";
     event.preventDefault();
     table.resetTravel();
-    pendingRowKey = {event, nodeId: activeNodeId, highlightRevision: painted.highlightRevision};
+    pendingRowKey = {event, nodeId: activeNodeId, highlightRevision: painted.highlightRevision,
+      stagedRevision: viewportRecord?.()?.stagedRevision};
     table.requestKeyboard(activeVisibleIndex);
     return "wait";
   }

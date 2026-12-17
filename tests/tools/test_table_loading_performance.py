@@ -302,7 +302,7 @@ def _receipt(case="plan-base", viewport_height=480):
             "input_span_ns": 0, "covered_after_last_input_ns": 10,
             "paint_opportunity_after_last_input_ns": 20, "settlement_after_last_input_ns": 30,
             "total": total, "target": target, "first": target, "last": target + 20, "offset": target,
-            "active_index": target, "active_node_id": "node", "first_node_id": "node",
+            "active_index": target, "active_node_id": "node", "active_highlighted": True, "first_node_id": "node",
             "setup_offset": setup_offset if kind == "keyboard" else None,
             "setup_request_id": f"setup-{index}" if kind == "keyboard" else None,
             "setup_first": 20032 if kind == "keyboard" else None, "setup_last": setup_last if kind == "keyboard" else None,
@@ -398,6 +398,23 @@ globalThis.performance = {now: () => timestamp};
 globalThis.__tableLoadingApp = {snapshot: () => ({task_id:'task'})};
 """ + prelude + """
 const hook = globalThis.__tableLoading;
+const row = {id:'active', dataset:{nodeId:'local', highlighted:'true'}, ariaSelected:'true'};
+const root = {scrollTop:0, clientHeight:48, querySelectorAll:()=>[row], querySelector:()=>({getAttribute:()=>row.id})};
+globalThis.document = {querySelector:()=>({querySelector:()=>root}), hasFocus:()=>true};
+const review = {activeNodeId:'local', summary:{highlight_focus_node_id:'stale'},
+  window:{total:1, offset:0, rows:[{node_id:'local',visible_index:0}]}};
+globalThis.__tableLoadingApp.currentTask = () => ({id:'task',snapshot:{sessionId:'session'},
+  review:{review, inventoryReview:review}});
+for (const component of ['plan','inventory']) {
+  const sample = () => hook.coverage(component,{task_id:'task',session_id:'session'});
+  assert.equal(sample().active_index, 0);
+  assert.equal(sample().active_highlighted, true);
+  row.ariaSelected = 'false';
+  assert.equal(sample().active_highlighted, false);
+  row.ariaSelected = 'true';
+}
+hook.submit({command:'mutate_plan_highlight'});
+assert.match(hook.fatal, /host highlight mutation/);
 const attempt = {command:'get_plan_window',requestId:'refused',result:{error:new Error('actual schema rejection'),value:null}};
 hook.read('plan', 0); hook.submit(attempt, JSON.stringify({payload:{task_id:'task',offset:0}}));
 hook.native(attempt.requestId);
@@ -439,7 +456,7 @@ assert.equal(gestures[1].covered_ns, 80000000);
 assert.equal(gestures[1].covered_after_last_input_ns, 10000000);
 assert.equal(gestures[1].input_span_ns, 70000000);
 assert.deepEqual(gestures[1].input_cadence_ms, [7,8,11,14,11,9,10]);
-const offscreen = {...targetFrame,active_index:-1,last:20};
+const offscreen = {...targetFrame,active_highlighted:true,active_index:-1,last:20};
 await assert.rejects(observe({kind:'keyboard',iteration:1,started:0,
   frames:[{timestamp:8,value:offscreen},{timestamp:16,value:offscreen}]}, -1), /frame interval was not observed/);
 """, encoding="utf-8")
@@ -460,6 +477,7 @@ await assert.rejects(observe({kind:'keyboard',iteration:1,started:0,
     lambda value: (value.update(host=[]), value["browser"].update(requests=[])),
     lambda value: value["browser"]["gestures"][1].update(first=0),
     lambda value: value["browser"]["gestures"][-1].update(active_index=0),
+    lambda value: value["browser"]["gestures"][-1].update(active_highlighted=False),
     lambda value: value["browser"]["fixture"].update(visible_rows=120000),
     lambda value: value["browser"]["profile"].update(theme="dark"),
     lambda value: value["browser"]["gestures"][-1].update(setup_offset=20031),

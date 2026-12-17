@@ -231,7 +231,7 @@ globalThis.Element = ElementFake;
 globalThis.HTMLElement = ElementFake;
 globalThis.HTMLInputElement = ElementFake;
 globalThis.document = new DocumentFake();
-globalThis.window = document.defaultView;
+globalThis.window = Object.assign(document.defaultView, {setTimeout, clearTimeout});
 globalThis.getComputedStyle = () => ({ fontSize: "16px" });
 
 const assetRoot = dirname(process.argv[2]);
@@ -665,6 +665,7 @@ review.summary = { ...summary, highlight_focus_node_id: row.node_id, highlight_r
 panel.render(task);
 assert.ok(findText(planItemPane, "Planned action"), "focused Plan row reveals planned facts");
 row.highlighted = true;
+review.stagedRevision = review.window.highlight_revision = 2;
 review.summary = {...review.summary, highlighted_count:2, highlight_revision:2};
 panel.render(task);
 const scopedCheckbox = findByClass(panel.element, "nami-plan-review__rows").children
@@ -673,6 +674,7 @@ assert.equal(scopedCheckbox.ariaLabel, "Select highlighted operations only");
 review.summary = {...review.summary, highlighted_count:1, highlight_revision:3};
 panel.render(task);
 assert.equal(scopedCheckbox.ariaLabel, `Select ${row.display}`, "singleton scope restores the row label");
+review.stagedRevision = null;
 row.highlighted = false;
 assert.ok(findText(planItemPane, hostile.replace("\u202e", "⟦U+202E⟧")));
 assert.ok(findText(planItemPane, "Dependencies"));
@@ -792,14 +794,14 @@ assert.deepEqual(calls.at(-1)[2], {
 
 const planRows = findByClass(panel.element, "nami-plan-review__rows");
 renderedRow.dispatch("click", { shiftKey: true });
-assert.deepEqual(calls.at(-1), ["onHighlight", review, "extend", row.node_id]);
+assert.deepEqual(calls.at(-1), ["onHighlight", review, "extend", row.node_id, false, undefined, row.visible_index, row.node_id]);
 assertSameNode(document.activeElement, planRows, "a row click focuses the tree root");
 assert.equal(planRows.getAttribute("aria-activedescendant"), renderedRow.id);
 assert.equal(renderedRow.dataset.active, "true", "the clicked row is the active row");
 renderedRow.dispatch("click", { ctrlKey: true });
-assert.deepEqual(calls.at(-1), ["onHighlight", review, "toggle", row.node_id]);
+assert.deepEqual(calls.at(-1), ["onHighlight", review, "toggle", row.node_id, false, undefined, row.visible_index, row.node_id]);
 renderedRow.dispatch("click", { ctrlKey: true, shiftKey: true });
-assert.deepEqual(calls.at(-1), ["onHighlight", review, "add-range", row.node_id]);
+assert.deepEqual(calls.at(-1), ["onHighlight", review, "add-range", row.node_id, false, undefined, row.visible_index, row.node_id]);
 planRows.dispatch("keydown", { key: "ArrowDown", shiftKey: true, target: planRows });
 const rowBelow = review.window.rows.find((value) => value.visible_index === row.visible_index + 1);
 assert.deepEqual(calls.at(-1), ["onHighlight", review, "extend", rowBelow.node_id, true,
@@ -855,7 +857,9 @@ assert.deepEqual(calls.at(-1), ["onSelect", review, row, false]);
   assert.equal(space(), true, "Space on the list is the active row's");
   assert.deepEqual(calls.at(-1), ["onSelect", review, row, true], "Space selects the active row as its checkbox does");
   const plainWindow = review.window;
-  review.window = { ...plainWindow, rows: plainWindow.rows.map((value) =>
+  review.summary = {...review.summary, highlight_revision:4};
+  review.stagedRevision = review.summary.highlight_revision;
+  review.window = { ...plainWindow, highlight_revision:review.stagedRevision, rows: plainWindow.rows.map((value) =>
     value.node_id === row.node_id ? { ...value, highlighted: true } : value) };
   panel.render(task);
   assert.equal(findByDataset(planRows, "nodeId", row.node_id).dataset.highlighted, "true");
@@ -866,6 +870,7 @@ assert.deepEqual(calls.at(-1), ["onSelect", review, row, false]);
   assert.equal(space(), true);
   assert.deepEqual(calls.at(-1), ["onHighlightedSelect", review, false],
     "Space on a highlighted row selects the highlighted set as its checkbox does");
+  review.stagedRevision = null;
   review.window = plainWindow;
   panel.render(task);
 }
@@ -2009,8 +2014,8 @@ movePanel.dispose();
   assert.deepEqual(afterFollow.filter(([name]) => name === "onHighlight").map((call) => call.slice(2)),
     [["replace", null, true, 11, 10]],
     "Down after a follow window travels from the retained active row, not the window's first rows");
-  assert.equal(afterFollow.some(([name]) => name === "onWindow"), false,
-    "the app's lookup pages the target in, not the table");
+  assert.equal(afterFollow.filter(([name]) => name === "onWindow").length, 1,
+    "the table pages in the target once");
   followPanel.dispose();
 }
 
@@ -3555,6 +3560,8 @@ const scrollReview = scrollTask.review.review;
     highlight_anchor_node_id: scrollReview.window.rows[1].node_id,
     highlight_focus_node_id: scrollReview.window.rows[3].node_id};
   scrollReview.summary = rangeSummary;
+  scrollReview.localNodeId = rangeSummary.highlight_focus_node_id;
+  scrollReview.stagedRevision = 7;
   const offRange = scrollReview.window.rows[10];
   const highlightsBefore = inputHighlights.length;
   await scrollApp.changePlanSelection(scrollReview, offRange, false);
@@ -3569,6 +3576,7 @@ const scrollReview = scrollTask.review.review;
   assert.notEqual(scrollReview.planDetail, null,
     "a selection change on a focused row rereads its detail, though a selection is pending");
   scrollReview.summary = oldSummary;
+  scrollReview.stagedRevision = scrollReview.localNodeId = null;
 }
 const scrollPane = findByClass(scrollApp.panel.element, "nami-plan-review");
 const scrollViewport = findByClass(scrollPane, "nami-plan-review__list");
@@ -3582,6 +3590,38 @@ const inputScroll = (name, index) => {
   scrollViewport.dispatch("scroll");
   document.defaultView.flushAnimationFrame();
 };
+{
+  // BUG-0391: a fresh list with no highlight, scrolled by a scroll that is not
+  // the user's. Focus marks the first fully visible row, 41; Down names row 42
+  // and its reply paints there, with no scroll to the top.
+  const keys = findByClass(scrollPane, "nami-plan-review__rows");
+  const nodeIndex = (nodeId) => Number.parseInt(nodeId.slice(5), 16);
+  scrollReview.summary = scrollSummary;
+  scrollViewport.scrollTop = 0;
+  scrollViewport.dispatch("scroll");
+  scrollReview.window = scrollWindow(0);
+  scrollApp.panel.render(scrollTask);
+  document.defaultView.flushAnimationFrame();
+  scrollViewport.scrollTop = 41 * ROW_HEIGHT;
+  scrollViewport.dispatch("scroll");
+  document.defaultView.flushAnimationFrame();
+  await settleScroll();
+  // Focus reaches the list without scrolling it, as Tab does.
+  keys.focus({preventScroll: true});
+  keys.dispatch("focus");
+  const marked = keys.children.find((child) => child.id === keys.getAttribute("aria-activedescendant"));
+  assert.equal(marked?.dataset.nodeId, scrollWindow(0).rows[41].node_id, "BUG-0391: focus marks the first fully visible row");
+  const before = inputHighlights.length;
+  keys.dispatch("keydown", {key: "ArrowDown"});
+  await settleScroll(); await scrollReview.highlightQueue; await settleScroll();
+  document.defaultView.flushAnimationFrame();
+  assert.equal(inputHighlights.length, before);
+  assert.equal(scrollReview.localNodeId, scrollWindow(0).rows[42].node_id, "BUG-0391: Down marks row 42");
+  assert.equal(keys.children.find((child) => child.id === keys.getAttribute("aria-activedescendant"))?.dataset.nodeId,
+    scrollWindow(0).rows[42].node_id, "BUG-0391: the active row follows the painted reply");
+  assert.equal(scrollViewport.scrollTop, 41 * ROW_HEIGHT, "BUG-0391: no scroll to the top");
+  scrollReply = null;
+}
 for (const name of ["wheel", "pointerdown", "touchstart"]) {
   scrollViewport.scrollTop = 0;
   scrollViewport.dispatch("scroll");
@@ -3603,74 +3643,19 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(scrollReads.length, readsBefore + 1, `${name} does not replace an accepted covering read`);
   scrollReply = null;
   const highlightBefore = inputHighlights.length;
-  let resolveHighlight;
-  highlightReply = {promise: new Promise((accept) => { resolveHighlight = accept; })};
-  // The tree root owns row keys; its rows carry no keyboard listeners.
   const keyRow = findByClass(scrollPane, "nami-plan-review__rows");
+  findByDataset(keyRow, "nodeId", response.rows[48].node_id).dispatch("click");
   keyRow.dispatch("keydown", {key: "ArrowDown"});
   await settleScroll();
-  assert.equal(inputHighlights.length, highlightBefore + 1);
-  assert.deepEqual(inputHighlights.at(-1).slice(3, 5),
-    ["replace", response.rows.find((value) => value.visible_index === 193).node_id],
-    `with no active row or highlight, Down after a ${name} lands below the first fully visible row 192`);
+  assert.equal(scrollReview.localNodeId, response.rows.find((value) => value.visible_index === 193).node_id);
   for (let index = 0; index < 10; index += 1) keyRow.dispatch("keydown", {key: "ArrowDown"});
+  assert.equal(scrollReview.localNodeId, response.rows.find((value) => value.visible_index === 203).node_id);
   const focusBefore = document.activeElement;
   inputScroll(name, 192);
   assert.equal(scrollReview.highlightNavigation, null, `${name} retires pending keyboard targets immediately`);
-  const receipt = {...scrollSummary, disposition: "applied", highlight_revision: 1,
-    highlight_focus_node_id: response.rows[0].node_id, highlight_focus_visible_index: 144};
-  resolveHighlight(receipt);
-  await settleScroll();
-  assert.equal(scrollReview.highlightReceipt, receipt, "an admitted mutation keeps custody after interruption");
-  assert.equal(scrollReview.summary, scrollSummary, "the retired highlight does not paint");
-  assert.equal(inputHighlights.length, highlightBefore + 1, "interruption retires the held repeat tail");
-  assert.equal(scrollReads.length, readsBefore + 1, "the retired highlight never reads to reclaim focus");
+  assert.equal(inputHighlights.length, highlightBefore, "held travel is local");
+  assert.equal(scrollReads.length, readsBefore + 1, "loaded travel needs no window");
   assertSameNode(document.activeElement, focusBefore, "input interruption prevents stale focus adoption");
-}
-{
-  // BUG-0391: a fresh list with no highlight, scrolled by a scroll that is not
-  // the user's. Focus marks the first fully visible row, 41; Down names row 42
-  // and its reply paints there, with no scroll to the top.
-  const keys = findByClass(scrollPane, "nami-plan-review__rows");
-  const nodeIndex = (nodeId) => Number.parseInt(nodeId.slice(5), 16);
-  scrollReview.summary = scrollSummary;
-  scrollViewport.scrollTop = 0;
-  scrollViewport.dispatch("scroll");
-  scrollReview.window = scrollWindow(0);
-  scrollApp.panel.render(scrollTask);
-  document.defaultView.flushAnimationFrame();
-  const strictHighlight = globalThis.planScrollHarness.mutatePlanHighlight;
-  globalThis.planScrollHarness.mutatePlanHighlight = (...args) => {
-    inputHighlights.push(args);
-    const [, , revision, , nodeId] = args;
-    const focus = nodeIndex(nodeId);
-    const reply = {...scrollSummary, disposition: "applied", highlight_revision: revision + 1,
-      highlight_anchor_node_id: `node-${focus.toString(16).padStart(32, "0")}`,
-      highlight_focus_node_id: `node-${focus.toString(16).padStart(32, "0")}`, highlight_focus_visible_index: focus};
-    scrollReply = {promise: Promise.resolve({...scrollWindow(0), highlight_revision: reply.highlight_revision})};
-    return Promise.resolve(reply);
-  };
-  scrollViewport.scrollTop = 41 * ROW_HEIGHT;
-  scrollViewport.dispatch("scroll");
-  document.defaultView.flushAnimationFrame();
-  await settleScroll();
-  // Focus reaches the list without scrolling it, as Tab does.
-  keys.focus({preventScroll: true});
-  keys.dispatch("focus");
-  const marked = keys.children.find((child) => child.id === keys.getAttribute("aria-activedescendant"));
-  assert.equal(marked?.dataset.nodeId, scrollWindow(0).rows[41].node_id, "BUG-0391: focus marks the first fully visible row");
-  const before = inputHighlights.length;
-  keys.dispatch("keydown", {key: "ArrowDown"});
-  await settleScroll(); await scrollReview.highlightQueue; await settleScroll();
-  document.defaultView.flushAnimationFrame();
-  assert.deepEqual(inputHighlights.slice(before).map((call) => call.slice(3, 5)),
-    [["replace", scrollWindow(0).rows[42].node_id]], "BUG-0391: Down names the row below the marked row");
-  assert.equal(scrollReview.summary.highlight_focus_visible_index, 42, "BUG-0391: the reply paints row 42");
-  assert.equal(keys.children.find((child) => child.id === keys.getAttribute("aria-activedescendant"))?.dataset.nodeId,
-    scrollWindow(0).rows[42].node_id, "BUG-0391: the active row follows the painted reply");
-  assert.equal(scrollViewport.scrollTop, 41 * ROW_HEIGHT, "BUG-0391: no scroll to the top");
-  globalThis.planScrollHarness.mutatePlanHighlight = strictHighlight;
-  scrollReply = null;
 }
 {
   // M2-B15 B1: after a view change Plan's active row follows its node, as
@@ -3687,6 +3672,10 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   const strictHighlight = globalThis.planScrollHarness.mutatePlanHighlight;
   const strictView = globalThis.planScrollHarness.updatePlanView;
   const originalSummary = scrollReview.summary;
+  scrollReview.window = scrollWindow(0);
+  scrollViewport.scrollTop = 41 * ROW_HEIGHT;
+  scrollApp.panel.render(scrollTask);
+  findByDataset(keys, "nodeId", nodeAt(42)).dispatch("click");
   const activeId = activeNode();
   assert.equal(activeId, nodeAt(42), "the earlier step left row 42 active");
   assert.equal(scrollReview.activeNodeId, activeId, "the panel reports the active node to the app");
@@ -3754,9 +3743,12 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
     "sorted: Space toggles the active node at its new row, not the row at its old index");
   keys.dispatch("keydown", {key: "ArrowDown"});
   await settleAll();
-  assert.deepEqual(sentHighlights.at(-1), ["replace", nodeAt(view.node(901))],
+  assert.equal(scrollReview.localNodeId, nodeAt(view.node(901)),
     "sorted: Down names the row below the node's new index 900");
   scrollReview.message = null;
+  keys.dispatch("keydown", {key:"ArrowUp"});
+  await settleAll();
+  assert.equal(activeNode(), activeId);
   // Filtered: the view leaves out the active node 42 and keeps the others;
   // its anchor resolves to a visible ancestor, row 7, which is not the node.
   view = {revision: view.revision + 1, total: 999, node: (index) => index < 42 ? index : index + 1,
@@ -3774,7 +3766,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   const first = Math.ceil(scrollViewport.scrollTop / ROW_HEIGHT);
   keys.dispatch("keydown", {key: "ArrowDown"});
   await settleAll();
-  assert.deepEqual(sentHighlights.at(-1), ["replace", nodeAt(view.node(first + 1))],
+  assert.equal(scrollReview.localNodeId, nodeAt(view.node(first + 1)),
     "filtered out: Down starts from the first fully visible row");
   scrollReview.message = null;
   // Sorted with the anchor read failing: the view change still commits its
@@ -3801,8 +3793,9 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   const unanchoredFirst = Math.ceil(scrollViewport.scrollTop / ROW_HEIGHT);
   keys.dispatch("keydown", {key: "ArrowDown"});
   await settleAll();
-  assert.deepEqual(sentHighlights.at(-1), ["replace", nodeAt(view.node(unanchoredFirst + 1))],
+  assert.equal(scrollReview.localNodeId, nodeAt(view.node(unanchoredFirst + 1)),
     "anchor failed: Down starts from the first fully visible row");
+  assert.deepEqual(sentHighlights, []);
   // Back to the original view for the cases below.
   scrollReview.message = null;
   globalThis.planScrollHarness.mutatePlanHighlight = strictHighlight;
@@ -3837,23 +3830,25 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
     scrollViewport.dispatch("scroll");
     document.defaultView.flushAnimationFrame();
   };
-  const step = async (key, extend, focus, revision, readOffset) => {
-    let accept;
-    highlightReply = {promise: new Promise((resolve) => { accept = resolve; })};
+  const step = async (extend) => {
     const before = inputHighlights.length;
-    // The app's lookup pages in a target the review's window does not hold.
-    scrollReply = {promise: Promise.resolve(windowAt(readOffset, revision - 1))};
-    keys.dispatch("keydown", {key, shiftKey: extend});
+    scrollReply = {promise: Promise.resolve(windowAt(0, 2))};
+    keys.dispatch("keydown", {key:"ArrowDown", shiftKey:extend});
     await settleScroll();
-    assert.equal(inputHighlights.length, before + 1);
-    const sent = inputHighlights.at(-1).slice(3, 5);
-    const target = scrollReview.highlightNavigation?.target;
-    scrollReply = {promise: Promise.resolve(windowAt(readOffset, revision))};
-    accept({...highlighted(focus, revision), disposition: "applied"});
-    await settleScroll();
+    if (extend) {
+      assert.deepEqual(inputHighlights.at(-1).slice(3, 5), ["replace", nodeAt(5)]);
+      accept({...highlighted(5, 3), disposition:"applied"});
+      await settleScroll();
+      scrollReply = {promise:Promise.resolve(windowAt(0, 5))};
+      accept({...highlighted(6, 5), disposition:"applied"});
+      await settleScroll();
+    }
     scrollReply = null;
-    return {sent, target};
+    return inputHighlights.slice(before).map(call => call.slice(3,5));
   };
+  let accept;
+  highlightReply = {get promise() { return new Promise(resolve => { accept = resolve; }); }};
+  scrollReview.localNodeId = nodeAt(3);
   scrollReview.summary = highlighted(3, 2);
   scrollReview.window = windowAt(0, 2);
   scrollReview.keyboardRevealWindow = scrollReview.window;
@@ -3863,28 +3858,25 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   wheel(3 * ROW_HEIGHT + 7, 0, 2);
   await settleScroll();
   assert.equal(activeNode(), nodeAt(3), "a wheel that partly clips the highlighted row leaves it active");
-  const clipped = await step("ArrowDown", false, 4, 3, 0);
-  assert.deepEqual(clipped, {sent: ["replace", nodeAt(4)], target: 4},
+  assert.deepEqual(await step(false), [],
     "Down from a partly clipped highlighted row moves to the next row without a skip");
   assert.equal(activeNode(), nodeAt(4));
   const box = findByClass(keys.children.find((child) => child.dataset.nodeId === nodeAt(4)), "nami-checkbox");
   box.focus({preventScroll: true});
-  wheel(192 * ROW_HEIGHT, 144, 3);
+  wheel(192 * ROW_HEIGHT, 144, 2);
   await settleScroll();
   assert.equal(scrollReview.window.offset, 144);
   assert.equal(keys.contains(box), false);
   assertSameNode(document.activeElement, keys, "a focused checkbox whose row leaves the window returns focus to the list");
   assert.equal(keys.getAttribute("aria-activedescendant"), null,
     "the active row is detached, not moved, while the wheel leaves it outside the rendered window");
-  const far = await step("ArrowDown", false, 5, 4, 0);
-  assert.deepEqual(far, {sent: ["replace", nodeAt(5)], target: 5},
+  assert.deepEqual(await step(false), [],
     "Down after a manual scroll continues from the active row");
   assert.equal(activeNode(), nodeAt(5));
   assert.equal(scrollViewport.scrollTop, 5 * ROW_HEIGHT, "the highlight's keyboard reveal brings it back into view");
-  wheel(192 * ROW_HEIGHT, 144, 4);
+  wheel(192 * ROW_HEIGHT, 144, 2);
   await settleScroll();
-  const extended = await step("ArrowDown", true, 6, 5, 0);
-  assert.deepEqual(extended, {sent: ["extend", nodeAt(6)], target: 6},
+  assert.deepEqual(await step(true), [["replace", nodeAt(5)], ["extend", nodeAt(6)]],
     "Shift+Down after a manual scroll extends from the anchor to the active row plus one");
   assert.equal(activeNode(), nodeAt(6));
   assert.equal(scrollReview.highlightNavigation, null);
@@ -3949,8 +3941,8 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
     travelRows.dispatch("keydown", event);
   }
   await settleScroll();
-  assert.equal(inputHighlights.length, highlightBefore + 1, "one highlight mutation carries the travel");
-  assert.equal(scrollReview.highlightNavigation?.version, 4, "Down presses from a row checkbox coalesce");
+  assert.equal(inputHighlights.length, highlightBefore, "checkbox travel stays local");
+  assert.equal(scrollReview.highlightNavigation, null);
 }
 {
   // M2-B15 F (checkpoint review F1, F2): a reread of the same plan, at a run's
@@ -4018,10 +4010,13 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
     scrollViewport.dispatch("scroll");
     await settleAll();
   };
-  const down = async () => {
-    keys.dispatch("keydown", {key: "ArrowDown"});
+  const down = async (shiftKey = false) => {
+    const before = sent.length;
+    keys.dispatch("keydown", {key: "ArrowDown", shiftKey});
     await settleAll();
-    return sent.at(-1);
+    if (shiftKey) return sent.at(-1);
+    assert.equal(sent.length, before);
+    return activeNode();
   };
   // Each reread builds a new review; it keeps the active node and position.
   const reread = async (label, read) => {
@@ -4052,19 +4047,19 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(activeNode(), nodeAt(6), "F1: the run's end keeps the active row");
   assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT, "F1: the run's end keeps the scroll position");
   assert.ok(anchored.includes(nodeAt(6)), "F1: the reread anchors the carried node in its own view");
-  assert.deepEqual(await down(), ["replace", nodeAt(7)], "F1: Down after the run's end names row 7");
+  assert.deepEqual(await down(), nodeAt(7), "F1: Down after the run's end names row 7");
   assert.equal(activeNode(), nodeAt(7));
 
   // F2: a step whose paint read is stale offers Reload view; Reload view keeps row 7.
   paintStale = true;
-  assert.deepEqual(await down(), ["replace", nodeAt(8)]);
+  assert.deepEqual(await down(true), ["extend", nodeAt(8)]);
   paintStale = false;
   assert.equal(rereadTask.review.review.reload?.message?.code, "highlight_unavailable");
   assert.equal(activeNode(), nodeAt(7), "the refused step paints nothing");
   await reread("Reload view", async () => { findAction(scrollPane, "plan-reload").dispatch("click"); });
   assert.equal(activeNode(), nodeAt(7), "F2: Reload view keeps the active row");
   assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT, "F2: Reload view keeps the scroll position");
-  assert.deepEqual(await down(), ["replace", nodeAt(8)], "F2: Down after Reload view names the active row plus one");
+  assert.deepEqual(await down(), nodeAt(8), "F2: Down after Reload view names the active row plus one");
   assert.equal(activeNode(), nodeAt(8));
 
   // Recovery: a return to a view left unconfirmed rereads it, keeping row 8.
@@ -4073,7 +4068,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(rereadTask.review.planViewUnconfirmed, null);
   assert.equal(activeNode(), nodeAt(8), "recovery keeps the active row");
   assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT, "recovery keeps the scroll position");
-  assert.deepEqual(await down(), ["replace", nodeAt(9)], "Down after recovery names the active row plus one");
+  assert.deepEqual(await down(), nodeAt(9), "Down after recovery names the active row plus one");
 
   // Detached: the active row 410 lies outside the reread's first window and
   // the viewport; its anchor keeps it, and Down pages in row 411.
@@ -4088,7 +4083,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(detached.window.anchor_visible_index, 410, "the reread's window anchors the carried node");
   assert.equal(keys.getAttribute("aria-activedescendant"), null);
   assert.equal(scrollViewport.scrollTop, 2 * ROW_HEIGHT);
-  assert.deepEqual(await down(), ["replace", nodeAt(411)], "Down after a detached reread pages in the active row plus one");
+  assert.deepEqual(await down(), nodeAt(411), "Down after a detached reread pages in the active row plus one");
   assert.equal(activeNode(), nodeAt(411));
 
   // Hidden: a reread whose view leaves out the active node marks no row, and
@@ -4103,7 +4098,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(walk(keys).some((node) => node.dataset?.active === "true"), false);
   assert.equal(scrollViewport.scrollTop, top, "hidden: the scroll position is kept");
   const first = Math.ceil(scrollViewport.scrollTop / ROW_HEIGHT);
-  assert.deepEqual(await down(), ["replace", nodeAt(view.node(first + 1))],
+  assert.deepEqual(await down(), nodeAt(view.node(first + 1)),
     "hidden: Down starts from the first fully visible row");
 
   // Plan again: another publication opens fresh, with no carried row or position.
@@ -4119,7 +4114,7 @@ for (const name of ["wheel", "pointerdown", "touchstart"]) {
   assert.equal(anchored.length, anchoredBefore, "Plan again anchors no node");
   assert.equal(activeNode(), null, "Plan again marks no row");
   assert.equal(scrollViewport.scrollTop, 0, "Plan again opens at the top");
-  assert.deepEqual(await down(), ["replace", nodeAt(1)], "Plan again: Down starts from the first row");
+  assert.deepEqual(await down(), nodeAt(1), "Plan again: Down starts from the first row");
 
   Object.assign(globalThis.planScrollHarness, strict);
   planAnchorReply = () => Promise.reject(new Error("unused bridge command"));

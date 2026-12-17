@@ -18,14 +18,16 @@ globalThis.__tableLoading = (() => {
     const rowIds = rows.map((row) => row.dataset.nodeId);
     const truthful = rows.length === current.window.rows.length && rows.length <= 256
       && current.window.rows.every((row, index) => row.node_id === rowIds[index]);
-    const activeNode = component === "plan" ? current.summary.highlight_focus_node_id
-      : document.getElementById(root.querySelector("[role=tree]").getAttribute("aria-activedescendant"))?.dataset.nodeId;
+    const activeNode = current.activeNodeId;
+    const descendant = root.querySelector("[role=tree]").getAttribute("aria-activedescendant");
+    const active = rows.find(row => row.id === descendant && row.dataset.nodeId === activeNode);
     return {covered: truthful && first >= current.window.offset
       && last < current.window.offset + current.window.rows.length,
       first, last, offset: current.window.offset, row_count: rows.length, total: current.window.total,
       active_index: current.window.rows.find((row) => row.node_id === activeNode)?.visible_index ?? null,
       first_node_id: current.window.rows.find((row) => row.visible_index === first)?.node_id ?? null,
       active_node_id: activeNode ?? null,
+      active_highlighted: active?.dataset.highlighted === "true" && active.ariaSelected === "true",
       ownership: globalThis.__tableLoadingApp.snapshot(task.id, component),
       pending, visibility_state: document.visibilityState, document_has_focus: document.hasFocus()};
   }
@@ -70,6 +72,9 @@ globalThis.__tableLoading = (() => {
         intentSource: intent?.offset === offset ? "viewport-callback" : "window-call"});
     },
     submit(attempt, request) {
+      if (["mutate_plan_highlight", "mutate_inventory_highlight"].includes(attempt.command)) {
+        fatal = "plain travel sent a host highlight mutation";
+      }
       if (!["get_plan_window", "get_inventory_window"].includes(attempt.command)) return;
       if (requests.length >= 1024) { fatal = "browser request recorder overflow"; return; }
       const value = parse(request);
@@ -169,7 +174,7 @@ globalThis.__tableLoading = (() => {
     const landed = (value) => value?.covered && value.total === fixture.visible_rows
       && value.visibility_state === "visible" && value.document_has_focus
       && (gesture.kind === "keyboard"
-        ? value.active_index === target && value.first <= target && target <= value.last
+        ? value.active_highlighted && value.active_index === target && value.first <= target && target <= value.last
         : value.first === target);
     let inspected = 0;
     for (let index = 0; index < 1800 && paintAt === null; index += 1) {
@@ -268,17 +273,18 @@ globalThis.__tableLoading = (() => {
         if (kind === "keyboard") {
           const first = root.querySelector("[data-node-id]");
           target = owner().window.offset - 1;
+          const beforeClick = trace.requests.length;
           first.click();
           // Row activation can focus/reveal synchronously; restore setup before yielding.
           root.scrollTop = keyboardSetup.first * 24;
           first.focus({preventScroll: true});
           await until(() => trace.pending === 0 && coverage()?.covered
-            && owner().summary.highlight_focus_node_id === first.dataset.nodeId
-            && !owner().highlightPending
+            && owner().activeNodeId === first.dataset.nodeId
             && root.querySelector("[role=tree]").getAttribute("aria-activedescendant") === first.id, "keyboard setup focus");
           await frame();
           const selectedSetup = coverage();
-          if (selectedSetup.offset !== keyboardSetup.offset || selectedSetup.first !== keyboardSetup.first
+          if (trace.requests.length !== beforeClick || !selectedSetup.active_highlighted
+              || selectedSetup.offset !== keyboardSetup.offset || selectedSetup.first !== keyboardSetup.first
               || selectedSetup.last !== keyboardSetup.last || selectedSetup.active_index !== keyboardSetup.offset) {
             throw new Error("keyboard setup geometry or active row changed");
           }

@@ -1537,7 +1537,7 @@ const cacheOwner = await attachReleasedExecutionTask("task-" + "5".repeat(32),
   "6".repeat(32), "7".repeat(32), "8".repeat(32));
 let cacheReview = cacheOwner.review.review;
 const cacheRow = {node_id:"cached-node", operation_id:"9".repeat(32)};
-Object.assign(cacheReview, {scrollTop:512 * 24, follow:{enabled:false, sentinel:true},
+Object.assign(cacheReview, {scrollTop:512 * 24, follow:{enabled:false, sentinel:true}, localNodeId:cacheRow.node_id,
   planDetail:{nodeId:cacheRow.node_id, action:cacheReview.action.token, viewRevision:0}, executionDetail:null});
 Object.assign(cacheReview.summary, {view_revision:0, highlight_revision:0,
   highlight_focus_node_id:cacheRow.node_id, selection_revision:7});
@@ -1649,6 +1649,7 @@ const alignedWindow = (offset, summary = authoritativeHighlight) => ({...fixture
   rows:completeRows.filter(row => row.visible_index >= offset && row.visible_index < offset + 256)
     .map(row => ({...row, highlighted:row.node_id === summary.highlight_focus_node_id}))});
 const alignedReview = bindReview(alignedTask, {summary:authoritativeHighlight, window:alignedWindow(0), message:null,
+  stagedRevision:authoritativeHighlight.highlight_revision, localNodeId:endpoint(250),
   queuedSearchQuery:null, ...reviewSlots(), detailRead:slot("inventory-detail"), detail:null,
   scrollTop:250*24, highlightQueue:Promise.resolve()});
 alignedTask.review.inventoryReview = alignedReview;
@@ -1682,22 +1683,21 @@ globalThis.inventoryHarness.setInventoryHighlightedSelection = (taskId, requestI
   return Promise.resolve({...authoritativeHighlight, disposition:highlight === authoritativeHighlight.highlight_revision
     ? "current" : "conflict"});
 };
-// The table's Down (M2-B15 B1): it names the row after its origin, the pending
-// travel target, else its active row, here the painted highlight's focus.
-const pressDown = (review, nodeAt = index => completeRows.find(row => row.visible_index === index)?.node_id ?? null) => {
+// A held Shift+Down extends the range from the pending target, or its painted focus.
+const extendDown = (review, nodeAt = index => completeRows.find(row => row.visible_index === index)?.node_id ?? null) => {
   const from = probe.pages.inventory.onTravelTarget(review) ?? review.summary.highlight_focus_visible_index;
-  return app.queueRowHighlight(review, "replace", nodeAt(from + 1), true, true, from + 1, from);
+  return app.queueRowHighlight(review, "extend", nodeAt(from + 1), true, true, from + 1, from);
 };
 heldHighlight = defer();
-let highlightWork = pressDown(alignedReview);
+let highlightWork = extendDown(alignedReview);
 await tick();
 assert.equal(rowMutations.length, 1);
-for (let i=0; i<20; i+=1) pressDown(alignedReview);
+for (let i=0; i<20; i+=1) extendDown(alignedReview);
 const firstReceipt = heldHighlight.receipt;
 heldHighlight.resolve(firstReceipt); heldHighlight = null;
 await highlightWork;
 assert.equal(rowMutations.length, 2, "held repeated arrows submit only the final endpoint after the admitted step");
-assert.equal(rowMutations[1].gesture, "replace");
+assert.equal(rowMutations[1].gesture, "extend");
 assert.equal(rowMutations[1].nodeId, endpoint(271));
 assert.equal(alignedReview.summary.highlight_focus_visible_index, 271);
 assert.equal(alignedReview.window.offset, 239, "off-window highlight retains 32 leading rows");
@@ -1707,7 +1707,7 @@ assert.equal(alignedReview.detail?.row.node_id, endpoint(271),
   "accepted off-window keyboard highlight reads the focused item details");
 
 heldHighlight = defer();
-highlightWork = pressDown(alignedReview);
+highlightWork = extendDown(alignedReview);
 await tick();
 probe.pages.inventory.onInterrupt(alignedReview); // The renderer's Tab boundary.
 const interruptedReceipt = heldHighlight.receipt;
@@ -1721,9 +1721,13 @@ assert.equal(alignedReview.summary.highlight_revision, 2, "an uncommitted page c
 Object.assign(alignedReview, reconciled);
 assert.equal(alignedReview.summary.highlight_revision, 3, "fresh scroll reconciles the retained receipt");
 assert.equal(alignedReview.keyboardRevealWindow, null, "receipt reconciliation cannot reclaim keyboard focus");
+assert.notEqual(alignedReview.stagedRevision, interruptedReceipt.highlight_revision,
+  "reconciliation cannot stage a retired range");
+app.queueRowHighlight(alignedReview, "clear", null, true);
+await app.queueRowHighlight(alignedReview, "toggle", endpoint(272), true);
 
 heldHighlight = defer();
-highlightWork = pressDown(alignedReview);
+highlightWork = extendDown(alignedReview);
 await tick();
 const selectedAt = alignedReview.summary.highlight_revision;
 const rangeWork = app.changeInventorySelection(alignedReview, null, true, true);
@@ -1743,7 +1747,8 @@ heldOverlay = defer();
 const overlayReceipt = heldOverlay;
 const overlayWork = app.refreshInventoryOverlay(alignedTask);
 await tick();
-await app.queueRowHighlight(alignedReview, "replace", endpoint(279), true);
+app.queueRowHighlight(alignedReview, "clear", null, true);
+await app.queueRowHighlight(alignedReview, "toggle", endpoint(279), true);
 overlayReceipt.resolve(staleOverlay);
 await overlayWork;
 assert.equal(alignedReview.window.highlight_revision, authoritativeHighlight.highlight_revision,
@@ -1780,7 +1785,7 @@ const finalOverlaySnapshot = alignedWindow(239);
 const finalOverlayWork = app.refreshInventoryOverlay(alignedTask);
 await tick();
 heldHighlight = defer();
-highlightWork = pressDown(alignedReview);
+highlightWork = extendDown(alignedReview);
 await tick();
 probe.pages.inventory.onInterrupt(alignedReview);
 finalOverlayReceipt.resolve(finalOverlaySnapshot);
@@ -1800,7 +1805,7 @@ const overlayFacts = () => ({request_id:alignedTask.snapshot.requestId, session_
   complete:true, gap:false, outcome:"completed", items:[]});
 const resultWindow = offset => ({...alignedWindow(offset), integrity:overlayFacts()});
 let rejectedWindow = null, rejectedDetail = null, failNextWindow = false;
-globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset, limit) => {
+globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset, limit, anchor) => {
   rowReads.push({taskId, revision, offset, limit});
   if (rejectedWindow !== null) {
     const held = rejectedWindow; rejectedWindow = null; return held.promise;
@@ -1808,7 +1813,8 @@ globalThis.inventoryHarness.getInventoryWindow = (taskId, revision, offset, limi
   if (failNextWindow) {
     failNextWindow = false; return Promise.reject(new Error("result read unavailable"));
   }
-  return Promise.resolve(resultWindow(offset));
+  return Promise.resolve({...resultWindow(offset), anchor_node_id:anchor,
+    anchor_visible_index:completeRows.find(row => row.node_id === anchor)?.visible_index ?? null});
 };
 globalThis.inventoryHarness.getInventoryDetail = (taskId, revision, nodeId) => {
   if (rejectedDetail !== null) {
@@ -1863,6 +1869,7 @@ await tick();
 Object.assign(alignedReview, await app.loadInventoryWindow(alignedReview, 239));
 const retiredOverlayReads = rowReads.length;
 const retiredOverlayRevision = alignedReview.window.integrity.revision;
+alignedReview.activeNodeId = alignedReview.localNodeId;
 probe.settings();
 retiredOverlayRead.reject(new Error("retired overlay unavailable"));
 await retiredOverlayWork; await tick();
@@ -1879,9 +1886,10 @@ assert.equal(alignedTask.review.inventoryReview.window.integrity.revision, overl
 // changes the server. Navigation must reconcile both known and lost receipts.
 for (const outcome of ["receipt", "lost"]) {
   const interruptedReview = alignedTask.review.inventoryReview;
+  app.queueRowHighlight(interruptedReview, "clear", null, true);
   heldHighlight = defer();
   const interruptedMutation = heldHighlight;
-  const interruptedWork = pressDown(interruptedReview);
+  const interruptedWork = app.queueRowHighlight(interruptedReview, "toggle", endpoint(261), true);
   await tick();
   const mutationCount = rowMutations.length;
   probe.pages.inventory.onInterrupt(interruptedReview);
@@ -2510,7 +2518,7 @@ assertSameNode(restoreTask.review.inventoryReview, finalReadReview, "late final-
     "a new integrity publication's reread keeps the active row");
 }
 
-// A genuine refreshed publication retains the host's highlight and rereads its
+// A genuine refreshed publication retains the local highlight and rereads its
 // evidence. The older detail completion cannot cross that publication boundary.
 {
 const detailFile = fixture.views.default.window.rows.find(row => row.row_id !== null);
@@ -2533,8 +2541,10 @@ globalThis.inventoryHarness.getInventoryDetail = (_taskId, revision, nodeId) => 
 };
 probe.select(alignedTask.id); await tick();
 await app.requestReviewRead(app.INVENTORY_SURFACE, alignedTask, "invalidated"); await tick();
-assert.equal(alignedTask.review.inventoryReview.detail.row.node_id, detailRows[0].node_id);
 const priorDetailReview = alignedTask.review.inventoryReview;
+app.queueRowHighlight(priorDetailReview, "replace", detailRows[0].node_id, true);
+await tick();
+assert.equal(priorDetailReview.detail.row.node_id, detailRows[0].node_id);
 heldEvidence = defer();
 const olderEvidence = app.readInventoryDetail(priorDetailReview, detailRows[0].node_id);
 detailSummary = {...detailSummary, view_revision:81, highlight_revision:11};
@@ -2566,6 +2576,7 @@ heldMetadata = defer();
 const metadataReview = alignedTask.review.inventoryReview;
 const delayedMetadata = app.readInventoryDetail(metadataReview, detailRows[0].node_id);
 await tick();
+metadataReview.localNodeId = detailRows[1].node_id;
 metadataReview.summary = {...metadataReview.summary, highlight_focus_node_id:detailRows[1].node_id,
   highlight_focus_visible_index:detailRows[1].visible_index};
 await app.readInventoryDetail(metadataReview, detailRows[1].node_id);
@@ -2585,9 +2596,11 @@ globalThis.inventoryHarness.getInventoryWindow = () => {
 const focusWindow = row => ({...fixture.views.default.window, view_revision:metadataReview.summary.view_revision,
   highlight_revision:metadataReview.summary.highlight_revision, offset:row.visible_index, rows:[row]});
 const readsBefore = evidenceReads.length;
+metadataReview.localNodeId = olderRow.node_id;
 metadataReview.summary = {...metadataReview.summary, highlight_focus_node_id:olderRow.node_id,
   highlight_focus_visible_index:olderRow.visible_index};
 const olderFocus = app.readInventoryDetail(metadataReview, olderRow.node_id);
+metadataReview.localNodeId = newerRow.node_id;
 metadataReview.summary = {...metadataReview.summary, highlight_focus_node_id:newerRow.node_id,
   highlight_focus_visible_index:newerRow.visible_index};
 const newerFocus = app.readInventoryDetail(metadataReview, newerRow.node_id);
@@ -2739,9 +2752,8 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   else assert.equal(owner.snapshot.sessionKind, "inventory", "a refused start preserves the original session");
 }
 
-// Held Down with interleaved replies reaches every press: the table's first
-// press replaces from its active row, later presses join that pending
-// replacement, and each finished read paints without reordering.
+// Loaded travel paints every step locally. Only the final detail read and
+// deliberate range gestures cross the bridge.
 {
   const holdId = `task-${"5a".repeat(16)}`;
   const holdRequest = "5b".repeat(16);
@@ -2780,69 +2792,53 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
   probe.select(holdId); await tick();
   const review = owner.review.inventoryReview;
   assert.equal(review.summary.highlight_focus_visible_index, 100, "the hold fixture starts from a published view");
-  holding = true;
-  const presses = 12;
-  const painted = [];
-  for (let press = 0; press < presses; press += 1) {
-    if (press === 0) app.queueRowHighlight(review, "replace", holdNode(101), true);
-    else pressDown(review, holdNode);
-    await tick(false);
-    // One or two replies per press: some reads finish while a newer press waits.
-    for (let answered = 0; answered < 1 + press % 2; answered += 1) {
-      replies.shift()?.();
-      await tick(false);
-      painted.push(review.summary.highlight_focus_visible_index);
-    }
-  }
-  while (replies.length > 0) {
-    replies.shift()();
-    await tick(false);
-    painted.push(review.summary.highlight_focus_visible_index);
-  }
-  await review.highlightQueue;
-  assert.deepEqual(mutations.filter(mutation => mutation.conflict), [], "no held press is refused as a conflict");
-  assert.equal(server.highlight_focus_visible_index, 100 + presses, "every held press reaches the server");
-  assert.equal(review.summary.highlight_focus_visible_index, 100 + presses);
-  assert.equal(review.window.highlight_revision, server.highlight_revision);
-  assert.equal(review.message, null);
-  assert.ok(painted.every((value, index) => index === 0 || value >= painted[index - 1]), "paints never reorder");
-  assert.ok(new Set(painted).size > 3, "intermediate finished reads paint during the hold");
-
-  // An adopted step does not vouch for a later one: when the newer press's
-  // mutation is lost, the view's session confirmation is withdrawn.
-  const strictMutation = globalThis.inventoryHarness.mutateInventoryHighlight;
-  let lostCalls = 0;
-  globalThis.inventoryHarness.mutateInventoryHighlight = (...args) => {
-    lostCalls += 1;
-    return lostCalls === 1 ? strictMutation(...args) : reply(() => Promise.reject(new Error("lost highlight reply")));
+  const sent = [], details = [], pageReads = [];
+  const readDetail = globalThis.inventoryHarness.getInventoryDetail;
+  globalThis.inventoryHarness.getInventoryDetail = (...args) => {
+    details.push(args[2]);
+    return readDetail(...args);
   };
-  pressDown(review, holdNode);
-  await tick(false);
-  replies.shift()();
-  await tick(false);
-  assert.equal(replies.length, 1, "the accepted step reads its window");
-  pressDown(review, holdNode);
-  replies.shift()();
-  await tick(false);
-  assert.equal(review.summary.highlight_focus_visible_index, 101 + presses, "the accepted step is adopted");
-  assert.equal(owner.review.inventoryReviewSessionId, owner.snapshot.sessionId, "adoption confirms the view's session");
-  assert.deepEqual([lostCalls, replies.length], [2, 1], "the newer press sends its mutation");
+  const readPage = globalThis.inventoryHarness.getInventoryWindow;
+  globalThis.inventoryHarness.getInventoryWindow = (...args) => {
+    pageReads.push(args[2]);
+    return readPage(...args);
+  };
+  const loaded = review.window;
+  for (let index = 101; index <= 112; index += 1) {
+    app.queueRowHighlight(review, "replace", holdNode(index), true, true, index, index - 1);
+    assert.equal(review.localNodeId, holdNode(index), "each held step paints immediately");
+    await advanceClock(33);
+  }
+  assert.deepEqual([mutations, pageReads, details], [[], [], []], "a loaded hold needs no bridge calls");
+  await advanceClock(100);
+  assert.deepEqual(details, [holdNode(112)], "a held arrow reads details once for the settled row");
+  assert.equal(review.window, loaded);
+  assert.equal(review.detail.row.node_id, holdNode(112));
+
+  // A fresh Ctrl after ordinary travel seeds the local row. A second Ctrl
+  // keeps the existing set; Escape abandons the set without a host mutation.
+  await app.queueRowHighlight(review, "toggle", holdNode(115), true, false, undefined, 112, holdNode(112));
+  assert.equal(review.stagedRevision, server.highlight_revision);
+  await app.queueRowHighlight(review, "toggle", holdNode(118), true, false, undefined, 115, holdNode(115));
+  app.queueRowHighlight(review, "clear", null, true);
+  assert.equal(review.stagedRevision, null);
+  assert.equal(review.localNodeId, null);
+  assert.deepEqual(mutations.map(({gesture, nodeId}) => [gesture, nodeId]), [
+    ["replace", holdNode(112)], ["toggle", holdNode(115)], ["toggle", holdNode(118)]]);
+  await app.queueRowHighlight(review, "toggle", holdNode(112), true);
+  assert.equal(mutations.at(-1).gesture, "replace", "Ctrl with no origin starts a new set");
+
+  // A lost extension withdraws confirmation of a previously adopted range.
+  const strictMutation = globalThis.inventoryHarness.mutateInventoryHighlight;
   const invalidationBeforeLoss = owner.review.inventoryInvalidation.token;
-  replies.shift()();
-  await review.highlightQueue;
+  globalThis.inventoryHarness.mutateInventoryHighlight = () => Promise.reject(new Error("lost highlight reply"));
+  await extendDown(review, holdNode);
   assert.notEqual(owner.review.inventoryInvalidation.token, invalidationBeforeLoss,
     "a lost later mutation invalidates the view despite an earlier adoption");
   assert.equal(owner.review.inventoryReviewSessionId, null, "a lost later mutation withdraws the session confirmation");
-  globalThis.inventoryHarness.mutateInventoryHighlight = strictMutation;
+  assert.equal(review.reload.message.code, "highlight_unavailable");
 
-  // M2-B15 E: a plain replacement (an arrow, Home, End, a click) refused only
-  // because the server's highlight moved on is resent from the refusal's
-  // newer highlight until it is accepted; a modified gesture is refused with
-  // the message; a row lookup reads only which item sits at a row; and no run
-  // that is still current ends silently. `land` is another writer's highlight
-  // (such as a lost step landing late) that the page has not painted.
-  holding = false;
-  const settleRun = async () => { await review.highlightQueue.catch(() => {}); await tick(false); };
+  const settleRun = async () => { await review.highlightQueue; await tick(false); };
   const land = (index) => {
     server = {...server, highlight_revision:server.highlight_revision + 1, highlight_anchor_node_id:holdNode(index),
       highlight_focus_node_id:holdNode(index), highlight_focus_visible_index:index, highlighted_count:1};
@@ -2851,142 +2847,48 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     land(index);
     review.summary = {...server};
     review.window = holdWindow(offset);
+    review.stagedRevision = server.highlight_revision;
+    review.localNodeId = holdNode(index);
     review.highlightReceipt = null;
     review.message = null;
     review.reload = null;
     renderedReload = undefined;
+    sent.length = 0;
   };
-  const sent = [];
-  let landings = 0, landAfter = false, staleRefusals = false, otherPublication = false;
-  // The Reload view cause each page render showed, so a refusal is seen to reach the page.
-  let renderedReload;
-  const resendHarness = (...args) => {
+  let landAfter = false, otherPublication = false, renderedReload;
+  globalThis.inventoryHarness.mutateInventoryHighlight = (...args) => {
     sent.push(args.slice(2));
-    // A resend that never takes a fresh base would loop: cap it.
-    if (sent.length > 16) return Promise.reject(new Error("runaway highlight resend"));
     if (args[1] !== server.view_revision) return Promise.resolve({...server, disposition:"conflict"});
-    // A refusal that names no newer highlight than the step's own base.
-    if (staleRefusals) return Promise.resolve({...server, highlight_revision:args[2], disposition:"conflict"});
     if (otherPublication) return Promise.resolve({...server, request_id:"5d".repeat(16), disposition:"conflict"});
-    if (landings > 0) { landings -= 1; land(300 + landings); }
     const answer = strictMutation(...args);
     if (landAfter) { landAfter = false; land(400); }
     return answer;
   };
   const reloadCode = () => review.reload?.message?.code ?? null;
-  const shownHighlight = () => [review.summary.highlight_focus_visible_index, review.summary.highlight_revision,
-    review.message?.code ?? null, reloadCode()];
-  const sentNodes = () => sent.map((value) => value[2]);
   const refused = () => [review.message, reloadCode(), renderedReload];
   globalThis.inventoryRenders = {push: (value) => { renders.push(value); renderedReload = reloadCode(); }};
 
-  // Witness 1, the F4 sequence: the active row is detached, a step's reply is
-  // lost and the step lands late, then Down, Down, End and Home.
-  {
-    resetAt(100, 700);
-    globalThis.inventoryHarness.mutateInventoryHighlight = () => Promise.reject(new Error("highlight reply timed out"));
-    app.queueRowHighlight(review, "replace", null, true, true, 101, 100);
-    await settleRun();
-    assert.equal(reloadCode(), "highlight_unavailable", "F4: the lost step offers Reload view");
-    land(101);
-    globalThis.inventoryHarness.mutateInventoryHighlight = resendHarness;
-    sent.length = 0;
-    app.queueRowHighlight(review, "replace", null, true, true, 101, 100);
-    await settleRun();
-    assert.deepEqual(sentNodes(), [holdNode(101), holdNode(101)], "F4: Down's refusal is resent");
-    assert.equal(sent[1]?.[0], (sent[0]?.[0] ?? 0) + 1, "F4: the resend takes the refusal's newer highlight as its base");
-    assert.deepEqual(shownHighlight(), [101, server.highlight_revision, null, null], "F4: the resent Down paints with no message");
-    for (const [label, index, from] of [["Down", 102, 101], ["End", 999, 102], ["Home", 0, 999]]) {
-      const before = sent.length;
-      app.queueRowHighlight(review, "replace", null, true, true, index, from);
-      await settleRun();
-      assert.equal(sent.length, before + 1, `F4: ${label} sends one mutation`);
-      assert.deepEqual(shownHighlight(), [index, server.highlight_revision, null, null], `F4: ${label} paints`);
-    }
+  // Shift from a detached local origin resolves both endpoints under the
+  // same view. The stale host focus at 100 supplies neither endpoint.
+  resetAt(100, 700);
+  app.queueRowHighlight(review, "replace", holdNode(103), true);
+  await app.queueRowHighlight(review, "extend", null, true, true, 104, 103);
+  assert.deepEqual(sent.map(([, gesture, nodeId]) => [gesture, nodeId]), [
+    ["replace", holdNode(103)], ["extend", holdNode(104)]]);
+  assert.equal(review.localNodeId, holdNode(104));
+  assert.equal(review.stagedRevision, server.highlight_revision);
+
+  // A modified gesture refused as a conflict is never replayed or staged.
+  for (const gesture of ["toggle", "extend", "add-range"]) {
+    resetAt(100, 0);
+    land(103);
+    await app.queueRowHighlight(review, gesture, holdNode(101), true);
+    assert.equal(sent.length, 1);
+    assert.notEqual(review.stagedRevision, server.highlight_revision);
+    assert.deepEqual(refused(), [null, "highlight_changed_retry", "highlight_changed_retry"]);
   }
 
-  // Witness 2: a plain step refused twice is resent each time from the newer
-  // highlight, and the third send is accepted.
-  {
-    resetAt(100, 0);
-    sent.length = 0;
-    landings = 2;
-    const base = review.summary.highlight_revision;
-    app.queueRowHighlight(review, "replace", holdNode(101), true, true, 101, 100);
-    await settleRun();
-    assert.deepEqual(sent.map((value) => value[0]), [base, base + 1, base + 2],
-      "repeated conflicts: each resend takes the latest refusal's highlight");
-    assert.deepEqual(shownHighlight(), [101, server.highlight_revision, null, null], "repeated conflicts: the step paints, no message");
-    // Only a refusal naming a newer highlight drives a resend: one that names
-    // the step's own base is not resent, so a stale receipt cannot loop.
-    resetAt(100, 0);
-    sent.length = 0;
-    staleRefusals = true;
-    app.queueRowHighlight(review, "replace", holdNode(101), true, true, 101, 100);
-    await settleRun();
-    staleRefusals = false;
-    assert.equal(sent.length, 1, "a stale refusal: no resend");
-    assert.notEqual(reloadCode() ?? review.message?.code ?? null, null, "a stale refusal: the run does not end silently");
-  }
-
-  // Witness 3: an arrow held while a step is refused or resent joins the run:
-  // no step is sent twice for its own sake after a newer press, and the
-  // latest press wins.
-  for (const during of ["mutation", "resend"]) {
-    resetAt(100, 0);
-    sent.length = 0;
-    landings = 1;
-    holding = true;
-    app.queueRowHighlight(review, "replace", holdNode(101), true, true, 101, 100);
-    await tick(false);
-    if (during === "mutation") pressDown(review, holdNode);
-    replies.shift()();
-    await tick(false);
-    if (during === "resend") {
-      assert.equal(sent.length, 2, "held arrow: the refusal is resent");
-      pressDown(review, holdNode);
-    }
-    holding = false;
-    while (replies.length > 0) { replies.shift()(); await tick(false); }
-    await settleRun();
-    assert.deepEqual(sentNodes(), (during === "mutation" ? [101, 102] : [101, 101, 102]).map(holdNode),
-      `held arrow during the ${during}: the newer press continues, nothing replays`);
-    assert.deepEqual(shownHighlight(), [102, server.highlight_revision, null, null], `held arrow during the ${during}: the latest press paints`);
-  }
-
-  // Witness 4: a modified gesture, or Escape, refused as a conflict is never
-  // resent: it paints the server's highlight with the message, and the next
-  // key works.
-  for (const [label, gesture, node, travel] of [
-    ["Shift+Down", "extend", holdNode(101), [true, 101, 100]], ["Shift-click", "extend", holdNode(101), []],
-    ["Ctrl-click", "toggle", holdNode(101), []], ["Escape", "clear", null, []],
-  ]) {
-    resetAt(100, 0);
-    sent.length = 0;
-    landings = 1;
-    app.queueRowHighlight(review, gesture, node, true, ...travel);
-    await settleRun();
-    assert.equal(sent.length, 1, `${label}: the gesture is not resent`);
-    assert.deepEqual(shownHighlight(), [server.highlight_focus_visible_index, server.highlight_revision,
-      "highlight_changed_retry", null], `${label}: refused with the message`);
-    pressDown(review, holdNode);
-    await settleRun();
-    assert.equal(sent.length, 2, `${label}: the next arrow sends`);
-    assert.deepEqual(shownHighlight().slice(1), [server.highlight_revision, null, null], `${label}: the next arrow paints`);
-  }
-
-  // Witness 5: a plain click refused as a conflict is resent and paints.
-  {
-    resetAt(100, 0);
-    sent.length = 0;
-    landings = 1;
-    app.queueRowHighlight(review, "replace", holdNode(105), true);
-    await settleRun();
-    assert.deepEqual(sentNodes(), [holdNode(105), holdNode(105)], "plain click: the refusal is resent");
-    assert.deepEqual(shownHighlight(), [105, server.highlight_revision, null, null], "plain click: it paints, no message");
-  }
-
-  // Witness 6: a view that moved on is neither looked up nor resent: the run
+  // A view that moved on is neither looked up nor resent: the run
   // offers Reload view with the page's changed message.
   for (const where of ["lookup", "conflict", "publication"]) {
     resetAt(100, where === "lookup" ? 700 : 0);
@@ -2994,7 +2896,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     const shown = review.summary;
     if (where === "publication") otherPublication = true;
     else server = {...server, view_revision:server.view_revision + 1};
-    app.queueRowHighlight(review, "replace", where === "lookup" ? null : holdNode(101), true, true, 101, 100);
+    app.queueRowHighlight(review, "extend", where === "lookup" ? null : holdNode(101), true, true, 101, 100);
     await settleRun();
     if (where === "publication") otherPublication = false;
     else server = {...server, view_revision:server.view_revision - 1};
@@ -3004,7 +2906,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
       `view change at the ${where}: Reload view with the changed message, rendered`);
   }
 
-  // Witness 7: no silent exit. A lookup whose reply lacks the row, and a
+  // No silent exit. A lookup whose reply lacks the row, and a
   // paint read whose highlight moved on again, each offer Reload view.
   {
     resetAt(100, 700);
@@ -3012,14 +2914,14 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     const readWindow = globalThis.inventoryHarness.getInventoryWindow;
     globalThis.inventoryHarness.getInventoryWindow = (_id, _revision, offset) =>
       Promise.resolve({...holdWindow(offset), rows:[]});
-    app.queueRowHighlight(review, "replace", null, true, true, 101, 100);
+    app.queueRowHighlight(review, "extend", null, true, true, 101, 100);
     await settleRun();
     globalThis.inventoryHarness.getInventoryWindow = readWindow;
     assert.deepEqual([sent.length, ...refused()], [0, null, "inventory_changed", "inventory_changed"],
       "a lookup without the row: Reload view with the changed message");
     resetAt(100, 0);
     landAfter = true;
-    app.queueRowHighlight(review, "replace", holdNode(101), true, true, 101, 100);
+    app.queueRowHighlight(review, "extend", holdNode(101), true, true, 101, 100);
     await settleRun();
     assert.deepEqual([sent.length, ...refused()], [1, null, "highlight_unavailable", "highlight_unavailable"],
       "a paint read of a newer highlight: Reload view with the unavailable message");
@@ -3029,7 +2931,7 @@ for (const outcome of ["accepted", "accepted-unlisted", "refused", "uncertain", 
     holding = true;
     const running = app.loadInventoryWindow(review, 0);
     await tick(false);
-    app.queueRowHighlight(review, "replace", null, true, true, 101, 100);
+    app.queueRowHighlight(review, "extend", null, true, true, 101, 100);
     await tick(false);
     const competing = app.loadInventoryWindow(review, 64);
     await tick(false);

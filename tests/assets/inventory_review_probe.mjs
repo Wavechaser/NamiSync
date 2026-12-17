@@ -169,10 +169,11 @@ const createInventoryReviewPanel = (...args) => {
 };
 const fixture = JSON.parse(await readFile(process.argv[3], "utf8"));
 const viewChanges = [], details = [], pages = [], reloads = [], refreshes = [], visibility = [], checks = [];
-const selections = [], starts = [], controls = [];
+const selections = [], starts = [], controls = [], localClicks = [];
 let pendingPage;
 const pane = createInventoryReviewPanel({
   onViewChange: (...args) => viewChanges.push(args),
+  onHighlight: (...args) => localClicks.push(args),
   onDetail: (...args) => details.push(args),
   onWindow: (...args) => { pages.push(args); return new Promise((resolve) => { pendingPage = resolve; }); },
   onReload: (task) => reloads.push(task),
@@ -567,7 +568,8 @@ assert.equal(realElement.querySelector(".nami-file-state-label").textContent, "V
 assert.equal(rowElements().find((value) => value.dataset.nodeId === fixture.views.default.window.rows.find((row) => row.warning !== null).node_id)
   .querySelector(".nami-file-row__notes").textContent, "read failed");
 realElement.click();
-assert.equal(details.at(-1)[1], real.node_id);
+assert.deepEqual(localClicks.at(-1), [review, "replace", real.node_id]);
+assert.equal(details.length, 0, "the click owns its detail through local highlight");
 const root = find((value) => value.getAttribute("role") === "tree");
 const viewport = find((value) => value.classList.contains("nami-inventory-review__list"));
 viewport.clientHeight += 24;
@@ -577,7 +579,7 @@ const folder = rowElements().find((value) => value.ariaExpanded === "true");
 const disclosure = walk(folder).find((value) => value.classList.contains("nami-tree-row__disclosure"));
 disclosure.click();
 assert.deepEqual(viewChanges.at(-1)[1], { collapseNodeId: folder.dataset.nodeId, collapsed: true });
-assert.equal(details.length, 2, "disclosure must not request detail");
+assert.equal(details.length, 1, "disclosure must not request detail");
 const search = action("inventory-search");
 search.value = "  literal.*  "; search.dispatch("input");
 assert.equal([...timers.values()][0].delay, 150);
@@ -1065,7 +1067,7 @@ document.querySelector = (key) => {
 };
 document.body = document.createElement("body");
 document.documentElement = document.createElement("html");
-globalThis.window = { ...document.defaultView, chrome: { webview: {} }, addEventListener() {} };
+globalThis.window = { ...document.defaultView, setTimeout, clearTimeout, chrome: { webview: {} }, addEventListener() {} };
 let viewportReply = null;
 let liveReview = null;
 let spaceModel = null;
@@ -1097,8 +1099,8 @@ globalThis.inventoryViewportHarness = {
     viewportCalls.push(args);
     if (spaceModel !== null) {
       const {server, indexOf} = spaceModel;
-      if (args[2] >= 240) return Promise.resolve({...fixture.tail,
-        highlight_revision:server.highlight_revision, anchor_node_id:args[4], anchor_visible_index:0});
+      if (args[2] >= 240) return (viewportReply?.promise ?? Promise.resolve(fixture.tail)).then(window => ({...window,
+        highlight_revision:server.highlight_revision, anchor_node_id:args[4], anchor_visible_index:0}));
       const anchor = indexOf(server.highlight_anchor_node_id);
       const focus = server.highlight_focus_visible_index;
       return Promise.resolve({...fixture.views.maximum.window, highlight_revision:server.highlight_revision,
@@ -1298,12 +1300,15 @@ assert.equal(viewportCalls.length, keyboardCalls+2, "only the latest keyboard lo
 const keyboardLookup = viewportReply;
 viewportReply = null;
 keyboardLookup.resolve(fixture.tail);
-await liveReview.highlightQueue;
+await settle();
+assert.equal(liveReview.localNodeId, fixture.tail.rows.at(-1).node_id);
+assert.equal(liveHighlights.length, 0, "End resolves the local row without host highlight");
 assert.equal(treeRoot.getAttribute("aria-activedescendant"), treeRoot.children.at(-2).id);
 assert.equal(treeViewport.scrollTop, 301*24-(treeViewport.clientHeight-24));
 
 const resetNavigation = () => {
-  Object.assign(liveReview, fixture.views.maximum, {scrollTop:0, message:null, highlightReceipt:null});
+  Object.assign(liveReview, fixture.views.maximum, {scrollTop:0, message:null, highlightReceipt:null,
+    stagedRevision:null, localNodeId:null, reload:null});
   app.panel.render(liveTask);
   while (frames.length) frames.shift()();
   // No commit or scroll moves the active row (M2-B15 D), so a control's focus
@@ -1330,8 +1335,8 @@ for (const [input, fail] of [["pointerdown",false], ["wheel",false], ["touchstar
   assert.notEqual(treeRoot.getAttribute("aria-activedescendant"), firstLiveRow().id.replace(/row-\d+$/, "row-300"));
   viewportReply = null;
   interrupted.resolve(fail ? Promise.reject(new Error("retired outside-input failure")) : fixture.tail);
-  await liveReview.highlightQueue;
-  assert.equal(liveReview.summary.highlight_focus_visible_index, activeBefore + 1,
+  await settle();
+  assert.equal(liveReview.localNodeId, liveReview.window.rows[activeBefore + 1].node_id,
     "outside input clears the held endpoint before keyboard reentry from the active row");
   assert.equal(treeRoot.getAttribute("aria-activedescendant"),
     firstLiveRow().id.replace(/row-\d+$/, `row-${activeBefore + 1}`));
@@ -1345,14 +1350,10 @@ treeRoot.dispatch("keydown", {key:"End"}); await settle();
 for (let index=0; index<25; index+=1) treeRoot.dispatch("keydown", {key:"ArrowDown"});
 for (let index=0; index<5; index+=1) treeRoot.dispatch("keydown", {key:"ArrowUp"});
 assert.equal(viewportCalls.length, heldNavigationCalls+1, "held keys share one admitted endpoint lookup");
-viewportReply = delayedViewport();
-heldNavigation.resolve(fixture.tail); await settle();
-assert.equal(viewportCalls.length, heldNavigationCalls+2, "only the latest pending endpoint survives");
-const finalLookup = viewportReply;
 viewportReply = null;
-finalLookup.resolve(fixture.tail);
-await liveReview.highlightQueue;
-assert.equal(liveReview.summary.highlight_focus_visible_index, fixture.tail.total-6,
+heldNavigation.resolve(fixture.tail); await settle();
+assert.equal(viewportCalls.length, heldNavigationCalls+1, "repeats in the pending page need no second read");
+assert.equal(liveReview.localNodeId, fixture.tail.rows.at(-6).node_id,
   "edge repeats clamp each event before reversing five rows");
 assert.equal(treeRoot.getAttribute("aria-activedescendant"), firstLiveRow().id.replace(/row-\d+$/, `row-${fixture.tail.total-6}`));
 resetNavigation();
@@ -1372,114 +1373,21 @@ for (const cancel of [() => firstLiveRow().click(),
   assert.equal(viewportCalls.length, callsBefore+1, "replacement and cancellation cannot overlap reads");
   viewportReply = null;
   held.resolve(Promise.reject(new Error("retired viewport failure")));
-  await liveReview.highlightQueue;
+  await settle();
   assertProjectedWindow(liveReview.window, retainedWindow, "a canceled endpoint cannot replace the retained row scope");
   assert.equal(liveReview.message, null, "retired lookup errors are silent");
   resetNavigation();
 }
 
-// An arrow that retires a pending click (a Shift keydown before Shift+Down, or
-// a click whose gesture the arrow cannot join) starts from the click's receipt:
-// it moves from the clicked row under the click's revision, with no conflict.
-{
-  const strictMutation = globalThis.inventoryViewportHarness.mutateInventoryHighlight;
-  for (const [name, modifiers, shiftFirst, arrow] of [
-    ["click", {}, true, {key:"ArrowDown", shiftKey:true}],
-    ["Shift-click", {shiftKey:true}, false, {key:"ArrowDown"}],
-    ["Ctrl-click", {ctrlKey:true}, false, {key:"ArrowDown"}],
-  ]) {
-    resetNavigation();
-    const rows = liveReview.window.rows;
-    const rowAt = (index) => rows.find((row) => row.visible_index === index);
-    let server = liveReview.summary;
-    const sent = [];
-    let releaseClick = null;
-    globalThis.inventoryViewportHarness.mutateInventoryHighlight = (_id, _view, revision, gesture, nodeId) => {
-      sent.push([revision, gesture, nodeId]);
-      if (revision !== server.highlight_revision) return Promise.resolve({...server, disposition:"conflict"});
-      const index = rows.find((row) => row.node_id === nodeId).visible_index;
-      server = {...server, disposition:"applied", highlight_revision:revision + 1,
-        highlight_anchor_node_id:rowAt(index).node_id, highlight_focus_node_id:rowAt(index).node_id,
-        highlight_focus_visible_index:index, highlighted_count:1};
-      const reply = server;
-      return sent.length > 1 ? Promise.resolve(reply) : new Promise((resolve) => { releaseClick = () => resolve(reply); });
-    };
-    const clickedRow = treeRoot.children.find((value) => value.dataset.nodeId === rowAt(5).node_id);
-    clickedRow.dispatch("pointerdown", modifiers);
-    clickedRow.dispatch("click", modifiers);
-    await settle();
-    assert.equal(sent.length, 1, `${name}: the click's mutation is pending`);
-    if (shiftFirst) treeRoot.dispatch("keydown", {key:"Shift", shiftKey:true});
-    treeRoot.dispatch("keydown", arrow);
-    releaseClick();
-    await settle(); await liveReview.highlightQueue;
-    const gesture = arrow.shiftKey ? "extend" : "replace";
-    assert.deepEqual(sent[1], [sent[0][0] + 1, gesture, rowAt(6).node_id],
-      `${name}: the arrow moves under the retired click's revision`);
-    assert.equal(liveReview.summary.highlight_focus_visible_index, 6, `${name}: the arrow moves from the clicked row`);
-    assert.equal(liveReview.message, null, `${name}: no highlight_changed_retry`);
-  }
-  globalThis.inventoryViewportHarness.mutateInventoryHighlight = strictMutation;
-  resetNavigation();
-}
-
-// An arrow after a click's adopted reply travels from the clicked row: the
-// keyboard step repaints the highlight in place instead of rebuilding the rows.
-{
-  const clickedRow = treeRoot.children.find((value) => value.dataset.nodeId === liveReview.window.rows[5].node_id);
-  clickedRow.dispatch("click");
-  await settle(); await liveReview.highlightQueue;
-  assert.equal(liveReview.summary.highlight_focus_visible_index, 5);
-  const treeItems = () => treeRoot.children.filter((value) => value.getAttribute("role") === "treeitem");
-  const beforeArrow = treeItems();
-  treeRoot.dispatch("keydown", {key:"ArrowDown"});
-  await settle(); await liveReview.highlightQueue;
-  assert.deepEqual(liveHighlights.at(-1), ["replace", liveReview.window.rows[6].node_id]);
-  assert.equal(liveReview.summary.highlight_focus_visible_index, 6);
-  assert.equal(treeRoot.getAttribute("aria-activedescendant"), treeItems()[6].id);
-  assert.equal(treeItems().every((element, index) => element === beforeArrow[index]), true,
-    "an arrow after a click keeps every row element");
-  resetNavigation();
-}
-
-// A click after a retired keyboard step needs no base row, so it follows the
-// step's receipt with no conflict.
-{
-  const strictMutation = globalThis.inventoryViewportHarness.mutateInventoryHighlight;
-  const rows = liveReview.window.rows;
-  const rowAt = (index) => rows.find((row) => row.visible_index === index);
-  let server = liveReview.summary;
-  const sent = [];
-  let releaseDown = null;
-  globalThis.inventoryViewportHarness.mutateInventoryHighlight = (_id, _view, revision, gesture, nodeId) => {
-    sent.push([revision, gesture, nodeId]);
-    if (revision !== server.highlight_revision) return Promise.resolve({...server, disposition:"conflict"});
-    const index = rows.find((row) => row.node_id === nodeId).visible_index;
-    server = {...server, disposition:"applied", highlight_revision:revision + 1,
-      highlight_anchor_node_id:rowAt(index).node_id, highlight_focus_node_id:rowAt(index).node_id,
-      highlight_focus_visible_index:index, highlighted_count:1};
-    const reply = server;
-    return sent.length > 1 ? Promise.resolve(reply) : new Promise((resolve) => { releaseDown = () => resolve(reply); });
-  };
-  treeRoot.dispatch("keydown", {key:"ArrowDown"});
+// Flush only the keyboard detail debounce. Range replies remain under the server model.
+const flushDetail = async () => {
+  const pending = [...timers].filter(([, timer]) => timer.delay === 100);
+  assert.equal(pending.length, 1, "only the last keyboard step can own a detail timer");
+  const [id, timer] = pending[0];
+  timers.delete(id);
+  timer.callback();
   await settle();
-  assert.deepEqual(sent.map((value) => value[1]), ["replace"], "Down's named step is pending");
-  const clickedRow = treeRoot.children.find((value) => value.dataset.nodeId === rowAt(10).node_id);
-  clickedRow.dispatch("pointerdown");
-  clickedRow.dispatch("click");
-  releaseDown();
-  await settle(); await liveReview.highlightQueue;
-  assert.deepEqual(sent[1], [sent[0][0] + 1, "replace", rowAt(10).node_id],
-    "a click after a retired keyboard step follows its receipt");
-  assert.equal(liveReview.summary.highlight_focus_visible_index, 10);
-  assert.equal(liveReview.message, null, "no highlight_changed_retry");
-  globalThis.inventoryViewportHarness.mutateInventoryHighlight = strictMutation;
-  resetNavigation();
-}
-
-// M2-B15 B1: the table names every keyboard target from one origin, and the
-// active row moves only when a reply paints. A model server keeps an anchor
-// and a focus, refuses a stale revision, and holds its replies until released.
+};
 {
   const strictMutation = globalThis.inventoryViewportHarness.mutateInventoryHighlight;
   const liveItems = () => treeRoot.children.filter((value) => value.getAttribute("role") === "treeitem");
@@ -1529,7 +1437,7 @@ for (const cancel of [() => firstLiveRow().click(),
   };
   const down = (shiftKey = false) => treeRoot.dispatch("keydown", {key:"ArrowDown", shiftKey});
 
-  // Down can land while Space is paging the active folder back in.
+  // Shift+Down can land while Space is paging the active folder back in.
   {
     resetNavigation();
     const model = spaceModel = modelServer();
@@ -1544,7 +1452,7 @@ for (const cancel of [() => firstLiveRow().click(),
     assert.equal(activeIndex(), -1);
     assert.equal(liveReview.activeNodeId, model.rowAt(0).node_id);
     model.hold = true;
-    down();
+    down(true);
     await settle();
     assert.equal(model.held.length, 1);
     assert.equal(liveReview.summary.highlighted_count, 6);
@@ -1561,201 +1469,150 @@ for (const cancel of [() => firstLiveRow().click(),
     spaceModel = null;
   }
 
-  // EV-0058 round 2, Space: held Down x5 with slow replies, then Space, after
-  // the first step's reply or before any. Start on a folder in a range:
-  // a fallback to the folder would change every file below it.
-  for (const repliesBeforeSpace of [1, 0]) {
+  // Space while a range extension is still pending must not fall back to
+  // the displayed folder when the server has already changed the set.
+  {
     resetNavigation();
-    const model = modelServer();
-    spaceModel = model;
+    const model = spaceModel = modelServer();
     model.selections = [];
     await clickRow(5);
     await clickRow(0, {shiftKey:true});
     assert.ok(model.rowAt(0).is_container && liveReview.summary.highlighted_count === 6);
     model.hold = true;
-    const activeBefore = treeRoot.getAttribute("aria-activedescendant");
-    down();
+    down(true);
     await settle();
-    for (let index = 0; index < 4; index += 1) down();
-    await settle();
-    assert.equal(treeRoot.getAttribute("aria-activedescendant"), activeBefore,
-      "Space sequence: a keydown leaves the active row until a reply paints");
-    for (let index = 0; index < repliesBeforeSpace; index += 1) await model.release();
-    await settle();
-    assert.equal(model.held.length, 1, "Space sequence: a step is pending at Space");
-    assert.equal(activeIndex(), repliesBeforeSpace, "only the painted Down step moves the active row");
-    const activeAtSpace = liveItems()[activeIndex()];
+    assert.equal(model.held.length, 1);
+    assert.equal(activeIndex(), 0, "Shift waits for the range before moving the active row");
     const painted = liveReview.summary;
-    assert.equal(activeAtSpace.dataset.nodeId, painted.highlight_focus_node_id);
-    assert.equal(activeAtSpace.dataset.highlighted, "true");
     assert.notEqual(painted.highlight_revision, model.server.highlight_revision);
-    const box = activeAtSpace.querySelector(".nami-checkbox");
+    const box = liveItems()[0].querySelector(".nami-checkbox");
     const selected = !box.checked;
-    let changes = 0;
-    box.addEventListener("change", () => { changes += 1; });
     interruptWith("keydown", {target:treeRoot, key:" "});
     treeRoot.dispatch("keydown", {key:" "});
-    model.hold = false;
-    while (model.held.length > 0) await model.release();
+    await model.release();
     await liveReview.highlightQueue; await settle();
-    assert.equal(changes, 1, "Space clicks the active row's checkbox once");
     assert.deepEqual(model.selections, [["highlight", painted.task_id, painted.request_id,
       painted.view_revision, painted.highlight_revision, selected]], "no replay or fallback to the folder");
-    assert.equal(liveItems()[activeIndex()].dataset.nodeId, activeAtSpace.dataset.nodeId,
-      "a retired arrow reply cannot move the active row");
-    assert.equal(liveReview.summary.highlight_focus_node_id, model.server.highlight_focus_node_id);
-    assert.deepEqual(liveItems().filter(item => item.dataset.highlighted === "true").map(item => item.dataset.nodeId),
-      [model.server.highlight_focus_node_id], "the conflict shows the newer highlight");
-    assert.equal(liveItems()[activeIndex()].querySelector(".nami-checkbox").checked, !selected);
+    assert.equal(activeIndex(), 0);
+    assert.equal(liveItems()[0].querySelector(".nami-checkbox").checked, !selected);
     assert.match(app.panel.element.querySelector(".nami-plan-review__status").textContent,
       /Highlight the intended items again/);
     spaceModel = null;
   }
 
-  // EV-0058 round 2, Shift: Down, Down, then Shift and Shift+Down inside one
-  // pending reply. The Shift keydown retires the run, so the range starts at
-  // the last painted row, the active row, with no conflict.
+  // End leaves the displayed range on a folder until its destination page
+  // arrives. Space cannot reinterpret that range as the whole folder.
+  {
+    resetNavigation();
+    const model = spaceModel = modelServer();
+    model.selections = [];
+    await clickRow(5);
+    await clickRow(0, {shiftKey:true});
+    assert.ok(model.rowAt(0).is_container && liveReview.summary.highlighted_count === 6);
+    viewportReply = delayedViewport();
+    treeRoot.dispatch("keydown", {key:"End"});
+    await settle();
+    assert.equal(activeIndex(), 0);
+    assert.equal(viewportCalls.at(-1)[2], fixture.tail.total - 1 - 32);
+    interruptWith("keydown", {target:treeRoot, key:" "});
+    treeRoot.dispatch("keydown", {key:" "});
+    await settle();
+    viewportReply.resolve(fixture.tail);
+    viewportReply = null;
+    await settle();
+    assert.deepEqual(model.selections.map(call => [call[0], call[4]]), [["highlight", model.server.highlight_revision]],
+      "Space before End's page arrives keeps the displayed range, never the former range's folder");
+    spaceModel = null;
+  }
+
+  // A burst of loaded travel restores row scope even for a host-marked file.
+  {
+    resetNavigation();
+    const model = spaceModel = modelServer();
+    model.selections = [];
+    await clickRow(5);
+    await clickRow(0, {shiftKey:true});
+    const [reads, detailsBefore, mutations] = [viewportCalls.length, liveDetails.length, model.sent.length];
+    const before = liveItems();
+    for (let index = 1; index <= 5; index += 1) {
+      down();
+      assert.equal(activeIndex(), index);
+      assert.equal(liveReview.localNodeId, model.rowAt(index).node_id);
+    }
+    await settle();
+    assert.equal(liveReview.stagedRevision, null);
+    assert.equal(liveReview.window.rows[5].highlighted, true, "host marks still include the local row");
+    assert.deepEqual(liveItems().filter(item => item.dataset.highlighted === "true").map(item => item.dataset.nodeId),
+      [model.rowAt(5).node_id], "only the local row paints after leaving a range");
+    liveItems().forEach((item, index) => assertSameNode(item, before[index]));
+    assert.deepEqual([viewportCalls.length, liveDetails.length, model.sent.length], [reads, detailsBefore, mutations]);
+    await flushDetail();
+    assert.equal(liveDetails.length, detailsBefore + 1);
+    assert.equal(liveReview.detail.row.node_id, model.rowAt(5).node_id);
+    const original = liveReview.window;
+    for (const index of [288, 0]) {
+      treeRoot.dispatch("wheel");
+      treeViewport.scrollTop = index * 24;
+      treeViewport.dispatch("scroll");
+      while (frames.length) frames.shift()();
+      await settle();
+    }
+    assert.ok(liveReview.window !== original && liveReview.window.rows[5].highlighted);
+    assert.equal(liveReview.stagedRevision, null, "rereading old marks cannot restore the set");
+    assert.equal(activeIndex(), 5);
+    const selected = !liveItems()[5].querySelector(".nami-checkbox").checked;
+    treeRoot.dispatch("keydown", {key:" "});
+    await settle();
+    assert.deepEqual(model.selections, [["row", model.server.task_id, model.server.request_id,
+      model.server.view_revision, model.rowAt(5).node_id, selected]]);
+    spaceModel = null;
+  }
+
+  // Down twice then Shift+Down stages from the last active row.
   {
     resetNavigation();
     const model = modelServer();
     await clickRow(5);
-    model.hold = true;
     down();
-    await settle();
     down();
-    await model.release();
-    await settle();
-    assert.equal(model.held.length, 1, "Shift sequence: the second step is pending");
-    const painted = activeIndex();
-    interruptWith("keydown", {target:treeRoot, key:"Shift", shiftKey:true});
-    treeRoot.dispatch("keydown", {key:"Shift", shiftKey:true});
     down(true);
-    model.hold = false;
-    while (model.held.length > 0) await model.release();
-    await liveReview.highlightQueue; await settle();
-    assert.equal(liveReview.message, null, "Shift sequence: a Shift key during held travel is not refused as a conflict");
-    assert.deepEqual([model.indexOf(model.server.highlight_anchor_node_id), model.server.highlight_focus_visible_index],
-      [painted, painted + 1], "Shift sequence: the range runs from the active row to the row below");
-    assert.equal(liveReview.summary.highlight_focus_visible_index, painted + 1, "Shift sequence: the range paints");
-    assert.equal(activeIndex(), painted + 1, "Shift sequence: the active row follows the painted focus");
+    await settle(); await liveReview.highlightQueue;
+    assert.deepEqual(model.sent.map(([, gesture, node]) => [gesture, model.indexOf(node)]),
+      [["replace", 7], ["extend", 8]]);
+    assert.equal(liveReview.stagedRevision, model.server.highlight_revision);
+    assert.equal(activeIndex(), 8);
   }
 
-  // Falsifiers: a run that ends without painting leaves the active row where
-  // it was, and the next arrow names that row plus one. A plain arrow refused
-  // as a conflict is resent (M2-B15 E), so the conflict is Shift+Down's.
-  for (const ending of ["throw", "conflict", "view change", "pending"]) {
+  for (const [key, from, to] of [["ArrowRight", 0, 1], ["ArrowLeft", 5, 0]]) {
+    resetNavigation();
+    const model = modelServer();
+    await clickRow(from);
+    interruptWith("keydown", {target:treeRoot, key});
+    treeRoot.dispatch("keydown", {key});
+    assert.equal(activeIndex(), to);
+    assert.equal(liveReview.localNodeId, model.rowAt(to).node_id);
+    assert.deepEqual(model.sent, [], "loaded parent and child travel is local");
+  }
+
+  // Failure or retirement of a range seed can never publish that seed as a set.
+  for (const ending of ["throw", "conflict", "retire"]) {
     resetNavigation();
     const model = modelServer();
     await clickRow(5);
-    const marked = activeIndex();
-    if (ending === "throw" || ending === "conflict") model.fail = ending;
-    if (ending === "view change") model.hold = true;
-    const sentBefore = model.sent.length;
-    down(ending === "conflict");
-    if (ending === "pending") liveReview.operation = {kind:"selection"};
+    if (ending === "retire") model.hold = true;
+    else model.fail = ending;
+    down(true);
     await settle();
-    if (ending === "pending") liveReview.operation = null;
-    if (ending === "view change") {
-      app.panel.renderSettings();
-      model.hold = false;
+    if (ending === "retire") {
+      down();
       await model.release();
-      app.panel.render(liveTask);
-      while (frames.length) frames.shift()();
     }
     await liveReview.highlightQueue; await settle();
-    const markedAfter = activeIndex();
-    assert.equal(markedAfter, marked, `${ending}: a run that ends without painting leaves the marked row`);
-    liveReview.message = null;
-    down();
-    await settle(); await liveReview.highlightQueue; await settle();
-    assert.equal(model.sent.length > sentBefore + (ending === "pending" ? 0 : 1), true,
-      `${ending}: the next arrow sends a mutation`);
-    assert.deepEqual(model.sent.at(-1).slice(1), ["replace", model.rowAt(markedAfter + 1).node_id],
-      `${ending}: the next arrow targets the marked row plus one`);
-    assert.equal(activeIndex(), markedAfter + 1, `${ending}: its reply paints the active row there`);
-  }
-
-  // A reply that is retired paints nothing and moves no active row.
-  {
-    resetNavigation();
-    const model = modelServer();
-    await clickRow(5);
-    model.hold = true;
-    const activeBefore = treeRoot.getAttribute("aria-activedescendant");
-    down();
-    await settle();
-    assert.equal(treeRoot.getAttribute("aria-activedescendant"), activeBefore, "Down's keydown moves no active row");
-    interruptWith("pointerdown", {target:document.createElement("button")});
-    model.hold = false;
-    await model.release();
-    await liveReview.highlightQueue; await settle();
-    assert.equal(treeRoot.getAttribute("aria-activedescendant"), activeBefore,
-      "a retired keyboard reply moves no aria-activedescendant");
-    assert.equal(liveReview.summary.highlight_focus_visible_index, 5, "a retired keyboard reply paints nothing");
-  }
-
-  // ArrowRight to an expanded folder's first child and ArrowLeft to a row's
-  // parent are named travel too: the keydown leaves the active row, the reply
-  // paints it there, and a retired reply moves nothing.
-  for (const [key, from, to] of [["ArrowRight", 0, 1], ["ArrowLeft", 5, 0]]) {
-    const press = () => {
-      interruptWith("keydown", {target:treeRoot, key});
-      treeRoot.dispatch("keydown", {key});
-    };
-    resetNavigation();
-    const model = modelServer();
-    await clickRow(from);
-    model.hold = true;
-    const activeBefore = treeRoot.getAttribute("aria-activedescendant");
-    const sentBefore = model.sent.length;
-    press();
-    await settle();
-    assert.deepEqual(model.sent.slice(sentBefore).map((sent) => sent.slice(1)), [["replace", model.rowAt(to).node_id]],
-      `${key} names row ${to} from row ${from}`);
-    assert.equal(treeRoot.getAttribute("aria-activedescendant"), activeBefore,
-      `${key} leaves the active row until the reply`);
-    model.hold = false;
-    await model.release();
-    await liveReview.highlightQueue; await settle();
-    assert.equal(activeIndex(), to, `${key}'s reply paints the active row on row ${to}`);
-    await clickRow(from);
-    model.hold = true;
-    const retiredBefore = treeRoot.getAttribute("aria-activedescendant");
-    press();
-    await settle();
-    interruptWith("pointerdown", {target:document.createElement("button")});
-    model.hold = false;
-    await model.release();
-    await liveReview.highlightQueue; await settle();
-    assert.equal(treeRoot.getAttribute("aria-activedescendant"), retiredBefore, `a retired ${key} reply moves nothing`);
-    assert.equal(liveReview.summary.highlight_focus_visible_index, from, `a retired ${key} reply paints nothing`);
-  }
-
-  // A run retired without an interrupt, here by a view change while its step
-  // is pending, offers no pending target: the next arrow travels from the
-  // active row, not from the retired run's unpainted step.
-  {
-    resetNavigation();
-    const model = modelServer();
-    await clickRow(5);
-    model.hold = true;
-    down();
-    await settle();
-    const viewRevision = liveReview.summary.view_revision;
-    liveReview.summary = {...liveReview.summary, view_revision:viewRevision + 1};
-    const sentBefore = model.sent.length;
-    down();
-    await settle();
-    // The retired run's reply ends it; the new run then sends.
-    model.hold = false;
-    await model.release();
-    await settle();
-    assert.deepEqual(model.sent.slice(sentBefore).map((sent) => sent.slice(1)), [["replace", model.rowAt(6).node_id]],
-      "a retired run's step is no origin: Down names the row below the active row");
-    while (model.held.length > 0) await model.release();
-    await liveReview.highlightQueue; await settle();
-    liveReview.summary = {...liveReview.summary, view_revision:viewRevision};
-    liveReview.message = null;
+    assert.equal(model.sent.length, 1, "the refused gesture is never retried");
+    assert.equal(liveReview.stagedRevision, null);
+    assert.equal(activeIndex(), ending === "retire" ? 7 : 5,
+      "a plain Down continues from the pending target, an unconfirmed range alone cannot move focus");
+    if (ending !== "retire") assert.ok(liveReview.reload);
   }
   globalThis.inventoryViewportHarness.mutateInventoryHighlight = strictMutation;
   resetNavigation();
@@ -1790,7 +1647,7 @@ const liveDiagnostics = walk(app.panel.element).find((value) => value.classList.
 assert.equal(liveDiagnostics.hidden, true);
 const beforeArrowDetails = liveDetails.length;
 treeRoot.dispatch("keydown", {key: "ArrowDown"});
-await liveReview.highlightQueue;
+await flushDetail();
 assert.equal(treeRoot.getAttribute("aria-activedescendant"), liveRow(liveFile.node_id).id);
 assert.equal(liveReview.detail.row.node_id, liveFile.node_id, "arrows update the card's displayed item");
 assert.equal(liveDetails.length, beforeArrowDetails + 1, "accepted highlight reads current details");
@@ -1842,9 +1699,10 @@ liveReview.summary = {...liveReview.summary, highlight_focus_node_id:liveReview.
 liveReview.passiveRevealWindow = liveReview.window;
 liveReview.follow.scrollOffset = 20;
 app.panel.render(liveTask);
+const beforeLocalArrow = liveHighlights.length;
 treeRoot.dispatch("keydown", {key:"ArrowDown"});
-await liveReview.highlightQueue;
-assert.deepEqual(liveHighlights.at(-1), ["replace", fixture.views.maximum.window.rows[12].node_id]);
+assert.equal(liveReview.localNodeId, fixture.views.maximum.window.rows[12].node_id);
+assert.equal(liveHighlights.length, beforeLocalArrow);
 const beforeReloadReview = liveReview;
 const beforeReloadNode = liveReview.activeNodeId;
 const liveDetailsToggle = walk(app.panel.element).find(value => value.dataset.action === "inventory-details");
@@ -2714,7 +2572,10 @@ const alignedRows = () => alignedTree.children.filter(value => value.dataset.nod
 for (const [properties, gesture] of [[{}, "replace"], [{ctrlKey:true}, "toggle"],
   [{shiftKey:true}, "extend"], [{ctrlKey:true, shiftKey:true}, "add-range"]]) {
   alignedRows()[1].dispatch("click", properties);
-  assert.deepEqual(highlightCalls.at(-1), [alignedReview, gesture, alignedReview.window.rows[1].node_id]);
+  const nodeId = alignedReview.window.rows[1].node_id;
+  assert.ok(highlightCalls.at(-1)[0] === alignedReview);
+  assert.deepEqual(highlightCalls.at(-1).slice(1), [gesture, nodeId,
+    ...(gesture === "replace" ? [] : [false, undefined, 1, nodeId])]);
 }
 alignedTree.dispatch("keydown", {key:"ArrowDown", shiftKey:true});
 assert.deepEqual(highlightCalls.at(-1), [alignedReview, "extend", alignedReview.window.rows[2].node_id, true, 2, 1],
@@ -2735,12 +2596,13 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
     "the table consumes its keys on a row checkbox and leaves Space to the checkbox");
   assert.deepEqual(highlightCalls.slice(before[0]).map(call => [call[1], call[4] ?? null]),
     [["replace", 2], ["clear", null], ["replace", 0], ["replace", alignedReview.window.total - 1]]);
-  assert.deepEqual(alignedDetails.slice(before[1]), [[alignedReview, alignedReview.window.rows[1].node_id]],
-    "Enter on a row checkbox activates the active row");
+  assert.deepEqual(alignedDetails.slice(before[1]).map(call => call[1]), [alignedReview.window.rows[0].node_id],
+    "Enter activates the row reached by Home while End waits for its page");
   const stops = alignedRows().map(row => [row.dataset.active === "true", row.querySelector(".nami-checkbox").tabIndex]);
   assert.deepEqual(stops, alignedRows().map(row => [row.dataset.active === "true", row.dataset.active === "true" ? 0 : -1]),
     "only the active row's checkbox is a Tab stop");
   assert.equal(stops.filter(([active]) => active).length, 1);
+  alignedRows()[1].click();
 }
 {
   const sort = walk(alignedPane.element).find(element => element.dataset.sortColumn === "filename");
@@ -2786,7 +2648,7 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
   assert.deepEqual(highlightCalls.at(-1), [alignedReview, "replace", belowActive, true, 2, 1],
     "Down after a wheel continues from Inventory's active row");
   alignedTree.dispatch("keydown", {key:"ArrowDown", shiftKey:true});
-  assert.deepEqual(highlightCalls.at(-1), [alignedReview, "extend", belowActive, true, 2, 1],
+  assert.deepEqual(highlightCalls.at(-1).slice(1), ["extend", alignedReview.window.rows[3].node_id, true, 3, 2],
     "Shift+Down after a wheel extends from the active row to the row below");
   // A focused row checkbox whose row leaves the rendered window returns focus
   // to the list root; the fake leaves focus on the removed checkbox where
@@ -2807,6 +2669,10 @@ assert.deepEqual(highlightCalls.at(-1), [alignedReview, "clear", null]);
 alignedViewport.scrollTop = 280 * 24;
 alignedViewport.dispatch("scroll");
 const alignedCheckbox = alignedRows()[5].querySelector(".nami-checkbox");
+assert.notEqual(alignedCheckbox.ariaLabel, "Select highlighted files only", "a page cannot stage its own marks");
+alignedReview.stagedRevision = alignedReview.summary.highlight_revision;
+alignedReview.localNodeId = alignedReview.summary.highlight_focus_node_id;
+alignedPane.render(alignedTask);
 assert.equal(alignedCheckbox.ariaLabel, "Select highlighted files only");
 alignedCheckbox.focus();
 alignedCheckbox.checked = true;
@@ -3046,7 +2912,7 @@ alignedPane.dispose();
     summary:{...source.summary, highlight_revision:1, highlighted_count:1,
       highlight_focus_node_id:source.window.rows[first].node_id,
       highlight_focus_visible_index:source.window.rows[first].visible_index},
-    window:highlightAt(first, 1)};
+    window:highlightAt(first, 1), stagedRevision:1, localNodeId:source.window.rows[first].node_id};
   const stepTask = taskWith(task, { taskKind:"inventory", requestId:stepReview.summary.request_id,
     sessionState:"completed", sessionReleased:true, inventoryReview:stepReview,
     close: null, inventoryLoading:false, inventoryAction:null});
@@ -3061,6 +2927,8 @@ alignedPane.dispose();
       highlight_focus_node_id:source.window.rows[index].node_id,
       highlight_focus_visible_index:source.window.rows[index].visible_index};
     const window = highlightAt(index, revision);
+    stepReview.stagedRevision = revision;
+    stepReview.localNodeId = stepReview.summary.highlight_focus_node_id;
     stepReview.window = {...window, rows:window.rows.map(change)};
     stepReview.keyboardRevealWindow = stepReview.window;
     stepPane.render(stepTask);
@@ -3296,15 +3164,14 @@ for (const mode of ["baseline", "verify", "rebaseline"]) {
   leftWork.renderSettings();
   const fewerRows = fixture.views.maximum.window.rows.slice(0, 40);
   Object.assign(leftReview, { window: { ...fixture.views.maximum.window, total: 40, rows: fewerRows },
-    summary: { ...fixture.views.maximum.summary, highlight_focus_node_id: fewerRows[30].node_id,
-      highlight_focus_visible_index: 30 } });
+    summary: { ...fixture.views.maximum.summary }, localNodeId: fewerRows[30].node_id, stagedRevision: null });
   leftWork.render(shownTask);
   const revealedTop = leftViewport.scrollTop;
   assert.ok(revealedTop <= 30 * 24 && 31 * 24 <= revealedTop + leftViewport.clientHeight - 24,
     "a left viewport whose row is gone reveals the highlight");
   leftWork.renderSettings();
   Object.assign(leftReview, { window: { ...leftReview.window, total: 10, rows: fewerRows.slice(0, 10) },
-    summary: { ...fixture.views.maximum.summary } });
+    summary: { ...fixture.views.maximum.summary }, localNodeId: null });
   leftWork.render(shownTask);
   assert.equal(leftViewport.scrollTop, 0, "without a highlight a left viewport whose row is gone shows the top");
   while (frames.length) frames.shift()();

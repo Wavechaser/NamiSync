@@ -775,13 +775,10 @@ it, so a key the table handles leaves a later page scroll passive, as does a row
 click on the focused list. Up and Down, plain or Shift, name the absolute row
 beside one origin: the row a pending keyboard run is heading for, else the
 active row, kept while it is scrolled out of view or out of the window, else
-the first fully visible row. Home and End name the first and last rows. The
-table sends the row as a replace, or for Shift+Up and Shift+Down an extend;
-Shift+Home and Shift+End replace as Home and End do. The client sends no
-relative move. It pages
-nothing in itself; the app's lookup reads a row outside the review's window.
-The active row moves only when the reply paints, as keyboard travel: the page
-repaints its rows in place and reveals the highlight rather than rebuilding them.
+the first fully visible row. Home and End name the first and last rows. Ordinary travel moves locally among loaded
+rows. Beyond the window, read the destination and move only when it paints.
+Shift+Up and Shift+Down extend the staged range. Shift+Home and Shift+End
+move locally like Home and End.
 ArrowRight to an expanded row's first child and ArrowLeft to a row's parent
 travel the same way, from the active row. ArrowRight on a collapsed row and
 ArrowLeft on an expanded one instead ask the page to expand or collapse it, a
@@ -813,19 +810,18 @@ wheel, touch or released press, a scroll that a focus change causes counts as
 the user's, so pages move focus within the list with preventScroll. Pages
 scroll the list only through the table. The active row is an item, not a
 place: only the user's input in the list (focus, a click, a control's focus),
-keyboard travel's painted reply and a view change move it. No scroll, the
+keyboard travel and a view change move it. No scroll, the
 user's included, nor a resize, Follow or window publication does: the active
 row stays marked while its row is rendered, in view or not, and detached while
 that row is outside the rendered window, where no row is active in ARIA and Tab
 skips the rows; it is marked again when its row returns. A fresh list marks no
-row active until focus or input; a server-held highlight still paints, and
-focus marks the first fully visible row. A list with no active row gets one
+row active until focus or input; a remembered host mark alone cannot highlight a row. Focus marks the first fully visible row. A list with no active row gets one
 only from focus or a key, never from a scroll; a list rendered or rebuilt while
 it holds focus marks no row until the next key, click or focus. Focus never
 scrolls the list.
 Keyboard/external targets reveal the whole row below the header.
-After a manual scroll, Up and Down continue from the active row; the reply's
-keyboard reveal scrolls the highlight back into view, while focusing the list
+After a manual scroll, Up and Down continue from the active row; keyboard
+reveal scrolls the highlight back into view, while focusing the list
 does not scroll it. Enter, ArrowRight/Left
 and the context-menu key on an active row wholly out of view first reveal it,
 paging it in when it is outside the rendered window, then act on it once; the
@@ -1008,43 +1004,21 @@ coherent conflict aligns loaded viewport before asking another click. Old owners
 
 #### Highlighting, Details and confirmation
 
-Highlight is independent of execution selection. Pointer/keyboard replace/toggle/
-extend/add ranges in full server order. A checkbox in a multi-highlight set applies
-direct row contributions; singleton/outside-set folder stays recursive, with
-descendant checkbox aggregation. Search/filter clears highlight; sort/scroll/
-disclosure does not. Gestures send endpoints/revisions, not browser-owned row arrays.
-A held arrow joins the pending run, which paints each step the server accepts
-while later presses wait; Space meanwhile acts on the last painted row, the
-active row. A plain arrow after a click, or Shift+arrow after a Shift-click,
-pressed while that click's highlight is pending continues from the clicked row.
-Any other arrow pressed then, such as Shift+arrow after a plain click or an
-arrow after a Shift- or Ctrl-click, retires the click's paint but starts from
-its accepted highlight, so it too moves from the clicked row with no conflict.
-Shift+arrow whose origin is not the highlight's focus, such as the active row
-after a retired run, starts its range there: the run replaces the highlight
-with that row, then extends. A click, Home/End, a plain arrow or Escape follows
-the server's highlight from any retired gesture, accepted or refused, since it
-needs no base row; Shift+arrow, Shift-click and Ctrl-click follow any retired
-gesture the server accepted, such as a step that joined a click's run or an
-Escape, and Shift+arrow starts its range at its origin (the pending travel
-target, else the active row) when that gesture left the focus elsewhere or
-cleared it. Only after a refused gesture may the next of these still ask for a
-retry. A gesture the server refuses only because its highlight moved on since
-the page's, as when a lost step lands late, is resent from the refusal's newer
-highlight when it is a plain replace (an arrow, Home, End, ArrowRight/Left
-travel, a click, or on Plan the row menu's Show details; Inventory's sends no
-highlight), as often as each refusal names a newer highlight, within the one
-mutation in flight; a newer press continues past it instead, and an
-interruption retires it. Shift+arrow, Shift-click, Ctrl-click and Escape are
-never resent: they paint the server's highlight with the retry message, as does
-a refusal naming no newer highlight. A refusal for another view or publication
-offers Reload view with the page's changed message ("Inventory changed" or
-"Plan view changed"). A step's row lookup outside the review's window reads
-only which item sits at that row. A run that is still current and
-latest never ends silently: one it cannot finish offers Reload view, with the
-changed message when the view no longer holds the row, or "Highlight response
-unavailable" when its lookup is superseded or its paint read is missing or
-shows another view or highlight.
+Highlight is independent of checkbox membership. A plain click or travel
+highlights one row locally. Escape clears the highlight. Ctrl-click toggles,
+Shift extends and Ctrl+Shift adds a range in the host's visible order.
+Shift starts a new range at the active row. Ctrl adds to a local
+highlight or starts with the clicked row if none was highlighted. Hold only the confirmed range
+revision. Plain travel abandons it on landing, even when a later window still carries
+its marks. A checkbox inside a confirmed set applies direct contributions
+for multiple rows. A single folder or one outside the set stays recursive.
+Search and filter clear the highlight. Preserve identity through scroll,
+sort and disclosure. Space uses the painted row. If the scope changes
+before the key takes effect, ask for a new choice.
+
+Details follow the local row. Coalesce repeated arrows into one final read
+per applicable source. Range gestures use revisioned endpoints and bounded
+windows. A refused or missing response offers retry without replay.
 
 Display labels/notices are bounded to 300 UTF-16 units; the highlighted node gets
 one complete detail read, never fan-out. Original-case paths/digests remain copyable.

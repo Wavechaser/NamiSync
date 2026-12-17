@@ -761,6 +761,35 @@ def _inventory_visibility_registry(count=3):
     return registry, service, start, projection
 
 
+def test_inventory_row_selection_after_leaving_a_range_ignores_host_marks():
+    registry, _, start, projection = _inventory_visibility_registry(300)
+    ordered = registry.update_inventory_view(start.task_id, expected_revision=0,
+        search_query="", filters=frozenset(), sort_column=PlanSortColumn.FILENAME,
+        sort_direction=SortDirection.DESCENDING, collapse_node_id=None, collapsed=None)
+    cleared = registry.set_inventory_selection(start.task_id, start.request_id,
+        expected_revision=ordered["view_revision"], node_id=None, selected=False)
+    revision = cleared["view_revision"]
+    first = projection.node_id_by_row_id["1"]
+    anchor = registry.mutate_inventory_highlight(start.task_id, expected_view_revision=revision,
+        expected_highlight_revision=cleared["highlight_revision"], gesture="replace", node_id=first)
+    staged = registry.mutate_inventory_highlight(start.task_id, expected_view_revision=revision,
+        expected_highlight_revision=anchor["highlight_revision"], gesture="extend",
+        node_id=projection.node_id_by_row_id["301"])
+    assert staged["highlighted_count"] > 256
+    # The host still marks the row after the page abandons its range locally.
+    index = anchor["highlight_focus_visible_index"]
+    row = registry.get_inventory_window(start.task_id, expected_revision=revision,
+        offset=index, limit=1)["rows"][0]
+    assert row["node_id"] == first and row["highlighted"]
+    view = registry._inventory_views[start.task_id]
+    stale = registry.set_inventory_selection(start.task_id, start.request_id,
+        expected_revision=0, node_id=first, selected=True)
+    assert stale["disposition"] == "conflict" and not view.selected_row_ids
+    registry.set_inventory_selection(start.task_id, start.request_id,
+        expected_revision=revision, node_id=first, selected=True)
+    assert view.selected_row_ids == frozenset({"1"})
+
+
 @pytest.mark.parametrize("scope", ["full", "folder", "leaf", "warning"])
 def test_inventory_visibility_complete_scope_is_independent_of_filter_collapse_and_window(scope):
     registry, service, start, projection = _inventory_visibility_registry(300)

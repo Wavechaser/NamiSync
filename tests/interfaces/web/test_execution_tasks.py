@@ -1166,7 +1166,7 @@ def test_new_plan_view_collapses_move_groups_and_reopen_preserves_expansion() ->
     assert any(row["row_kind"] == "prior-operation" for row in rows)
 
 
-def test_plan_scope_mutation_guards_both_revisions_and_keeps_hidden_selection() -> None:
+def _plan_scope_registry():
     class Service(_Service):
         def __init__(self) -> None:
             super().__init__()
@@ -1242,6 +1242,42 @@ def test_plan_scope_mutation_guards_both_revisions_and_keeps_hidden_selection() 
     _mark_terminal_drained(registry, start)
     registry.release_terminal_session(start.task_id, start.session_id)
     opened = registry.open_plan_view(start.task_id)
+    return registry, service, start, opened
+
+
+def test_plan_row_selection_after_leaving_a_range_ignores_host_marks() -> None:
+    registry, service, start, opened = _plan_scope_registry()
+    ordered = registry.update_plan_view(
+        start.task_id, expected_revision=opened["view_revision"],
+        search_query="", filters=frozenset(),
+        sort_column=PlanSortColumn.FILENAME, sort_direction=SortDirection.DESCENDING,
+        collapse_node_id=None, collapsed=None,
+    )
+    copy, delete = "node-" + "1" * 32, "node-" + "2" * 32
+    anchor = registry.mutate_plan_highlight(
+        start.task_id, expected_view_revision=ordered["view_revision"],
+        expected_highlight_revision=ordered["highlight_revision"], gesture="replace", node_id=copy)
+    staged = registry.mutate_plan_highlight(
+        start.task_id, expected_view_revision=ordered["view_revision"],
+        expected_highlight_revision=anchor["highlight_revision"], gesture="extend", node_id=delete)
+    # Local travel sends no clear. Space on the other marked row uses its own scope.
+    rows = registry.get_plan_window(start.task_id, expected_revision=staged["view_revision"],
+                                    offset=0, limit=256)["rows"]
+    assert {row["node_id"] for row in rows if row["highlighted"]} == {copy, delete}
+    stale = registry.mutate_plan_selection(
+        start.task_id, expected_revision=staged["selection_revision"],
+        expected_view_revision=opened["view_revision"], node_id=copy, selected=False, command_id="1" * 32)
+    assert stale["disposition"] == "conflict" and service.mutations == []
+    changed = registry.mutate_plan_selection(
+        start.task_id, expected_revision=staged["selection_revision"],
+        expected_view_revision=staged["view_revision"], node_id=copy, selected=False, command_id="2" * 32)
+    assert changed["disposition"] == "applied"
+    assert service.mutations == [(("1" * 32,), (), "2" * 32)]
+    assert service.selected == {"2" * 32}
+
+
+def test_plan_scope_mutation_guards_both_revisions_and_keeps_hidden_selection() -> None:
+    registry, service, start, opened = _plan_scope_registry()
     filtered = registry.update_plan_view(
         start.task_id, expected_revision=opened["view_revision"],
         search_query="", filters=frozenset({"copy"}),

@@ -406,11 +406,11 @@ def test_modules_use_only_local_explicit_js_imports(
         "filter_menu.js": ["./icons.js", "./render.js"],
         "format.js": [],
         "row_menu.js": ["./render.js"],
-        "inventory_review.js": ["./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./format.js", "./render.js", "./causes.js"],
+        "inventory_review.js": ["./row_highlight.js", "./task_record.js", "./task_status.js", "./icons.js", "./data_table.js", "./integrity.js", "./review_surface.js", "./format.js", "./render.js", "./causes.js"],
         "plan.js": ["./file_row.js", "./integrity.js", "./render.js"],
         "table_columns.js": [],
         "table_controller.js": [],
-        "plan_review.js": ["./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./format.js", "./render.js", "./task_status.js", "./causes.js"],
+        "plan_review.js": ["./row_highlight.js", "./task_record.js", "./data_table.js", "./plan.js", "./icons.js", "./review_surface.js", "./format.js", "./render.js", "./task_status.js", "./causes.js"],
         "rail.js": ["./task_record.js", "./icons.js", "./render.js", "./causes.js", "./task_status.js"],
         "task_status.js": ["./task_record.js", "./format.js", "./causes.js"],
         "task_record.js": ["./read_token.js"],
@@ -418,7 +418,7 @@ def test_modules_use_only_local_explicit_js_imports(
         "startup_commands.js": ["./bridge.js"],
         "setup_commands.js": ["./bridge.js", "./causes.js", "./task_record.js", "./task_commands.js"],
         "session_commands.js": ["./bridge.js", "./task_record.js", "./task_status.js", "./task_commands.js", "./causes.js"],
-        "review_commands.js": ["./bridge.js", "./task_status.js", "./task_record.js", "./read_token.js", "./causes.js", "./task_commands.js"],
+        "review_commands.js": ["./row_highlight.js", "./bridge.js", "./task_status.js", "./task_record.js", "./read_token.js", "./causes.js", "./task_commands.js"],
         "navigation.js": ["./read_token.js"],
         "read_token.js": [],
         "readiness.js": [],
@@ -453,6 +453,7 @@ def test_modules_use_only_local_explicit_js_imports(
 # table sites behind the shared data table.
 _PAGE_CELL_MODULES = {"plan_review.js": "./plan.js", "inventory_review.js": "./integrity.js"}
 _PAGE_NEUTRAL_IMPORTS = {
+    "./row_highlight.js": "local focus and staged membership predicates",
     "./format.js": "pure byte and date formatting",
     "./render.js": "inert text rendering and path formatting; builds no chrome",
     "./icons.js": "icon element factory for page-supplied buttons",
@@ -1999,11 +2000,12 @@ def test_the_active_node_owner_scan_flags_each_bypass(original: str, mutation: s
 # the shared reader compares no highlight revision, writes no review and reads
 # through the page's table read owner, and queueRowHighlight looks rows up only
 # through it. Inside the run a highlight revision is read only to choose the
-# base, send it, check that a refusal's is newer, and check the paint read's.
+# base, check staged membership, send and verify the paint.
 _RUN_HIGHLIGHT_REVISION_SITES = (
     "receipt.highlight_revision > review.summary.highlight_revision",
-    "const revision = summary.highlight_revision;",
-    "summary.highlight_revision > revision",
+    "summary.highlight_revision !== review.stagedRevision",
+    "viewRevision, summary.highlight_revision, seed",
+    "review.stagedRevision = summary.highlight_revision",
     "window.highlight_revision !== summary.highlight_revision",
 )
 
@@ -2030,7 +2032,7 @@ def _travel_lookup_violations(source: str) -> list[str]:
     for site in _RUN_HIGHLIGHT_REVISION_SITES:
         run = run.replace(site, "", 1)
     if "highlight_revision" in run:
-        violations.append("queueRowHighlight reads a highlight revision outside its base, send, resend and paint")
+        violations.append("queueRowHighlight reads a highlight revision outside its base, stage, send and paint")
     return violations
 
 
@@ -2042,13 +2044,13 @@ def test_a_highlight_runs_row_lookup_reads_only_row_identity() -> None:
     ("  if (window === null || !current()) return null;\n    return {row:",
      "  if (window === null || !current() || window.highlight_revision !== 0) return null;\n    return {row:",
      "readTravelRow compares a highlight revision"),
-    ("await readTravelRow(task, inventory, latest, viewRevision, target)",
+    ("await readTravelRow(task, inventory, current, viewRevision, position)",
      "await readNavigationWindow(task, inventory, latest, viewRevision, Math.max(0, target - 32))",
      "queueRowHighlight looks up a row apart from readTravelRow"),
-    ("            row = lookedUp = lookup.row;\n",
+    ("        let seed = review.stagedRevision == null;\n",
      "            if (lookup.highlight_revision !== summary.highlight_revision) return;\n"
-     "            row = lookedUp = lookup.row;\n",
-     "queueRowHighlight reads a highlight revision outside its base, send, resend and paint"),
+     "        let seed = review.stagedRevision == null;\n",
+     "queueRowHighlight reads a highlight revision outside its base, stage, send and paint"),
     ("  const window = await tableReadOwner(task, inventory).request(current, () => inventory\n",
      "  const window = await Promise.resolve(current).then(() => inventory\n",
      "readTravelRow bypasses the table read owner"),
@@ -2095,7 +2097,7 @@ def _review_reader_violations(sources: dict[str, str]) -> list[str]:
         for key in ("activeNodeId", "scrollTop"):
             if re.search(rf"\b{key}\b", literal) is None:
                 violations.append(f"{name}'s new review omits {key}")
-        if re.search(r"(?<![.\w$])carried\b", literal) is None:
+        if re.search(r"\bactiveNodeId:\s*(?:retainActive \? )?carried\b", literal) is None:
             violations.append(f"{name}'s new review reads nothing carried")
     start, end = spans.get("readPlanReview", (0, 0))
     reads = _js_call_arguments(code[start:end], "readPlanWindow")

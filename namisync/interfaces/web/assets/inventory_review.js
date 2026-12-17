@@ -1,3 +1,4 @@
+import { focusedIndex, highlightedRow, stagedRow } from "./row_highlight.js";
 import * as record from "./task_record.js";
 import { taskControls, taskStatusDigest } from "./task_status.js";
 import { createIcon } from "./icons.js";
@@ -160,6 +161,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   let reuseRows = false;
   let reuseHighlight = false;
   let highlightedCount = 0;
+  let paintedNode = null;
+  let paintedRange = null;
   let activeNodeId = null;
   let activeRefreshTarget = null;
   let rowOrdinaryItems = new Map();
@@ -311,9 +314,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
   }
 
   function paintHighlight(rowElement, checkbox, row) {
-    rowElement.dataset.highlighted = String(row.highlighted === true);
-    rowElement.ariaSelected = String(row.highlighted === true);
-    checkbox.ariaLabel = row.highlighted && highlightedCount > 1
+    rowElement.dataset.highlighted = rowElement.ariaSelected = String(highlightedRow(current, row));
+    checkbox.ariaLabel = stagedRow(current, row) && highlightedCount > 1
       ? "Select highlighted files only"
       : row.is_container
       ? `Select matching files in folder ${row.display}, including collapsed and off-window files`
@@ -470,8 +472,8 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
       },
       selectionConflict: () => callbacks.onSelectionConflict(current),
       pendingTravelTarget: () => current === null ? null : callbacks.onTravelTarget?.(current) ?? null,
-      activate: (nodeId) => {
-        if (current === null || blocked()) return;
+      activate: (nodeId, event) => {
+        if (current === null || blocked() || event !== undefined) return;
         callbacks.onDetail(current, nodeId);
       },
       requestIndex: async (index, generation, offset) => {
@@ -909,7 +911,7 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         reveal: keyboard, passive: review.passiveRevealWindow === review.window,
       });
       review.passiveRevealWindow = null;
-      if (reopening) tree.restoreViewport(scrollTop, review.summary.highlight_focus_visible_index);
+      if (reopening) tree.restoreViewport(scrollTop, focusedIndex(review));
       else if (!keyboard) tree.setScrollTop(scrollTop);
       if (focusedCheckbox !== undefined && review.pending !== "selection") {
         selectionControls.get(focusedCheckbox)?.focus?.({preventScroll: true});
@@ -930,6 +932,14 @@ export function createInventoryReviewPanel(callbacks, detailsState = { expanded:
         if (rowElement !== undefined && rowElement !== null) renderPresence(rowElement.children[2], row, undefined, true);
       }
     }
+    if (!replacingRows && (paintedNode !== review.localNodeId || paintedRange !== review.stagedRevision)) {
+      for (const row of review.window.rows) {
+        const checkbox = selectionControls.get(row.node_id);
+        if (checkbox) paintHighlight(checkbox.parentElement.parentElement, checkbox, row);
+      }
+    }
+    paintedNode = review.localNodeId;
+    paintedRange = review.stagedRevision;
     renderedProgress = {key:progressKey, itemId:active?.item_id, ended};
     const follow = review.follow;
     if (Number.isSafeInteger(follow?.scrollOffset)) {

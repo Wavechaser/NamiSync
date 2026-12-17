@@ -64,7 +64,8 @@ def test_return_reopens_the_visible_review_and_rereads_focused_detail(
         probe_runs: dict[str, dict], surface: str, case: str, windows: list[int]) -> None:
     assert probe_runs[surface]["witnesses"][case] == {
         "whileAway": [], "opens": 1, "windows": windows, "otherOpens": 0,
-        "freshSummary": True, "sameWindow": not windows, "details": [True], "sameFocus": True}
+        "freshSummary": True, "sameWindow": not windows,
+        "details": [] if windows else [True], "sameFocus": not windows}
 
 
 def test_plan_return_refreshes_the_window_after_selection_changes_or_execution(

@@ -411,7 +411,9 @@ class _InventoryPhase:
         refresh, selected_refresh = matching("refresh_inventory", 2)
         acknowledge, context_acknowledge = matching("acknowledge_inventory", 2)
         restore, context_restore = matching("restore_inventory", 2)
-        if (refresh["prior_request_id"] != initial["request_id"]
+        if (any(item["command"] == "mutate_inventory_highlight"
+                for item in commands[:commands.index(selected_refresh)])
+                or refresh["prior_request_id"] != initial["request_id"]
                 or refresh["request_id"] == initial["request_id"]
                 or refresh["node_id"] is not None
                 or selected_refresh["node_id"] != fixture["missing_node_id"]
@@ -837,11 +839,13 @@ _PAGE = r"""
     && review.textContent.includes('Displayed scan: Entire location')
     && review.textContent.includes('notices from this scan'), 'refreshed-missing');
   const folder = () => row(fixture.folder_node_id);
+  const tree = review.querySelector('.nami-inventory-review__rows');
+  const activeHighlight = value => value?.isConnected && value.dataset.highlighted === 'true'
+    && value.ariaSelected === 'true' && tree.getAttribute('aria-activedescendant') === value.id;
   const activateFolder = async label => {
     const previous = await until(folder, 'folder-row');
     previous.click();
-    // A repeated click may already look highlighted before its window re-read lands.
-    await until(() => !previous.isConnected && folder()?.dataset.highlighted === 'true', label);
+    await until(() => previous === folder() && activeHighlight(previous), label);
   };
   await activateFolder('details-folder-settled');
   await stage('details');
@@ -917,7 +921,7 @@ _PAGE = r"""
     && itemCard.textContent.includes(fixture.folder_path), 'selected-folder-detail');
   const diagnostics = review.querySelector('.nami-inventory-review__diagnostics');
   if (!diagnostics.hidden) throw new Error('selected Details must remain hidden');
-  await until(() => !selectedFolderRow.isConnected && folder()?.dataset.highlighted === 'true', 'selected-folder-highlight');
+  await until(() => selectedFolderRow === folder() && activeHighlight(selectedFolderRow), 'selected-folder-highlight');
   const viewport = review.querySelector('.nami-inventory-review__list');
   // A manual scroll that partly clips the highlighted folder leaves it the
   // active row, so Down continues from it to the first file without a skip.
@@ -930,13 +934,12 @@ _PAGE = r"""
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const keyboardOrigin = folder();
   if (!(viewport.scrollTop > 0 && viewport.scrollTop < 24)
-      || review.querySelector('.nami-inventory-review__rows').getAttribute('aria-activedescendant') !== keyboardOrigin?.id
-      || keyboardOrigin.dataset.highlighted !== 'true') throw new Error('selected keyboard origin differs after partial scroll');
+      || !activeHighlight(keyboardOrigin)) throw new Error('selected keyboard origin differs after partial scroll');
   await stage('selected-arrow-first');
-  await until(() => review.querySelector(`.nami-inventory-review__rows [data-node-id="${fixture.first_node_id}"]`)?.dataset.highlighted === 'true', 'selected-first-highlight');
+  await until(() => keyboardOrigin.isConnected && activeHighlight(row(fixture.first_node_id)), 'selected-first-highlight');
   refreshViewport.first_arrow = viewport.scrollTop;
   await stage('selected-arrow-second');
-  await until(() => missing()?.dataset.highlighted === 'true', 'selected-missing-highlight');
+  await until(() => keyboardOrigin.isConnected && activeHighlight(missing()), 'selected-missing-highlight');
   await until(() => itemHeading()?.textContent === fixture.missing_display
     && itemCard.textContent.includes(fixture.missing_path), 'selected-keyboard-detail');
   refreshViewport.second_arrow = viewport.scrollTop;
@@ -965,7 +968,7 @@ _PAGE = r"""
     && review.querySelector('[data-inventory-scan-facts]').textContent.includes(fixture.missing_path)
     && review.querySelector('.nami-plan-review__status').textContent.includes('Only the selected scope was rescanned.'),
     'selected-item-publication');
-  await until(() => missing()?.dataset.highlighted === 'true'
+  await until(() => activeHighlight(missing())
     && itemHeading()?.textContent === fixture.missing_display
     && itemCard.textContent.includes(fixture.missing_path), 'selected-refreshed-detail');
   selectedRefresh.refresh_focus_retained = true;
@@ -975,12 +978,11 @@ _PAGE = r"""
   if (!(selectedRefresh.scroll_before > 0 && selectedRefresh.scroll_before < 24)
       || selectedRefresh.scroll_after !== selectedRefresh.scroll_before
       || selectedRefresh.minimum_scroll !== selectedRefresh.scroll_before) throw new Error('selected refresh lost its partial-row viewport');
-  const tree = review.querySelector('.nami-inventory-review__rows');
   const rangeRow = id => tree.querySelector(`[data-node-id="${id}"]`);
   const selectionText = () => review.querySelector('[data-inventory-task-facts]').textContent;
   if (!selectionText().includes('3 of 3 files selected')) throw new Error('fresh scan must select all files');
   await stage('range-folder');
-  await until(() => rangeRow(fixture.folder_node_id)?.dataset.highlighted === 'true', 'folder-range-anchor');
+  await until(() => activeHighlight(rangeRow(fixture.folder_node_id)), 'folder-range-anchor');
   await stage('range-file-toggle');
   await until(() => rangeRow(fixture.folder_node_id)?.dataset.highlighted === 'true'
     && rangeRow(fixture.first_node_id)?.dataset.highlighted === 'true', 'folder-range-file');
@@ -995,7 +997,7 @@ _PAGE = r"""
   await stage('range-reset');
   await until(() => selectionText().includes('0 of 3 files selected'), 'scan-selection-cleared');
   await stage('range-anchor');
-  await until(() => rangeRow(fixture.first_node_id)?.dataset.highlighted === 'true', 'range-anchor-settled');
+  await until(() => activeHighlight(rangeRow(fixture.first_node_id)), 'range-anchor-settled');
   await stage('range-toggle');
   await until(() => rangeRow(fixture.first_node_id)?.dataset.highlighted === 'true'
     && rangeRow(fixture.missing_node_id)?.dataset.highlighted === 'true', 'range-toggle-settled');

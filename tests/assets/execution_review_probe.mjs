@@ -42,6 +42,7 @@ const reviewSurfaceUrl = moduleUrl((await readFile(join(dirname(process.argv[2])
   .replace("./row_menu.js", rowMenuUrl)
   .replace("./render.js", renderUrl));
 const source =(await readFile(process.argv[2], "utf8"))
+  .replace("./row_highlight.js", moduleUrl(await readFile(join(dirname(process.argv[2]), "row_highlight.js"), "utf8")))
   .replace("./data_table.js", dataTableUrl)
   .replace("./review_surface.js", reviewSurfaceUrl)
   .replace("./plan.js", planUrl)

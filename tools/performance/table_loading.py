@@ -48,7 +48,7 @@ def _replace_once(text: str, old: str, new: str) -> str:
 def transform_asset(name: str, source: str) -> str:
     hooks = {
         "review_commands.js": (
-            ("    const load = { reason, wanted: null };", "    globalThis.__tableLoading.initialRead(surface.inventory ? 'inventory' : 'plan', task);\n    const load = { reason, wanted: null };"),
+            ("    const load = cancelReviewRead(surface, task);", "    globalThis.__tableLoading.initialRead(surface.inventory ? 'inventory' : 'plan', task);\n    const load = cancelReviewRead(surface, task);"),
             ("      onWindow: (review, offset, overlapsViewport, settled) => { void loadPlanWindow(review, offset, overlapsViewport, settled); },", "      onWindow: (review, offset, overlapsViewport, settled) => {\n        globalThis.__tableLoading.intent('plan', offset);\n        void loadPlanWindow(review, offset, overlapsViewport, settled);\n      },"),
             ("  async function loadInventoryWindow(review, offset) {", "  async function loadInventoryWindow(review, offset) {\n    globalThis.__tableLoading.intent('inventory', offset);"),
         ),
@@ -402,7 +402,7 @@ def validate_child(receipt, case, token, installed_root=None):
             or not sample["first_node_id"] or sample["frame_count"] < 2
             or (sample["kind"] == "keyboard" and (sample["setup_first"] != 20_032 or sample["setup_last"] != setup_last
                 or sample["setup_offset"] != setup_offset or sample["active_index"] != target or not sample["active_node_id"]
-                or not sample["first"] <= target <= sample["last"]))
+                or sample.get("active_highlighted") is not True or not sample["first"] <= target <= sample["last"]))
             or (sample["kind"] != "keyboard" and sample["first"] != target)
             or sample["request_count"] != len(requests) or (sample["kind"] != "covered-return" and not requests)
             or sample["uncovered_ns"] < 0 or sample["paint_opportunity_ns"] < sample["covered_ns"]):

@@ -1,3 +1,4 @@
+import { focusedIndex, focusedNode } from "./row_highlight.js";
 import {
   getExecutionDetail, getInventoryDetail, getInventoryItemAnchor, getInventoryWindow, getPlanAnchor,
   getPlanDetail, getPlanOperationAnchor, getPlanWindow, mutatePlanSelection, mutatePlanScope,
@@ -422,8 +423,8 @@ export function createReviewCommands({
     },
     after(task) {
       const review = task.review.review;
-      const nodeId = review?.summary.highlight_focus_node_id;
-      if (nodeId != null && review.summary.highlight_focus_visible_index !== null && !review.planDetail) {
+      const nodeId = review && focusedNode(review);
+      if (nodeId != null && !review.planDetail) {
         void readPlanDetail(review, { node_id: nodeId });
       }
       if (task.review.executionWindowDirty) void refreshExecutionWindow(task);
@@ -765,6 +766,8 @@ export function createReviewCommands({
 
   async function changeInventorySelection(review, nodeId, selected, highlightedScope = false) {
     const clicked = review.summary;
+    if (highlightedScope && (review.stagedRevision == null || review.stagedRevision !== clicked.highlight_revision
+        || review.stagedRevision !== review.window.highlight_revision)) return selectionConflict(review);
     interruptPlanHighlight(review);
     cancelReviewWindow(review);
     await (review.highlightQueue ?? Promise.resolve()).catch(() => {});
@@ -825,6 +828,7 @@ export function createReviewCommands({
       if (tasks.get(task.id) === task && task.review.inventoryReview === review
           && review.action.token === action) {
         review.operation = null;
+        if (currentInventoryTask(review) === task && !review.reload) syncInventoryDetail(review);
         renderTasks();
       }
       releaseForeground();
@@ -933,7 +937,8 @@ export function createReviewCommands({
   // does; another publication (Plan again) opens fresh, with null.
   function carriedPresentation(surface, previous, summary) {
     if (previous == null || surface.publication(previous.summary) !== surface.publication(summary)) return null;
-    return {activeNodeId: previous.activeNodeId ?? null, scrollTop: previous.scrollTop ?? 0};
+    return {localNodeId: focusedNode(previous), stagedRevision: previous.stagedRevision,
+      activeNodeId: previous.activeNodeId ?? null, scrollTop: previous.scrollTop ?? 0};
   }
 
   // Inventory's review load body (requestReviewRead starts it): it reads the
@@ -1002,6 +1007,8 @@ export function createReviewCommands({
         action: slot("review-action"), windowRequest: slot("window-request"), highlightRun: slot("highlight-run"), detailRead: slot("inventory-detail"), detail: null, scrollTop,
         passiveRevealWindow: previousReview === null ? null : window,
         highlightQueue: Promise.resolve(),
+        localNodeId: carried?.localNodeId ?? null,
+        stagedRevision: carried?.stagedRevision === summary.highlight_revision ? carried.stagedRevision : null,
         follow: retainedFollow,
         activeNodeId: retainActive ? carried.activeNodeId : null,
         activeRefreshTarget: retainActive ? {...retainedTarget,
@@ -1079,6 +1086,10 @@ export function createReviewCommands({
       if (!current()) return;
       const window = await surface.readView(task, review, summary, anchorNodeId);
       if (!current()) return;
+      if (patch.searchQuery !== undefined || patch.filters !== undefined) {
+        review.stagedRevision = null;
+        review.localNodeId = null;
+      }
       surface.adoptView(task, review, summary, window, begun);
     } catch (_error) {
       // U8: the view is unconfirmed until the review is read again; the search
@@ -1096,6 +1107,7 @@ export function createReviewCommands({
       }
       if (tasks.get(task.id) === task && surface.review(task) === review && review.action.token === action) {
         review.operation = null;
+        if (surface.inventory && lease() && !recover && !review.reload) syncInventoryDetail(review);
         renderTasks();
         flushReviewSearch(surface, task);
       }
@@ -1363,8 +1375,9 @@ export function createReviewCommands({
   }
 
   function syncInventoryDetail(review) {
-    const nodeId = review?.summary.highlight_focus_node_id;
-    if (nodeId == null || review.summary.highlight_focus_visible_index === null) {
+    if (review?.detailTimer != null) return;
+    const nodeId = review && focusedNode(review);
+    if (nodeId == null) {
       if (review?.detail != null) retireInventoryDetail(review);
     } else if (review.detail?.row.node_id !== nodeId) {
       retireInventoryDetail(review);
@@ -1380,7 +1393,7 @@ export function createReviewCommands({
     key: "planDetail", owner: currentReviewTask, retry: "plan_detail_retry",
     blocks: (pending) => pending === "view",
     facts: (review) => [review.summary.request_id, review.summary.view_revision,
-      review.summary.highlight_focus_node_id],
+      focusedNode(review)],
     open: (review, _task, row) => ({ detail: { nodeId: row.node_id,
       viewRevision: review.summary.view_revision, action: review.action.token,
       state: "loading", response: null, message: null } }),
@@ -1427,8 +1440,7 @@ export function createReviewCommands({
     open(review, task, nodeId) {
       if (task.review.inventoryLoading) return null;
       const row = review.window.rows.find((value) => value.node_id === nodeId);
-      const focusIndex = review.summary.highlight_focus_node_id === nodeId
-        ? review.summary.highlight_focus_visible_index : null;
+      const focusIndex = focusedNode(review) === nodeId ? focusedIndex(review) : null;
       if (row === undefined && !Number.isSafeInteger(focusIndex)) return null;
       return { detail: row === undefined ? null : { row, state: "loading", response: null }, focusIndex };
     },
@@ -1503,7 +1515,8 @@ export function createReviewCommands({
     if (review.window?.execution?.execution_revision
         !== window.execution.execution_revision) retireExecutionDetail(review);
     review.window = window;
-    const focusNodeId = review.summary.highlight_focus_node_id;
+    if (review.detailTimer != null) return;
+    const focusNodeId = focusedNode(review);
     const focusedRow = window.rows.find((row) => row.node_id === focusNodeId) ?? null;
     if (focusNodeId === null || (review.planDetail != null
         && (review.planDetail.nodeId !== focusNodeId
@@ -1705,6 +1718,8 @@ export function createReviewCommands({
         reload: null,
         queuedSearchQuery: reviewOwner?.queuedSearchQuery ?? null,
         highlightQueue: Promise.resolve(),
+        localNodeId: carried?.localNodeId ?? null,
+        stagedRevision: carried?.stagedRevision === summary.highlight_revision ? carried.stagedRevision : null,
         message,
         action: slot("review-action"),
         windowRequest: slot("window-request"),
@@ -1864,6 +1879,7 @@ export function createReviewCommands({
       if (review.reload === operation.delay) review.reload = null;
       review.operation = null;
     }
+    cancelDetailTimer(review);
     return review.action.renew();
   }
 
@@ -1941,16 +1957,16 @@ export function createReviewCommands({
     review.highlightNavigation = null;
     cancelReviewFollow(review);
     review.keyboardRevealWindow = null;
-    if (review.highlightPump != null) review.highlightPump.next = null;
+  }
+
+  function cancelDetailTimer(review) {
+    if (review.detailTimer != null) window.clearTimeout(review.detailTimer);
+    review.detailTimer = null;
   }
 
   function interruptPlanNavigation(review) {
     interruptPlanHighlight(review);
     cancelReviewWindow(review);
-  }
-
-  function queuePlanHighlight(review, gesture, nodeId, keyboard = false, index = undefined, from = undefined) {
-    return queueRowHighlight(review, gesture, nodeId, false, keyboard, index, from);
   }
 
   function selectionConflict(review) {
@@ -1965,193 +1981,143 @@ export function createReviewCommands({
     return navigation?.current() && Number.isSafeInteger(navigation.target) ? navigation.target : null;
   }
 
-  // keyboard marks a replacement or extension from keyboard travel: its window
-  // is a keyboard reveal. The table's travel also names its row's visible index
-  // and the origin it travelled from: a press of the same kind joins the pending
-  // run, and Shift travel whose origin is not the highlight's focus first
-  // replaces the highlight with that origin.
   function queueRowHighlight(review, gesture, nodeId, inventory = false, keyboard = false, index = undefined,
-      from = undefined) {
+      from = undefined, origin = undefined) {
     const currentOwner = inventory ? currentInventoryTask : currentReviewTask;
     const retainedOwner = inventory ? (value) => {
       const owner = tasks.get(value.summary.task_id);
       return owner?.review.inventoryReview === value ? owner : null;
     } : retainedReviewTask;
-    review.highlightQueue ??= Promise.resolve();
-    const extending = gesture === "extend";
-    const previous = review.highlightNavigation;
-    const travel = keyboard && Number.isSafeInteger(index) && ["replace", "extend"].includes(gesture);
-    const travelIndex = travel ? Math.max(0, Math.min(review.window.total - 1, index)) : undefined;
-    if (travel && previous?.extending === extending && previous.current()) {
-      // A held key's step joins the pending run of its kind, a click's included:
-      // the run paints each step the server accepts, then continues to this one.
-      previous.target = travelIndex;
-      previous.version += 1;
-      return review.highlightQueue;
-    }
-    interruptPlanNavigation(review);
-    const generation = review.highlightRun.token;
     const task = currentOwner(review);
+    if (task === null || review.pending !== null || (!inventory && taskExecuteAttemptOpen(task))) return;
     const viewRevision = review.summary.view_revision;
     const action = review.action.token;
     const navigation = nav.view.token;
     const publication = review.summary.request_id;
-    const session = task?.snapshot.sessionId;
-    const owned = () => currentOwner(review) === task && task !== null
+    const session = task.snapshot.sessionId;
+    const owned = () => currentOwner(review) === task
       && (!inventory || inventoryWindowReady(task, review))
       && task.snapshot.sessionId === session && taskPageShown() && nav.view.token === navigation
       && review.summary.request_id === publication && review.summary.view_revision === viewRevision
       && review.action.token === action;
-    const current = () => owned() && review.highlightRun.token === generation;
-    // A replacement or extension to a shown row is an absolute endpoint, as Home
-    // and End are: arrows pressed while it is pending continue from it, instead
-    // of retiring it and moving from the highlight it is replacing.
-    const endpointIndex = travel ? travelIndex : ["replace", "extend"].includes(gesture) && nodeId !== null
-      ? review.window.rows.find((row) => row.node_id === nodeId)?.visible_index : undefined;
-    const navigating = endpointIndex !== undefined;
-    const intent = { current, extending, version: 0,
-      target: navigating ? Math.max(0, Math.min(review.window.total - 1, endpointIndex)) : null };
-    if (navigating) review.highlightNavigation = intent;
-    const run = async () => {
-      if (!(travel ? current() : owned()) || review.pending !== null
-          || (!inventory && taskExecuteAttemptOpen(task))) {
-        // A run that never starts leaves no pending target for later keys.
-        if (review.highlightNavigation === intent) review.highlightNavigation = null;
-        return;
+    if (!owned()) return;
+    if (gesture === "replace" || gesture === "clear") {
+      interruptPlanHighlight(review);
+      // Until an off-window step lands, Space still belongs to the painted scope.
+      if (keyboard && nodeId === null) return;
+      cancelDetailTimer(review);
+      review.stagedRevision = null;
+      review.localNodeId = nodeId;
+      if (inventory) retireInventoryDetail(review);
+      else {
+        retirePlanDetail(review);
+        retireExecutionDetail(review);
       }
-      // A run starts from the newer of the adopted highlight and a retired
-      // receipt for this view when it sends a replacement or clear, which needs
-      // no base row, or when that receipt is not a conflict: every gesture the
-      // table sends names its row or clears. A conflict's receipt holds a row
-      // the table never showed.
+      const row = review.window.rows.find((value) => value.node_id === nodeId);
+      const show = () => {
+        review.detailTimer = null;
+        if (!owned() || row === undefined || focusedNode(review) !== nodeId) return;
+        if (inventory) syncInventoryDetail(review);
+        else adoptExecutionWindow(review, review.window);
+      };
+      if (keyboard && row) review.detailTimer = window.setTimeout(show, 100);
+      else if (row) show();
+      renderTasks();
+      return;
+    }
+    const previous = review.highlightNavigation;
+    if (keyboard && previous?.keyboard && previous.current()) {
+      previous.target = index;
+      return;
+    }
+    cancelReviewWindow(review);
+    cancelReviewFollow(review);
+    const generation = review.highlightRun.token;
+    const current = () => owned() && review.highlightRun.token === generation;
+    const intent = {current, keyboard, target: index};
+    review.highlightNavigation = intent;
+    const run = async () => {
+      if (!current() || review.pending !== null || (!inventory && taskExecuteAttemptOpen(task))) return;
       const receipt = review.highlightReceipt;
-      const unconditional = ["replace", "clear"].includes(gesture);
       let summary = receipt?.request_id === publication && receipt.view_revision === viewRevision
-        && receipt.highlight_revision > review.summary.highlight_revision
-        && (unconditional || receipt.disposition !== "conflict") ? receipt : review.summary;
-      // Shift travel from an origin the base highlight's focus is not on, such
-      // as the active row after a retired run, starts its range there: the run
-      // replaces the highlight with that row, then extends.
-      let rangeStart = travel && extending && Number.isSafeInteger(from) && from >= 0 && from < review.window.total
-        && summary.highlight_focus_visible_index !== from ? from : null;
+        && receipt.highlight_revision > review.summary.highlight_revision ? receipt : review.summary;
       const releaseForeground = tableReadOwner(task, inventory).beginForeground();
       let inventoryMutation = false;
       let inventoryAdopted = false;
       const invalidation = task.review.inventoryInvalidation.token;
-      // No run that is still current and latest ends without a paint or a
-      // message: one it cannot finish offers Reload view with its cause.
       const refuse = (message) => {
         review.reload = { source: "view", message };
         review.message = null;
         renderTasks();
       };
-      // Each page's own message for a review that changed under it.
       const viewChanged = () => cause(inventory ? "inventory_changed" : "plan_changed");
-      let lookedUp;
+      const resolve = async (position) => {
+        const row = review.window.rows.find((value) => value.visible_index === position);
+        if (row) return row;
+        const lookup = await readTravelRow(task, inventory, current, viewRevision, position);
+        if (lookup === null) throw new Error("Range lookup superseded");
+        return lookup.row;
+      };
       try {
+        // Start an entirely new set after local travel. A retired receipt
+        // supplies the revision for replace, never membership for a toggle.
+        if (gesture === "toggle") {
+          origin = focusedNode(review);
+          from = undefined;
+        }
+        let seed = review.stagedRevision == null;
+        if (!seed && summary.highlight_revision !== review.stagedRevision) return selectionConflict(review);
+        if (gesture === "extend" && Number.isSafeInteger(from)
+            && from !== summary.highlight_focus_visible_index) seed = true;
         do {
-          const version = intent.version;
-          const target = rangeStart ?? intent.target;
-          const latest = () => current() && (!navigating || intent.version === version);
-          let command = gesture;
-          let endpoint = nodeId;
-          if (navigating) {
-            // The table's named row needs no lookup, though the review's window may not hold it.
-            // A resent step reuses its looked-up row: rows are stable within a view.
-            let row = review.window.rows.find((value) => value.visible_index === target)
-              ?? (travel && nodeId !== null && target === travelIndex ? {node_id: nodeId} : undefined)
-              ?? (lookedUp?.visible_index === target ? lookedUp : undefined);
-            if (row === undefined) {
-              const lookup = await readTravelRow(task, inventory, latest, viewRevision, target);
-              if (!current()) return;
-              if (!latest()) continue;
-              if (lookup === null) {
-                refuse(cause("highlight_unavailable"));
-                return;
-              }
-              row = lookedUp = lookup.row;
-            }
-            // A view that no longer holds the row has moved on from the table's.
-            if (row === undefined) {
-              refuse(viewChanged());
-              return;
-            }
-            command = extending && rangeStart === null ? "extend" : "replace";
-            endpoint = row.node_id;
-          }
-          const revision = summary.highlight_revision;
+          const target = intent.target;
+          const start = seed && (origin != null || Number.isSafeInteger(from) && from >= 0);
+          const endpoint = start ? origin ?? (await resolve(from))?.node_id
+            : target === index && nodeId != null ? nodeId : (await resolve(target))?.node_id;
+          if (!current()) return;
+          if (endpoint == null) return refuse(viewChanged());
           if (inventory) {
             inventoryMutation = true;
             inventoryAdopted = false;
             review.highlightPending = true;
             review.inventoryForeground = {sessionId:session, navigation, invalidation};
           }
-          summary = await (inventory ? mutateInventoryHighlight : mutatePlanHighlight)(task.id, viewRevision, revision, command, endpoint, () => {
-            if (latest()) {
-              review.reload = { source: "view", message: cause("highlight_pending") };
-              review.message = null;
-              renderTasks();
-            }
-          });
-          // A retired reply retains mutation custody but has no presentation authority.
+          summary = await (inventory ? mutateInventoryHighlight : mutatePlanHighlight)(
+            task.id, viewRevision, summary.highlight_revision, seed ? "replace" : gesture, endpoint, () => {
+              if (current()) refuse(cause("highlight_pending"));
+            });
           if (retainedOwner(review) === task && task.snapshot.sessionId === session
               && review.summary.request_id === publication && review.summary.view_revision === viewRevision) {
             review.highlightReceipt = summary;
           }
           if (!current()) return;
-          // An accepted range start is not painted: the extension follows at once.
-          if (rangeStart !== null && summary.disposition !== "conflict") {
-            rangeStart = null;
-            continue;
-          }
-          const conflict = summary.disposition === "conflict";
-          // A conflict for another view or publication is not a highlight to
-          // paint or resend: the review changed under the run.
-          if (conflict && (summary.request_id !== publication || summary.view_revision !== viewRevision)) {
-            refuse(viewChanged());
-            return;
-          }
-          // A conflict paints only when no newer press continues past it.
-          if (conflict && !latest()) continue;
-          // A plain replacement (an arrow, Home, End, a click) refused only
-          // because the server's highlight moved on is safe to repeat: it is
-          // sent again from the refusal's newer highlight, as often as the
-          // server refuses it so. A modified gesture is refused with a message.
-          if (conflict && gesture === "replace" && summary.highlight_revision > revision) continue;
-          const focusIndex = summary.highlight_focus_visible_index;
-          const outside = navigating && Number.isSafeInteger(focusIndex)
-            && (focusIndex < review.window.offset || focusIndex >= review.window.offset + review.window.rows.length);
-          // A newer press does not retire an accepted step: its read finishes and
-          // paints, then the loop continues to the newer target.
-          const window = await readNavigationWindow(task, inventory, current, summary.view_revision,
-            outside ? Math.max(0, focusIndex - 32) : review.window.offset);
+          if (summary.request_id !== publication || summary.view_revision !== viewRevision) return refuse(viewChanged());
+          if (summary.disposition === "conflict") return refuse(cause("highlight_changed_retry"));
+          seed = false;
+          if (start || target !== intent.target) continue;
+          const focus = summary.highlight_focus_visible_index;
+          const outside = Number.isSafeInteger(focus)
+            && (focus < review.window.offset || focus >= review.window.offset + review.window.rows.length);
+          const window = await readNavigationWindow(task, inventory, current, viewRevision,
+            outside ? Math.max(0, focus - 32) : review.window.offset);
           if (!current()) return;
-          if (window === null || window.disposition !== "current" || window.view_revision !== summary.view_revision
-              || window.highlight_revision !== summary.highlight_revision
-              || (summary.disposition === "conflict" && !latest())) {
-            if (!latest()) continue;
-            refuse(cause("highlight_unavailable"));
-            return;
-          }
+          if (target !== intent.target) continue;
+          if (window === null || window.disposition !== "current" || window.view_revision !== viewRevision
+              || window.highlight_revision !== summary.highlight_revision) return refuse(cause("highlight_unavailable"));
           review.summary = summary;
-          review.keyboardRevealWindow = (keyboard || intent.version > 0) && summary.disposition !== "conflict"
-            ? window : null;
+          cancelDetailTimer(review);
+          review.stagedRevision = summary.highlight_revision;
+          review.localNodeId = summary.highlight_focus_node_id;
+          review.keyboardRevealWindow = keyboard ? window : null;
           if (inventory) {
             review.window = window;
             inventoryAdopted = true;
             if (task.review.inventoryInvalidation.token === invalidation) task.review.inventoryReviewSessionId = session;
-          }
-          else adoptExecutionWindow(review, window);
+            syncInventoryDetail(review);
+          } else adoptExecutionWindow(review, window);
           review.reload = null;
-          review.message = summary.disposition === "conflict"
-            ? cause("highlight_changed_retry") : null;
-          const focusedRow = window.rows.find((row) => row.node_id === summary.highlight_focus_node_id);
-          if (inventory) syncInventoryDetail(review);
-          if (!inventory && focusedRow !== undefined && review.planDetail?.state === "error") void readPlanDetail(review, focusedRow);
-          if (!inventory && focusedRow?.operation_id === review.executionDetail?.operationId
-              && review.executionDetail?.state === "error") void readExecutionDetail(review, focusedRow);
+          review.message = null;
           renderTasks();
-          if (!latest()) continue;
           return;
         } while (current());
       } catch (_error) {
@@ -2175,32 +2141,15 @@ export function createReviewCommands({
         releaseForeground();
       }
     };
-    if (travel || gesture === "replace") {
-      if (review.highlightPump != null) review.highlightPump.next = run;
-      else {
-        const pump = { next: run };
-        review.highlightPump = pump;
-        review.highlightQueue = review.highlightQueue.catch(() => {}).then(async () => {
-          try {
-            while (pump.next !== null) {
-              const next = pump.next;
-              pump.next = null;
-              await next();
-            }
-          } finally { if (review.highlightPump === pump) review.highlightPump = null; }
-        });
-      }
-    } else {
-      // A later navigation pump must stay behind this individual gesture.
-      review.highlightPump = null;
-      review.highlightQueue = review.highlightQueue.catch(() => {}).then(run);
-    }
+    review.highlightQueue = (review.highlightQueue ?? Promise.resolve()).then(run);
     return review.highlightQueue;
   }
 
   async function changePlanSelection(review, row, selected, highlightedScope = false) {
     if (currentReviewTask(review) === null || review.pending !== null) return;
     const clicked = review.summary;
+    if (highlightedScope && (review.stagedRevision == null || review.stagedRevision !== clicked.highlight_revision
+        || review.stagedRevision !== review.window.highlight_revision)) return selectionConflict(review);
     interruptPlanNavigation(review);
     await review.highlightQueue.catch(() => {});
     const task = currentReviewTask(review);
@@ -2297,8 +2246,8 @@ export function createReviewCommands({
       onScopeSelect: (review, selected) => {
         void changePlanSelection(review, null, selected);
       },
-      onHighlight: (review, gesture, nodeId, keyboard, index, from) => {
-        queuePlanHighlight(review, gesture, nodeId, keyboard, index, from);
+      onHighlight: (review, gesture, nodeId, keyboard, index, from, origin) => {
+        void queueRowHighlight(review, gesture, nodeId, false, keyboard, index, from, origin);
       },
       onTravelTarget: pendingTravelTarget,
       onSelectionConflict: selectionConflict,
@@ -2331,8 +2280,8 @@ export function createReviewCommands({
       onReload: (task) => { void requestReviewRead(INVENTORY_SURFACE, task, "user"); },
       onSelect: (review, row, selected) => { void changeInventorySelection(review, row === null ? null : row.node_id, selected); },
       onHighlightedSelect: (review, selected) => { void changeInventorySelection(review, null, selected, true); },
-      onHighlight: (review, gesture, nodeId, keyboard, index, from) => {
-        void queueRowHighlight(review, gesture, nodeId, true, keyboard, index, from);
+      onHighlight: (review, gesture, nodeId, keyboard, index, from, origin) => {
+        void queueRowHighlight(review, gesture, nodeId, true, keyboard, index, from, origin);
       },
       onTravelTarget: pendingTravelTarget,
       onSelectionConflict: selectionConflict,
