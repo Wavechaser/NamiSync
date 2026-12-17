@@ -25,6 +25,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 
 #### Plan a second desktop simplification pass (2026-12-17)
 
+- Reassessed S14 and S15 by user consequence and the cost of keeping
+  each behavior. Compared one application update per delivery with a
+  repeatable read of host state and identified which failures each removes.
 - Investigated which events the page needs and how delayed task creation
   affects the rail. S10 traced when returning to a review needs fresh
   ledger or integrity evidence and reproduced a stuck Close after Verify
