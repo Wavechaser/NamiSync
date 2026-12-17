@@ -1807,6 +1807,13 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   checks and installed journeys. The [timing renewal](../evidence/EV-0062/README.md)
   passed at `ba9815d`. EV-0054 remains historical.
 
+  **Follow-up** (user direction, 2026-12-18). A review restored the
+  [25 ms batching](PERFORMANCE.md#batched-snapshot-reads--2026-12-18) lost
+  in the migration and made the page recover from a failed host
+  subscription without a click ([BUG-0432](BUGS.md#bug-0432)). Rerun the
+  installed bridge timing on this source at S16. The hold can add up to
+  25 ms to an ordinary update.
+
   **S10/S11.** Keep observation and recovery alive with neither review
   loaded. An observation revision cannot certify ledger freshness. Follow
   can use the latest target and invalidate on loss. Its scheduling policy

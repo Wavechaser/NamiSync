@@ -318,7 +318,7 @@ location activities through the shared service.
   minimum. Pywebview owns DPI conversion; NamiSync performs no late native or
   JavaScript correction. The former viewport media query is gone; WebView2
   zoom can still reach the CSS stacked layout through its inline-size container.
-- **Desktop Command Transport**. One function-only pywebview dispatch entry provides bounded requests, opaque folder authority, sanitized failures, idempotent replay, and bounded task/event-drain ownership. Reliable events retain ordering and explicit-gap recovery while progress is coalesced without delaying terminal or control feedback. `BRIDGE.md` owns the exact envelopes, capacities, timing, recovery rules, browser evidence, and acceptance status.
+- **Desktop Command Transport**. One function-only pywebview dispatch entry provides bounded requests, opaque folder authority, sanitized failures, idempotent replay, and repeatable reads of the latest task state. The host collects ordered results even while the page is busy, and a genuine gap stays visible. Frequent progress and item results are briefly batched without delaying terminal or control feedback. A final result stays available until the page has shown it. `BRIDGE.md` owns the exact envelopes, capacities, timing, recovery rules, browser evidence, and acceptance status.
 
 ## DESKTOP UI
 
