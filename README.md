@@ -330,7 +330,8 @@ Segment B is paused for [desktop simplification](docs/M2_PLAN.md#segment-s--simp
 Plan and Inventory now share review commands. The desktop follows each
 original request through delayed replies and keeps preset edits with
 their original draft. The first pass met its size requirements at the S9
-measurement. Window frame and data isolation checks remain open. A
+measurement. All 55 headed checks passed across runs, including frame
+and data isolation. A
 [second pass](docs/M2_PLAN.md#further-simplification) is proposed to
 simplify review loading, table navigation, Setup feedback and testing.
 

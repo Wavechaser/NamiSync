@@ -18,8 +18,8 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S8 are complete. S9 implementation is in place. Its [desktop
-checks](#test-simplification-and-exit) remain open until the user returns.
+ids. S1–S8 are complete. S9 passed its [desktop checks](#test-simplification-and-exit).
+Reconcile any outstanding review corrections before closing S9.
 The [second pass](#further-simplification) proposed on 2026-12-17 follows
 S9 in this segment. S10 is next for acceptance.
 
@@ -1630,8 +1630,8 @@ authorized the transport correction after independent design review.
 
 #### Test simplification and exit
 
-- **M2-S9 Test simplification and first pass close** (active, desktop checks pending,
-  2026-12-16). `0c2a5e64` replaced A13 and B13 source inventories with
+- **M2-S9 Test simplification and first pass close** (active, desktop checks passed,
+  2026-12-17). `0c2a5e64` replaced A13 and B13 source inventories with
   live review holds, notice changes and preset effects. Retained token
   fault tests, B4 and B15 controls and the independent checks for scope,
   replay, bounds, stale authority, terminal truth and recovery.
@@ -1640,24 +1640,30 @@ authorized the transport correction after independent design review.
   behavior stands. `8d71512b` retained exact recovery and parameter
   examples, checked wire errors against Python and pinned the two
   bridge comparisons directly. See [TESTS](TESTS.md#browser-witnesses).
-  Product/tests/tools Δ 0/−579/0 against `25bb7d61`.
-  - **Outstanding desktop checks** (user decision, 2026-12-16).
-    Continue S without the 18 frame cases and SH-G-2 data-root isolation
-    until the user reports the desktop is available. Rerun them then.
-    Keep them separate from accepted results. All other gates remain.
+  Through `5bdf91d1`, product/tests/tools Δ +4/−494/0 against `25bb7d61`.
+  - **Desktop checks.** The user deferred 18 frame cases and SH-G-2 on
+    2026-12-16. All 55 passed across runs on 2026-12-17. At `68f8e39e`
+    45 passed, five frame checks lost foreground and five shared a
+    picker timeout. Reused the 31 outside frame and transport, including
+    SH-G-2. All 18 frame and six transport checks passed together at
+    `5bdf91d1` after the [picker correction](BUGS.md#bug-0425).
+    This covers the preset fix `d6e57a88`, installed SH-G-6/7 and
+    [BUG-0423](BUGS.md#bug-0423) and [0424](BUGS.md#bug-0424).
   - **Architecture first.** Rechecked the [three traces](INTERFACES.md#desktop-ownership-traces).
     Both Execute paths share `_freeze_execution` and `_settle_execution`.
     Check follows the attempt's recovery handle after notice replacement
     or removal. Both reviews derive Close from the task through
     `bindReview`. Neither requires a separate release notification.
     Preset installation checks the originating visit, revision and
-    folders. Save confirmation survives a folder recheck in the same draft.
-  - **Verification.** The serial suite passed 9,119 checks. Four link tests
-    skipped for Windows privileges and 55 headed cases were deselected.
-    All 13 import contracts passed. Independent integrated review
-    passed 162 checks. Reused the 36 headed passes
-    including installed SH-G-6/7 at `963fa1b3`. S9 changed no product,
-    installed asset or headed driver. The remaining 19 still gate exit.
+    folders. A confirmed save still reports success after edits within
+    the same visit. It cannot update a different editor.
+  - **Verification.** At `8d71512b` the serial suite passed 9,119 checks.
+    Four link tests skipped for Windows privileges and 55 headed cases
+    were deselected. All 13 import contracts passed. Independent
+    integrated review passed 162 checks. The affected Interfaces
+    department passed 3,258 serial checks at `68f8e39e`. At `5bdf91d1`,
+    86 focused checks passed serially and 3,259 Interfaces checks passed
+    with eight workers.
   - **Size second** (user decision, 2026-12-16). At S9 exit require
     **both product below 101,125 and total below 367,964**. These are
     the counts at `f928dbc2`, including the Execute fix. Aim for
@@ -1676,11 +1682,12 @@ authorized the transport correction after independent design review.
     | Segment entry `4bbb395f` (comparison only) | 101,052 | 240,259 | 23,528 | 364,839 |
     | After S4 and BUG-0412 `f928dbc2` (required baseline) | 101,125 | 241,254 | 25,585 | 367,964 |
     | S9 `8d71512b` | 101,005 | 241,281 | 25,586 | 367,872 |
-    | Change since segment entry | −47 | +1,022 | +2,058 | +3,033 |
-    | Change since required baseline | −120 | +27 | +1 | −92 |
+    | After corrections `5bdf91d1` | 101,009 | 241,366 | 25,586 | 367,961 |
+    | Change since segment entry | −43 | +1,107 | +2,058 | +3,122 |
+    | Change since required baseline | −116 | +112 | +1 | −3 |
 
     Both required counts fell. The advisory goals were missed by
-    1,005 product lines and 5,872 overall.
+    1,009 product lines and 5,961 overall.
 
     Remove duplicated decisions and evidence. Preserve useful tests and
     readable code. No minification, compressed formatting, unrelated

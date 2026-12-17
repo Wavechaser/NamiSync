@@ -82,6 +82,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
 - A confirmed preset save closes its name row and says so even if Setup was
   edited while it was pending, and a folder recheck no longer hides why a
   save was refused (BUG-0422).
+- The material test now reports a startup failure after the host has
+  exited without trying to close the destroyed window (BUG-0423).
+- Data isolation and transport checks now ignore Windows directory
+  allocation sizes while preserving checks for changed entries, timestamps
+  and file data (BUG-0424).
+- A failed browser probe now stops the native folder wait and reports
+  the original failure (BUG-0425). All 55 headed checks passed across runs.
 
 #### Project pages tool (2026-12-16)
 
