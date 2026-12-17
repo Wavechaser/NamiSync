@@ -83,6 +83,18 @@ entries to fit a batch; use explicit record offsets/limits.
 
 ## DEVELOPMENT TOOLS
 
+### Headed transport
+
+<a id="bug-0425"></a>
+
+- MINOR - FIXED (2026-12-17). Picker failure masking. The transport
+  child reported a browser TypeError before the first folder request.
+  Five checks shared a 90-second dialog timeout because the parent only
+  read the failure after both picks. Each dialog poll now checks for a
+  published failure and returns it to the existing transport evidence
+  check. A control publishes during enumeration, before any input.
+  The browser error itself did not reproduce on retry.
+
 ### Headed execution review
 
 <a id="bug-0329"></a>

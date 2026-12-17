@@ -1517,6 +1517,16 @@ the gaps accepted at B13 closeout.
 | Pause | Row | Mechanism | Area | Record | Acceptance test |
 | --- | --- | --- | --- | --- | --- |
 | carried through B | A13b, A13c | Copies of the same fact expire independently | execution and review | A's Verify waiver and pending-action residual | A13b closed in S4. A13c closed in S5 |
+| 2026-12-17 | S9 | Native steps continue after the child reports failure | headed tests | BUG-0423 and BUG-0425 | Reviewed after the pause. A child failure during enumeration stops both picker steps |
+
+The third harness finding triggered the recurrence pause. The user
+authorized the transport correction after independent design review.
+
+| Consequence | Owner | Correction boundary |
+| --- | --- | --- |
+| A stale Close hides startup failure | Materials parent | Respect terminal child evidence before Close. Live failures still require cleanup. |
+| Directory allocation changes block isolation | Snapshot reader (BUG-0424) | Compare directory entries and timestamps. Independent of child lifecycle. |
+| Picker timeout hides a browser failure | Transport parent | Check the same immutable failure evidence during each dialog wait and after both picks. Keep the native owner and deadline checks. |
 
 #### Documentation and procedures
 

@@ -421,15 +421,14 @@ def select_folder_in_native_dialog(
     *,
     python: Path,
     deadline: ScenarioDeadline,
-) -> dict[str, object]:
-    """Drive one owned dialog; callers verify the returned folder path."""
+    evidence: EvidenceReader,
+) -> dict[str, object] | None:
+    """Return None for the caller to handle an initial child failure."""
 
     selected_path = require_absolute_local_test_root(path)
-    dialog = _wait_for_owned_common_dialog(
-        process,
-        owner_handle,
-        deadline=deadline,
-    )
+    dialog = _wait_for_owned_common_dialog(process, owner_handle, deadline=deadline, evidence=evidence)
+    if dialog is None:
+        return None
     dialog_process_id = _window_process_id(dialog)
     if dialog_process_id not in process.process_ids():
         raise AssertionError("native folder dialog left the headed child job")
@@ -484,7 +483,8 @@ def _wait_for_owned_common_dialog(
     owner_handle: int,
     *,
     deadline: ScenarioDeadline,
-) -> int:
+    evidence: EvidenceReader,
+) -> int | None:
     while True:
         remaining = deadline.remaining()
         process_ids = process.process_ids()
@@ -497,18 +497,19 @@ def _wait_for_owned_common_dialog(
             and _window_owner(handle) == owner_handle
             and _is_window_visible(handle)
         )
-        if len(matches) == 1:
-            return matches[0]
+        exited = process.poll() is not None
+        if evidence.available_initial() == "failure":
+            return None
         if len(matches) > 1:
-            raise AssertionError(
-                "headed child exposed multiple owned common dialogs"
-            )
-        if process.poll() is not None:
+            raise AssertionError("headed child exposed multiple owned common dialogs")
+        if exited:
             completed = wait_for_process(process, deadline=deadline)
             raise AssertionError(
                 "headed child exited before opening its native folder dialog\n"
                 f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
             )
+        if matches:
+            return matches[0]
         time.sleep(min(0.025, remaining))
 
 

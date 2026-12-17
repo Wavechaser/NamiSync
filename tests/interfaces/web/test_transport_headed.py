@@ -15,6 +15,7 @@ import pytest
 
 from _command_catalog import COMMAND_NAMES, SORTED_COMMAND_NAMES
 import _headed_host_child as headed_host_child
+import _headed_native as native
 import _transport_gate_child as transport_gate_child
 from tests.conftest import HeadedInstalledWheel
 from namisync.version import NICKNAME, VERSION
@@ -428,6 +429,25 @@ def test_transport_gate_uses_shared_immutable_command_composition() -> None:
     assert "startup_gate is not captured.get" in helper
     assert "register" not in source.casefold()
     assert "extra_commands" not in source
+
+
+def test_picker_wait_stops_on_published_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    paths = EvidencePaths(tmp_path.resolve())
+    reader = EvidenceReader(paths)
+    failure = {"browser_failure": {"stage": "hostile-bootstrap", "type": "TypeError"}}
+
+    def windows():
+        EvidencePublisher(paths).publish_failure(failure)
+        return ()
+
+    monkeypatch.setattr(native, "_enumerate_windows", windows)
+    process = SimpleNamespace(process_ids=lambda: (), poll=lambda: None)
+    deadline = scenario_deadline()
+    result = select_folder_in_native_dialog(
+        process, 1, tmp_path, python=Path(sys.executable), deadline=deadline, evidence=reader,
+    )
+    assert result is None
+    assert wait_for_initial_evidence(reader, process, deadline=deadline) == ("failure", failure)
 
 
 def test_transport_gate_native_picker_automation_is_exact_and_fail_closed() -> None:
@@ -1499,24 +1519,14 @@ def _run_transport_scenario(
     picker_results: list[dict[str, object]] = []
     try:
         window = wait_for_window(process, title, deadline=deadline)
-        picker_results.append(
-            select_folder_in_native_dialog(
-                process,
-                window,
-                source,
-                python=installed.python,
-                deadline=deadline,
+        for path in (source, target):
+            picked = select_folder_in_native_dialog(
+                process, window, path, python=installed.python, deadline=deadline,
+                evidence=evidence_reader,
             )
-        )
-        picker_results.append(
-            select_folder_in_native_dialog(
-                process,
-                window,
-                target,
-                python=installed.python,
-                deadline=deadline,
-            )
-        )
+            if picked is None:
+                break
+            picker_results.append(picked)
         milestone, interim = wait_for_initial_evidence(
             evidence_reader,
             process,
@@ -1524,14 +1534,9 @@ def _run_transport_scenario(
         )
         if milestone == "failure":
             evidence_reader.assert_consistent(require_final=False)
-            browser_failure = interim.get("browser_failure")
-            if browser_failure is not None:
-                raise AssertionError(
-                    f"transport browser gate failed: {browser_failure!r}"
-                )
-            raise AssertionError(
-                f"transport headed harness failed: {interim!r}"
-            )
+            if "browser_failure" in interim:
+                raise AssertionError(f"transport browser gate failed: {interim['browser_failure']!r}")
+            raise AssertionError(f"transport headed harness failed: {interim!r}")
         wait_for_accessible_text(
             window,
             "Transport gate complete",
@@ -1558,9 +1563,9 @@ def _run_transport_scenario(
         }
         close_window(window)
         completed = wait_for_process(process, deadline=deadline)
-    finally:
-        if process.poll() is None:
-            terminate_process_tree(process, deadline=deadline)
+    except BaseException:
+        terminate_process_tree(process, deadline=deadline)
+        raise
     final = evidence_reader.read_final()
     assert final is not None
     evidence_reader.assert_consistent(require_final=True)

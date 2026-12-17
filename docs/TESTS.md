@@ -442,6 +442,9 @@ parent timeout must not erase which page wait was pending.
 The execution journey preserves a reported child failure or the parent's
 first failed check through window close and process cleanup. A cleanup
 failure still fails an otherwise successful journey.
+During both transport picker waits, check for a published failure before
+driving the dialog. Only failure ends the wait early. The parent checks
+the original evidence and cleans up the child job.
 The native folder-picker journey opens an installed row menu before the
 dialog, observes a trusted window blur and checks that the menu was dismissed.
 It runs on the input desktop alongside real Windows activation/refusal and
