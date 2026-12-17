@@ -1269,29 +1269,29 @@ assert.equal(d1Task.snapshot.requestId, "e" + "1".padStart(31, "0"),
   "accepted ordinary integrity keeps its current request after an older task-list reply");
 assert.equal(d1Task.snapshot.sessionId, "d" + "1".padStart(31, "0"));
 globalThis.inventoryHarness.listTasks = originalListTasks;
-const controlsBefore = calls.filter(([name]) => name === "integrity-control").length;
+const controlCount = () => calls.filter(([name]) => name === "integrity-control").length;
+function holdControl(owner, action) {
+  const held = delayedIntegrityControl = defer();
+  probe.pages.inventory.onControl(owner.review.inventoryReview, action);
+  delayedIntegrityControl = null;
+  assert.deepEqual(calls.at(-1), ["integrity-control", owner.id, owner.snapshot.sessionId, action]);
+  assert.equal(owner.attempts.inventoryAction.actionName, action);
+  assertSameNode(owner.attempts.inventoryAction.recovery, held.recovery, "control retains its handle");
+  assert.equal(owner.review.inventoryReview.message, null);
+  return held;
+}
+const controlsBefore = controlCount();
 d1Review = d1Task.review.inventoryReview;
-delayedIntegrityControl = defer();
-const heldIntegrityControl = delayedIntegrityControl;
-probe.pages.inventory.onControl(d1Review, "pause");
+const heldIntegrityControl = holdControl(d1Task, "pause");
 const ordinaryControlAttempt = d1Task.attempts.inventoryAction;
-assert.equal(d1Review.message, null, "a control request stores no review notice");
 assert.equal(reviewStatus.controlNotice(ordinaryControlAttempt), wording(INTEGRITY_CONTROL_CHECK_SENTINEL));
-assertSameNode(ordinaryControlAttempt.recovery, heldIntegrityControl.recovery,
-  "ordinary control retains the supplied handle");
-assert.equal(ordinaryControlAttempt.recovery.message, INTEGRITY_CONTROL_CHECK_SENTINEL);
 probe.pages.inventory.onCheckOutcome(d1Task); await tick(false);
 assert.equal(integrityControlChecks, 1);
-assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBefore + 1,
-  "Check observes the ordinary control without a second submission");
 heldIntegrityControl.resolve(heldIntegrityControl.result);
 await tick(false);
-delayedIntegrityControl = null;
-assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBefore + 1);
 assert.equal(d1Task.attempts.inventoryAction.accepted, true);
 probe.pages.inventory.onControl(d1Review, "pause"); await tick(false);
-assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBefore + 1,
-  "an accepted receipt retains custody until an authoritative state update");
+assert.equal(controlCount(), controlsBefore + 1, "neither Check nor another Pause resubmits");
 delayedWindow = defer();
 const overlayReads = calls.filter(([name]) => name === "window").length;
 const activeSnapshot = {session_id:d1Task.snapshot.sessionId, session_state:"active", phase:"baseline",
@@ -1303,12 +1303,11 @@ update(d1Task, d1Task.snapshot.sessionId, {update_type:"state"}, activeSnapshot)
 assert.equal(d1Task.attempts.inventoryAction, null,
   "the authoritative pausing snapshot releases accepted receipt custody");
 assert.equal(d1Review.message, null, "the live lifecycle retires the released reply with its receipt");
-const retiredControlMessage = ordinaryControlAttempt.message;
 const retiredControlRenders = renders.length;
 heldIntegrityControl.recovery.message = RETIRED_CONTROL_SENTINEL;
 heldIntegrityControl.notify();
 assert.equal(d1Task.attempts.inventoryAction, null, "a retired callback cannot attach to current ordinary state");
-assert.equal(ordinaryControlAttempt.message, retiredControlMessage);
+assert.equal(ordinaryControlAttempt.message, undefined);
 assert.equal(renders.length, retiredControlRenders, "a retired callback cannot repaint the task");
 assert.equal(controlState(d1Task), "pausing");
 update(d1Task, d1Task.snapshot.sessionId, {update_type:"progress"},
@@ -1329,12 +1328,8 @@ assert.equal(calls.filter(([name]) => name === "window").length, overlayReads + 
 // A lifecycle change also releases a lost, checkable control outcome, and its
 // messages leave with it, so none names the Check outcome the release hid.
 const lostControlReview = d1Task.review.inventoryReview;
-delayedIntegrityControl = defer();
-const lostControl = delayedIntegrityControl;
-probe.pages.inventory.onControl(lostControlReview, "resume");
+const lostControl = holdControl(d1Task, "resume");
 assert.equal(d1Task.attempts.inventoryAction.recovery.canCheck, true);
-assert.equal(lostControlReview.message, null);
-assert.equal(d1Task.attempts.inventoryAction.actionName, "resume");
 update(d1Task, d1Task.snapshot.sessionId, {update_type:"state"},
   {...activeSnapshot, lifecycle_state:"running", presentation:{...activeSnapshot.presentation, value:40, items_done:2}});
 await tick();
@@ -1343,11 +1338,22 @@ assert.equal(d1Task.attempts.inventoryAction, null, "the live lifecycle releases
 assert.equal(lostControlReview.message, null, "the released control's request message leaves with it");
 lostControl.resolve(lostControl.result);
 await tick(false);
-delayedIntegrityControl = null;
 assert.equal(d1Task.attempts.inventoryAction, null, "a late reply cannot reclaim the released control");
 assert.equal(lostControlReview.message, null, "a late reply cannot revive its message");
 
+const unknown = holdControl(d1Task, "cancel");
+Object.assign(unknown.recovery, {state:"fixed-unknown", canCheck:false, message:RETIRED_CONTROL_SENTINEL});
+unknown.notify();
+unknown.reject(new OutcomeUnavailableError("invalid Cancel response"));
+await tick(false);
+const control = d1Task.attempts.inventoryAction;
+assert.deepEqual([control.pending, control.accepted, control.refusal], [true, false, null]);
+assert.equal(reviewStatus.controlNotice(control), wording(RETIRED_CONTROL_SENTINEL));
+probe.pages.inventory.onCheckOutcome(d1Task);
+probe.pages.inventory.onControl(d1Task.review.inventoryReview, "cancel");
+assert.deepEqual([integrityControlChecks, controlCount()], [1, controlsBefore + 3]);
 complete(d1Task); await tick();
+assert.equal(d1Task.attempts.inventoryAction, null);
 d1Task.review.inventoryReview = {...d1Review, summary:{...d1Review.summary, request_id:d1Task.snapshot.requestId,
   view_revision:d1Review.summary.view_revision + 1, selected_file_count:3,
   selectable_file_count:3, hidden_selected_file_count:2, selection:"all"}, pending:null,
@@ -1459,13 +1465,8 @@ assert.equal(copiedTask.snapshot.originalExecutionFact, retainedOriginal);
 assert.equal(drains.at(-1)[1], copiedTask.snapshot.sessionId,
   "ordinary copied session is adopted after returning to Plan");
 probe.switchPane("verify");
-const controlsBase = calls.filter(([name]) => name === "integrity-control").length;
-delayedIntegrityControl = defer();
-const recordControl = delayedIntegrityControl;
-probe.pages.inventory.onControl(copiedTask.review.inventoryReview, "pause");
-assert.equal(calls.filter(([name]) => name === "integrity-control").length, controlsBase + 1);
-assert.equal(copiedTask.review.inventoryReview.message, null);
-assert.equal(copiedTask.attempts.inventoryAction.actionName, "pause");
+const recordControl = holdControl(copiedTask, "pause");
+assert.equal(controlCount(), controlsBefore + 4);
 update(copiedTask, copiedTask.snapshot.sessionId, {update_type:"record"},
   {session_id:copiedTask.snapshot.sessionId, session_state:"canceled", lifecycle_state:"canceled", session_progress:null,
     phase:"verify", active_item:null, gap_first_missed_seq:null, terminal_result:null, progress_inconsistent:false,
@@ -1474,7 +1475,6 @@ assert.equal(copiedTask.attempts.inventoryAction, null, "the session record rele
 assert.equal(copiedTask.review.inventoryReview.message, null, "the session record retires the control's stale request");
 recordControl.resolve(recordControl.result);
 await tick(false);
-delayedIntegrityControl = null;
 assert.equal(copiedTask.review.inventoryReview.message, null, "a late reply after the record cannot revive it");
 release(copiedTask, copiedTask.snapshot.sessionId); await tick();
 copiedTask.review.inventoryReview.summary = {...copiedTask.review.inventoryReview.summary,

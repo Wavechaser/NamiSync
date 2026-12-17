@@ -9,6 +9,9 @@ const { cause, causeCodes, wording, ERROR_MESSAGES } = await import(pathToFileUR
 const examples = [
   ["close_wait", {}, null, "Wait for this Close request to finish."],
   ["inventory_view_changed", {}, null, "View changed. Current inventory view shown."],
+  ["plan_view_changed", {}, null, "View changed. Current view restored."],
+  ["inventory_refused_scan", {}, null, "Inventory unavailable for the refused scan. Check the location, reconnect its drive if needed, then select Refresh inventory."],
+  ["plan_detail_changed", {}, null, "Plan changed. Select Reload view to read current details."],
   ["selection_changed_elsewhere", {}, null, "Selection changed elsewhere. Current selection shown."],
   ["execution_confirmed_starting", {}, null, "Starting confirmed execution…"],
   ["plan_again_wait", {}, null, "Wait for the current action, then try Plan again."],
@@ -195,14 +198,13 @@ const { assertCauseHolders } = await import(new URL("./cause_holders.mjs", impor
 const walk = (message) => assertCauseHolders([{ message }], causeCodes());
 walk(held);
 walk(null);
-assert.throws(() => walk(Object.freeze({ code: "task_capacity_held",
-  params: Object.freeze({ isHeld: () => true, fallback: "text" }) })), /table cause/);
-assert.throws(() => walk(Object.freeze({ code: "task_capacity_held",
-  params: Object.freeze({ isHeld: () => true, fallback: { code: "task_create_refused", params: {} } }) })), /table cause/);
-assert.throws(() => walk(Object.freeze({ code: "task_capacity_held",
-  params: Object.freeze({ isHeld: true, fallback: rest }) })), /table cause/);
-assert.throws(() => walk(Object.freeze({ code: "task_create_refused",
-  params: Object.freeze({ isHeld: () => true }) })), /table cause/);
+function rejectHolder(code, params) {
+  assert.throws(() => walk(Object.freeze({ code, params: Object.freeze(params) })), /table cause/);
+}
+rejectHolder("task_capacity_held", { isHeld: () => true, fallback: "text" });
+rejectHolder("task_capacity_held", { isHeld: () => true, fallback: { code: "task_create_refused", params: {} } });
+rejectHolder("task_capacity_held", { isHeld: true, fallback: rest });
+rejectHolder("task_create_refused", { isHeld: () => true });
 // No cause has no wording.
 assert.equal(wording(null), null);
 process.stdout.write(JSON.stringify(ERROR_MESSAGES));

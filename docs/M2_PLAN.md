@@ -18,8 +18,7 @@ archived [M1 register](obsolete/M1_REGISTER.md).
 **Work order (user direction, 2026-12-16).** Pause Segment B after the
 B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
-ids. S1–S8 are complete. S9 passed its [desktop checks](#test-simplification-and-exit).
-Reconcile any outstanding review corrections before closing S9.
+ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-exit).
 The [second pass](#further-simplification) proposed on 2026-12-17 follows
 S9 in this segment. Decide its review effort first. S15 is then next for
 acceptance, ahead of S10.
@@ -1631,7 +1630,7 @@ authorized the transport correction after independent design review.
 
 #### Test simplification and exit
 
-- **M2-S9 Test simplification and first pass close** (active, desktop checks passed,
+- **M2-S9 Test simplification and first pass close** (complete,
   2026-12-17). `0c2a5e64` replaced A13 and B13 source inventories with
   live review holds, notice changes and preset effects. Retained token
   fault tests, B4 and B15 controls and the independent checks for scope,
@@ -1641,7 +1640,15 @@ authorized the transport correction after independent design review.
   behavior stands. `8d71512b` retained exact recovery and parameter
   examples, checked wire errors against Python and pinned the two
   bridge comparisons directly. See [TESTS](TESTS.md#browser-witnesses).
-  Through `5bdf91d1`, product/tests/tools Δ +4/−494/0 against `25bb7d61`.
+  Product/tests/tools Δ +4/−492/0 against `25bb7d61`.
+  - **Review corrections.** The Inventory app probe now ends Cancel with
+    a fixed unknown result through the shared Integrity control handler.
+    It checks custody, guidance, no Check or replay and terminal retirement
+    alongside accepted Pause and superseded Resume. Of 140 cause codes,
+    90 have default examples and 23 have wire checks. The remaining
+    recovery instructions have exact expectations in page probes or the
+    capacity fallback. Added exact examples for a refused scan, changed
+    Plan details and restored view where panels checked substrings.
   - **Desktop checks.** The user deferred 18 frame cases and SH-G-2 on
     2026-12-16. All 55 passed across runs on 2026-12-17. At `68f8e39e`
     45 passed, five frame checks lost foreground and five shared a
@@ -1664,7 +1671,8 @@ authorized the transport correction after independent design review.
     integrated review passed 162 checks. The affected Interfaces
     department passed 3,258 serial checks at `68f8e39e`. At `5bdf91d1`,
     86 focused checks passed serially and 3,259 Interfaces checks passed
-    with eight workers.
+    with eight workers. The closing browser and transport pass ran 511
+    checks. All three affected cases passed again after the final probe edits.
   - **Size second** (user decision, 2026-12-16). At S9 exit require
     **both product below 101,125 and total below 367,964**. These are
     the counts at `f928dbc2`, including the Execute fix. Aim for
@@ -1684,11 +1692,12 @@ authorized the transport correction after independent design review.
     | After S4 and BUG-0412 `f928dbc2` (required baseline) | 101,125 | 241,254 | 25,585 | 367,964 |
     | S9 `8d71512b` | 101,005 | 241,281 | 25,586 | 367,872 |
     | After corrections `5bdf91d1` | 101,009 | 241,366 | 25,586 | 367,961 |
-    | Change since segment entry | −43 | +1,107 | +2,058 | +3,122 |
-    | Change since required baseline | −116 | +112 | +1 | −3 |
+    | S9 close | 101,009 | 241,368 | 25,586 | 367,963 |
+    | Change since segment entry | −43 | +1,109 | +2,058 | +3,124 |
+    | Change since required baseline | −116 | +114 | +1 | −1 |
 
     Both required counts fell. The advisory goals were missed by
-    1,009 product lines and 5,961 overall.
+    1,009 product lines and 5,963 overall.
 
     Remove duplicated decisions and evidence. Preserve useful tests and
     readable code. No minification, compressed formatting, unrelated

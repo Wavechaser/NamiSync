@@ -336,9 +336,11 @@ under a fixed list of host-data keys, including the task record's `snapshot`
 part, which holds only host facts and page bookkeeping; a new key that holds a
 page message must not reuse one of those names.
 
-Require usable text for each cause and pin parameters, context variants,
-confirmation, outcomes and recovery guidance in `causes_probe.mjs`. Check the
-wire vocabulary against Python. The shipped asset scan allows text comparison
+Require usable text for each cause in `causes_probe.mjs`. Pin parameters,
+context variants, confirmation, outcomes and recovery guidance there or
+with exact expectations where the page presents them. Transient status
+needs only usable text. Check the wire vocabulary against Python.
+The shipped asset scan allows text comparison
 only at the two bridge error-envelope checks.
 
 Mutation transport cases use controlled delay, admission/completion loss and
