@@ -2025,45 +2025,51 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     the editor. No stale overwrite, repeated write or lost outcome while
     the editor stays open. B20 Update remains separate.
 
-- **M2-S14 Task creation and rail membership** (investigation complete,
-  brought forward before S10). Recommend replacing per-request removal
-  sets with a single browser token changed by `removeTask`. Decide separately
-  before B9/B10. No product, test, tool or wire change (Δ 0).
-  - **Authority.** The registry in `drain.py` publishes exact children.
-    `task_lifecycle.py` also counts reserved and retiring slots. A short list
-    cannot clear a full-rail refusal. Keep the existing capacity checks and
-    original-outcome handle. Use Check when available on a lost reply.
-    Leave a fixed unknown unresolved. Never resubmit or guess from the list.
-  - **Race.** `refreshTasks` can list a child before its receipt. Reuse that
-    object, preserving edits, Close holds and a later Execute or Verify
-    session for the same Plan request. Never rebind a mismatch. In
-    `setup_commands.js` only a retained, unchanged blank without a Close
-    hold may start a batch Plan. Stop that pair on edit, start or removal.
-    Keep the origin and navigation checks before selecting a child.
-  - **Today.** Each `watchCreation` tracks up to 128 distinct removals so
-    an absent child can be distinguished from one already closed. At 127
-    removals an unseen receipt needed no list. At 128 an untracked ID
-    needed one fresh list. A child removed next stayed absent. A failed
-    list silently left an unseen child off the rail. These are simulated
-    command-module races, as are the edited, started, closing and closed
-    batch cases (zero starts) and late Plan again after Execute or Verify.
-    The focused Setup and host checks passed 37 cases.
-  - **Tradeoff.** Capture the token at submission. For an absent child
-    after any removal, even an unrelated one, wait for an accepted list.
-    Use a receipt directly only for an absent child with an unchanged
-    token. Always prefer the matching listed object. This removes set maintenance and
-    the saturation branch. It can cost Create or a batch child one extra
-    logical list, including for a known closure. Plan again can use this
-    instead of its usual post-adoption list but also pays an extra read
-    for a known closure. Batch still lists at the end.
-    A logical read can retry transport once and restart on supersession.
-    On failure say creation succeeded but membership is unconfirmed.
-    Retry only the list, never a stopped pair. Always listing also works
-    but delays every plain Create and batch child. A host revision changes
-    the wire and still cannot vouch for local edits or the original outcome.
-  - **Recheck** list adoption, selection and Close without loaded reviews
-    after S10. Challenge B9 replacement identity and B10 filtering before
-    implementation. Filtering must never count as removal.
+- **M2-S14 Task creation and rail membership** (investigated before S10,
+  decision before B9/B10). Recommend keeping immediate adoption when
+  uncontested. Retire the fast path after unrelated removals below
+  saturation. Currently `task_commands.js` records up to 128 distinct
+  removed IDs per outstanding request solely to distinguish an unseen
+  child from one already closed without another read.
+  - **Evidence.** At `a425c223`, 37 focused Setup and host checks passed.
+    Simulated command-module races needed no extra list at 127 removals,
+    one for an untracked ID at 128. A child removed next stayed gone.
+    Failed reconciliation silently left an unseen child off the rail.
+    Edited, started, closing and closed batch children caused zero starts.
+    A late Plan again preserved a listed Execute or Verify session.
+    These are baseline observations, not measurements of the alternatives.
+
+  | Difference the user would notice | Consequence and proposed decision | Obligations removed or retained |
+  | --- | --- | --- |
+  | An unseen child appears later if another task closed while its reply was outstanding. A closed child may take a read to rule out. | Accept the delay. Instant classification of an unrelated closure has little value. Showing a ghost invites wasted edits. Reuse an exact listed child first. For an absent child after removal, require a fresh accepted list. | Drop `pendingCreations`, `watchCreation` sets, registration and cleanup, removal fan-out, saturation and the need to probe its threshold. Keep capacity tests, closed-child and interrupted-list races. |
+  | Always waiting for a list would delay even an uncontested Create and every new batch shell. A failed list could strand a confirmed blank or prevent a pair starting. | Direct access to a newly created task and one-gesture batch completion have value even when listing fails. Keep receipt adoption when absence is unambiguous. Treat neither a failed list nor a late receipt as proof of membership after removal. | Always listing also deletes the fast path and its proof, but requires recovery on every creation. Today plain Create adds no list, Plan again normally lists after adoption and batch lists at the end. |
+  | The child can be edited, started or closed before delivery. A late reply might otherwise replace edits, rewind Verify or pull the user away. | Keep the current object and later session for the same Plan request. Never rebind a mismatch. Preserve deliberate navigation. Automatic focus after the user has moved has no independent value. | Keep exact identity, draft, Close, origin and navigation checks. No queued navigation to replay after reconciliation. Hiding children until receipt would need host correlation and could hide a real occupied slot after reply loss. |
+  | A changed or unconfirmed batch child stops that pair. | Keep automatic submission only for the same retained, unedited blank without a Close hold and with a live origin. Starting after an edit could apply different folders. Requiring manual starts for every child would defeat the batch. | Removing automatic starts would delete the handoff in `setup_commands.js` but lose the feature. Keep changed-child negative tests. Never resume a stopped pair on a later list. |
+  | A confirmed creation may be missing from the rail. A lost receipt may leave the user unsure whether to create again. | Keep those cases distinct to avoid duplicates. On confirmation followed by list failure, say creation succeeded and membership is unknown. Offer a list retry. On lost delivery use Check when available, leave fixed uncertainty explicit. | No guessing from the newest task or replaying Create or Plan again. Keep original-result recovery and failed-list feedback. A list establishes membership only. |
+  | The rail can show fewer than 128 tasks but still refuse creation. | Keep an honest capacity refusal. `task_lifecycle.py` counts reserved and retiring slots too. Inferring free slots from visible rows could prompt futile retries. | Keep host admission, refusal expiry and full-rail recovery. No second slot count or host membership revision. |
+
+  **Smallest candidate.** Capture one shared removal token at submission,
+  renewed by `removeTask` on confirmed Close or authoritative omission.
+  Compare only for an absent child. An unchanged token permits adoption
+  from its exact receipt. Fence older lists on adoption. A changed token
+  costs at most one additional logical list at this decision, including a
+  known closure. Plan again can substitute that read for its usual list.
+  Transport can retry once and superseded lists restart. Recheck identity
+  and local edits after the wait. This relies on every removal passing
+  through the same owner. Exercise both routes and a stale list after Close.
+  Change the synthetic `plan-again` case in `setup_app_probe.mjs` that
+  currently expects replacement on a different Plan under the same ID.
+  The registry creates a fresh child. Propose reconciliation on mismatch
+  and test preservation of an advanced session for the same Plan.
+
+  **Why keep a token?** The existing `taskMutation` also changes on list
+  acceptance, session admission, terminal delivery and release. Reusing it
+  would remove even the dedicated token but let an unrelated task
+  finishing block a batch child on list failure. The capacity token also
+  changes on failed admissions. Prefer the narrower trigger unless those
+  extra stalls are acceptable. Recheck selection, Close and list adoption
+  after S10, replacement identity at B9 and filtering at B10. Filtering
+  must never count as removal.
 
 - **M2-S16 Tests, verification and segment close** (proposed, after S10–S15).
   Retire tests of withdrawn behavior as each change lands. Review the
