@@ -5,24 +5,30 @@
 > everything below this note and keeps this note as is; the layout is in
 > [CLOSEOUT](procedures/CLOSEOUT.md#handoff).
 
-## Segment S closing plan — 2026-12-18, against `4f6a4673`
+## Segment S closed — 2026-12-18, against `f04bec71`
 
-**Next** — Wait for the user to start S16. All three
-[closing rows](M2_PLAN.md#further-simplification) remain proposed.
-Segment B stays paused.
+**Next** — B6 History is the next proposal. No implementation is active.
+Recheck the [register](M2_PLAN.md#segment-b--see-and-act-on-what-happened)
+and current desktop owners before accepting further work.
 
-**Done** — Updated S16–S18 after review. S16 starts from the serial and
-parallel observations at `4bfb1366`. The two parallel timeouts still need
-diagnosis. S17 compares three maintenance trials before and after test
-retirement. S18 owns the remaining headed checks for the S15 fixes.
+**Done** — [S16–S18](M2_PLAN.md#further-simplification) closed. Use
+the product as the standard when changing tests. Twelve workers qualify
+for routine ordinary runs. CI and segment close remain serial. No product
+files changed in these rows. Both size limits passed. The overall
+advisory goal was missed by 2,210 lines.
 
-**Verified** — The rendered board has 80 rows. S16 alone is next, S17
-and S18 wait in order, and B is paused. Checked links and diff.
-The latest S15 timing collection passed at `d221bc78`
-([EV-0063](../evidence/EV-0063/README.md)).
+**Verified** — Three 12-worker runs passed. The closing serial run at
+`92af48a6` passed 9,088 in 518.12 s with five skips and 55 deselected.
+All three independent maintenance trials, 2,388 affected checks, 13
+private-desktop journeys, six transport checks, installed smoke and all
+13 import contracts passed. Independent review confirmed ownership and
+deletions. The rendered board has 80 rows, S done and B6 proposed.
 
-**In flight** — None. Commits local on `milestone2`. Existing Claude
+**In flight** — None. Local commits on `milestone2`. Existing Claude
 worktree and unrelated build files untouched.
 
-**Not verified** — Documentation only. No tests, timings or headed
-journeys ran this session. [BUG-0428](BUGS.md#bug-0428) remains open.
+**Not verified** — No mounted exFAT volume and no link creation
+privilege for four cases. No fresh full 55-case headed run. Reused
+[EV-0063](../evidence/EV-0063/README.md) after checking timing dependencies.
+Production Follow landing rate remains unknown. [BUG-0428](BUGS.md#bug-0428)
+remains open.
