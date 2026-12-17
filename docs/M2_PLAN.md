@@ -1810,9 +1810,11 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   **Follow-up** (user direction, 2026-12-18). A review restored the
   [25 ms batching](PERFORMANCE.md#batched-snapshot-reads--2026-12-18) lost
   in the migration and made the page recover from a failed host
-  subscription without a click ([BUG-0432](BUGS.md#bug-0432)). Rerun the
-  installed bridge timing on this source at S16. The hold can add up to
-  25 ms to an ordinary update.
+  subscription without a click ([BUG-0432](BUGS.md#bug-0432)). The
+  [timing renewal](../evidence/EV-0063/README.md) passed at `d221bc78`.
+  Ordinary updates measured 45 to 46 ms p95, against 6 ms before the hold.
+  Windows timer ticks likely explain most of the excess over 25 ms. The
+  user kept 25 ms ([reasons](PERFORMANCE.md#br-g-42-renewal-with-batching--2026-12-18)).
 
   **S10/S11.** Keep observation and recovery alive with neither review
   loaded. An observation revision cannot certify ledger freshness. Follow

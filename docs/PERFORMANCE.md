@@ -1047,6 +1047,37 @@ completed without gaps. Worst child p95 and overall maximum were 6 and
 History summary peaked at 1.710 s. Item and event pages measured
 19.20/21.06 and 18.77/19.80 ms p95/maximum respectively.
 
+### BR-G-42 renewal with batching — 2026-12-18
+
+The same method, budgets and statistics on the source with the 25 ms hold.
+[EV-0063](../evidence/EV-0063/README.md) passed both cases at `d221bc78`.
+All 20 sessions completed without gaps. An earlier collection that day
+failed on lost memory evidence, not latency, and was repeated whole after
+the sampler fix ([BUG-0433](BUGS.md#bug-0433)).
+
+| Worst child p95 / maximum, ms | Before the hold, `ba9815d` | With it |
+| --- | ---: | ---: |
+| Reliable and terminal | 6 / 135 | 46 / 128 |
+| Progress | 6 / 20 | 45 / 73 |
+
+Record end to display peaked at 26 ms. History summary peaked at 1.671 s.
+Item and event pages measured 18.02/19.75 and 18.02/20.22 ms p95/maximum.
+
+The p95 rose by about 40 ms, more than the 25 ms hold. The rest is likely
+mostly the Windows timer tick of about 15.6 ms, which delays a timed wait
+past its deadline. In 300 separate Python condition waits per length on
+the same machine:
+
+| Requested wait, ms | Median, ms | p95, ms |
+| ---: | ---: | ---: |
+| 5 | 13.0 | 19.3 |
+| 10 | 15.9 | 24.2 |
+| 25 | 30.1 | 39.4 |
+
+By inference, a 5 or 10 ms hold would give a p95 of about 25 to 30 ms.
+The user kept 25 ms: the difference would not be noticeable in use, and
+other overhead is larger.
+
 ### Live checks
 
 Run `python -m tools performance bridge-event installed --json

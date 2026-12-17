@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "next_id": 63,
+  "next_id": 64,
   "records": [
     {
       "id": "EV-0001",
@@ -2185,6 +2185,29 @@
           "path": "validation.json",
           "bytes": 1866,
           "sha256": "bbf0ad699d7ea969b6faf530d8cda20d25d2da72fbf7ba6edbfe6058bccbe340"
+        }
+      ]
+    },
+    {
+      "id": "EV-0063",
+      "title": "25 ms snapshot batching timing renewal",
+      "date": "2026-12-18",
+      "origin": "build/br-g-42-20261218b at d221bc78",
+      "files": [
+        {
+          "path": "README.md",
+          "bytes": 1054,
+          "sha256": "ba36b82cb785c0f0b20b067228382dd948fe84a0e7be58e009b39c0f0baf32dd"
+        },
+        {
+          "path": "first-collection.md",
+          "bytes": 1200,
+          "sha256": "72b8a5e0ddf83a13477523e9e18075d1f7969c19ac105004b1cd4626c625a830"
+        },
+        {
+          "path": "validation.json",
+          "bytes": 2469,
+          "sha256": "8fcbeb8f1f1ff733b0eaf695a568b278144d8d5b1ca4d5f3a08ceaab90165d70"
         }
       ]
     }

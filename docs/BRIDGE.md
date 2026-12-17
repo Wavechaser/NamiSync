@@ -24,8 +24,9 @@ with a null byte limit. The displayed value comes from the terminal fact.
 `read_task_snapshot` reads one session's current state. A null revision
 requests it immediately. At the current revision a reader can wait up to
 25 seconds for a change. It then holds progress and item results once for
-at most 25 ms, so a small-file run does not cost a read per file. Any
-other change ends the hold. A terminal result returns immediately. A future
+25 ms, so a small-file run does not cost a read per file. Windows timer
+ticks can [lengthen the hold](PERFORMANCE.md#br-g-42-renewal-with-batching--2026-12-18)
+to about 40 ms. Any other change ends it. A terminal result returns immediately. A future
 revision is invalid. The browser keeps one outstanding read per session
 with a 30-second deadline. Multiple readers spend nothing and cannot
 supersede each other. A timeout or lost reply needs only a reread.
@@ -1279,7 +1280,8 @@ validated by `tools.performance.br_g_42` (now `release_timing`); changed bridge 
 runtime or profile requires renewal subject to the
 [profile rules](PERFORMANCE.md#reference-profile-and-collection).
 The snapshot transport passed [renewal](PERFORMANCE.md#br-g-42-renewal--predeclared-2026-12-17)
-at `ba9815d`.
+at `ba9815d` and, with batching, [again](PERFORMANCE.md#br-g-42-renewal-with-batching--2026-12-18)
+at `d221bc78`.
 The current v5 custody fixture and frozen v1 acceptance are distinct: per task,
 150 reliable outcomes own items_done, while byte coordinates 1..1,500 drive
 cadence with valid item/attempt identities and matching outcomes. Ordinary final

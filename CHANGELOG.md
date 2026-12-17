@@ -38,8 +38,9 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   immediately. A delayed release reply can no longer block updates for
   a new session on the same task.
 - Clear an armed Cancel across a Pause and Resume between page updates.
-- Batch progress and item results for up to 25 ms, so copying many small
-  files no longer costs about one page read per file.
+- Batch progress and item results for 25 ms, so copying many small files
+  no longer costs about one page read per file. The installed bridge
+  timing still passes.
 - Recover task updates automatically after a failed host subscription.
   Retry updates appears only if that keeps failing.
 
