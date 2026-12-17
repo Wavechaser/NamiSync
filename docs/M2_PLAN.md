@@ -22,7 +22,7 @@ ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-e
 The [second pass](#further-simplification) completed S10 through S14
 on 2026-12-17, including the shared removal token. Review effort follows
 consequence. S15 completed with snapshot-driven transport. S16 to S18
-remain proposed and Segment B stays paused.
+are authorized in order. S16 is active and Segment B stays paused.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1929,7 +1929,7 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
 **Closing rows** (user direction, 2026-12-18). S16 to S18 replace the single
 open-ended S16 row. Run them in order so faster tests make the rest cheaper.
 
-- **M2-S16 Test speed** (proposed, after S15). A serial run at `4bfb1366`
+- **M2-S16 Test speed** (active, 2026-12-18). A serial run at `4bfb1366`
   took 670 s for 9,088 passing tests. The 10 slowest tests took 13% of the
   time and the 50 slowest 28%. Reduce these costs while keeping the checks.
 
@@ -1940,6 +1940,11 @@ open-ended S16 row. Run them in order so faster tests make the rest cheaper.
   | `test_sync_start_entries_stay_within_two_per_task_at_the_task_cap` runs real syncs up to the cap of 128. | Use a small configured cap. Preserve saturation, refusal, replay and response ownership coverage. Keep the independent check of 128. | 21 s, estimated |
   | `test_each_support_module_has_one_import_spelling` resolves the same paths repeatedly. | Resolve each path once. | 6 s, estimated |
 
+  - **Boundary.** Change only the named tests and their direct test
+    helpers. No product, CI, timeout policy or measured budget changes.
+    Keep the real wheel, Job limits, settlement checks and fixed-cap
+    contract. Commit the speed changes and containment decision before
+    timing the suite. Recheck collisions, then decide routine use separately.
   - **Node launch.** First check whether the suspended launch in
     [headed_background.py](../tools/desktop/headed_background.py) can be
     reused. Node must enter the Job before it runs. Preserve the tree
@@ -1964,7 +1969,7 @@ open-ended S16 row. Run them in order so faster tests make the rest cheaper.
     benchmark and three consecutive passing 12-worker runs. CI and segment
     close stay serial.
 
-- **M2-S17 Test retirement** (proposed, after S16). Remove tests that no
+- **M2-S17 Test retirement** (accepted, after S16). Remove tests that no
   longer protect anything and loosen those that block correct changes.
   - **Rule.** When a correct change breaks a test, identify its independent
     guarantee. Preserve it through the least implementation-dependent check
@@ -2015,7 +2020,7 @@ open-ended S16 row. Run them in order so faster tests make the rest cheaper.
   - **Non-goals.** No sweep of the other tests and no new tests for
     retired ones unless a real gap appears.
 
-- **M2-S18 Segment close** (proposed, after S17).
+- **M2-S18 Segment close** (accepted, after S17).
   - **Simplification.** Reconcile each S10 to S15 deletion commitment with
     the integrated source. Explain incidental remnants. Keeping a behavior
     the accepted row promised to withdraw requires the user's agreement.

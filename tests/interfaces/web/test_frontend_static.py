@@ -705,6 +705,13 @@ def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: 
     })
 
 
+def _scan_text_example(source: str) -> Counter:
+    return text_gate.scan_assets({
+        "causes.js": 'const idle = { text: "Ready" }; const ERROR_MESSAGES = { bad: "Invalid command." };',
+        "rail.js": source,
+    })
+
+
 @pytest.mark.parametrize(("rule", "mutation"), (
     ("compare", 'if (task.error === "Plan unavailable.") {}'),
     ("compare", 'if ("Plan unavailable." !== value) {}'),
@@ -737,10 +744,7 @@ def test_text_gate_lists_exactly_the_current_text_comparison_sites(built_wheel: 
     ("set", "new Map([[wording(cause), value]]);"),
 ), ids=lambda value: value[:48])
 def test_text_gate_rejects_each_text_comparison_form(rule: str, mutation: str) -> None:
-    assets = _source_assets()
-    baseline = text_gate.scan_assets(assets)
-    assets["rail.js"] += f"\n{mutation}\n"
-    added = text_gate.scan_assets(assets) - baseline
+    added = _scan_text_example(mutation)
     assert {found_rule for _, found_rule, _ in added} == {rule}, added
 
 
@@ -761,10 +765,7 @@ def test_text_gate_rejects_each_text_comparison_form(rule: str, mutation: str) -
     'const notes = [...new Set([row.notice, "Paired move", "Previous location"])];',
 ), ids=lambda value: value[:48])
 def test_text_gate_ignores_codes_presence_copies_and_rendering(unrelated: str) -> None:
-    assets = _source_assets()
-    baseline = text_gate.scan_assets(assets)
-    assets["rail.js"] += f"\n{unrelated}\n"
-    assert text_gate.scan_assets(assets) - baseline == Counter()
+    assert _scan_text_example(unrelated) == Counter()
 
 
 def test_text_gate_confines_dom_text_comparison_to_render_and_wording_to_causes() -> None:

@@ -143,8 +143,9 @@ def _support_import_spellings(
     with (project_root / "pyproject.toml").open("rb") as config:
         roots = tomllib.load(config)["tool"]["pytest"]["ini_options"]["pythonpath"]
     collected = discover_test_modules(project_root)
+    bases = (project_root, *(project_root / root for root in roots))
     support = {
-        path.resolve() for path in (project_root / "tests").rglob("*.py")
+        path: path.resolve() for path in (project_root / "tests").rglob("*.py")
         if path.relative_to(project_root).as_posix() not in collected
     }
     spellings: dict[Path, set[str]] = {}
@@ -158,12 +159,13 @@ def _support_import_spellings(
                 names.extend(f"{node.module}.{alias.name}" for alias in node.names)
             for name in names:
                 relative = Path(*name.split(".")).with_suffix(".py")
-                for base in (project_root, *(project_root / root for root in roots)):
-                    target = (base / relative).resolve()
-                    if target in support:
+                for base in bases:
+                    target = support.get(base / relative)
+                    if target is not None:
                         spellings.setdefault(target, set()).add(name)
+    root = project_root.resolve()
     return {
-        target.relative_to(project_root.resolve()).as_posix(): frozenset(names)
+        target.relative_to(root).as_posix(): frozenset(names)
         for target, names in spellings.items()
     }
 

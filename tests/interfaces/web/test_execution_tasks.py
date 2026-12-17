@@ -17,7 +17,7 @@ from namisync.core.planning import OperationKind
 from namisync.core.preflight import Refusal, RefusalCode, Verdict
 from namisync.core.session import Disposition, OperationResult, SessionState
 from namisync.interfaces.service import NamiSyncService
-from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY
+from namisync.interfaces.task_lifecycle import TASK_EFFECT_CAPACITY, TaskLifecycle
 from namisync.interfaces.web.bridge import BRIDGE_SCHEMA_VERSION
 from namisync.interfaces.web import drain as drain_module
 from namisync.interfaces.web.drain import ObservationConflictError, TaskRegistry
@@ -2173,22 +2173,25 @@ def test_start_response_population_bound_pins_304() -> None:
 
 
 def test_sync_start_entries_stay_within_two_per_task_at_the_task_cap(tmp_path: Path) -> None:
+    capacity = 3
     ids = iter(f"{index:032x}" for index in range(1000, 100000))
     with NamiSyncService(tmp_path / "ledger.db", tmp_path / "history.db") as service:
         service.initialize_database_contracts()
+        service._lifecycle = TaskLifecycle(task_capacity=capacity)
         registry = _make_registry(service, snapshot_wait=0.1)
         executed = [
             _execute_setup_task(registry, service, tmp_path, index, ids)
-            for index in range(TASK_EFFECT_CAPACITY - 1)
+            for index in range(capacity - 1)
         ]
         planned, execution = executed[0]
         with pytest.raises(TaskUnavailableError):
             registry.start_execution(
                 planned.task_id, request_id=planned.request_id, expected_revision=0,
                 destructive_acknowledged=False, command_id=next(ids), wire_intent=("execute-again",))
+        again_command = next(ids)
         again = registry.start_plan_again(
             planned.task_id, source_mount=None, target_mount=None,
-            command_id=next(ids), wire_intent=("plan-again",))
+            command_id=again_command, wire_intent=("plan-again",))
         _wait_terminal(service._dispatcher, again.session_id)
         _wait_terminal_snapshot(registry, again.task_id, again.session_id)
         _release_terminal(registry, again.task_id, again.session_id)
@@ -2203,11 +2206,12 @@ def test_sync_start_entries_stay_within_two_per_task_at_the_task_cap(tmp_path: P
             registry.start_plan_again(
                 planned.task_id, source_mount=None, target_mount=None,
                 command_id=next(ids), wire_intent=("plan-again-at-cap",))
-        assert len(registry._tasks) == TASK_EFFECT_CAPACITY
+        assert registry.replay_start(again_command, ("plan-again",)) == again
+        assert len(registry._tasks) == capacity
         assert all(len(task.start_response_ids) == 2 for task in registry._tasks.values())
         assert set(registry._start_responses) == set().union(
             *(task.start_response_ids for task in registry._tasks.values()))
-        assert len(registry._start_responses) == 2 * TASK_EFFECT_CAPACITY
+        assert len(registry._start_responses) == 2 * capacity
         with registry._condition:
             assert registry._inventory_command_count_locked() == 0
 
