@@ -20,8 +20,8 @@ B12/B13 delivery. [Segment S](#segment-s--simplify-the-desktop) comes
 before **any** further B work, including B6 and B20. Keep the existing row
 ids. S1–S9 are complete. See the [first pass close](#test-simplification-and-exit).
 The [second pass](#further-simplification) opened with the S14 and S15
-investigations on 2026-12-17. Decide review effort and the S15
-recommendation before accepting S10.
+investigations on 2026-12-17. Review effort follows consequence. The user
+is considering S15 before accepting S10.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1720,22 +1720,46 @@ use the desktop at `a425c223`. S9's final test corrections leave these
 product paths unchanged. No implementation or procedure change follows
 from an investigation alone.
 
-**Review effort proposed for decision.** For a stale preset hint, check
-the context switch that clears it and preserves the draft. Use one
-independent diff review and recheck affected dependencies on correction.
-For Execute admission, exercise changed selection at the host, then lose
-the admitted reply and recover the original effect exactly once. Review
-the integrated journey. [SCOPE](procedures/SCOPE.md#review-rounds) limits
-rounds and governs recurrence, [TESTS](TESTS.md) chooses evidence by
-consequence and [CLOSEOUT](procedures/CLOSEOUT.md#review) requires
-independent review of each outcome. Keep mandatory negative, import,
-installed and interaction gates, checkpoint review and stops in both cases.
-No extra fault campaign for an incidental hint.
+**Review effort** (user decision, 2026-12-17). Judge the consequence of
+being wrong even within one component. A transient preset hint can have
+one diff review without a separate integrated review by default. A hint
+that misstates whether a save succeeded is an outcome claim. Execute
+admission needs both independent diff and integrated review. Challenge
+changed scope at the host and recover a lost admitted reply without replay.
+No universal second round. The user will clarify procedures separately.
+Keep [SCOPE](procedures/SCOPE.md#review-rounds) stops, [TESTS](TESTS.md)
+gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
 
-- **M2-S15 Desktop observation** (investigation complete, recommendation
-  pending user decision before S10). Retain the [drain protocol](BRIDGE.md#current-event-and-drain-protocol).
-  Product, tests and tools Δ 0. Dropping intermediate paints is independent
-  of dropping observations.
+- **M2-S15 Desktop observation** (investigated, product decision open
+  before S10). The first comparison at `64d7a4e4` favored retaining the
+  [drain protocol](BRIDGE.md#current-event-and-drain-protocol) for parity.
+  The user asked which observations the desktop itself needs. Product,
+  tests and tools Δ 0. No change to current guarantees pending decision.
+  - **Recommendation for the page.** Keep reliable ingestion, validation,
+    recovery and custody in the host and bridge. Investigate retiring the
+    page's callback for every intermediate event first. Give task commands
+    the latest coherent progress and controls, any loss since last delivery,
+    invalidation of affected reads and the exact terminal handoff. Keep
+    command receipts and Check independent. The user needs correct controls,
+    a visible warning for incomplete evidence and a way to inspect settled
+    results. No identified gesture needs the intermediate item order,
+    every path, timestamp or intermediate percentage. Preserve the existing
+    inputs to history and diagnostic consumers.
+  - **Decisions that change the experience.** If Verify starts and ends
+    between updates, the user still needs its outcome, phase errors and
+    access to Integrity. Today the entry flag also enables early access
+    and separates Execute and Verify headlines in `plan_review.js`.
+    A zero-item phase alone does not prove entry. Retain that fact while
+    those distinctions depend on it. Automatically switching panes for a phase already
+    over is optional under this proposal. Dropping that switch could leave
+    Sync selected until the user opens Integrity. For loss,
+    one warning and invalidation per affected delivery could replace one
+    reset per Gap. Never hide a later loss behind an unchanged minimum or
+    carry a stale Follow target across it. Keep recorded Gap bounds and
+    incomplete evidence visible in review.
+    Challenge a reduced callback with loss followed by recovery, a control
+    changing during a delayed reply and a terminal render that throws.
+    Simplifying the page this way alone saves no wire bytes.
   - **Consumers.** `drain.py` reduces results and loss into bounded review
     reads at offer time. The page can use snapshot progress, controls and
     latest active or settled targets. But `sync.py` can enter linked Verify
@@ -1757,7 +1781,7 @@ No extra fault campaign for an incidental hint.
     acknowledgement frees transport storage only. If terminal presentation
     throws, retry the retained record and snapshot locally before release.
     A snapshot or Terminal event alone cannot surrender dispatcher custody.
-  - **Alternative.** Omitting raw events could remove browser wrapper
+  - **Separate transport cost.** Omitting raw events on the wire could remove browser wrapper
     validation and per-event callbacks, but would move ordered continuity,
     loss and replay, phase entry and invalidation into host summaries.
     Still require bounded delivery, exact terminal proof and release.
