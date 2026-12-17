@@ -21,7 +21,8 @@ before **any** further B work, including B6 and B20. Keep the existing row
 ids. S1–S8 are complete. S9 passed its [desktop checks](#test-simplification-and-exit).
 Reconcile any outstanding review corrections before closing S9.
 The [second pass](#further-simplification) proposed on 2026-12-17 follows
-S9 in this segment. S10 is next for acceptance.
+S9 in this segment. Decide its review effort first. S15 is then next for
+acceptance, ahead of S10.
 
 **Thesis** (user decision, 2026-11-21): M2 makes NamiSync lasting and legible.
 What it did, what it knows and what it was doing survive time (restarts,
@@ -1696,52 +1697,101 @@ authorized the transport correction after independent design review.
 
 #### Further simplification
 
-Proposed on 2026-12-17. Start each change by naming the promise being
-retired, the effect on the user and the state, transitions and tests that
-can disappear with it. Update the owning contracts first. Keep the Segment S
-guarantees above. A file move or an extra layer over the same decisions
-does not count as simplification. S14 and S15 close on investigations.
-Any implementation they suggest needs a separate decision.
+Proposed on 2026-12-17 and amended the same day after a review against
+the code (user direction). At acceptance each row names the promise being
+retired, the effect on the user and the functions, state, transitions and
+tests it will delete. It closes only when they are gone. Update the owning
+contracts first. Keep the Segment S guarantees above. A file move or an
+extra layer over the same decisions does not count as simplification.
+S15 and S14 close on investigations. Any implementation they suggest
+needs a separate decision.
 
-- **M2-S10 Cached lazy review loading** (proposed, after S9). Give Plan
+**Order.** First decide how much review a local display change needs.
+Compare [SCOPE](procedures/SCOPE.md#review-rounds), [TESTS](TESTS.md) and
+[CLOSEOUT](procedures/CLOSEOUT.md) on one local display change and one
+consequential admission change, then propose a lighter path for the former.
+The user decides before any procedure changes. Keep safety stops,
+meaningful negative tests, import direction, installed assets and real
+interaction evidence. S15 comes next, because S10 and S11 build on what
+the page observes. Then S10 to S13, S14 and S16.
+
+- **M2-S15 Desktop observation investigation** (proposed, after S9).
+  Trace the current [drain protocol](BRIDGE.md#current-event-and-drain-protocol)
+  from host reduction through browser delivery, including diagnostics,
+  timing tools and terminal release. Determine which consumers need each
+  intermediate event and what they must know between snapshots. Leave
+  the transport and representation open.
+  - **Gate.** Compare retaining the protocol with reducing what the page
+    observes. Trace a phase that starts and ends between paints, Gap and
+    replay, lost delivery and a failed terminal presentation. Account for
+    ordering, bounds, continuity, exact terminal evidence, acknowledgement
+    and custody. Identify what would disappear, what would move and which
+    SH-G-8 evidence would need replacing. Recommend retaining or changing
+    the contract. State what S10 and S11 may rely on either way. The user
+    decides on the recommendation before S10 is accepted. No wire change
+    or weakening of existing gates here.
+
+- **M2-S10 Cached lazy review loading** (proposed, after S15). Give Plan
   and Inventory one rule for leaving and returning. Replace hidden page
   refreshes, queued reasons for rereading and restoration of individual
-  deferred reads with a check of what the visible review needs now.
+  deferred reads with a revision check on return.
+  - **Investigate the contract first.** Establish one revision-based return
+    contract for both surfaces. Reopening a view the host already holds
+    returns its existing summary and revisions. Determine whether those
+    cover everything that can change the visible rows or details without
+    input: execution progress and release, a later Verify, a new Inventory
+    publication, live integrity evidence and a Gap. The review found no
+    revision that covers evidence arriving during a live Inventory run.
+    Name any missing fact and its owner. A wire addition needs
+    a decision before implementation.
+  - **On return.** Reopen the view and compare revisions. Reuse the cache
+    only when every relevant revision matches. Otherwise refresh the latest
+    state once, in as many bounded reads as that needs. Refresh when the
+    revisions cannot confirm freshness, including after an unresolved view
+    change. Prefer that extra read to tracking hidden changes in the
+    browser or a separate rule for either surface. New changes during
+    a refresh still invalidate old replies.
+  - **Commands leave the review first.** A pending Plan selection and its
+    recovery live on the review, where Close looks for them. Move them to
+    the task before a review may be dropped. Audit the remaining command,
+    Close and outcome paths that read a review.
   - **Application state stays live.** Task and session commands continue
     observation, Gap handling, outcome recovery, settlement and release.
     The rail and controls must remain truthful with neither review loaded.
-    Resolve their dependency on Plan summary and execution window data
-    in `task_status.js` using the minimum authoritative facts needed.
+    The rail's item and byte counts and its "Needs target space" title come
+    only from the loaded review. Use plainer rail text instead of adding
+    wire facts. The page keeps the full result.
+  - **Stuck Close.** An unknown Pause or Resume outcome can outlive its
+    session. A refused Cancel and a later lifecycle change clear the control
+    first, so ending the run no longer clears the outcome. Close then stays
+    blocked after Verify starts. Reproduced at module level and older than
+    Segment S. Retire the outcome with its session in
+    `observeSessionCommands`, and record it in BUGS with the fix.
   - **Keep intent.** Retain search text including unsent edits, filters,
-    sort, expansion, active item, reading position and staged range where
-    still meaningful. Checked membership stays with its host owner.
-    Never transfer scope to another publication by position.
+    sort, expansion, active item, reading position, the Follow choice and
+    staged range where still meaningful. Checked membership stays with its
+    host owner. Never transfer scope to another publication by position.
+    [FEATURES](FEATURES.md) promises that Plan/Verify navigation retains
+    details. Change that first to retaining the selected row and reading
+    its details again when needed.
   - **Retire presentation on leave.** A task switch, pane switch or
     Settings visit retires the old page's right to paint or take focus.
     Its last bounded window and details may be cached or dropped. No
     hidden page owes a read, retry or paint. A submitted operation still
     settles under its owner. Confirmed Close discards the task's intent
     and cache after settlement. Refused Close reconciles what is visible.
-  - **On return.** Reuse a cache known to match the current publication,
-    view and relevant revisions. Check first whether a completed Plan or
-    Inventory publication stays fixed without input. Reuse it while that
-    holds. Changes observed while hidden mark the affected presentation
-    stale, including execution progress affecting rows, a new Inventory
-    publication or a Gap. If distinguishing stable and dynamic cases needs
-    another state machine, use one rule for both. Reuse only what existing
-    facts confirm and refresh when freshness is unknown, including after
-    an unresolved view change. Coalesce hidden changes into one refresh
-    of the latest state on return. A refresh may require several bounded
-    reads. New changes during it still invalidate old replies.
   - **Gate.** Exercise both surfaces with a cache hit, eviction, multiple
     hidden changes, late replies, a failed refresh and Close during a read.
-    A failed refresh offers explicit retry through Reload view wherever
-    possible. Mark stale content or withhold it. Wait for confirmed scope
-    before enabling actions that depend on it. Keep independent session
-    controls and outcome checks usable. Verify that a changed scope
-    prevents action both before refresh and at host admission. No replay
-    of an uncertain action or separate recovery for an obsolete display.
-    Reconcile [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes)
+    Leave during a pending or unknown Plan selection, drop the review and
+    confirm that Close still waits and Check still works. Cover the stuck
+    Close sequence. A failed refresh offers explicit retry through Reload
+    view wherever possible. Mark stale content or withhold it. Wait for
+    confirmed scope before enabling actions that depend on it. Keep
+    independent session controls and outcome checks usable. Verify that
+    a changed scope prevents action both before refresh and at host
+    admission. No replay of an uncertain action or separate recovery for
+    an obsolete display. Reconcile
+    [PRESENTATION](PRESENTATION.md#desktop-projection-lifetimes)
     and the A13c cases S9 retained.
 
 - **M2-S11 Best-effort automatic Follow** (proposed, after S10). Keep
@@ -1749,31 +1799,54 @@ Any implementation they suggest needs a separate decision.
   Mark it locally if visible, otherwise try a bounded relocation. Skip a
   busy opportunity during user travel, an explicit read or a view change.
   Drop obsolete automatic targets and the obligation to catch up on them.
+  - **Final opportunity.** Updates can stop while Follow is on an old row.
+    Treat the update that reports a pause or the end of a run as one last
+    opportunity for the latest target. It is best effort under the same
+    rules. If it is skipped or fails, nothing is queued or retried, and
+    explicit Go remains. This also replaces the promised catch-up when
+    a user gesture ends. Update
+    [DESKTOP_UI](DESKTOP_UI.md#sorting-and-automatic-follow) first.
   - **Gate.** On Plan and Inventory delay an anchor, advance the run and
-    scroll away. No stale jump, focus theft or selection change. Preserve
-    B15's user gesture and active row rules, explicit Go, Follow off and
-    re-enable, Gap invalidation and terminal evidence. Check the existing
-    responsiveness and bounded-window criteria before retiring scheduling
-    machinery. A missed automatic jump never discards task evidence.
+    scroll away. Pause and finish with the target outside the window, both
+    idle and during user travel. No stale jump, focus theft or selection
+    change. Preserve B15's other user gesture and active row rules,
+    explicit Go, Follow off and re-enable, Gap invalidation and terminal
+    evidence. Check the existing responsiveness and bounded-window criteria
+    before retiring scheduling machinery. A missed automatic jump never
+    discards task evidence.
 
 - **M2-S12 Local travel and staged ranges** (proposed, after S11).
   Keep ordinary focus, single-row highlighting and travel local to the
   table. Moving among loaded rows needs no host highlight mutation or
   replacement window. Crossing a window boundary needs a bounded read.
-  Remove unused relative travel commands after checking consumers.
+  - **Delete unused travel commands first.** No production caller sends
+    `move_up`, `move_down`, `move_up_extend` or `move_down_extend`. Remove
+    them from the bridge validator, host command, highlight owner,
+    [BRIDGE](BRIDGE.md) and their tests before other work in this row.
+  - **One range authority.** The host resolves and holds a staged range.
+    The page keeps only the highlight revision it is staging, or none.
+    It ignores host highlight marks from any other revision, in painting
+    and when choosing what a checkbox or Space applies to. Local travel
+    sets it to none, so a late receipt or an old mark cannot restore
+    an abandoned set. Space then applies to the displayed row's own scope.
   - **Keep range staging.** Shift and Ctrl gestures can build a visible
     set before any checkbox action. Keep host resolution for ranges across
-    unloaded rows and preserve disjoint sets. Define how local travel
-    replaces a range and establishes the next anchor. A late receipt must
-    never restore an abandoned set. Checking is a separate, explicit
-    gesture against the displayed row or confirmed range. Keep host scope
-    and revision checks, folder recursion, header and row-menu semantics.
+    unloaded rows and preserve disjoint sets. A range starts from the local
+    active row. Checking is a separate, explicit gesture against
+    the displayed row or confirmed range. Keep host scope and revision
+    checks, folder recursion, header and row-menu semantics.
+  - **Details follow the local row.** Both pages now take it from the host
+    highlight focus. Coalesce a held arrow into one read when it stops.
+    Rework the table-loading measurement in [PERFORMANCE](PERFORMANCE.md),
+    which waits for host highlights, and keep its responsiveness criteria.
   - **Gate.** In both tables exercise loaded and off-window travel, range
     extension, leaving a range, reordering and Space during a pending step.
-    Verify the resulting membership at the host. A changed scope requires
-    a fresh choice. Preserve the S6 refusal against accidental folder
-    toggles. If local travel needs a second competing range authority,
-    revisit the design before changing [FEATURES](FEATURES.md).
+    Leave a range, reread the window and press Space on a row the host
+    still marks. Only that row's own scope may change. Verify the resulting
+    membership at the host. A changed scope requires a fresh choice.
+    Preserve the S6 refusal against accidental folder toggles. Count detail
+    reads for a held arrow. If local travel needs a second competing range
+    authority, revisit the design before changing [FEATURES](FEATURES.md).
 
 - **M2-S13 Preset feedback and advisory availability** (proposed, after S10).
   Simplify the Presets card and Recent pairs together. Separate a listing
@@ -1786,22 +1859,31 @@ Any implementation they suggest needs a separate decision.
     or after a negative or failed probe. Online never grants authority.
   - **At the gesture** validate the current entry and originating draft.
     Apply admits folders afresh and installs the preset's folders and
-    applicable options in Setup together or changes nothing. Recent pairs populate the
-    folder fields and check both choices, with a next step for unavailable
-    folders. Keep Create's own admission and all unrelated edit and busy
-    guards. Reconcile both the controls and command checks with
+    applicable options in Setup together or changes nothing. Recent pairs
+    populate the folder fields and check both choices, with a next step for
+    unavailable folders. The difference is deliberate. Apply also replaces
+    options, while a recent pair only fills fields the user can correct.
+    Keep Create's own admission and all unrelated edit and busy guards.
+    Reconcile both the controls and command checks with
     [DESKTOP_UI](DESKTOP_UI.md#recent-pairs-and-batches).
-  - **Feedback.** Derive prerequisites from the current inputs. Keep
-    pending and uncertain outcomes with the command. Let incidental hints
-    expire on leaving the editor. Remove special rules for preserving
-    sentences through rereads. Preserve typed names, truthful completion
-    and actionable refusals, including [BUG-0422](BUGS.md#bug-0422).
-    A failed listing refresh cannot reverse a successful write.
+  - **One message lifetime.** Every preset outcome stays until the next
+    preset action or until the user leaves the editor by switching task or
+    task type or leaving Setup. Form edits, folder rechecks and list
+    rereads do not affect it. Delete the outcome-specific validity rules
+    and the form and folder comparisons behind them. This also shows
+    a refusal that arrives after a form edit, which
+    [BUG-0422](BUGS.md#bug-0422) left dropped. An outcome arriving after
+    the user left stays silent, and the list shows what is saved.
+    The message lifetime never decides effects. Apply still checks the
+    originating draft and folders before it installs. Derive prerequisites
+    from the current inputs. Preserve typed names. A failed listing
+    refresh cannot reverse a successful write.
   - **Gate.** Count probes across initial display, navigation and rereads.
     Try a drive reconnected after an offline probe and one removed after
-    an online probe, plus a delayed probe during Apply. Check late saves,
-    folder rechecks and draft changes. No stale overwrite, repeated write
-    or lost outcome. B20 Update remains separate.
+    an online probe, plus a delayed probe during Apply. Check late saves
+    and refusals across form edits, folder rechecks, rereads and leaving
+    the editor. No stale overwrite, repeated write or lost outcome while
+    the editor stays open. B20 Update remains separate.
 
 - **M2-S14 Task creation and rail membership investigation** (proposed,
   after S10). Trace Create, Plan again and batch children through the
@@ -1816,20 +1898,6 @@ Any implementation they suggest needs a separate decision.
     or replay and no batch start on a changed child. Recommend a design
     or retention before B9/B10. No product or protocol change in this row.
 
-- **M2-S15 Desktop observation investigation** (proposed, after S10).
-  Trace the current [drain protocol](BRIDGE.md#current-event-and-drain-protocol)
-  from host reduction through browser delivery, including diagnostics,
-  timing tools and terminal release. Determine which consumers need each
-  intermediate event and what they must know between snapshots. Leave
-  the transport and representation open.
-  - **Gate.** Compare retaining the protocol with reducing what the page
-    observes. Trace a phase that starts and ends between paints, Gap and
-    replay, lost delivery and a failed terminal presentation. Account for
-    ordering, bounds, continuity, exact terminal evidence, acknowledgement
-    and custody. Identify what would disappear, what would move and which
-    SH-G-8 evidence would need replacing. Recommend retaining or changing
-    the contract. No wire change or weakening of existing gates here.
-
 - **M2-S16 Tests, verification and segment close** (proposed, after S10–S15).
   Retire tests of withdrawn behavior as each change lands. Review the
   remaining shell, review and preset probes, static checks and measurement
@@ -1837,21 +1905,18 @@ Any implementation they suggest needs a separate decision.
   over rewriting module source to expose private members. Remove redundant
   scenarios, temporary migration guards and incidental wording assertions
   where the surviving guarantee is covered.
-  - **Review effort.** Revisit [SCOPE](procedures/SCOPE.md#review-rounds),
-    [TESTS](TESTS.md) and [CLOSEOUT](procedures/CLOSEOUT.md) against one
-    local display change and one consequential admission change. Consider
-    a lighter review path for the former. Any procedure change needs an
-    explicit decision first. Keep safety stops, meaningful negative tests,
-    import direction, installed assets and real interaction evidence.
-  - **Exit.** Demonstrate the retired behaviors and state in the affected
-    paths. Recheck the S9 ownership traces and affected gates on the
-    integrated result, including ordinary tests, import contracts and
-    relevant headed and performance checks. Reuse unaffected evidence.
-    Apply the S9 size method, required limits and advisory goals. Report
-    the change since the integrated S9 close alongside both earlier
-    baselines. Keep unrelated additions visible. No new baseline or quota.
-    Record the investigation recommendations and any open mechanisms
-    before resuming B.
+  - **Exit.** Reconcile each row's deletion list with the integrated
+    source. Anything kept needs a reason and the user's agreement.
+    Demonstrate the retired behaviors in the affected paths. Recheck
+    the S9 ownership traces and affected gates on the integrated result,
+    including ordinary tests, import contracts and relevant headed and
+    performance checks. Reuse unaffected evidence.
+    Apply the S9 size method, required limits and advisory goals. S9 already
+    meets the limits, so meeting them again does not show simplification.
+    Report each row's change and the change since the integrated S9 close
+    alongside both earlier baselines. Keep unrelated additions visible.
+    No new baseline or quota. Record the investigation recommendations
+    and any open mechanisms before resuming B.
 
 ### Segment C — Work Survives The App
 

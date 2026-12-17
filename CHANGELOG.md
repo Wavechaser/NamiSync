@@ -30,6 +30,13 @@ restarts, crashes, restores, retries and schema changes, and is shown honestly.
   best-effort Follow, local travel with staged ranges, advisory availability
   for presets and recent pairs, and another verification review. Task
   creation and bridge delivery each start with an investigation.
+- Amended the rows after a review against the code. The review effort
+  decision and the S15 observation study now come before S10. S10 looks
+  for one revision-based return contract and takes on the stuck Close.
+  S11 gets a last best-effort Follow at pause or end. S12 deletes unused
+  travel commands first and prevents Space from using an abandoned range.
+  S13 gives every preset message one lifetime. Each row closes only when
+  its listed deletions are gone.
 
 #### Desktop consolidation (2026-12-16 – 2026-12-17)
 
