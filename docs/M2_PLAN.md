@@ -1931,18 +1931,45 @@ No extra fault campaign for an incidental hint.
     the editor. No stale overwrite, repeated write or lost outcome while
     the editor stays open. B20 Update remains separate.
 
-- **M2-S14 Task creation and rail membership investigation** (proposed,
-  after S10). Trace Create, Plan again and batch children through the
-  registry, task list, delayed replies and removal. Identify why the
-  browser needs [per-request removal history](INTERFACES.md#desktop-ownership-traces)
-  and whether it can go away. No membership model is selected.
-  - **Gate.** Compare the existing design and simpler alternatives on the
-    same cases. Include a listed child edited, started or closed before
-    its reply, lost delivery, failed reconciliation, a full rail and the
-    128-removal fallback. Report extra reads, retained state and what
-    users see. Require exact identity, honest capacity, no resurrection
-    or replay and no batch start on a changed child. Recommend a design
-    or retention before B9/B10. No product or protocol change in this row.
+- **M2-S14 Task creation and rail membership** (investigation complete,
+  brought forward before S10). Recommend replacing per-request removal
+  sets with a single browser token changed by `removeTask`. Decide separately
+  before B9/B10. No product, test, tool or wire change (Δ 0).
+  - **Authority.** The registry in `drain.py` publishes exact children.
+    `task_lifecycle.py` also counts reserved and retiring slots. A short list
+    cannot clear a full-rail refusal. Keep the existing capacity checks and
+    original-outcome handle. Use Check when available on a lost reply.
+    Leave a fixed unknown unresolved. Never resubmit or guess from the list.
+  - **Race.** `refreshTasks` can list a child before its receipt. Reuse that
+    object, preserving edits, Close holds and a later Execute or Verify
+    session for the same Plan request. Never rebind a mismatch. In
+    `setup_commands.js` only a retained, unchanged blank without a Close
+    hold may start a batch Plan. Stop that pair on edit, start or removal.
+    Keep the origin and navigation checks before selecting a child.
+  - **Today.** Each `watchCreation` tracks up to 128 distinct removals so
+    an absent child can be distinguished from one already closed. At 127
+    removals an unseen receipt needed no list. At 128 an untracked ID
+    needed one fresh list. A child removed next stayed absent. A failed
+    list silently left an unseen child off the rail. These are simulated
+    command-module races, as are the edited, started, closing and closed
+    batch cases (zero starts) and late Plan again after Execute or Verify.
+    The focused Setup and host checks passed 37 cases.
+  - **Tradeoff.** Capture the token at submission. For an absent child
+    after any removal, even an unrelated one, wait for an accepted list.
+    Use a receipt directly only for an absent child with an unchanged
+    token. Always prefer the matching listed object. This removes set maintenance and
+    the saturation branch. It can cost Create or a batch child one extra
+    logical list, including for a known closure. Plan again can use this
+    instead of its usual post-adoption list but also pays an extra read
+    for a known closure. Batch still lists at the end.
+    A logical read can retry transport once and restart on supersession.
+    On failure say creation succeeded but membership is unconfirmed.
+    Retry only the list, never a stopped pair. Always listing also works
+    but delays every plain Create and batch child. A host revision changes
+    the wire and still cannot vouch for local edits or the original outcome.
+  - **Recheck** list adoption, selection and Close without loaded reviews
+    after S10. Challenge B9 replacement identity and B10 filtering before
+    implementation. Filtering must never count as removal.
 
 - **M2-S16 Tests, verification and segment close** (proposed, after S10–S15).
   Retire tests of withdrawn behavior as each change lands. Review the
