@@ -1751,7 +1751,30 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   | --- | --- | --- |
   | A. [Current drain](BRIDGE.md#current-event-and-drain-protocol) | Individual events and record, with a snapshot on the last applicable update or empty catch-up | No migration. Keeps two ways to infer phase and loss, partial application before callback failure and per-event invalidation. No identified user action requires the raw stream. |
   | B. Snapshot-driven application | One coherent observation per applicable delivery, including loss and terminal status. Ordered events still cross the bridge. | Removes partially delivered batches of page callbacks. A single callback can still fail. Keeps prefix admission, cursor, replay, transport validation and most timing tools. No wire saving. Reject a design that just repackages each event. |
-  | C. Snapshot-driven transport | The same application facts from a repeatable read of current host state. No event stream to the browser. | Removes consuming reads and recovery caused by losing their replies. Requires continuous host reduction, a new terminal handoff and replacement evidence. No demonstrated net cost or performance win yet. |
+  | C. Snapshot-driven transport | The same application facts from a repeatable read of current host state. No event stream to the browser. | Removes consuming reads and recovery caused by losing their replies. Can decouple live result capture from page stalls. Requires continuous host reduction, a new terminal handoff and replacement evidence. |
+
+  **Why investigate C now?** An external reviewer reported the following
+  diagnostic using the event hub, observer and task state with a simulated
+  page. No raw samples or driver accompanied the report. These counts
+  describe missing live results, not lost files or final ledger rows.
+
+  | Results/s | Page stall | Missing live results |
+  | --- | --- | --- |
+  | 100 | 1 s / 2 s | 0 / 73 of 400 |
+  | 300 | 0.5 s / 2 s | 24 / 474 of 900 |
+  | 1,000 | 0.25 s | 128 of 3,000 |
+  | 300 and 1,000, queue never blocking | 2 s | 0 |
+
+  In `drain.py`, reliable offers wait when 64 slots remain full after
+  removing progress. That can stall the observer until upstream events
+  are dropped. The reviewer reported a persistent history gap warning
+  even after released rows were restored. A restored result and incomplete
+  history can both be true. B retains this pressure. C could prevent
+  browser-induced loss without hiding genuine loss upstream.
+  The [4 KiB run](PERFORMANCE.md#integrated-direct-target-writes--2026-09-30)
+  copied 1,000 files in a median 2.789 s, making 360 results/s a useful
+  stress input. Neither installed page stalls of that duration nor a net
+  benefit from C have been demonstrated.
 
   **What the user would lose under B or C**
 
@@ -1789,6 +1812,13 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   The page receives no raw record or event. The bridge still verifies
   record and snapshot agreement and calls release after terminal adoption.
 
+  Prefer deriving Verify entry and loss and lifecycle change counters
+  in the host snapshot so the page can keep the same inputs under C.
+  In B bind these facts to the admitted prefix. A later observation
+  must not leak through a Gap, and replay must not count a transition
+  twice. Scope comparisons to one session. Keep a counter only where
+  repeated loss or a round trip demonstrably changes a page decision.
+
   This removes event inspection from `observeDrain` in `task_record.js`,
   `observeReviewUpdate` in `review_commands.js` and `acceptTaskUpdate` in
   `task_commands.js`.
@@ -1824,6 +1854,17 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   path. Preserve `service._reconcile_terminal_delivery` and original
   release recovery. Transport cleanup acknowledgement is separate.
 
+  **Proposed trial, pending user decision.** Compare A and C at 360
+  results/s with a two-second page stall through completion. Require
+  complete live evidence without a stall-induced warning. Separately
+  inject real upstream loss and require disclosure. Retain the final
+  result through lost replies, failed rendering, first attachment by
+  list and Close races. Compare time to displayed final status on the
+  same workload. The reviewer proposed no slowdown and at least 400
+  fewer net product lines. Agree on measurement tolerance and counting
+  boundaries before treating either as a gate. Account separately for
+  the cost of migrating custody, timing and headed tests.
+
   **Decision test.** Prefer C only if a bounded trial actually deletes
   those browser-loss and queue mechanisms while passing the challenges
   above. Compare ordinary and maximum workloads with a slow or absent page.
@@ -1841,6 +1882,12 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
   loaded. An observation revision cannot certify ledger freshness. Follow
   can use the latest target and invalidate on loss. Its scheduling policy
   remains S11's decision.
+  The delayed-anchor shell probe already shows a moving target can
+  prevent a jump while progress and evidence still refresh. Repeated
+  misses could leave Follow stationary. Compare off-window attempts
+  and actual landings during a small-file run before changing policy.
+  Neither production frequency nor the effect of sampling under B or C
+  is known.
 
 - **M2-S10 Cached lazy review loading** (complete). `105551a7` moved
   Plan selection and recovery to the task and retired old session outcomes
@@ -1858,6 +1905,12 @@ gates and [CLOSEOUT](procedures/CLOSEOUT.md#review) dependency checks.
     diff review and 352 integrated checks covered a held search across return,
     release, Close, stale scope and original-command recovery.
     Product −110, tests +459, tools unchanged.
+  - **Review follow-up.** [BUG-0430](BUGS.md#bug-0430) settles the
+    selection notice across navigation and a changed revision. Removed
+    the unused Execute notice fallback. Only the probe cleared an already
+    loaded Plan, so it now switches tasks during refusal instead.
+    All 220 frontend static and interaction cases passed, then 49 focused
+    cases passed after the committed execution session correction.
 
 - **M2-S11 Best-effort automatic Follow** (complete, `06043f66`).
   A busy gesture, foreground read or newer target drops the automatic
